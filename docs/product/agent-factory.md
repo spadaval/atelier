@@ -189,10 +189,12 @@ ceremony that does not change outcomes is an improvement.
 
 `atelier` owns lifecycle state, validation, and what command comes next; the
 skill owns judgment. Do not duplicate command syntax, `atelier status` output,
-or rules the binary already enforces. Do not add skill instructions for
-behavior agents already perform reliably from the CLI (`atelier-8phx`). If a
-rule exists only to patch another rule's edge case, simplify or remove the
-first rule.
+or rules the binary already enforces. Do not add skill instructions unless a
+comparison shows they improve behavior over what agents already do from the
+CLI and existing skill (in `atelier-8phx`, `house` implementers filed a
+planted `outside-problem` bug in 5 of 5 runs both with and without an added
+filing section, so the section was removed). If a rule exists only to patch
+another rule's edge case, simplify or remove the first rule.
 
 ### Roles vs. procedures
 
@@ -210,13 +212,27 @@ worker that reads how to merge will tend to merge. Each role's instructions
 therefore hold what that role needs to do its work, and nothing more.
 
 - **`SKILL.md` stays minimal and universal.** Every role — including reviewers
-  — loads it on the hottest path. Keep it to role routing, core review
-  invariants, and thread-starting (`atelier-7h71` showed non-reviewer framing
-  in `SKILL.md` cost reviewers real defects).
-- **`roles/reviewer.md` holds decision scales, not checklists.** Scales that
-  classify and weigh findings (`Size and Verdict`, `Severity`) improve reviews;
-  prescriptive *"what to look for"* lists narrow attention and halve defect
-  recall (`atelier-oiwy`). Never add review checklists without eval evidence.
+  — loads it on the hottest path, so keep it to role routing, core review
+  invariants, and thread-starting. On the `touched-claims` replay, arms
+  carrying the `SKILL.md` body found the defect less often than no-skill or
+  threads-only arms (`4/26` vs. `15/26` in `atelier-7h71`; `3/103` vs. `8/23`
+  in `sol` across `atelier-7h71` and `atelier-oiwy`). Cutting the top four
+  sections one at a time still did not isolate a single culprit (`1/40`), so
+  the exact mechanism — interaction across the body or with the role file —
+  remains unresolved; keeping `SKILL.md` minimal is the resulting design
+  judgment, not a claim that one section was proven causal.
+- **`roles/reviewer.md` holds decision scales, not checklists.** Prefer scales
+  that weigh and classify findings (`Size and Verdict`, `Severity`) over
+  prescriptive *"what to look for"* passages, and require eval evidence before
+  adding review passages. In `atelier-oiwy`'s two `sol` matrices across 14
+  review cases, the `Severity` scale eliminated useful/nit fix-now findings
+  (`9` → `0`) while matching known-defect recall on the four active replays
+  (`20/40` vs. `19/40`, with the eight floor replays unrun for the scale),
+  whereas the `"What to Judge"` passage found fewer known defects on those
+  four replays (`9/40` vs. `19/40`) and slowed reviews. That comparison
+  rejects `"What to Judge"` rather than proving a universal law for every
+  checklist, so the design rule is empirical: do not add review-guidance
+  passages without eval proof.
 - **Clarity beats length limits everywhere else.** Two plain sentences are
   easier to follow than one that stacks conditions and exceptions. Keep the
   short *why* behind non-obvious rules. A rule added for an edge case no agent
