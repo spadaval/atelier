@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8y7q
 title: Add Verdict::Conditional and conditional merge verification in core and CLI
-status: open
+status: building
 mission: atelier-m17y
 labels: []
 priority: high
 blocked_by:
 - atelier-ds10
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab418fb1c-6e79-4f8d-a43e-62726a5143e1%3Adelegate-task%3Afd707712-86c8-4af4-9dd8-67d874510619
 ready: null
 trivial: null
 caused_by: null
