@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ds10
 title: Remove item code staleness and keep narrow post-approval requirements guard
-status: in_review
+status: approved
 mission: atelier-m17y
 labels: []
 priority: high
