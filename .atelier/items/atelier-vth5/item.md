@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-vth5
 title: Restore Agent Factory constitution in docs, add mid-run checkpoint procedure, and unpack planner.md
-status: in_review
+status: changes_requested
 mission: null
 labels: []
 priority: medium
