@@ -26,7 +26,7 @@ Give item reviewers a crisp, calibrated verdict choice in the CLI brief without 
 - [ ] The item review brief in `crates/atelier-cli/src/output.rs` (kept separate from the plan review brief) presents `atelier verdict conditional` with the checkability criterion (*use `conditional` only when every remaining fix has one specified outcome you would accept without reading, verified by the diff alone or a named check `merge` runs; default `Critical:` and any finding requiring edits to `Goal`, `Done when`, or `Scope` to `changes`*) and `verdict_recorded` prints accurate next steps for `conditional`.
 - [ ] `skills/agent-factory/roles/implementer.md` guides implementers through conditional findings (`fixed in <commit>` then `atelier merge` directly, not `atelier submit`; `rebutted:` → `submit`; `not built:` → lead), while `skills/agent-factory/SKILL.md` and `docs/product/agent-factory.md` accurately account for reviewer-authorized conditional discharge without adding unverified review checklists to `roles/reviewer.md`.
 - [ ] `AGENTS.md`, `README.md`, `docs/product.md`, and `docs/design.md` match the shipped binary for `verdict conditional`, the narrow post-approval requirements guard, `atelier-t7ry`'s clipboard post-approval visibility, and the removal of item code staleness (recorded in `## Decisions` and `## Tried and removed`), and remaining stale-approval wording in CLI output/hints is cleaned up.
-- [ ] `cargo test --workspace`, `atelier check`, relative doc/skill link checks, and `git diff --check` pass.
+- [ ] `cargo test --workspace`, `atelier check`, local `./evals/agent-factory/test.sh` against the built binary, relative doc/skill link checks, and `git diff --check` pass.
 
 ## Scope
 
