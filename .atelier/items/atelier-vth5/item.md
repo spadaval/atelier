@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-vth5
 title: Restore Agent Factory constitution in docs, add mid-run checkpoint procedure, and unpack planner.md
-status: changes_requested
+status: in_review
 mission: null
 labels: []
 priority: medium
@@ -40,7 +40,7 @@ Consolidate the principles governing Agent Factory outside the installed skill h
 
 Restored the Agent Factory Constitution in `docs/` outside the skill hot path, added a dedicated mid-run mission checkpoint procedure, and improved readability in `roles/planner.md`:
 
-- `docs/product/agent-factory.md`: restored the Agent Factory Constitution from `7f499285e^:skills/agent-factory/constitution.md`, placed under `docs/product/` so it is never auto-loaded as an `AGENTS.md` or mistaken for dead code inside `skills/agent-factory/`. Updated §1 for the branch model (mission plans merge after two blind reviews; living docs evolve on backlog branches) and expanded §6 with the empirical skill-authoring guidelines (`roles/` vs. `procedures/`, minimal universal `SKILL.md` per `atelier-7h71`, decision scales vs. prescriptive checklists in `roles/reviewer.md` per `atelier-oiwy`, clarity over length caps, CLI-covered behavior per `atelier-8phx`, and repository-agnosticism).
+- `docs/product/agent-factory.md`: restored the Agent Factory Constitution from `7f499285e^:skills/agent-factory/constitution.md`, placed under `docs/product/` so it is never auto-loaded as an `AGENTS.md` or mistaken for dead code inside `skills/agent-factory/`. Updated §1 for the branch model (mission plans merge after two blind reviews; living docs evolve on backlog branches) and expanded §6 with the skill-authoring guidelines grounded in the recorded comparisons (`atelier-7h71`, `atelier-oiwy`, `atelier-8phx`), distinguishing observed comparisons from design judgments.
 - `docs/index.md` and `AGENTS.md`: linked `docs/product/agent-factory.md`.
 - `skills/agent-factory/procedures/checkpoint.md` and `skills/agent-factory/roles/lead.md`: added the mid-run mission checkpoint procedure (advisory, lead-refresh, and human-invoked modes; strict intent → measured HEAD → history read order; concrete drift signals; `on track` as a first-class verdict; max-3 next moves output template) and linked it from `roles/lead.md` `## Drift Check and Lead Refresh`.
 - `skills/agent-factory/roles/planner.md`: unpacked the 97-word `mission.md` packet bullet into four scannable sub-bullets (`Why & Outcome`, `Definition of Done`, `Scope`, `Authority`) and restored the rationale sentence in `## The Level of a Plan`.
@@ -53,3 +53,7 @@ Restored the Agent Factory Constitution in `docs/` outside the skill hot path, a
 - `AGENTS.md` path check (`readiness.md` line 3 script) — `docs/product/agent-factory.md` and all new links resolve (only pre-existing `t3-extension/` relative names `src/` and `dist/custom.js` printed)
 - `atelier check` — passed (`Every record is valid: 290 items, 18 missions and config.toml.`)
 - `./evals/agent-factory/test.sh "$(which atelier)"` — all 102 harness tests and all 39 scenario suites passed (`All eval fixtures and harness tests pass.`)
+
+### Responses
+
+- 1-14ho.1: fixed in 6a3936095
