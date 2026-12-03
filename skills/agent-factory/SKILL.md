@@ -27,28 +27,16 @@ whatever `status` suggests you start.
 Holding nothing else, read the file of the role your task gives you: a task
 to start an item makes you its implementer, and one to lead a mission its
 lead. A garden or audit task also reads
-[procedures/garden.md](procedures/garden.md).
-
-## Who Works With the Human
-
-The planner works with the human in conversation, and builds a spike with them
-when the plan needs one. A gardener takes its focus from them when they name
-one at the start, merges its run once review approves it, and then leaves its
-proposals and bugs to them in `needs-human` items; a planner applies their
-answers, as [procedures/garden.md](procedures/garden.md) says. A started
-gardener, like every other role, runs unattended: it never waits on them, and
-takes a question to the thread that started it or to an item labelled
-`needs-human`, as its role file says.
+[procedures/garden.md](procedures/garden.md). Only a planner works with the
+human in conversation; every other started role runs unattended.
 
 ## Independent Review
 
 Every non-trivial change is reviewed before it merges by a thread that did
 not write it. A change is trivial only when its correctness is evident from
 the diff alone, such as a typo; rewording a document is not trivial. No
-thread approves its own work or settles a finding on it, and an implementer
-passes no rule on its own work: a fix-now finding is fixed, rebutted or
-taken to the mission's lead. The lead settles it, and may depart from any of
-this, a review included, with its reason on the command.
+thread approves its own work or settles a finding on it. A mission's lead
+may depart from process rules with `ATELIER_SKIP="<reason>"`.
 
 ## Starting Another Thread
 

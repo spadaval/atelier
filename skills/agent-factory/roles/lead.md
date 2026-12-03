@@ -60,7 +60,7 @@ the Outcome needs is reason enough, whether you see it or an item's reviewer
 raises `Shrink:`. Before an item starts, read the deferred findings of the
 plan's review that name it, and write those still wanted into it.
 
-Run one fresh lead thread per mission and keep delivery moving:
+Start each mission with a fresh lead thread and keep delivery moving:
 
 - **Pre-flight base health:** Before starting Item 1, verify base CI and the
   core test suite pass. If the base is already broken, land a small `enabler`
@@ -70,12 +70,37 @@ Run one fresh lead thread per mission and keep delivery moving:
   in shared test fixtures, harnesses, or platform code, split it into a small
   `enabler` item and merge it first instead of letting feature diffs absorb
   unrelated infrastructure rewrites.
-- **Cap hotspot concurrency:** Keep WIP at 1 across items that edit the same
-  shared hotspot file or schema/migration sequence; parallelize only disjoint
-  modules.
+- **Parallelize only when it pays:** Keep WIP at 1 across shared hotspot
+  files, schema/migration sequences, or shared build/test locks; parallelize
+  disjoint modules only when build work clearly exceeds merge and CI catch-up
+  cost.
+- **Break loops at the source:** If the same ambiguity or finding bounces
+  twice across rounds or items, stop dispatching fixes and write the missing
+  contract or decision once in `architecture.md` or `decisions.md` before the
+  next attempt.
 - **Fail over reviewers immediately:** If a reviewer thread hits a quota,
   402, or provider outage, dispatch a fresh reviewer on another available
   lab/model right away rather than waiting.
+
+## Drift Check and Lead Refresh
+
+On long missions (roughly every 8–10 merged items, or whenever `status`'s pace
+line shows rising rounds, repeated rewrites, or stalled items), pause new
+starts and run a fresh-eyes check — either a fresh read-only thread or a clean
+handoff to a new lead via `atelier lead <mission>` on a backlog branch. That
+thread reads `mission.md` (`Why`, `Outcome`, `Success criteria`, `Authority`)
+before `notes.md` or item reports, checks what actually runs on the base
+today, and names any drift loop (items fixing prior items, polishing
+non-outcome paths, deferring the hard part). Reshape, reorder, or drop
+remaining items from what it finds before continuing.
+
+## Closing the Mission
+
+Before running `atelier close <mission>`, verify the assembled mission
+end-to-end on the base rather than relying on individual item merges alone.
+Check every `## Success criteria` line and cross-item integration against real
+running output at HEAD (for non-trivial missions, delegate this check to a
+fresh read-only thread), and record the observed evidence in `## Result`.
 
 When you report on the mission to the human, give its review pace as
 `status` prints it: rounds per item, the time a round took, and the new

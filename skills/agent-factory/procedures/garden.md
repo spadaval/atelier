@@ -1,16 +1,17 @@
 # Garden
 
 Gardening keeps a repository easy to navigate, change and validate as agents
-work in it, and finds the redesigns that need the human's taste. A run looks
-hard at one area of one repository, through the threads of agents who worked
-there and the code itself. It writes one page with at most three new
+work in it, and finds the redesigns that need the human's taste. A run takes
+its focus from the human when they name one at the start, then runs unattended:
+it looks hard at one area of one repository, through the threads of agents who
+worked there and the code itself. It writes one page with at most three new
 proposals, each one cause with counted evidence. It changes only upkeep and
-signs, on its own branch, which merges once review approves it. Its
-proposals and bugs then go to the human as `needs-human` items, and the run
-waits on no answer. A run is not a linter: a checklist line not met is a
-line of the page, not a proposal. It is not a firefighter: something broken
-today is filed as an open bug item and left. It is not the backlog pass: it says when
-one looks due.
+signs, on its own branch, which merges once review approves it. Its proposals
+and bugs then go to the human as `needs-human` items, and the run waits on no
+answer; a planner applies their answers later. A run is not a linter: a
+checklist line not met is a line of the page, not a proposal. It is not a
+firefighter: something broken today is filed as an open bug item and left. It
+is not the backlog pass: it says when one looks due.
 
 ## Areas
 
@@ -28,8 +29,8 @@ one looks due.
 **Earlier runs** are the items labelled `garden`, other than this run, whose
 Report has the template's `Window:` line. Read each that `atelier list
 --label garden` or its `--done` form lists with `atelier show <id>`, which
-reads a started item from its branch, where a waiting run's Report is. A labelled
-item with no such line, such as the old digest atelier-j86z, is not a run.
+reads a started item from its branch, where a waiting run's Report is. A
+labelled item with no such line is not a run.
 
 **The focus** is the area the human names; else the first area in the list's
 order that no earlier run's `Focus:` line records (a page with no such line
@@ -84,12 +85,11 @@ grep -oE '^ +[^ ]+ \([a-z_]+' | awk '{print $2}' | sort | uniq -c`), blocked
 items (`atelier list --blocked`, counted the same way) and unsettled deferred
 findings (the `<item>/<finding>:` lines of `atelier list --deferred`).
 
-Every repository's other Scorecard measures are those in atelier's
-`docs/product.md`. Carry each from the last page into This run with the
-date it was measured and "carried" under Last run, running nothing in
-`scripts/scorecard/`; a first run carries its column of atelier's
-`docs/architecture/quality/scorecard-baseline-2026-11.md`, dated 2026-11-10,
-or "not measured". Then check [readiness.md](readiness.md) as it says, into
+If the repository keeps additional Scorecard measures or a baseline, carry
+each from the last page into This run with the date it was measured and
+"carried" under Last run without re-running offline scorecard scripts; on a
+first run, copy the repository's recorded baseline or write "not measured".
+Then check [readiness.md](readiness.md) as it says, into
 `artifacts/checklist.md`.
 
 ## 3. Read the Threads
@@ -228,10 +228,10 @@ The run ends there if it has no proposal to file and nothing to label, and
 the merge, get onto that branch as below, and on it:
 
 - **Proposals.** In `atelier list --label garden`, find the item titled
-  exactly `Garden proposals` and also labelled `needs-human`; the old digest
-  atelier-j86z is not it. `--label` takes one label, and adding
-  `--needs-human` hides an item not yet merged. The item is open unless its
-  `item.md` in this checkout says done or dropped, whatever `list` says.
+  exactly `Garden proposals` and also labelled `needs-human`. `--label` takes
+  one label, and adding `--needs-human` hides an item not yet merged. The item
+  is open unless its `item.md` in this checkout says done or dropped, whatever
+  `list` says.
   With no open one, run `atelier new "Garden proposals"` and `atelier set
   <id> --labels needs-human,garden`. Under `### Open` in its Goal, keep
   every unanswered proposal, and add the page's new and carried ones, each
