@@ -25,10 +25,11 @@ Ensure `atelier-desk`, the Desk web app (`desk/`), and the T3 Code extension (`t
 
 - [ ] `atelier-desk` exposes conditional verdict state, discharged finding state, open-condition needs, and post-approval `changed_since` data from `atelier-core`, with generated TypeScript types in `desk/src/api/` in sync (`atelier-desk` `tests/types.rs` passes).
 - [ ] Desk UI (`Reviews.tsx`, `Item.tsx`, `findings.ts`, `mission.ts`, `Disputed.tsx`) renders `conditional` reviews distinctly (never falling back to "no verdict yet" or error tone), qualifies `approved` items while conditions remain open, renders discharged conditional findings apart from open and reviewer-confirmed findings, and reuses `ChangedSince` on approving item reviews for post-approval changes.
-- [ ] `t3-extension` (`src/mission/model.ts` and tests) does not label an item with open conditions as "merging" and routes conditional verdict history subjects accurately instead of falling back to "building".
+- [ ] `t3-extension` (`src/mission/model.ts`, `src/home/ProjectHome.tsx`, and tests) does not label an item with open conditions as "merging", shows the open-condition qualifier on loose started items on Project Home, and routes conditional verdict history subjects accurately instead of falling back to "building".
+- [ ] `docs/architecture/desk.md` and `docs/product/desk.md` match the updated Desk API contract and UI behavior.
 - [ ] Rust Desk tests, `desk/` tests, and `t3-extension` tests pass.
 
 ## Scope
 
-In: `crates/atelier-desk/`, `desk/`, `t3-extension/`, and their test suites.
+In: `crates/atelier-desk/`, `desk/`, `t3-extension/`, `docs/architecture/desk.md`, `docs/product/desk.md`, and their test suites.
 Out: installing Desk or releasing a `t3-extension-v*` tag (human/host rollout).

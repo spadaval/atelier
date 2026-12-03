@@ -20,9 +20,9 @@ Independently converged by cross-lab Contributors (`gpt-6.2-astra` on Architectu
    - No 7th item `Status` and no 4th finding recommendation (`fix now`, `defer`, `no action` stay unchanged).
    - `VerdictConditional` transitions `InReview` → `Approved` on items only. Plan reviews refuse `verdict conditional` in CLI dispatch (`crates/atelier-cli/src/review.rs`), shared record validation (`crates/atelier-core/src/records/validate.rs`), and plan approval counting (`crates/atelier-core/src/plan.rs`).
    - `verdict conditional` requires at least one reviewer-owned open `fix now` finding in the current review file AND rejects any earlier reviewer-owned open finding omitted from the file (so round-2+ conditional verdicts cannot silently drop an earlier carry; `kept` findings become conditions under their new ID).
-2. **Real post-review fix proof at `merge`, anchored to the committed verdict.**
+2. **Real post-verdict fix proof at `merge`, anchored to the committed verdict.**
    - Anchor required conditional finding IDs to the committed conditional verdict (so later edits to the review file cannot erase an obligation).
-   - Require one unambiguous `<finding>: fixed in <hash>` response per condition in `### Responses` at the judged head (rejecting conflicting duplicates), resolving `<hash>` to a unique commit where `review.commit` is a strict ancestor of `<hash>` and `<hash>` is an ancestor of or equal to `HEAD`.
+   - Require one unambiguous `<finding>: fixed in <hash>` response per condition in `### Responses` at the judged head (rejecting conflicting duplicates), resolving `<hash>` to a unique commit where the **committed conditional verdict commit** is a strict ancestor of `<hash>` and `<hash>` is an ancestor of or equal to `HEAD` (so citing the reviewer's own verdict commit leaves the condition open).
    - On `rebutted:`, `merge` holds and `next()` / `status` routes the holder to `atelier submit` (opening a fresh-reviewer round). On `not built:`, `merge` holds for the mission's lead (or starter thread) to rule, as today.
 3. **Never show bare `"approved"` while conditions remain open; close conditionally discharged findings cleanly.**
    - Derive one clear display state in core (`approved, N fix(es) to make`) across implementer `status`, lead `status` (`approved_needs`), `atelier show`, `atelier log`, `verdict_recorded`, Desk, and T3 extension.
@@ -40,7 +40,7 @@ Independently converged by cross-lab Contributors (`gpt-6.2-astra` on Architectu
 
 ### Fork A: Post-approval requirements guard (`Goal`, `Done when`, `Scope`)
 - **Decision:** **Keep a narrow requirements guard; remove all code/file staleness.**
-- **Rationale:** Removing `Condition::Stale` on code/files eliminates all 18 wasted post-approval review rounds (`master` merges and CI/whitespace edits). Keeping a narrow guard that blocks `merge` if `Goal`, `Done when`, or `Scope` changed after the approving commit — or if any `Done when` box is unticked — prevents silent weakening of the acceptance contract after review (none of the 18 wasted rounds came from requirement edits).
+- **Rationale:** Removing `Condition::Stale` on code/files eliminates all 18 wasted post-approval review rounds (`master` merges and CI/whitespace edits). Keeping a narrow guard that blocks `merge` if `Goal`, `Done when`, or `Scope` changed after the approving commit — or if any `Done when` box is unticked — prevents silent weakening of the item's acceptance contract after review (none of the 18 wasted rounds came from requirement edits). Post-approval edits to `.atelier/config.toml` or another item's record are not blocked by item staleness (`merge` already reads `config.toml` from `base`, and `atelier-t7ry`'s clipboard summary surfaces any post-approval change outside `.atelier/items/<id>/`).
 
 ### Fork B: Non-blocking post-approval change visibility ("clipboard" trace)
 - **Decision:** **Surface non-blocking post-approval branch changes in `atelier merge` output, `atelier show`, and the Desk's existing `ChangedSince` slot on the approving review.**
