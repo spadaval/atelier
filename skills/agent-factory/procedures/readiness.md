@@ -2,8 +2,8 @@
 
 Each line is a precondition for an agent to find its way, change code and
 prove it works here, and names the measure that would show its failure
-weeks later: a Scorecard measure from `docs/product.md`, or a number
-counted from `atelier log`. A line whose failure shows in no measure is cut.
+weeks later: a repository Scorecard measure, or a number counted from
+`atelier log`. A line whose failure shows in no measure is cut.
 
 ## How to Check
 
