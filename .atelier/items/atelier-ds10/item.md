@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ds10
 title: Remove item code staleness and keep narrow post-approval requirements guard
-status: open
+status: building
 mission: atelier-m17y
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab418fb1c-6e79-4f8d-a43e-62726a5143e1%3Adelegate-task%3A43b0f765-4914-4984-a0c5-a6e8704b36dc
 ready: null
 trivial: null
 caused_by: null
