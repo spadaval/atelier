@@ -1,0 +1,33 @@
+---
+schema: atelier.item
+schema_version: 3
+id: atelier-t7ry
+title: Surface non-blocking post-approval branch changes in core and CLI
+status: open
+mission: atelier-m17y
+labels: []
+priority: medium
+blocked_by:
+- atelier-8y7q
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-03T22:47:30.779923168Z
+---
+
+## Goal
+
+Preserve Atelier's "clipboard" accountability after removing item code staleness by computing and surfacing non-blocking post-approval branch changes (conditional fixes, conflict edits, CI tweaks) in `atelier-core`, `atelier merge` output, and `atelier show`, without false positives from clean base merges. See `.atelier/missions/atelier-m17y/architecture.md` for the virtual-merge comparison seam.
+
+## Done when
+
+- [ ] `atelier-core` computes non-blocking post-approval branch changes relative to the approving review's `review.commit` (virtually merging the incorporated base commit into `review.commit`, filtering `.atelier/items/<id>/`, handling landed items via merge parents, and reporting conflicts or missing history explicitly).
+- [ ] Clean `git merge origin/master` commits — including a clean base edit to a different hunk of a file the item also touched, and landed items where the base gained an unrelated file after the item's last sync — report zero post-approval changes.
+- [ ] `atelier merge` output and `atelier show` surface the non-blocking post-approval change summary when present, and `atelier-core` exposes the view data cleanly for `atelier-desk` (`atelier-nct8`).
+- [ ] Deterministic Rust tests cover clean base merges (including same-file disjoint hunks), post-approval conditional/CI edits, landed items, and conflict/missing-history reporting; `cargo test --workspace` passes.
+
+## Scope
+
+In: `atelier-core` post-approval diff computation and view data, `atelier-cli` (`merge` output and `show`), and deterministic tests.
+Out: Desk and T3 extension UI rendering (`atelier-nct8`), any blocking merge gate on post-approval code diffs.
