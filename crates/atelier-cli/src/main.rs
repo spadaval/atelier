@@ -122,7 +122,7 @@ enum Command {
         #[arg(long, conflicts_with_all = ["startable", "blocked", "needs_human", "label", "mine", "done", "deferred", "proposed"])]
         disputed: bool,
     },
-    /// Create an open item in this checkout, on any branch `start` made that will merge (a started item's, whether you implement or review it, a mission's or a backlog branch), and commit nothing; it prints the path and the Git command that commits it. The item reaches the base with that branch's merge, and on an item's branch filing it makes no approval stale. A thread with no branch makes one with `start --backlog`. A mission is made by `start --mission`.
+    /// Create an open item in this checkout, on any branch `start` made that will merge (a started item's, whether you implement or review it, a mission's or a backlog branch), and commit nothing; it prints the path and the Git command that commits it. The item reaches the base with that branch's merge. A thread with no branch makes one with `start --backlog`. A mission is made by `start --mission`.
     New {
         #[arg(value_parser = NonEmptyStringValueParser::new())]
         title: String,

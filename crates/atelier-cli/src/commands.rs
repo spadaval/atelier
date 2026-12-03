@@ -2,7 +2,7 @@
 
 use crate::{git, merge, output, plan, setup};
 use anyhow::{anyhow, Context, Result};
-use atelier_core::actions::{check, row, unmet, Action, Checkout, Facts, MissionFacts, STARTED};
+use atelier_core::actions::{check, row, Action, MissionFacts, STARTED};
 use atelier_core::forge::Github;
 use atelier_core::model::{validate_slug, Forge, MissionStatus, Named, Status};
 use atelier_core::plan::{approvals, Approvals};
@@ -951,36 +951,13 @@ fn share(repo: &Repo, forge: &Forge, branch: &str, text: (String, String)) -> Re
 
 /// What the holder of each approved item of `entries`, which a lead is
 /// shown, still needs before `merge`, read from the branch's last commit,
-/// so a lead sees an approval gone stale as the holder's `status` does.
+/// including changes to the requirements that its review approved.
 fn approved_needs(repo: &mut Repo, entries: &mut [Entry], items: &[Located]) -> Result<()> {
-    let approved = entries
-        .iter_mut()
-        .filter(|e| e.status == Status::Approved && !e.holds);
-    for entry in approved {
+    for entry in entries.iter_mut().filter(|e| e.status == Status::Approved) {
         let found = items.iter().find(|located| located.id == entry.id);
-        let Some(record) = found.and_then(Located::record) else {
-            continue;
-        };
-        let holder = record.item.implementers.holder();
-        let tip = git::branch_tip(&repo.root, &repo.branch_of(&entry.id))?;
-        let (Some(holder), Some(tip)) = (holder, tip) else {
-            continue;
-        };
-        let checkout = Checkout {
-            uncommitted: Vec::new(),
-            since_approval: repo.since_approval(record, &tip)?,
-        };
-        let facts = Facts {
-            item: record,
-            branch: true,
-            blockers: &[],
-            mission: None,
-            lead: None,
-            caller: holder,
-            checkout: Some(&checkout),
-            worktree: None,
-        };
-        entry.needs = unmet(Action::Merge, &facts)?;
+        if let Some(record) = found.and_then(Located::record) {
+            entry.needs.extend(repo.approved_requirements(record)?);
+        }
     }
     Ok(())
 }

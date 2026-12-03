@@ -368,23 +368,8 @@ pub struct Checkout {
     /// Tracked files whose changes are not committed, and files in the
     /// item's directory that are not tracked.
     pub uncommitted: Vec<String>,
-    /// On an approved item: what differs between the commit its approval
-    /// reviewed and the branch's head.
-    pub since_approval: Option<SinceApproval>,
-}
-
-#[derive(Debug, Clone)]
-pub struct SinceApproval {
-    /// Every path that differs.
-    pub changed: Vec<String>,
-    /// Those of `changed` that only file a new item: the record of an open
-    /// item that neither the reviewed commit nor the base holds.
-    pub filed: Vec<String>,
-    /// The item's record at the reviewed commit, if it had one.
-    pub reviewed: Option<ItemDir>,
-    /// The item's record at the head, which is what merges, whatever the
-    /// checkout holds.
-    pub head: Option<ItemDir>,
+    /// Unmet approval requirements at the committed head, independent of checkout edits.
+    pub requirements: Vec<Condition>,
 }
 
 /// What a mission's action is checked against.
@@ -591,10 +576,8 @@ pub enum Condition {
     },
     /// No review of the latest round approves the item.
     NoApproval,
-    /// The approval no longer covers the head: since the commit it
-    /// reviewed, these paths outside the item's directory that file no new
-    /// item, or these of its requirement sections, changed.
-    Stale {
+    /// These sections differ from the requirements the approving round reviewed.
+    ChangedRequirements {
         round: u32,
         commit: String,
         changed: Vec<String>,
@@ -628,6 +611,11 @@ pub enum Condition {
 }
 
 impl Condition {
+    /// Whether this merge condition sends an approved item back to review.
+    pub fn requires_resubmit(&self) -> bool {
+        matches!(self, Self::ChangedRequirements { .. } | Self::Unticked(_))
+    }
+
     /// Whether `action` refused for this condition breaks a rule, which
     /// `ATELIER_SKIP` passes, rather than having nothing to act on: a branch
     /// `start` would create, or one a take-over would switch to; a question
@@ -1044,13 +1032,11 @@ pub fn unmet(action: Action, facts: &Facts) -> Result<Vec<Condition>, Problem> {
                         });
                     }
                 }
-                match approval(item) {
-                    None => unmet.push(Condition::NoApproval),
-                    Some(review) => {
-                        if let Some(since) = checkout.and_then(|c| c.since_approval.as_ref()) {
-                            unmet.extend(stale(item, review, since));
-                        }
-                    }
+                if approval(item).is_none() {
+                    unmet.push(Condition::NoApproval);
+                }
+                if let Some(checkout) = checkout {
+                    unmet.extend_from_slice(&checkout.requirements);
                 }
             }
             if let Some(checkout) = checkout.filter(|c| !c.uncommitted.is_empty()) {
@@ -1115,31 +1101,32 @@ pub fn unsettled(item: &ItemDir) -> Result<Vec<Finding>, Problem> {
         .collect())
 }
 
-/// Whether the approval still covers the head: since the commit it
-/// reviewed, nothing changed outside the item's own directory but to file
-/// new items, and the item's requirements at the head are as it read them.
-/// A Report, a response, a review file or a new item's record never makes
-/// it stale.
-fn stale(item: &ItemDir, review: &ReviewFile, since: &SinceApproval) -> Option<Condition> {
-    let own = format!(".atelier/items/{}/", item.item.id);
-    let mut changed: Vec<String> = since
-        .changed
-        .iter()
-        .filter(|path| !path.starts_with(&own) && !since.filed.contains(path))
-        .cloned()
+/// Judge only the committed acceptance criteria. A skip at submit does not
+/// carry forward: merge checks every box again, even if the text is unchanged.
+pub(crate) fn requirements(
+    head: &ItemDir,
+    review: &ReviewFile,
+    reviewed: Option<&ItemDir>,
+) -> Vec<Condition> {
+    let mut unmet = Vec::new();
+    let changed: Vec<_> = REQUIREMENTS
+        .into_iter()
+        .filter(|heading| reviewed.and_then(|item| item.section(heading)) != head.section(heading))
+        .map(str::to_owned)
         .collect();
-    for heading in REQUIREMENTS {
-        let before = since.reviewed.as_ref().and_then(|r| r.section(heading));
-        let now = since.head.as_ref().and_then(|r| r.section(heading));
-        if before != now {
-            changed.push(format!("this item's {heading}"));
-        }
+    if !changed.is_empty() {
+        unmet.push(Condition::ChangedRequirements {
+            round: review.name.round,
+            commit: review.review.commit.clone(),
+            changed,
+        });
     }
-    (!changed.is_empty()).then(|| Condition::Stale {
-        round: review.name.round,
-        commit: review.review.commit.clone(),
-        changed,
-    })
+    unmet.extend(
+        head.done_when()
+            .into_iter()
+            .filter_map(|(ticked, text)| (!ticked).then_some(Condition::Unticked(text))),
+    );
+    unmet
 }
 
 /// The action the caller would run next on the item, if any: start an open
@@ -1180,6 +1167,9 @@ pub fn next(facts: &Facts) -> Result<Option<Action>, Problem> {
         return Ok(facts.reviewed().is_none().then_some(Action::TakeOver));
     }
     Ok(match status {
+        Status::Approved if facts.checkout.is_some_and(|c| !c.requirements.is_empty()) => {
+            Some(Action::Submit)
+        }
         Status::Approved => Some(Action::Merge),
         Status::InReview => None,
         _ => Some(Action::Submit),

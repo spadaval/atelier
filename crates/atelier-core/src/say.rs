@@ -110,8 +110,8 @@ pub fn condition_text(id: &str, condition: &Condition) -> String {
             "No fix-now finding waits on the lead; {finding} does: {title} (not built: {reason})"
         ),
         Condition::NoApproval => "A review of the latest round approves it (none does)".into(),
-        Condition::Stale { round, commit, changed } => format!(
-            "The approval still covers the head: since {}, which round {round} reviewed, nothing but new items changed outside this item's directory, nor its Goal, Done when or Scope (changed: {})",
+        Condition::ChangedRequirements { round, commit, changed } => format!(
+            "The requirements match commit {}, which round {round} approved (changed: {})",
             short(commit),
             some(changed)
         ),
@@ -227,13 +227,25 @@ pub fn next(entry: &Entry, dropped: Option<&str>) -> String {
             _ => "Nothing is left to do on it.\n".into(),
         };
     };
-    needed(action, entry, &entry.unmet)
+    let mut text = String::new();
+    if action == Action::Submit && entry.status == Status::Approved {
+        for requirement in &entry.needs {
+            if !entry.unmet.contains(requirement) {
+                text += &format!("{}\n", condition(id, requirement));
+            }
+        }
+    }
+    text + &needed(action, entry, &entry.unmet)
 }
 
 /// [`needs`] of `action` on `entry`'s item, except that at the round cap
 /// the lead's ruling stands in for the command that submits it again.
 fn needed(action: Action, entry: &Entry, unmet: &[Condition]) -> String {
     let (id, status) = (&entry.id, entry.status);
+    if action == Action::Merge && !entry.holds && unmet.iter().any(Condition::requires_resubmit) {
+        return lacking(action, status, id, unmet)
+            + "The implementer must run `atelier submit` for a fresh review.\n";
+    }
     match (action, entry.capped) {
         (Action::Submit, Some(round)) => format!(
             "{}{}Take it to your mission's lead, or with no mission to the thread that started you, and wait for the ruling.\n{}",
@@ -365,10 +377,6 @@ fn lacking(action: Action, status: Status, id: &str, unmet: &[Condition]) -> Str
         if unmet.iter().any(|c| matches!(c, Condition::Uncommitted(_))) {
             text += "Commit them, or set them aside with `git stash`.\n";
         }
-        // A stale approval is answered by a fresh review, not by merging.
-        if unmet.iter().any(|c| matches!(c, Condition::Stale { .. })) {
-            text += "What changed needs a fresh review, so send it back to review.\n";
-        }
     }
     text
 }
@@ -394,7 +402,7 @@ pub fn malformed(entry: &Entry) -> String {
 /// [`lacking`], then the command of `action`.
 pub fn needs(action: Action, status: Status, id: &str, unmet: &[Condition]) -> String {
     let mut text = lacking(action, status, id, unmet);
-    if unmet.iter().any(|c| matches!(c, Condition::Stale { .. })) {
+    if action == Action::Merge && unmet.iter().any(Condition::requires_resubmit) {
         return text + &format!("Then: {}\n", command(Action::Submit, id));
     }
     let or = match action {
@@ -557,10 +565,10 @@ pub fn planned(
     text += &match guidance {
         Guidance::Branch => "It counts once it is committed and its branch is merged: commit it, then run `atelier submit` and `atelier merge` on that branch.\n".into(),
         Guidance::Settle(id) => format!(
-            "Once committed, it reaches the base when {id} merges. It is outside {id}'s directory, so a review of {id} must see it: an approval from before it is stale, and `atelier merge` will say to run `atelier submit`.\n"
+            "Once committed, it reaches the base when {id} merges.\n"
         ),
         Guidance::Filed(id) => format!(
-            "Write it, then commit it: it reaches the base when {id} merges, and filing it makes no approval of {id} stale.\n"
+            "Write it, then commit it: it reaches the base when {id} merges.\n"
         ),
         Guidance::Own => String::new(),
     };
@@ -628,7 +636,7 @@ pub fn rule_on_detached_head(command: &str) -> String {
 pub fn belongs_on_backlog(command: &str, id: &str, branch: &str) -> Refused {
     Refused::then(
         format!(
-            "`atelier {command}` refused; nothing written.\nThis checkout is on {branch}, the branch of item {id}, and this change is not {id}'s: it would reach the base in {id}'s merge, and make a review of it stale.\n"
+            "`atelier {command}` refused; nothing written.\nThis checkout is on {branch}, the branch of item {id}, and this change is not {id}'s: it would reach the base in {id}'s merge.\n"
         ),
         "Run it on a backlog branch, made with `atelier start --backlog <slug>`, or on a mission's branch for that mission's plan.".to_string(),
     )

@@ -97,13 +97,7 @@ pub fn item(
             next += &cap_for_lead(id, round);
         }
     }
-    // Before `merge`, what it will run and wait for; a stale approval is
-    // sent to `submit` instead.
-    let stale = entry
-        .unmet
-        .iter()
-        .any(|c| matches!(c, Condition::Stale { .. }));
-    if entry.next == Some(Action::Merge) && !stale {
+    if entry.next == Some(Action::Merge) && !entry.unmet.iter().any(Condition::requires_resubmit) {
         let then = next.rfind("Then: ").expect("it ends with a Then line");
         next.insert_str(then, &gates(config));
     }
@@ -1400,7 +1394,7 @@ pub fn brief(brief: &Brief) -> String {
 
 /// What an item's reviewer may write beside its review file, in the
 /// implementer's checkout.
-const ITEM_REVIEWER_WRITES: &str = "Change no other file, except to file a problem outside this item, which you may do here before or after your verdict: run `atelier new \"<title>\"`, write the Goal and Done when in the file it names, then run the Git command it prints. The new item reaches the base in this item's merge and makes no approval stale.";
+const ITEM_REVIEWER_WRITES: &str = "Change no other file, except to file a problem outside this item, which you may do here before or after your verdict: run `atelier new \"<title>\"`, write the Goal and Done when in the file it names, then run the Git command it prints. The new item reaches the base in this item's merge.";
 
 /// What a plan's reviewer may write beside its review file.
 const PLAN_REVIEWER_WRITES: &str = "Change no other file until your review is pushed.";

@@ -264,7 +264,8 @@ pub struct Entry {
     /// hold.
     pub next: Option<Action>,
     pub unmet: Vec<Condition>,
-    /// For a started item another thread holds: what its holder's next action
+    /// For an approved holder, requirements that call for a fresh review. Otherwise,
+    /// for a started item another thread holds: what its holder's next action
     /// needs, the conditions the holder's `status` lists as unmet, or while
     /// it has no next action, its malformed responses.
     pub needs: Vec<Condition>,
@@ -345,6 +346,12 @@ pub fn entry(facts: &Facts) -> Result<Entry, Problem> {
 /// For a started item another thread holds: the conditions its holder's
 /// next action lists as unmet.
 fn needs(facts: &Facts) -> Result<Vec<Condition>, Problem> {
+    if facts.holds() && facts.status() == Status::Approved {
+        return Ok(facts
+            .checkout
+            .map(|c| c.requirements.clone())
+            .unwrap_or_default());
+    }
     let holder = match facts.holder() {
         Some(holder) if !facts.holds() && STARTED.contains(&facts.status()) => holder,
         _ => return Ok(Vec::new()),

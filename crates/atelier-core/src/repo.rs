@@ -2,7 +2,7 @@
 //! branch's tip, and on the branch named for each, local or the forge's
 //! remote-tracking one.
 
-use crate::actions::{approval, mission_of, Checkout, Facts, SinceApproval, STARTED};
+use crate::actions::{approval, mission_of, requirements, Checkout, Condition, Facts, STARTED};
 use crate::model::{Config, MissionStatus, Named, Status, Thread};
 use crate::records::{allocate_id, parse_config, CommitReader, ItemDir, MissionDir, Store};
 use crate::view::Record;
@@ -788,50 +788,30 @@ impl<'s> Repo<'s> {
     /// What `merge` reads from this checkout, on the branch of `record`,
     /// whose HEAD is the commit `head`.
     pub fn checkout(&mut self, record: &ItemDir, head: &str) -> Result<Checkout> {
+        // Status may read the working tree. Merge judges requirements at HEAD.
+        let requirements = if record.item.status == Status::Approved {
+            let id = &record.item.id;
+            let committed = self
+                .reader
+                .item(head, id)?
+                .with_context(|| format!("No item {id} at {head}"))?;
+            self.approved_requirements(&committed)?
+        } else {
+            Vec::new()
+        };
         Ok(Checkout {
             uncommitted: self.uncommitted(&record.item.id)?,
-            since_approval: self.since_approval(record, head)?,
+            requirements,
         })
     }
 
-    /// On an approved `record`: what differs between the commit its
-    /// approval reviewed and the commit `head`.
-    pub fn since_approval(
-        &mut self,
-        record: &ItemDir,
-        head: &str,
-    ) -> Result<Option<SinceApproval>> {
-        let approved = approval(record).filter(|_| record.item.status == Status::Approved);
-        let Some(review) = approved else {
-            return Ok(None);
+    /// The requirements still to meet at an approved branch tip.
+    pub fn approved_requirements(&mut self, head: &ItemDir) -> Result<Vec<Condition>> {
+        let Some(review) = approval(head) else {
+            return Ok(Vec::new());
         };
-        let commit = &review.review.commit;
-        Ok(Some(SinceApproval {
-            changed: git::changed(&self.root, commit, head)?,
-            filed: self.filed(commit, head)?,
-            reviewed: self.reader.item(commit, &record.item.id)?,
-            head: self.reader.item(head, &record.item.id)?,
-        }))
-    }
-
-    /// The records that only file a new item between the commits `from`
-    /// and `to`: each is added since, is not on the base's tip, and is open
-    /// as `to` holds it. One that does not read files nothing.
-    fn filed(&mut self, from: &str, to: &str) -> Result<Vec<String>> {
-        let mut filed = Vec::new();
-        for path in git::added(&self.root, from, to)? {
-            let Some(id) = item_of_record(&path) else {
-                continue;
-            };
-            if !matches!(self.reader.item(&self.base_tip, id), Ok(None)) {
-                continue;
-            }
-            let added = self.reader.item(to, id).ok().flatten();
-            if added.is_some_and(|dir| dir.item.status == Status::Open) {
-                filed.push(path);
-            }
-        }
-        Ok(filed)
+        let reviewed = self.reader.item(&review.review.commit, &head.item.id)?;
+        Ok(requirements(head, review, reviewed.as_ref()))
     }
 
     /// What the checkout holds that no commit does and `merge` would leave
