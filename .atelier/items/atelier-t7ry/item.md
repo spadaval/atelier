@@ -25,7 +25,7 @@ Preserve Atelier's "clipboard" accountability after removing item code staleness
 - [ ] `atelier-core` computes non-blocking post-approval branch changes relative to the approving review's `review.commit` (virtually merging the incorporated base commit into `review.commit`, filtering `.atelier/items/<id>/`, handling landed items via merge parents, and reporting conflicts or missing history explicitly).
 - [ ] Clean `git merge origin/master` commits — including a clean base edit to a different hunk of a file the item also touched, and landed items where the base gained an unrelated file after the item's last sync — report zero post-approval changes.
 - [ ] `atelier merge` output and `atelier show` surface the non-blocking post-approval change summary when present, and `atelier-core` exposes the view data cleanly for `atelier-desk` (`atelier-nct8`).
-- [ ] Deterministic Rust tests cover clean base merges (including same-file disjoint hunks), post-approval conditional/CI edits, landed items, and conflict/missing-history reporting; `cargo test --workspace` passes.
+- [ ] Deterministic Rust tests cover clean base merges (including same-file disjoint hunks), post-approval conditional/CI edits, landed items, and conflict/missing-history reporting; `cargo test --workspace`, `atelier check`, and local `./evals/agent-factory/test.sh` pass against the built binary.
 
 ## Scope
 

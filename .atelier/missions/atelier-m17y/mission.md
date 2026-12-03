@@ -5,7 +5,7 @@ id: atelier-m17y
 title: Conditional approvals and removing item approval staleness
 status: open
 labels: []
-lead: null
+lead: mcp:c172b764-9431-4443-9001-f8aa717f2eaa
 planners:
 - 04ce54ea-ef30-4742-8b16-2700c0e2297b
 created_at: 2026-12-03T22:19:41.046136937Z
