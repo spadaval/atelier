@@ -50,15 +50,20 @@ that branch before locking the plan:
 A small mission needs only `mission.md`. A larger or higher-risk mission splits
 into up to four files in `.atelier/missions/<id>/` with zero duplication:
 
-- `mission.md` (frozen human contract): Why, Outcome, **Definition of Done** in
-  `## Success criteria` (each line naming its objective check — command, test
-  suite, benchmark, or rubric — plus any subjective walkthrough the human will
-  judge, and explicitly stating what will still not run or be proven at close),
-  Scope (separating **Enablers** — platform, fixture, or harness fixes needed
-  first — from **Delivery** items, and naming what is out), and **Authority**
-  (default human-only limits — credentials, spend, security/data loss, product
-  direction — plus any off-limits shortcuts stricter than normal development,
-  such as no mocked passes or third-party shortcuts in an eval/benchmark).
+- `mission.md` (frozen human contract):
+  - **Why & Outcome:** Whose direction started the mission and what will be
+    true when it closes.
+  - **Definition of Done (`## Success criteria`):** Each line names its
+    objective check (command, test suite, benchmark, or rubric), alongside any
+    subjective walkthrough the human will judge. State explicitly what will
+    still not run or be proven when the mission closes.
+  - **Scope:** Separate **Enablers** (platform, fixture, or harness fixes
+    needed first) from **Delivery** items, and name what is explicitly out of
+    scope.
+  - **Authority:** Name default human-only limits (credentials, spend,
+    security/data loss, product direction) plus any off-limits shortcuts
+    stricter than normal development, such as no mocked passes or third-party
+    shortcuts in an eval or benchmark.
 - `decisions.md` (optional, living): The 2–5 real forks, options, tradeoffs,
   and decisions with rationale.
 - `design.md` (optional, frozen human contract): UX flows, layouts, and
@@ -77,10 +82,12 @@ on backlog branches as code lands without plan review.
 
 Write `mission.md` as outcomes and item order (Enablers, Walking Skeleton,
 Delivery), not step-by-step procedures — put verified technical contracts in
-`architecture.md` and let each item own its implementation. Give items that
-start first checkable `Done when` lines; give later items that build on
-unlanded work their Goal and what they owe the Outcome, leaving the detailed
-checklist for the lead once earlier work lands ([roles/lead.md](lead.md)).
+`architecture.md` and let each item own its implementation. A plan that
+prescribes step-by-step procedures draws findings about the procedure instead
+of the outcome. Give items that start first checkable `Done when` lines; give
+later items that build on unlanded work their Goal and what they owe the
+Outcome, leaving the detailed checklist for the lead once earlier work lands
+([roles/lead.md](lead.md)).
 
 ## Plan Review Rounds
 
