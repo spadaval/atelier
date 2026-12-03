@@ -336,7 +336,7 @@ fn new_from_writes_neither_the_item_nor_the_taken_line_when_one_cannot_be_writte
 }
 
 #[test]
-fn a_settlement_on_an_approved_items_branch_is_a_change_its_merge_sends_back_to_review() {
+fn a_settlement_on_an_approved_items_branch_reaches_the_base_with_its_merge() {
     let scratch = with_done(&[(ID, "open")]);
     let root = scratch.root();
     assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
@@ -371,9 +371,12 @@ fn a_settlement_on_an_approved_items_branch_is_a_change_its_merge_sends_back_to_
         ],
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(run.stdout.contains(
-        "Once committed, it reaches the base when demo-ab12 merges. It is outside demo-ab12's directory"
-    ), "{}", run.stdout);
+    assert!(
+        run.stdout
+            .contains("Once committed, it reaches the base when demo-ab12 merges."),
+        "{}",
+        run.stdout
+    );
     assert_eq!(listed(&root), ["demo-d0ne/1-aaaa.1", "demo-d0ne/1-aaaa.4"]);
     checked(&root);
     shell(&root, then(&run.stdout));
@@ -383,19 +386,6 @@ fn a_settlement_on_an_approved_items_branch_is_a_change_its_merge_sends_back_to_
         "    1-aaaa.2 (defer, dropped by t1: The help was rewritten.): Old wording in the help\n"
     ), "{}", run.stdout);
 
-    let run = atelier(&root, "t1", &["merge"]);
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    assert!(
-        run.stderr.contains(&format!("(changed: {REVIEW})")),
-        "{}",
-        run.stderr
-    );
-    assert!(
-        run.stderr
-            .ends_with(&format!("Then: atelier submit\n{SKIP}")),
-        "{}",
-        run.stderr
-    );
     // An item done on the base after the branch was made is not in this
     // checkout, so nothing of it is listed or settled here.
     let base = scratch.worktree("base");
@@ -421,6 +411,9 @@ fn a_settlement_on_an_approved_items_branch_is_a_change_its_merge_sends_back_to_
         .contains("A review of demo-l8tr has a finding 1-cccc.1 (none does)"));
     // The base has not settled the branch's finding until the branch merges.
     assert_eq!(listed(&base).len(), 4);
+    let run = atelier(&root, "t1", &["merge"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(git(&root, &["show", &format!("main:{REVIEW}")]).contains("The help was rewritten."));
 }
 
 /// A merge leaves the item's record as the branch had it, approved, and the

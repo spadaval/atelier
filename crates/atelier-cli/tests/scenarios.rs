@@ -1112,7 +1112,7 @@ fn later_rounds_carry_each_open_finding_under_its_latest_name_until_it_closes() 
         .stdout
         .contains("Status: approved since "));
 
-    // The approval goes stale and the item is submitted again: round 4
+    // The holder chooses to submit the edited item again: round 4
     // opens, with nothing left to carry.
     fs::write(root.join("hello.txt"), "hello!\n").unwrap();
     git(&root, &["commit", "-qam", "Change the greeting"]);

@@ -20,12 +20,7 @@ const WAIT: &str = "touch \"$MERGE_MARK\"; \
 /// A scratch repository whose base config has `config` added, and whose
 /// item t1 started, changed with `change` and submitted.
 fn submitted_with(config: &str, change: impl Fn(&Path)) -> Scratch {
-    submitted_among(&[(ID, "open")], config, change)
-}
-
-/// [`submitted_with`], of a base that holds `items`.
-fn submitted_among(items: &[(&str, &str)], config: &str, change: impl Fn(&Path)) -> Scratch {
-    let scratch = Scratch::new(items);
+    let scratch = Scratch::new(&[(ID, "open")]);
     let root = scratch.root();
     if !config.is_empty() {
         append(&root, ".atelier/config.toml", config);
@@ -260,138 +255,61 @@ fn merge_says_how_many_merge_checks_passed_or_that_none_is_configured() {
     }
 }
 
-/// Changes the approved item with `change`, commits it, and checks that
-/// `merge` changes nothing, says `said` changed since round 1 and to run
-/// `submit`, and that `status` says the same.
-fn stale_after(change: impl Fn(&Path), said: &str) {
-    stale_in(approved(), change, said);
-}
-
-/// [`stale_after`], in `scratch`.
-fn stale_in(scratch: Scratch, change: impl Fn(&Path), said: &str) {
-    let root = scratch.root();
-    let reviewed = git(&root, &["show", &format!("{ID}:{}", review_of(&root, 1).1)]);
-    let reviewed = front(&reviewed, "commit");
-    change(&root);
-    git(&root, &["add", "-A"]);
-    git(&root, &["commit", "-qm", "Change after approval"]);
-    let before = state(&root);
-
-    let run = merge(&root, "t1", &[]);
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    let needs = format!(
-        "To merge it:\n  [ ] The approval still covers the head: since {}, which round 1 reviewed, nothing but new items changed outside this item's directory, nor its Goal, Done when or Scope (changed: {said})\n\
-         What changed needs a fresh review, so send it back to review.\nThen: atelier submit\n",
-        &reviewed[..7]
-    );
-    assert_eq!(
-        run.stderr,
-        format!("`atelier merge` refused; nothing changed.\n{needs}{SKIP}")
-    );
-    assert_eq!(state(&root), before);
-    let status = atelier(&root, "t1", &["status"]).stdout;
-    let since = status
-        .split("Status: approved since ")
-        .nth(1)
-        .unwrap_or_default();
-    assert!(since.ends_with(&format!("\n{needs}")), "{status}");
-    // The way out it names works.
-    assert_eq!(atelier(&root, "t1", &["submit"]).code, 0);
-}
-
 #[test]
-fn a_source_change_after_approval_makes_it_stale() {
-    stale_after(
-        |root| fs::write(root.join("hello.txt"), "hello!\n").unwrap(),
-        "hello.txt",
-    );
-}
-
-#[test]
-fn a_config_change_after_approval_makes_it_stale() {
-    stale_after(
-        |root| {
-            append(
-                root,
-                ".atelier/config.toml",
-                "\n[[merge_check]]\nrun = \"true\"\n",
-            )
-        },
-        ".atelier/config.toml",
-    );
-}
-
-#[test]
-fn a_change_to_another_item_after_approval_makes_it_stale() {
-    let path = ".atelier/items/demo-cd34/item.md";
-    let more = |root: &Path| append(root, path, "More.\n");
-    let gone = |root: &Path| fs::remove_file(root.join(path)).unwrap();
-    // An item the base holds: edited, deleted, or put back other than it
-    // was after the review saw it deleted.
-    let held = || {
-        approve(submitted_among(
-            &[(ID, "open"), ("demo-cd34", "open")],
-            "",
-            |_| {},
-        ))
-    };
-    stale_in(held(), more, path);
-    stale_in(held(), gone, path);
-    let deleted = approve(submitted_among(
-        &[(ID, "open"), ("demo-cd34", "open")],
-        "",
-        gone,
-    ));
-    let back = |root: &Path| write_item(root, "demo-cd34", "open", &[], &["t9"], "");
-    stale_in(deleted, back, path);
-    // An item the branch filed and the review saw: edited, or deleted.
-    let file = |root: &Path| write_item(root, "demo-cd34", "open", &[], &[], "");
-    stale_in(approved_with("", file), more, path);
-    stale_in(approved_with("", file), gone, path);
-    // An added record that is not a new item's: one that is not open.
-    for status in ["done", "dropped", "building"] {
-        stale_after(
-            |root| write_item(root, "demo-cd34", status, &[], &[], ""),
-            path,
-        );
-    }
-}
-
-#[test]
-fn what_else_a_filing_commit_holds_still_makes_the_approval_stale() {
-    let notes = ".atelier/items/demo-cd34/notes.md";
-    stale_after(
-        |root| {
-            write_item(root, "demo-cd34", "open", &[], &[], "");
-            fs::write(root.join(notes), "Seen on Linux.\n").unwrap();
-        },
-        notes,
-    );
-    stale_after(
-        |root| {
-            write_item(root, "demo-cd34", "open", &[], &[], "");
-            fs::write(root.join("hello.txt"), "hello!\n").unwrap();
-        },
-        "hello.txt",
-    );
-}
-
-#[test]
-fn a_change_to_this_items_goal_done_when_or_scope_after_approval_makes_it_stale() {
+fn changing_an_approved_requirement_sends_the_holder_back_to_review() {
     for (from, to, heading) in [
         ("Print hello.", "Print hello twice.", "Goal"),
         ("A test covers it.", "Two tests cover it.", "Done when"),
         ("Only hello.", "Hello and goodbye.", "Scope"),
     ] {
-        stale_after(
-            |root| {
-                let path = root.join(item_path(ID));
-                let text = fs::read_to_string(&path).unwrap();
-                fs::write(&path, text.replacen(from, to, 1)).unwrap();
-            },
-            &format!("this item's {heading}"),
-        );
+        let scratch = approved();
+        let root = scratch.root();
+        let path = item_path(ID);
+        fs::write(root.join(&path), read(&root, &path).replace(from, to)).unwrap();
+        git(&root, &["commit", "-qam", "Revise requirement"]);
+        let before = state(&root);
+
+        let run = merge(&root, "t1", &[]);
+        assert_eq!(run.code, 1, "{}", run.stdout);
+        assert_eq!(state(&root), before);
+        let status = atelier(&root, "t1", &["status"]).stdout;
+        for text in [&run.stderr, &status] {
+            assert!(
+                text.contains(&format!("which round 1 approved (changed: {heading})")),
+                "{text}"
+            );
+            assert!(text.contains("Then: atelier submit\n"), "{text}");
+        }
+        assert_eq!(atelier(&root, "t1", &["submit"]).code, 0);
     }
+}
+
+#[test]
+fn a_box_approved_unticked_still_blocks_merge() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
+    append(&root, &item_path(ID), "Partial implementation.\n");
+    let submitted = run(atelier_command(&root, "t1", &["submit"])
+        .env("ATELIER_SKIP", "Send partial work for review")
+        .output()
+        .unwrap());
+    assert_eq!(submitted.code, 0, "{}", submitted.stderr);
+    let _scratch = approve(scratch);
+
+    let before = state(&root);
+    let refused = merge(&root, "t1", &[]);
+    assert_eq!(refused.code, 1, "{}", refused.stdout);
+    let status = atelier(&root, "t1", &["status"]).stdout;
+    for text in [&refused.stderr, &status] {
+        assert!(text.contains("[ ] Done when: A test covers it."), "{text}");
+        assert!(text.contains("Then: atelier submit\n"), "{text}");
+    }
+    assert_eq!(state(&root), before);
+    let skipped = merge_skipping(&root);
+    assert_eq!(skipped.code, 0, "{}", skipped.stderr);
+    assert!(git(&root, &["log", "-1", "--format=%B", "main"])
+        .contains(&trailer("Done when: A test covers it.")));
 }
 
 /// A review of round 1 with no verdict.
@@ -475,15 +393,11 @@ fn merge_judges_the_committed_item_not_the_checkouts() {
     let before = state(&root);
     let run = merge(&root, "t1", &[]);
     assert_eq!(run.code, 1);
-    assert!(
-        run.stderr.contains("(changed: this item's Goal)\n"),
-        "{}",
-        run.stderr
-    );
+    assert!(run.stderr.contains("(changed: Goal)\n"), "{}", run.stderr);
     assert_eq!(state(&root), before);
     // Status judges the same commit, and says the same.
     let status = atelier(&root, "t1", &["status"]).stdout;
-    let said = status.contains("(changed: this item's Goal)\n");
+    let said = status.contains("(changed: Goal)\n");
     assert!(
         said && status.ends_with("Then: atelier submit\n"),
         "{status}"
@@ -610,16 +524,11 @@ fn a_commit_made_after_merge_read_its_facts_is_not_merged() {
     fs::write(&release, "").unwrap();
     let run = run(child.wait_with_output().unwrap());
     wrote_nothing(&scratch, run, &format!("branch {ID}"), &tip);
-    // Run again, it sees the change and says to submit.
+    // The next invocation judges the new head, which the original review allows.
+    let edited = head(&root, ID);
     let again = merge(&root, "t1", &[]);
-    assert_eq!(again.code, 1);
-    assert!(
-        again
-            .stderr
-            .ends_with(&format!("Then: atelier submit\n{SKIP}")),
-        "{}",
-        again.stderr
-    );
+    assert_eq!(again.code, 0, "{}", again.stderr);
+    assert_eq!(head(&root, "main^2"), edited);
 }
 
 #[test]
@@ -1710,24 +1619,55 @@ fn a_merge_check_the_base_gains_during_the_wait_is_run() {
 }
 
 #[test]
-fn a_branch_that_gains_a_commit_outside_the_item_during_the_wait_is_stale() {
+fn a_code_edit_during_the_wait_needs_ci_on_the_new_head() {
     let forge = Forge::new(Some("ci.yml"));
-    let run = changed_during_the_wait(&forge, |root| {
-        fs::write(root.join("other.txt"), "unreviewed\n").unwrap();
-        git(root, &["add", "other.txt"]);
-        git(root, &["commit", "-qm", "Unreviewed"]);
-    });
     let root = forge.scratch.root();
-    assert_eq!(run.code, 1, "{}", run.stdout);
+    let base = forge.remote("main");
+    let run = changed_during_the_wait(&forge, |root| {
+        append(root, &format!("{ID}.txt"), "Post-approval fix.\n");
+        git(root, &["commit", "-qam", "Fix the output"]);
+    });
+    let edited = head(&root, ID);
+    assert_eq!(run.code, 3, "{}", run.stderr);
     assert!(
-        run.stderr.contains("(changed: other.txt)")
-            && run
-                .stderr
-                .ends_with(&format!("Then: atelier submit\n{SKIP}")),
+        run.stdout.contains(&format!(
+            "CI has not finished on {}, the branch's head: no run of it has started.",
+            &edited[..7]
+        )),
         "{}",
-        run.stderr
+        run.stdout
     );
-    assert_eq!(field(&root, "main", "status"), "open");
+    assert_eq!(forge.remote("main"), base);
+
+    forge.ci(ID, &[(&edited, "completed", Some("success"))]);
+    let run = forge.merge();
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(head(&root, "main^2"), edited);
+}
+
+#[test]
+fn a_base_merge_and_whitespace_fix_after_approval_merge_on_green_ci() {
+    let forge = Forge::new(Some("ci.yml"));
+    let root = forge.scratch.root();
+    let base = forge.scratch.worktree("base");
+    fs::write(base.join("base.txt"), "Change on main.\n").unwrap();
+    on_base(&base, "Advance main");
+    git(&base, &["push", "-q", "origin", "main"]);
+    git(&root, &["merge", "--no-edit", "origin/main"]);
+    append(&root, &format!("{ID}.txt"), "\n");
+    git(&root, &["commit", "-qam", "Fix whitespace"]);
+    let tip = head(&root, ID);
+    let status = forge.atelier(&root, "t1", &["status"]);
+    assert!(
+        status.stdout.ends_with("Then: atelier merge\n"),
+        "{}",
+        status.stdout
+    );
+    forge.ci(ID, &[(&tip, "completed", Some("success"))]);
+    let run = forge.merge();
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(head(&root, "main^2"), tip);
+    assert_eq!(git(&root, &["show", "main:base.txt"]), "Change on main.");
 }
 
 #[test]
@@ -2689,6 +2629,35 @@ fn mission_lead_merges_approved_item_without_holding_it_or_skipping() {
         "expected NotHolder refusal, got: {}",
         refused.stderr
     );
+
+    // The lead sees the same requirements as the holder, including from the base.
+    let base = scratch.worktree("lead");
+    let path = item_path(ID);
+    let approved = read(&root, &path);
+    fs::write(
+        root.join(&path),
+        approved.replace("Only hello.", "More output."),
+    )
+    .unwrap();
+    git(&root, &["commit", "-qam", "Expand scope"]);
+    let summary = atelier(&base, "lead1", &["status"]);
+    assert!(
+        summary
+            .stdout
+            .contains(&format!("{ID} (approved, requirements need review)")),
+        "{}",
+        summary.stdout
+    );
+    let on_branch = atelier(&root, "lead1", &["status"]);
+    assert!(
+        on_branch
+            .stdout
+            .contains("The implementer must run `atelier submit`"),
+        "{}",
+        on_branch.stdout
+    );
+    fs::write(root.join(path), approved).unwrap();
+    git(&root, &["commit", "-qam", "Restore approved scope"]);
 
     // The mission's lead sees `atelier merge` as next in status and merges cleanly without ATELIER_SKIP.
     let status = atelier(&root, "lead1", &["status"]);

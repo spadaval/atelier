@@ -158,7 +158,7 @@ fn an_item_filed_on_an_items_branch_is_proposed_until_that_merges_and_then_open(
         format!(
             "Created open item {found}, with empty Goal, Done when and Scope sections to write.\n\
              Wrote, and did not commit:\n  {path}\n\
-             Write it, then commit it: it reaches the base when {ID} merges, and filing it makes no approval of {ID} stale.\n\
+             Write it, then commit it: it reaches the base when {ID} merges.\n\
              Then: git add -- {path} && git commit -m \"Plan {found}\" -- {path}\n"
         )
     );

@@ -754,9 +754,8 @@ fn led_line(entry: &Entry) -> String {
     } else if entry.startable() {
         facts.push("can start now".into());
     }
-    let stale = |c: &Condition| matches!(c, Condition::Stale { .. });
-    if entry.status == Status::Approved && entry.needs.iter().any(stale) {
-        facts.push("approval gone stale, back to review".into());
+    if entry.status == Status::Approved && entry.needs.iter().any(Condition::requires_resubmit) {
+        facts.push("requirements need review".into());
     }
     if let Some(on) = &entry.on {
         facts.push(format!("on {on}"));
