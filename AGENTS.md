@@ -92,7 +92,8 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
 - The T3 Code extension, which shows the Desk inside T3 Code:
   `t3-extension/README.md`, and `t3-extension/AGENTS.md` for how to write its
   code.
-- Agent Factory's evals: `evals/agent-factory`.
+- Agent Factory's constitution and authoring rules:
+  `docs/product/agent-factory.md`; its evals: `evals/agent-factory`.
 
 ## Command References
 

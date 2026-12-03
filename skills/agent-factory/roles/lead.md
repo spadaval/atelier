@@ -86,13 +86,12 @@ Start each mission with a fresh lead thread and keep delivery moving:
 
 On long missions (roughly every 8–10 merged items, or whenever `status`'s pace
 line shows rising rounds, repeated rewrites, or stalled items), pause new
-starts and run a fresh-eyes check — either a fresh read-only thread or a clean
-handoff to a new lead via `atelier lead <mission>` on a backlog branch. That
-thread reads `mission.md` (`Why`, `Outcome`, `Success criteria`, `Authority`)
-before `notes.md` or item reports, checks what actually runs on the base
-today, and names any drift loop (items fixing prior items, polishing
-non-outcome paths, deferring the hard part). Reshape, reorder, or drop
-remaining items from what it finds before continuing.
+starts and run a mission checkpoint following
+[procedures/checkpoint.md](../procedures/checkpoint.md) — either by delegating
+an advisory read-only pass to a fresh (ideally cross-lab) thread, or by
+handing off cleanly to a fresh lead via `atelier lead <mission>` on a backlog
+branch. Reshape, reorder, or drop remaining items from what it finds before
+continuing.
 
 ## Closing the Mission
 

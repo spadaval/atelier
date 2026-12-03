@@ -9,7 +9,8 @@
   [its API](architecture/desk.md).
 - [Agent Factory](../skills/agent-factory/SKILL.md): how agents decide, by
   role. Its one copy is `skills/agent-factory`, and agents load the installed
-  skill.
+  skill. Its beliefs and authoring rules live in
+  [the Agent Factory constitution](product/agent-factory.md).
 - [Agent Factory's evals](../evals/agent-factory/README.md): the scenarios
   that judge the skill, and their recorded results.
 - [Engineering standards](architecture/quality/standards.md).
