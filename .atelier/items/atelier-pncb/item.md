@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-pncb
 title: 'Tighten Agent Factory skill: slim SKILL.md, strip repo hardcodes, and add mission close-out, drift, and planning rules'
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
