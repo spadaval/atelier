@@ -178,6 +178,10 @@ pub struct MissionPage {
     pub documents: Vec<Document>,
     pub items: Vec<ItemRow>,
     pub plan_reviews: Vec<Review>,
+    /// Each unmerged change to its plan, with where its review stands for
+    /// the merge: the branch that proposes it, or, once it is agreed, each
+    /// branch that amends it.
+    pub plan_changes: Vec<PlanStanding>,
     /// Its lead, the reviewers of its plan reviews, and every agent of
     /// each of its items, naming the item.
     pub threads: Vec<Agent>,
@@ -294,13 +298,88 @@ pub struct FindingRow {
     pub decided: Option<Outcome>,
     pub settlement: Option<Settlement>,
     pub text: Option<String>,
-    /// A fix-now finding nothing has closed.
+    /// A fix-now finding nothing has closed: no later round, no fix its
+    /// merge accepted, and, in a plan review, no answer of the planner's.
     pub open: bool,
     /// The fix commit accepted at merge under a conditional approval.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub discharged_in: Option<String>,
+    /// In a plan review, the planner's answer to it, which closes it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub answer: Option<PlanAnswer>,
     pub deferred: bool,
+}
+
+/// A planner's answer to a fix-now finding of a plan review, as the
+/// mission's `## Plan responses` holds it (`atelier respond`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum PlanAnswer {
+    /// The plan was changed, in this commit.
+    Fixed { commit: String },
+    /// The plan was not changed, and why.
+    Declined { reason: String },
+}
+
+/// Where the review of one change to a mission's plan stands for its
+/// merge, as `atelier merge` judges it: a proposed plan needs two
+/// independent verdicts on its first round, an amendment of an agreed
+/// plan one, and each needs the planner's answer to every fix-now finding
+/// of that round. A later round advises and changes none of it.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct PlanStanding {
+    /// The ref the change was read from: the branch, or
+    /// `<remote>/<branch>`.
+    pub branch: String,
+    /// Whether it amends an agreed mission, rather than proposes one.
+    pub amendment: bool,
+    /// The round its merge is judged on: a proposal's first, an
+    /// amendment's own.
+    pub round: u32,
+    /// That round's reviews, each with whether its verdict counts.
+    pub reviews: Vec<StandingReview>,
+    /// How many of them count, and how many the merge needs.
+    pub counted: usize,
+    pub required: usize,
+    /// How many of that round's fix-now findings the planner answered
+    /// `fixed in <commit>`.
+    pub fixed: usize,
+    /// Those the planner declined, each with the reason.
+    pub declined: Vec<DeclinedFinding>,
+    /// Those with no answer yet, which hold the merge.
+    pub unanswered: Vec<FindingMark>,
+    /// What of the plan changed since the first review that counts. It
+    /// needs no new review.
+    pub changed: Vec<String>,
+    /// Whether `merge` would find its reviews and answers complete. CI
+    /// and the merge checks are judged by `merge` alone.
+    pub ready: bool,
+}
+
+/// A review of the round a plan change's merge is judged on.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct StandingReview {
+    pub name: String,
+    pub reviewer: Option<String>,
+    pub verdict: Option<Verdict>,
+    /// Why its verdict does not count toward the merge; `null` when it
+    /// does.
+    pub not_counted: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct FindingMark {
+    pub name: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct DeclinedFinding {
+    pub name: String,
+    pub title: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -927,14 +1006,24 @@ pub struct ProposedRepo {
     pub changes: Vec<RecordChanges>,
 }
 
+/// One change to a mission's plan on a branch not merged: the plan of a
+/// mission not yet agreed, or an amendment of an agreed one.
 #[derive(Debug, Clone, Serialize, TS)]
 pub struct ProposedPlan {
     pub mission: MissionRow,
-    /// An agreed mission whose own unmerged branch changes it, rather than
-    /// a plan not yet agreed.
+    /// An unmerged branch changes the plan of an agreed mission, rather
+    /// than proposes one: `merge`'s rule, so a backlog branch amends as
+    /// the mission's own branch does, and a branch that changes none of
+    /// the plan does not.
     pub amends: bool,
+    /// The pull request of the branch the change is on.
     pub pull_request: Option<PrMark>,
+    /// The verdicts of its latest round of plan review, as the branch
+    /// holds them.
     pub round: Option<RoundMark>,
+    /// Where its review stands for the merge; `null` for an old `draft`
+    /// on the base, which no branch proposes.
+    pub standing: Option<PlanStanding>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -1028,6 +1117,23 @@ pub struct DisputedRepo {
     pub fetched: FetchMark,
     pub rebuttals: Vec<RebuttalRow>,
     pub plans: Vec<SplitRoundRow>,
+    /// Each plan-review finding its planner declined.
+    pub declined: Vec<DeclinedRow>,
+}
+
+/// A fix-now finding of a plan review that the planner answered
+/// `declined`, with the reason: the plan merged, or will, without the
+/// change the reviewer asked for.
+#[derive(Debug, Clone, Serialize, TS)]
+pub struct DeclinedRow {
+    pub mission: String,
+    pub finding: String,
+    pub title: String,
+    pub reason: String,
+    /// The reviewer who raised it.
+    pub raised_by: Option<Side>,
+    /// The planner who last planned the mission.
+    pub planner: Option<Side>,
 }
 
 /// A finding its implementer rebutted, and what the next round made of it.

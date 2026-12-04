@@ -19,6 +19,7 @@ import type { RequestError } from "../host/api";
 import { useDeskReads, type DeskAnswer } from "../react/desk";
 import { Badge } from "../t3/ui/badge";
 import { Button } from "../t3/ui/button";
+import { planNotes } from "../mission/model";
 import * as m from "./model";
 import { dotClass, Heading, MissionGlyph, Note, Row, StatusDot } from "./parts";
 import { ProjectGlance } from "./ProjectGlance";
@@ -343,7 +344,7 @@ function MissionHold({ tie, page, proposed, actions }: { tie: Tie; page: Mission
         action={proposed ? "a proposed plan: open its record page" : "open the mission page"}
       />
       <p className="text-muted-foreground text-xs">
-        This thread {m.VERBS[tie.role][0]} this mission{proposed ? ", a plan still proposed" : ""}.
+        This thread {m.VERBS[tie.role][0]} this mission{proposed ? ", a plan still proposed" : ""}.{page ? planNotes(page).map((note) => ` ${note}`) : null}
       </p>
       {page ? <ScopeBar counts={counts} /> : null}
       {open.length > 0 ? (

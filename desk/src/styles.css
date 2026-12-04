@@ -1790,6 +1790,14 @@ button.pane-label:hover {
 .findings summary .glyph {
   margin-top: 2px;
 }
+/* A fate that carries a reason, as a declined or dropped finding's, wraps rather than run off its row. */
+.findings summary > .tag {
+  height: auto;
+  min-height: 20px;
+  max-width: 44ch;
+  padding-block: 1px;
+  white-space: normal;
+}
 .findings .f-title {
   display: block;
   font-size: 13px;
@@ -1958,6 +1966,7 @@ button.pane-label:hover {
   .findings summary > .tag {
     grid-column: 2;
     justify-self: start;
+    max-width: 100%;
   }
 }
 
@@ -2380,6 +2389,14 @@ a.q:hover {
   margin: 0 0 10px;
   font-size: 13px;
   color: var(--ink-2);
+}
+
+/* A change to a plan that waits to merge: what stands, and what it waits for. */
+.standing {
+  margin: 0 0 14px;
+}
+.standing .round {
+  margin-bottom: 0;
 }
 
 /* Record changes on a branch, and work in motion. */

@@ -198,6 +198,24 @@ export function summary(page: MissionPage, workers: Worker[]): { work: string; w
   return warn.length ? { work: workText, warn: `${capital(list(warn))}.`, needs: true } : { work: workText, warn: "Nothing needs you.", needs: false };
 }
 
+/**
+ * A sentence for each change to the mission's plan that has not merged, saying whether it can: a
+ * proposed plan's own, or, for an agreed mission, each amendment by its branch. The Desk judges it
+ * as `atelier merge` does (`plan_changes`): two verdicts that count on a proposal's first round, one
+ * on an amendment, and the planner's answer to each fix-now finding of that round. The words are
+ * the Desk's own (desk/src/lib/plan.ts), restated as `span` is. The extension updates apart from
+ * the Desk, and a Desk from before `plan_changes` sends none.
+ */
+export function planNotes(page: MissionPage): string[] {
+  return (page.plan_changes ?? []).map((s) => {
+    const waits: string[] = [];
+    if (s.required > s.counted) waits.push(count(s.required - s.counted, "more review", "more reviews"));
+    if (s.unanswered.length) waits.push(count(s.unanswered.length, "answer from its planner", "answers from its planner"));
+    const stands = s.ready ? "is ready to merge" : `waits for ${list(waits)}`;
+    return `${s.amendment ? "An amendment of its plan" : "Its plan"} on ${s.branch} ${stands}.`;
+  });
+}
+
 /** *At work*: each live thread not already under *Needs you*. One not read yet is listed as such, not as working. */
 export const atWork = (workers: Worker[]) => workers.filter((w) => !w.waiting && !w.quiet);
 

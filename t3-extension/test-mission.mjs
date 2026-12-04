@@ -82,6 +82,11 @@ try {
     assert.equal(await read(`text(p.querySelector('[data-state]'))`), 'Running');
     assert.match(await read(`text(p)`), /1 of 11 merged/);
     assert.equal(await read(`text(p.querySelector('[data-summary]'))`), 'Two items are being built, one is in review, one is approved with open conditions and one is merging. One item waits on you and one thread has been quiet for 47m.');
+    // Each branch that amends the plan, and whether merge would find its review and answers complete.
+    assert.deepEqual(await read(`[...p.querySelectorAll('[data-plan-change]')].map(n => text(n))`), [
+      'An amendment of its plan on origin/atelier-rm01 waits for one answer from its planner.',
+      'An amendment of its plan on origin/backlog/rm01-scope is ready to merge.',
+    ]);
     assert.deepEqual(await rows('needs-you'), ['item:atelier-r001', 'thread:thread:quiet']);
     assert.match(await read(`text(p.querySelector('[data-row="item:atelier-r001"]'))`), /atelier-r001 is labelled needs-human\. One item waits behind it\.Open item$/);
     assert.match(await read(`text(p.querySelector('[data-row="thread:thread:quiet"]'))`), /^Draw the lanes from commit subjectsReviewer has been quiet for 47m\. Last: \$ cargo nextest runOpen reviewer$/);
@@ -186,6 +191,7 @@ try {
   await open('calm');
   await check('running, with nothing needing the human: no Needs you section, and the sentence says so', async () => {
     assert.equal(await read(`p.querySelector('[data-section="needs-you"]')`), null);
+    assert.equal(await read(`p.querySelector('[data-plan-change]')`), null);
     assert.equal(await read(`text(p.querySelector('[data-summary]'))`), 'One item is being built. Nothing needs you.');
     assert.deepEqual(await rows('at-work'), ['thread:thread:calm']);
   });

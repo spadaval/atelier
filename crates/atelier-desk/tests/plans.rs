@@ -1,0 +1,343 @@
+//! Where the review of a plan stands for its merge, as the Desk serves it:
+//! a proposal's first round of two independent verdicts and the planner's
+//! answer to each of its fix-now findings, an amendment's one review, and
+//! a later round that advises. Each repository is built commit by commit,
+//! since a review counts only for a commit its branch holds.
+
+use atelier_desk::{router_for, Config, Desk};
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use axum::Router;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+/// An agreed mission, open on the base.
+const AGREED: &str = "demo-aaaa";
+/// A plan proposed on its own branch.
+const PLAN: &str = "demo-pppp";
+
+fn git(at: &Path, args: &[&str]) -> String {
+    let output = Command::new("git").current_dir(at).args(args).output();
+    let output = output.unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_string()
+}
+
+fn write(root: &Path, path: &str, text: &str) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn mission_path(id: &str) -> String {
+    format!(".atelier/missions/{id}/mission.md")
+}
+
+/// Mission `id`, planned by `p1`, with `why` as its Why and `rest` after
+/// its Outcome.
+fn mission(root: &Path, id: &str, why: &str, rest: &str) {
+    let text = format!(
+        "---\nschema: atelier.mission\nschema_version: 3\nid: {id}\ntitle: Mission {id}\n\
+         status: open\nlabels: []\nlead: null\nplanners:\n- p1\n\
+         created_at: 2026-12-01T09:00:00Z\n---\n## Why\n\n{why}\n\n## Outcome\n\nIt works.\n{rest}"
+    );
+    write(root, &mission_path(id), &text);
+}
+
+/// Review `name` of mission `id`'s plan, by `reviewer`, of `commit`.
+fn review(root: &Path, id: &str, name: &str, reviewer: &str, commit: &str, rest: &str) {
+    let (round, _) = name.split_once('-').unwrap();
+    let text = format!(
+        "---\nschema: atelier.review\nschema_version: 3\nround: {round}\ncommit: {commit}\n\
+         reviewers:\n- {reviewer}\nmodel: model-of-{reviewer}\n{rest}"
+    );
+    let path = format!(".atelier/missions/{id}/reviews/{name}.md");
+    write(root, &path, &text);
+}
+
+fn verdict(verdict: &str, findings: &str) -> String {
+    format!("verdict: {verdict}\ncreated_at: 2026-12-01T10:00:00Z\n---\n\n## Summary\n\nRead.\n{findings}")
+}
+
+fn commit(root: &Path, message: &str) -> String {
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", message]);
+    git(root, &["rev-parse", "HEAD"])
+}
+
+struct Served {
+    _dir: TempDir,
+    root: PathBuf,
+    app: Router,
+}
+
+/// A repository whose `main` holds AGREED, served as `demo` with `main`
+/// out.
+fn serve() -> Served {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().join("repos/demo");
+    fs::create_dir_all(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    git(&root, &["config", "user.name", "b"]);
+    git(&root, &["config", "user.email", "b@b"]);
+    let config = "schema_version = 3\nslug = \"demo\"\nbase_branch = \"main\"\n";
+    write(&root, ".atelier/config.toml", config);
+    mission(&root, AGREED, "Because.", "");
+    commit(&root, "Plan");
+    let mut config: Config = toml::from_str("caller = \"ada\"\nroots = []\n").unwrap();
+    config.roots = vec![dir.path().join("repos")];
+    Served {
+        app: router_for(Desk::new(config)),
+        root,
+        _dir: dir,
+    }
+}
+
+async fn ok(app: &Router, uri: &str) -> Value {
+    let request = Request::builder().uri(uri).header("host", "localhost:3780");
+    let request = request.body(Body::empty()).unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await;
+    let body: Value = serde_json::from_slice(&body.unwrap()).unwrap_or(Value::Null);
+    assert_eq!(status, StatusCode::OK, "{uri}: {body}");
+    body
+}
+
+/// The plans `/api/proposed` lists for mission `id`.
+async fn plans(app: &Router, id: &str) -> Vec<Value> {
+    let proposed = ok(app, "/api/proposed").await;
+    let plans = proposed["repos"][0]["plans"].as_array().unwrap().iter();
+    plans
+        .filter(|p| p["mission"]["id"] == id)
+        .cloned()
+        .collect()
+}
+
+async fn standing(app: &Router, id: &str) -> Value {
+    let plans = plans(app, id).await;
+    assert_eq!(plans.len(), 1, "{plans:?}");
+    plans[0]["standing"].clone()
+}
+
+const FINDINGS: &str =
+    "\n## Finding 1: The Outcome names no test\nRecommendation: fix now\nName one.\n\
+    \n## Finding 2: Split the second item\nRecommendation: fix now\nIt is two.\n\
+    \n## Finding 3: Tidy the wording\nRecommendation: defer\nLater.\n";
+
+#[tokio::test]
+async fn a_proposal_merges_on_two_first_round_verdicts_and_an_answer_to_each_finding() {
+    let served = serve();
+    let (root, app) = (&served.root, &served.app);
+    git(root, &["switch", "-qc", PLAN]);
+    mission(root, PLAN, "Ada asked.", "");
+    let planned = commit(root, "Plan the plan");
+    let none = standing(app, PLAN).await;
+    assert_eq!(
+        (&none["counted"], &none["required"], &none["ready"]),
+        (&json!(0), &json!(2), &json!(false)),
+        "{none}"
+    );
+    assert_eq!(none["amendment"], false);
+    assert_eq!(none["branch"], PLAN);
+
+    // One verdict counts, and a planner's own does not.
+    review(
+        root,
+        PLAN,
+        "1-aaaa",
+        "r1",
+        &planned,
+        &verdict("approve", ""),
+    );
+    review(
+        root,
+        PLAN,
+        "1-bbbb",
+        "p1",
+        &planned,
+        &verdict("approve", ""),
+    );
+    commit(root, "Review");
+    let one = standing(app, PLAN).await;
+    assert_eq!((&one["counted"], &one["ready"]), (&json!(1), &json!(false)));
+    assert_eq!(one["reviews"][0]["not_counted"], Value::Null, "{one}");
+    assert_eq!(
+        one["reviews"][1]["not_counted"],
+        "its reviewer is a planner of the mission"
+    );
+
+    // Two count, whatever each says; the fix-now findings hold the merge
+    // until each is answered, and the deferred one never does.
+    let changes = verdict("changes", FINDINGS);
+    review(root, PLAN, "1-bbbb", "r2", &planned, &changes);
+    commit(root, "Review again");
+    let unanswered = standing(app, PLAN).await;
+    assert_eq!(
+        (&unanswered["counted"], &unanswered["ready"]),
+        (&json!(2), &json!(false)),
+        "{unanswered}"
+    );
+    assert_eq!(
+        unanswered["unanswered"],
+        json!([
+            {"name": "1-bbbb.1", "title": "The Outcome names no test"},
+            {"name": "1-bbbb.2", "title": "Split the second item"},
+        ])
+    );
+    let page = ok(app, &format!("/api/repos/demo/missions/{PLAN}")).await;
+    let open = |page: &Value| -> Vec<Value> {
+        let findings = page["plan_reviews"][1]["findings"].as_array().unwrap();
+        findings.iter().map(|f| f["open"].clone()).collect()
+    };
+    assert_eq!(open(&page), [json!(true), json!(true), json!(false)]);
+
+    // Answered: one fixed, one declined. An unfinished second round
+    // advises, and takes nothing back.
+    let answers = format!(
+        "\n## Plan responses\n\n- 1-bbbb.1: fixed in {planned}\n- 1-bbbb.2: declined: It is one change\n"
+    );
+    mission(root, PLAN, "Ada asked, and why.", &answers);
+    let fixed = commit(root, "Answer the review");
+    review(
+        root,
+        PLAN,
+        "2-cccc",
+        "r3",
+        &fixed,
+        "verdict: null\ncreated_at: 2026-12-01T11:00:00Z\n---\n",
+    );
+    commit(root, "Open a second round");
+    let plan = &plans(app, PLAN).await[0];
+    let ready = &plan["standing"];
+    assert_eq!(
+        (&ready["ready"], &ready["round"], &ready["fixed"]),
+        (&json!(true), &json!(1), &json!(1)),
+        "{ready}"
+    );
+    assert_eq!(
+        ready["declined"],
+        json!([{"name": "1-bbbb.2", "title": "Split the second item", "reason": "It is one change"}])
+    );
+    assert_eq!(ready["unanswered"], json!([]));
+    assert_eq!(ready["changed"], json!(["its Why"]), "{ready}");
+    assert_eq!(
+        plan["round"]["round"], 2,
+        "the latest round is shown beside it"
+    );
+
+    let page = ok(app, &format!("/api/repos/demo/missions/{PLAN}")).await;
+    assert_eq!(page["plan_changes"], json!([ready]), "{page}");
+    assert_eq!(open(&page), [json!(false), json!(false), json!(false)]);
+    let findings = &page["plan_reviews"][1]["findings"];
+    assert_eq!(
+        findings[0]["answer"],
+        json!({"kind": "fixed", "commit": planned})
+    );
+    assert_eq!(
+        findings[1]["answer"],
+        json!({"kind": "declined", "reason": "It is one change"})
+    );
+    assert_eq!(findings[2].get("answer"), None, "{findings}");
+
+    let disputed = ok(app, "/api/disputed").await;
+    let declined = &disputed["repos"][0]["declined"];
+    assert_eq!(declined.as_array().unwrap().len(), 1, "{disputed}");
+    assert_eq!(
+        (
+            &declined[0]["mission"],
+            &declined[0]["finding"],
+            &declined[0]["reason"]
+        ),
+        (&json!(PLAN), &json!("1-bbbb.2"), &json!("It is one change"))
+    );
+    assert_eq!(declined[0]["title"], "Split the second item");
+    assert_eq!(declined[0]["raised_by"]["identity"], "r2");
+    assert_eq!(declined[0]["raised_by"]["model"], "model-of-r2");
+    assert_eq!(declined[0]["planner"]["identity"], "p1");
+
+    // Once it merges it is agreed: nothing of its plan waits, and its
+    // answered findings stay closed.
+    git(root, &["switch", "-q", "main"]);
+    git(
+        root,
+        &["merge", "-q", "--no-ff", "-m", "Merge the plan", PLAN],
+    );
+    git(root, &["branch", "-qd", PLAN]);
+    assert!(plans(app, PLAN).await.is_empty());
+    let page = ok(app, &format!("/api/repos/demo/missions/{PLAN}")).await;
+    assert_eq!(page["mission"]["state"], "open", "{page}");
+    assert_eq!(page["plan_changes"], json!([]));
+    assert_eq!(open(&page), [json!(false), json!(false), json!(false)]);
+    let disputed = ok(app, "/api/disputed").await;
+    assert_eq!(disputed["repos"][0]["declined"][0]["finding"], "1-bbbb.2");
+}
+
+#[tokio::test]
+async fn an_amendment_is_a_branch_that_changes_an_agreed_plan_and_needs_one_review() {
+    let served = serve();
+    let (root, app) = (&served.root, &served.app);
+    // A backlog branch that changes the agreed plan amends it.
+    git(root, &["switch", "-qc", "backlog/amend"]);
+    mission(root, AGREED, "Because, and more.", "");
+    let amended = commit(root, "Amend the plan");
+    // The mission's own branch changes its record and none of its plan.
+    git(root, &["switch", "-qc", AGREED, "main"]);
+    let led = fs::read_to_string(root.join(mission_path(AGREED))).unwrap();
+    write(
+        root,
+        &mission_path(AGREED),
+        &led.replace("lead: null", "lead: t9"),
+    );
+    commit(root, "Lead");
+    git(root, &["switch", "-q", "main"]);
+
+    let waiting = standing(app, AGREED).await;
+    assert_eq!(waiting["branch"], "backlog/amend", "{waiting}");
+    assert_eq!(
+        (
+            &waiting["amendment"],
+            &waiting["counted"],
+            &waiting["required"]
+        ),
+        (&json!(true), &json!(0), &json!(1))
+    );
+    assert_eq!(waiting["ready"], false);
+    assert_eq!(plans(app, AGREED).await[0]["amends"], true);
+    let proposed = ok(app, "/api/proposed").await;
+    let changes = proposed["repos"][0]["changes"].as_array().unwrap();
+    let own = (changes.iter()).find(|c| c["branch"] == AGREED);
+    let own =
+        own.unwrap_or_else(|| panic!("the mission's own branch is a record change: {proposed}"));
+    assert_eq!(
+        own["records"],
+        json!([{"kind": "mission", "id": AGREED, "title": format!("Mission {AGREED}"), "change": "changed"}])
+    );
+
+    // One independent verdict, with nothing to answer, and it can merge.
+    git(root, &["switch", "-q", "backlog/amend"]);
+    review(
+        root,
+        AGREED,
+        "1-dddd",
+        "r1",
+        &amended,
+        &verdict("approve", ""),
+    );
+    commit(root, "Review the amendment");
+    git(root, &["switch", "-q", "main"]);
+    let reviewed = standing(app, AGREED).await;
+    assert_eq!(
+        (&reviewed["counted"], &reviewed["ready"], &reviewed["round"]),
+        (&json!(1), &json!(true), &json!(1)),
+        "{reviewed}"
+    );
+    // The mission's page reads the base's plan, and says what waits to
+    // change it.
+    let page = ok(app, &format!("/api/repos/demo/missions/{AGREED}")).await;
+    assert_eq!(page["plan_changes"], json!([reviewed]), "{page}");
+}

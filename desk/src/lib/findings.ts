@@ -1,4 +1,5 @@
 import type { FindingRow } from "../api/FindingRow";
+import type { PlanAnswer } from "../api/PlanAnswer";
 import type { Review } from "../api/Review";
 import { recommendationWords, shortCommit } from "./words";
 
@@ -44,6 +45,12 @@ function settled(f: FindingRow): Fate | null {
   return null;
 }
 
+/** A planner's answer to a plan-review finding: it closes the finding, and no reviewer looked again. */
+function answered(answer: PlanAnswer): Fate {
+  if (answer.kind === "fixed") return { words: `Fixed in ${shortCommit(answer.commit)}, by the planner's answer`, tone: "ok" };
+  return { words: `Declined by the planner: ${answer.reason}`, tone: "review" };
+}
+
 /** What a carrying finding says became of the earlier one, at round `round`. */
 function carried(end: Placed): Fate {
   const f = end.finding;
@@ -78,7 +85,9 @@ function carrying(f: FindingRow, was: string): Fate {
 /**
  * The fate of every finding in an item's or a plan's reviews, by name.
  * A finding a later round carries takes its fate from the end of that
- * chain; one that carries another says so.
+ * chain; one that carries another says so. In a plan's reviews, where a
+ * round after the first only advises, the planner's answer to the finding
+ * that ends the chain is its fate: fixed, or declined.
  */
 export function findingFates(reviews: Review[]): Map<string, Fate> {
   const all = placed(reviews);
@@ -86,9 +95,13 @@ export function findingFates(reviews: Review[]): Map<string, Fate> {
   for (const p of all) {
     const f = p.finding;
     const end = lastCarrier(all, p);
-    const discharged = (end?.finding ?? f).discharged_in;
-    if (discharged) {
-      fates.set(f.name, { words: `Fixed in ${shortCommit(discharged)}, no second review`, tone: "ok" });
+    const last = end?.finding ?? f;
+    if (last.discharged_in) {
+      fates.set(f.name, { words: `Fixed in ${shortCommit(last.discharged_in)}, no second review`, tone: "ok" });
+      continue;
+    }
+    if (last.answer) {
+      fates.set(f.name, answered(last.answer));
       continue;
     }
     fates.set(f.name, end ? carried(end) : f.was ? carrying(f, f.was) : first(f));

@@ -180,7 +180,7 @@ try {
     assert.deepEqual(await sections(), ['waiting', 'holds', 'work']);
     assert.deepEqual(await rows('waiting'), ['mission:atelier-tpm1']);
     assert.match(await read(`text(p.querySelector('[data-section="waiting"]'))`), /Plan proposed/);
-    assert.match(await read(`text(p.querySelector('[data-card="mission:atelier-tpm1"]'))`), /This thread plans this mission, a plan still proposed\./);
+    assert.match(await read(`text(p.querySelector('[data-card="mission:atelier-tpm1"]'))`), /This thread plans this mission, a plan still proposed\. Its plan on origin\/atelier-tpm1 waits for one more review and two answers from its planner\./);
     await calls();
     await click('[data-section="waiting"] [data-row="mission:atelier-tpm1"]');
     await click('[data-card="mission:atelier-tpm1"] [data-title]');

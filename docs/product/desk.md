@@ -84,7 +84,14 @@ In order of importance:
   verdicts of its last round. Its state is proposed, agreed, stop not
   published yet, stopped, or done. Each item not started says that it can
   start now or what it cannot start until. A proposed plan has "Stop this
-  plan"; an agreed mission shows the commands that stop it.
+  plan"; an agreed mission shows the commands that stop it. Each change to
+  its plan that has not merged, the proposal or an amendment on any branch,
+  says whether it is ready to merge or what it waits for, as `atelier
+  merge` judges it: two verdicts that count on a proposal's first round,
+  one on an amendment, and the planner's answer to each fix-now finding of
+  that round. Later rounds advise. A plan finding the planner answered is
+  shown closed, as fixed in a commit or as declined with the reason, and
+  not as open for good.
 - **An item's reviews** show whether a reviewer approved it, approved it
   conditionally, or asked for changes. An approved item with open conditions
   says how many fixes remain and how many wait on the lead. After merge, each
@@ -99,16 +106,19 @@ In order of importance:
   the week strip still read `/api/history`, which is estimated from commit
   subjects and stays so until `t3-extension/fixture-desk.mjs`, whose history
   is empty commits, is updated.
-- **Proposed**: every proposed plan, with its branch, pull request and last
-  round's verdicts, and every other branch that changes records, with what
-  it adds, changes or drops. A plan dropped on its branch is not proposed.
+- **Proposed**: every proposed plan and every amendment of an agreed one,
+  with its branch, pull request and last round's verdicts, and where it
+  stands for its merge: how many verdicts count of those it needs, and how
+  many of the round's findings are fixed, declined and unanswered. Every
+  other branch that changes records is listed with what it adds, changes or
+  drops. A plan dropped on its branch is not proposed.
 - **In motion**: every started item, read from its branch, with the thread
   that holds it and whether T3 Code lists that thread as running; and every
   mission in progress with its lead.
 - **Disputed**: what `atelier list --disputed` gives: each rebutted finding
-  and what the next round made of it, and each plan-review round whose
-  reviewers disagreed, with each side's model where the review or T3 Code
-  names it.
+  and what the next round made of it, each plan-review round whose
+  reviewers disagreed, and each plan finding its planner declined, with the
+  reason, with each side's model where the review or T3 Code names it.
 - **Inbox**: proposed plans they may stop, threads waiting on a person,
   needs-human items, and the plans proposed and merged lately.
 - **Agents**: T3 Code's live threads and what each holds.
@@ -127,7 +137,10 @@ settled on in a spike on 2026-11-16:
   leads with every item and the threads on each, the other threads it
   started, the records its conversation names, and what of all that waits
   on them. A thread that holds, started and names nothing shows its project
-  at a glance instead. It follows them from thread to thread. The T3
+  at a glance instead. For a mission it holds, it says where each unmerged
+  change to the plan stands: ready to merge, or how many more reviews and
+  answers from its planner it waits for. It follows them from thread to
+  thread. The T3
   extension draws it itself, in React with T3 Code's own components, from
   the Desk's reads and what T3 Code tells it of the thread. An item, the
   inbox or a proposed plan opened from it shows as that Desk page in the
@@ -141,6 +154,8 @@ settled on in a spike on 2026-11-16:
   extension no longer opens. While the mission runs it answers whether it
   needs them and whether it is getting there: one sentence on how many
   items are being built, in review, approved with open conditions or merging;
+  a line for each amendment of its plan that has not merged, saying whether
+  it is ready to merge or what it waits for;
   *Needs you*, each item labelled needs-human and each thread waiting on a
   person or quiet for 30 minutes, with the button that deals with it; *At
   work*, each other live thread with its latest line; and the items not

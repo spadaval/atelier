@@ -103,6 +103,8 @@ test("a proposed plan's page shows its branch, pull request and last round, and 
   await expect(page.getByTestId("read-from")).toHaveText("Read from origin/atelier-295u");
   await expect(page.locator(".paper-head").getByTestId("pull-request")).toHaveAttribute("href", planPr.url);
   await expect(page.getByTestId("round")).toContainText("Round 1: approved (gpt-6.1-sol), changes asked (grok-4.6).");
+  await expect(page.getByTestId("plan-change")).toContainText("This plan is on origin/atelier-295u. Round 1: 2 of 2 verdicts counted, its 2 findings: 1 fixed, 1 unanswered.");
+  await expect(page.getByTestId("plan-change")).toContainText("1-bbbb.2 has no answer from the planner yet: The checklist has no owner");
   await expect(page.getByRole("link", { name: "Inbox" })).toContainText("5");
   await page.getByRole("button", { name: "Stop this plan" }).click();
   const form = page.getByRole("form", { name: "Stop this plan" });
