@@ -353,6 +353,17 @@ def run_judge(spec: dict, prompt: str, transcript: Path, work_root: Path):
                    "start": started, "end": ended}
 
 
+def scenario_names(names):
+    """Run both historical submissions when the conditional-logic group is requested."""
+    cells = []
+    for name in names:
+        if name == "conditional-logic":
+            cells.extend(("conditional-logic-prx5", "conditional-logic-8e8e"))
+        else:
+            cells.append(name)
+    return list(dict.fromkeys(cells))
+
+
 def case_dir(name: str):
     """The directory of the scenario a result names, under the name it had
     when the run was saved (RENAMED); None for a scenario since deleted, or
@@ -1302,7 +1313,7 @@ def check_confined(scenarios: list) -> str:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("scenarios", nargs="+")
+    p.add_argument("scenarios", nargs="+", help="scenario names (conditional-logic runs both historical submissions)")
     p.add_argument("--setup", help="a checked-in setup, harness/setups/<name>.json: "
                    + ", ".join(sorted(f.stem for f in SETUPS.glob("*.json"))))
     p.add_argument("--agent", choices=tuple(LABS),
@@ -1329,6 +1340,7 @@ def main() -> None:
                    help="keep work directories, without their build output "
                    "(default: keep only on failure)")
     a = p.parse_args()
+    a.scenarios = scenario_names(a.scenarios)
     if inside(a.work_root, Path.home()):
         p.error(f"--work-root {a.work_root} is inside $HOME, where the user's "
                 "own CLAUDE.md would load into every run")

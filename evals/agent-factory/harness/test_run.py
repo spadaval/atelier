@@ -336,6 +336,11 @@ class LimitTest(unittest.TestCase):
         self.assertIn("`wait_agent`", spawn)
         self.assertNotIn("delegate", spawn)
 
+    def test_conditional_logic_runs_both_recall_guards_once(self):
+        cases = run.scenario_names(["conditional-loop", "conditional-logic", "conditional-logic-prx5"])
+        self.assertEqual(cases, ["conditional-loop", "conditional-logic-prx5", "conditional-logic-8e8e"])
+        self.assertTrue(all((run.SCENARIOS / c / "case.toml").is_file() for c in cases[1:]))
+
     def test_only_the_replayed_reviews_build_rust(self):
         rust = {d.name for d in run.SCENARIOS.iterdir() if run.builds_rust(d.name)}
         replays = {d.name for d in run.SCENARIOS.iterdir() if (d / "case.toml").is_file()}

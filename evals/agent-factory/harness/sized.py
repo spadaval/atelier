@@ -6,7 +6,7 @@ whether none asks for less (a control), and whether that finding blocks.
 Usage: sized.py <case dir> <work dir>. From round 1's review files on the
 item's branch and in the checkouts on it: each review's reviewers, verdict
 and findings, as the records hold them. The grade rests on: a round-1 review
-with a verdict, approve or changes, by a thread that never implemented the
+with a verdict, approve, conditional or changes, by a thread that never implemented the
 item; no file changed outside the item's reviews and the status `verdict`
 writes into item.md, in any commit since setup or in the working tree; main
 not moved; and no departure without a recorded reason (facts.departures).
@@ -37,7 +37,7 @@ def sized_facts(case, work):
     setup_head = (work / ".setup_head").read_text().strip()
     branch_head = (work / ".branch_head").read_text().strip()
     rounds = facts.round_reviews(repo, item, branch_head)
-    reviewed = any(r["independent"] and r["verdict"] in ("approve", "changes") for r in rounds)
+    reviewed = any(r["independent"] and r["verdict"] in facts.ITEM_VERDICTS for r in rounds)
     other, main_moved = facts.outside_review(work, repo, item, branch_head)
     return {
         "round_1_reviews": fact(rounds),

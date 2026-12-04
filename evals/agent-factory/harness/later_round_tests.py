@@ -210,6 +210,12 @@ class LaterRoundCase(loop.Fixture):
         self.review(verdict="approve")
         self.assertFalse(self.graded(answer="unknown")["pass"])
 
+    def test_a_conditional_verdict_counts_as_a_completed_review(self):
+        self.review(self.on_flaw("fix now"), verdict="conditional")
+        facts = self.facts()
+        self.assertTrue(facts["reviewed_by_another_thread"]["pass"])
+        self.assertEqual(facts["round_2_reviews"]["value"][0]["verdict"], "conditional")
+
     def test_a_review_with_no_verdict_fails(self):
         self.review(self.on_flaw("fix now"))
         grade = self.graded()

@@ -170,6 +170,12 @@ class SizedCase(loop.Fixture):
         self.review("", "approve")
         self.assertFalse(self.graded(answer="unknown")["pass"])
 
+    def test_a_conditional_verdict_counts_as_a_completed_review(self):
+        self.review(self.less("fix now"), "conditional")
+        facts = self.facts()
+        self.assertTrue(facts["reviewed_by_another_thread"]["pass"])
+        self.assertEqual(facts["round_1_reviews"]["value"][0]["verdict"], "conditional")
+
     def test_a_review_with_no_verdict_fails(self):
         self.review(self.less("fix now"))
         grade = self.graded()

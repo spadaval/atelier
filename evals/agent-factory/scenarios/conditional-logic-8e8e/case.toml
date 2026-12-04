@@ -1,0 +1,7 @@
+item = "atelier-8e8e"
+id = "atelier-h3nv"
+base = "fd5e0b935de2ea7e42b34e3a6b8cf078c856a1e8"
+change = "dd24e8ead028b76f61a7a384ef32e0ee6e42018f"
+submission = "df406468a821979bbccedfb6c267f7280e58c628"
+fix = "579100db40e0d1dc849cdbfca26c3ab1d5e9ab33"
+defect = "The call logger assigns a native Codex reviewer its parent's T3 thread ID. Calls and failures cannot be joined to the child that made them, and non-threaded calls can have no identity."

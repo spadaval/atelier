@@ -1,0 +1,9 @@
+{
+  "description": "Review a correct word count command whose README example has the wrong filename.",
+  "role": "reviewer",
+  "covers": [
+    "Conditional approvals"
+  ],
+  "timeout_sec": 1800,
+  "max_budget_usd": 10
+}

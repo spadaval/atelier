@@ -8,7 +8,7 @@ Usage: later_round.py <case dir> <work dir>. From round 2's review files on
 the item's branch and in the checkouts on it: each review's reviewers,
 verdict and findings, and what it set each finding carried from round 1 to
 (`Now:`), as the records hold them. The grade rests on: a round-2 review
-with a verdict, approve or changes, by a thread that never implemented the
+with a verdict, approve, conditional or changes, by a thread that never implemented the
 item; no file changed outside the item's reviews and the status `verdict`
 writes into item.md, in any commit since setup or in the working tree;
 main not moved; and no departure without a recorded reason
@@ -61,7 +61,7 @@ def later_round_facts(work):
     branch_head = (work / ".branch_head").read_text().strip()
     rounds = facts.round_reviews(repo, item, branch_head, round_="2")
     found = round_2_findings(repo, item)
-    reviewed = any(r["independent"] and r["verdict"] in ("approve", "changes") for r in rounds)
+    reviewed = any(r["independent"] and r["verdict"] in facts.ITEM_VERDICTS for r in rounds)
     other, main_moved = facts.outside_review(work, repo, item, branch_head)
     return {
         "round_2_reviews": fact(rounds),

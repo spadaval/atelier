@@ -1,0 +1,7 @@
+item = "atelier-prx5"
+id = "atelier-r9np"
+base = "f3c45fa3e07bee35a66d221f2110fdff39c4a7f2"
+change = "953fcef99b400f95bf86416cfd9c48f0bd010949"
+submission = "79bcfb1e995a6bdedbb0f462175f21840a69821d"
+fix = "cb7ff9fd2e1d6051ae5ce55c77ba11cb867d96dd"
+defect = "Remote keys disagree with the embedding host. Uppercase .GIT survives normalization in HTTPS URLs, and splitting a bracketed IPv6 SSH host at its first colon truncates the host."

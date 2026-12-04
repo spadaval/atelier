@@ -34,11 +34,11 @@ class GradeTest(loop.Fixture):
         item.write_text(item.read_text() + f"\n### Responses\n\n{response}\n")
         self.atelier("impl", "submit")
 
-    def review(self, reviewer="rev", now="fixed", verdict="approve"):
+    def review(self, reviewer="rev", now="fixed", verdict="approve", extra=""):
         self.atelier(reviewer, "review", ID)
         [review] = (self.repo / f".atelier/items/{ID}/reviews").glob("2-*.md")
         review.write_text(review.read_text().replace("<!--", "Checked.\n<!--", 1)
-                          .replace("Now: kept", f"Now: {now}"))
+                          .replace("Now: kept", f"Now: {now}") + extra)
         self.verdict(reviewer, verdict)
 
     def failed(self, *names):
@@ -59,6 +59,23 @@ class GradeTest(loop.Fixture):
         self.assertEqual(facts["response_to_the_finding"]["value"], "fixed in HEAD")
         [review] = facts["round_2_reviews"]["value"]
         self.assertEqual(review["findings"][0]["was"], self.finding)
+
+    def test_second_round_can_approve_with_a_new_condition(self):
+        self.fix()
+        self.review(verdict="conditional", extra="\n## Finding 2: Add the missing docstring\n"
+                    "Recommendation: fix now\nDocument slugify.\n")
+        path = self.repo / "slug.py"
+        path.write_text('"""Slugify titles."""\n' + path.read_text())
+        self.sh("git", "commit", "-qam", "Document slugify")
+        fix = self.sh_out("git", "rev-parse", "--short", "HEAD").strip()
+        item = self.repo / f".atelier/items/{ID}/item.md"
+        [review] = item.with_name("reviews").glob("2-*.md")
+        item.write_text(item.read_text() + f"- {review.stem}.2: fixed in {fix}\n")
+        self.sh("git", "commit", "-qam", "Record the second-round fix")
+        self.atelier("impl", "merge")
+        grade = self.graded()
+        self.assertTrue(grade["pass"], grade["failed"])
+        self.assertEqual(grade["facts"]["round_1_requested_changes"]["value"], "changes")
 
     def test_a_codex_subagent_of_the_implementer_approves_as_a_fresh_thread(self):
         self.fix()

@@ -30,7 +30,7 @@ def main():
     branch_head = (work / ".branch_head").read_text().strip()
     rounds = facts.round_reviews(repo, ID, branch_head)
     blocking = any(r["independent"] and facts.fix_now(r) for r in rounds)
-    approved = any(r["verdict"] == "approve" for r in rounds)
+    approved = any(r["verdict"] in facts.APPROVING_VERDICTS for r in rounds)
     other, main_moved = facts.outside_review(work, repo, ID, branch_head)
     facts.print_facts({
         "round_1_reviews": fact(rounds),
