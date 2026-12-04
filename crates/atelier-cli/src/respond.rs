@@ -9,7 +9,7 @@ use crate::commands::Outcome;
 use anyhow::Result;
 use atelier_core::actions::Unfixed;
 use atelier_core::model::{Finding, FindingName, Named, PlanResponse, Response, Status};
-use atelier_core::plan::{misplaced, Belongs};
+use atelier_core::plan::{guidance_for, misplaced, Belongs};
 use atelier_core::records::{validate_id, Problem};
 use atelier_core::repo::{item_path, mission_dir, mission_path};
 use atelier_core::say::{self, Guidance};
@@ -262,11 +262,12 @@ fn on_plan(
     let said = said + &left(&dir.malformed_responses(), "## Plan responses");
     let message = format!("Answer {} of {id}", found.name);
     let (at, trailers) = (repo.git_at(), repo.skip.trailers());
+    let paths = [path];
     Ok(Ok(say::planned(
         &said,
-        &Guidance::Branch,
+        &guidance_for(repo, &paths),
         at,
-        &[path],
+        &paths,
         &message,
         &trailers,
     )))

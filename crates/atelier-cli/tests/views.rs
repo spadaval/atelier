@@ -297,7 +297,7 @@ fn lead_takes_an_open_mission_and_hands_each_item_that_can_start_to_another_thre
     // It writes the mission alone, and commits nothing.
     let head = git(&root, &["rev-parse", "HEAD"]);
     let then = format!(
-        "Wrote, and did not commit:\n  {path}\nIt counts once it is committed and its branch is merged: commit it, then run `atelier submit` and `atelier merge` on that branch.\nThen: git add -- {path} && git commit -m \"Lead demo-m1ss\" -- {path}\n"
+        "Wrote, and did not commit:\n  {path}\nThen: git add -- {path} && git commit -m \"Lead demo-m1ss\" -- {path}\n"
     );
     assert_eq!(
         led,

@@ -714,7 +714,7 @@ fn every_record_command_writes_its_files_prints_them_and_makes_no_commit_branch_
             run.stdout
         );
         assert!(
-            run.stdout.contains("\nThen: git add -- "),
+            run.stdout.ends_with("\nThen: atelier publish\n"),
             "{args:?}: {}",
             run.stdout
         );
@@ -937,7 +937,7 @@ fn a_record_write_says_how_its_change_reaches_the_base_for_its_branch() {
     assert_eq!(
         run.stdout,
         format!(
-            "Set the fields of item {ID}.\nWrote, and did not commit:\n  {path}\nIt counts once it is committed and its branch is merged: commit it, then run `atelier submit` and `atelier merge` on that branch.\nThen: git add -- {path} && git commit -m \"Set fields of {ID}\" -- {path}\n"
+            "Set the fields of item {ID}.\nWrote, and did not commit:\n  {path}\nTo commit these files separately: git add -- {path} && git commit -m \"Set fields of {ID}\" -- {path}\nThen: atelier publish\n"
         )
     );
 

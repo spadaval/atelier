@@ -153,7 +153,11 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
         args: Vec<String>,
     },
-    /// Make a branch and claim it: start an open item on the base on a branch named for it, or take over a started one; or make a new mission's branch, or a backlog branch. The only command that makes a branch. Where a remote is configured the push of the branch is the claim, and `start <id>` fetches the base first and refuses an item done or dropped there. In the base's own checkout it does not switch, and prints the `git worktree add` to run.
+    /// Start an item on its own branch, take one over, or create a mission or backlog branch.
+    ///
+    /// With a remote, pushing the branch claims it. `start <id>` fetches the base first and
+    /// refuses an item already done or dropped there. In the base checkout, `start` leaves
+    /// the base checked out and prints the `git worktree add` command to run.
     #[command(group(ArgGroup::new("what").required(true).args(["id", "new", "mission", "backlog"])))]
     Start {
         id: Option<String>,
@@ -184,7 +188,11 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
-    /// Send this branch's item to review, once its Done when lines are ticked and its Report is written, and it is not done or dropped on the base as fetched then, committing its directory and pushing the branch where a forge is configured. On a backlog or mission branch, refused while a record change is uncommitted, or once 2 rounds of plan review in a row split on its plan change; else it pushes the branch and opens its pull request.
+    /// Submit an item for review or share a committed backlog or mission branch. Only the first review round is required for a new plan. An amendment to an agreed plan needs one independent verdict.
+    ///
+    /// For an item, tick its Done when lines and write its Report first. If the item is
+    /// done or dropped on the fetched base, submission stops. Otherwise `submit` commits
+    /// the item's directory. With a forge, it pushes the branch and opens its pull request.
     Submit,
     /// Open this round's review file of an item in review, or of a mission's plan, or take it over, and print the brief. It commits nothing.
     Review { id: String },

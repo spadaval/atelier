@@ -30,17 +30,6 @@ fn done(hub: &Hub, at: &Path, thread: &str, line: &str) -> String {
     run.stdout
 }
 
-/// The Git command `stdout` ends its orders with.
-fn then(stdout: &str) -> String {
-    let line = stdout
-        .lines()
-        .find_map(|line| line.strip_prefix("Then: git "));
-    format!(
-        "git {}",
-        line.unwrap_or_else(|| panic!("no Then: git in {stdout}"))
-    )
-}
-
 /// The ID of the item `new` said it created.
 fn created(stdout: &str) -> String {
     let rest = stdout.strip_prefix("Created open item ");
@@ -65,7 +54,7 @@ fn file(hub: &Hub, at: &Path, thread: &str, new: &str) -> String {
     let text = fs::read_to_string(&path).unwrap();
     let written = text.replace("## Goal\n", "## Goal\n\nThe help is wrong.\n");
     fs::write(&path, written).unwrap();
-    done(hub, at, thread, &then(&said));
+    done(hub, at, thread, printed_git(&said));
     assert_eq!(
         git(at, &["status", "--porcelain", "--", &item_path(&id)]),
         ""
@@ -95,7 +84,7 @@ fn hand_in(hub: &Hub, at: &Path) {
 fn approve(hub: &Hub, at: &Path) {
     done(hub, at, "r1", &format!("atelier review {ID}"));
     let said = done(hub, at, "r1", "atelier verdict approve");
-    done(hub, at, "r1", &then(&said));
+    done(hub, at, "r1", printed_git(&said));
 }
 
 /// The front-matter field `key` of item `id` on the remote's `branch`.
@@ -169,10 +158,10 @@ fn an_item_filed_on_an_items_branch_is_proposed_until_that_merges_and_then_open(
         text.replace("priority: medium", "priority: urgent"),
     )
     .unwrap();
-    let refused = run(&hub, &a, "t1", &then(&said));
+    let refused = run(&hub, &a, "t1", printed_git(&said));
     assert_ne!(refused.code, 0, "{}", refused.stdout);
     fs::write(a.join(&path), &text).unwrap();
-    done(&hub, &a, "t1", &then(&said));
+    done(&hub, &a, "t1", printed_git(&said));
     let joined = file(
         &hub,
         &a,
@@ -227,7 +216,7 @@ fn a_reviewer_files_as_its_brief_says_before_or_after_its_verdict() {
             found = Some(file(&hub, &at, "r1", &new));
         }
         let verdict = done(&hub, &at, "r1", &approval_command(&brief));
-        done(&hub, &at, "r1", &then(&verdict));
+        done(&hub, &at, "r1", printed_git(&verdict));
         if after {
             found = Some(file(&hub, &at, "r1", &new));
         }
@@ -271,7 +260,7 @@ fn an_item_filed_and_not_committed_is_not_left_behind_by_the_merge() {
     let refused = run(&hub, &at, "t1", "atelier merge");
     assert_eq!(refused.code, 1, "{}", refused.stdout);
     assert!(refused.stderr.contains(&path), "{}", refused.stderr);
-    done(&hub, &at, "t1", &then(&said));
+    done(&hub, &at, "t1", printed_git(&said));
     done(&hub, &at, "t1", "atelier merge");
     assert_eq!(field_of(&hub, "main", &created(&said), "status"), "open");
 }
@@ -288,12 +277,12 @@ fn new_is_refused_on_the_branch_of_a_dropped_item() {
             let other = hub.clone("b");
             done(&hub, &other, "p1", "atelier start --backlog drop-it");
             let said = done(&hub, &other, "p1", &drop);
-            done(&hub, &other, "p1", &then(&said));
+            done(&hub, &other, "p1", printed_git(&said));
             done(&hub, &other, "p1", "atelier merge");
             git(&at, &["fetch", "-q", "origin"]);
         } else {
             let said = done(&hub, &at, "t1", &drop);
-            done(&hub, &at, "t1", &then(&said));
+            done(&hub, &at, "t1", printed_git(&said));
         }
         let before = git(&at, &["status", "--porcelain", "-uall"]);
         let refused = run(&hub, &at, "t1", "atelier new 'Fix the help'");
@@ -341,10 +330,10 @@ fn a_drop_names_what_was_filed_committed_or_not_and_its_commands_carry_them() {
             1,
             "{said}"
         );
-        done(&hub, dropped_in, "t1", &then(&said));
+        done(&hub, dropped_in, "t1", printed_git(&said));
         if own {
             let carried = done(&hub, &backlog, "p1", &drop);
-            done(&hub, &backlog, "p1", &then(&carried));
+            done(&hub, &backlog, "p1", printed_git(&carried));
         }
         // Each command it printed, in its order, run on the backlog branch.
         for line in said
@@ -391,7 +380,7 @@ fn a_plan_reviewer_publishes_then_files_on_a_backlog_branch_as_its_brief_says() 
         recorded.contains("Only once that push is made"),
         "{recorded}"
     );
-    done(&hub, &at, "r1", &then(&recorded));
+    done(&hub, &at, "r1", printed_git(&recorded));
     let push = brief[push..].lines().next().unwrap();
     done(&hub, &at, "r1", push.split_once(": ").unwrap().1);
     let published = hub.tip(&mission).unwrap();

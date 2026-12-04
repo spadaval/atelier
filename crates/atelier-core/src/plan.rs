@@ -351,26 +351,32 @@ pub fn save_with(
         return Err(anyhow!(error).context(said));
     }
     let at = repo.git_at();
-    // On an item's branch, a write outside its own directory, as settling
-    // another item's finding, reaches the base in the item's merge; one
-    // inside it, as its own drop, is the item's.
-    let by_branch = || match repo.named() {
-        Some(Named::Record(id)) if repo.root.join(item_path(&id)).exists() => {
-            let own = format!("{}/", item_dir(&id));
-            match paths.iter().all(|path| path.starts_with(&own)) {
-                true => say::Guidance::Own,
-                false => say::Guidance::Settle(id),
-            }
-        }
-        _ => say::Guidance::Branch,
-    };
-    let guidance = reaches.unwrap_or_else(by_branch);
+    let guidance = reaches.unwrap_or_else(|| guidance_for(repo, &paths));
     Ok(Ok(Done {
         summary: said.to_owned(),
         text: say::planned(said, &guidance, at, &paths, message, &repo.skip.trailers()),
         paths,
         commit: None,
     }))
+}
+
+/// How the files a record command wrote reach the base from this checkout.
+pub fn guidance_for(repo: &Repo, paths: &[String]) -> say::Guidance {
+    match repo.named() {
+        Some(Named::Backlog(_)) => say::Guidance::Backlog,
+        Some(Named::Record(id)) if repo.root.join(item_path(&id)).exists() => {
+            let own = format!("{}/", item_dir(&id));
+            if paths.iter().all(|path| path.starts_with(&own)) {
+                say::Guidance::Own
+            } else {
+                say::Guidance::Settle(id)
+            }
+        }
+        Some(Named::Record(id)) if repo.root.join(mission_path(&id)).exists() => {
+            say::Guidance::Mission
+        }
+        _ => say::Guidance::Own,
+    }
 }
 
 /// The paths, from the root, that `command` would write `items`,
