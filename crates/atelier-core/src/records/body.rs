@@ -923,6 +923,12 @@ mod tests {
             written,
             format!("\n## Outcome\n\nGreetings.\n\n## Authority\n\n## Plan responses\n\n{line}\n## Result\n")
         );
+        // The plan's sections hold what they held, so an answer is no
+        // change to the plan.
+        for heading in ["Outcome", "Authority"] {
+            let held = |body| section(body, 2, heading).map(str::trim);
+            assert_eq!(held(&written), held(new));
+        }
         // One with no Result takes the section at its end.
         let bare = respond_plan("\n## Outcome\n\nGreetings.\n", &answer).unwrap();
         assert_eq!(
