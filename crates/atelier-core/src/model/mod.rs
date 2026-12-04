@@ -7,7 +7,7 @@ mod review;
 
 pub use config::{validate_prefix, validate_slug, Config, Forge, ForgeProvider, MergeCheck, Named};
 pub use item::{Answer, Decision, Item, ItemSchema, Priority, Ready, Response, Status};
-pub use mission::{Mission, MissionSchema, MissionStatus};
+pub use mission::{Mission, MissionSchema, MissionStatus, PlanResponse};
 pub use review::{
     is_deferred, is_open, Finding, FindingName, Now, Outcome, Recommendation, Review, ReviewName,
     ReviewSchema, Settlement, Verdict,

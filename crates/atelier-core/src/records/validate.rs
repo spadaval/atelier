@@ -1,5 +1,5 @@
 use crate::model::{is_open, Decision, Finding, FindingName, Response, ReviewName, Verdict};
-use crate::records::body::section;
+use crate::records::body::{section, PLAN_RESPONSES};
 use crate::records::{ids, ItemDir, MissionDir, Problem, ReviewFile};
 use crate::review::waits_on_lead;
 use std::path::Path;
@@ -17,7 +17,16 @@ pub fn validate(items: &[ItemDir], missions: &[MissionDir]) -> Vec<Problem> {
             let message = "the mission has no `## Outcome` section";
             problems.push(Problem::new(&dir.path, "Outcome", message));
         }
-        let _ = reviews(&dir.reviews, &[], &[], &mut problems);
+        problems.extend(dir.malformed_responses());
+        let named = reviews(&dir.reviews, &[], &[], &mut problems);
+        for response in dir.responses() {
+            let finding = response.finding();
+            if !named(finding) {
+                let message =
+                    format!("`{finding}` names no finding of this mission's plan reviews");
+                problems.push(Problem::new(&dir.path, PLAN_RESPONSES, message));
+            }
+        }
         for review in &dir.reviews {
             if review.review.verdict == Some(Verdict::Conditional) {
                 let message = "conditional, which only an item's review gives: a plan review approves or asks for changes";

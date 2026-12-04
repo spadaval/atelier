@@ -6,7 +6,9 @@ use crate::actions::{
     approval, mission_of, requirements, Checkout, Condition, Facts, Unfixed, STARTED,
 };
 use crate::conditional::{self, Answer, Term};
-use crate::model::{Config, MissionStatus, Named, ReviewName, Status, Thread, Verdict};
+use crate::model::{
+    Config, FindingName, MissionStatus, Named, ReviewName, Status, Thread, Verdict,
+};
 use crate::records::{allocate_id, parse_config, CommitReader, ItemDir, MissionDir, Store};
 use crate::view::Record;
 use crate::{git, say, Branch, Located, Skip};
@@ -832,22 +834,7 @@ impl<'s> Repo<'s> {
         name: &ReviewName,
         at: &str,
     ) -> Result<Vec<Condition>> {
-        let id = &head.item.id;
-        let path = format!("{}/reviews/{name}.md", item_dir(id));
-        let mut anchor = None;
-        for commit in git::touching(&self.root, at, &path, "verdict: conditional")? {
-            let Some(then) = self.reader.item(&commit, id)? else {
-                continue;
-            };
-            let set = then.reviews.iter().any(|file| {
-                file.name == *name && file.review.verdict == Some(Verdict::Conditional)
-            });
-            if set {
-                anchor = Some((commit, then));
-                break;
-            }
-        }
-        let Some((verdict, then)) = anchor else {
+        let Some((verdict, then)) = self.conditional_verdict(&head.item.id, name, at)? else {
             // A conditional verdict no commit recorded, which `merge`
             // never meets: its fixes cannot be shown to follow it.
             let terms = conditional::terms(head)?;
@@ -887,23 +874,89 @@ impl<'s> Repo<'s> {
         Ok(unmet)
     }
 
+    /// The first commit in `at`'s history that holds review `name` of item
+    /// `id` with a conditional verdict, and the item as it holds it: the
+    /// commit that recorded the verdict, which each fix must follow.
+    fn conditional_verdict(
+        &mut self,
+        id: &str,
+        name: &ReviewName,
+        at: &str,
+    ) -> Result<Option<(String, ItemDir)>> {
+        let path = format!("{}/reviews/{name}.md", item_dir(id));
+        for commit in git::touching(&self.root, at, &path, "verdict: conditional")? {
+            let Some(then) = self.reader.item(&commit, id)? else {
+                continue;
+            };
+            let set = then.reviews.iter().any(|file| {
+                file.name == *name && file.review.verdict == Some(Verdict::Conditional)
+            });
+            if set {
+                return Ok(Some((commit, then)));
+            }
+        }
+        Ok(None)
+    }
+
     /// What is wrong with `commit`, named by a `fixed in` line, as the fix
     /// of a condition that the commit `verdict` set: it must be one commit
     /// of this clone, in `at`'s history, and after `verdict`.
     fn fix_problem(&self, commit: &str, verdict: &str, at: &str) -> Result<Option<Unfixed>> {
+        Ok(match self.fix_commit(commit, at)? {
+            Ok(resolved) => self.not_after(&resolved, verdict)?,
+            Err(why) => Some(why),
+        })
+    }
+
+    /// Why `commit`, a full hash, is no fix of a condition that the commit
+    /// `verdict` set, when it is not after it.
+    fn not_after(&self, commit: &str, verdict: &str) -> Result<Option<Unfixed>> {
+        let after = commit != verdict && git::is_ancestor(&self.root, verdict, commit)?;
+        Ok((!after).then(|| Unfixed::NotAfterVerdict {
+            commit: commit.to_string(),
+            verdict: verdict.to_string(),
+        }))
+    }
+
+    /// The full hash of the one commit of this clone that `commit` names,
+    /// a hash whole or abbreviated, when it is in `at`'s history; else why
+    /// a `fixed in` line cannot name it.
+    pub fn fix_commit(&self, commit: &str, at: &str) -> Result<Result<String, Unfixed>> {
         let Some(resolved) = git::resolve_commit(&self.root, commit)? else {
-            return Ok(Some(Unfixed::NoCommit(commit.to_string())));
+            return Ok(Err(Unfixed::NoCommit(commit.to_string())));
         };
-        if !git::is_ancestor(&self.root, &resolved, at)? {
-            return Ok(Some(Unfixed::NotOnBranch { commit: resolved }));
-        }
-        if resolved == verdict || !git::is_ancestor(&self.root, verdict, &resolved)? {
-            return Ok(Some(Unfixed::NotAfterVerdict {
-                commit: resolved,
-                verdict: verdict.to_string(),
-            }));
-        }
-        Ok(None)
+        Ok(match git::is_ancestor(&self.root, &resolved, at)? {
+            true => Ok(resolved),
+            false => Err(Unfixed::NotOnBranch { commit: resolved }),
+        })
+    }
+
+    /// [`Repo::fix_commit`] for the fix of `finding` of the item `head`,
+    /// as `merge` will judge it at the commit `at`: where `finding` is a
+    /// condition of `head`'s conditional approval, the commit is also after
+    /// the one that recorded that verdict.
+    pub fn fix_of(
+        &mut self,
+        head: &ItemDir,
+        finding: &FindingName,
+        commit: &str,
+        at: &str,
+    ) -> Result<Result<String, Unfixed>> {
+        let resolved = match self.fix_commit(commit, at)? {
+            Ok(resolved) => resolved,
+            Err(why) => return Ok(Err(why)),
+        };
+        let review = conditional::conditional(head).filter(|file| file.name == finding.review);
+        let Some(review) = review else {
+            return Ok(Ok(resolved));
+        };
+        let Some((verdict, _)) = self.conditional_verdict(&head.item.id, &review.name, at)? else {
+            return Ok(Err(Unfixed::NoVerdictCommit));
+        };
+        Ok(match self.not_after(&resolved, &verdict)? {
+            Some(why) => Err(why),
+            None => Ok(resolved),
+        })
     }
 
     /// What the checkout holds that no commit does and `merge` would leave

@@ -114,4 +114,13 @@ impl Response {
             | Response::NotBuilt { finding, .. } => finding,
         }
     }
+
+    /// What its line says of the finding, after `<finding>: `.
+    pub fn reply(&self) -> String {
+        match self {
+            Response::Fixed { commit, .. } => format!("fixed in {commit}"),
+            Response::Rebutted { fact, .. } => format!("rebutted: {fact}"),
+            Response::NotBuilt { reason, .. } => format!("not built: {reason}"),
+        }
+    }
 }

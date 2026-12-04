@@ -1,4 +1,4 @@
-use crate::model::{Ready, SchemaVersion, Thread, Threads, Time};
+use crate::model::{FindingName, Ready, SchemaVersion, Thread, Threads, Time};
 use serde::{Deserialize, Serialize};
 
 /// A mission's front matter, in the order it is written, and its Markdown
@@ -63,6 +63,38 @@ impl MissionStatus {
             Self::Done => "done",
             Self::Dropped => "dropped",
             Self::Draft => "draft",
+        }
+    }
+}
+
+/// One line of a mission's `## Plan responses`: how a planner answered a
+/// fix-now finding of a plan review. A planner has the plan to change or
+/// not, so it answers with the commit that changed it or with why it did
+/// not; it has no reviewer to rebut to and no lead above it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlanResponse {
+    Fixed {
+        finding: FindingName,
+        commit: String,
+    },
+    Declined {
+        finding: FindingName,
+        reason: String,
+    },
+}
+
+impl PlanResponse {
+    pub fn finding(&self) -> &FindingName {
+        match self {
+            PlanResponse::Fixed { finding, .. } | PlanResponse::Declined { finding, .. } => finding,
+        }
+    }
+
+    /// What its line says of the finding, after `<finding>: `.
+    pub fn reply(&self) -> String {
+        match self {
+            PlanResponse::Fixed { commit, .. } => format!("fixed in {commit}"),
+            PlanResponse::Declined { reason, .. } => format!("declined: {reason}"),
         }
     }
 }

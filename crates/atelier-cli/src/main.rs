@@ -10,6 +10,7 @@ mod output;
 mod plan;
 mod prune;
 mod publish;
+mod respond;
 mod review;
 mod setup;
 mod submission;
@@ -193,6 +194,27 @@ enum Command {
         /// The model you run on, such as gpt-6.1-sol; written into the review file.
         #[arg(long)]
         model: Option<String>,
+    },
+    /// Answer one review finding in this checkout, with a line the tool writes and checks, and commit nothing. On an item's branch it answers a finding of that item's reviews under `### Responses` in its Report; on a mission's branch, a finding of that mission's plan reviews under `## Plan responses` in its file, and on a backlog branch one of any mission's. It refuses a finding that is not open, a commit that is not on this branch, and, for a condition of an approval, a commit that is not after the conditional verdict. Answering a finding again replaces its line.
+    #[command(group(ArgGroup::new("answer").required(true).args(["fixed", "rebutted", "not_built", "declined"])))]
+    Respond {
+        /// The finding, as `atelier status` and its review print it, such as 2-m2bn.1.
+        finding: Option<String>,
+        /// It is fixed in this commit, a hash; with none given, in the last commit.
+        #[arg(long, value_name = "COMMIT", num_args = 0..=1, default_missing_value = respond::HEAD)]
+        fixed: Option<String>,
+        /// An item's finding is wrong, for this fact, on one line in single quotes; the next round's reviewer keeps or withdraws it.
+        #[arg(long, value_name = "FACT")]
+        rebutted: Option<String>,
+        /// An item's finding is real and not worth building, for this reason, on one line in single quotes; the mission's lead rules on it.
+        #[arg(long, value_name = "REASON")]
+        not_built: Option<String>,
+        /// A plan review's finding is not acted on, for this reason, on one line in single quotes.
+        #[arg(long, value_name = "REASON")]
+        declined: Option<String>,
+        /// On a backlog branch, the mission whose plan review holds the finding, where several missions in this checkout have a review of that name. A mission's own branch answers only its own.
+        #[arg(long, value_name = "ID")]
+        mission: Option<String>,
     },
     /// Merge this branch's approved item into the base once its checks pass: through the forge's merge of its pull request where a forge is configured, else by moving the local base to a merge commit. The item is done once merged. A backlog branch, which changes records alone, merges once its records are valid on the merged tree, with no review. Once merged, it deletes the branch here and on the forge's remote, leaving this checkout on a detached HEAD, and closes the pull request of each item a backlog branch dropped.
     Merge {
@@ -464,6 +486,24 @@ fn main() -> ExitCode {
                 publish::run(&mut repo, command, resume.as_deref())
             }
             Command::Prune { apply } => prune::run(&mut repo, apply),
+            Command::Respond {
+                finding,
+                fixed,
+                rebutted,
+                not_built,
+                declined,
+                mission,
+            } => {
+                let given = respond::Given {
+                    finding,
+                    fixed,
+                    rebutted,
+                    not_built,
+                    declined,
+                    mission,
+                };
+                respond::respond(&mut repo, given)
+            }
             Command::Merge { trivial } => {
                 merge::merge(&repo.root, repo.caller.clone(), trivial, &skip)
             }
