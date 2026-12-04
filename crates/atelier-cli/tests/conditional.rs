@@ -478,9 +478,7 @@ fn a_plan_review_never_approves_on_conditions() {
     let merge = atelier(&root, "p1", &["merge"]);
     assert_ne!(merge.code, 0, "{}", merge.stdout);
     assert!(
-        merge
-            .stderr
-            .contains("approves on conditions, which a plan review cannot"),
+        merge.stderr.contains("a plan cannot approve on conditions"),
         "{}",
         merge.stderr
     );

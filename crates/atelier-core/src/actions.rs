@@ -394,40 +394,6 @@ pub struct MissionFacts<'a> {
     pub review: Option<&'a ReviewFile>,
 }
 
-/// The round of a mission's plan reviews, and the caller's file in it. A
-/// round is over once every file of it has a verdict, since its reviewers
-/// work blind in checkouts of their own; until then it is the latest round,
-/// and its file is the caller's of those with no verdict, else the first by
-/// name, which the caller takes over. Once it is over, the round is the
-/// next, which has no file until `review` creates one.
-pub fn plan_round<'a>(mission: &'a MissionDir, caller: &Thread) -> Round<'a> {
-    let latest = mission
-        .reviews
-        .iter()
-        .map(|r| r.name.round)
-        .max()
-        .unwrap_or(0);
-    let open: Vec<&ReviewFile> = mission
-        .reviews
-        .iter()
-        .filter(|r| r.name.round == latest && r.review.verdict.is_none())
-        .collect();
-    let mine = open
-        .iter()
-        .find(|r| r.review.reviewers.holder() == Some(caller))
-        .or(open.first());
-    match mine {
-        Some(file) => Round {
-            number: latest,
-            review: Some(file),
-        },
-        None => Round {
-            number: latest + 1,
-            review: None,
-        },
-    }
-}
-
 /// The mission `item` names, if any, with its status among `missions`.
 pub fn mission_of(
     item: &ItemDir,
@@ -455,7 +421,7 @@ pub const ROUND_CAP: u32 = 3;
 /// The sections of an item that a review approves along with the code.
 const REQUIREMENTS: [&str; 3] = ["Goal", "Done when", "Scope"];
 
-/// The round of review an item is in, or a mission's plan (see [`plan_round`]).
+/// The round of review an item is in.
 pub struct Round<'a> {
     pub number: u32,
     /// The round's review file: a review of the latest round, the

@@ -102,7 +102,7 @@ pub fn condition_text(id: &str, condition: &Condition) -> String {
             format!("{blocker} is done (no item {blocker} is found)")
         }
         Condition::MissionNotOpen { id: mission, status: Some(MissionStatus::Draft) } => format!(
-            "Mission {mission} is agreed (its record on the base is an old `draft`, which is proposed: its plan merges once two plan reviews approve it)"
+            "Mission {mission} is agreed (its record on the base is an old `draft`, which is proposed: its plan merges once it has two round-1 verdicts and its fix-now findings have answers)"
         ),
         Condition::MissionNotOpen { id: mission, status: Some(MissionStatus::Dropped) } => format!(
             "Mission {mission} is not dropped (it was stopped, so none of its items starts or merges)"
@@ -342,14 +342,6 @@ pub fn cap_for_lead(id: &str, round: u32) -> String {
         "{}Settling it is yours.\n{}",
         cap_reached(id, round),
         cap_rulings(id, round)
-    )
-}
-
-/// What ends the review of a change to mission `id`'s plan whose last
-/// `splits` rounds split.
-pub fn plan_split_exit(id: &str, splits: usize) -> String {
-    format!(
-        "Plan review of mission {id} stops: its last {splits} rounds on this change split, one approving and one asking for changes. Bring the open findings to the human to rule. On their ruling, merge it as it stands with `ATELIER_SKIP=\"<ruling>\" atelier merge`; amend it, commit, and open another round with `ATELIER_SKIP=\"<ruling>\" atelier submit`; or drop the change.\n"
     )
 }
 
@@ -853,7 +845,7 @@ pub fn mission_refused(action: Action, id: &str, refusal: &Refusal) -> String {
             let from: Vec<&str> = from.iter().map(|s| s.name()).collect();
             let then = match status {
                 MissionStatus::Draft if action == Action::MergeMission => "Its record is an old `draft`: run `atelier submit` here, which writes it open, and start its two plan reviews.\n".to_string(),
-                MissionStatus::Draft => "Its record is an old `draft`, which is proposed: its plan reaches the base once two plan reviews approve it and its branch merges.\n".to_string(),
+                MissionStatus::Draft => "Its record is an old `draft`, which is proposed: its plan reaches the base once it has two round-1 verdicts and its fix-now findings have answers and its branch merges.\n".to_string(),
                 MissionStatus::Dropped if matches!(action, Action::SubmitMission | Action::MergeMission) => "A plan dropped on its branch is not merged: push the branch and close its pull request, if it has one.\n".to_string(),
                 _ => "Nothing is left to do on it.\n".into(),
             };

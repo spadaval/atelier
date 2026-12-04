@@ -2,13 +2,11 @@
 //! <mission>` and a lead's `status` print: each rebuttal in an item's
 //! Responses with what the next round made of it, each round of a plan's
 //! review whose reviewers gave different verdicts, and each open fix-now
-//! finding answered `not built`, which waits on the lead. Nothing refuses
-//! on a rebuttal, nor on one split round: two in a row end the review of a
-//! plan change (`plan::SPLITS`). The third `merge` holds until the lead
-//! rules.
+//! finding answered `not built`, and each declined plan finding.
 
 use crate::model::{
-    FindingName, Now, Outcome, Recommendation, Response, ReviewName, Status, Thread, Verdict,
+    FindingName, Now, Outcome, PlanResponse, Recommendation, Response, ReviewName, Status, Thread,
+    Verdict,
 };
 use crate::records::{ItemDir, MissionDir, Problem};
 use crate::review::waits_on_lead;
@@ -72,12 +70,17 @@ pub struct NotBuilt {
 pub struct Disputes {
     pub rebuttals: Vec<Rebuttal>,
     pub plans: Vec<SplitRound>,
+    /// Mission, finding and the planner's reason.
+    pub declined: Vec<(String, FindingName, String)>,
     pub not_built: Vec<NotBuilt>,
 }
 
 impl Disputes {
     pub fn is_empty(&self) -> bool {
-        self.rebuttals.is_empty() && self.plans.is_empty() && self.not_built.is_empty()
+        self.rebuttals.is_empty()
+            && self.plans.is_empty()
+            && self.declined.is_empty()
+            && self.not_built.is_empty()
     }
 }
 
@@ -196,6 +199,13 @@ pub fn disputes(
     for dir in missions {
         if mission.is_none_or(|id| dir.mission.id == id) {
             disputes.plans.extend(split_rounds(dir));
+            for response in dir.responses() {
+                if let PlanResponse::Declined { finding, reason } = response {
+                    disputes
+                        .declined
+                        .push((dir.mission.id.clone(), finding, reason));
+                }
+            }
         }
     }
     Ok(disputes)

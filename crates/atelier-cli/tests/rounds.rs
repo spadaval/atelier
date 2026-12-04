@@ -1,5 +1,5 @@
 //! What keeps rounds of review converging: a later round's diff, the exit
-//! after two split rounds of plan review, and the cap on rounds of an
+//! from plan review after the required answers, and the cap on rounds of an
 //! item's review, driven in scratch repositories.
 
 mod common;
@@ -10,8 +10,6 @@ use std::path::Path;
 use std::process::Command;
 
 const MISSION: &str = "demo-m1ss";
-const SPLIT_RULE: &str =
-    "Plan review of a change to mission demo-m1ss stops after 2 split rounds in a row";
 
 fn mission_file(name: &str) -> String {
     format!(".atelier/missions/{MISSION}/{name}")
@@ -234,35 +232,30 @@ fn an_unchanged_plan_says_so_and_prints_no_diff() {
 }
 
 #[test]
-fn a_plan_round_with_no_one_earlier_commit_in_its_history_reviews_the_whole_plan() {
-    for case in ["missing", "two commits", "not an ancestor"] {
+fn a_missing_or_unrelated_snapshot_cannot_complete_round_one() {
+    for case in ["missing", "no mission", "not an ancestor"] {
         let scratch = proposed();
         let root = scratch.root();
         let planned = git(&root, &["rev-parse", "HEAD"]);
-        let (first, second) = match case {
-            "missing" => ("1".repeat(40), "1".repeat(40)),
-            "two commits" => (planned.clone(), git(&root, &["rev-parse", "main"])),
-            _ => {
-                let aside = git(&root, &["commit-tree", "HEAD^{tree}", "-m", "Rebased away"]);
-                (aside.clone(), aside)
-            }
+        let other = match case {
+            "missing" => "1".repeat(40),
+            "no mission" => git(&root, &["rev-parse", "main"]),
+            _ => git(&root, &["commit-tree", "HEAD^{tree}", "-m", "Rebased away"]),
         };
-        plan_review(&root, "1-aaaa", "approve", &first);
-        plan_review(&root, "1-bbbb", "changes", &second);
+        plan_review(&root, "1-aaaa", "approve", &planned);
+        plan_review(&root, "1-bbbb", "changes", &other);
         commit(&root, "Review");
-
-        let (brief, _) = plan_brief(&scratch);
+        let shown = status(&root);
         assert!(
-            brief.starts_with(&format!(
-                "You are a reviewer of the plan of mission {MISSION} (thread reviewer), round 2.\n\
-                 Review the plan as commit "
-            )),
-            "{case}: {brief}"
+            shown.contains("1 of 2 verdicts count") && shown.contains(&planned),
+            "{case}: {shown}"
         );
-        assert!(!brief.contains("git diff"), "{case}: {brief}");
+        let merge = atelier(&root, "p1", &["merge"]);
+        assert_eq!(merge.code, 1);
         assert!(
-            brief.contains("carried as Finding 1: Vague"),
-            "{case}: {brief}"
+            merge.stderr.contains("1 more independent review"),
+            "{}",
+            merge.stderr
         );
     }
 }
@@ -508,29 +501,6 @@ fn status(root: &Path) -> String {
     run.stdout
 }
 
-fn exit_after(splits: u32) -> String {
-    format!("Plan review of mission {MISSION} stops: its last {splits} rounds on this change split, one approving and one asking for changes. Bring the open findings to the human to rule.")
-}
-
-/// `submit` as `thread`, refused for the split rounds, changing nothing.
-fn submit_refused(root: &Path, thread: &str, splits: u32) {
-    let head = git(root, &["rev-parse", "HEAD"]);
-    let run = atelier(root, thread, &["submit"]);
-    assert_eq!(run.code, 1, "{}", run.stdout);
-    assert!(
-        run.stderr.starts_with(&format!(
-            "`atelier submit` refused; nothing changed.\n{}",
-            exit_after(splits)
-        )),
-        "{}",
-        run.stderr
-    );
-    assert!(run.stderr.ends_with(SKIP), "{}", run.stderr);
-    assert!(!run.stderr.contains("run atelier review"), "{}", run.stderr);
-    assert_eq!(git(root, &["rev-parse", "HEAD"]), head);
-    assert_eq!(git(root, &["status", "--porcelain"]), "");
-}
-
 fn skipping(root: &Path, command: &str) -> Run {
     let output = atelier_command(root, "p1", &[command])
         .env("ATELIER_SKIP", "The human ruled")
@@ -544,81 +514,97 @@ fn skipping(root: &Path, command: &str) -> Run {
 }
 
 #[test]
-fn two_split_rounds_send_a_proposed_plan_to_the_human() {
-    let scratch = proposed();
-    let root = scratch.root();
-    let none = format!("Plan review of mission {MISSION}: no review of this change here yet.\n");
-    assert!(status(&root).contains(&none), "{}", status(&root));
-
-    plan_round(&root, 1, &["approve", "changes"]);
-    // One split: another round, and the planner is told where that ends.
-    let shown = status(&root);
-    assert!(
-        shown.contains(&format!(
-            "Plan review of mission {MISSION}, round 1: 1 of 2 approvals count.\n"
-        )) && !shown.contains("stops: its last"),
-        "{shown}"
-    );
-    let merge = atelier(&root, "p1", &["merge"]);
-    assert!(
-        merge.stderr.contains("Run `atelier submit` here"),
-        "{}",
-        merge.stderr
-    );
-    let run = atelier(&root, "p1", &["submit"]);
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(
-        run.stdout.contains("for round 2 of plan review")
-            && run.stdout.contains("unless that makes 2 rounds in a row on this change where one approves and the other asks for changes: review stops there, and you bring the open findings to the human to rule."),
-        "{}",
-        run.stdout
-    );
-
-    plan_round(&root, 2, &["changes", "approve"]);
-    let shown = status(&root);
-    assert!(shown.contains(&exit_after(2)), "{shown}");
-    assert!(!shown.contains("Then: atelier"), "{shown}");
-    submit_refused(&root, "p1", 2);
-    // Nobody takes the plan over past the exit by submitting it.
-    submit_refused(&root, "p2", 2);
-    let merge = atelier(&root, "p1", &["merge"]);
-    assert_eq!(merge.code, 1);
-    assert!(merge.stderr.contains(&exit_after(2)), "{}", merge.stderr);
-    assert!(
-        !merge.stderr.contains("Run `atelier submit` here"),
-        "{}",
-        merge.stderr
-    );
-    assert!(merge.stderr.ends_with(SKIP), "{}", merge.stderr);
-
-    // The human has it amended and reviewed once more.
-    edit(
-        &root,
-        &mission_file("mission.md"),
-        "Greetings.",
-        "Greetings to all.",
-    );
-    commit(&root, "Amend as ruled");
-    let run = skipping(&root, "submit");
-    assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(
-        run.stdout.contains("for round 3 of plan review"),
-        "{}",
-        run.stdout
-    );
-    assert!(
-        run.stdout.contains(&format!(
-            "Skipped with ATELIER_SKIP: {SPLIT_RULE}: The human ruled\n"
-        )),
-        "{}",
-        run.stdout
-    );
-    plan_round(&root, 3, &["approve", "changes"]);
-    submit_refused(&root, "p1", 3);
-
-    // Or has it merge as it stands.
-    let run = skipping(&root, "merge");
-    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+fn two_changes_verdicts_merge_once_answered_with_or_without_an_advisory_round() {
+    for advisory in ["none", "pending", "withdrawn", "kept"] {
+        let scratch = proposed();
+        let root = scratch.root();
+        plan_round(&root, 1, &["changes", "changes"]);
+        let first = "1-own0.1";
+        let second = "1-own1.1";
+        let shown = status(&root);
+        assert!(shown.contains("atelier respond '1-own0.1'"), "{shown}");
+        let fixed = atelier(&root, "p1", &["respond", first, "--fixed"]);
+        assert_eq!(fixed.code, 0, "{}", fixed.stderr);
+        let fixed_at = git(&root, &["rev-parse", "HEAD"]);
+        commit(&root, "Answer the first finding");
+        if advisory != "none" {
+            let submit = atelier(&root, "p1", &["submit"]);
+            assert_eq!(submit.code, 0, "{}", submit.stderr);
+            let review = atelier(&root, "r3", &["review", MISSION]);
+            assert_eq!(review.code, 0, "{}", review.stderr);
+            assert!(!review.stdout.contains("advisory"));
+            let path = review
+                .stdout
+                .lines()
+                .find_map(|line| line.strip_prefix("Your review file: "))
+                .unwrap();
+            let template = read(&root, path);
+            assert!(
+                template.contains(&format!("Response: fixed in {fixed_at}")),
+                "{path}: {template}"
+            );
+            if advisory == "withdrawn" {
+                edit(&root, path, "Now: kept", "Now: withdrawn");
+            }
+            if advisory != "pending" {
+                let verdict = if advisory == "kept" {
+                    "changes"
+                } else {
+                    "approve"
+                };
+                let run = common::verdict(&root, "r3", &["verdict", verdict]);
+                assert_eq!(run.code, 0, "{}", run.stderr);
+            } else {
+                commit(&root, "Open the second round");
+            }
+        }
+        let blocked = atelier(&root, "p1", &["merge"]);
+        assert_eq!(blocked.code, 1);
+        assert!(blocked.stderr.contains(second), "{}", blocked.stderr);
+        let declined = atelier(
+            &root,
+            "p1",
+            &[
+                "respond",
+                second,
+                "--declined",
+                "The scope already names it",
+            ],
+        );
+        assert_eq!(declined.code, 0, "{}", declined.stderr);
+        commit(&root, "Answer the second finding");
+        let shown = status(&root);
+        assert!(
+            shown.contains("Then: atelier merge") && shown.contains("optional second look"),
+            "{shown}"
+        );
+        let merge = atelier(&root, "p1", &["merge"]);
+        assert_eq!(merge.code, 0, "{advisory}: {}", merge.stderr);
+        let message = git(&root, &["show", "-s", "--format=%B", "main"]);
+        for line in [
+            "1-own0 by r-1-own0: changes requested",
+            "1-own1 by r-1-own1: changes requested",
+            "1 fixed.",
+            "1-own1.1 declined: The scope already names it",
+        ] {
+            assert!(
+                message.contains(line) && merge.stdout.contains(line),
+                "{message}\n{}",
+                merge.stdout
+            );
+        }
+        let show = atelier(&root, "p1", &["show", MISSION]).stdout;
+        assert!(
+            show.contains("1-own0.1 closed: fixed in")
+                && show.contains("1-own1.1 closed: declined:"),
+            "{show}"
+        );
+        let listed = atelier(&root, "p1", &["list", "--disputed"]).stdout;
+        assert!(
+            listed.contains("1-own1.1 declined: The scope already names it"),
+            "{listed}"
+        );
+    }
 }
 
 #[test]
@@ -654,21 +640,17 @@ fn a_round_that_does_not_split_breaks_the_row() {
 }
 
 #[test]
-fn an_amendment_starts_at_no_splits_and_two_of_its_own_send_it_to_the_human() {
-    // The plan merged on the human's ruling after two split rounds.
+fn an_amendment_counts_its_own_review_and_requires_its_findings_answered() {
     let scratch = agreed(&[]);
     let root = scratch.root();
-    let planned = git(&root, &["rev-parse", "HEAD"]);
-    for (name, verdict) in [
-        ("1-aaaa", "approve"),
-        ("1-bbbb", "changes"),
-        ("2-cccc", "approve"),
-        ("2-dddd", "changes"),
-    ] {
-        plan_review(&root, name, verdict, &planned);
-    }
-    on_base(&root, "Merge the plan");
-
+    let original = git(&root, &["rev-parse", "HEAD"]);
+    plan_review(&root, "1-aaaa", "changes", &original);
+    append(
+        &root,
+        &mission_file("mission.md"),
+        "\n## Plan responses\n\n- 1-aaaa.1: declined: The original scope is sufficient\n",
+    );
+    on_base(&root, "Agree with an answered finding");
     start_amendment(&root);
     edit(
         &root,
@@ -677,54 +659,171 @@ fn an_amendment_starts_at_no_splits_and_two_of_its_own_send_it_to_the_human() {
         "Two greetings.",
     );
     commit(&root, "Amend");
-    let shown = status(&root);
-    assert!(
-        shown.contains(&format!(
-            "Plan review of mission {MISSION}: no review of this change here yet.\n"
-        )) && !shown.contains("stops: its last"),
-        "{shown}"
-    );
+    // A new file reviewing the old plan cannot count either.
+    plan_review(&root, "2-bbbb", "approve", &original);
+    commit(&root, "Record a review of the wrong snapshot");
     let merge = atelier(&root, "p1", &["merge"]);
+    assert_eq!(merge.code, 1);
     assert!(
-        merge.stderr.contains("Run `atelier submit` here"),
+        merge.stderr.contains("does not contain this amendment"),
         "{}",
         merge.stderr
     );
     let run = atelier(&root, "p1", &["submit"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert!(
-        run.stdout.contains("for round 3 of plan review"),
-        "{}",
-        run.stdout
+    assert_eq!(run.stdout.matches("detached at commit").count(), 1);
+    let review = atelier(&root, "amendment-reviewer", &["review", MISSION]);
+    assert_eq!(review.code, 0, "{}", review.stderr);
+    let path = review
+        .stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("Your review file: "))
+        .unwrap();
+    assert!(!read(&root, path).contains("Was: 1-aaaa.1"));
+    append(
+        &root,
+        path,
+        "\n## Finding 1: Define the second greeting\nRecommendation: fix now\n",
     );
-
-    plan_round(&root, 3, &["approve", "changes"]);
-    assert!(
-        !status(&root).contains("stops: its last"),
-        "{}",
-        status(&root)
-    );
-    let run = atelier(&root, "p1", &["submit"]);
+    let run = common::verdict(&root, "amendment-reviewer", &["verdict", "changes"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
+    let name = Path::new(path).file_stem().unwrap().to_str().unwrap();
+    let finding = format!("{name}.1");
+    let merge = atelier(&root, "p1", &["merge"]);
+    assert_eq!(merge.code, 1);
+    assert!(
+        merge.stderr.contains(&finding) && merge.stderr.contains("1 of 1 count"),
+        "{}",
+        merge.stderr
+    );
+    let response = atelier(
+        &root,
+        "p1",
+        &["respond", &finding, "--declined", "Already specified"],
+    );
+    assert_eq!(response.code, 0, "{}", response.stderr);
+    commit(&root, "Answer the amendment");
+    let merged = atelier(&root, "p1", &["merge"]);
+    assert_eq!(merged.code, 0, "{}", merged.stderr);
+    assert!(
+        merged
+            .stdout
+            .contains(&format!("{finding} declined: Already specified")),
+        "{}",
+        merged.stdout
+    );
+}
 
-    plan_round(&root, 4, &["approve", "changes"]);
-    // Another amendment's round 3, merged meanwhile, is not this one's.
+#[test]
+fn an_amendments_first_review_names_the_amendment_as_a_diff_from_the_fork() {
+    let scratch = agreed(&["demo-mine", "demo-base"]);
+    let root = scratch.root();
+    let original = git(&root, &["rev-parse", "HEAD"]);
+    plan_review(&root, "1-aaaa", "approve", &original);
+    on_base(&root, "Agree with round 1");
+    let fork = git(&root, &["rev-parse", "HEAD"]);
+
+    start_amendment(&root);
     let base = scratch.worktree("base");
-    plan_review(&base, "3-zzzz", "approve", &planned);
-    on_base(&base, "Merge another amendment");
-    git(&root, &["merge", "-q", "--no-edit", "main"]);
+    append(&base, &item_path("demo-base"), "Merged: it prints hello.\n");
+    on_base(&base, "Merge demo-base");
 
-    let shown = status(&root);
-    assert!(shown.contains(&exit_after(2)), "{shown}");
-    assert!(!shown.contains("Then: atelier"), "{shown}");
-    submit_refused(&root, "p1", 2);
-    let merge = atelier(&root, "p1", &["merge"]);
-    assert!(merge.stderr.contains(&exit_after(2)), "{}", merge.stderr);
+    edit(
+        &root,
+        &mission_file("mission.md"),
+        "Greetings.",
+        "Two greetings.",
+    );
+    write(&root, &mission_file("notes.md"), "A note.\n");
+    let amended = commit(&root, "Amend outcome");
+
+    let (brief, at) = plan_brief(&scratch);
+    let expected = format!(
+        "  git diff {fork} {amended} -- {}\n",
+        mission_file("mission.md")
+    );
+    assert!(brief.contains(&expected), "{brief}");
+    assert!(brief.contains("This review judges that change"), "{brief}");
+    assert!(!brief.contains("Review the plan as commit"), "{brief}");
+    assert_eq!(delta_paths(&at, &brief), [mission_file("mission.md")]);
+
+    // A proposal's round 1 keeps the whole-plan task.
+    let proposal = proposed();
+    let (proposal_brief, _) = plan_brief(&proposal);
     assert!(
-        !merge.stderr.contains("Run `atelier submit` here"),
+        proposal_brief.contains("Review the plan as commit"),
+        "{proposal_brief}"
+    );
+    assert!(!proposal_brief.contains("git diff"), "{proposal_brief}");
+}
+
+#[test]
+fn skipping_an_unanswered_plan_finding_records_the_specific_ruling() {
+    let scratch = proposed();
+    let root = scratch.root();
+    plan_round(&root, 1, &["approve", "changes"]);
+    let merge = skipping(&root, "merge");
+    assert_eq!(merge.code, 0, "{}", merge.stderr);
+    let message = git(&root, &["show", "-s", "--format=%B", "main"]);
+    assert!(
+        message.contains("1-own1.1 unanswered.") && message.contains("1-own1.1: The human ruled"),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_mixed_backlog_branch_judges_each_mission_and_refuses_deletion_even_with_a_skip() {
+    let scratch = agreed(&[]);
+    let root = scratch.root();
+    start_amendment(&root);
+    edit(
+        &root,
+        &mission_file("mission.md"),
+        "Greetings.",
+        "Two greetings.",
+    );
+    let new = "demo-m2ss";
+    let path = format!(".atelier/missions/{new}/mission.md");
+    write(
+        &root,
+        &path,
+        &read(&root, &mission_file("mission.md")).replace(MISSION, new),
+    );
+    let snapshot = commit(&root, "Amend one mission and propose another");
+    plan_review(&root, "1-aaaa", "approve", &snapshot);
+    let new_review = format!(".atelier/missions/{new}/reviews");
+    write(
+        &root,
+        &format!("{new_review}/1-aaaa.md"),
+        &review_text("1", "r1", "approve", &snapshot),
+    );
+    commit(&root, "One independent verdict for each plan");
+    let merge = atelier(&root, "p1", &["merge"]);
+    assert_eq!(merge.code, 1);
+    assert!(
+        merge.stderr.contains(new) && !merge.stderr.contains(MISSION),
         "{}",
         merge.stderr
     );
+    write(
+        &root,
+        &format!("{new_review}/1-bbbb.md"),
+        &review_text("1", "r2", "approve", &snapshot),
+    );
+    commit(&root, "Second verdict for the proposal");
+    assert!(status(&root).contains("Then: atelier merge"));
+    fs::remove_file(root.join(mission_file("mission.md"))).unwrap();
+    commit(&root, "Delete the agreed mission");
+    for cmd in ["merge", "submit"] {
+        let run = skipping(&root, cmd);
+        assert_eq!(run.code, 1, "{cmd}: {}", run.stdout);
+        assert!(
+            run.stderr
+                .contains(&format!("deletes {}", mission_file("mission.md"))),
+            "{}",
+            run.stderr
+        );
+    }
 }
 
 #[test]

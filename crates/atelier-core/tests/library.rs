@@ -294,3 +294,56 @@ fn a_reason_passes_a_failed_merge_check_only_where_it_writes_the_check_and_a_col
     assert!(skip.pass_naming("npm test", rule()));
     assert_eq!(skip.passed(), ["The check failed: npm test: flaky"]);
 }
+
+#[test]
+fn only_independent_completed_first_round_verdicts_count_for_a_proposal() {
+    use atelier_core::plan::{NotCounted, PlanChange};
+    let (_dir, root) = with_mission("draft");
+    git(&root, &["switch", "-qc", MISSION]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    let skip = Skip::new(None);
+    let mut repo = Repo::open(&root, Thread("planner".into()), &skip).unwrap();
+    let reviews = root.join(format!(".atelier/missions/{MISSION}/reviews"));
+    fs::create_dir_all(&reviews).unwrap();
+    let cases = [
+        ("1-aaaa", "[reviewer]", "changes", None),
+        (
+            "1-bbbb",
+            "[reviewer]",
+            "approve",
+            Some(NotCounted::SameReviewer),
+        ),
+        (
+            "1-cccc",
+            "[planner, other]",
+            "changes",
+            Some(NotCounted::Planner),
+        ),
+        ("1-dddd", "[]", "approve", Some(NotCounted::NoReviewer)),
+        ("1-eeee", "['  ']", "changes", Some(NotCounted::NoReviewer)),
+        (
+            "1-ffff",
+            "[other]",
+            "conditional",
+            Some(NotCounted::Conditional),
+        ),
+        ("1-gggg", "[other]", "null", Some(NotCounted::NoVerdict)),
+    ];
+    for (name, reviewers, verdict, _) in &cases {
+        fs::write(reviews.join(format!("{name}.md")), format!(
+            "---\nschema: atelier.review\nschema_version: 3\nround: 1\ncommit: {head}\nreviewers: {reviewers}\nmodel: null\nverdict: {verdict}\ncreated_at: 2026-11-10T09:00:00Z\n---\n"
+        )).unwrap();
+    }
+    let mut mission = repo.store().mission(MISSION).unwrap();
+    mission.mission.planners.take(Thread("planner".into()));
+    let standing = PlanChange::read(&mut repo, mission, false)
+        .unwrap()
+        .standing(&mut repo, &head)
+        .unwrap();
+    for (review, (_, _, _, expected)) in standing.reviews.iter().zip(&cases) {
+        assert_eq!(&review.not, expected, "{}", review.name);
+    }
+    assert_eq!(standing.counted(), 1);
+    assert_eq!(standing.next_round, 1);
+    assert_eq!(standing.blind_snapshot(), Some(head.as_str()));
+}

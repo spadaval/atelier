@@ -5,12 +5,12 @@ use crate::commands::Outcome;
 use crate::output::{self, Brief, Landing, PlanBrief, Previous};
 use crate::{git, merge};
 use anyhow::{anyhow, Context, Result};
-use atelier_core::actions::{check, plan_round, row, Action, Facts, MissionFacts, Refusal};
+use atelier_core::actions::{check, row, Action, Facts, MissionFacts, Refusal};
 use atelier_core::forge::Github;
 use atelier_core::model::{
     Forge, Review, ReviewName, ReviewSchema, SchemaVersion, Thread, Threads, Verdict,
 };
-use atelier_core::plan::{misplaced, plan_changed, plan_delta, Belongs};
+use atelier_core::plan::{agreed, misplaced, plan_changed, plan_delta, Belongs, PlanChange};
 use atelier_core::records::{create_review, validate_id, ReviewFile};
 use atelier_core::repo::{facts, item_dir, item_path, mission_dir, mission_path};
 use atelier_core::{carried, carried_plan, refused, Repo};
@@ -169,11 +169,26 @@ fn plan_review(repo: &mut Repo, id: &str) -> Result<Outcome> {
             return Ok(refused.into());
         }
     }
-    let round = plan_round(&mission, &repo.caller);
-    let commit = git::head(&repo.root)?;
-    // The plan as the commit the review records holds it: this checkout's
-    // HEAD for a new review.
-    let reviewed = round.review.map_or(&commit, |file| &file.review.commit);
+    let head = git::head(&repo.root)?;
+    let amendment = agreed(repo, id)?;
+    let change = PlanChange::read(repo, mission, amendment)?;
+    let standing = change.standing(repo, &head)?;
+    let mission = &change.mission;
+    let round = standing.next_round;
+    let mut pending = mission
+        .reviews
+        .iter()
+        .filter(|f| f.name.round == round && f.review.verdict.is_none());
+    let held = pending
+        .clone()
+        .find(|f| f.review.reviewers.holder() == Some(&repo.caller))
+        .or_else(|| pending.next());
+    if held.is_none() {
+        if let Some(commit) = standing.blind_snapshot() {
+            return Ok(Outcome::Refused(format!("Round 1 needs another independent reviewer. In a fresh checkout detached at commit {commit}, run atelier review {id}.\n")));
+        }
+    }
+    let reviewed = held.map_or(&head, |file| &file.review.commit);
     let Some(plan) = repo.mission_at(reviewed, id)? else {
         let line = output::commit_line(
             repo.git_at(),
@@ -185,19 +200,19 @@ fn plan_review(repo: &mut Repo, id: &str) -> Result<Outcome> {
             id, reviewed, &line,
         )));
     };
-    let (said, name) = open(repo, id, &mission_dir(id), round.review, || {
-        let carried = carried_plan(&mission, round.number)?;
+    let carried = carried_plan(mission, round)?;
+    let (said, name) = open(repo, id, &mission_dir(id), held, || {
         Ok(new_review(
             &repo.caller,
-            round.number,
-            commit.clone(),
+            round,
+            head.clone(),
             &carried,
             false,
         ))
     })?;
     // The brief reads the file as it now stands.
-    let mission = store.mission(id)?;
-    let file = mission
+    let updated = store.mission(id)?;
+    let file = updated
         .reviews
         .iter()
         .find(|r| r.name == name)
@@ -225,7 +240,7 @@ fn plan_review(repo: &mut Repo, id: &str) -> Result<Outcome> {
         })
         .collect();
     let changed = plan_changed(repo, id, commit)?.unwrap_or_default();
-    let delta = plan_delta(repo, &mission, file.name.round, commit)?;
+    let delta = plan_delta(repo, mission, &standing, commit)?;
     let landing = landing(repo, id)?;
     let brief = output::plan_brief(&PlanBrief {
         id,
@@ -239,7 +254,7 @@ fn plan_review(repo: &mut Repo, id: &str) -> Result<Outcome> {
         changed,
         delta,
         at: repo.git_at(),
-        carried: &carried_plan(&mission, file.name.round)?,
+        carried: &carried,
         path: &format!("{}/reviews/{name}.md", mission_dir(id)),
         landing: &landing,
     });
@@ -257,12 +272,26 @@ fn plan_verdict(repo: &mut Repo, verdict: Verdict, model: Option<String>) -> Res
     let mut held = Vec::new();
     for id in store.ids("missions")? {
         let mission = store.mission(&id)?;
-        let round = plan_round(&mission, &repo.caller);
-        let mine = round
-            .review
-            .filter(|f| f.review.reviewers.holder() == Some(&repo.caller));
-        if let Some(name) = mine.map(|file| file.name.clone()) {
-            held.push((mission, name));
+        let mine = |file: &ReviewFile| {
+            file.review.verdict.is_none() && file.review.reviewers.holder() == Some(&repo.caller)
+        };
+        if !mission.reviews.iter().any(mine) {
+            continue;
+        }
+        let amendment = agreed(repo, &id)?;
+        let change = PlanChange::read(repo, mission, amendment)?;
+        let name = change
+            .mission
+            .reviews
+            .iter()
+            .rev()
+            .find(|file| {
+                file.review.verdict.is_none()
+                    && file.review.reviewers.holder() == Some(&repo.caller)
+            })
+            .map(|f| f.name.clone());
+        if let Some(name) = name {
+            held.push((change.mission, name));
         }
     }
     // A verdict records one review: none held, or several, is refused.

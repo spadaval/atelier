@@ -67,10 +67,10 @@ fn disputed(root: &Path, args: &[&str]) -> String {
 }
 
 const HEADING: &str = "Disputed: each open finding not built, which waits on the lead; each \
-                       rebutted finding with what the next round made of it; and each \
+                       rebutted finding with what the next round made of it; each declined plan finding; and each \
                        plan-review round whose reviewers' verdicts differ.\n";
 
-const NOTHING: &str = "no finding was rebutted or is waiting on the lead as not built, and no \
+const NOTHING: &str = "no finding was rebutted or is waiting on the lead as not built, no plan finding was declined, and no \
                        plan-review round's reviewers disagreed.\n";
 
 #[test]
@@ -342,7 +342,7 @@ fn a_missions_disputes_are_listed_for_it_shown_with_it_and_told_to_its_lead() {
     for at in [&root, &base] {
         assert_eq!(
             disputed(at, &["--mission", "demo-m1ss"]),
-            format!("Disputed in mission demo-m1ss: each open finding not built, which waits on the lead; each rebutted finding with what the next round made of it; and each plan-review round whose reviewers' verdicts differ.\n{rebuttal}{split}")
+            format!("Disputed in mission demo-m1ss: each open finding not built, which waits on the lead; each rebutted finding with what the next round made of it; each declined plan finding; and each plan-review round whose reviewers' verdicts differ.\n{rebuttal}{split}")
         );
     }
     assert_eq!(

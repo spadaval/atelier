@@ -28,7 +28,7 @@ use anyhow::{Context, Result};
 use atelier_core::actions::{check, Action, MissionFacts, Refusal, STARTED};
 use atelier_core::forge::{CiRun, ForgeError, Github, MergeState, PullRequest};
 use atelier_core::model::{Config, Forge, MissionStatus, Named, Status, Thread};
-use atelier_core::plan::{approvals, plan_diff};
+use atelier_core::plan::{plan_diff, PlanChange};
 use atelier_core::records::{is_record, load, render_item, CommitReader, CONFIG};
 use atelier_core::repo::{facts, item_path, write_and_commit};
 use atelier_core::{refused, Located, Repo, Skip};
@@ -91,6 +91,7 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
         id,
         branch,
         records,
+        plan_summary,
         config,
         merged,
         uncommitted,
@@ -175,9 +176,10 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
         .as_ref()
         .and_then(|dir| atelier_core::post_approval(repo, dir, Some(&head)));
     say(&crate::view_output::post_approval(changes.as_ref()));
+    say(&plan_summary);
     let title = item.map(|dir| dir.item.title).unwrap_or_default();
     let message = |failed: &[FailedCheck]| match records {
-        true => output::records_merge_message(&branch, &base),
+        true => output::records_merge_message(&branch, &base, &plan_summary),
         false => output::merge_message(&id, &title, &base, &config, failed),
     };
     let commit = match checked_merge(
@@ -507,9 +509,10 @@ struct Judged {
     id: String,
     /// The branch merged.
     branch: String,
-    /// The branch holds record changes alone, and merges on `atelier
-    /// check` with no review.
+    /// Only records changed. Plan changes also require independent verdicts.
     records: bool,
+    /// Review verdicts and planner answers for the merge commit.
+    plan_summary: String,
     /// Its pull request's title and body.
     text: (String, String),
     /// The base's.
@@ -669,6 +672,11 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
         let changed = git::changed_from_base(&repo.root, &repo.base_tip, &head)?;
         let planned = plans_changed(repo, (&fork, &head), &changed)?;
         if !planned.is_empty() {
+            for (mission, _, _) in &planned {
+                if repo.mission_at(&head, mission)?.is_none() {
+                    return Ok(Err(Outcome::Refused(output::deleted_plan(mission))));
+                }
+            }
             let planned: Vec<(String, String)> = planned
                 .into_iter()
                 .map(|(id, what, _)| (id, what))
@@ -696,6 +704,7 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
         branch: repo.branch_of(&id),
         text: output::pull_request_text(&id, &title, &repo.base),
         records: false,
+        plan_summary: String::new(),
         id,
         config,
         merged,
@@ -704,8 +713,8 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
 }
 
 /// [`read`] on `branch`, a backlog or mission branch at `head`: every path
-/// it changes against the base is under `.atelier/`, it adds no mission
-/// and changes no mission's plan, and nothing is uncommitted.
+/// it changes against the base is under `.atelier/`, any plans it changes
+/// satisfy their review requirements, and nothing is uncommitted.
 fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<Judged, Outcome>> {
     let root = repo.root.clone();
     let config = repo.base_config()?;
@@ -715,7 +724,8 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
     uncommitted.sort();
     uncommitted.dedup();
     let text = output::records_pull_request_text(&branch, &repo.base);
-    let judged = |uncommitted| Judged {
+    let judged = |uncommitted, plan_summary| Judged {
+        plan_summary,
         text: text.clone(),
         head: head.clone(),
         id: branch.clone(),
@@ -726,7 +736,7 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
         uncommitted,
     };
     if merged {
-        return Ok(Ok(judged(Dirt::read(&root, uncommitted)?)));
+        return Ok(Ok(judged(Dirt::read(&root, uncommitted)?, String::new())));
     }
     let changed = git::changed_from_base(&root, &repo.base_tip, &head)?;
     let code: Vec<String> = (changed.iter())
@@ -764,20 +774,32 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
             return Ok(Err(refused.into()));
         }
     }
-    // A new mission, or a changed plan, needs two approving plan reviews
-    // of the plan the head holds.
+    let mut summary = String::new();
     let mut unapproved = Vec::new();
-    for (id, what, on_base) in plans_changed(repo, (&fork, &head), &changed)? {
-        let approvals = approvals(repo, &id, &head, on_base)?;
-        if !approvals.enough() {
-            unapproved.push((what, approvals));
+    let mut rules = Vec::new();
+    for (id, what, amendment) in plans_changed(repo, (&fork, &head), &changed)? {
+        let Some(dir) = repo.mission_at(&head, &id)? else {
+            return Ok(Err(Outcome::Refused(output::deleted_plan(&id))));
+        };
+        let plan = PlanChange::read(repo, dir, amendment)?.standing(repo, &head)?;
+        summary += &output::plan_summary(&plan);
+        if plan.missing() != 0 {
+            rules.push(format!(
+                "Mission {id} has all required independent plan verdicts"
+            ));
+        }
+        for (finding, _) in plan.findings.iter().filter(|(_, a)| a.is_none()) {
+            rules.push(format!(
+                "Mission {id} has a planner answer to {}",
+                finding.name
+            ));
+        }
+        if !plan.ready() {
+            unapproved.push((what, plan));
         }
     }
     if !unapproved.is_empty() {
         let text = output::plan_unapproved(&branch, &unapproved, repo.remote());
-        let rules = unapproved
-            .iter()
-            .map(|(_, a)| output::rule_plan_approved(&a.id));
         if let Some(refused) = repo.skip.refuse(rules, text) {
             return Ok(Err(refused.into()));
         }
@@ -789,7 +811,7 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
             return Ok(Err(refused.into()));
         }
     }
-    Ok(Ok(judged(Dirt::read(&root, uncommitted)?)))
+    Ok(Ok(judged(Dirt::read(&root, uncommitted)?, summary)))
 }
 
 /// The items other than `own` whose record the branch at `head`, which
