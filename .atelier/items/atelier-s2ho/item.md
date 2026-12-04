@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-s2ho
 title: Reuse CI for record-only item-branch diffs and skip CI wait on record-only merges
-status: in_review
+status: approved
 mission: atelier-wrwr
 labels: []
 priority: high
