@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-1luf
 title: Set the version to 0.10.0 and document the rollout in CHANGELOG.md
-status: in_review
+status: approved
 mission: atelier-wrwr
 labels: []
 priority: high
