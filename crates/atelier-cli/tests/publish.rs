@@ -1,0 +1,348 @@
+mod common;
+
+use common::{
+    hub::{ok, Hub},
+    *,
+};
+use std::{
+    fs,
+    path::Path,
+    process::Stdio,
+    time::{Duration, Instant},
+};
+
+#[test]
+fn publish_from_base_fetches_then_lands_and_keeps_the_callers_index() {
+    let hub = Hub::new(&[(ID, "open")]);
+    let base = hub.clone("base");
+    git(&base, &["switch", "main"]);
+    let run = hub.atelier(
+        &base,
+        "writer",
+        &["publish", "set", ID, "--title", "Ready to ship"],
+    );
+    ok(run);
+    assert_eq!(hub.field("main", "title"), "Ready to ship");
+    assert_eq!(git(&base, &["rev-parse", "HEAD"]), hub.tip("main").unwrap());
+    assert_eq!(git(&base, &["worktree", "list"]).lines().count(), 1);
+    assert_eq!(git(&base, &["branch", "--list", "*backlog/*"]), "");
+
+    fs::write(base.join("local.txt"), "keep").unwrap();
+    git(&base, &["add", "local.txt"]);
+    let before = git(&base, &["rev-parse", "HEAD"]);
+    ok(hub.atelier(
+        &base,
+        "writer",
+        &["publish", "close", ID, "Already shipped"],
+    ));
+    assert_eq!(git(&base, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        git(&base, &["diff", "--cached", "--name-only"]),
+        "local.txt"
+    );
+    assert_eq!(hub.field("main", "status"), "done");
+}
+
+#[test]
+fn bare_publish_lands_authored_records_and_refuses_unrelated_staged_files() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    let base = scratch.worktree("base");
+    git(&base, &["switch", "main"]);
+    ok(atelier(&root, "p", &["start", "--backlog", "batch"]));
+    let new = "demo-yyyy";
+    write_item(&root, new, "open", &[], &[], "");
+    let file = root.join(item_path(new));
+    let text = fs::read_to_string(&file)
+        .unwrap()
+        .replace("Only hello.", "Only hello.  ")
+        + "\n\n";
+    fs::write(&file, text.replace("Only hello.  ", "")).unwrap();
+    let unfinished = atelier(&root, "p", &["publish"]);
+    assert_eq!(unfinished.code, 1);
+    assert!(
+        unfinished.stderr.contains("Write the Scope section"),
+        "{}",
+        unfinished.stderr
+    );
+    fs::write(&file, text).unwrap();
+    ok(atelier(&root, "p", &["set", ID, "--priority", "low"]));
+    fs::write(root.join("local"), "unrelated").unwrap();
+    git(&root, &["add", "local"]);
+    let head = git(&root, &["rev-parse", "HEAD"]);
+    assert_ne!(atelier(&root, "p", &["publish"]).code, 0);
+    assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git(&root, &["diff", "--cached", "--name-only"]), "local");
+    fs::remove_file(root.join("local")).unwrap();
+    git(&root, &["reset", "-q", "--", "local"]);
+    ok(atelier(&root, "p", &["publish"]));
+    let landed = fs::read_to_string(base.join(item_path(new))).unwrap();
+    assert!(landed.contains("Only hello.\n") && !landed.ends_with("\n\n"));
+    assert_eq!(git(&root, &["branch", "--list", "backlog/*"]), "");
+}
+
+fn wait_for(path: &Path) {
+    let start = Instant::now();
+    while !path.exists() {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "waiting for {}",
+            path.display()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn pending_private_publish_keeps_its_lock_during_merge_then_resumes_the_same_pr() {
+    let hub = Hub::new(&[(ID, "open"), ("demo-bbbb", "open")]);
+    let base = hub.clone("base");
+    git(&base, &["switch", "main"]);
+    let other = hub.dir.path().join("other");
+    git(
+        &base,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "backlog/other",
+            other.to_str().unwrap(),
+            "main",
+        ],
+    );
+    ok(hub.atelier(&other, "p", &["set", "demo-bbbb", "--priority", "low"]));
+    git(&other, &["commit", "-qam", "Lower the other item"]);
+    let release = hub.dir.path().join("release");
+    fs::write(hub.gh.join("merge-refused"), "").unwrap();
+    fs::write(
+        hub.gh.join("view"),
+        r#"{"state":"OPEN","mergeStateStatus":"UNKNOWN"}"#,
+    )
+    .unwrap();
+    let publish = hub
+        .command(
+            &base,
+            "p",
+            &["publish", "drop", ID, "--reason", "Superseded"],
+        )
+        .env("ATELIER_TEST_HOLD_AFTER_READ", &release)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for(&release.with_extension("held"));
+    let branch = git(
+        &base,
+        &[
+            "branch",
+            "--format=%(refname:short)",
+            "--list",
+            "backlog/publish-*",
+        ],
+    );
+    let tip = hub.tip(&branch).unwrap();
+    let locked = hub.atelier(&base, "p", &["publish", "--resume", &branch]);
+    assert!(locked.stderr.contains("locked"), "{}", locked.stderr);
+    let merge = hub
+        .command(&other, "p", &["merge"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    fs::write(&release, "").unwrap();
+    let pending = publish.wait_with_output().unwrap();
+    assert_eq!(pending.status.code(), Some(3), "{pending:?}");
+    assert!(String::from_utf8(pending.stdout)
+        .unwrap()
+        .contains(&format!("atelier publish --resume {branch}")));
+    assert_eq!(merge.wait_with_output().unwrap().status.code(), Some(3));
+    fs::remove_file(hub.gh.join("merge-refused")).unwrap();
+    // The fake forge ordinarily models just one open PR. Pin this one's
+    // branch-specific answer while the other PR finishes and clears its own.
+    let opened = hub.gh.join("open").join(&branch);
+    fs::create_dir_all(opened.parent().unwrap()).unwrap();
+    fs::copy(hub.gh.join("pulls"), opened).unwrap();
+    ok(hub.atelier(&other, "p", &["merge"]));
+    assert_eq!(hub.tip(&branch).unwrap(), tip);
+    let before = fs::read_to_string(hub.gh.join("opened")).unwrap();
+    ok(hub.atelier(&base, "p", &["publish", "--resume", &branch]));
+    assert_eq!(fs::read_to_string(hub.gh.join("opened")).unwrap(), before);
+    assert_eq!(git(&base, &["rev-parse", "main^2"]), tip);
+    assert_eq!(hub.field("main", "status"), "dropped");
+    assert_eq!(hub.tip(&branch), None);
+    assert_eq!(git(&base, &["worktree", "list"]).lines().count(), 2);
+}
+
+#[test]
+fn lead_from_master_and_publish_a_staged_record_deletion() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let master = scratch.root();
+    git(&master, &["switch", "main"]);
+    git(&master, &["branch", "-m", "master"]);
+    let config = master.join(".atelier/config.toml");
+    fs::write(
+        &config,
+        fs::read_to_string(&config)
+            .unwrap()
+            .replace("main", "master"),
+    )
+    .unwrap();
+    let mission = master.join(".atelier/missions/demo-aaaa/mission.md");
+    fs::create_dir_all(mission.parent().unwrap()).unwrap();
+    fs::write(&mission, "---\nschema: atelier.mission\nschema_version: 3\nid: demo-aaaa\ntitle: Make tea\nstatus: open\nlabels: []\nlead: null\nplanners: []\ncreated_at: 2026-11-10T09:00:00Z\n---\n\n## Why\n\nThe team wants tea.\n\n## Outcome\n\nEveryone has a cup.\n").unwrap();
+    git(&master, &["add", ".atelier"]);
+    git(&master, &["commit", "-qm", "Agree the mission"]);
+    ok(atelier(&master, "p", &["publish", "lead", "demo-aaaa"]));
+    assert!(fs::read_to_string(&mission).unwrap().contains("lead: p"));
+    let tip = git(&master, &["rev-parse", "master"]);
+    ok(atelier(&master, "p", &["publish", "lead", "demo-aaaa"]));
+    assert_eq!(git(&master, &["rev-parse", "master"]), tip);
+    let batch = scratch.dir.path().join("batch");
+    git(
+        &master,
+        &[
+            "worktree",
+            "add",
+            "-qb",
+            "backlog/batch",
+            batch.to_str().unwrap(),
+            "master",
+        ],
+    );
+    git(&batch, &["rm", &item_path(ID)]);
+    ok(atelier(&batch, "p", &["publish"]));
+    assert!(!master.join(item_path(ID)).exists());
+}
+
+#[test]
+fn a_behind_pr_can_resume_after_the_base_moves() {
+    let hub = Hub::new(&[(ID, "open")]);
+    let base = hub.clone("base");
+    git(&base, &["switch", "main"]);
+    fs::write(hub.gh.join("merge-refused"), "").unwrap();
+    fs::write(
+        hub.gh.join("view"),
+        r#"{"state":"OPEN","mergeStateStatus":"BEHIND"}"#,
+    )
+    .unwrap();
+    let run = hub.atelier(&base, "p", &["publish", "set", ID, "--labels", "ready"]);
+    assert_eq!(run.code, 3, "{}{}", run.stdout, run.stderr);
+    let branch = git(
+        &base,
+        &["branch", "--format=%(refname:short)", "--list", "backlog/*"],
+    );
+    let original = hub.tip(&branch).unwrap();
+    let seed = hub.dir.path().join("seed");
+    fs::write(seed.join("other"), "landed elsewhere").unwrap();
+    git(&seed, &["add", "other"]);
+    git(&seed, &["commit", "-qm", "Another merge"]);
+    git(&seed, &["push", hub.remote.to_str().unwrap(), "main"]);
+    let advance = hub.tip("main").unwrap();
+    fs::remove_file(hub.gh.join("merge-refused")).unwrap();
+    ok(hub.atelier(&base, "p", &["publish", "--resume", &branch]));
+    assert_eq!(
+        git(&base, &["show", "-s", "--format=%P", "main^2"]),
+        format!("{original} {advance}")
+    );
+    assert_eq!(
+        fs::read_to_string(hub.gh.join("opened")).unwrap(),
+        "opened\n"
+    );
+}
+
+#[test]
+fn only_a_clean_unlocked_landed_private_checkout_is_swept() {
+    let hub = Hub::new(&[(ID, "open")]);
+    let base = hub.clone("base");
+    git(&base, &["switch", "main"]);
+    fs::write(hub.gh.join("merge-refused"), "").unwrap();
+    fs::write(
+        hub.gh.join("view"),
+        r#"{"state":"OPEN","mergeStateStatus":"BLOCKED"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        hub.atelier(&base, "p", &["publish", "set", ID, "--priority", "low"])
+            .code,
+        3
+    );
+    let branch = git(
+        &base,
+        &["branch", "--format=%(refname:short)", "--list", "backlog/*"],
+    );
+    let private = base.join(".git").join(format!(
+        "atelier-{}",
+        branch.strip_prefix("backlog/").unwrap()
+    ));
+    let admin = git(&private, &["rev-parse", "--absolute-git-dir"]);
+    // Model a stopped publisher whose PR has subsequently landed.
+    fs::remove_file(hub.gh.join("merge-refused")).unwrap();
+    ok(hub.atelier(&private, "p", &["merge"]));
+    assert!(private.is_dir());
+    fs::write(base.join(".git/info/exclude"), "target/\n").unwrap();
+    fs::create_dir(private.join("target")).unwrap();
+    fs::write(private.join("target/build"), "ignored").unwrap();
+    ok(hub.atelier(&base, "p", &["publish", "set", ID, "--labels", "one"]));
+    assert!(
+        private.is_dir(),
+        "owned worktrees require strict cleanliness"
+    );
+    fs::remove_dir_all(private.join("target")).unwrap();
+    let lock = fs::File::open(Path::new(&admin).join("atelier-publish.lock")).unwrap();
+    lock.try_lock().unwrap();
+    ok(hub.atelier(&base, "p", &["publish", "set", ID, "--labels", "two"]));
+    assert!(private.is_dir());
+    drop(lock);
+    let fake = base.join(".git/atelier-publish-fake");
+    git(
+        &base,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            fake.to_str().unwrap(),
+            "main",
+        ],
+    );
+    ok(hub.atelier(&base, "p", &["publish", "set", ID, "--labels", "three"]));
+    assert!(fake.is_dir());
+    assert!(!private.exists());
+}
+
+#[test]
+fn failed_commit_resumes_its_prepared_mutation_without_overwriting_local_edits() {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    let hook = root.join(".git/hooks/pre-commit");
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o700)).unwrap();
+    let first = atelier(
+        &root,
+        "p",
+        &["publish", "drop", ID, "--reason", "Superseded"],
+    );
+    let branch = git(
+        &root,
+        &["branch", "--format=%(refname:short)", "--list", "backlog/*"],
+    );
+    assert!(first
+        .stderr
+        .contains(&format!("atelier publish --resume {branch}")));
+    fs::remove_file(hook).unwrap();
+    let private = root.join(".git").join(format!(
+        "atelier-{}",
+        branch.strip_prefix("backlog/").unwrap()
+    ));
+    let file = private.join(item_path(ID));
+    fs::write(&file, "local edits").unwrap();
+    let resume = || atelier(&root, "p", &["publish", "--resume", &branch]);
+    assert!(resume().stderr.contains("differ from the prepared record"));
+    assert_eq!(fs::read_to_string(file).unwrap(), "local edits");
+    git(&private, &["restore", "--", &item_path(ID)]);
+    ok(resume());
+    let landed = git(&root, &["show", &format!("main:{}", item_path(ID))]);
+    assert_eq!(landed.matches("Dropped: Superseded").count(), 1);
+    assert!(!private.exists());
+}

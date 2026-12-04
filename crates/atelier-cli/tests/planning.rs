@@ -210,13 +210,20 @@ fn the_planning_commands_write_nothing_in_the_bases_checkout_nor_on_an_items_bra
     for args in commands {
         let run = atelier(&base, "p1", args);
         assert_eq!(run.code, 1, "{args:?}");
-        assert_eq!(
-            run.stderr,
-            format!(
-                "`atelier {}` refused; nothing written.\nThis checkout has the base branch main out, and nothing is written there: only a merge writes main, and the pre-commit hook refuses a record change committed on it.\nMake the branch the change belongs on, and run this there: `atelier start --backlog <slug>` for a record change tied to no item or mission, `atelier start --mission \"<title>\"` for a new mission, or `atelier start <id>` for an item's own work. Run in this checkout, `start` makes the branch without switching it, and prints the `git worktree add` that gives the branch a checkout of its own.\n{SKIP}",
-                args[0]
-            )
-        );
+        if args[0] == "new" {
+            assert!(run.stderr.contains("atelier start --backlog"));
+        } else {
+            let command = args
+                .iter()
+                .map(|arg| atelier_core::say::quoted(arg))
+                .collect::<Vec<_>>()
+                .join(" ");
+            assert!(
+                run.stderr.contains(&format!("`atelier publish {command}`")),
+                "{}",
+                run.stderr
+            );
+        }
         assert_eq!(git(&base, &["status", "--porcelain", "-uall"]), "");
     }
     // On an item's branch, a change that is not the item's is refused,

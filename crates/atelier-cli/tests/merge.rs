@@ -787,11 +787,18 @@ fn a_merge_killed_during_its_checks_leaves_nothing_the_next_run_trips_on() {
     let before = state(&root);
     waiting.kill();
     assert_eq!(state(&root), before);
-    // Its merged checkout is left behind, and the next run removes it.
-    assert_eq!(git(&root, &["worktree", "list"]).lines().count(), 2);
+    // Both the stale sweep and the next merge's normal checkout removal
+    // must preserve someone else's temporarily unavailable registration.
+    let absent = scratch.worktree("unavailable");
+    fs::remove_dir_all(&absent).unwrap();
     let run = merge(&root, "t1", &[]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    assert_eq!(git(&root, &["worktree", "list"]).lines().count(), 1);
+    let trees = git(&root, &["worktree", "list", "--porcelain"]);
+    assert!(
+        trees.contains(absent.to_str().unwrap()) && trees.contains("prunable"),
+        "{trees}"
+    );
+    assert!(!trees.contains("atelier-merge-"), "{trees}");
     let common = root.join(".git");
     let left: Vec<_> = fs::read_dir(&common)
         .unwrap()

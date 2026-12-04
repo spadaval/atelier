@@ -103,10 +103,19 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
         // Run again, as after a catch-up that failed, it finishes the
         // cleanup, but leaves a branch someone is still writing on.
         let mut said = output::already_merged(&id, &repo.base);
-        said += &match cleanup::unsaved(repo)? {
-            true => output::branch_attached(&branch),
-            false => cleanup::delete_merged(repo, config.forge.as_ref(), &branch, &head),
-        };
+        if cleanup::unsaved(repo)? {
+            return Ok(Outcome::Done(said + &output::branch_attached(&branch)));
+        }
+        if records && !crate::prune::merge_parents(repo)?.contains(&head) {
+            return Ok(Outcome::Done(format!(
+                "Kept {branch}: its tip has no record merge on {}.\n",
+                repo.base
+            )));
+        }
+        if let Some(forge) = &config.forge {
+            said += &catch_up(&repo.root, &forge.remote, &repo.base)?;
+        }
+        said += &cleanup::delete_merged(repo, config.forge.as_ref(), &branch, &head);
         return Ok(Outcome::Done(said));
     }
 
@@ -417,8 +426,12 @@ fn forge_refused(
     }
     let remote = &forge.remote;
     match state.merge_state_status.as_str() {
+        "UNKNOWN" if state.state == "OPEN" => Outcome::NotYet(format!(
+            "The forge is still computing mergeability for {}. Run `atelier merge` again.\n",
+            pull.url
+        )),
         "DIRTY" => Outcome::Refused(output::forge_conflicts(id, base, remote, pull)),
-        "BEHIND" => Outcome::NotYet(output::forge_behind(id, base, remote, pull)),
+        "BEHIND" => Outcome::Behind(output::forge_behind(id, base, remote, pull)),
         _ if state.merge_state_status == "BLOCKED"
             || ["REVIEW_REQUIRED", "CHANGES_REQUESTED"]
                 .contains(&state.review_decision.as_str()) =>
@@ -1221,7 +1234,7 @@ fn run_check(dir: &Path, run: &str) -> Result<Option<(Option<i32>, String)>> {
 /// the wait for CI to the end of the merge.
 /// A second merge waits for it; the operating system releases it when a
 /// merge ends, killed or not.
-fn lock(root: &Path) -> Result<File> {
+pub(crate) fn lock(root: &Path) -> Result<File> {
     let path = git::common_dir(root)?.join("atelier-merge.lock");
     let file = OpenOptions::new()
         .read(true)
@@ -1280,24 +1293,40 @@ impl MergedCheckout {
     /// Removes the checkouts earlier merges left when they were killed
     /// during their checks. Under the lock, none belongs to a live merge.
     fn sweep(repo: &Path, common: &Path) -> Result<()> {
-        for entry in std::fs::read_dir(common)? {
-            let dir = entry?.path();
-            let leftover = dir
-                .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(MERGE_DIR_PREFIX) && !name.ends_with(".lock"));
-            if leftover {
-                std::fs::remove_dir_all(&dir)
-                    .with_context(|| format!("cannot remove {}", dir.display()))?;
+        for checkout in crate::prune::worktrees(repo)? {
+            let path = checkout.path;
+            if path.parent() == Some(common)
+                && path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.strip_prefix(MERGE_DIR_PREFIX))
+                    .is_some_and(|pid| pid.parse::<u32>().is_ok())
+                && checkout.branch.is_none()
+                && !checkout.locked
+            {
+                Self::remove(repo, &path)?;
             }
         }
-        git::run(repo, &["worktree", "prune"]).map(drop)
+        Ok(())
+    }
+
+    fn remove(repo: &Path, path: &Path) -> Result<()> {
+        git::run(
+            repo,
+            &[
+                "worktree",
+                "remove",
+                "--force",
+                "--",
+                path.to_str().context("non-UTF-8 merge checkout")?,
+            ],
+        )
+        .map(drop)
     }
 }
 
 impl Drop for MergedCheckout {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.path);
-        let _ = git::run(&self.repo, &["worktree", "prune"]);
+        let _ = Self::remove(&self.repo, &self.path);
     }
 }

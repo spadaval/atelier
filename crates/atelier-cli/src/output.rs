@@ -620,13 +620,6 @@ pub fn rule_start_strands() -> String {
     "`atelier start` does not switch away from commits on no branch".into()
 }
 
-/// `status`'s line where merged branches or detached worktrees piled up.
-pub fn piled_up(base: &str, merged: usize, detached: usize) -> String {
-    format!(
-        "Piled up in this clone: {merged} local branches merged into {base}, {detached} detached worktrees. See them with `git branch --merged {base}` and `git worktree list`.\n"
-    )
-}
-
 pub fn created_item(id: &str) -> String {
     format!("Created open item {id}, with empty Goal, Done when and Scope sections to write.\n")
 }

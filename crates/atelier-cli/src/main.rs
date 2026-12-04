@@ -8,6 +8,8 @@ mod history;
 mod merge;
 mod output;
 mod plan;
+mod prune;
+mod publish;
 mod review;
 mod setup;
 mod submission;
@@ -143,7 +145,66 @@ enum Command {
         #[arg(long, value_name = "FINDING", conflicts_with = "mission")]
         from: Option<String>,
     },
-    /// Change front-matter fields of an open item or mission in this checkout, on a backlog or mission branch, and commit nothing.
+    // No longer a command, and kept hidden so that a thread which still runs
+    // it is told why rather than that the word is unknown.
+    #[command(hide = true, disable_help_flag = true)]
+    Ready {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
+        args: Vec<String>,
+    },
+    /// Make a branch and claim it: start an open item on the base on a branch named for it, or take over a started one; or make a new mission's branch, or a backlog branch. The only command that makes a branch. Where a remote is configured the push of the branch is the claim, and `start <id>` fetches the base first and refuses an item done or dropped there. In the base's own checkout it does not switch, and prints the `git worktree add` to run.
+    #[command(group(ArgGroup::new("what").required(true).args(["id", "new", "mission", "backlog"])))]
+    Start {
+        id: Option<String>,
+        /// Create an item already started, for work asked for directly, with this title.
+        #[arg(long, value_name = "TITLE", value_parser = NonEmptyStringValueParser::new())]
+        new: Option<String>,
+        /// Create a proposed mission with this title on a new branch named for it, where its plan is written.
+        #[arg(long, value_name = "TITLE", value_parser = NonEmptyStringValueParser::new())]
+        mission: Option<String>,
+        /// Make the branch backlog/<SLUG> at the base's tip, for record changes tied to no item or mission.
+        #[arg(long, value_name = "SLUG")]
+        backlog: Option<String>,
+    },
+    #[command(flatten)]
+    Record(RecordCommand),
+    /// Publish one record command from any checkout, or land this backlog branch's records.
+    #[command(args_conflicts_with_subcommands = true)]
+    Publish {
+        /// Continue the existing publish operation on this branch.
+        #[arg(long, value_name = "BRANCH")]
+        resume: Option<String>,
+        #[command(subcommand)]
+        command: Option<RecordCommand>,
+    },
+    /// List landed branches and clean worktrees eligible for removal.
+    Prune {
+        /// Remove eligible branches and worktrees.
+        #[arg(long)]
+        apply: bool,
+    },
+    /// Send this branch's item to review, once its Done when lines are ticked and its Report is written, and it is not done or dropped on the base as fetched then, committing its directory and pushing the branch where a forge is configured. On a backlog or mission branch, refused while a record change is uncommitted, or once 2 rounds of plan review in a row split on its plan change; else it pushes the branch and opens its pull request.
+    Submit,
+    /// Open this round's review file of an item in review, or of a mission's plan, or take it over, and print the brief. It commits nothing.
+    Review { id: String },
+    /// Record your verdict in your review file, and the item's new status, and commit nothing; it prints the Git command that commits the two.
+    Verdict {
+        verdict: VerdictArg,
+        /// The model you run on, such as gpt-6.1-sol; written into the review file.
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Merge this branch's approved item into the base once its checks pass: through the forge's merge of its pull request where a forge is configured, else by moving the local base to a merge commit. The item is done once merged. A backlog branch, which changes records alone, merges once its records are valid on the merged tree, with no review. Once merged, it deletes the branch here and on the forge's remote, leaving this checkout on a detached HEAD, and closes the pull request of each item a backlog branch dropped.
+    Merge {
+        /// Merge an item nobody reviewed, whose correctness is evident from its diff, giving why.
+        #[arg(long, value_name = "WHY")]
+        trivial: Option<String>,
+    },
+}
+
+#[derive(Subcommand, serde::Serialize, serde::Deserialize)]
+enum RecordCommand {
+    /// Change the front-matter fields of an open item or mission.
     #[command(group(ArgGroup::new("fields").required(true).multiple(true)))]
     Set {
         id: String,
@@ -165,14 +226,7 @@ enum Command {
         #[arg(long, group = "fields", value_name = "CAUSE")]
         caused_by: Option<String>,
     },
-    // No longer a command, and kept hidden so that a thread which still runs
-    // it is told why rather than that the word is unknown.
-    #[command(hide = true, disable_help_flag = true)]
-    Ready {
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true, hide = true)]
-        args: Vec<String>,
-    },
-    /// End an item or mission that will not be done, in this checkout, and commit nothing. An item, started or not, or an agreed mission is dropped on a backlog branch, and the drop counts once that merges; a started item may instead be dropped in a checkout of its own branch, and its base copy then on a backlog branch. Either names each item filed on the dropped item's branch that is not on the base, with how to carry it over. An item already merged is refused. Given a deferred finding of a done item, named as `atelier list --deferred` prints it, mark it dropped, on a backlog branch or the branch of an item you implement.
+    /// End an item or mission that will not be done. An item, started or not, or an agreed mission is dropped on a backlog branch, and the drop counts once that merges; a started item may instead be dropped in a checkout of its own branch, and its base copy then on a backlog branch. Either names each item filed on the dropped item's branch that is not on the base, with how to carry it over. An item already merged is refused. Given a deferred finding of a done item, named as `atelier list --deferred` prints it, mark it dropped, on a backlog branch or the branch of an item you implement.
     Drop {
         /// An item, a mission, or a finding.
         id: String,
@@ -180,52 +234,91 @@ enum Command {
         #[arg(long)]
         reason: Option<String>,
     },
-    /// End an agreed mission whose items are done or dropped and whose Result is written, or an open item that will not be built, with its result; in this checkout, on a backlog branch, and commit nothing.
+    /// End an agreed mission whose items are done or dropped and whose Result is written, or an open item that will not be built, with its result.
     Close {
         id: String,
         /// The item's result, written into its Report. A mission's is written in its file.
         result: Option<String>,
     },
-    /// Make a branch and claim it: start an open item on the base on a branch named for it, or take over a started one; or make a new mission's branch, or a backlog branch. The only command that makes a branch. Where a remote is configured the push of the branch is the claim, and `start <id>` fetches the base first and refuses an item done or dropped there. In the base's own checkout it does not switch, and prints the `git worktree add` to run.
-    #[command(group(ArgGroup::new("what").required(true).args(["id", "new", "mission", "backlog"])))]
-    Start {
-        id: Option<String>,
-        /// Create an item already started, for work asked for directly, with this title.
-        #[arg(long, value_name = "TITLE", value_parser = NonEmptyStringValueParser::new())]
-        new: Option<String>,
-        /// Create a proposed mission with this title on a new branch named for it, where its plan is written.
-        #[arg(long, value_name = "TITLE", value_parser = NonEmptyStringValueParser::new())]
-        mission: Option<String>,
-        /// Make the branch backlog/<SLUG> at the base's tip, for record changes tied to no item or mission.
-        #[arg(long, value_name = "SLUG")]
-        backlog: Option<String>,
-    },
-    /// Send this branch's item to review, once its Done when lines are ticked and its Report is written, and it is not done or dropped on the base as fetched then, committing its directory and pushing the branch where a forge is configured. On a backlog or mission branch, refused while a record change is uncommitted, or once 2 rounds of plan review in a row split on its plan change; else it pushes the branch and opens its pull request.
-    Submit,
-    /// Open this round's review file of an item in review, or of a mission's plan, or take it over, and print the brief. It commits nothing.
-    Review { id: String },
-    /// Record your verdict in your review file, and the item's new status, and commit nothing; it prints the Git command that commits the two.
-    Verdict {
-        verdict: VerdictArg,
-        /// The model you run on, such as gpt-6.1-sol; written into the review file.
-        #[arg(long)]
-        model: Option<String>,
-    },
-    /// Lead an agreed mission, written in this checkout, on a backlog branch, committing nothing, and see what each of its items needs.
+    /// Lead an agreed mission and see what each of its items needs.
     Lead { mission: String },
-    /// Merge this branch's approved item into the base once its checks pass: through the forge's merge of its pull request where a forge is configured, else by moving the local base to a merge commit. The item is done once merged. A backlog branch, which changes records alone, merges once its records are valid on the merged tree, with no review. Once merged, it deletes the branch here and on the forge's remote, leaving this checkout on a detached HEAD, and closes the pull request of each item a backlog branch dropped.
-    Merge {
-        /// Merge an item nobody reviewed, whose correctness is evident from its diff, giving why.
-        #[arg(long, value_name = "WHY")]
-        trivial: Option<String>,
-    },
+}
+
+impl RecordCommand {
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Set { .. } => "set",
+            Self::Drop { .. } => "drop",
+            Self::Close { .. } => "close",
+            Self::Lead { .. } => "lead",
+        }
+    }
+
+    fn one_shot(&self) -> bool {
+        !matches!(self, Self::Close { result: None, .. })
+    }
+
+    fn apply_cli(self, repo: &mut Repo) -> anyhow::Result<Outcome> {
+        let publishable = self.one_shot();
+        let mut outcome = self.apply(repo)?;
+        if let Outcome::Rule(ref mut refused) = outcome {
+            if publishable
+                && refused
+                    .rules
+                    .contains(&atelier_core::say::rule_on_base(&repo.base))
+            {
+                let args: Vec<_> = std::env::args()
+                    .skip(1)
+                    .map(|arg| atelier_core::say::quoted(&arg))
+                    .collect();
+                refused.next = Some(format!(
+                    "Publish this change with `atelier publish {}`.",
+                    args.join(" ")
+                ));
+            }
+        }
+        Ok(outcome)
+    }
+
+    fn apply(self, repo: &mut Repo) -> anyhow::Result<Outcome> {
+        match self {
+            Self::Set {
+                id,
+                title,
+                priority,
+                labels,
+                mission,
+                blocked_by,
+                caused_by,
+            } => {
+                let priority = priority.map(|priority| match priority {
+                    PriorityArg::Critical => Priority::Critical,
+                    PriorityArg::High => Priority::High,
+                    PriorityArg::Medium => Priority::Medium,
+                    PriorityArg::Low => Priority::Low,
+                });
+                let fields = plan::Fields {
+                    title,
+                    priority,
+                    labels,
+                    mission,
+                    blocked_by,
+                    caused_by,
+                };
+                plan::set(repo, &id, fields)
+            }
+            Self::Drop { id, reason } => plan::drop(repo, &id, reason.as_deref()),
+            Self::Close { id, result } => plan::close(repo, &id, result.as_deref()),
+            Self::Lead { mission } => views::lead(repo, &mission),
+        }
+    }
 }
 
 fn since(text: &str) -> Result<chrono::DateTime<chrono::Utc>, String> {
     atelier_core::log::since(text)
 }
 
-#[derive(Clone, Copy, ValueEnum)]
+#[derive(Clone, Copy, ValueEnum, serde::Serialize, serde::Deserialize)]
 enum PriorityArg {
     Critical,
     High,
@@ -340,34 +433,7 @@ fn main() -> ExitCode {
                 mission,
                 from,
             } => plan::new(&mut repo, &title, into, mission, from.as_deref()),
-            Command::Set {
-                id,
-                title,
-                priority,
-                labels,
-                mission,
-                blocked_by,
-                caused_by,
-            } => {
-                let priority = priority.map(|priority| match priority {
-                    PriorityArg::Critical => Priority::Critical,
-                    PriorityArg::High => Priority::High,
-                    PriorityArg::Medium => Priority::Medium,
-                    PriorityArg::Low => Priority::Low,
-                });
-                let fields = plan::Fields {
-                    title,
-                    priority,
-                    labels,
-                    mission,
-                    blocked_by,
-                    caused_by,
-                };
-                plan::set(&mut repo, &id, fields)
-            }
             Command::Ready { .. } => Ok(Outcome::Refused(output::no_go_ahead())),
-            Command::Drop { id, reason } => plan::drop(&mut repo, &id, reason.as_deref()),
-            Command::Close { id, result } => plan::close(&mut repo, &id, result.as_deref()),
             Command::Start { id: Some(id), .. } => commands::start(&mut repo, &id),
             Command::Start {
                 new: Some(title), ..
@@ -393,7 +459,11 @@ fn main() -> ExitCode {
                 };
                 review::verdict(&mut repo, verdict, model)
             }
-            Command::Lead { mission } => views::lead(&mut repo, &mission),
+            Command::Record(command) => command.apply_cli(&mut repo),
+            Command::Publish { command, resume } => {
+                publish::run(&mut repo, command, resume.as_deref())
+            }
+            Command::Prune { apply } => prune::run(&mut repo, apply),
             Command::Merge { trivial } => {
                 merge::merge(&repo.root, repo.caller.clone(), trivial, &skip)
             }
@@ -406,9 +476,11 @@ fn main() -> ExitCode {
 /// reason is given is of something that cannot be skipped.
 fn exit(result: anyhow::Result<Outcome>, skip: &Skip) -> ExitCode {
     let (out, err, code) = match result {
+        Ok(Outcome::Written(done)) => (done.text, String::new(), 0),
         Ok(Outcome::Done(text)) => (text, String::new(), 0),
+        Ok(Outcome::Rule(refused)) => (String::new(), commands::refusal_text(refused), 1),
         Ok(Outcome::Refused(text)) => (String::new(), text, 1),
-        Ok(Outcome::NotYet(text)) => (text, String::new(), 3),
+        Ok(Outcome::NotYet(text) | Outcome::Behind(text)) => (text, String::new(), 3),
         // It says itself how a reason passes it, so it is no "cannot be
         // skipped" below.
         Ok(Outcome::Unnamed(text)) => {

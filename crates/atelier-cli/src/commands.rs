@@ -15,11 +15,15 @@ use atelier_core::{
 };
 
 pub enum Outcome {
+    Written(Done),
     Done(String),
     Refused(String),
+    Rule(Refused),
     /// Nothing is wrong and the action cannot finish yet, as when CI has not
     /// finished; the same command run later goes on.
     NotYet(String),
+    /// The forge specifically requires this branch to incorporate the base.
+    Behind(String),
     /// Refused by a rule that a skip passes only where its reason names
     /// it, as a merge check that failed: the text says how to pass it,
     /// with a reason given or without one.
@@ -30,21 +34,25 @@ pub enum Outcome {
 /// is a rule's, the skip after the way out.
 impl From<Refused> for Outcome {
     fn from(refused: Refused) -> Outcome {
-        let mut text = refused.text;
-        if let Some(next) = refused.next {
-            text += &format!("{next}\n");
-        }
-        if !refused.rules.is_empty() {
-            text += &output::skip_offer();
-        }
-        Outcome::Refused(text)
+        Outcome::Rule(refused)
     }
+}
+
+pub(crate) fn refusal_text(refused: Refused) -> String {
+    let mut text = refused.text;
+    if let Some(next) = refused.next {
+        text += &format!("{next}\n");
+    }
+    if !refused.rules.is_empty() {
+        text += &output::skip_offer();
+    }
+    text
 }
 
 impl From<Result<Done, Refused>> for Outcome {
     fn from(acted: Result<Done, Refused>) -> Outcome {
         match acted {
-            Ok(done) => Outcome::Done(done.text),
+            Ok(done) => Outcome::Written(done),
             Err(refused) => refused.into(),
         }
     }
@@ -157,19 +165,14 @@ fn orientation(repo: &mut Repo) -> Result<String> {
     ))
 }
 
-/// From this many merged local branches, or detached worktrees, `status`
-/// says they have piled up.
-const MANY_MERGED: usize = 20;
-const MANY_DETACHED: usize = 10;
-
-/// `status`'s line on merged branches and detached worktrees piling up. It
-/// only counts: a detached worktree may be a reviewer at work.
-fn piled_up(repo: &Repo) -> Result<String> {
-    let merged = git::merged_branches(&repo.root, &repo.base, &repo.base_tip)?;
-    let detached = git::detached_worktrees(&repo.root)?;
-    Ok(match merged >= MANY_MERGED || detached >= MANY_DETACHED {
-        true => output::piled_up(&repo.base, merged, detached),
-        false => String::new(),
+/// Keep status quiet for small clones. The counts come from the same dry run
+/// as prune, so following the suggestion can actually clear the pile-up.
+fn piled_up(repo: &mut Repo) -> Result<String> {
+    let counts = crate::prune::count(repo)?;
+    Ok(if counts.branches >= 20 || counts.worktrees >= 10 {
+        format!("Piled up in this clone: {} landed local branches and {} clean worktrees eligible for removal. Inspect them with `atelier prune`.\n", counts.branches, counts.worktrees)
+    } else {
+        String::new()
     })
 }
 

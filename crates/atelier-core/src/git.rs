@@ -290,7 +290,23 @@ pub fn commit_paths(repo: &Path, paths: &[&str], message: &str, skip: &Skip) -> 
     let message = with_skips(repo, message, skip)?;
     let mut commit = vec!["commit", "--quiet", "-m", &message, "--"];
     commit.extend(literal.iter().map(String::as_str));
-    let committed = run(repo, &on_paths(&["add"])).and_then(|_| relayed(repo, &commit, skip));
+    // A path already staged for deletion is absent from both the checkout
+    // and the index. Git rejects it as an add pathspec, but commit -- <path>
+    // includes the deletion, staged or not.
+    let mut add = vec!["add", "--"];
+    for (path, spec) in paths.iter().zip(&literal) {
+        match std::fs::symlink_metadata(repo.join(path)) {
+            Ok(_) => add.push(spec),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let committed = (|| {
+        if add.len() > 2 {
+            run(repo, &add)?;
+        }
+        relayed(repo, &commit, skip)
+    })();
     if committed.is_err() {
         let unstage = on_paths(&["rm", "--cached", "-r", "-q", "--ignore-unmatch"]);
         let _ = run(repo, &unstage);
@@ -519,6 +535,7 @@ pub fn resolve_commit(repo: &Path, name: &str) -> Result<Option<String>> {
 /// asked about.
 pub struct Ref {
     pub name: String,
+    pub symbolic: bool,
     pub tip: String,
     pub merged: bool,
 }
@@ -531,27 +548,27 @@ pub fn refs(repo: &Path, remote: Option<&str>, base: &str) -> Result<Vec<Ref>> {
     let remote = remote.map(|remote| format!("refs/remotes/{remote}/"));
     let mut patterns = vec!["refs/heads/"];
     patterns.extend(remote.as_deref());
-    let list = |merged: Option<&str>| -> Result<Vec<(String, String)>> {
-        let flag = merged.map(|base| format!("--merged={base}"));
-        let mut args = vec!["for-each-ref", "--format=%(refname)%00%(objectname)"];
-        args.extend(flag.as_deref());
-        args.extend(&patterns);
-        Ok(listing(repo, &args)?
-            .lines()
-            .filter_map(|line| line.split_once('\0'))
-            .map(|(name, tip)| (name.to_string(), tip.to_string()))
-            .collect())
-    };
-    let merged: HashSet<String> = list(Some(base))?
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    Ok(list(None)?
-        .into_iter()
-        .map(|(name, tip)| Ref {
-            merged: merged.contains(&name),
-            name,
-            tip,
+    let merged_flag = format!("--merged={base}");
+    let mut merged_args = vec!["for-each-ref", "--format=%(refname)", &merged_flag];
+    merged_args.extend(&patterns);
+    let merged = listing(repo, &merged_args)?;
+    let merged: HashSet<_> = merged.lines().collect();
+    let mut args = vec![
+        "for-each-ref",
+        "--format=%(refname)%00%(objectname)%00%(symref)",
+    ];
+    args.extend(patterns);
+    Ok(listing(repo, &args)?
+        .lines()
+        .filter_map(|line| {
+            let (name, rest) = line.split_once('\0')?;
+            let (tip, target) = rest.split_once('\0')?;
+            Some(Ref {
+                name: name.into(),
+                tip: tip.into(),
+                merged: merged.contains(name),
+                symbolic: !target.is_empty(),
+            })
         })
         .collect())
 }
