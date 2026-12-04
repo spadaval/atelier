@@ -1,0 +1,36 @@
+---
+schema: atelier.item
+schema_version: 3
+id: atelier-gwq5
+title: Add one-shot atelier publish for backlog record changes and safe ownership-based cleanup (atelier prune and post-merge sweep)
+status: open
+mission: atelier-wrwr
+labels: []
+priority: high
+blocked_by:
+- atelier-7xbs
+- atelier-s2ho
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-04T04:04:35.989253173Z
+---
+
+## Goal
+
+Eliminate the 7-command `backlog/` ceremony with an explicit `atelier publish` command and add safe, ownership-aware cleanup (both automatic post-merge cleanup for proven Atelier-owned artifacts and an explicit `atelier prune` command that clears stale local done-branch and detached merged worktrees + landed Atelier branches without ever risking T3 worktrees, caches, dirty checkouts, or active 0-commit `backlog/` branches). See `.atelier/missions/atelier-wrwr/architecture.md` and `decisions.md`.
+
+## Done when
+
+- [ ] `atelier publish` works one-shot from any checkout (including the base checkout) for single-command record changes (`lead`, `set`, `drop`, `close <item> <result>`): fetches base, creates a unique `backlog/` branch in a private temp worktree under `.git/` with durable ownership metadata and a per-operation lock, applies the planning mutation + whitespace trim, commits only its written paths, lands via the normal merge/forge path, fast-forwards a clean base checkout, and removes the temp worktree and branch on success.
+- [ ] Bare `atelier publish` on an existing `backlog/` branch normalizes changed `.atelier/` Markdown files, commits explicit/staged record changes (never scooping up unrelated dirty files), and lands + cleans up in one step, serving batches, `new`, `new --from` (whose `Done when` and `Scope` are authored first), and `close <mission>` (whose `## Result` is written first). Base-checkout refusals for single-command record operations print the exact `atelier publish ...` command.
+- [ ] On exit status 3 (forge pending/blocked) or failure, `atelier publish` keeps the pushed branch, pull request, and ownership metadata, releases its lock, and prints the exact resume command so retrying lands the existing branch without duplicating items or opening a second pull request.
+- [ ] Merge-check checkout cleanup (both stale-checkout sweep and normal exit after a successful merge) removes only its own checkout registration rather than running clone-wide `git worktree prune`, preserving unrelated unavailable worktree registrations.
+- [ ] Post-merge/post-publish automatic cleanup deletes only positively landed Atelier-convention local branches not checked out anywhere (never active 0-commit `backlog/` branches, `t3/*`, or `base_branch`) and proven Atelier temp publish worktrees (unlocked, landed, strictly clean), and prints `git worktree remove <path>` for the caller's detached checkout.
+- [ ] `atelier prune` lists candidates by default (dry-run) and removes them with `--apply`: (a) clean worktrees outside `~/.t3/worktrees/` and `~/.cache/` (not main/current, unlocked) checked out on a `done`/`dropped` Atelier item/mission branch or positively merged `backlog/*` branch; (b) clean detached worktrees outside `~/.t3/worktrees/` and `~/.cache/` (not main/current, unlocked, `HEAD` merged into base, zero unattached commits); and (c) positively landed Atelier local branches not checked out anywhere. Worktree cleanup allows only recognized disposable build/dependency directories (such as `target/` or `node_modules/`) among git-ignored files and retains any worktree holding modified tracked files, untracked non-ignored files, or unrecognized ignored local files (such as `.env` or `.atelier/hook-config.local.json`). `atelier prune` reports why every kept entry was skipped (naming any unrecognized ignored file), and `status`'s pile-up count tracks only `prune`-eligible resources.
+- [ ] CLI integration tests cover: one-shot `atelier publish` from `master`, bare `atelier publish` on a backlog branch, exit-3 interruption + resume during a concurrent merge without duplicate items/PRs, ordinary merge preserving an unrelated unavailable worktree registration, and a clone-shaped `atelier prune` fixture proving removal of done-branch and clean detached merged worktrees containing only disposable build output (`target/`) plus landed Atelier branches while preserving a detached merged worktree containing an ignored local config file (`.env`, with the skip reason shown in dry-run) as well as active 0-commit `backlog/` branches, `t3/*`, simulated `~/.t3/worktrees/` and `~/.cache/`, dirty checkouts, unmerged spikes, and clearing `status`'s pile-up count.
+
+## Scope
+
+`publish`, `prune`, merge cleanup, status pile-up reporting, base-checkout refusal wording, and CLI integration tests in `crates/atelier-cli/` and `crates/atelier-core/`.

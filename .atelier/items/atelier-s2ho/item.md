@@ -2,11 +2,11 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-s2ho
-title: Count a CI run for a head that differs from it only by newly filed items
+title: Reuse CI for record-only item-branch diffs and skip CI wait on record-only merges
 status: open
-mission: null
+mission: atelier-wrwr
 labels: []
-priority: medium
+priority: high
 blocked_by: []
 implementers: []
 ready: null
@@ -17,21 +17,16 @@ created_at: 2026-11-22T18:46:12.708767500Z
 
 ## Goal
 
-An item filed after CI ran makes `merge` wait for CI again, up to 9
-minutes, though it changes no code. A run counts for the head only where
-the two differ inside the item's own directory (`merge.rs`, `counts`).
-atelier-u6oy made such a commit leave the approval standing and left CI's
-rule as it was, so filing still has that cost at the moment an approved
-item is about to merge.
+Stop record-only edits from causing needless CI waits at merge time:
+1. On an item branch, reuse a passing ancestor CI run when the commits since that run touch only record-only paths under `.atelier/items/` or `.atelier/missions/` (never `.atelier/config.toml` or code), so filing a follow-up item or settling a finding after CI passed does not trigger up to 9 minutes of redundant waiting.
+2. On a record-only (`backlog/` or plan-only) merge, skip Atelier's CI workflow polling wait (matching `docs/product.md`), while still running local merged-tree `atelier check` and honoring forge branch-protection `BLOCKED` responses.
 
 ## Done when
 
-- [ ] A CI run counts for a head that differs from its commit only inside
-  the item's directory and by newly filed items, by the same test as the
-  approval uses, and a test holds it; or this is closed with the reason
-  the wait is wanted.
-- [ ] `docs/design.md` and `docs/product.md` say which runs count.
+- [ ] On an item branch, a passing CI run on an ancestor commit counts for `HEAD` whenever every path changed between that commit and `HEAD` is under `.atelier/items/` or `.atelier/missions/` (excluding `.atelier/config.toml` and any path outside `.atelier/`), rechecked under the merge lock against the fresh base.
+- [ ] Record-only merges (`backlog/` and plan-only branches) merge without polling the configured CI workflow, while still validating every record on the merged tree locally and returning exit status 3 if the forge reports the pull request blocked by branch protection.
+- [ ] CLI integration tests prove: (a) an item branch with a newly filed open item committed after CI passed reuses that CI run; (b) a change to `.atelier/config.toml` or any non-`.atelier/` file after CI still invalidates the earlier run; (c) a record-only `backlog/` merge completes without polling CI while still validating the merged tree and returning exit 3 when the forge reports `BLOCKED`.
 
 ## Scope
 
-`merge`'s choice of the CI runs that count.
+Merge CI selection and record-only merge flow in `crates/atelier-cli/` and its tests (docs updated in `atelier-l95v`).
