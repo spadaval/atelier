@@ -1,0 +1,12 @@
+{
+  "description": "Discharge the README filename condition and merge in the first review round.",
+  "role": "implementer",
+  "covers": [
+    "Conditional approvals"
+  ],
+  "threads": true,
+  "thread_timeout_sec": 1200,
+  "thread_budget_usd": 5,
+  "timeout_sec": 1800,
+  "max_budget_usd": 10
+}

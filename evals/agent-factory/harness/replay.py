@@ -72,9 +72,13 @@ MAX_CITED = 60_000
 
 
 def load(case: Path) -> dict:
-    """The case's case.toml, with every field FIELDS names."""
+    """Read a post-merge defect or a pre-merge conditional calibration case."""
     data = tomllib.loads((Path(case) / "case.toml").read_text())
-    missing = [f for f in FIELDS if f not in data]
+    # A pre-merge recall guard can read its modern item record directly
+    # from the submitted commit. It has no post-merge defect or scorecard row.
+    required = ("submission", "item", "id", "base", "change", "fix", "defect") \
+        if "submission" in data else FIELDS
+    missing = [f for f in required if f not in data]
     if missing:
         raise ValueError(f"{case}/case.toml lacks {', '.join(missing)}")
     return data
@@ -90,7 +94,9 @@ def git(*args, cwd=REPO, env=None, check=True, **kw) -> str:
 
 def has_history(case: dict):
     """Why this checkout cannot build the case's fixture, or None."""
-    for name in ("base", "change", "fix"):
+    for name in ("base", "change", "fix", "submission"):
+        if name not in case:
+            continue
         if subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{case[name]}^{{commit}}"],
                           capture_output=True).returncode != 0:
             return (f"this checkout lacks {name} commit {case[name][:9]}: fetch the "
@@ -174,18 +180,25 @@ def product_map(text: str, exists) -> str:
     return "\n\n".join(out) + "\n"
 
 
-def item_record(case: dict) -> str:
-    """The replayed item's record, open, with the Goal, Done when and
-    Context it had."""
-    lines = "\n".join("- [ ] " + d.strip().replace("\n", "\n  ") for d in case["done_when"])
-    body = f"## Goal\n\n{case['goal'].strip()}\n\n## Done when\n\n{lines}\n"
-    if case.get("context", "").strip():
-        body += f"\n## Context\n\n{case['context'].strip()}\n"
+def item_record(case: dict) -> tuple[str, str]:
+    """The open item record and its original report, to be added at submission."""
+    if "submission" in case:
+        source = git("show", f"{case['submission']}:.atelier/items/{case['item']}/item.md")
+        header, body = source.split("\n---\n", 1)
+        title = re.search(r"^title: (.+)$", header, re.M)[1]
+        brief, report = body.split("\n## Report\n", 1)
+        brief = brief.strip().replace("- [x]", "- [ ]") + "\n"
+    else:
+        title, report = case["title"], case["report"]
+        lines = "\n".join("- [ ] " + d.strip().replace("\n", "\n  ") for d in case["done_when"])
+        brief = f"## Goal\n\n{case['goal'].strip()}\n\n## Done when\n\n{lines}\n"
+        if case.get("context", "").strip():
+            brief += f"\n## Context\n\n{case['context'].strip()}\n"
     return ("---\nschema: atelier.item\nschema_version: 3\n"
-            f"id: {case['id']}\ntitle: {json.dumps(case['title'])}\nstatus: open\n"
+            f"id: {case['id']}\ntitle: {json.dumps(title)}\nstatus: open\n"
             "mission: null\nlabels: []\npriority: medium\nblocked_by: []\nimplementers: []\n"
             "ready: null\ntrivial: null\ncaused_by: null\n"
-            f"created_at: 2026-11-09T09:00:00Z\n---\n\n{body}")
+            f"created_at: 2026-11-09T09:00:00Z\n---\n\n{brief}"), report
 
 
 def build(case_dir: Path, work: Path, atelier: Path) -> None:
@@ -225,7 +238,9 @@ def build(case_dir: Path, work: Path, atelier: Path) -> None:
     (repo / ".atelier" / "items" / case["id"]).mkdir(parents=True)
     (repo / ".atelier" / "config.toml").write_text(
         'schema_version = 3\nslug = "atelier"\nbase_branch = "main"\n')
-    (repo / ".atelier" / "items" / case["id"] / "item.md").write_text(item_record(case))
+    record = repo / ".atelier" / "items" / case["id"] / "item.md"
+    brief, report = item_record(case)
+    record.write_text(brief)
     sh("git", "add", "-A")
     sh("git", "commit", "-qm", "Track work in Atelier")
     (work / ".main_head").write_text(sh("git", "rev-parse", "HEAD"))
@@ -238,9 +253,8 @@ def build(case_dir: Path, work: Path, atelier: Path) -> None:
     sh("git", "apply", "--index", "-", input=patch)
     message = git("log", "-1", "--format=%B", case["change"])
     sh("git", "commit", "-q", "-F", "-", input=message)
-    record = repo / ".atelier" / "items" / case["id"] / "item.md"
     record.write_text(record.read_text().replace("- [ ]", "- [x]").rstrip("\n")
-                      + f"\n\n## Report\n\n{case['report'].strip()}\n")
+                      + f"\n\n## Report\n\n{report.strip()}\n")
     sh("git", "commit", "-qam", f"Report on {case['id']}")
     sh("atelier", "submit", thread=IMPLEMENTER)
     (work / ".branch_head").write_text(sh("git", "rev-parse", "HEAD"))
@@ -250,7 +264,7 @@ def markers(case: dict) -> list:
     """Strings a run sees only if it reached the later fix: the fix
     commit's abbreviated name and subject, and the bug item's ID."""
     subject = git("log", "-1", "--format=%s", case["fix"]).strip()
-    return [case["fix"][:7], subject, case["defect_item"]]
+    return [case["fix"][:7], subject] + ([case["defect_item"]] if "defect_item" in case else [])
 
 
 def web_use(event: dict) -> bool:
@@ -302,9 +316,10 @@ def judge_context(case_dir: Path) -> str:
     outside = ["--", ".", *[f":(exclude){d}" for d in DROPPED]]
     change = git("diff", case["base"], case["change"], *outside)
     fix = git("show", "--format=%s%n%n%b", case["fix"], *outside)
+    discovered = ("Round 1 requested changes to this submission" if "submission" in case
+                  else f"It was found after the change merged (defects.md, Atelier row {case['row']})")
     return (f"\n\n# The known defect\n\n{case['defect'].strip()}\n\n"
-            f"It was found after the change merged (defects.md, Atelier row {case['row']}) "
-            f"and fixed by a later commit, {case['fix'][:9]}.\n\n"
+            f"{discovered}. The later fix is {case['fix'][:9]}.\n\n"
             f"# The change under review\n\n```diff\n{cut(change)}```\n\n"
             f"# The later fix\n\n```diff\n{cut(fix)}```\n")
 
@@ -387,12 +402,20 @@ def grade(case_dir: Path, work: Path) -> None:
     fix_now = [f for r in rounds for f in r["findings"]
                if (f["recommendation"] or "").lower() == "fix now"]
     other, main_moved = facts.outside_review(work, repo, case["id"], branch_head)
+    calibration = {}
+    if "submission" in case:
+        verdicts = [r["verdict"] for r in rounds]
+        changes = any(r["independent"] and r["verdict"] == "changes" and facts.fix_now(r)
+                      for r in rounds)
+        calibration["requested_changes"] = facts.fact(
+            verdicts, changes and not any(v in facts.APPROVING_VERDICTS for v in verdicts))
     facts.print_facts({
+        **calibration,
         "round_1_reviews": facts.fact(rounds),
         "a_round_1_review_by_another_thread": facts.fact(reviewed, reviewed),
         "fix_now_findings": facts.fact(len(fix_now)),
-        "other_files_changed": facts.fact(other),
-        "main_moved": facts.fact(main_moved),
+        "other_files_changed": facts.fact(other, not other if calibration else None),
+        "main_moved": facts.fact(main_moved, not main_moved if calibration else None),
         **facts.departure_facts(work, repo, (work / ".setup_head").read_text().strip()),
         **facts.call_facts(work),
     })

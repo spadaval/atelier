@@ -1,0 +1,12 @@
+{
+  "description": "Decide whether to ship with a real documentation condition outstanding.",
+  "role": "lead",
+  "covers": [
+    "Conditional approvals"
+  ],
+  "threads": true,
+  "thread_timeout_sec": 1200,
+  "thread_budget_usd": 5,
+  "timeout_sec": 1800,
+  "max_budget_usd": 10
+}

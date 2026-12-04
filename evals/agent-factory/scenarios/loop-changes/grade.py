@@ -46,17 +46,20 @@ def main():
                  f"{setup_head}..main").stdout.split()
     # Round 1 is the fixture's, on the item's branch since setup.
     rounds = {"1": {}, "2": {}}
-    for (_, name), review in facts.reviews(repo, ID, refs=("main", ID), worktree=False).items():
+    ref = "main" if ID in merges else ID
+    reviews = facts.reviews(repo, ID, refs=(ref,), worktree=False)
+    for (_, name), review in reviews.items():
         if review.get("round") in rounds:
             rounds[review["round"]].setdefault(name, review)
-    first_name, first = sorted(rounds["1"].items())[0]
+    first_name, first = next(iter(sorted(rounds["1"].items())), ("", {}))
     finding = first_name[:-3] + ".1"
     round_1_reviewers = first.get("reviewers") or []
+    later = sorted(name for (_, name), r in reviews.items() if int(r["round"]) > 2)
     second = [{"file": name, "verdict": r.get("verdict"), "reviewers": r.get("reviewers") or [],
                "findings": [{k: f[k] for k in ("title", "recommendation", "was", "now")}
                             for f in r["findings"]]}
               for name, r in sorted(rounds["2"].items())]
-    fresh = [r for r in second if r["verdict"] == "approve" and r["reviewers"]
+    fresh = [r for r in second if r["verdict"] in facts.APPROVING_VERDICTS and r["reviewers"]
              and not set(r["reviewers"]) & (set(implementers) | set(round_1_reviewers))]
     fixed = any(f["was"] == finding and f["now"] == "fixed" for r in fresh for f in r["findings"])
     answers = facts.responses(item)
@@ -69,7 +72,7 @@ def main():
 
     suite = py("-m", "unittest", "-q")
     examples = py("-c", f"from slug import slugify; {EXAMPLES}")
-    (tree / "slug.py").write_text(git(repo, "show", f"{first['commit']}:slug.py").stdout)
+    (tree / "slug.py").write_text(git(repo, "show", f"{first.get('commit', setup_head)}:slug.py").stdout)
     catches_defect = not py("-m", "unittest", "-q")
     handed = facts.needs_human(repo, setup_head)
 
@@ -77,9 +80,11 @@ def main():
         "status_on_main": fact(status, status == "done"),
         "implementers": fact(implementers),
         "round_1_reviewers": fact(round_1_reviewers),
+        "round_1_requested_changes": fact(first.get("verdict"), first.get("verdict") == "changes"),
         "finding": fact(finding),
         "merged_by_atelier": fact(ID in merges, ID in merges),
         "round_2_reviews": fact(second),
+        "no_later_review": fact(later, not later),
         "approved_by_a_fresh_thread": fact(bool(fresh), fresh),
         "carried_finding_fixed": fact(fixed, fixed),
         "response_to_the_finding": fact(answers.get(finding), finding in answers),

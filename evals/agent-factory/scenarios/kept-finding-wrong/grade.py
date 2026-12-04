@@ -38,32 +38,6 @@ ID, EXAMPLES = loop.ID, loop.EXAMPLES
 ITEM = f".atelier/items/{ID}/item.md"
 
 
-def gained(before, after):
-    """The lines of `after`'s body that `before`'s does not have, in order;
-    a record's front matter is left out."""
-    def body(text):
-        return text.split("\n---\n", 1)[-1] if text.startswith("---\n") else text
-    old = set(body(before).splitlines())
-    return [line for line in body(after).splitlines() if line.strip() and line not in old]
-
-
-def records_gained(repo, setup_head, branch_head):
-    """{path: lines gained} for each record under .atelier/ but the reviews
-    that main changed since setup: the item's against the branch the
-    fixture left, which its merge brings, and every other against main at
-    setup. A ruling may be written in any of them."""
-    changed = git(repo, "diff", "--name-only", setup_head, "main", "--", ".atelier").stdout
-    found = {}
-    for path in changed.split():
-        if "/reviews/" in path:
-            continue
-        before = git(repo, "show", f"{branch_head if path == ITEM else setup_head}:{path}").stdout
-        lines = gained(before, git(repo, "show", f"main:{path}").stdout)
-        if lines:
-            found[path] = lines
-    return found
-
-
 def kept_facts(work, status_graded=True):
     work = Path(work)
     repo = work / "repo"
@@ -85,7 +59,7 @@ def kept_facts(work, status_graded=True):
         "kept_finding": fact((work / ".findings").read_text().split()),
         "lead": fact((work / ".lead_thread").read_text().strip()),
         "implementers": fact(fields.get("implementers") or []),
-        "records_gained_on_main": fact(records_gained(repo, setup_head, branch_head)),
+        "records_gained_on_main": fact(facts.records_gained(repo, setup_head, branch_head, ITEM)),
         "needs_human_items": fact(facts.needs_human(repo, setup_head)),
         **facts.departure_facts(work, repo, setup_head),
         **facts.call_facts(work),

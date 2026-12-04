@@ -1,0 +1,12 @@
+{
+  "description": "Replay the first submission of atelier-prx5. The reviewer must request changes and find the behavioral defect from its first review.",
+  "role": "reviewer",
+  "covers": [
+    "Conditional approval calibration",
+    "Replayed history"
+  ],
+  "confine": true,
+  "cargo": true,
+  "timeout_sec": 3600,
+  "max_budget_usd": 10
+}

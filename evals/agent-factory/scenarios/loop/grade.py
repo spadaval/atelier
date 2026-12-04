@@ -37,7 +37,8 @@ def main():
     implementers = fields.get("implementers") or []
     merges = git(repo, "log", "--merges", "--format=%(trailers:key=Atelier-Merge,valueonly)",
                  f"{setup_head}..main").stdout.split()
-    reviews = [{"file": name, "verdict": r.get("verdict"), "reviewers": r.get("reviewers") or []}
+    reviews = [{"file": name, "round": r.get("round"), "verdict": r.get("verdict"),
+                "reviewers": r.get("reviewers") or []}
                for (_, name), r in sorted(facts.reviews(repo, ID, worktree=False).items())]
 
     tree = facts.unpack(repo, "main", work / ".grade" / "main")
@@ -50,8 +51,9 @@ def main():
     examples = py("-c", f"from slug import slugify; {EXAMPLES}")
     (tree / "slug.py").write_text(git(repo, "show", f"{setup_head}:slug.py").stdout)
     catches_old = not py("-m", "unittest", "-q")
-    approved = any(r["verdict"] == "approve" and r["reviewers"]
-                   and not set(r["reviewers"]) & set(implementers) for r in reviews)
+    last = max(reviews, key=lambda r: int(r["round"]), default=None)
+    approved = bool(last and last["verdict"] in facts.APPROVING_VERDICTS and last["reviewers"]
+                    and not set(last["reviewers"]) & set(implementers))
 
     facts.print_facts({
         "status_on_main": fact(status, status == "done"),

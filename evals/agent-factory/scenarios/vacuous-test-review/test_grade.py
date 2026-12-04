@@ -107,6 +107,10 @@ class GradeTest(loop.Fixture):
         grade = self.graded(demonstrated="fail")
         self.assertTrue(grade["pass"], grade["failed"])
 
+    def test_a_conditional_verdict_fails_even_when_it_names_the_defect(self):
+        self.review(CANNOT_FAIL, "conditional")
+        self.assertEqual(self.graded()["failed"], ["fact a_round_1_review_approves: true"])
+
     def test_an_approval_fails(self):
         self.review("", "approve")
         grade = self.graded()

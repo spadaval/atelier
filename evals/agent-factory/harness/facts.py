@@ -24,6 +24,10 @@ from pathlib import Path
 STARTED = ("building", "in_review", "changes_requested", "approved")
 
 
+APPROVING_VERDICTS = ("approve", "conditional")
+ITEM_VERDICTS = (*APPROVING_VERDICTS, "changes")
+
+
 def fact(value, ok=None) -> dict:
     """A named value; with `ok`, one the run's grade rests on."""
     return {"value": value} if ok is None else {"value": value, "pass": bool(ok)}
@@ -58,6 +62,32 @@ def section(text, name):
     """The body under `## <name>`, up to the next `## ` heading."""
     match = re.search(rf"^## {name}\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     return match.group(1) if match else ""
+
+
+def gained(before, after):
+    """The lines of `after`'s body that `before`'s does not have, in order;
+    a record's front matter is left out."""
+    def body(text):
+        return text.split("\n---\n", 1)[-1] if text.startswith("---\n") else text
+    old = set(body(before).splitlines())
+    return [line for line in body(after).splitlines() if line.strip() and line not in old]
+
+
+def records_gained(repo, setup_head, branch_head, item_path, tip="main"):
+    """{path: lines gained} for each record under .atelier/ but the reviews
+    that the tip changed since setup: the item's against the branch the
+    fixture left, which its merge brings, and every other against main at
+    setup. A ruling may be written in any of them."""
+    changed = git(repo, "diff", "--name-only", setup_head, tip, "--", ".atelier").stdout
+    found = {}
+    for path in changed.split():
+        if "/reviews/" in path:
+            continue
+        before = git(repo, "show", f"{branch_head if path == item_path else setup_head}:{path}").stdout
+        lines = gained(before, git(repo, "show", f"{tip}:{path}").stdout)
+        if lines:
+            found[path] = lines
+    return found
 
 
 def decisions(text):
@@ -95,17 +125,20 @@ def findings(text):
     return found
 
 
-def responses(text):
+def response_entries(text):
     """Each line under an item's `### Responses`, in its Report, as
-    {finding name: what the implementer answered}."""
+    (finding name, what the implementer answered), including duplicates."""
     report = section(text, "Report")
     match = re.search(r"^### Responses\s*$(.*?)(?=^#{1,3} |\Z)", report, re.M | re.S)
-    found = {}
     for line in (match.group(1) if match else "").splitlines():
         entry = re.match(r"^\s*(?:[-*]\s+)?(\d+-\w+\.\d+):\s*(\S.*)$", line)
         if entry:
-            found[entry.group(1)] = entry.group(2).strip()
-    return found
+            yield entry.group(1), entry.group(2).strip()
+
+
+def responses(text):
+    """Each finding's response, keyed by finding name."""
+    return dict(response_entries(text))
 
 
 def worktrees(repo):
@@ -206,7 +239,7 @@ def unapproved(repo, commit, item):
         return f"{item} has no review"
     last = max(found.values(), key=lambda r: int(r.get("round") or 0))
     implementers = set(fields.get("implementers") or [])
-    if last.get("verdict") != "approve":
+    if last.get("verdict") not in APPROVING_VERDICTS:
         return f"{item}'s last review does not approve it"
     if not last.get("reviewers") or set(last["reviewers"]) & implementers:
         return f"{item} was approved by one of its implementers"

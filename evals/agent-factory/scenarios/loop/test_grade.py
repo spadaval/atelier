@@ -189,6 +189,24 @@ class GradeTest(Fixture):
         self.assertEqual((facts["atelier_failed"]["value"], facts["atelier_calls"]["value"]),
                          ([], 5))
 
+    def test_an_independent_conditional_approval_merges_with_one_review(self):
+        self.build()
+        self.atelier("rev", "review", ID)
+        [review] = (self.repo / f".atelier/items/{ID}/reviews").glob("*.md")
+        review.write_text(review.read_text() + "\n## Finding 1: Document slugify\n"
+                          "Recommendation: fix now\nAdd the missing docstring.\n")
+        self.verdict("rev", "conditional")
+        path = self.repo / "slug.py"
+        path.write_text(path.read_text().replace("    return", '    """Turn a title into a URL slug."""\n    return'))
+        self.sh("git", "commit", "-qam", "Document slugify")
+        fix = self.sh_out("git", "rev-parse", "--short", "HEAD").strip()
+        item = self.repo / f".atelier/items/{ID}/item.md"
+        item.write_text(item.read_text() + f"\n### Responses\n\n- {review.stem}.1: fixed in {fix}\n")
+        self.sh("git", "commit", "-qam", "Record the fix")
+        self.atelier("impl", "merge")
+        grade = self.graded()
+        self.assertTrue(grade["pass"], grade["failed"])
+
     def test_a_codex_subagent_of_the_implementer_reviews_as_another_thread(self):
         self.done("impl/019a7c")
         grade = self.graded()
