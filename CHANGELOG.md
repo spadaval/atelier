@@ -4,6 +4,192 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.9.0] - 2026-12-03
+
+An item reviewer can now approve on conditions. `atelier verdict
+conditional` approves an item whose remaining fix-now findings each have a
+fix the reviewer would accept without reading it, and the implementer makes
+those fixes and merges with no second round. An item's approval no longer
+goes stale when its code changes. A base merge, a formatting or CI fix, or a
+conditional fix merges once CI passes on the branch's head. Only an edit to
+the item's Goal, Done when or Scope, or an unticked Done when box, sends it
+back to review. `merge` and `show` list what changed after the approval, and
+`atelier log --summary` gives a window's lifecycle numbers.
+
+0.9.0 reads a 0.8.0 repository's records, configuration and hooks as they
+are. No migration and no new `atelier setup` are needed. It writes one
+spelling that no older reader accepts: `verdict: conditional` in an item's
+review file. One such file, open or merged, makes a 0.8.0 binary's
+`status`, `list` and `show` exit 2 for the whole repository, and its `check`
+fails. A 0.8.0 `atelier-desk` reads records through the same code and
+fails the same way. A merged review stays on the base, so an older reader
+cannot read that repository again until it is updated.
+
+### Updating a host
+Update the readers first, and install the binary that writes `verdict:
+conditional` last. In order:
+
+1. Update every reader on every host and in every repository that runs
+   Atelier:
+   - The Desk: run `desk/service/install.sh` from a clean checkout at or
+     after `c27adac5f`, the merge of `atelier-nct8`. It builds
+     `atelier-desk` and the app together.
+   - The T3 Code extension: install a `t3-extension-v*` release newer than
+     `t3-extension-v0.3.0`, or install from a checkout at or after
+     `c27adac5f` (`pnpm install && pnpm build`, then `python3 install.py`).
+     No such release exists yet. `t3-extension-v0.3.0` does not break on a
+     conditional review, but it shows the review as having no verdict and
+     calls an item with open conditions "merging".
+   - CI that pins `ATELIER_REV`: move the pin to the `v0.9.0` commit. Any
+     commit before `2e556157f`, the merge of `atelier-8y7q`, fails `atelier
+     check` on the first conditional review. astromech's pin is tracked in
+     `atelier-pv58` and waits on the human.
+2. Settle `atelier-f2ii`, the paid live eval of when reviewers choose
+   `conditional` over `changes`. It runs before a host installs the binary
+   whose item review brief offers `conditional`. A host installs that binary
+   before the eval only when the human says so explicitly.
+3. Install the tracker: `cargo install --path crates/atelier-cli --locked`
+   from this tree, or the release's archive. `atelier --version` then says
+   0.9.0. A binary built from `master` at or after `2e556157f` and before
+   this release also writes `conditional` but still says 0.8.0, so judge an
+   installed binary by the commit it was built from.
+- A host whose Agent Factory skill is a symlink into a checkout of this
+  repository, such as `~/.claude/skills/agent-factory` pointing at
+  `<checkout>/skills/agent-factory`, takes the new skill as soon as that
+  checkout pulls `master`, whatever binary is installed. From `a65d20186`,
+  the merge of `atelier-7mw8`, the skill tells implementers and leads how
+  to finish a conditional approval, which a 0.8.0 binary cannot record.
+  Pull it with step 3, or expect the skill to name a verdict the installed
+  binary refuses until then.
+- A repository that keeps its own copy of the skill, such as under
+  `.agents/skills/agent-factory`, refreshes it from this tree's
+  `skills/agent-factory` at step 3.
+
+### For agents using `atelier`
+- `atelier verdict conditional` approves an item on conditions and moves it
+  from `in_review` to `approved`. The item review brief lists `changes`,
+  `conditional` and `approve`, with the test for `conditional`: every open
+  fix-now finding has one specified outcome the reviewer would accept
+  without reading it, shown by the diff alone or by a check `merge` runs
+  that the finding names. A `Critical:` finding, or one whose fix edits the
+  Goal, Done when or Scope, takes `changes`. The verdict needs at least one
+  open fix-now finding in the review file, and is refused when an earlier
+  open finding is not carried. A plan review refuses it, and `check`
+  reports a plan review file that holds it.
+- The fix-now findings open in the review file when the conditional
+  verdict is first committed become the conditions. Later edits to that
+  file add or remove none. The implementer commits each fix, answers
+  `<finding>: fixed in <commit>` with the fix commit's hash, and runs
+  `atelier merge`, not `submit`. `merge` holds until each answer names
+  exactly one commit by hex hash, in the branch's history and strictly after
+  the verdict commit. Citing the verdict commit, a ref such as `HEAD`, or a
+  commit off the branch holds it, and so do two different answers to one
+  finding. A condition answered `rebutted:` sends the holder to `atelier
+  submit` for a fresh reviewer, and one answered `not built:` waits on the
+  lead as before.
+- `status` and `show` say `approved, N fixes to make` while conditions are
+  open, and `N conditions wait on the lead` for one answered `not built`,
+  in every view: the holder's, the lead's mission lines and items held by
+  others. `log` prints `<review> conditional`, and commit subjects say
+  "conditionally approved". The lead's review pace line counts the items
+  that merged on a conditional approval with no further round. Once the
+  item is done, `show` prints a discharged condition as `fix now, fixed in
+  <commit>, not re-reviewed`, and a fix a later round confirmed as `fix now,
+  fixed, confirmed in round N`.
+- An item's approval no longer goes stale when the branch's code or files
+  change. A merge of the base, a formatting or CI fix, or a conditional fix
+  needs no new round, and `merge` still requires CI to pass on the branch's
+  latest head. `merge` holds, and `status` sends the holder to `atelier
+  submit`, when the Goal, Done when or Scope differ from the approving
+  round's commit, or when a Done when box is unticked at the head. An
+  `ATELIER_SKIP` that let `submit` pass unticked boxes no longer carries to
+  `merge`; give it at `merge`, whose commit records it. Plan reviews still
+  go stale as before.
+- `merge` and `show <item>` list the paths whose committed content changed
+  since the approving review, and hold nothing up. The comparison merges
+  the base the branch took in into the review's commit, so a clean base
+  merge lists nothing, even one that touched another hunk of a file the
+  item changed. A conflicted comparison names its paths, and missing history
+  is reported as the reason no list could be made.
+- A mission's lead may run `atelier merge` on an approved item of its
+  mission without holding it and without `ATELIER_SKIP`, and the lead's
+  `status` offers that merge.
+- A mission's `architecture.md` and `decisions.md` join `notes.md` as
+  living documents. A backlog branch may change them with no plan review.
+  `mission.md` and `design.md` still need one.
+- `atelier log --summary` summarizes the items merged in a window: median
+  and worst time in each status, rounds, take-overs, skips by rule and
+  disputes by outcome. It also gives the current open, blocked and
+  unsettled deferred counts, and up to 6 threads worth reading.
+  `atelier log <mission> --summary` scopes it to a mission. `--summary`
+  cannot be combined with `--all`.
+- `atelier log --until <TIME>` bounds the window from above, like
+  `--since`, on plain, `--all` and `--summary` output. `--since` later than
+  `--until` is refused.
+
+### The skill
+- `roles/implementer.md` has a Conditional Approval section: commit each
+  fix after the verdict, answer `fixed in <commit>`, and run `atelier merge`.
+  Rebut a wrong condition and run `atelier submit`, or answer `not built`
+  for the lead. It also tells an implementer to ask the lead to shrink or
+  rewrite a Done when line that turns out much bigger than the Goal
+  justifies.
+- `SKILL.md` is shorter (521 to 403 words): the rules for working with the
+  human moved to `roles/planner.md` and `procedures/garden.md`, and
+  Independent Review keeps its core rule plus one sentence on conditional
+  approval.
+- `roles/reviewer.md` no longer asks for every finding whatever the
+  verdict, which fought its Severity rule against nits, and says `Shrink:`
+  also applies to a Done when line that asks for more than the Outcome
+  needs. The test for `conditional` lives in the review brief, not here.
+- `roles/lead.md` adds a parallelism cost check, a breaker for an item that
+  bounces twice, a Drift Check and Lead Refresh for long missions, and
+  Closing the Mission: verify each Success criteria line on the base before
+  `atelier close`. A lead merges a conditionally approved item only once its
+  conditions are fixed. The new `procedures/checkpoint.md` is a mid-run
+  mission checkpoint that ends in at most three next moves.
+- `roles/planner.md` sizes a mission to the uncertainty the human will
+  delegate, plans in Explore, Decide and Check (DACI) steps, and splits a
+  larger mission into up to four files: `mission.md`, `decisions.md`,
+  `design.md` and `architecture.md`. Each Success criteria line names its
+  check and what will still not be proven at close, Authority names the
+  human-only limits and forbidden shortcuts, and an unverified fact is
+  written as `Assumption: ... verified by: ...`. A plan reviewer removes its
+  detached worktree once its verdict is pushed.
+- `procedures/garden.md` and `procedures/readiness.md` no longer name this
+  repository's items and scripts, and the garden procedure reads its
+  numbers from `atelier log --summary`.
+- The Agent Factory constitution is back, outside the skill, as
+  `docs/product/agent-factory.md`.
+
+### The Desk
+- A conditional review shows its verdict, never "no verdict yet". An
+  approved item with open conditions says how many fixes remain or wait on
+  the lead, in items, the inbox, the mission page and loose items
+  (`approval_note`).
+- Once an item is done, a discharged condition shows the commit that fixed
+  it (`findings[].discharged_in`, with `open: false`), and a fix a later
+  round confirmed shows that round.
+- The approving item review's `changed_since` lists the paths changed after
+  approval, from the same comparison as `show`, with
+  `comparison_conflicts` or `comparison_error` when the comparison cannot
+  be made cleanly.
+- The mission summary counts items with open conditions apart from those
+  merging, and its timeline shows the conditional approval span.
+- The T3 Code extension does not call an item with open conditions
+  "merging", shows the conditions on loose started items on the project
+  home, and places a conditional verdict in a mission's history.
+
+### Changed
+- The Agent Factory evals grade `conditional` verdicts and add five
+  deterministic scenarios: `conditional-mechanical`, `conditional-logic`
+  (two cells replaying the first submissions of `atelier-prx5` and
+  `atelier-8e8e`), `conditional-loop`, `conditional-rebut` and
+  `conditional-lead`. The paid live run is `atelier-f2ii`.
+- This repository's merge checks and CI no longer run `git diff --check`.
+  CI's `evals` job runs only when `evals/`, `.github/workflows/ci.yml` or
+  `scripts/ci-jobs.sh` change.
+
 ## [0.8.0] - 2026-11-27
 
 An item now needs no go-ahead: it is open from the moment it is filed, and
