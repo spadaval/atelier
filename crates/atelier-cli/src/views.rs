@@ -43,7 +43,7 @@ pub fn show(repo: &mut Repo, id: &str) -> Result<Outcome> {
         return Ok(Outcome::Refused(view_output::unknown(id, &repo.base)));
     };
     let whence = whence(repo, &view.located, |dir| status_name(dir.item.status))?;
-    Ok(Outcome::Done(view_output::item(
+    let mut text = view_output::item(
         view.record(),
         &whence,
         &view.entry,
@@ -51,7 +51,9 @@ pub fn show(repo: &mut Repo, id: &str) -> Result<Outcome> {
         &view.findings,
         &view.open,
         &view.discharged,
-    )))
+    );
+    text += &view_output::post_approval(view.post_approval.as_ref());
+    Ok(Outcome::Done(text))
 }
 
 /// Each rule a commit of mission `id` or of its items passed, oldest

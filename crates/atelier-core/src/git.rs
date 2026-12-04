@@ -378,6 +378,39 @@ pub fn changed_since(repo: &Path, from: &str, dirs: &[&str]) -> Result<Vec<Strin
     Ok(paths)
 }
 
+/// The tree produced by Git, including any paths with unresolved conflicts.
+pub struct MergedTree {
+    pub tree: String,
+    /// On a conflicted merge, the affected paths Git could name.
+    pub conflicts: Option<Vec<String>>,
+}
+
+/// Virtually merge `theirs` into `ours`, without touching a checkout or index.
+pub fn merge_tree(repo: &Path, ours: &str, theirs: &str) -> Result<MergedTree> {
+    let args = [
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        "--no-messages",
+        "-z",
+        ours,
+        theirs,
+    ];
+    let output = output(repo, &args, None)?;
+    let listed = String::from_utf8(output.stdout)?;
+    let mut fields = names(&listed).into_iter();
+    match (output.status.code(), fields.next()) {
+        (Some(0 | 1), Some(tree)) => Ok(MergedTree {
+            tree,
+            conflicts: (output.status.code() == Some(1)).then(|| fields.collect()),
+        }),
+        _ => bail!(
+            "git merge-tree failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+    }
+}
+
 /// The paths that differ between the commits `from` and `to`.
 pub fn changed(repo: &Path, from: &str, to: &str) -> Result<Vec<String>> {
     let listed = listing(

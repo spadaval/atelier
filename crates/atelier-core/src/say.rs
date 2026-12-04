@@ -146,6 +146,9 @@ pub fn condition_text(id: &str, condition: &Condition) -> String {
             "No fix-now finding waits on the lead; {finding} does: {title} (not built: {reason})"
         ),
         Condition::NoApproval => "A review of the latest round approves it (none does)".into(),
+        Condition::MissingReviewedCommit(commit) => format!(
+            "The approved requirements can be checked (reviewed commit {commit} is missing from this clone)"
+        ),
         Condition::ChangedRequirements { round, commit, changed } => format!(
             "The requirements match commit {}, which round {round} approved (changed: {})",
             short(commit),

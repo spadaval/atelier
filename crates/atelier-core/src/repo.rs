@@ -826,7 +826,12 @@ impl<'s> Repo<'s> {
     /// reviewer committed it, so an edit of the review file since takes
     /// none away; each needs one `fixed in` line naming a commit after
     /// that one and in `at`'s history.
-    fn unfixed(&mut self, head: &ItemDir, name: &ReviewName, at: &str) -> Result<Vec<Condition>> {
+    pub(crate) fn unfixed(
+        &mut self,
+        head: &ItemDir,
+        name: &ReviewName,
+        at: &str,
+    ) -> Result<Vec<Condition>> {
         let id = &head.item.id;
         let path = format!("{}/reviews/{name}.md", item_dir(id));
         let mut anchor = None;

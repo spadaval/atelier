@@ -331,6 +331,141 @@ fn a_report_or_a_review_file_added_after_approval_does_not_block_the_merge() {
 }
 
 #[test]
+fn show_compares_the_committed_review_anchor_even_when_the_checkout_changes_it() {
+    let scratch = submitted_with("", |_| {});
+    let root = scratch.root();
+    assert_eq!(atelier(&root, "t2", &["review", ID]).code, 0);
+    append(&root, "hello.txt", "after the commit under review\n");
+    git(
+        &root,
+        &[
+            "commit",
+            "-qm",
+            "Edit greeting during review",
+            "--",
+            "hello.txt",
+        ],
+    );
+    let approved = verdict(&root, "t2", &["verdict", "approve"]);
+    assert_eq!(approved.code, 0, "{}", approved.stderr);
+
+    let (_, path) = review_of(&root, 1);
+    let text = read(&root, &path);
+    let reviewed = front(&text, "commit");
+    fs::write(
+        root.join(path),
+        text.replace(&reviewed, &head(&root, "HEAD")),
+    )
+    .unwrap();
+    let shown = atelier(&root, "t1", &["show", ID]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(
+        shown
+            .stdout
+            .ends_with("Branch changes since approval:\n  hello.txt\n"),
+        "{}",
+        shown.stdout
+    );
+}
+
+#[test]
+fn clean_base_merges_into_a_reviewed_file_leave_no_post_approval_changes() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    let original = "first\n2\n3\n4\n5\n6\n7\n8\nlast\n";
+    fs::write(root.join("shared.txt"), original).unwrap();
+    on_base(&root, "Add shared file");
+    assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
+    fs::write(root.join("shared.txt"), original.replace("first", "item")).unwrap();
+    git(&root, &["commit", "-qam", "Edit first line"]);
+    finish_and_submit(&root, "t1");
+    let scratch = approve(scratch);
+    let base = scratch.worktree("base");
+    fs::write(base.join("shared.txt"), original.replace("last", "base")).unwrap();
+    on_base(&base, "Edit last line");
+    git(&root, &["merge", "--no-edit", "main"]);
+    fs::write(base.join("only-on-base.txt"), "After last sync\n").unwrap();
+    on_base(&base, "Advance main again");
+
+    let shown = atelier(&root, "t1", &["show", ID]);
+    let merged = merge(&root, "t1", &[]);
+    let landed = atelier(&root, "t1", &["show", ID]);
+    for run in [shown, merged, landed] {
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert!(!run.stdout.contains("since approval"), "{}", run.stdout);
+    }
+}
+
+#[test]
+fn a_resolved_sync_conflict_is_reported_beside_other_edits_and_can_merge() {
+    let scratch = approved();
+    let root = scratch.root();
+    let base = scratch.worktree("base");
+    fs::write(base.join("hello.txt"), "from base\n").unwrap();
+    on_base(&base, "Add greeting on base");
+    let sync = git_output(&root, &["merge", "--no-edit", "main"]);
+    assert_eq!(sync.status.code(), Some(1));
+    fs::write(root.join("hello.txt"), "resolved\n").unwrap();
+    fs::write(root.join("ci.yml"), "changed\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "Resolve greeting and edit CI"]);
+
+    let shown = atelier(&root, "t1", &["show", ID]);
+    let merged = merge(&root, "t1", &[]);
+    let landed = atelier(&root, "t1", &["show", ID]);
+    for run in [shown, merged, landed] {
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        assert!(
+            run.stdout
+                .contains("Branch changes since approval:\n  ci.yml\n"),
+            "{}",
+            run.stdout
+        );
+        assert!(
+            run.stdout
+                .contains("conflicts with the incorporated base:\n  hello.txt\n"),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
+#[test]
+fn a_missing_reviewed_commit_is_reported_even_after_the_branch_is_gone() {
+    let scratch = approved();
+    let root = scratch.root();
+    let (_, path) = review_of(&root, 1);
+    let text = read(&root, &path);
+    let reviewed = front(&text, "commit");
+    fs::write(root.join(&path), text.replace(&reviewed, "deadbeef")).unwrap();
+    git(&root, &["commit", "-qam", "Record a missing commit"]);
+    let shown = atelier(&root, "t1", &["show", ID]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(
+        shown
+            .stdout
+            .contains("Branch changes since approval could not be compared:"),
+        "{}",
+        shown.stdout
+    );
+    assert!(shown.stdout.contains("deadbeef"), "{}", shown.stdout);
+    // The requirements guard still needs the reviewed commit.
+    assert_ne!(merge_skipping(&root).code, 0);
+    git(&root, &["switch", "-q", "main"]);
+    git(&root, &["merge", "--no-ff", "--no-edit", ID]);
+    git(&root, &["branch", "-d", ID]);
+    let landed = atelier(&root, "t1", &["show", ID]);
+    assert_eq!(landed.code, 0, "{}", landed.stderr);
+    assert!(
+        landed
+            .stdout
+            .contains("cannot trace reviewed commit deadbeef"),
+        "{}",
+        landed.stdout
+    );
+}
+
+#[test]
 fn a_failing_merge_check_on_the_base_tip_stops_the_merge_with_its_command_and_output() {
     let check = "echo first line; echo the cause >&2; exit 3";
     // The work branch removes the check from its own config, and the base's
@@ -1667,6 +1802,20 @@ fn a_base_merge_and_whitespace_fix_after_approval_merge_on_green_ci() {
     let run = forge.merge();
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(head(&root, "main^2"), tip);
+    assert!(
+        run.stdout
+            .contains(&format!("Branch changes since approval:\n  {ID}.txt\n")),
+        "{}",
+        run.stdout
+    );
+    let landed = forge.atelier(&root, "t1", &["show", ID]);
+    assert!(
+        landed
+            .stdout
+            .ends_with(&format!("Branch changes since approval:\n  {ID}.txt\n")),
+        "{}",
+        landed.stdout
+    );
     assert_eq!(git(&root, &["show", "main:base.txt"]), "Change on main.");
 }
 

@@ -606,6 +606,8 @@ pub enum Condition {
     },
     /// No review of the latest round approves the item.
     NoApproval,
+    /// The reviewed commit is missing, so its requirements cannot be checked.
+    MissingReviewedCommit(String),
     /// These sections differ from the requirements the approving round reviewed.
     ChangedRequirements {
         round: u32,
