@@ -51,3 +51,7 @@ workspace tests passed. Coverage includes the three submission paths, a
 clean merge after normalizing legacy approved requirements, and acceptance
 of legacy whitespace by both `atelier check` and the pre-commit hook.
 The existing 200-branch timing test is ignored by default.
+
+### Responses
+
+- 1-ylv5.1: fixed in 65f3b317e
