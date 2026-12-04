@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-nct8
 title: Support conditional verdicts, discharged findings, and post-approval changes in Desk and T3 extension
-status: open
+status: building
 mission: atelier-m17y
 labels: []
 priority: high
 blocked_by:
 - atelier-8y7q
 - atelier-t7ry
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Abdecbf5f-00c8-4e0c-a13d-f00d41a033be%3Adelegate-task%3Acdb4b0c1-2c18-4e6f-985c-0c46c5cf752a
 ready: null
 trivial: null
 caused_by: null
