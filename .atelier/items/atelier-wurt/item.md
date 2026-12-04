@@ -42,3 +42,7 @@ An amendment needs one independent verdict on a commit containing the amendment.
 `status` gives the commands to answer outstanding findings and shows plan edits since review. The merge output and commit record the required verdicts, the number fixed and the reasons for declines. A skipped answer is identified by finding. `show` marks answered findings closed, and `list --disputed` includes declined findings alongside split verdicts.
 
 Verified at `60293563a` with `cargo fmt -- --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo nextest run --locked --workspace`, and `target/debug/atelier check`. All 543 enabled tests passed. The existing host timing benchmark is ignored by default. The record check validated 304 items and 20 missions and reported the three existing empty Why sections.
+
+### Responses
+
+- 1-88w9.1: fixed in 60b61b51f
