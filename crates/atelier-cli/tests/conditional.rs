@@ -291,8 +291,41 @@ fn a_rebutted_condition_sends_the_holder_back_to_submit() {
 
 #[test]
 fn a_condition_not_built_waits_on_the_lead() {
+    let (scratch, finding, verdict) = conditionally_approved();
+    let root = scratch.root();
+    let waits = format!("No fix-now finding waits on the lead; {finding} does");
+    respond(&root, &[format!("{finding}: not built: out of scope")]);
+    let refused = merge(&root, "t1");
+    assert_eq!(refused.code, 1, "{}", refused.stdout);
+    assert_eq!(
+        refused.stderr.matches(&waits).count(),
+        1,
+        "{}",
+        refused.stderr
+    );
+    // The approval is shown qualified, not plain approved.
+    let at = git(&root, &["log", "-1", "--format=%cI", &verdict]);
+    let status = atelier(&root, "t1", &["status"]).stdout;
+    assert!(
+        status.contains(&format!(
+            "Status: approved since {at}, 1 condition waits on the lead\n"
+        )),
+        "{status}"
+    );
+    let shown = atelier(&root, "t1", &["show", ID]).stdout;
+    assert!(
+        shown.contains("Status: approved, 1 condition waits on the lead,"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn a_condition_lowered_after_the_verdict_still_waits_on_the_lead() {
     let (scratch, finding, _) = conditionally_approved();
     let root = scratch.root();
+    let (_, path) = review_of(&root, 1);
+    let lowered = read(&root, &path).replace("Recommendation: fix now", "Recommendation: defer");
+    fs::write(root.join(&path), lowered).unwrap();
     respond(&root, &[format!("{finding}: not built: out of scope")]);
     let refused = merge(&root, "t1");
     assert_eq!(refused.code, 1, "{}", refused.stdout);
@@ -303,6 +336,34 @@ fn a_condition_not_built_waits_on_the_lead() {
         "{}",
         refused.stderr
     );
+    assert!(branch_exists(&root, ID));
+}
+
+#[test]
+fn show_and_other_threads_check_a_fix_commit_as_merge_does() {
+    let (scratch, finding, verdict) = conditionally_approved();
+    let root = scratch.root();
+    let base = scratch.worktree("base");
+    respond(&root, &[format!("{finding}: fixed in {}", short(&verdict))]);
+    let shown = atelier(&root, "t1", &["show", ID]).stdout;
+    assert!(
+        shown.contains("Status: approved, 1 fix to make,"),
+        "{shown}"
+    );
+    let shown = atelier(&base, "t9", &["show", ID]).stdout;
+    assert!(
+        shown.contains("Status: approved, 1 fix to make,"),
+        "{shown}"
+    );
+    let status = atelier(&base, "t9", &["status"]).stdout;
+    assert!(
+        status.contains(&format!("{ID} (approved, 1 fix to make, held by t1")),
+        "{status}"
+    );
+    let fixed = fix(&root);
+    respond(&root, &[format!("{finding}: fixed in {}", short(&fixed))]);
+    let shown = atelier(&base, "t9", &["show", ID]).stdout;
+    assert!(!shown.contains("fix to make"), "{shown}");
 }
 
 #[test]
@@ -465,8 +526,10 @@ fn a_lead_sees_the_fixes_left_as_merge_checks_them() {
         status.contains(&format!("{ID} (approved, 1 fix to make")),
         "{status}"
     );
+    // Not merged yet, it is no conditional approval merged with no
+    // further round.
     assert!(
-        status.contains("1 approved on conditions, fixed with no further round"),
+        !status.contains("merged on a conditional approval"),
         "{status}"
     );
     // A fix that names the verdict's own commit still leaves it to make,
@@ -481,4 +544,10 @@ fn a_lead_sees_the_fixes_left_as_merge_checks_them() {
     respond(&root, &[format!("{finding}: fixed in {}", short(&fixed))]);
     let status = lead();
     assert!(!status.contains("fix to make"), "{status}");
+    assert_eq!(merge(&root, "t1").code, 0);
+    let status = lead();
+    assert!(
+        status.contains("1 merged on a conditional approval, with no further round"),
+        "{status}"
+    );
 }

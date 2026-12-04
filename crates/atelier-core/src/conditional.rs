@@ -18,8 +18,9 @@ pub enum Answer {
     /// `rebutted: <fact>`: the implementer disputes it, so a reviewer
     /// judges it in another round.
     Rebutted,
-    /// `not built`, on it or a finding it carries: it waits on the lead.
-    NotBuilt,
+    /// `not built`, on it or a finding it carries, for this reason: it
+    /// waits on the lead.
+    NotBuilt(String),
     /// Two lines that say different things.
     Conflicting,
 }
@@ -55,11 +56,13 @@ pub fn answer(name: &FindingName, findings: &[Finding], responses: &[Response]) 
     own.sort_by_key(|r| format!("{r:?}"));
     own.dedup();
     match own.as_slice() {
-        [] if waits_on_lead(name, findings, responses).is_some() => Answer::NotBuilt,
-        [] => Answer::None,
+        [] => match waits_on_lead(name, findings, responses) {
+            Some(reason) => Answer::NotBuilt(reason.to_string()),
+            None => Answer::None,
+        },
         [Response::Fixed { commit, .. }] => Answer::Fixed(commit.clone()),
         [Response::Rebutted { .. }] => Answer::Rebutted,
-        [Response::NotBuilt { .. }] => Answer::NotBuilt,
+        [Response::NotBuilt { reason, .. }] => Answer::NotBuilt(reason.clone()),
         _ => Answer::Conflicting,
     }
 }
@@ -82,12 +85,17 @@ pub fn terms(item: &ItemDir) -> Result<Vec<Term>, Problem> {
 
 /// What a term holds `merge` for, read from the record alone, trusting a
 /// `fixed in` line: `Repo::approved_requirements` checks its commit. A
-/// condition answered `not built` waits on the lead, which `merge` checks
-/// of every open finding.
+/// condition answered `not built` waits on the lead, whatever the review
+/// file says of it since the verdict.
 pub fn unmet(term: &Term) -> Option<Condition> {
     let (finding, title) = (term.finding.name.clone(), term.finding.title.clone());
     match &term.answer {
-        Answer::Fixed(_) | Answer::NotBuilt => None,
+        Answer::Fixed(_) => None,
+        Answer::NotBuilt(reason) => Some(Condition::WaitsOnLead {
+            finding,
+            title,
+            reason: reason.clone(),
+        }),
         Answer::None => Some(Condition::Unfixed {
             finding,
             title,

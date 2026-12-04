@@ -810,7 +810,8 @@ fn pace_line(pace: &Pace) -> String {
     };
     let conditional = match pace.conditional {
         0 => String::new(),
-        n => format!(" ({n} approved on conditions, fixed with no further round)"),
+        1 => " (1 merged on a conditional approval, with no further round)".into(),
+        n => format!(" ({n} merged on a conditional approval, with no further round)"),
     };
     format!(
         "Review pace: {} for {}{conditional}, {per:.1} each; {took}; {found}.",

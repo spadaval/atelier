@@ -270,10 +270,11 @@ pub struct Entry {
     /// needs, the conditions the holder's `status` lists as unmet, or while
     /// it has no next action, its malformed responses.
     pub needs: Vec<Condition>,
-    /// Once approved on conditions, each condition not met yet: from the
-    /// record alone, or with each fix's commit checked where the CLI read
-    /// the branch. While it is not empty, the item is not shown as plain
-    /// `approved`.
+    /// Once approved on conditions, each condition still open, a fix to
+    /// make or one waiting on the lead: from the record alone, or with
+    /// each fix's commit checked where the branch was read ([`entry`]
+    /// with a checkout, or [`crate::annotate`]). While it is not empty,
+    /// the item is not shown as plain `approved`.
     pub fixes: Vec<Condition>,
     /// The ref its record was read from, where views name it: a
     /// remote-tracking branch, or the unmerged branch a proposed item is
@@ -347,7 +348,7 @@ pub fn entry(facts: &Facts) -> Result<Entry, Problem> {
         fixes: match item.status {
             Status::Approved => approved_requirements(facts)?
                 .into_iter()
-                .filter(Condition::is_fix)
+                .filter(Condition::is_condition)
                 .collect(),
             _ => Vec::new(),
         },

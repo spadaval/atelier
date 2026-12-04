@@ -28,14 +28,23 @@ pub fn entry_status(entry: &Entry) -> String {
     format!("{}{}", status_name(entry.status), fixes(entry))
 }
 
-/// What follows the status of an item approved on conditions not met yet:
-/// how many fixes are left to make.
+/// What follows the status of an item approved on conditions still open:
+/// how many fixes are left to make, and how many wait on the lead.
 pub fn fixes(entry: &Entry) -> String {
-    match entry.fixes.len() {
+    let waiting = (entry.fixes.iter())
+        .filter(|c| matches!(c, Condition::WaitsOnLead { .. }))
+        .count();
+    let to_make = match entry.fixes.len() - waiting {
         0 => String::new(),
         1 => ", 1 fix to make".into(),
         n => format!(", {n} fixes to make"),
-    }
+    };
+    let waits = match waiting {
+        0 => String::new(),
+        1 => ", 1 condition waits on the lead".into(),
+        n => format!(", {n} conditions wait on the lead"),
+    };
+    to_make + &waits
 }
 
 pub fn command(action: Action, id: &str) -> String {

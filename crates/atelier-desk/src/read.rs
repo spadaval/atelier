@@ -920,8 +920,8 @@ pub fn inbox(repo: &mut Repo, name: &str) -> Result<Option<InboxRepo>> {
         let mut items = Vec::new();
         for entry in group.items {
             let mut entry = entry.clone();
-            if let Some(record) = records.located(&entry.id).and_then(Located::record) {
-                annotate(repo, &mut entry, record)?;
+            if let Some(located) = records.located(&entry.id) {
+                annotate(repo, &mut entry, located)?;
             }
             items.push(item_row(&entry, &records.items)?);
         }

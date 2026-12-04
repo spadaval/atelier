@@ -101,7 +101,7 @@ pub fn item_view(repo: &mut Repo, id: &str) -> Result<Option<ItemView>> {
     let links = repo.links(record)?;
     let mut entry = entry(&facts(repo, &located, &links, None))?;
     mark(&mut entry, &located);
-    annotate(repo, &mut entry, record)?;
+    annotate(repo, &mut entry, &located)?;
     let own_branch = repo.branch.as_deref() == Some(id);
     let mut findings = record.findings()?;
     let settling = record.item.status == Status::Done && !own_branch && !repo.committed;
@@ -129,29 +129,54 @@ pub fn item_view(repo: &mut Repo, id: &str) -> Result<Option<ItemView>> {
     }))
 }
 
-/// Adds to `entry`, which `record` gives, what views show besides the action
-/// table: when it was approved, read from the item's branch.
-pub fn annotate(repo: &Repo, entry: &mut Entry, record: &ItemDir) -> Result<()> {
+/// Adds to `entry`, which `located` gives, what views show besides the
+/// action table, read from the tip its record was read from once it is
+/// approved: when it was
+/// approved, and what it still needs before `merge` as `merge` judges it,
+/// the requirements its review approved and the conditions of a
+/// conditional approval with each fix's commit checked. These replace
+/// what the record alone said of its conditions.
+pub fn annotate(repo: &mut Repo, entry: &mut Entry, located: &Located) -> Result<()> {
+    let Some(record) = located.record() else {
+        return Ok(());
+    };
     let id = &record.item.id;
     let approved = approval(record).filter(|_| record.item.status == Status::Approved);
-    if let (Some(review), Some(tip)) = (approved, git::branch_tip(&repo.root, &repo.branch_of(id))?)
-    {
-        let path = format!("{}/reviews/{}.md", item_dir(id), review.name);
-        entry.approved = git::approved_at(&repo.root, &tip, &path)?;
+    let tip = match located.source() {
+        Some(branch) => Some(branch.tip.clone()),
+        None => git::branch_tip(&repo.root, &repo.branch_of(id))?,
+    };
+    let (Some(review), Some(tip)) = (approved, tip) else {
+        return Ok(());
+    };
+    let path = format!("{}/reviews/{}.md", item_dir(id), review.name);
+    entry.approved = git::approved_at(&repo.root, &tip, &path)?;
+    // The checkout's uncommitted record is not what `merge` judges: the
+    // tip's is.
+    let Some(committed) = repo.item_at(&tip, id)? else {
+        return Ok(());
+    };
+    let checked = repo.approved_requirements(&committed, &tip)?;
+    // A lead's hold of a finding that is no condition stays.
+    entry.needs.retain(|condition| !condition.is_fix());
+    for condition in &checked {
+        if !entry.needs.contains(condition) {
+            entry.needs.push(condition.clone());
+        }
     }
+    entry.fixes = checked.into_iter().filter(|c| c.is_condition()).collect();
     Ok(())
 }
 
 /// [`annotate`] for each of `entries`, found among `items`.
 pub fn annotate_all<'a>(
-    repo: &Repo,
+    repo: &mut Repo,
     entries: impl IntoIterator<Item = &'a mut Entry>,
     items: &[Located],
 ) -> Result<()> {
     for entry in entries {
-        let found = items.iter().find(|located| located.id == entry.id);
-        if let Some(record) = found.and_then(Located::record) {
-            annotate(repo, entry, record)?;
+        if let Some(located) = items.iter().find(|located| located.id == entry.id) {
+            annotate(repo, entry, located)?;
         }
     }
     Ok(())

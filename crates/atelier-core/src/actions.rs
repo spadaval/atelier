@@ -668,9 +668,17 @@ impl Condition {
         )
     }
 
-    /// Whether this is a condition of a conditional approval still to meet.
+    /// Whether this is a fix of a conditional approval still to make.
     pub fn is_fix(&self) -> bool {
         matches!(self, Self::Unfixed { .. } | Self::ConditionRebutted { .. })
+    }
+
+    /// Whether this, among what an approved item still needs, is one of
+    /// its conditions still open: a fix to make, or one waiting on the
+    /// lead. [`approved_requirements`] gives a lead's hold only of a
+    /// condition.
+    pub fn is_condition(&self) -> bool {
+        self.is_fix() || matches!(self, Self::WaitsOnLead { .. })
     }
 
     /// Whether `action` refused for this condition breaks a rule, which
@@ -1104,7 +1112,12 @@ pub fn unmet(action: Action, facts: &Facts) -> Result<Vec<Condition>, Problem> {
                 if approval(item).is_none() {
                     unmet.push(Condition::NoApproval);
                 }
-                unmet.extend(approved_requirements(facts)?);
+                // A condition waiting on the lead is an open finding too.
+                for condition in approved_requirements(facts)? {
+                    if !unmet.contains(&condition) {
+                        unmet.push(condition);
+                    }
+                }
             }
             if let Some(checkout) = checkout.filter(|c| !c.uncommitted.is_empty()) {
                 unmet.push(Condition::Uncommitted(checkout.uncommitted.clone()));
