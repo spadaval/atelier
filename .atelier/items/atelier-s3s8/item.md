@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-s3s8
 title: Add atelier respond for item and plan findings
-status: in_review
+status: approved
 mission: atelier-wrwr
 labels: []
 priority: high
