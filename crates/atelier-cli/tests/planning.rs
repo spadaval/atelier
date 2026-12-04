@@ -239,12 +239,12 @@ fn the_planning_commands_write_nothing_in_the_bases_checkout_nor_on_an_items_bra
 }
 
 /// An item body with a fence, trailing spaces and no final newline, which
-/// a rewrite of its front matter must keep.
+/// exercises normalization when rewriting its front matter.
 const BODY: &str =
     "\n## Goal\n\nGreet.  \n\n```yaml\nstatus: done\n---\n```\n\n## Done when\n\n- [ ] It greets.";
 
 #[test]
-fn set_changes_each_named_field_and_nothing_else_in_the_file() {
+fn set_changes_each_named_field_and_preserves_the_normalized_body() {
     let scratch = Scratch::new(&[("demo-b10c", "open"), (ID, "open")]);
     let root = scratch.root();
     write_mission(&root, MISSION, "draft");
@@ -277,7 +277,8 @@ fn set_changes_each_named_field_and_nothing_else_in_the_file() {
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     let text = fs::read_to_string(&path).unwrap();
-    assert!(text.ends_with(&format!("\n---\n{BODY}")), "{text}");
+    let normalized = BODY.replace("Greet.  \n", "Greet.\n") + "\n";
+    assert!(text.ends_with(&format!("\n---\n{normalized}")), "{text}");
     for (key, value) in [
         ("title", "'Say hello: twice'"),
         ("priority", "low"),
@@ -327,7 +328,7 @@ fn set_changes_each_named_field_and_nothing_else_in_the_file() {
     ] {
         assert_eq!(front(&text, key), value, "{key}");
     }
-    assert!(text.ends_with(&format!("\n---\n{BODY}")));
+    assert!(text.ends_with(&format!("\n---\n{normalized}")));
 
     // A mission's title and labels; its body is kept too.
     let mission = root.join(mission_path(MISSION));

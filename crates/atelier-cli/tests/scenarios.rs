@@ -1236,12 +1236,22 @@ fn verdict_writes_its_files_commits_nothing_and_leaves_the_index_as_it_was() {
     assert_eq!(atelier(&root, "t2", &["review", ID]).code, 0);
     let (_, path) = review_of(&root, 1);
     append(&root, &path, NO_PERIOD);
+    append(&root, &path, "   \t\n\n");
+    append(&root, &item_path(ID), "Additional report text. \t\n\n");
+    let other = ".atelier/other.md";
+    let unrelated = "Legacy text.  \n\n";
+    fs::write(root.join(other), unrelated).unwrap();
+    git(&root, &["add", other]);
+    git(&root, &["commit", "-qm", "Unrelated branch record"]);
     let head = git(&root, &["rev-parse", "HEAD"]);
     fs::write(root.join("notes.txt"), "unrelated\n").unwrap();
     git(&root, &["add", "notes.txt"]);
 
     let run = atelier(&root, "t2", &["verdict", "changes"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(read(&root, other), unrelated);
+    assert!(read(&root, &item_path(ID)).ends_with("Additional report text.\n"));
+    assert!(read(&root, &path).ends_with(NO_PERIOD));
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
     assert_eq!(
         git(&root, &["diff", "--cached", "--name-only"]),

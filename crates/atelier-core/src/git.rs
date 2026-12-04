@@ -269,8 +269,16 @@ pub fn commit_paths(repo: &Path, paths: &[&str], message: &str, skip: &Skip) -> 
     if paths.is_empty() {
         bail!("there is nothing of this command's to commit");
     }
+    let literal: Vec<_> = paths
+        .iter()
+        .map(|path| format!(":(literal){path}"))
+        .collect();
     let on_paths = |args: &[&'static str]| -> Vec<&str> {
-        args.iter().chain(&["--"]).chain(paths).copied().collect()
+        args.iter()
+            .copied()
+            .chain(["--"])
+            .chain(literal.iter().map(String::as_str))
+            .collect()
     };
     let staged = output(repo, &on_paths(&["ls-files", "--stage", "-z"]), None)?;
     if !staged.status.success() {
@@ -281,7 +289,7 @@ pub fn commit_paths(repo: &Path, paths: &[&str], message: &str, skip: &Skip) -> 
     }
     let message = with_skips(repo, message, skip)?;
     let mut commit = vec!["commit", "--quiet", "-m", &message, "--"];
-    commit.extend(paths);
+    commit.extend(literal.iter().map(String::as_str));
     let committed = run(repo, &on_paths(&["add"])).and_then(|_| relayed(repo, &commit, skip));
     if committed.is_err() {
         let unstage = on_paths(&["rm", "--cached", "-r", "-q", "--ignore-unmatch"]);

@@ -735,8 +735,8 @@ pub fn submit(repo: &mut Repo) -> Result<Outcome> {
     let mut item = record.item.clone();
     item.status = Status::InReview;
     let message = format!("Submit {} for review", item.id);
-    let file = [(item_path(&item.id), render_item(&item))];
-    write_and_commit(repo, &file, &[&item_dir(&item.id)], &message)?;
+    let file = vec![(item_path(&item.id), render_item(&item))];
+    crate::submission::commit(repo, file, Some(&item_dir(&item.id)), &message)?;
     let left = repo.uncommitted(&item.id)?;
     let branch = repo.branch_of(&item.id);
     let shared = match &config.forge {
@@ -879,14 +879,12 @@ fn planned_here(repo: &mut Repo) -> Result<Result<Vec<(String, u32)>, Outcome>> 
             return Ok(Err(refused.into()));
         }
     }
-    if !written.is_empty() {
-        let paths: Vec<&str> = written.iter().map(|(path, _)| path.as_str()).collect();
-        let message = match messages.as_slice() {
-            [] => format!("Submit the plan of {}", plans[0].0),
-            _ => messages.join("; "),
-        };
-        write_and_commit(repo, &written, &paths, &message)?;
-    }
+    let message = match messages.as_slice() {
+        [] if written.is_empty() => "Trim whitespace in submitted records".to_string(),
+        [] => format!("Submit the plan of {}", plans[0].0),
+        _ => messages.join("; "),
+    };
+    crate::submission::commit(repo, written, None, &message)?;
     Ok(Ok(plans))
 }
 

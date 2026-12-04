@@ -290,6 +290,91 @@ fn a_branch_prefix_names_every_kind_of_branch_and_the_item_loop_runs_on_it() {
 }
 
 #[test]
+fn submit_trims_only_markdown_in_the_submission_on_each_branch_kind() {
+    for branch in [
+        &["start", ID][..],
+        &["start", "--backlog", "trim"],
+        &["start", "--mission", "Greet"],
+    ] {
+        let scratch = Scratch::new(&[(ID, "open")]);
+        let root = scratch.root();
+        let raw = "  note \t\n\n";
+        let legacy = ".atelier/untouched.md";
+        fs::write(root.join(legacy), raw).unwrap();
+        on_base(&root, "Legacy record");
+
+        let run = atelier(&root, "t1", branch);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        let changed = ".atelier/notes[1].md";
+        let other = ".atelier/notes1.md";
+        for path in [changed, other, "outside.md", ".atelier/notes.txt"] {
+            fs::write(root.join(path), raw).unwrap();
+        }
+        // A wildcard in a record filename must never pick up a local edit.
+        fs::write(root.join(other), "committed\n").unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "Add notes"]);
+        fs::write(root.join(other), "staged\n").unwrap();
+        git(&root, &["add", other]);
+        fs::write(root.join(other), "unstaged\n").unwrap();
+
+        if branch == ["start", ID] {
+            let own = format!(".atelier/items/{ID}/notes.md");
+            fs::write(root.join(&own), raw).unwrap();
+            finish_and_submit(&root, "t1");
+            assert_eq!(read(&root, &own), "  note\n");
+        } else {
+            let run = atelier(&root, "t1", &["submit"]);
+            assert_eq!(run.code, 0, "{}", run.stderr);
+            let head = head(&root);
+            let run = atelier(&root, "t1", &["submit"]);
+            assert_eq!(run.code, 0, "{}", run.stderr);
+            assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
+        }
+        assert_eq!(
+            git_output(&root, &["show", &format!("HEAD:{changed}")]).stdout,
+            b"  note\n"
+        );
+        assert_eq!(read(&root, changed), "  note\n");
+        assert_eq!(git(&root, &["show", &format!("HEAD:{other}")]), "committed");
+        assert_eq!(git(&root, &["show", &format!(":{other}")]), "staged");
+        assert_eq!(read(&root, other), "unstaged\n");
+        for path in [legacy, "outside.md", ".atelier/notes.txt"] {
+            assert_eq!(read(&root, path), raw);
+        }
+    }
+}
+
+#[test]
+fn submit_leaves_the_index_and_checkout_untouched_when_trimming_would_publish_local_edits() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
+    let path = ".atelier/notes.md";
+    fs::write(root.join(path), "committed  \n").unwrap();
+    git(&root, &["add", path]);
+    git(&root, &["commit", "-qm", "Add notes"]);
+    let before = head(&root);
+    let item = item_path(ID);
+    let finished = read(&root, &item).replace("- [ ]", "- [x]") + "\nDone.  \n\n";
+    fs::write(root.join(&item), &finished).unwrap();
+    for staged in [false, true] {
+        fs::write(root.join(path), "local edit\n").unwrap();
+        if staged {
+            git(&root, &["add", path]);
+        }
+        let index = git(&root, &["write-tree"]);
+        let run = atelier(&root, "t1", &["submit"]);
+        assert_ne!(run.code, 0);
+        assert!(run.stderr.contains(path), "{}", run.stderr);
+        assert_eq!(head(&root), before);
+        assert_eq!(git(&root, &["write-tree"]), index);
+        assert_eq!(read(&root, path), "local edit\n");
+        assert_eq!(read(&root, &item), finished);
+    }
+}
+
+#[test]
 fn a_backlog_branch_merges_its_record_changes_once_check_passes_with_no_review() {
     let scratch = Scratch::new(&[(ID, "open")]);
     let root = scratch.root();

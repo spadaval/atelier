@@ -12,6 +12,7 @@ mod validate;
 
 pub use at_commit::{CommitReader, ReadError};
 pub use body::{answer, put_first};
+pub use document::normalize_markdown;
 pub use ids::{allocate_id, validate_id};
 pub use load::{is_record, load, Loaded, CONFIG};
 pub(crate) use store::old_status;

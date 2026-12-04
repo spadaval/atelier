@@ -108,9 +108,7 @@ impl Store {
     pub fn write_item(&self, item: &Item) -> io::Result<()> {
         let dir = self.item_dir(&item.id);
         let path = dir.join("item.md");
-        let written = fs::read_to_string(&path).ok();
-        let read = written.and_then(|text| parse_item(&path, &text).ok());
-        if read.as_ref() == Some(item) {
+        if unchanged(&path, item, parse_item) {
             return Ok(());
         }
         fs::create_dir_all(&dir)?;
@@ -119,6 +117,9 @@ impl Store {
 
     pub fn write_mission(&self, mission: &Mission) -> io::Result<()> {
         let path = self.mission_path(&mission.id);
+        if unchanged(&path, mission, parse_mission) {
+            return Ok(());
+        }
         fs::create_dir_all(path.parent().expect("a mission's file is in its directory"))?;
         fs::write(path, render_mission(mission))
     }
@@ -288,6 +289,9 @@ impl ReviewFile {
     /// file beside it, which then replaces it, so a write that fails part
     /// way leaves the review as it was.
     pub fn write(&self) -> io::Result<()> {
+        if unchanged(&self.path, &self.review, parse_review) {
+            return Ok(());
+        }
         let name = self.path.file_name().unwrap_or_default().to_string_lossy();
         let partial = self.path.with_file_name(format!(".{name}.partial"));
         let written = fs::write(&partial, render_review(&self.review))
@@ -341,7 +345,7 @@ pub(crate) fn old_status(text: &str) -> Option<&'static str> {
 }
 
 pub fn render_item(item: &Item) -> String {
-    document::join(&yaml(item), &item.body)
+    document::normalize_markdown(&document::join(&yaml(item), &item.body))
 }
 
 pub fn parse_mission(path: &Path, text: &str) -> Result<Mission, Problem> {
@@ -351,7 +355,7 @@ pub fn parse_mission(path: &Path, text: &str) -> Result<Mission, Problem> {
 }
 
 pub fn render_mission(mission: &Mission) -> String {
-    document::join(&yaml(mission), &mission.body)
+    document::normalize_markdown(&document::join(&yaml(mission), &mission.body))
 }
 
 pub fn parse_review(path: &Path, text: &str) -> Result<Review, Problem> {
@@ -361,7 +365,7 @@ pub fn parse_review(path: &Path, text: &str) -> Result<Review, Problem> {
 }
 
 pub fn render_review(review: &Review) -> String {
-    document::join(&yaml(review), &review.body)
+    document::normalize_markdown(&document::join(&yaml(review), &review.body))
 }
 
 pub fn parse_config(path: &Path, text: &str) -> Result<Config, Problem> {
@@ -398,6 +402,19 @@ fn parse_front<'a, T: DeserializeOwned>(
     let record = serde_yaml::from_str(front_matter)
         .map_err(|error| Problem::new(path, "front matter", error.to_string()))?;
     Ok((record, body))
+}
+
+/// Compare parsed records before rendering so a no-op preserves legacy bytes.
+fn unchanged<T: PartialEq>(
+    path: &Path,
+    record: &T,
+    parse: fn(&Path, &str) -> Result<T, Problem>,
+) -> bool {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|text| parse(path, &text).ok())
+        .as_ref()
+        == Some(record)
 }
 
 fn yaml(record: &impl serde::Serialize) -> String {

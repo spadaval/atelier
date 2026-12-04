@@ -376,6 +376,21 @@ fn a_status_change_is_judged_by_the_actions_of_its_records_kind() {
 }
 
 #[test]
+fn check_and_pre_commit_accept_legacy_whitespace_without_rewriting_the_record() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    install_hooks(&root);
+    let path = item_path(ID);
+    append(&root, &path, "Note. \t\n\n");
+    let before = read(&root, &path);
+    let check = atelier(&root, "t1", &["check"]);
+    assert_eq!(check.code, 0, "{}", check.stderr);
+    let commit = commit_all(&root, "Legacy record");
+    assert_eq!(commit.code, 0, "{}", commit.stderr);
+    assert_eq!(read(&root, &path), before);
+}
+
+#[test]
 fn the_pre_commit_hook_reads_records_as_staged_and_passes_over_other_files() {
     let scratch = Scratch::new(&[(ID, "open")]);
     let root = scratch.root();

@@ -256,6 +256,43 @@ fn merge_says_how_many_merge_checks_passed_or_that_none_is_configured() {
 }
 
 #[test]
+fn normalizing_legacy_requirements_after_approval_still_merges() {
+    let scratch = submitted();
+    let root = scratch.root();
+    let path = item_path(ID);
+    let clean = read(&root, &path);
+    let legacy = clean
+        .replace("Print hello.\n", "Print hello. \t\n \t\n")
+        .replace("A test covers it.\n", "A test covers it.  \n")
+        .replace("Only hello.\n", "Only hello.\t\n\n");
+    fs::write(root.join(&path), &legacy).unwrap();
+    git(&root, &["commit", "-qam", "Legacy submission"]);
+    assert_eq!(atelier(&root, "t2", &["review", ID]).code, 0);
+    let run = atelier(&root, "t2", &["verdict", "approve"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    // Older verdict writers preserved the approved record's whitespace.
+    fs::write(
+        root.join(&path),
+        legacy.replace("status: in_review", "status: approved"),
+    )
+    .unwrap();
+    run_then(&root, &run.stdout);
+    let store = atelier_core::records::Store::new(root.join(".atelier"));
+    let mut item = store.item(ID).unwrap().item;
+    item.body = item
+        .body
+        .replace("Only hello.\t\n\n\n## Report", "Only hello.\t\n\n## Report");
+    item.body.push_str("Verified again.\t\n\n");
+    store.write_item(&item).unwrap();
+    git(&root, &["commit", "-qam", "Update the report"]);
+    let normalized = read(&root, &path);
+    assert!(normalized.contains("Print hello.\n"));
+    assert!(normalized.ends_with("Verified again.\n"));
+    let run = merge(&root, "t1", &[]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+#[test]
 fn changing_an_approved_requirement_sends_the_holder_back_to_review() {
     for (from, to, heading) in [
         ("Print hello.", "Print hello twice.", "Goal"),

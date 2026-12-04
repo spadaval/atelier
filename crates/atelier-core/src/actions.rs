@@ -1203,7 +1203,13 @@ pub(crate) fn requirements(
     let mut unmet = Vec::new();
     let changed: Vec<_> = REQUIREMENTS
         .into_iter()
-        .filter(|heading| reviewed.and_then(|item| item.section(heading)) != head.section(heading))
+        .filter(|heading| {
+            let section = |item: &ItemDir| {
+                item.section(heading)
+                    .map(crate::records::normalize_markdown)
+            };
+            reviewed.and_then(section) != section(head)
+        })
         .map(str::to_owned)
         .collect();
     if !changed.is_empty() {

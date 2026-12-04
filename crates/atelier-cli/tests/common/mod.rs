@@ -364,7 +364,7 @@ pub fn append(root: &Path, path: &str, text: &str) {
 pub fn finish_and_submit(root: &Path, thread: &str) {
     let path = root.join(item_path(ID));
     let ticked = fs::read_to_string(&path).unwrap().replace("- [ ]", "- [x]");
-    fs::write(&path, ticked + "It prints hello.\n").unwrap();
+    fs::write(&path, ticked + "\nIt prints hello.\n").unwrap();
     let run = atelier(root, thread, &["submit"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
 }
