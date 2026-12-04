@@ -550,7 +550,7 @@ fn help_describes_branch_claims_and_optional_plan_review_rounds() {
         let help = &run.stdout;
         if !args.contains(&"start") {
             assert!(
-                help.contains("Further rounds of plan review are optional"),
+                help.contains("Only the first review round is required for a new plan. An amendment to an agreed plan needs one independent verdict"),
                 "{help}"
             );
             assert!(!help.contains("split"), "{help}");

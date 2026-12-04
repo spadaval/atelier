@@ -188,7 +188,7 @@ enum Command {
         #[arg(long)]
         apply: bool,
     },
-    /// Submit an item for review or share a committed backlog or mission branch. Further rounds of plan review are optional.
+    /// Submit an item for review or share a committed backlog or mission branch. Only the first review round is required for a new plan. An amendment to an agreed plan needs one independent verdict.
     ///
     /// For an item, tick its Done when lines and write its Report first. If the item is
     /// done or dropped on the fetched base, submission stops. Otherwise `submit` commits
