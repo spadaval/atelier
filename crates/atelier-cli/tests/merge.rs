@@ -412,6 +412,12 @@ fn a_resolved_sync_conflict_is_reported_beside_other_edits_and_can_merge() {
 
     let shown = atelier(&root, "t1", &["show", ID]);
     let merged = merge(&root, "t1", &[]);
+    // Restoring a review later on the base does not move the item's landing.
+    git(&root, &["switch", "-q", "main"]);
+    let (_, path) = review_of(&root, 1);
+    git(&root, &["rm", &path]);
+    git(&root, &["commit", "-qm", "Remove review"]);
+    git(&root, &["revert", "--no-edit", "HEAD"]);
     let landed = atelier(&root, "t1", &["show", ID]);
     for run in [shown, merged, landed] {
         assert_eq!(run.code, 0, "{}", run.stderr);

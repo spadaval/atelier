@@ -44,22 +44,27 @@ pub fn post_approval(repo: &Repo, item: &ItemDir, head: Option<&str>) -> Option<
 /// Follow the base's first parents so a later settlement or base edit
 /// cannot move either end of the comparison.
 fn landing_parents(repo: &Repo, review_path: &str) -> Result<(String, String)> {
-    let parents = git::run(
+    let additions = git::run(
         &repo.root,
         &[
             "log",
             "--first-parent",
-            "-1",
             "--no-renames",
             "--diff-filter=A",
-            "--format=%P",
+            "--format=%H %P",
             &repo.base_tip,
             "--",
             review_path,
         ],
     )?;
-    let parents: Vec<_> = parents.split_whitespace().collect();
-    let [base, head] = parents.as_slice() else {
+    // A later removal and restoration of the review is another addition.
+    let landing: Vec<_> = additions
+        .lines()
+        .next_back()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    let [_, base, head] = landing.as_slice() else {
         anyhow::bail!("the landing merge parents for {review_path} are unavailable");
     };
     Ok((base.to_string(), head.to_string()))
