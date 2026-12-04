@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-s2ho
 title: Reuse CI for record-only item-branch diffs and skip CI wait on record-only merges
-status: open
+status: building
 mission: atelier-wrwr
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A5d096ad4-7f38-4d7e-ab43-e35a8e69fffc%3Adelegate-task%3A9cfc2654-3a50-49b5-9ad6-f99ba78bc04b
 ready: null
 trivial: null
 caused_by: null
