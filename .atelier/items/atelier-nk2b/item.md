@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-nk2b
 title: Bring the CLI's own help and next-step lines in line with advisory plan review and publish
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
