@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-1luf
 title: Set the version to 0.10.0 and document the rollout in CHANGELOG.md
-status: open
+status: building
 mission: atelier-wrwr
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A5d096ad4-7f38-4d7e-ab43-e35a8e69fffc%3Adelegate-task%3Aa5f9265c-b458-4d63-9c7e-0cecde52d4ac
 ready: null
 trivial: null
 caused_by: null
