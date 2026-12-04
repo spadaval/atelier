@@ -5,7 +5,7 @@ id: atelier-wrwr
 title: 'Reduce workflow friction: advisory plan re-reviews, atelier respond, auto-trim, and one-shot backlog publish'
 status: open
 labels: []
-lead: null
+lead: mcp:2f4dbf46-fddc-4eca-957f-550dbb976175
 planners:
 - mcp:2f4dbf46-fddc-4eca-957f-550dbb976175
 created_at: 2026-12-04T03:38:40.379721559Z
