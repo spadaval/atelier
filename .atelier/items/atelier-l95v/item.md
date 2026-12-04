@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-l95v
 title: Update docs, Agent Factory skill, and eval harness for advisory plan reviews, atelier respond, and publish/prune
-status: in_review
+status: approved
 mission: atelier-wrwr
 labels: []
 priority: high
