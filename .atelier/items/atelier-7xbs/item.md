@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-7xbs
 title: Auto-trim trailing whitespace and blank lines in .atelier/ records
-status: in_review
+status: approved
 mission: atelier-wrwr
 labels: []
 priority: high
