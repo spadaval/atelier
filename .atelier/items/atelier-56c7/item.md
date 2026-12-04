@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-56c7
 title: Add atelier log --summary and --until for lifecycle window metrics, and simplify garden.md
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
