@@ -345,13 +345,20 @@ fn plan_response(line: &str) -> Result<PlanResponse, String> {
 /// under `### Responses` in the Report, which is added where the body has
 /// none: in place of the finding's line that reads, with any other of its
 /// lines that read removed, else after the section's last line. Every other
-/// line stays as it is, one that does not read among them. `None` when the
+/// line stays as it is, one that does not read among them; and where its
+/// one line that reads already says `response`, so does that line, with or
+/// without the bullet the tool writes, and the body is unchanged. `None` when the
 /// line would not read back as `response`, as under a code fence that is
 /// never closed, or a response of more than one line.
 pub(crate) fn respond(body: &str, response: &Response) -> Option<String> {
     let finding = response.finding();
     let line = format!("- {finding}: {}", response.reply());
     let own = |text: &str| self::response(text).is_ok_and(|read| read.finding() == finding);
+    let read = |body: &str| answers(responses(body), |read| read.finding() == finding);
+    // The one answer that already says so stays as its author wrote it.
+    if read(body) == std::slice::from_ref(response) {
+        return Some(body.to_string());
+    }
     let written = match section(body, 2, "Report") {
         None => at_end(body, &format!("## Report\n\n### Responses\n\n{line}")),
         Some(report) => match section(report, 3, "Responses") {
@@ -359,9 +366,7 @@ pub(crate) fn respond(body: &str, response: &Response) -> Option<String> {
             None => add_block(body, report, &format!("### Responses\n\n{line}"), true),
         },
     };
-    let read = responses(&written).into_iter().filter_map(Result::ok);
-    let read: Vec<Response> = read.filter(|read| read.finding() == finding).collect();
-    (read == std::slice::from_ref(response)).then_some(written)
+    (read(&written) == std::slice::from_ref(response)).then_some(written)
 }
 
 /// `body`, a mission's, with `response` as the one answer to its finding
@@ -372,6 +377,10 @@ pub(crate) fn respond_plan(body: &str, response: &PlanResponse) -> Option<String
     let finding = response.finding();
     let line = format!("- {finding}: {}", response.reply());
     let own = |text: &str| plan_response(text).is_ok_and(|read| read.finding() == finding);
+    let read = |body: &str| answers(plan_responses(body), |read| read.finding() == finding);
+    if read(body) == std::slice::from_ref(response) {
+        return Some(body.to_string());
+    }
     let block = format!("## {PLAN_RESPONSES}\n\n{line}");
     let written = match (section(body, 2, PLAN_RESPONSES), section(body, 2, "Result")) {
         (Some(lines), _) => put_line(body, lines, &line, own),
@@ -389,9 +398,13 @@ pub(crate) fn respond_plan(body: &str, response: &PlanResponse) -> Option<String
             format!("{head}{gap}{block}\n\n{tail}")
         }
     };
-    let read = plan_responses(&written).into_iter().filter_map(Result::ok);
-    let read: Vec<PlanResponse> = read.filter(|read| read.finding() == finding).collect();
-    (read == std::slice::from_ref(response)).then_some(written)
+    (read(&written) == std::slice::from_ref(response)).then_some(written)
+}
+
+/// The lines among `read` that are answers and `own`.
+fn answers<T>(read: Vec<Result<T, String>>, own: impl Fn(&T) -> bool) -> Vec<T> {
+    let read = read.into_iter().filter_map(Result::ok);
+    read.filter(own).collect()
 }
 
 /// Where `content`, a slice of `body`, starts in it.
@@ -895,6 +908,30 @@ mod tests {
         assert_eq!(respond(&written, &answer).unwrap(), written);
         let unread = responses(&written).into_iter().filter(Result::is_err);
         assert_eq!(unread.count(), 2);
+    }
+
+    #[test]
+    fn the_one_answer_that_already_says_so_stays_as_it_was_written() {
+        // Without the bullet, which the reader takes, and with spaces
+        // after it.
+        let item = "## Report\n\n### Responses\n\n1-aaaa.1: fixed in abc1234  \n";
+        assert_eq!(respond(item, &fixed("1-aaaa.1", "abc1234")).unwrap(), item);
+        let plan = "## Plan responses\n\n1-aaaa.1: declined: no\n\n## Result\n";
+        assert_eq!(
+            respond_plan(plan, &declined("1-aaaa.1", "no")).unwrap(),
+            plan
+        );
+        // Another answer is written the tool's way, in its place.
+        assert_eq!(
+            respond(item, &fixed("1-aaaa.1", "def5678")).unwrap(),
+            "## Report\n\n### Responses\n\n- 1-aaaa.1: fixed in def5678\n"
+        );
+        // And so is the same answer where the record gives it twice.
+        let twice = "## Plan responses\n\n1-aaaa.1: declined: no\n1-aaaa.1: declined: no\n";
+        assert_eq!(
+            respond_plan(twice, &declined("1-aaaa.1", "no")).unwrap(),
+            "## Plan responses\n\n- 1-aaaa.1: declined: no\n"
+        );
     }
 
     #[test]

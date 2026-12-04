@@ -116,6 +116,9 @@ fn on_item(
         return refuse(format!("`--declined` answers a finding of a plan review, and this checkout is on the branch of item {id}. An item's finding is answered `--fixed`, `--rebutted '<fact>'` where it is wrong, or `--not-built '<reason>'` where it is real and not worth building, which takes it to your mission's lead.\n"));
     }
     let mut dir = repo.store().item(id)?;
+    if dir.item.id != id {
+        return refuse(other_id(&item_path(id), id, &dir.item.id));
+    }
     let open = dir.open_findings()?;
     let Some(found) = open.iter().find(|f| f.name == *finding) else {
         let reviews = format!("{id}'s reviews");
@@ -128,10 +131,20 @@ fn on_item(
             took_head = named == HEAD;
             let head = git::head(&repo.root)?;
             let named = if took_head { head.clone() } else { named };
-            match repo.fix_of(&dir, &finding, &named, &head)? {
-                Ok(commit) => Response::Fixed { finding, commit },
+            let commit = match repo.fix_of(&dir, &finding, &named, &head)? {
+                Ok(commit) => commit,
                 Err(why) => return refuse(not_a_fix(&finding, &why, took_head)),
-            }
+            };
+            let responses = dir.responses();
+            let own = responses.iter().filter(|r| *r.finding() == finding);
+            let own: Vec<Option<&str>> = own
+                .map(|r| match r {
+                    Response::Fixed { commit, .. } => Some(commit.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let commit = as_answered(repo, &own, commit)?;
+            Response::Fixed { finding, commit }
         }
         How::Rebutted(fact) => match one_line("--rebutted", "fact", &fact) {
             Ok(fact) => Response::Rebutted { finding, fact },
@@ -201,6 +214,9 @@ fn on_plan(
         return refuse(format!("`{}` answers a finding of an item's review, on the item's branch, and {finding} is a finding of mission {id}'s plan review. A planner answers one `--fixed`, once the plan is changed and committed, or `--declined '<reason>'`.\n", how.flag()));
     }
     let mut dir = repo.store().mission(&id)?;
+    if dir.mission.id != id {
+        return refuse(other_id(&mission_path(&id), &id, &dir.mission.id));
+    }
     let answerable = dir.answerable()?;
     let Some(found) = answerable.iter().find(|f| f.name == *finding) else {
         let reviews = format!("mission {id}'s plan reviews");
@@ -212,10 +228,20 @@ fn on_plan(
             let took_head = named == HEAD;
             let head = git::head(&repo.root)?;
             let named = if took_head { head.clone() } else { named };
-            match repo.fix_commit(&named, &head)? {
-                Ok(commit) => PlanResponse::Fixed { finding, commit },
+            let commit = match repo.fix_commit(&named, &head)? {
+                Ok(commit) => commit,
                 Err(why) => return refuse(not_a_fix(&finding, &why, took_head)),
-            }
+            };
+            let responses = dir.responses();
+            let own = responses.iter().filter(|r| *r.finding() == finding);
+            let own: Vec<Option<&str>> = own
+                .map(|r| match r {
+                    PlanResponse::Fixed { commit, .. } => Some(commit.as_str()),
+                    PlanResponse::Declined { .. } => None,
+                })
+                .collect();
+            let commit = as_answered(repo, &own, commit)?;
+            PlanResponse::Fixed { finding, commit }
         }
         How::Declined(reason) => match one_line("--declined", "reason", &reason) {
             Ok(reason) => PlanResponse::Declined { finding, reason },
@@ -246,33 +272,39 @@ fn on_plan(
     )))
 }
 
-/// The mission whose plan review holds `finding`: the one `--mission`
-/// names; else the one this branch is named for, when a review of it has
-/// that name; else the one mission in this checkout with such a review.
-/// Or why none is found.
+/// The mission whose plan review `finding` is answered in, or why none
+/// is. On a mission's own branch it is that mission and no other, so that
+/// a finding pasted in the wrong checkout changes no other plan. On any
+/// other branch, as a backlog branch, it is the one `--mission` names,
+/// else the one mission in this checkout with a review of the finding's
+/// name.
 fn mission_of(
     repo: &Repo,
     finding: &FindingName,
     mission: Option<&str>,
 ) -> Result<std::result::Result<String, String>> {
-    let holds = |id: &str| {
-        let review = format!("{}/reviews/{}.md", mission_dir(id), finding.review);
-        repo.root.join(review).exists()
-    };
+    let here = |id: &str| validate_id(id).is_ok() && repo.root.join(mission_path(id)).exists();
+    if let Some(Named::Record(own)) = repo.named().filter(|named| match named {
+        Named::Record(id) => here(id),
+        _ => false,
+    }) {
+        return Ok(match mission {
+            Some(id) if id != own => Err(format!("This checkout is on the branch of mission {own}, where only its own plan's findings are answered. A finding of mission {id}'s plan review is answered on that mission's branch, or on a backlog branch.\n")),
+            _ => Ok(own),
+        });
+    }
     if let Some(id) = mission {
-        let known = validate_id(id).is_ok() && repo.root.join(mission_path(id)).exists();
-        return Ok(match known {
+        return Ok(match here(id) {
             true => Ok(id.to_string()),
             false => Err(format!("No mission {id} is in this checkout.\n")),
         });
     }
-    if let Some(Named::Record(id)) = repo.named() {
-        if holds(&id) {
-            return Ok(Ok(id));
-        }
-    }
+    let holds = |id: &String| {
+        let review = format!("{}/reviews/{}.md", mission_dir(id), finding.review);
+        repo.root.join(review).exists()
+    };
     let mut owners: Vec<String> = repo.store().ids("missions")?;
-    owners.retain(|id| holds(id));
+    owners.retain(holds);
     Ok(match owners.as_slice() {
         [id] => Ok(id.clone()),
         [] => Err(format!("No mission in this checkout has a plan review {}, which {finding} names. A plan review's finding is answered where its review file is, on the mission's branch or a backlog branch; an item's finding on the item's own branch.\n", finding.review)),
@@ -280,15 +312,37 @@ fn mission_of(
     })
 }
 
-/// `text`, the `what` given to `flag`, trimmed, when it is one line that
-/// is not empty; else why it is no answer.
+/// The name to write for the fix `commit`, a full hash: the one the
+/// record's only answer to the finding already gives that commit, as an
+/// abbreviation written by hand, so that the same answer again changes
+/// nothing; else the full hash. `own` is each answer the record holds to
+/// the finding, with the commit it names when it is `fixed in`.
+fn as_answered(repo: &Repo, own: &[Option<&str>], commit: String) -> Result<String> {
+    if let [Some(named)] = own {
+        if git::resolve_commit(&repo.root, named)?.as_deref() == Some(commit.as_str()) {
+            return Ok(named.to_string());
+        }
+    }
+    Ok(commit)
+}
+
+/// The record at `path`, read as `id`'s, says it is `found`: a write
+/// would go by what it says, to another record.
+fn other_id(path: &str, id: &str, found: &str) -> String {
+    format!("{path} says its `id` is {found}, and it is {id}'s file, so an answer written from it would replace {found}'s record. Set its `id` to {id} first.\n")
+}
+
+/// `text`, the `what` given to `flag`, without the spaces around it, when
+/// it is one line that is not empty; else why it is no answer. A line
+/// break anywhere in what was given refuses it, a first or last one too:
+/// trimming one away would write text that was not given.
 fn one_line(flag: &str, what: &str, text: &str) -> std::result::Result<String, String> {
+    if text.contains(['\n', '\r']) {
+        return Err(format!("The {what} given to `{flag}` holds a line break, and an answer is one line of the record: give it on one line, in single quotes.\n"));
+    }
     let text = text.trim();
     if text.is_empty() {
         return Err(format!("`{flag}` needs its {what}, and was given none: `{flag} '<{what}>'`, in single quotes.\n"));
-    }
-    if text.contains(['\n', '\r']) {
-        return Err(format!("The {what} given to `{flag}` is more than one line, and an answer is one line of the record: give it on one line, in single quotes.\n"));
     }
     Ok(text.to_string())
 }

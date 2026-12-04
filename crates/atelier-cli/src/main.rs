@@ -212,7 +212,7 @@ enum Command {
         #[arg(long)]
         model: Option<String>,
     },
-    /// Answer one review finding in this checkout, with a line the tool writes and checks, and commit nothing. On an item's branch it answers a finding of that item's reviews under `### Responses` in its Report; on a mission's branch or a backlog branch, a finding of a plan review under `## Plan responses` in the mission's file. It refuses a finding that is not open, a commit that is not on this branch, and, for a condition of an approval, a commit that is not after the conditional verdict. Answering a finding again replaces its line.
+    /// Answer one review finding in this checkout, with a line the tool writes and checks, and commit nothing. On an item's branch it answers a finding of that item's reviews under `### Responses` in its Report; on a mission's branch, a finding of that mission's plan reviews under `## Plan responses` in its file, and on a backlog branch one of any mission's. It refuses a finding that is not open, a commit that is not on this branch, and, for a condition of an approval, a commit that is not after the conditional verdict. Answering a finding again replaces its line.
     #[command(group(ArgGroup::new("answer").required(true).args(["fixed", "rebutted", "not_built", "declined"])))]
     Respond {
         /// The finding, as `atelier status` and its review print it, such as 2-m2bn.1.
@@ -229,7 +229,7 @@ enum Command {
         /// A plan review's finding is not acted on, for this reason, on one line in single quotes.
         #[arg(long, value_name = "REASON")]
         declined: Option<String>,
-        /// The mission whose plan review holds the finding, where several in this checkout have a review of that name.
+        /// On a backlog branch, the mission whose plan review holds the finding, where several missions in this checkout have a review of that name. A mission's own branch answers only its own.
         #[arg(long, value_name = "ID")]
         mission: Option<String>,
     },

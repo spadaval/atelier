@@ -203,7 +203,16 @@ fn respond_refuses_an_answer_that_does_not_apply_or_would_not_read() {
     );
     no(
         &[&finding, "--not-built", "too large\nand late"],
-        "The reason given to `--not-built` is more than one line",
+        "The reason given to `--not-built` holds a line break, and an answer is one line of the record: give it on one line, in single quotes.",
+    );
+    // A line break around one line is one too: it is not trimmed away.
+    no(
+        &[&finding, "--not-built", "\ntoo large\n"],
+        "The reason given to `--not-built` holds a line break",
+    );
+    no(
+        &[&finding, "--rebutted", "it is so\r\n"],
+        "The fact given to `--rebutted` holds a line break",
     );
 
     // The commit is one of this branch.
@@ -274,6 +283,157 @@ fn the_same_answer_again_leaves_the_file_untouched() {
         ),
         written
     );
+}
+
+#[test]
+fn an_answer_the_record_already_holds_stays_as_its_author_wrote_it() {
+    let (scratch, stem) = reviewed("changes");
+    let root = scratch.root();
+    let (finding, item) = (format!("{stem}.1"), item_path(ID));
+    let fixed = fix(&root);
+    // By hand, as records from before the command hold them: no bullet,
+    // and the commit abbreviated.
+    append(
+        &root,
+        &item,
+        &format!("\n### Responses\n\n{finding}: fixed in {}\n", &fixed[..8]),
+    );
+    assert_eq!(atelier(&root, "t1", &["check"]).code, 0);
+    let before = fs::read(root.join(&item)).unwrap();
+    for args in [
+        vec![finding.as_str(), "--fixed"],
+        vec![finding.as_str(), "--fixed", &fixed],
+        vec![finding.as_str(), "--fixed", &fixed[..10]],
+    ] {
+        let run = answered(&root, "t1", &args);
+        assert_eq!(
+            run.stdout,
+            format!(
+                "Answered {finding} (No period): fixed in {}\n{item} holds that answer already; nothing changed.\n",
+                &fixed[..8]
+            )
+        );
+        assert_eq!(fs::read(root.join(&item)).unwrap(), before);
+    }
+    // Another commit is another answer, written the tool's way.
+    fs::write(root.join("hello.txt"), "Hello.\n").unwrap();
+    let again = commit(&root, "Begin the greeting with a capital");
+    answered(&root, "t1", &[&finding, "--fixed"]);
+    assert!(
+        read(&root, &item).ends_with(&format!(
+            "\n### Responses\n\n- {finding}: fixed in {again}\n"
+        )),
+        "{}",
+        read(&root, &item)
+    );
+
+    // A plan's answer too, committed and valid without its bullet.
+    let scratch = plan_in_review();
+    let root = scratch.root();
+    let mission = mission_path(MISSION);
+    let text = read(&root, &mission).replace(
+        "\n## Result\n",
+        "\n## Plan responses\n\n1-aaaa.1: declined: Already sized\n\n## Result\n",
+    );
+    fs::write(root.join(&mission), text).unwrap();
+    commit(&root, "Answer by hand");
+    assert_eq!(atelier(&root, "p1", &["check"]).code, 0);
+    let run = answered(&root, "p1", &["1-aaaa.1", "--declined", "Already sized"]);
+    assert_eq!(
+        run.stdout,
+        format!("Answered 1-aaaa.1 (No sizing): declined: Already sized\n{mission} holds that answer already; nothing changed.\n")
+    );
+    assert_eq!(git(&root, &["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_record_that_names_another_id_is_not_answered_and_the_other_is_not_replaced() {
+    let other = "demo-0th3";
+    // An item's file, copied from another's and never given its own ID.
+    let (scratch, stem) = reviewed("changes");
+    let root = scratch.root();
+    write_item(&root, other, "open", &[], &[], "Its own report.\n");
+    let (item, theirs) = (item_path(ID), item_path(other));
+    let stale = read(&root, &item).replace(&format!("id: {ID}\n"), &format!("id: {other}\n"));
+    fs::write(root.join(&item), stale).unwrap();
+    let before = fs::read(root.join(&theirs)).unwrap();
+    refused(
+        &root,
+        "t1",
+        &item,
+        &[&format!("{stem}.1"), "--rebutted", "it is so"],
+        &format!("{item} says its `id` is {other}, and it is {ID}'s file, so an answer written from it would replace {other}'s record. Set its `id` to {ID} first.\n"),
+    );
+    assert_eq!(fs::read(root.join(&theirs)).unwrap(), before);
+
+    // A mission's file likewise.
+    let scratch = plan_in_review();
+    let root = scratch.root();
+    write_mission(&root, other);
+    let (mission, theirs) = (mission_path(MISSION), mission_path(other));
+    let stale =
+        read(&root, &mission).replace(&format!("id: {MISSION}\n"), &format!("id: {other}\n"));
+    fs::write(root.join(&mission), stale).unwrap();
+    let before = fs::read(root.join(&theirs)).unwrap();
+    refused(
+        &root,
+        "p1",
+        &mission,
+        &["1-aaaa.1", "--declined", "Already sized"],
+        &format!("{mission} says its `id` is {other}, and it is {MISSION}'s file"),
+    );
+    assert_eq!(fs::read(root.join(&theirs)).unwrap(), before);
+}
+
+#[test]
+fn a_missions_branch_answers_only_its_own_plans_findings() {
+    let scratch = plan_in_review();
+    let root = scratch.root();
+    // Another mission is in the checkout, with a review of its own.
+    let other = "demo-0th3";
+    write_mission(&root, other);
+    commit(&root, "Plan another");
+    plan_review(&root, other, "1-bbbb", "r2", PLAN_FINDINGS);
+    let (mission, theirs) = (mission_path(MISSION), mission_path(other));
+    let before = fs::read(root.join(&theirs)).unwrap();
+
+    // Its finding is not this mission's, named or not.
+    refused(
+        &root,
+        "p1",
+        &mission,
+        &["1-bbbb.1", "--declined", "Already sized"],
+        &format!("mission {MISSION}'s plan reviews hold no finding 1-bbbb.1.\nThose open:\n  1-aaaa.1: No sizing\n  1-aaaa.2: No owner\n"),
+    );
+    refused(
+        &root,
+        "p1",
+        &mission,
+        &["1-bbbb.1", "--declined", "Already sized", "--mission", other],
+        &format!("This checkout is on the branch of mission {MISSION}, where only its own plan's findings are answered. A finding of mission {other}'s plan review is answered on that mission's branch, or on a backlog branch.\n"),
+    );
+    assert_eq!(fs::read(root.join(&theirs)).unwrap(), before);
+    assert_eq!(git(&root, &["status", "--porcelain"]), "");
+
+    // Its own is, with the mission named or not.
+    answered(
+        &root,
+        "p1",
+        &[
+            "1-aaaa.1",
+            "--declined",
+            "Already sized",
+            "--mission",
+            MISSION,
+        ],
+    );
+    answered(
+        &root,
+        "p1",
+        &["1-aaaa.2", "--declined", "Named when agreed"],
+    );
+    assert_eq!(lines_for(&root, &mission, "1-aaaa").len(), 2);
+    assert_eq!(fs::read(root.join(&theirs)).unwrap(), before);
 }
 
 #[test]
@@ -499,6 +659,10 @@ fn a_plan_reviews_finding_is_answered_fixed_or_declined_in_the_missions_file() {
     no(
         &["1-aaaa.1", "--declined", ""],
         "`--declined` needs its reason",
+    );
+    no(
+        &["1-aaaa.1", "--declined", "\nAlready sized\n"],
+        "The reason given to `--declined` holds a line break",
     );
     no(
         &["1-aaaa.1", "--fixed", "0123456789abcdef"],
