@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-nk2b
 title: Bring the CLI's own help and next-step lines in line with advisory plan review and publish
-status: open
+status: building
 mission: null
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A5d096ad4-7f38-4d7e-ab43-e35a8e69fffc%3Adelegate-task%3A248a5de6-acf5-497f-9fff-ffa0373ec386
 ready: null
 trivial: null
 caused_by: null
