@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-m17y
 title: Conditional approvals and removing item approval staleness
-status: open
+status: done
 labels: []
 lead: mcp:c172b764-9431-4443-9001-f8aa717f2eaa
 planners:
@@ -64,3 +64,42 @@ Once `atelier-ds10` through `atelier-ck4r` merge, the lead files and merges a cl
 - **Lead authority:** May reshape later items' `Done when` checklists as earlier items land (`roles/lead.md`), settle review disputes within the settled decisions in `decisions.md`, and file follow-up items for discoveries outside scope. Any reversal of a human decision in `decisions.md` returns to the human.
 
 ## Result
+
+All 6 planned delivery items plus the closing version-bump and changelog rollout item (`atelier-j3sx`) merged cleanly to `master` with independent cross-lab reviews and zero skipped merge checks:
+
+1. `atelier-ds10` (`562fc8bd6`, PR #316, round 1 approved): Removed item code/file staleness (`Condition::Stale`, `SinceApproval`, `stale()`, `Repo::since_approval()`, `Repo::filed()`, `git::added()`), preserved checkout dirt checks, plan-review staleness (`NotCounted::Stale`), and `merge.rs::counts()` CI enforcement on `HEAD`, and enforced the narrow post-approval requirements guard (`Goal`, `Done when`, `Scope` + unticked `Done when` boxes).
+2. `atelier-8y7q` (`2e556157f`, PR #317, round 2 approved): Added item-only `Verdict::Conditional` (`atelier verdict conditional`, `InReview` → `Approved`), refused it on plan reviews across CLI, shared record validation, and plan counting, anchored required conditions to the committed conditional verdict commit, enforced post-verdict hex-hash fix commits strictly after the verdict commit and `<= HEAD` at `merge` (routing `rebutted:` to `atelier submit` and `not built:` to the lead), added conditional discharge display (`fixed in <commit>, not re-reviewed`) and qualified open-condition status labels across `status`, `show`, `log`, `pace`, and `approved_at`, and synced the minimal `Verdict` enum in `atelier-desk` / `desk/src/api/Verdict.ts`.
+3. `atelier-t7ry` (`5622f4322`, PR #318, round 1 approved): Added non-blocking post-approval branch-change computation via virtual merge of the incorporated base commit into `review.commit` (filtering `.atelier/items/<id>/`, handling landed items via landing-merge parents without base-drift noise, reporting conflicts and unavailable history explicitly) and surfaced it in `atelier merge`, `atelier show`, and `ItemView::post_approval`.
+4. `atelier-nct8` (`c27adac5f`, PR #319, round 1 approved): Exposed conditional verdicts, discharged findings, open-condition needs, and post-approval `changed_since` diffs across `atelier-desk`, `desk/`, `t3-extension/` (including loose started items on Project Home and conditional history routing without labeling open conditions "merging"), and updated `docs/architecture/desk.md` and `docs/product/desk.md`.
+5. `atelier-7mw8` (`a65d20186`, PR #320, round 1 approved): Added `atelier verdict conditional` and the checkability criterion to the item review brief (kept separate from the plan brief), updated `verdict_recorded`, `skills/agent-factory/` (`roles/implementer.md`, `roles/lead.md`, `SKILL.md` while keeping `roles/reviewer.md` lean), `AGENTS.md`, `README.md`, `docs/product.md`, `docs/design.md` (`## Decisions` and `## Tried and removed`), and `docs/product/agent-factory.md`.
+6. `atelier-ck4r` (`d0a00f240`, PR #322, round 1 approved): Updated shared eval graders (`facts.py`, `later_round.py`, `sized.py`, `vacuous-test-review`, `loop`/`loop-changes`) and added deterministic fixture-tested scenarios (`conditional-mechanical`, `conditional-logic` replaying `atelier-prx5` and `atelier-8e8e`, `conditional-loop`, `conditional-rebut`, `conditional-lead`).
+7. `atelier-j3sx` (`05fcbd6de`, PR #324, round 2 approved): Bumped workspace version `0.8.0` → `0.9.0` in `Cargo.toml` and `Cargo.lock` (`atelier-desk` kept at `0.0.0`) and added the `0.9.0` `CHANGELOG.md` entry with the reader-first host rollout order.
+
+**Review pace:** 9 rounds for 7 items (1.3 rounds/item); reviewer median 3m, max 7m; verdict-to-verdict median 2m, max 12m; 0 new findings in later rounds.
+
+### Assembled End-to-End Verification at `HEAD` (`05fcbd6dea094ea6ce7cabad2a704a6fd27f14aa`)
+
+Verified independently by a fresh read-only cross-lab thread (`gpt-6.2-astra`) against `HEAD`:
+- **staleness-removed & conditional-lifecycle & clipboard-visibility:** `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo build --locked --workspace`, and `cargo metadata --locked --format-version 1` all exited 0. `cargo nextest run --workspace` passed **509 tests, 0 failed, 1 ignored** (existing host-timing benchmark) across 36 binaries, covering base merges, whitespace/CI fixes, CI race rechecks, `Goal`/`Done when`/`Scope` guards, unticked boxes, plan staleness, omitted carries, conflicting citations, rejection of the verdict commit itself and side-branch commits, rebuttal/lead routing, finding discharge after merge, same-file disjoint base hunks, and landed-item base movement.
+- **desk-and-extension:** 73 Rust Desk tests, **63 Desk unit tests** (10 files), **138 Desk Playwright tests**, **7 T3 extension suites**, and **14 release-script cases** passed; Desk and extension typechecks/builds and PR #319 / #324 CI passed.
+- **docs-and-evals:** Built `target/debug/atelier --version` printed `atelier 0.9.0`; `target/debug/atelier check` passed on 299 items, 19 missions, and `config.toml`; `git diff --check` exited 0; `./evals/agent-factory/test.sh target/debug/atelier` exited 0 with **590 passed, 4 skipped, 0 failed** across the harness and 45 scenarios (including all 17 conditional tests and both `atelier-prx5`/`atelier-8e8e` replays). Docs and skills matched shipped behavior.
+- **Authority & cleanliness:** 0 `verdict: conditional` records committed across 313 review records on `master`; 0 `v0.9.0` tags locally or on `origin`; no binaries installed and no unrelated repos modified by this mission.
+
+### Rollout Plan & Host State (`rollout-plan`)
+
+- **Version & changelog status:** Workspace is at `0.9.0` (`05fcbd6de`) with the full `0.9.0` entry in `CHANGELOG.md`. No release tag (`v0.9.0` or `t3-extension-v*`) has been pushed yet.
+- **Exact reader-first upgrade order** (required because `0.8.0` and older binaries/Desk exit 2 / HTTP 500 on any `verdict: conditional` record):
+  1. **Upgrade all readers first:**
+     - `atelier-desk` and Desk web app: run `desk/service/install.sh` from a clean checkout at or after `c27adac5f` (`atelier-nct8`).
+     - `t3-extension`: install a `t3-extension-v*` release newer than `t3-extension-v0.3.0`, or build and install from a checkout at or after `c27adac5f` (`pnpm install && pnpm build`, then `python3 install.py`).
+     - Repository CI pins (`ATELIER_REV` in repos such as `astromech`, tracked in `atelier-pv58`): move to at or after `2e556157f` (or the `v0.9.0` release commit).
+  2. **Live LLM calibration gate (`atelier-f2ii`):** Run and settle `atelier-f2ii` (open, `needs-human`, unblocked now that `atelier-ck4r` is done) **before** installing the `0.9.0` CLI binary whose item review brief offers `verdict conditional` on a host — or proceed to install before `atelier-f2ii` only by the human's explicit word.
+  3. **Install writer & sync skill copies:** Install `atelier 0.9.0` (`cargo install --path crates/atelier-cli --locked` or release archive) and refresh vendored `.agents/skills/agent-factory` copies in other repositories.
+- **This host's symlinked skill & observed out-of-order state:**
+  - Because `~/.claude/skills/agent-factory` and `~/.agents/skills/agent-factory` symlink directly to `/home/supadava/projects/atelier/skills/agent-factory` on `master`, merging `atelier-7mw8` (`a65d20186`) and pulling `master` already published the updated skill on this host ahead of binary installation.
+  - Furthermore, verification observed that `~/.cargo/bin/atelier` on this host was rebuilt externally at 20:39 on 2026-12-03 from post-`atelier-7mw8` `master` (reporting `0.8.0` while accepting `verdict conditional`), whereas the installed Desk (`~/.local/share/atelier-desk/`, commit `405282844`, built 2026-11-22) returned **HTTP 500 (`unknown variant 'conditional'`)** on an isolated conditional review record (while Desk built from `HEAD` returned **HTTP 200**). Because 0 conditional verdicts exist on `master` yet, reinstall Desk (`desk/service/install.sh`), update `t3-extension`, and move `ATELIER_REV` pins (`atelier-pv58`) before any conditional verdict lands, then install `atelier 0.9.0` after settling `atelier-f2ii` (or by explicit human decision).
+
+### Explicitly Not Yet Run or Proven at Mission Close
+
+- The paid live LLM eval matrix (reviewer `conditional` vs. `changes` calibration on mechanical cases, `atelier-prx5`/`atelier-8e8e` recall guards, and `vacuous-test-review`/active-replay regressions) and real-mission production escape-rate (`caused_by`) tracking remain unproven and are tracked in `atelier-f2ii` (`open`, `needs-human`, unblocked).
+- Minor non-blocking deferred notes left for follow-up if desired: `atelier-ck4r` review `1-8rjf.1` (listing the six new conditional cases in `evals/agent-factory/README.md`) and `atelier-t7ry` review `1-0zq8.1` (items filed on a branch after approval appear in post-approval changes).
