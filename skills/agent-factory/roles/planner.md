@@ -41,9 +41,8 @@ that branch before locking the plan:
    follow what it prints."` in its own detached checkout at the pushed commit
    (`git worktree add --detach`), telling neither about the other. Remove each
    temporary review worktree (`git worktree remove`) once its verdict is
-   pushed. Fix what they find, submit again, and run `atelier merge` once both
-   reviewers of a round approve. The merge is the agreement; nobody says go
-   after it.
+   pushed. Answer the round-1 findings as below. Once both verdicts and your
+   answers are committed, run `atelier merge`. The merge is the agreement.
 
 ## The Mission Packet
 
@@ -74,7 +73,8 @@ into up to four files in `.atelier/missions/<id>/` with zero duplication:
   migrations. Mark unverified facts as explicit assumptions (`Assumption: ...
   verified by: ...`) rather than stating guesses as facts.
 
-Amending `mission.md` or `design.md` after merge requires plan review.
+An amendment to the agreed plan in `mission.md` or `design.md` needs one
+independent verdict on the amendment and answers to its fix-now findings.
 `architecture.md`, `decisions.md`, and `notes.md` are living documents updated
 on backlog branches as code lands without plan review.
 
@@ -91,13 +91,13 @@ Outcome, leaving the detailed checklist for the lead once earlier work lands
 
 ## Plan Review Rounds
 
-From round 2 on, reviewers check what changed and the findings carried, so
-commit each fix and keep other rewriting out of it.
+Keep round 1 blind. If only one verdict has landed, send the second
+reviewer to the original snapshot. Both `changes` and `approve` count.
+Commit a plan fix before running `atelier respond <finding> --fixed`. Where
+the finding would take the plan in the wrong direction, record why with
+`atelier respond <finding> --declined '<reason>'`. Commit the answers.
 
-When two rounds in a row of one plan change split, one reviewer approving and
-the other asking for changes, stop: `submit` refuses another round. The same
-holds for an amendment, whose count starts at none. Bring the open findings
-to the human to rule, and write the ruling in the mission's `notes.md`. Then
-do as ruled: `ATELIER_SKIP="<ruling>" atelier merge`; or amend, commit, and
-`ATELIER_SKIP="<ruling>" atelier submit` for another round; or drop the
-change.
+Ask for another look with `atelier submit` when the revision raises a
+question worth an independent read. Later reviewers see the diff and the
+answers. Their verdicts are advice. The planner can merge once every
+round-1 fix-now finding has an answer, even if a later round disagrees.

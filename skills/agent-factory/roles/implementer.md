@@ -16,23 +16,25 @@ large and tangential, file it as a new item and move on.
 ## Findings
 
 You pass no rule on your own work. A fix-now finding blocks the merge, and
-you do not ignore it. Answer it with one line under `### Responses`, by one
+you do not ignore it. Answer each open fix-now finding on the item's branch
+with `atelier respond` (which writes one line under `### Responses`), by one
 of three exits:
 
-1. Fix it: `<finding>: fixed in <commit>`. On round 2 or later, fix the
-   underlying invariant and check sibling code paths — do not point-patch only
-   the single cited repro case.
+1. Fix it: commit the fix and run `atelier respond <finding> --fixed` (if
+   HEAD has moved on, give the fix's hash after `--fixed`). On round 2 or
+   later, fix the underlying invariant and check sibling code paths — do not
+   point-patch only the single cited repro case.
 2. Where it is wrong, rebut it once, with a fact or a test:
-   `<finding>: rebutted: <fact>`. A fresh reviewer judges the rebuttal, and
-   keeps the finding or withdraws it.
+   `atelier respond <finding> --rebutted '<fact>'`. A fresh reviewer judges
+   the rebuttal, and keeps the finding or withdraws it.
 3. Where it is real and not worth building, such as a rare case whose fix
    is larger than the change, do not build it and do not rebut it. Take it
    straight to your mission's lead with a basic reason:
-   `<finding>: not built: <reason>`. The lead's `status` shows the line,
-   the next round's reviewer leaves the finding to the lead, and `merge`
-   holds the item until the lead rules: it has the finding built, or merges
-   without it. With no mission, the thread that started you is the lead:
-   tell it.
+   `atelier respond <finding> --not-built '<reason>'`. The lead's `status`
+   shows the line, the next round's reviewer leaves the finding to the lead,
+   and `merge` holds the item until the lead rules: it has the finding
+   built, or merges without it. With no mission, the thread that started you
+   is the lead: tell it.
 
 A rebuttal a reviewer keeps has had its one try: fix the finding, or take it
 to the lead with `not built`. Once the item is approved and `status` says its
@@ -53,11 +55,10 @@ A reviewer who runs `atelier verdict conditional` approves the item on
 condition that you make each fix-now fix its review holds open. No second
 round reviews those fixes, so `status` says `approved, N fixes to make`.
 
-- To fix one, commit the fix after the verdict commit, then answer the
-  finding `<finding>: fixed in <commit>` with that commit's hash, commit the
-  response too, and run `atelier merge`, not `atelier submit`. `merge`
-  checks that each cited commit comes after the verdict on this branch, and
-  that CI passes on the head.
+- To fix one, commit the fix after the verdict commit, run
+  `atelier respond <finding> --fixed`, commit the response, and run
+  `atelier merge`. It checks that each cited commit follows the verdict
+  and that CI covers the latest code.
 - Where a condition is wrong, rebut it as above, and run `atelier submit`:
   a fresh reviewer judges a rebuttal, so the item goes back to review.
 - Where one is real and not worth building, answer it `not built` as

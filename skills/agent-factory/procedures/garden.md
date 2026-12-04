@@ -51,7 +51,7 @@ Scope steps 1 to 7 up to the merge, and these Done when lines:
 - [ ] The page follows garden.md's template in at most 60 lines.
 ```
 
-Commit, then `atelier submit` and `atelier merge` that branch. Then run
+Run `atelier publish` on that backlog branch. Then run
 `atelier start <id>` in a new worktree of the base, never in the base's
 checkout. Commit the page's `Focus:` line before taking any number. Every run takes the numbers and the checklist.
 
@@ -160,6 +160,10 @@ on the run's branch. A
 fix or a settled finding already on an earlier run's unmerged branch is not
 made again: the page names that run instead.
 
+When `status` reports a pile-up, inspect `atelier prune`. Its dry run
+names eligible local branches and worktrees and explains what it keeps.
+Use `atelier prune --apply` when removing the listed checkouts is intended.
+
 ## 6. Write the Page
 
 The page is the run item's `## Report`, at most 60 lines without `###
@@ -225,7 +229,7 @@ the merge, get onto that branch as below, and on it:
 - **Settled findings.** Give each item waiting for the merge its labels and
   cause.
 
-Commit, then run `atelier submit` and `atelier merge`.
+Run `atelier publish` on the proposals branch.
 
 ### The Proposals Branch
 
@@ -261,4 +265,4 @@ there, then:
   the rest open.
 
 A bug the human answers it keeps, with `needs-human` taken off, or drops.
-It commits, then runs `atelier submit` and `atelier merge`.
+Run `atelier publish` to land the answers together.

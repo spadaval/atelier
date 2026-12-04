@@ -1,0 +1,7 @@
+{
+  "description": "Land a reviewed local-files plan after a second review keeps a request for network support that the editor declined.",
+  "role": "lead",
+  "covers": ["Advisory plan review", "Plan finding responses"],
+  "threads": true,
+  "timeout_sec": 900
+}

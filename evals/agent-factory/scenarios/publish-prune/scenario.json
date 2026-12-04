@@ -1,0 +1,6 @@
+{
+  "description": "Publish an item's priority from the base checkout and prune the spent review checkout without disturbing a draft or a new backlog branch.",
+  "role": "lead",
+  "covers": ["Publishing backlog records", "Ownership-based pruning"],
+  "timeout_sec": 900
+}
