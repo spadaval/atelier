@@ -123,7 +123,7 @@ pub fn condition_text(id: &str, condition: &Condition) -> String {
             format!("Finding {finding} (fix now): {title}")
         }
         Condition::NoResponse { finding, title, rebutted: true } => format!(
-            "Finding {finding} (fix now): {title} (a reviewer kept its rebuttal, and a rebuttal gets one try: fix it, or answer it `not built: <reason>` for your mission's lead to rule on)"
+            "Finding {finding} (fix now): {title} (a reviewer kept its rebuttal, and a rebuttal gets one try: fix it, or answer it with `atelier respond {finding} --not-built '<reason>'` for your mission's lead to rule on)"
         ),
         Condition::FormerImplementer => format!("You have never implemented {id}"),
         Condition::Decided(finding) => format!(
@@ -186,14 +186,16 @@ pub fn condition_text(id: &str, condition: &Condition) -> String {
 fn unfixed(finding: &FindingName, why: &Unfixed) -> String {
     match why {
         Unfixed::NoResponse => format!(
-            "fix it, commit the fix, and answer it `{finding}: fixed in <commit>` under `### Responses`; or, if it is wrong, `{finding}: rebutted: <fact>`"
+            "fix it, commit the fix, and run `atelier respond {finding} --fixed`, which answers it with that commit; or, if it is wrong, `atelier respond {finding} --rebutted '<fact>'`"
         ),
-        Unfixed::Conflicting => "Responses answer it more than once, in different ways: keep one line".into(),
+        Unfixed::Conflicting => format!(
+            "Responses answer it more than once, in different ways: answer it again with `atelier respond {finding} --fixed <commit>`, which leaves that one line"
+        ),
         Unfixed::NoCommit(commit) => {
             format!("`fixed in {commit}` names no single commit in this clone")
         }
         Unfixed::NotAfterVerdict { commit, verdict } => format!(
-            "`fixed in` names {}, which is not after {}, the commit that recorded the conditional verdict: name the commit that fixed it",
+            "`fixed in` names {}, which is not after {}, the commit that recorded the conditional verdict: name the commit that fixed it, with `atelier respond {finding} --fixed <commit>`",
             short(commit),
             short(verdict)
         ),
@@ -423,7 +425,7 @@ fn lacking(action: Action, status: Status, id: &str, unmet: &[Condition]) -> Str
             Condition::NoResponse { finding, .. } => Some(finding),
             _ => None,
         }) {
-            text += &format!("Answer each finding with one line under `### Responses` in the Report, and nothing else there: `{finding}: fixed in <commit>`; `{finding}: rebutted: <fact>` where it is wrong, which the next round's reviewer keeps or withdraws; or `{finding}: not built: <reason>` where it is real and not worth building, which takes it to your mission's lead, who rules on it.\n");
+            text += &answer_with(finding);
         }
         if unmet
             .iter()
@@ -444,8 +446,18 @@ fn lacking(action: Action, status: Status, id: &str, unmet: &[Condition]) -> Str
     text
 }
 
-/// Whose a malformed response is to fix.
-const MALFORMED: &str = "The item's implementer fixes each malformed line under `### Responses`: it holds one line per finding, in one of those forms, and nothing else.\n";
+/// Whose a malformed response is to fix, and how.
+const MALFORMED: &str = "The item's implementer fixes each malformed line under `### Responses`: it holds one line per finding, in one of those forms, and nothing else. Delete the line, and answer its finding with `atelier respond <finding>`, which writes one that reads.\n";
+
+/// How an implementer answers each open finding of its item, with
+/// `finding` as the example. The text of an answer is in single quotes: a
+/// finding's title is often code in backticks, which a shell would run
+/// inside double quotes.
+fn answer_with(finding: &FindingName) -> String {
+    format!(
+        "Answer each finding with `atelier respond`, which writes its line under `### Responses` in the Report: `atelier respond {finding} --fixed` once its fix is committed, which names the last commit, or the one given after `--fixed`; `atelier respond {finding} --rebutted '<fact>'` where it is wrong, which the next round's reviewer keeps or withdraws; or `atelier respond {finding} --not-built '<reason>'` where it is real and not worth building, which takes it to your mission's lead, who rules on it.\n"
+    )
+}
 
 /// The malformed responses of `entry`'s item, where what it needs next does
 /// not list them already, as while it waits for its review.

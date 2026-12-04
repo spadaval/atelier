@@ -1,10 +1,11 @@
 //! What the tool reads from a record's Markdown body: an item's sections,
-//! its Responses lines, a review's findings, and the Decisions entries an
-//! item written before `escalate` was removed may hold.
+//! its Responses lines, a mission's Plan responses, a review's findings,
+//! and the Decisions entries an item written before `escalate` was removed
+//! may hold; and the one line `respond` writes there.
 
 use crate::model::{
-    Answer, Decision, Finding, FindingName, Now, Outcome, Recommendation, Response, ReviewName,
-    Settlement, Thread,
+    Answer, Decision, Finding, FindingName, Now, Outcome, PlanResponse, Recommendation, Response,
+    ReviewName, Settlement, Thread,
 };
 use crate::records::document::{sections, unfenced_lines};
 use crate::records::{ids, Problem};
@@ -166,11 +167,11 @@ pub(crate) fn settle(body: &str, number: u32, settlement: &Settlement) -> Option
     let (_, content) = sections(body, 2)
         .into_iter()
         .find(|(heading, _)| heading.starts_with(&prefix))?;
-    let (offset, first) = unfenced_lines(content)
+    let (begins, first) = unfenced_lines(content)
         .into_iter()
         .find(|(_, line)| !line.trim().is_empty())?;
     // The content is a slice of the body.
-    let at = content.as_ptr() as usize - body.as_ptr() as usize + offset + first.len();
+    let at = offset(body, content) + begins + first.len();
     let line = match settlement {
         Settlement::Taken { item, by } => format!("Taken: {item} by {by}"),
         Settlement::Dropped { by, reason } => format!("Dropped by {by}: {reason}"),
@@ -251,8 +252,7 @@ pub fn answer(
 /// `body` with `lines` on the line after the last line of `content`, a
 /// section of `body`, that is not blank.
 fn add_after(body: &str, content: &str, lines: &str) -> String {
-    let start = content.as_ptr() as usize - body.as_ptr() as usize;
-    let (head, tail) = body.split_at(start + content.trim_end().len());
+    let (head, tail) = body.split_at(offset(body, content) + content.trim_end().len());
     let end = if tail.starts_with('\n') { "" } else { "\n" };
     format!("{head}\n{lines}{end}{tail}")
 }
@@ -267,18 +267,43 @@ pub(crate) fn responses(body: &str) -> Vec<Result<Response, String>> {
         .collect()
 }
 
-fn response(line: &str) -> Result<Response, String> {
-    let form = || {
-        format!("`{line}` is not `<finding>: fixed in <commit>`, `<finding>: rebutted: <fact>` or `<finding>: not built: <reason>`")
-    };
+/// The heading of the section of `mission.md` that holds a planner's
+/// answers to plan-review findings. It is a section of its own, never part
+/// of `## Result`: a binary from before it existed reads no section it
+/// does not know, so to it a proposed mission's Result stays unwritten.
+pub(crate) const PLAN_RESPONSES: &str = "Plan responses";
+
+/// The lines of a mission's `## Plan responses`, each as the response it
+/// is or why it is none, as [`responses`] reads an item's.
+pub(crate) fn plan_responses(body: &str) -> Vec<Result<PlanResponse, String>> {
+    fields(section(body, 2, PLAN_RESPONSES).unwrap_or_default())
+        .into_iter()
+        .map(plan_response)
+        .collect()
+}
+
+/// The forms of a line of an item's Responses, and of a mission's Plan
+/// responses.
+const ITEM_FORMS: &str = "`<finding>: fixed in <commit>`, `<finding>: rebutted: <fact>` or `<finding>: not built: <reason>`";
+const PLAN_FORMS: &str = "`<finding>: fixed in <commit>` or `<finding>: declined: <reason>`";
+
+/// The finding a response `line` names, and what the line says of it; the
+/// line is one of `forms`.
+fn named<'a>(line: &'a str, forms: &str) -> Result<(FindingName, &'a str), String> {
+    let form = || format!("`{line}` is not {forms}");
     let (finding, reply) = line
         .strip_prefix("- ")
         .unwrap_or(line)
         .split_once(": ")
         .ok_or_else(form)?;
-    let finding: FindingName = finding
+    let finding = finding
         .parse()
         .map_err(|why| format!("{}: {why}", form()))?;
+    Ok((finding, reply))
+}
+
+fn response(line: &str) -> Result<Response, String> {
+    let (finding, reply) = named(line, ITEM_FORMS)?;
     if let Some(commit) = reply.strip_prefix("fixed in ") {
         Ok(Response::Fixed {
             finding,
@@ -295,8 +320,158 @@ fn response(line: &str) -> Result<Response, String> {
             reason: reason.to_string(),
         })
     } else {
-        Err(form())
+        Err(format!("`{line}` is not {ITEM_FORMS}"))
     }
+}
+
+fn plan_response(line: &str) -> Result<PlanResponse, String> {
+    let (finding, reply) = named(line, PLAN_FORMS)?;
+    if let Some(commit) = reply.strip_prefix("fixed in ") {
+        Ok(PlanResponse::Fixed {
+            finding,
+            commit: commit.to_string(),
+        })
+    } else if let Some(reason) = reply.strip_prefix("declined: ") {
+        Ok(PlanResponse::Declined {
+            finding,
+            reason: reason.to_string(),
+        })
+    } else {
+        Err(format!("`{line}` is not {PLAN_FORMS}"))
+    }
+}
+
+/// `body`, an item's, with `response` as the one answer to its finding
+/// under `### Responses` in the Report, which is added where the body has
+/// none: in place of the finding's line that reads, with any other of its
+/// lines that read removed, else after the section's last line. Every other
+/// line stays as it is, one that does not read among them; and where its
+/// one line that reads already says `response`, so does that line, with or
+/// without the bullet the tool writes, and the body is unchanged. `None` when the
+/// line would not read back as `response`, as under a code fence that is
+/// never closed, or a response of more than one line.
+pub(crate) fn respond(body: &str, response: &Response) -> Option<String> {
+    let finding = response.finding();
+    let line = format!("- {finding}: {}", response.reply());
+    let own = |text: &str| self::response(text).is_ok_and(|read| read.finding() == finding);
+    let read = |body: &str| answers(responses(body), |read| read.finding() == finding);
+    // The one answer that already says so stays as its author wrote it.
+    if read(body) == std::slice::from_ref(response) {
+        return Some(body.to_string());
+    }
+    let written = match section(body, 2, "Report") {
+        None => at_end(body, &format!("## Report\n\n### Responses\n\n{line}")),
+        Some(report) => match section(report, 3, "Responses") {
+            Some(lines) => put_line(body, lines, &line, own),
+            None => add_block(body, report, &format!("### Responses\n\n{line}"), true),
+        },
+    };
+    (read(&written) == std::slice::from_ref(response)).then_some(written)
+}
+
+/// `body`, a mission's, with `response` as the one answer to its finding
+/// under `## Plan responses`, as [`respond`] writes an item's. Where the
+/// body has no such section it is added before `## Result`, which stays the
+/// record's last section, where its author writes it.
+pub(crate) fn respond_plan(body: &str, response: &PlanResponse) -> Option<String> {
+    let finding = response.finding();
+    let line = format!("- {finding}: {}", response.reply());
+    let own = |text: &str| plan_response(text).is_ok_and(|read| read.finding() == finding);
+    let read = |body: &str| answers(plan_responses(body), |read| read.finding() == finding);
+    if read(body) == std::slice::from_ref(response) {
+        return Some(body.to_string());
+    }
+    let block = format!("## {PLAN_RESPONSES}\n\n{line}");
+    let written = match (section(body, 2, PLAN_RESPONSES), section(body, 2, "Result")) {
+        (Some(lines), _) => put_line(body, lines, &line, own),
+        (None, None) => at_end(body, &block),
+        (None, Some(result)) => {
+            // The heading is the line before the section's content.
+            let before = &body[..offset(body, result)];
+            let before = before.strip_suffix('\n').unwrap_or(before);
+            let (head, tail) = body.split_at(before.rfind('\n').map_or(0, |at| at + 1));
+            let gap = if head.is_empty() || head.ends_with("\n\n") {
+                ""
+            } else {
+                "\n"
+            };
+            format!("{head}{gap}{block}\n\n{tail}")
+        }
+    };
+    (read(&written) == std::slice::from_ref(response)).then_some(written)
+}
+
+/// The lines among `read` that are answers and `own`.
+fn answers<T>(read: Vec<Result<T, String>>, own: impl Fn(&T) -> bool) -> Vec<T> {
+    let read = read.into_iter().filter_map(Result::ok);
+    read.filter(own).collect()
+}
+
+/// Where `content`, a slice of `body`, starts in it.
+fn offset(body: &str, content: &str) -> usize {
+    content.as_ptr() as usize - body.as_ptr() as usize
+}
+
+/// `body` with the section `block`, its heading first, added at its end.
+fn at_end(body: &str, block: &str) -> String {
+    let sep = if body.is_empty() || body.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    format!("{body}{sep}\n{block}\n")
+}
+
+/// `body` with `line` as the one line of `content`, a section of it, that
+/// `own` says is the line's to replace: in place of the first such line
+/// outside a code fence, the others removed, or, where there is none, after
+/// the section's last line that is not blank.
+fn put_line(body: &str, content: &str, line: &str, own: impl Fn(&str) -> bool) -> String {
+    let start = offset(body, content);
+    let unfenced: Vec<usize> = unfenced_lines(content)
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect();
+    let mut written = body[..start].to_string();
+    let (mut at, mut placed) = (0, false);
+    for raw in content.split_inclusive('\n') {
+        let text = raw.trim_end_matches('\n');
+        let replaced = unfenced.contains(&at) && own(text.trim_end());
+        at += raw.len();
+        match (replaced, placed) {
+            (false, _) => written += raw,
+            (true, false) => {
+                written += line;
+                written += &raw[text.len()..];
+                placed = true;
+            }
+            (true, true) => {}
+        }
+    }
+    if !placed {
+        return add_block(body, content, line, false);
+    }
+    written + &body[start + content.len()..]
+}
+
+/// `body` with `block` in `content`, a section of it: on the line after
+/// the section's last line that is not blank, after a blank line with
+/// `gap`, or as the whole of a section that holds nothing.
+fn add_block(body: &str, content: &str, block: &str, gap: bool) -> String {
+    let start = offset(body, content);
+    let kept = content.trim_end();
+    if kept.is_empty() {
+        let (head, rest) = (&body[..start], &body[start + content.len()..]);
+        let line_end = if head.is_empty() || head.ends_with('\n') {
+            ""
+        } else {
+            "\n"
+        };
+        let sep = if rest.is_empty() { "" } else { "\n" };
+        return format!("{head}{line_end}\n{block}\n{sep}{rest}");
+    }
+    let gap = if gap { "\n" } else { "" };
+    add_after(body, content, &format!("{gap}{block}"))
 }
 
 /// The non-blank lines of `text` outside fenced code blocks, where a
@@ -424,16 +599,10 @@ pub(crate) fn dropped<'a>(body: &'a str, heading: &str) -> Option<&'a str> {
 pub fn put_first(body: &str, heading: &str, text: &str) -> String {
     let text = text.trim();
     let Some(content) = section(body, 2, heading) else {
-        let sep = if body.is_empty() || body.ends_with('\n') {
-            ""
-        } else {
-            "\n"
-        };
-        return format!("{body}{sep}\n## {heading}\n\n{text}\n");
+        return at_end(body, &format!("## {heading}\n\n{text}"));
     };
     // The content is a slice of the body, starting after the heading's line.
-    let at = content.as_ptr() as usize - body.as_ptr() as usize;
-    let (head, rest) = body.split_at(at);
+    let (head, rest) = body.split_at(offset(body, content));
     let head = if head.ends_with('\n') {
         head.to_string()
     } else {
@@ -674,5 +843,175 @@ mod tests {
         assert_eq!(dropped("## Report\nx\nDropped: late\n", "Report"), None);
         assert_eq!(dropped("## Result\nDropped: why\n", "Report"), None);
         assert_eq!(dropped("## Result\nDropped: why\n", "Result"), Some("why"));
+    }
+
+    fn fixed(finding: &str, commit: &str) -> Response {
+        Response::Fixed {
+            finding: finding.parse().unwrap(),
+            commit: commit.into(),
+        }
+    }
+
+    fn declined(finding: &str, reason: &str) -> PlanResponse {
+        PlanResponse::Declined {
+            finding: finding.parse().unwrap(),
+            reason: reason.into(),
+        }
+    }
+
+    #[test]
+    fn an_answer_is_added_under_responses_wherever_the_report_stands() {
+        let answer = fixed("1-aaaa.1", "abc1234");
+        // No Report, an empty one, one with text, and one that another
+        // section follows.
+        assert_eq!(
+            respond("\n## Goal\ng\n", &answer).unwrap(),
+            "\n## Goal\ng\n\n## Report\n\n### Responses\n\n- 1-aaaa.1: fixed in abc1234\n"
+        );
+        assert_eq!(
+            respond("## Report\n", &answer).unwrap(),
+            "## Report\n\n### Responses\n\n- 1-aaaa.1: fixed in abc1234\n"
+        );
+        assert_eq!(
+            respond("## Report\n\nIt works.\n\n## Decisions\n", &answer).unwrap(),
+            "## Report\n\nIt works.\n\n### Responses\n\n- 1-aaaa.1: fixed in abc1234\n\n## Decisions\n"
+        );
+        // Under Responses that hold another finding's answer, after it.
+        let other = "## Report\n\n### Responses\n\n- 1-aaaa.2: rebutted: it is so\n";
+        assert_eq!(
+            respond(other, &answer).unwrap(),
+            format!("{other}- 1-aaaa.1: fixed in abc1234\n")
+        );
+        // Under an empty Responses.
+        assert_eq!(
+            respond("## Report\n\n### Responses\n", &answer).unwrap(),
+            "## Report\n\n### Responses\n\n- 1-aaaa.1: fixed in abc1234\n"
+        );
+    }
+
+    #[test]
+    fn an_answer_replaces_its_findings_lines_that_read_and_no_other_line() {
+        // A line that does not read, the finding answered twice, another
+        // finding's answer, and text an author left there.
+        let body = "## Report\n\nIt works.\n\n### Responses\n\n- 1-aaaa.2 fixed, more or less\n- 1-aaaa.1: fixed in abc1234\nA note.\n- 1-aaaa.3: not built: too large\n- 1-aaaa.1: rebutted: it is so\n\n## Decisions\n";
+        let answer = Response::NotBuilt {
+            finding: "1-aaaa.1".parse().unwrap(),
+            reason: "a second brief is larger than the change".into(),
+        };
+        let written = respond(body, &answer).unwrap();
+        assert_eq!(
+            written,
+            "## Report\n\nIt works.\n\n### Responses\n\n- 1-aaaa.2 fixed, more or less\n- 1-aaaa.1: not built: a second brief is larger than the change\nA note.\n- 1-aaaa.3: not built: too large\n\n## Decisions\n"
+        );
+        // The same answer again changes nothing, and the lines that do
+        // not read are still reported.
+        assert_eq!(respond(&written, &answer).unwrap(), written);
+        let unread = responses(&written).into_iter().filter(Result::is_err);
+        assert_eq!(unread.count(), 2);
+    }
+
+    #[test]
+    fn the_one_answer_that_already_says_so_stays_as_it_was_written() {
+        // Without the bullet, which the reader takes, and with spaces
+        // after it.
+        let item = "## Report\n\n### Responses\n\n1-aaaa.1: fixed in abc1234  \n";
+        assert_eq!(respond(item, &fixed("1-aaaa.1", "abc1234")).unwrap(), item);
+        let plan = "## Plan responses\n\n1-aaaa.1: declined: no\n\n## Result\n";
+        assert_eq!(
+            respond_plan(plan, &declined("1-aaaa.1", "no")).unwrap(),
+            plan
+        );
+        // Another answer is written the tool's way, in its place.
+        assert_eq!(
+            respond(item, &fixed("1-aaaa.1", "def5678")).unwrap(),
+            "## Report\n\n### Responses\n\n- 1-aaaa.1: fixed in def5678\n"
+        );
+        // And so is the same answer where the record gives it twice.
+        let twice = "## Plan responses\n\n1-aaaa.1: declined: no\n1-aaaa.1: declined: no\n";
+        assert_eq!(
+            respond_plan(twice, &declined("1-aaaa.1", "no")).unwrap(),
+            "## Plan responses\n\n- 1-aaaa.1: declined: no\n"
+        );
+    }
+
+    #[test]
+    fn an_answer_that_would_not_read_back_is_not_written() {
+        // Under a fence that is never closed the line would be text.
+        let fenced = "## Report\n\n### Responses\n\n```\nan example\n";
+        assert_eq!(respond(fenced, &fixed("1-aaaa.1", "abc1234")), None);
+        // A second line would be a line of its own.
+        let two = Response::Rebutted {
+            finding: "1-aaaa.1".parse().unwrap(),
+            fact: "it is so\n- 1-aaaa.2: fixed in abc1234".into(),
+        };
+        assert_eq!(respond("## Report\n", &two), None);
+        let fenced = "## Plan responses\n\n```\nan example\n";
+        assert_eq!(respond_plan(fenced, &declined("1-aaaa.1", "no")), None);
+    }
+
+    #[test]
+    fn a_plan_answer_has_a_section_of_its_own_before_the_result() {
+        let answer = declined("1-aaaa.1", "the plan sizes it already");
+        let line = "- 1-aaaa.1: declined: the plan sizes it already\n";
+        // A new mission ends with an empty Result, which stays last.
+        let new = "\n## Outcome\n\nGreetings.\n\n## Authority\n\n## Result\n";
+        let written = respond_plan(new, &answer).unwrap();
+        assert_eq!(
+            written,
+            format!("\n## Outcome\n\nGreetings.\n\n## Authority\n\n## Plan responses\n\n{line}\n## Result\n")
+        );
+        // The plan's sections hold what they held, so an answer is no
+        // change to the plan.
+        for heading in ["Outcome", "Authority"] {
+            let held = |body| section(body, 2, heading).map(str::trim);
+            assert_eq!(held(&written), held(new));
+        }
+        // One with no Result takes the section at its end.
+        let bare = respond_plan("\n## Outcome\n\nGreetings.\n", &answer).unwrap();
+        assert_eq!(
+            bare,
+            format!("\n## Outcome\n\nGreetings.\n\n## Plan responses\n\n{line}")
+        );
+        // A Result that is the body's first line.
+        assert_eq!(
+            respond_plan("## Result\n", &answer).unwrap(),
+            format!("## Plan responses\n\n{line}\n## Result\n")
+        );
+        // A binary from before the section reads a mission's Result with
+        // `written`, as this one does: in neither layout is it written.
+        for body in [&written, &bare] {
+            assert!(!super::written(body, "Result"), "{body}");
+            assert_eq!(plan_responses(body), [Ok(answer.clone())]);
+        }
+        // A written Result stays as it is, and is still the one written.
+        let closed = "\n## Outcome\n\nGreetings.\n\n## Result\n\nIt greets.\n";
+        let written = respond_plan(closed, &answer).unwrap();
+        assert!(written.ends_with(&format!("{line}\n## Result\n\nIt greets.\n")));
+        assert_eq!(section(&written, 2, "Result"), Some("\nIt greets.\n"));
+    }
+
+    #[test]
+    fn a_plan_answer_replaces_its_own_line_beside_one_that_does_not_read() {
+        let body = "## Plan responses\n\n- 1-aaaa.2 declined, more or less\n- 1-aaaa.1: fixed in abc1234\n- 1-aaaa.3: rebutted: an item's form\n\n## Result\n";
+        let answer = declined("1-aaaa.1", "no");
+        let written = respond_plan(body, &answer).unwrap();
+        assert_eq!(
+            written,
+            "## Plan responses\n\n- 1-aaaa.2 declined, more or less\n- 1-aaaa.1: declined: no\n- 1-aaaa.3: rebutted: an item's form\n\n## Result\n"
+        );
+        assert_eq!(respond_plan(&written, &answer).unwrap(), written);
+        // Each line reads or says why not, so one bad line hides no other.
+        let read = plan_responses(&written);
+        assert_eq!(read[1], Ok(answer));
+        assert_eq!(
+            read[0],
+            Err("`- 1-aaaa.2 declined, more or less` is not `<finding>: fixed in <commit>` or `<finding>: declined: <reason>`".to_string())
+        );
+        assert!(read[2].is_err(), "{:?}", read[2]);
+        // Under `## Result` a line is no plan answer.
+        assert_eq!(
+            plan_responses("## Result\n\n- 1-aaaa.1: declined: no\n"),
+            []
+        );
     }
 }
