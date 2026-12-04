@@ -479,8 +479,9 @@ pub fn plan_diff(
 
 /// The [`PLAN_SECTIONS`] that differ between a mission's versions.
 pub(crate) fn changed_sections(before: &MissionDir, after: &MissionDir) -> Vec<&'static str> {
+    let normalized = |section: &str| crate::records::normalize_markdown(section.trim());
     let differs = |heading: &&str| {
-        before.section(heading).map(str::trim) != after.section(heading).map(str::trim)
+        before.section(heading).map(normalized) != after.section(heading).map(normalized)
     };
     PLAN_SECTIONS.into_iter().filter(differs).collect()
 }

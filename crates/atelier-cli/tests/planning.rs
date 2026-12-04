@@ -2585,3 +2585,34 @@ fn an_items_reviewer_weighs_its_done_when_against_the_missions_outcome_in_every_
         run.stdout
     );
 }
+
+#[test]
+fn leading_a_legacy_mission_with_inner_trailing_spaces_needs_no_plan_review() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    write_mission(&root, MISSION, "open");
+    let path = mission_path(MISSION);
+    let legacy = read(&root, &path).replace(
+        "## Outcome\n",
+        "## Why\n\nFirst line with trailing space.   \nSecond line.\n\n## Outcome\n",
+    );
+    fs::write(root.join(&path), legacy).unwrap();
+    commit_all(&root, "Legacy mission with trailing space in Why");
+
+    let started = atelier(&root, "t-lead", &["start", "--backlog", "lead-legacy"]);
+    assert_eq!(started.code, 0, "{}", started.stderr);
+    let led = atelier(&root, "t-lead", &["lead", MISSION]);
+    assert_eq!(led.code, 0, "{}", led.stderr);
+    git(&root, &["add", "--", &path]);
+    git(&root, &["commit", "-qm", &format!("Lead {MISSION}")]);
+    let merged = atelier(&root, "t-lead", &["merge"]);
+    assert_eq!(
+        merged.code, 0,
+        "stdout: {}\nstderr: {}",
+        merged.stdout, merged.stderr
+    );
+    assert!(
+        !read(&root, &path).contains("trailing space.   "),
+        "normalized mission should drop trailing spaces"
+    );
+}
