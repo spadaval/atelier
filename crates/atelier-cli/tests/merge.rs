@@ -2799,7 +2799,7 @@ fn mission_lead_merges_approved_item_without_holding_it_or_skipping() {
     assert!(
         summary
             .stdout
-            .contains(&format!("{ID} (approved, requirements need review)")),
+            .contains(&format!("{ID} (approved, to be submitted again)")),
         "{}",
         summary.stdout
     );

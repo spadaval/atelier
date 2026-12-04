@@ -154,7 +154,7 @@ has none. A branch merges on what it holds:
 
 | A branch that | Merges once |
 | --- | --- |
-| Changes code: any path outside `.atelier/`, or `config.toml` | An independent review approves its head. Only an item's branch may change code. |
+| Changes code: any path outside `.atelier/`, or `config.toml` | An independent review approves it, CI passes on its head, and its Goal, Done when and Scope are as approved. Only an item's branch may change code. |
 | Adds a mission, or changes a mission's plan | Two plan reviews approve it, from threads that did not plan it |
 | Changes only records, and no plan | `atelier check` passes on the merged tree. It needs no review. |
 
@@ -171,6 +171,10 @@ has fetched, and say which one each record came from.
   fixes a fix-now finding, or rebuts it once with a fact or a test, and a
   fresh reviewer keeps the finding or withdraws it. The implementer cannot
   dismiss one itself.
+- Where every remaining fix is one the reviewer would accept without
+  reading it, the reviewer approves on conditions with `atelier verdict
+  conditional`. The implementer makes each fix in a later commit, answers
+  the finding `fixed in <commit>`, and merges with no second round.
 - A review records the model that wrote it, when the reviewer names one, so
   an implementer and its reviewer can come from different labs and the
   record shows it.
@@ -199,9 +203,13 @@ drop`.
 
 ### Merge checks what will land
 
-`atelier merge` merges an approved item, and checks first that the approval
-still covers the branch's head: nothing outside the item's own records
-changed since the reviewed commit but to file new items. It runs the project's merge checks from
+`atelier merge` merges an approved item. An approval survives code edits and
+merges of the base made after it, since CI and the merge checks still run on
+the head, and `merge` and `atelier show` list what changed since the
+approval for a later look. What it does hold is a change to the item's Goal,
+Done when or Scope since the approval, an unticked Done when line, and a
+condition of a conditional approval with no later commit that fixes it. It
+runs the project's merge checks from
 `config.toml` on the merged tree. It reads that file from the base, so a
 branch cannot weaken its own checks. With GitHub as the forge, `submit`
 opens the pull request so that CI runs during the review, and `merge` waits

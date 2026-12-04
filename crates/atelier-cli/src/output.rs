@@ -1391,6 +1391,7 @@ pub fn brief(brief: &Brief) -> String {
         ITEM_REVIEWER_WRITES,
         "the change merges",
         "writes it and the item's new status and prints the Git command that commits the two",
+        ITEM_VERDICTS,
     ) + "Run that command; your review is then done.\n"
 }
 
@@ -1471,11 +1472,29 @@ fn carried_findings(carried: &[Carried], reviewer: bool, item: bool) -> String {
     text
 }
 
+/// The verdicts an item's reviewer chooses from, and when `conditional`
+/// is the one: each remaining fix is checkable without another read.
+const ITEM_VERDICTS: &str = "\x20 atelier verdict changes --model <your model>       if the file holds an open fix-now finding\n\
+     \x20 atelier verdict conditional --model <your model>   if it does, and each one passes the test below\n\
+     \x20 atelier verdict approve --model <your model>       if it holds none\n\
+     Use `conditional` only when every open fix-now finding has one specified outcome you would accept without reading it, which the diff alone, or a check `merge` runs that you name in the finding, shows was reached. The implementer then makes each fix in a commit after your verdict, answers the finding `fixed in <commit>`, and merges with no second round of review. A `Critical:` finding, and any finding whose fix needs the item's Goal, Done when or Scope edited, takes `changes`.\n";
+
+/// The verdicts a plan's reviewer chooses from.
+const PLAN_VERDICTS: &str = "\x20 atelier verdict changes --model <your model>   if the file holds an open fix-now finding\n\
+     \x20 atelier verdict approve --model <your model>   if it holds none\n";
+
 /// How a reviewer writes its file at `path`, whose findings number on from
-/// `next`, and records its verdict, which `commits` it. `writes` is what
-/// else it may write, and `before` what a fix-now finding must be fixed
-/// before.
-fn review_file(path: &str, next: usize, writes: &str, before: &str, commits: &str) -> String {
+/// `next`, and records its verdict, which `commits` it, choosing among
+/// `verdicts`. `writes` is what else it may write, and `before` what a
+/// fix-now finding must be fixed before.
+fn review_file(
+    path: &str,
+    next: usize,
+    writes: &str,
+    before: &str,
+    commits: &str,
+    verdicts: &str,
+) -> String {
     format!(
         "\nYour review file: {path}\n\
          Write your review there. Leave its front matter, between the `---` lines, as it is.\n\
@@ -1486,8 +1505,7 @@ fn review_file(path: &str, next: usize, writes: &str, before: &str, commits: &st
          <What is wrong, where (file and line), and how you know.>\n\n\
          The Recommendation is `fix now` (it must be fixed before {before}), `defer` (real, but for later work) or `no action` (a note; nothing to do).\n\n\
          When the file is written, record your verdict. It checks the file, then {commits}:\n\
-         \x20 atelier verdict changes --model <your model>   if the file holds an open fix-now finding\n\
-         \x20 atelier verdict approve --model <your model>   if it holds none\n\
+         {verdicts}\
          Give the name of the model you run on, such as gpt-6.1-sol, or leave out `--model` if you do not know it. "
     )
 }
@@ -1601,6 +1619,7 @@ pub fn plan_brief(brief: &PlanBrief) -> String {
         PLAN_REVIEWER_WRITES,
         "the mission starts",
         "writes it, changing no status, and prints the Git command that commits it alone",
+        PLAN_VERDICTS,
     ) + "No command commits or pushes your review: you do, with Git. Run the command `verdict` prints, which commits the file alone, then push the commit to the branch of the plan:\n" + &brief.landing.commands() + PLAN_REVIEWER_FILES + "Tell whoever started you the commit. Your review is then done.\n"
 }
 
@@ -1828,7 +1847,7 @@ pub fn verdict_recorded(
 ) -> String {
     let to = match verdict {
         Verdict::Approve => "to merge",
-        Verdict::Conditional => "to fix each fix-now finding your file holds open, answer it `fixed in <commit>`, and merge with no second round once `merge` finds each fix in a commit after this one",
+        Verdict::Conditional => "to make each fix your file holds open in a commit after this one, answer the finding `fixed in <commit>`, and run `atelier merge`, with no second round of review; a finding it rebuts instead goes to a fresh reviewer with `atelier submit`",
         Verdict::Changes => "to answer your open findings",
     };
     let implementer = implementer.map_or("nobody yet".to_string(), |t| t.to_string());

@@ -28,7 +28,7 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
 - File a new item on the branch you are on: `atelier new "<title>"`, write
   it, and commit it with the command `new` prints. It reaches `master` with
   that branch's merge, and on an item's branch, as implementer or reviewer,
-  it makes no approval stale. A thread with no branch, or a plan reviewer
+  it needs no new review. A thread with no branch, or a plan reviewer
   once its verdict is pushed, files on a backlog branch.
 - Only `start`, `submit` and `merge` act on Git. `new`, `set`, `drop`,
   `close`, `lead`, `review` and `verdict` write files and commit nothing;
@@ -45,9 +45,11 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
 - An item, in order: `atelier start <id>` (a branch named `<id>`),
   implement, tick every Done when line and write the `## Report`, `atelier
   submit`. A reviewer, in a thread that did not write the change, runs
-  `atelier review <id>` and `atelier verdict approve` or `changes`. The
-  implementer fixes and submits again, and once approved runs `atelier
-  merge`, which marks the item done.
+  `atelier review <id>` and `atelier verdict approve`, `conditional` or
+  `changes`. After `changes` the implementer fixes and submits again. After
+  `conditional` it fixes each open finding in a later commit, answers it
+  `fixed in <commit>`, and merges with no second round. Once approved it runs
+  `atelier merge`, which marks the item done.
 - A question the implementer cannot settle goes to the thread that started
   it, as advice. A finding it disputes is rebutted in the Report's
   Responses, and a fresh reviewer in the next round keeps or withdraws it; `atelier
@@ -59,8 +61,10 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
 ## Merge Policy
 
 - Nothing is committed on `master` directly. A branch merges on what it
-  holds: one that changes code needs an approving independent review of its
-  head; one that adds a mission or changes a plan needs two approving plan
+  holds: one that changes code needs an independent review that approves
+  it, and passing CI on its head. Code edits and base merges after the
+  approval need no new review, but an edit to the item's Goal, Done when or
+  Scope does; one that adds a mission or changes a plan needs two approving plan
   reviews; one that changes only records needs `atelier check` to pass on
   the merged tree. Only an item's branch may change code.
 - `atelier submit` pushes the branch and opens its pull request, so CI runs

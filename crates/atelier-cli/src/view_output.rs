@@ -791,7 +791,7 @@ fn led_line(entry: &Entry) -> String {
         facts.push("can start now".into());
     }
     if entry.status == Status::Approved && entry.needs.iter().any(Condition::requires_resubmit) {
-        facts.push("requirements need review".into());
+        facts.push("to be submitted again".into());
     }
     if let Some(on) = &entry.on {
         facts.push(format!("on {on}"));
