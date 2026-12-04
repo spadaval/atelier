@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ck4r
 title: Update eval harness graders and add deterministic conditional-approval scenarios
-status: open
+status: building
 mission: atelier-m17y
 labels: []
 priority: medium
 blocked_by:
 - atelier-8y7q
 - atelier-7mw8
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Abdecbf5f-00c8-4e0c-a13d-f00d41a033be%3Adelegate-task%3A2cbddeb1-2514-4fce-904e-03bdae840420
 ready: null
 trivial: null
 caused_by: null
