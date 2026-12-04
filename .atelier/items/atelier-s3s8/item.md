@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-s3s8
 title: Add atelier respond for item and plan findings
-status: changes_requested
+status: in_review
 mission: atelier-wrwr
 labels: []
 priority: high
@@ -40,7 +40,7 @@ Core response parsing/validation in `crates/atelier-core/` and the new `respond`
 What it does:
 
 - On an item's branch it answers a finding of that item with `--fixed [<commit>]`, `--rebutted '<fact>'` or `--not-built '<reason>'`, under `### Responses` in the Report. It refuses `--declined` and `--mission` there.
-- On a mission's branch or a backlog branch it answers a plan review's finding with `--fixed [<commit>]` or `--declined '<reason>'`, under a new top-level `## Plan responses` in `mission.md`. It refuses `--rebutted` and `--not-built` there. The mission is the one `--mission <id>` names, else the branch's own when it has a review of the finding's name, else the one mission in the checkout that has such a review file. It refuses when none or several do. In the base's checkout and on a detached HEAD it is refused by the same rules as any record change, which `ATELIER_SKIP` passes.
+- On a mission's branch or a backlog branch it answers a plan review's finding with `--fixed [<commit>]` or `--declined '<reason>'`, under a new top-level `## Plan responses` in `mission.md`. It refuses `--rebutted` and `--not-built` there. On a mission's own branch the mission is that one and no other, and `--mission` naming another is refused. On a backlog branch it is the one `--mission <id>` names, else the one mission in the checkout that has a review file of the finding's name; it refuses when none or several do. In the base's checkout and on a detached HEAD it is refused by the same rules as any record change, which `ATELIER_SKIP` passes.
 - It commits nothing. On an item that is building or has changes requested it points at `atelier submit`; otherwise it prints the `git commit` for the one file.
 
 Decisions I made that a reviewer should weigh:
@@ -65,7 +65,21 @@ Left to the mission's other items, as its plan splits the work:
 Verified:
 
 - `cargo fmt -- --check` and `cargo clippy --all-targets --locked -- -D warnings` pass.
-- `cargo nextest run --locked -p atelier-core -p atelier-cli`: 464 passed, 1 skipped. `cargo nextest run --locked -p atelier-desk`: 73 passed.
+- `cargo nextest run --locked -p atelier-core -p atelier-cli`: 468 passed, 1 skipped, after the round 1 fixes. `cargo nextest run --locked -p atelier-desk`: 73 passed in round 1; the fixes touch nothing the Desk reads.
 - `target/debug/atelier check` passes on this tree.
-- New tests: 5 unit tests in `body.rs` (placement, replacement beside malformed lines, duplicate removal, an unclosed fence, and `written(body, "Result")` staying false in both layouts), 1 core test in `crates/atelier-core/tests/records.rs` (plan answers through the store and `validate`), and 11 CLI tests in `crates/atelier-cli/tests/respond.rs`.
+- New tests: 6 unit tests in `body.rs` (placement, replacement beside malformed lines, duplicate removal, an unclosed fence, a hand-written answer kept byte for byte, and `written(body, "Result")` staying false in both layouts), 1 core test in `crates/atelier-core/tests/records.rs` (plan answers through the store and `validate`), and 14 CLI tests in `crates/atelier-cli/tests/respond.rs`.
 - By hand, in a scratch repository: the installed 0.8.0 binary ran `check` and `show` on a proposed mission that the new `respond` had written `## Plan responses` into. Both succeeded, `show` printed no Result, and the mission stayed proposed.
+
+Round 1 review, all four findings fixed in one commit:
+
+- 1-8n8c.1 holds. `Store::write_item` and `write_mission` pick the file from the record's front-matter `id`, and `respond` skips the planner's `save`, whose validation would have caught a mismatch. `respond` now refuses when the file it read does not name the ID it was read as, and touches neither file. Test: `a_record_that_names_another_id_is_not_answered_and_the_other_is_not_replaced`.
+- 1-8n8c.2 holds. A mission's branch now answers only its own plan's findings, with or without `--mission`. A backlog branch keeps the lookup across missions. Test: `a_missions_branch_answers_only_its_own_plans_findings`.
+- 1-8n8c.3 holds. The writers now return the body unchanged when the finding's one valid line already says the same, with or without the bullet. For `--fixed`, the command keeps the name the record's one answer already gives the same commit, so an abbreviation written by hand is not respelled. A different answer, or a finding answered twice, is still written in the tool's form. Tests: `an_answer_the_record_already_holds_stays_as_its_author_wrote_it` and the unit test `the_one_answer_that_already_says_so_stays_as_it_was_written`.
+- 1-8n8c.4 holds. The text is checked for CR and LF before it is trimmed, for all three text flags. The refusal tests cover a leading and trailing LF and a trailing CRLF, and check the record is untouched.
+
+### Responses
+
+- 1-8n8c.1: fixed in 47f44e0d9f45b9591a9d8bf8e1b9c2a9c80eed90
+- 1-8n8c.2: fixed in 47f44e0d9f45b9591a9d8bf8e1b9c2a9c80eed90
+- 1-8n8c.3: fixed in 47f44e0d9f45b9591a9d8bf8e1b9c2a9c80eed90
+- 1-8n8c.4: fixed in 47f44e0d9f45b9591a9d8bf8e1b9c2a9c80eed90
