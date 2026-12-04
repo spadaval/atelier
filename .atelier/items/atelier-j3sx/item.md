@@ -45,3 +45,7 @@ I checked the compatibility claim against a real 0.8.0 binary, built in debug fr
 For the lead: the rollout order is already broken on this host. `~/.cargo/bin/atelier` was installed at 2026-12-03 20:39 local time from `~/projects/atelier`. It reports 0.8.0, but its `verdict --help` offers `conditional`, so it was built after `2e556157f`. The Desk at `~/.local/share/atelier-desk/` is from 2026-11-22 and cannot read a conditional review. Any reviewer on this host can write `verdict: conditional` now, and once one merges, the running Desk will fail on this repository until it is reinstalled. I installed nothing. No `verdict: conditional` record is on `master` yet (`git grep` finds the string only in prose).
 
 Evidence on this branch: `cargo metadata --locked --format-version 1 > /dev/null`, `git diff --check` and `atelier check` pass. The last printed "Every record is valid: 299 items, 19 missions and config.toml."
+
+### Responses
+
+- 1-rprj.1: fixed in 06ecabee4
