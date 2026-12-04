@@ -20,7 +20,7 @@ use atelier_core::{
     items_of, list, mission_view, Entry, Filter, Judged, Located, Record, Repo, Skip, LIFECYCLE,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 
@@ -346,7 +346,7 @@ pub fn mission(repo: &mut Repo, id: &str) -> Result<Option<MissionPage>> {
         let changed = plan_changed_at(repo, id, &file.review.commit, &read_at)?;
         plan_reviews.push(review(file, &findings, &[], &[], &answers, changed)?);
     }
-    let plan_changes = plan_changes(repo, &view.mission)?;
+    let plan_changes = plan_changes(repo, &view.mission, &view.located)?;
     let rows = items.iter().map(|entry| item_row(entry, &view.located));
     let mut threads = agents(named_in_mission(dir), None);
     for entry in &items {
@@ -442,41 +442,77 @@ fn stop_commands(id: &str) -> Vec<String> {
 }
 
 /// Each unmerged change to the plan of the mission `located`, with the
-/// record on the branch that makes it and where its review stands as
-/// `merge` judges it ([`PlanChange`]): the branch that proposes the
-/// mission, and each branch that amends it once it is agreed. Which a
+/// mission's record on the branch that makes it and where its review
+/// stands as `merge` judges it ([`PlanChange`]): the branch that proposes
+/// the mission, and each branch that amends it once it is agreed. Which a
 /// branch does is `merge`'s rule, read from where the branch forked from
 /// the base: a mission the fork holds, and not as an old `draft`, is
 /// agreed, and a branch amends it when it changes its plan
 /// ([`plan_diff`]); until then the branch proposes it, its items part of
-/// its plan. A branch that changes none of the plan, or holds the mission
-/// dropped, is no plan change.
-fn plan_changes<'a>(
+/// its plan, so a branch that changes only an item of it, among `items`,
+/// changes its plan too. A branch that changes none of the plan, removes
+/// the mission or holds it dropped is no plan change. An item's own
+/// branch changes no plan, and `merge` refuses one that does: its
+/// standing says so.
+fn plan_changes(
     repo: &mut Repo,
-    located: &'a Located<MissionDir>,
-) -> Result<Vec<(&'a MissionDir, PlanStanding)>> {
+    located: &Located<MissionDir>,
+    items: &[Located],
+) -> Result<Vec<(MissionDir, PlanStanding)>> {
     let id = &located.id;
-    let own = located.branch.iter().filter(|branch| !branch.merged);
+    fn unmerged<R>(located: &Located<R>) -> impl Iterator<Item = (&str, &str)> {
+        let own = located.branch.iter().filter(|branch| !branch.merged);
+        (own.chain(&located.elsewhere)).map(|branch| (branch.name.as_str(), branch.tip.as_str()))
+    }
+    let mut branches: Vec<(&str, &str)> = unmerged(located).collect();
+    // While the base does not hold the mission agreed, a branch that
+    // touches an item of it may change its plan.
+    let on_base = |dir: &MissionDir| dir.mission.status != Stored::Draft;
+    if !located.base.as_ref().is_some_and(on_base) {
+        let of = |record: &ItemDir| record.item.mission.as_deref() == Some(id);
+        for item in items {
+            let on_branches = item.branch.iter().chain(&item.elsewhere);
+            let mut copies =
+                (item.base.iter()).chain(on_branches.filter_map(|b| b.record.as_ref()));
+            if copies.any(of) {
+                branches.extend(unmerged(item));
+            }
+        }
+    }
+    branches.sort();
+    branches.dedup_by_key(|(name, _)| *name);
     let mut found = Vec::new();
-    for branch in own.chain(&located.elsewhere) {
-        let Some(record) = &branch.record else {
+    for (name, tip) in branches {
+        let Some(record) = repo.mission_at(tip, id)? else {
             continue;
         };
         if record.mission.status == Stored::Dropped {
             continue;
         }
-        let fork = git::run(&repo.root, &["merge-base", &repo.base_tip, &branch.tip])?;
+        let fork = git::run(&repo.root, &["merge-base", &repo.base_tip, tip])?;
         let before = repo.mission_at(&fork, id)?;
-        let agreed = (before.as_ref()).is_some_and(|dir| dir.mission.status != Stored::Draft);
+        let agreed = before.as_ref().is_some_and(on_base);
         // An old draft on the base written open is its plan's first
         // agreement, whatever else changed.
-        let agrees = !agreed && before.is_some() && record.mission.status != Stored::Draft;
-        if !agrees && plan_diff(repo, id, (&fork, &branch.tip), !agreed)?.is_empty() {
+        let agrees = !agreed && before.is_some() && on_base(&record);
+        if !agrees && plan_diff(repo, id, (&fork, tip), !agreed)?.is_empty() {
             continue;
         }
-        let standing =
-            PlanChange::read(repo, record.clone(), agreed)?.standing(repo, &branch.tip)?;
-        found.push((record, plan_standing(&branch.name, standing)));
+        let change = PlanChange::read(repo, record.clone(), agreed)?;
+        let mut standing = plan_standing(name, change.standing(repo, tip)?);
+        // A branch named for an item it holds is that item's.
+        let item = match repo.config.named(&local_name(repo, name)) {
+            Some(Named::Record(item)) if item != *id => repo.item_at(tip, &item)?.map(|_| item),
+            _ => None,
+        };
+        if let Some(item) = item {
+            standing.ready = false;
+            standing.refused = Some(format!(
+                "It is on the branch of item {item}, and an item's branch changes no plan: `atelier merge` refuses it there, whatever its reviews. {} on a backlog branch.",
+                if agreed { "An amendment goes" } else { "A plan is changed on its mission's branch or" },
+            ));
+        }
+        found.push((record, standing));
     }
     Ok(found)
 }
@@ -516,6 +552,7 @@ fn plan_standing(branch: &str, standing: atelier_core::plan::PlanStanding) -> Pl
         unanswered,
         changed: standing.changed,
         ready,
+        refused: None,
     }
 }
 
@@ -1118,7 +1155,7 @@ pub fn proposed(repo: &mut Repo, name: &str) -> Result<Option<ProposedRepo>> {
         if agreed.is_none() {
             plan_branches.extend(source.clone());
         }
-        let changes = plan_changes(repo, located)?;
+        let changes = plan_changes(repo, located, &records.items)?;
         // An agreed mission's own unmerged branch is no branch of
         // `Located::changes`, so what it does beside amending is noted
         // here.
@@ -1157,12 +1194,16 @@ pub fn proposed(repo: &mut Repo, name: &str) -> Result<Option<ProposedRepo>> {
                 standing: None,
             });
         }
+        // Each is the mission as its branch holds it: its title there,
+        // and that branch.
         for (record, change) in changes {
+            let items = items_of(&dir.mission.id, &records.entries);
+            let branch = Some(change.branch.clone());
             plans.push(ProposedPlan {
-                mission: row.clone(),
+                mission: mission_row(&record, &items, row.in_progress, row.state, branch)?,
                 amends: change.amendment,
                 pull_request: None,
-                round: round(record),
+                round: round(&record),
                 standing: Some(change),
             });
         }
@@ -1317,7 +1358,24 @@ pub fn motion(repo: &mut Repo, name: &str) -> Result<Option<MotionRepo>> {
 /// each split round of a plan's review, and each plan finding declined.
 pub fn disputed(repo: &mut Repo, name: &str) -> Result<Option<DisputedRepo>> {
     let records = Records::read(repo)?;
-    let found = disputes(&records.items, &records.missions, None)?;
+    // Each mission's record that counts, and its record on each unmerged
+    // branch that changes its plan: a round of review or a decline there
+    // is a dispute before its branch merges. What both copies hold is
+    // listed once.
+    let mut missions = records.missions.clone();
+    for located in &records.located {
+        let changes = plan_changes(repo, located, &records.items)?;
+        missions.extend(changes.into_iter().map(|(record, _)| record));
+    }
+    let mut found = disputes(&records.items, &missions, None)?;
+    let mut seen = BTreeSet::new();
+    (found.plans).retain(|split| {
+        let names: Vec<String> = split.reviews.iter().map(|r| r.0.to_string()).collect();
+        seen.insert((split.mission.clone(), split.round, names))
+    });
+    let mut seen = BTreeSet::new();
+    (found.declined)
+        .retain(|(mission, finding, _)| seen.insert((mission.clone(), finding.to_string())));
     let reviewer_of = |item: &ItemDir, review: &atelier_core::model::ReviewName| {
         let file = item.reviews.iter().find(|r| r.name == *review)?;
         let identity = file.review.reviewers.holder()?.to_string();
@@ -1362,7 +1420,10 @@ pub fn disputed(repo: &mut Repo, name: &str) -> Result<Option<DisputedRepo>> {
         .collect();
     let mut declined = Vec::new();
     for (mission, finding, reason) in found.declined {
-        let dir = records.missions.iter().find(|m| m.mission.id == mission);
+        let reviewed = |dir: &&MissionDir| {
+            dir.mission.id == mission && dir.reviews.iter().any(|r| r.name == finding.review)
+        };
+        let dir = missions.iter().find(reviewed);
         let file = dir.and_then(|dir| dir.reviews.iter().find(|r| r.name == finding.review));
         let raised = file.and_then(|file| {
             let identity = file.review.reviewers.holder()?.to_string();

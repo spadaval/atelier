@@ -60,6 +60,9 @@ test("the mission page shows the title, status and counts atelier show prints", 
   const finding = (title: string) => overview.locator(".findings > li").filter({ hasText: title });
   await expect(finding("The Outcome names no host")).toContainText("Fixed in 0f1e2d3c, by the planner's answer");
   await expect(finding("Add a database")).toContainText("Declined by the planner: Records are the store");
+  // A later round kept the declined finding. It advises: the answer stands, and the advice is its own row.
+  await expect(finding("Add a database")).not.toContainText("Open");
+  await expect(finding("The database is still missing")).toContainText("Open, kept from 2-pl4n.3");
   // An amendment of the agreed plan waits on another branch: what counts, and what it waits for.
   const change = overview.getByTestId("plan-change");
   await expect(change.getByTestId("standing")).toHaveText("waits for 1 answer");
@@ -218,7 +221,7 @@ test("the inbox lists every repository's needs-human items by mission, its propo
 test("the proposed page lists each plan with its branch, pull request, round and what its merge waits for, and record changes by branch", async ({ page }) => {
   await load(page, "/proposed");
   const plans = page.getByTestId("plan");
-  await expect(plans).toHaveCount(3);
+  await expect(plans).toHaveCount(4);
   await expect(plans.nth(2)).toContainText("amends an agreed mission");
   await expect(plans.first()).toContainText("origin/atelier-295u");
   await expect(plans.first()).toContainText("round 1: approved, changes asked");
@@ -229,6 +232,9 @@ test("the proposed page lists each plan with its branch, pull request, round and
   await expect(plans.nth(1).getByTestId("standing")).toHaveText("waits for 2 more reviews");
   await expect(plans.nth(2).getByTestId("standing")).toHaveText("ready to merge");
   await expect(plans.nth(2)).toContainText("Round 4: 1 of 1 verdicts counted");
+  // A plan change on an item's branch has its review and still cannot merge there.
+  await expect(plans.nth(3).getByTestId("standing")).toHaveText("cannot merge from this branch");
+  await expect(plans.nth(3)).toContainText("It is on the branch of item atelier-u1ko, and an item's branch changes no plan");
   const change = page.getByTestId("change");
   await expect(change).toContainText("origin/backlog/file-bugs");
   await expect(change).toContainText("atelier-n3w1 added: Fix the fetch timer");

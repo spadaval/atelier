@@ -321,8 +321,13 @@ below suggest:
   reason, and what of the plan changed since the review that counts. A
   plan finding the planner answered shows as closed on every page: "Fixed
   in `<commit>`, by the planner's answer", or "Declined by the planner:
-  `<reason>`" in the colour of a matter to read. The answer on the finding
-  that ends a chain of rounds decides what the chain shows.
+  `<reason>`" in the colour of a matter to read. The answer stands on the
+  finding it addresses whatever a later round says of it: a later round
+  advises, and its finding is its own row, open until the planner answers
+  it. A later round that confirms the fix is named beside the answer. A
+  change `merge` refuses on its branch, an item's, says "cannot merge from
+  this branch" with the reason, and not what it waits for. A proposed
+  plan's banner says what its merge waits for, or that it can merge now.
 - A proposed plan's own documents are read with `at` set to `read_at`, the
   tip of its branch; any other Markdown file at the base's tip.
 - An item's Decisions section, from before `escalate` was removed, is shown
@@ -1078,10 +1083,15 @@ its merge. The Desk does not restate the rule. It finds the change as
 `merge` does and asks `atelier_core::plan` for the rest: a branch changes a
 plan when `plan_diff` between its fork from the base and its tip is not
 empty, or when it writes a draft plan open, and the change is an amendment
-when the mission at the fork was already agreed. `PlanChange::read(..)`
-`.standing(..)` then gives every field. `merge`'s own function for the
-first step, `plans_changed`, is private to `atelier-cli`, so the Desk
-composes the same core calls.
+when the mission at the fork was already agreed. The branches looked at
+are each unmerged one that touches the mission's directory, and, while
+the base does not hold the mission agreed, each that touches one of its
+items, which are part of its plan until then. The mission is read from
+that branch's tip, so two amendments each show their own title.
+`PlanChange::read(..)` `.standing(..)` then gives every field but
+`refused`. `merge`'s own function for the first step, `plans_changed`, is
+private to `atelier-cli`, so the Desk composes the same core calls
+(atelier-lmwb moves it into core).
 
 | Field | Given by |
 | --- | --- |
@@ -1091,7 +1101,8 @@ composes the same core calls.
 | `counted`, `required` | `PlanStanding::counted` and `required`: two for a proposal, one for an amendment |
 | `fixed`, `declined[] {name, title, reason}`, `unanswered[] {name, title}` | That round's fix-now findings (`Finding::needs_plan_response`) by the planner's answer (`PlanResponse`): how many were fixed, each declined with the reason, and each with no answer, which holds the merge |
 | `changed[]` | `PlanStanding::changed`: what of the plan changed since the first review that counts. It needs no new review |
-| `ready` | `PlanStanding::ready`: whether `merge` would find the reviews and answers complete. CI and the merge checks are `merge`'s alone |
+| `ready` | `PlanStanding::ready`: whether `merge` would find the reviews and answers complete. CI and the merge checks are `merge`'s alone. False where `refused` is set |
+| `refused` | Why `merge` refuses the change on this branch whatever its reviews and answers: the branch is an item's own (named for an item it holds), and an item's branch changes no plan. Absent otherwise |
 
 ### `GET /api/motion`
 
@@ -1114,7 +1125,11 @@ response's `t3` says which.
 
 `repos[]`, each with `repo`, `commit`, `error` and what
 `atelier_core::disputes(&items, &missions, None)` gives, which `atelier list
---disputed` prints:
+--disputed` prints. `missions` holds each mission's record that counts
+and its record on each unmerged branch that changes its plan (a plan
+standing's branch, above), so a round split or a finding declined on an
+amendment's branch is listed before that branch merges. What two copies
+both hold is listed once.
 
 | Field | Given by |
 | --- | --- |

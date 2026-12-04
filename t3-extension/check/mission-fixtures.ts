@@ -148,7 +148,8 @@ const runningItems = [
 
 export const scenarios: Record<string, Scenario> = {
   // An item labelled needs-human, a reviewer quiet for 47 minutes, and two live threads still changing.
-  // Two branches amend its plan: one reviewed with a finding its planner has not answered, one ready.
+  // Three branches amend its plan: one reviewed with a finding its planner has not answered, one
+  // ready, and one an item's own, where merge refuses a plan change whatever its reviews.
   "needs-you": scenario(
     {
       ...mission("atelier-rm01", "Make the mission page say what needs you", "open", runningItems, [
@@ -158,7 +159,11 @@ export const scenarios: Record<string, Scenario> = {
         agent("thread:merging", "implementer", "atelier-r004", true),
         agent("thread:ended", "implementer", "atelier-r005", false),
       ]),
-      plan_changes: [standing("origin/atelier-rm01", true, 1, 1), standing("origin/backlog/rm01-scope", true, 1, 0)],
+      plan_changes: [
+        standing("origin/atelier-rm01", true, 1, 1),
+        standing("origin/backlog/rm01-scope", true, 1, 0),
+        { ...standing("origin/atelier-r003", true, 1, 0), ready: false, refused: "It is on the branch of item atelier-r003, and an item's branch changes no plan." },
+      ],
     },
     [event("atelier-rm01", "merged", 300), event("atelier-r005", "started", 240), event("atelier-r005", "merged", 120)],
     [

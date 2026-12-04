@@ -59,7 +59,7 @@ function ChangedSince({ review, plan }: { review: Review; plan?: boolean }) {
 /** Whether a plan change can merge, as a tag: `ready to merge`, or what it waits for. */
 export function StandingTag({ standing }: { standing: PlanStanding }) {
   return (
-    <span className={`tag ${standing.ready ? "ok" : ""}`} data-testid="standing">
+    <span className={`tag ${standing.ready ? "ok" : standing.refused ? "bad" : ""}`} data-testid="standing">
       {standingWords(standing)}
     </span>
   );
@@ -79,6 +79,7 @@ export function PlanChanges({ changes }: { changes: PlanStanding[] }) {
         <p className="round">
           <StandingTag standing={s} /> {s.amendment ? "An amendment of this plan" : "This plan"} is on <span className="mono">{s.branch}</span>. Round {s.round}: {standingCounts(s)}.
         </p>
+        {s.refused ? <p className="sub">{s.refused}</p> : null}
         {left.length + s.unanswered.length + s.declined.length > 0 ? (
           <ul className="changes">
             {left.map((r) => (

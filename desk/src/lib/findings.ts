@@ -85,9 +85,11 @@ function carrying(f: FindingRow, was: string): Fate {
 /**
  * The fate of every finding in an item's or a plan's reviews, by name.
  * A finding a later round carries takes its fate from the end of that
- * chain; one that carries another says so. In a plan's reviews, where a
- * round after the first only advises, the planner's answer to the finding
- * that ends the chain is its fate: fixed, or declined.
+ * chain; one that carries another says so. In a plan's reviews a round
+ * after the first only advises, so the planner's answer to a finding is
+ * that finding's fate whatever a later round says of it: the later
+ * finding is advice, shown on its own row with its own answer or none. A
+ * later round that confirms the fix is named with it.
  */
 export function findingFates(reviews: Review[]): Map<string, Fate> {
   const all = placed(reviews);
@@ -95,6 +97,11 @@ export function findingFates(reviews: Review[]): Map<string, Fate> {
   for (const p of all) {
     const f = p.finding;
     const end = lastCarrier(all, p);
+    if (f.answer) {
+      const confirmedIn = end && end.finding.now === "fixed" && end.finding.decided === null ? end.round : null;
+      fates.set(f.name, f.answer.kind === "fixed" && confirmedIn !== null ? { words: `Fixed in ${shortCommit(f.answer.commit)}, confirmed in round ${confirmedIn}`, tone: "ok" } : answered(f.answer));
+      continue;
+    }
     const last = end?.finding ?? f;
     if (last.discharged_in) {
       fates.set(f.name, { words: `Fixed in ${shortCommit(last.discharged_in)}, no second review`, tone: "ok" });

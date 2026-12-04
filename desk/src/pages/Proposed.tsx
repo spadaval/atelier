@@ -74,6 +74,7 @@ function RepoProposed({ repo, many }: { repo: ProposedRepo; many: boolean }) {
                       <StandingTag standing={p.standing} /> Round {p.standing.round}: {standingCounts(p.standing)}
                     </span>
                   ) : null}
+                  {p.standing?.refused ? <span className="sub">{p.standing.refused}</span> : null}
                 </span>
               </div>
             ))}

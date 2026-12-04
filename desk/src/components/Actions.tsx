@@ -133,7 +133,11 @@ export function StopControl({ repo, page }: { repo: string; page: MissionPage })
     <div className="go-note" data-testid="stop">
       {!stopped ? (
         <p>
-          <b>This plan is proposed.</b> It merges once two reviewers approve it, and its items start after that. Stop it if it should not go ahead.
+          <b>This plan is proposed.</b>{" "}
+          {page.plan_changes.some((s) => !s.amendment && s.ready)
+            ? "Its reviews and its planner's answers are complete, so it can merge now"
+            : "It merges once two reviewers have given a verdict on its first round and its planner has answered each finding they asked to fix"}
+          , and its items start after that. Stop it if it should not go ahead.
           {!page.can_stop ? " The Desk cannot publish a stop in this repository, so stop it from its planner's checkout with atelier drop." : null}
         </p>
       ) : null}

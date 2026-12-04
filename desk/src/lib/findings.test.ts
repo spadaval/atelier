@@ -52,22 +52,33 @@ describe("fixedInReview", () => {
     expect(fate(reviews, "2-bbbb.1")).toBe("Fixed in ab123456, no second review");
   });
 
-  it("closes a plan finding by its planner's answer, which a later round's own word of it replaces", () => {
+  it("closes a plan finding by its planner's answer, whatever a later, advising round says of it", () => {
     const fixedBy = { kind: "fixed", commit: "ab1234567890abcdef" } as const;
     const declined = { kind: "declined", reason: "Out of scope" } as const;
     const answered = [round(1, [finding("1-aaaa.1", { answer: fixedBy }), finding("1-aaaa.2", { answer: declined })])];
     expect(fate(answered, "1-aaaa.1")).toBe("Fixed in ab123456, by the planner's answer");
     expect(fate(answered, "1-aaaa.2")).toBe("Declined by the planner: Out of scope");
     expect(fixed(answered)).toEqual([]);
-    // A later round that looked again says more than the answer does.
+    // A later round that confirms the fix is named beside the answer.
     const confirmed = [...answered, round(2, [finding("2-bbbb.1", { was: "1-aaaa.1", now: "fixed" })])];
-    expect(fate(confirmed, "1-aaaa.1")).toBe("Fixed, confirmed in round 2");
-    // Kept by an advising round, the carrying finding is the one the planner answers.
-    const kept = [...answered, round(2, [finding("2-bbbb.1", { was: "1-aaaa.2", now: "kept", open: true })])];
-    expect(fate(kept, "1-aaaa.2")).toBe("Open, kept in round 2");
-    const answeredAgain = [...answered, round(2, [finding("2-bbbb.1", { was: "1-aaaa.2", now: "kept", answer: declined })])];
-    expect(fate(answeredAgain, "1-aaaa.2")).toBe("Declined by the planner: Out of scope");
-    expect(fate(answeredAgain, "2-bbbb.1")).toBe("Declined by the planner: Out of scope");
+    expect(fate(confirmed, "1-aaaa.1")).toBe("Fixed in ab123456, confirmed in round 2");
+    expect(fate(confirmed, "2-bbbb.1")).toBe("Confirms 1-aaaa.1 fixed");
+    // A later round that keeps an answered finding advises: the answer stands on the finding it
+    // addresses, declined or fixed, and the advice is open on its own row until it is answered.
+    for (const [name, words] of [
+      ["1-aaaa.1", "Fixed in ab123456, by the planner's answer"],
+      ["1-aaaa.2", "Declined by the planner: Out of scope"],
+    ]) {
+      const kept = [...answered, round(2, [finding("2-bbbb.1", { was: name, now: "kept", open: true })])];
+      expect(fate(kept, name)).toBe(words);
+      expect(fate(kept, "2-bbbb.1")).toBe(`Open, kept from ${name}`);
+      const answeredAgain = [...answered, round(2, [finding("2-bbbb.1", { was: name, now: "kept", answer: { kind: "declined", reason: "Still out of scope" } })])];
+      expect(fate(answeredAgain, name)).toBe(words);
+      expect(fate(answeredAgain, "2-bbbb.1")).toBe("Declined by the planner: Still out of scope");
+    }
+    // An answer to the advice alone shows on the finding it carries too, which has none of its own.
+    const lateAnswer = [round(1, [finding("1-aaaa.1")]), round(2, [finding("2-bbbb.1", { was: "1-aaaa.1", now: "kept", answer: declined })])];
+    expect(fate(lateAnswer, "1-aaaa.1")).toBe("Declined by the planner: Out of scope");
   });
 
   it("leaves out a finding a later round carries as decided", () => {

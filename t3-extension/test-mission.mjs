@@ -86,6 +86,7 @@ try {
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-plan-change]')].map(n => text(n))`), [
       'An amendment of its plan on origin/atelier-rm01 waits for one answer from its planner.',
       'An amendment of its plan on origin/backlog/rm01-scope is ready to merge.',
+      "An amendment of its plan on origin/atelier-r003 cannot merge there, on an item's branch.",
     ]);
     assert.deepEqual(await rows('needs-you'), ['item:atelier-r001', 'thread:thread:quiet']);
     assert.match(await read(`text(p.querySelector('[data-row="item:atelier-r001"]'))`), /atelier-r001 is labelled needs-human\. One item waits behind it\.Open item$/);

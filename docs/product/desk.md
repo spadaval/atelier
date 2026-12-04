@@ -27,8 +27,9 @@ at a desktop for planning and on a phone for checking in and answering.
 In order of importance:
 
 1. **See and stop.** Nothing asks for their go-ahead: a mission starts from a
-   conversation with them, its plan merges once two reviewers approve it, and
-   its items start after that. So the Desk shows them what is proposed and
+   conversation with them, its plan merges once two reviewers have given a
+   verdict on it and its planner has answered each finding they asked to
+   fix, and its items start after that. So the Desk shows them what is proposed and
    what is in motion and who is doing it, across every repository, tells them
    when a plan is proposed and when it merges, and lets them stop a mission
    with their reason. A mission's why, outcome, design and documents are on one
@@ -91,7 +92,7 @@ In order of importance:
   one on an amendment, and the planner's answer to each fix-now finding of
   that round. Later rounds advise. A plan finding the planner answered is
   shown closed, as fixed in a commit or as declined with the reason, and
-  not as open for good.
+  not as open for good, whatever a later round says of it.
 - **An item's reviews** show whether a reviewer approved it, approved it
   conditionally, or asked for changes. An approved item with open conditions
   says how many fixes remain and how many wait on the lead. After merge, each
@@ -109,7 +110,8 @@ In order of importance:
 - **Proposed**: every proposed plan and every amendment of an agreed one,
   with its branch, pull request and last round's verdicts, and where it
   stands for its merge: how many verdicts count of those it needs, and how
-  many of the round's findings are fixed, declined and unanswered. Every
+  many of the round's findings are fixed, declined and unanswered. A plan
+  change on an item's branch says it cannot merge from there. Every
   other branch that changes records is listed with what it adds, changes or
   drops. A plan dropped on its branch is not proposed.
 - **In motion**: every started item, read from its branch, with the thread
@@ -118,7 +120,8 @@ In order of importance:
 - **Disputed**: what `atelier list --disputed` gives: each rebutted finding
   and what the next round made of it, each plan-review round whose
   reviewers disagreed, and each plan finding its planner declined, with the
-  reason, with each side's model where the review or T3 Code names it.
+  reason, including those on an amendment's branch that has not merged,
+  with each side's model where the review or T3 Code names it.
 - **Inbox**: proposed plans they may stop, threads waiting on a person,
   needs-human items, and the plans proposed and merged lately.
 - **Agents**: T3 Code's live threads and what each holds.

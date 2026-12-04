@@ -55,4 +55,10 @@ changed: Array<string>,
  * Whether `merge` would find its reviews and answers complete. CI
  * and the merge checks are judged by `merge` alone.
  */
-ready: boolean, };
+ready: boolean,
+/**
+ * Why `merge` refuses the change where it is, whatever its reviews
+ * and answers: it is on an item's branch, which changes no plan.
+ * `ready` is then false.
+ */
+refused?: string, };
