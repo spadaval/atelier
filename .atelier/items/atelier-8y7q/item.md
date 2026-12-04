@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8y7q
 title: Add Verdict::Conditional and conditional merge verification in core and CLI
-status: in_review
+status: approved
 mission: atelier-m17y
 labels: []
 priority: high
