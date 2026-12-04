@@ -128,8 +128,8 @@ fn a_rebuttal_the_next_reviewer_keeps_has_had_its_one_try_until_a_reviewer_lower
     assert!(
         status.contains(&format!(
             "  [ ] Finding {carrier} (fix now): No period (a reviewer kept its rebuttal, and a \
-             rebuttal gets one try: fix it, or answer it `not built: <reason>` for your mission's \
-             lead to rule on)\n"
+             rebuttal gets one try: fix it, or answer it with `atelier respond {carrier} \
+             --not-built '<reason>'` for your mission's lead to rule on)\n"
         )),
         "{status}"
     );

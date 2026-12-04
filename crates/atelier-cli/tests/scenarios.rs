@@ -862,11 +862,13 @@ fn a_verdict_needs_its_finding_state_and_commits_the_file_with_the_status() {
     );
     assert!(
         status.contains(&format!(
-            "Answer each finding with one line under `### Responses` in the Report, and nothing \
-             else there: `{stem}.1: fixed in <commit>`; `{stem}.1: rebutted: <fact>` where it is \
-             wrong, which the next round's reviewer keeps or withdraws; or `{stem}.1: not built: \
-             <reason>` where it is real and not worth building, which takes it to your mission's \
-             lead, who rules on it.\n"
+            "Answer each finding with `atelier respond`, which writes its line under `### \
+             Responses` in the Report: `atelier respond {stem}.1 --fixed` once its fix is \
+             committed, which names the last commit, or the one given after `--fixed`; `atelier \
+             respond {stem}.1 --rebutted '<fact>'` where it is wrong, which the next round's \
+             reviewer keeps or withdraws; or `atelier respond {stem}.1 --not-built '<reason>'` \
+             where it is real and not worth building, which takes it to your mission's lead, who \
+             rules on it.\n"
         )),
         "{status}"
     );
@@ -1087,13 +1089,13 @@ fn later_rounds_carry_each_open_finding_under_its_latest_name_until_it_closes() 
     assert!(
         status.contains(&format!(
             "  [ ] Finding {second}.1 (fix now): No period (a reviewer kept its rebuttal, and a \
-             rebuttal gets one try: fix it, or answer it `not built: <reason>` for your mission's \
-             lead to rule on)\n"
+             rebuttal gets one try: fix it, or answer it with `atelier respond {second}.1 \
+             --not-built '<reason>'` for your mission's lead to rule on)\n"
         )),
         "{status}"
     );
     assert!(
-        status.contains("rebutted: <fact>` where it is wrong, which the next round's reviewer keeps or withdraws;"),
+        status.contains("--rebutted '<fact>'` where it is wrong, which the next round's reviewer keeps or withdraws;"),
         "{status}"
     );
     assert!(!status.contains(&format!("{first}.1")), "{status}");

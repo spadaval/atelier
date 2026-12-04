@@ -1220,12 +1220,7 @@ pub fn author(id: &str, caller: &Thread, checkout: Option<&Path>) -> String {
 }
 
 fn response(response: Option<&Response>) -> String {
-    match response {
-        Some(Response::Fixed { commit, .. }) => format!("fixed in {commit}"),
-        Some(Response::Rebutted { fact, .. }) => format!("rebutted: {fact}"),
-        Some(Response::NotBuilt { reason, .. }) => format!("not built: {reason}"),
-        None => "none in the Report".into(),
-    }
+    response.map_or("none in the Report".into(), Response::reply)
 }
 
 /// Whether the author answered `carried` `not built`, so it waits on the
@@ -1847,7 +1842,7 @@ pub fn verdict_recorded(
 ) -> String {
     let to = match verdict {
         Verdict::Approve => "to merge",
-        Verdict::Conditional => "to make each fix your file holds open in a commit after this one, answer the finding `fixed in <commit>`, and run `atelier merge`, with no second round of review; a finding it rebuts instead goes to a fresh reviewer with `atelier submit`",
+        Verdict::Conditional => "to make each fix your file holds open in a commit after this one, answer each with `atelier respond <finding> --fixed`, commit that, and run `atelier merge`, with no second round of review; a finding it rebuts instead goes to a fresh reviewer with `atelier submit`",
         Verdict::Changes => "to answer your open findings",
     };
     let implementer = implementer.map_or("nobody yet".to_string(), |t| t.to_string());

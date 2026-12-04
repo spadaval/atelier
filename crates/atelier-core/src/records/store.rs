@@ -1,5 +1,6 @@
 use crate::model::{
-    Config, Decision, Finding, Item, Mission, Response, Review, ReviewName, Settlement,
+    Config, Decision, Finding, Item, Mission, Now, PlanResponse, Recommendation, Response, Review,
+    ReviewName, Settlement,
 };
 use crate::records::{body, document, ids, Problem};
 use serde::de::DeserializeOwned;
@@ -237,6 +238,14 @@ impl ItemDir {
             .collect()
     }
 
+    /// Writes `response` into the body as the one answer to its finding,
+    /// under `### Responses` in the Report, leaving every other line as it
+    /// is; false, with nothing changed, when it would not read back.
+    pub fn respond(&mut self, response: &Response) -> bool {
+        let written = body::respond(&self.item.body, response);
+        written.map(|body| self.item.body = body).is_some()
+    }
+
     /// The fix-now findings no later round or decision has closed, nor
     /// a merge that met them as conditions of a conditional approval
     /// ([`crate::conditional::discharged`]).
@@ -273,6 +282,44 @@ impl MissionDir {
     /// Every finding of every plan review, oldest round first.
     pub fn findings(&self) -> Result<Vec<Finding>, Problem> {
         findings(&self.reviews)
+    }
+
+    /// The lines of `## Plan responses` that read;
+    /// [`MissionDir::malformed_responses`] has the others.
+    pub fn responses(&self) -> Vec<PlanResponse> {
+        let lines = body::plan_responses(&self.mission.body);
+        lines.into_iter().filter_map(Result::ok).collect()
+    }
+
+    /// A problem for each line of `## Plan responses` that is no response.
+    pub fn malformed_responses(&self) -> Vec<Problem> {
+        body::plan_responses(&self.mission.body)
+            .into_iter()
+            .filter_map(Result::err)
+            .map(|message| Problem::new(&self.path, body::PLAN_RESPONSES, message))
+            .collect()
+    }
+
+    /// Writes `response` into the body as the one answer to its finding,
+    /// under `## Plan responses`, leaving every other line as it is; false,
+    /// with nothing changed, when it would not read back.
+    pub fn respond(&mut self, response: &PlanResponse) -> bool {
+        let written = body::respond_plan(&self.mission.body, response);
+        written.map(|body| self.mission.body = body).is_some()
+    }
+
+    /// The findings of its plan reviews that a planner answers: each
+    /// recommended fix now, but one that only records an earlier finding as
+    /// fixed or withdrawn. What a later round makes of one takes it out of
+    /// none: a round after the first advises, so the planner's answer to a
+    /// finding is owed whatever a later reviewer said of it.
+    pub fn answerable(&self) -> Result<Vec<Finding>, Problem> {
+        let closes = |finding: &Finding| {
+            matches!(finding.now, Some(Now::Fixed | Now::Withdrawn)) || finding.decided.is_some()
+        };
+        let mut findings = self.findings()?;
+        findings.retain(|f| f.recommendation == Recommendation::FixNow && !closes(f));
+        Ok(findings)
     }
 }
 

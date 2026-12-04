@@ -1,6 +1,6 @@
 use atelier_core::model::{
-    is_deferred, ForgeProvider, MissionStatus, Now, Outcome, Recommendation, Response, Settlement,
-    Status, Thread, Verdict,
+    is_deferred, ForgeProvider, MissionStatus, Now, Outcome, PlanResponse, Recommendation,
+    Response, Settlement, Status, Thread, Verdict,
 };
 use atelier_core::records::create_review;
 use atelier_core::records::{
@@ -1319,4 +1319,84 @@ fn a_malformed_response_is_a_problem_and_hides_no_other() {
     let dir = load(&files, "atelier-06jc");
     assert_eq!(dir.responses().len(), 2);
     assert_eq!(dir.malformed_responses().len(), 1);
+}
+
+#[test]
+fn a_plan_answer_is_kept_in_a_section_of_its_own_and_checked_against_the_plan_reviews() {
+    const MISSION_FILE: &str = "missions/atelier-icv4/mission.md";
+    const FIRST: &str = "missions/atelier-icv4/reviews/1-p1an.md";
+    const SECOND: &str = "missions/atelier-icv4/reviews/2-n3xt.md";
+    let review = REVIEW_1.replace("Taken: atelier-n3w1 by t3-gardener\n", "");
+    let mut files = example();
+    files.push((FIRST, review));
+    let files: Vec<(&str, &str)> = files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    let dir = atelier(&files);
+    let store = Store::new(dir.path());
+    let read = || store.mission("atelier-icv4").unwrap();
+    let answerable = |mission: &atelier_core::records::MissionDir| -> Vec<String> {
+        let findings = mission.answerable().unwrap();
+        findings.iter().map(|f| f.name.to_string()).collect()
+    };
+
+    // The fix-now finding is the one a planner answers.
+    let mut mission = read();
+    assert_eq!(answerable(&mission), ["1-p1an.1"]);
+    let answer = PlanResponse::Declined {
+        finding: "1-p1an.1".parse().unwrap(),
+        reason: "the brief names its Scope".into(),
+    };
+    assert!(mission.respond(&answer));
+    store.write_mission(&mission.mission).unwrap();
+    let text = fs::read_to_string(dir.path().join(MISSION_FILE)).unwrap();
+    assert!(
+        text.ends_with(
+            "\n## Plan responses\n\n- 1-p1an.1: declined: the brief names its Scope\n\n## Result\n"
+        ),
+        "{text}"
+    );
+    // Read back, it is an answer and no Result, and the tree is valid.
+    let mission = read();
+    assert_eq!(mission.responses(), std::slice::from_ref(&answer));
+    assert!(!mission.result_written());
+    assert_eq!(
+        validate(&store.items().unwrap(), std::slice::from_ref(&mission)),
+        []
+    );
+    // The same answer again changes nothing in the record.
+    let mut again = read();
+    assert!(again.respond(&answer));
+    assert_eq!(again.mission, mission.mission);
+
+    // A later round that says it is fixed takes it from no planner.
+    let second = REVIEW_2
+        .replace("Was: 1-k3fa.1\nNow: kept", "Was: 1-p1an.1\nNow: fixed")
+        .replace("\n## Finding 3: Not worth it\nRecommendation: defer\n\nDropped by t3-gardener: the code it names is gone\n", "");
+    fs::write(dir.path().join(SECOND), second).unwrap();
+    assert_eq!(answerable(&read()), ["1-p1an.1", "2-n3xt.2"]);
+
+    // A line of no form, and one for no finding, are each a problem, and
+    // the answer beside them is still read.
+    let by_hand = text.replace(
+        "\n\n## Result\n",
+        "\n- 1-p1an.2 declined, more or less\n- 3-zzzz.1: fixed in abc1234\n\n## Result\n",
+    );
+    fs::write(dir.path().join(MISSION_FILE), by_hand).unwrap();
+    let mission = read();
+    assert_eq!(mission.responses().len(), 2);
+    assert_eq!(mission.responses()[0], answer);
+    let problems = validate(&[], std::slice::from_ref(&mission));
+    let shown: Vec<String> = problems.iter().map(|p| p.to_string()).collect();
+    assert_eq!(problems.len(), 2, "{shown:#?}");
+    assert!(
+        problems.iter().all(|p| p.field == "Plan responses"),
+        "{shown:#?}"
+    );
+    assert!(
+        shown[0].contains("`- 1-p1an.2 declined, more or less` is not `<finding>: fixed in <commit>` or `<finding>: declined: <reason>`"),
+        "{shown:#?}"
+    );
+    assert!(
+        shown[1].contains("`3-zzzz.1` names no finding of this mission's plan reviews"),
+        "{shown:#?}"
+    );
 }
