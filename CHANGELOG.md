@@ -131,9 +131,12 @@ conditional` last. In order:
 - `roles/implementer.md` has a Conditional Approval section: commit each
   fix after the verdict, answer `fixed in <commit>`, and run `atelier merge`.
   Rebut a wrong condition and run `atelier submit`, or answer `not built`
-  for the lead. It also tells an implementer to ask the lead to shrink or
-  rewrite a Done when line that turns out much bigger than the Goal
-  justifies.
+  for the lead. An implementer also asks the lead to shrink or rewrite a
+  Done when line that turns out much bigger than the Goal justifies, and to
+  split a non-trivial blocking bug in shared fixtures, harnesses or platform
+  code into its own `enabler` item, or files a large tangential one as a new
+  item and moves on. A fix in round 2 or later fixes the underlying
+  invariant and checks sibling code paths, not only the cited case.
 - `SKILL.md` is shorter (521 to 403 words): the rules for working with the
   human moved to `roles/planner.md` and `procedures/garden.md`, and
   Independent Review keeps its core rule plus one sentence on conditional
@@ -142,23 +145,49 @@ conditional` last. In order:
   verdict, which fought its Severity rule against nits, and says `Shrink:`
   also applies to a Done when line that asks for more than the Outcome
   needs. The test for `conditional` lives in the review brief, not here.
-- `roles/lead.md` adds a parallelism cost check, a breaker for an item that
-  bounces twice, a Drift Check and Lead Refresh for long missions, and
-  Closing the Mission: verify each Success criteria line on the base before
-  `atelier close`. A lead merges a conditionally approved item only once its
-  conditions are fixed. The new `procedures/checkpoint.md` is a mid-run
-  mission checkpoint that ends in at most three next moves.
+- `roles/lead.md` sets new rules for running a mission:
+  - Start each mission with a fresh lead thread.
+  - Before Item 1, check that the base's CI and core test suite pass, and
+    land a small `enabler` fix first when they do not.
+  - Split a blocking bug in shared fixtures, harnesses or platform code
+    into an `enabler` item and merge it first.
+  - Run items in parallel only on disjoint modules, and only when the build
+    work clearly outweighs merge and CI catch-up. Keep one at a time across
+    shared hotspot files, migrations or build locks.
+  - When the same ambiguity or finding bounces twice, write the missing
+    contract or decision once in `architecture.md` or `decisions.md` before
+    the next attempt, and keep both files current on backlog branches.
+  - When a reviewer hits a quota, a 402 or a provider outage, start a fresh
+    reviewer on another lab or model at once.
+  - Roughly every 8 to 10 merged items, or when the pace line shows rising
+    rounds or stalled items, pause new starts and run the new
+    `procedures/checkpoint.md`: a mid-run checkpoint, read-only by a fresh
+    thread or as a handoff to a fresh lead, ending in at most three next
+    moves.
+  - Before `atelier close`, verify each Success criteria line and the items'
+    integration on the base, and record the evidence in `## Result`. Once
+    the core Outcome is delivered and only `needs-human` or externally
+    blocked items remain, move those out of the mission and close it.
+  - A lead merges a conditionally approved item only once its conditions
+    are fixed.
 - `roles/planner.md` sizes a mission to the uncertainty the human will
   delegate, plans in Explore, Decide and Check (DACI) steps, and splits a
-  larger mission into up to four files: `mission.md`, `decisions.md`,
-  `design.md` and `architecture.md`. Each Success criteria line names its
-  check and what will still not be proven at close, Authority names the
-  human-only limits and forbidden shortcuts, and an unverified fact is
-  written as `Assumption: ... verified by: ...`. A plan reviewer removes its
-  detached worktree once its verdict is pushed.
+  larger mission into up to four files: `mission.md` and `design.md`, which
+  are frozen, and `decisions.md` and `architecture.md`, which stay current.
+  In Explore, cross-lab contributors add options and risks to
+  `decisions.md`. The human decides product direction, UX and one-way
+  doors, and the planner decides reversible engineering forks. A plan
+  orders its items as enablers, a walking skeleton first, then delivery.
+  Each Success criteria line names its check and what will still not be
+  proven at close, Authority names the human-only limits and forbidden
+  shortcuts, and an unverified fact is written as `Assumption: ...
+  verified by: ...`. A plan reviewer removes its detached worktree once its
+  verdict is pushed.
 - `procedures/garden.md` and `procedures/readiness.md` no longer name this
-  repository's items and scripts, and the garden procedure reads its
-  numbers from `atelier log --summary`.
+  repository's items and scripts. The garden procedure reads its numbers
+  and its threads to read from `atelier log --summary` instead of `awk` and
+  `grep` over `log` and `list`, and carries a repository's own Scorecard
+  measures without running its scripts.
 - The Agent Factory constitution is back, outside the skill, as
   `docs/product/agent-factory.md`.
 
