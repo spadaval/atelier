@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gwq5
 title: Add one-shot atelier publish for backlog record changes and safe ownership-based cleanup (atelier prune and post-merge sweep)
-status: changes_requested
+status: in_review
 mission: atelier-wrwr
 labels: []
 priority: high
@@ -38,10 +38,17 @@ Eliminate the 7-command `backlog/` ceremony with an explicit `atelier publish` c
 
 ## Report
 
-`atelier publish` lands a record change through the existing merge checks and forge PR. A one-shot publish journals the validated record contents in a private worktree before writing them. Its operation lock spans the forge request. After a refusal or interruption, `--resume` uses the recorded branch and prepared change. An open PR whose mergeability is still `UNKNOWN` returns exit 3. If protection requires an updated base, resuming incorporates it in the private checkout.
+`atelier publish` lands a record change through the existing merge checks and forge PR. A one-shot publish records its command and starting commit, then runs the ordinary record writer in its private worktree. An unchanged command or a clean refusal releases the branch and worktree immediately. Its operation lock spans the forge request. After a pending merge or interruption, `--resume` continues on the recorded branch. It accepts a conflict resolution that merges the base into the prepared head. An open PR whose mergeability is still `UNKNOWN` returns exit 3. If protection requires an updated base, resuming incorporates it in the private checkout.
 
 Bare publish accepts authored records on a backlog branch, checks newly filed items for a written Done when and Scope, and trims changed Markdown. A partially staged record or an unrelated dirty file stops the batch before it commits.
 
 `atelier prune` and the status pile-up count use the same landing and checkout checks. The automatic sweep uses stricter rules for private publish worktrees. Merge checks now remove their own Git worktree registrations individually.
 
-Formatting and all-target Clippy passed. The locked CLI and core test run passed all 456 selected tests. The separately run 200-branch timing test passed, and `target/debug/atelier check` validated 304 items, 20 missions, and the configuration. Fixtures exercised publishing from the base, resuming a single PR after a concurrent merge, preserving edits after a failed commit hook, and keeping unavailable registrations, local config files, active branches, and protected worktrees. Prune removal was exercised in temporary Git repositories.
+Formatting and all-target Clippy passed. The locked CLI and core test run passed all 459 selected tests. The separately run 200-branch timing test passed, and `target/debug/atelier check` validated 304 items, 20 missions, and the configuration. Fixtures exercised publishing from the base, resuming a single PR after a concurrent merge, replaying a write after a failed commit hook, preserving untouched legacy whitespace, reporting the record command’s result from a detached caller, and keeping unavailable registrations, local config files, active branches, and protected worktrees. Prune removal was exercised in temporary Git repositories.
+
+### Responses
+
+- 1-bae4.1: fixed in bff7c36b4
+- 1-bae4.2: fixed in bff7c36b4
+- 1-bae4.3: fixed in bff7c36b4
+- 1-bae4.4: fixed in bff7c36b4
