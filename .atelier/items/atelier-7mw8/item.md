@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-7mw8
 title: Update item review brief, Agent Factory skill, and docs for conditional approvals
-status: in_review
+status: approved
 mission: atelier-m17y
 labels: []
 priority: high
