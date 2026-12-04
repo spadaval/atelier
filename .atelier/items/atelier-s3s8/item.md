@@ -2,13 +2,13 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-s3s8
-title: Add atelier respond, compile review findings to YAML on verdict, and route drops/settlements through structured writers
+title: Add atelier respond for item and plan findings
 status: open
 mission: atelier-wrwr
 labels: []
 priority: high
 blocked_by:
-- atelier-isfl
+- atelier-7xbs
 implementers: []
 ready: null
 trivial: null
@@ -18,15 +18,16 @@ created_at: 2026-12-04T04:04:35.838331189Z
 
 ## Goal
 
-Give agents and humans 100% tool-written structured front matter by adding `atelier respond`, compiling reviewer-written Markdown findings into typed YAML `findings:` inside `atelier verdict`, and routing all drop and deferred-finding settlement writes through the config-gated structured writers from `atelier-isfl`.
+Give implementers and planners a dedicated `atelier respond` command that writes canonical Markdown response lines and validates them immediately, eliminating hand-formatted malformed-response failures on items and establishing the backward-compatible `## Plan responses` section on missions needed for advisory round-2+ plan reviews. See `.atelier/missions/atelier-wrwr/architecture.md` and `decisions.md`.
 
 ## Done when
 
-- [ ] `atelier respond <finding> [--fixed [<commit>]] [--rebutted <fact>] [--not-built <reason>] [--declined <reason>]` works on item branches (`--fixed`, `--rebutted`, `--not-built`) and mission/backlog plan branches (`--fixed`, `--declined`), defaults `--fixed` to `HEAD`, is idempotent, replaces an existing response for that finding without clobbering malformed entries for other findings, validates immediately (finding exists & open, commit resolves on branch and strictly follows conditional verdict commit when answering a condition, single-line non-empty text), writes through the config-gated writer, and prints single-quoted CLI examples in guidance/status output.
-- [ ] `atelier verdict` (item and plan reviews) validates the reviewer's Markdown draft and, when `structured_front_matter = true`, compiles findings into typed YAML `findings:` in front matter while removing recognized legacy metadata lines and keeping `## Summary` and `## Finding <k>: <title>` prose intact — ensuring reviewers never hand-edit YAML or trip on `Critical:`/`Important:` titles.
-- [ ] `atelier drop` (items, missions, findings) and `atelier new --from` route through the config-gated structured writers, preserving `new --from`'s atomic paired write/rollback.
-- [ ] CLI integration tests cover `atelier respond` (item & plan, `--fixed` default `HEAD`, idempotence, conditional verdict anchor check, replacement, both `structured_front_matter = false` and `true`), `atelier verdict` YAML compilation with `Critical:`/`Important:`/apostrophe/backtick titles, and structured `drop` / `new --from`.
+- [ ] `atelier respond <finding>` supports item findings (`--fixed [<commit>]`, `--rebutted <fact>`, `--not-built <reason>`) on item branches and mission plan findings (`--fixed [<commit>]`, `--declined <reason>`) on mission or backlog branches, refusing flags that do not apply to the target kind.
+- [ ] `--fixed` defaults to the current `HEAD` commit; running `atelier respond` with an identical answer leaves the file untouched; answering a previously answered finding replaces only that finding's valid line without clobbering malformed lines for other findings.
+- [ ] `atelier respond` validates immediately before writing: the finding exists and is open on the target item or mission, any `--fixed` commit resolves uniquely on the branch (and strictly follows the committed conditional verdict commit when answering a conditional approval), and `--rebutted`/`--not-built`/`--declined` text is non-empty and single-line.
+- [ ] Plan answers are stored under a dedicated top-level `## Plan responses` section in `mission.md` (outside `## Result` and outside the frozen plan sections), and malformed lines there preserve partial readability in `status`/`show` while failing validation; a proposed mission with `## Plan responses` does not count as having `## Result` written on older 0.8.0/0.9.0 readers.
+- [ ] CLI guidance and `status` output recommend `atelier respond` with single-quoted text examples; deterministic unit and CLI integration tests cover item responses, conditional-verdict commit checks, plan responses, idempotence, replacement beside malformed lines, and older-reader `## Result` safety.
 
 ## Scope
 
-`crates/atelier-cli/src/{main,plan,review,commands,output}.rs`, any shared helpers in `crates/atelier-core/`, and `crates/atelier-cli/tests/`.
+Core response parsing/validation in `crates/atelier-core/` and the new `respond` command and guidance text in `crates/atelier-cli/`, plus their tests.
