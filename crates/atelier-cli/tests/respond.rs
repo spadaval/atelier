@@ -415,6 +415,27 @@ fn a_missions_branch_answers_only_its_own_plans_findings() {
     assert_eq!(fs::read(root.join(&theirs)).unwrap(), before);
     assert_eq!(git(&root, &["status", "--porcelain"]), "");
 
+    // Even if this branch's own mission.md is missing, neither form writes to another mission.
+    let draft = format!(".atelier/missions/{MISSION}/draft.md");
+    fs::rename(root.join(&mission), root.join(&draft)).unwrap();
+    refused(
+        &root,
+        "p1",
+        &theirs,
+        &["1-bbbb.1", "--declined", "Already sized"],
+        &format!("No mission {MISSION} is in this checkout.\n"),
+    );
+    refused(
+        &root,
+        "p1",
+        &theirs,
+        &["1-bbbb.1", "--declined", "Already sized", "--mission", other],
+        &format!("This checkout is on the branch of mission {MISSION}, where only its own plan's findings are answered. A finding of mission {other}'s plan review is answered on that mission's branch, or on a backlog branch.\n"),
+    );
+    assert_eq!(fs::read(root.join(&theirs)).unwrap(), before);
+    fs::rename(root.join(&draft), root.join(&mission)).unwrap();
+    assert_eq!(git(&root, &["status", "--porcelain"]), "");
+
     // Its own is, with the mission named or not.
     answered(
         &root,

@@ -284,12 +284,10 @@ fn mission_of(
     mission: Option<&str>,
 ) -> Result<std::result::Result<String, String>> {
     let here = |id: &str| validate_id(id).is_ok() && repo.root.join(mission_path(id)).exists();
-    if let Some(Named::Record(own)) = repo.named().filter(|named| match named {
-        Named::Record(id) => here(id),
-        _ => false,
-    }) {
+    if let Some(Named::Record(own)) = repo.named() {
         return Ok(match mission {
             Some(id) if id != own => Err(format!("This checkout is on the branch of mission {own}, where only its own plan's findings are answered. A finding of mission {id}'s plan review is answered on that mission's branch, or on a backlog branch.\n")),
+            _ if !here(&own) => Err(format!("No mission {own} is in this checkout.\n")),
             _ => Ok(own),
         });
     }
