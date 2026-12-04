@@ -13,9 +13,10 @@ You are responsible for finishing the mission. The process is your default:
 - File a new item, with `atelier new --in <mission>` for one of the
   mission's, on the branch you are on. For a single record change, run
   `atelier publish lead <mission>` or `atelier publish set <item> --priority
-  high` from
-  any checkout. For notes, several edits, or a mission's closing Result,
-  write them together on a backlog branch and run `atelier publish`.
+  high` from any checkout. For several record edits or a mission's closing
+  Result, write them on a backlog branch and run `atelier publish`; commit
+  `notes.md`, `architecture.md`, and `decisions.md` with Git first before
+  running `atelier publish`.
 
 ## Departing From It
 

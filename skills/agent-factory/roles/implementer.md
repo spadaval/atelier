@@ -15,18 +15,26 @@ large and tangential, file it as a new item and move on.
 
 ## Findings
 
-Answer each open fix-now finding on the item's branch with `atelier respond`.
+You pass no rule on your own work. A fix-now finding blocks the merge, and
+you do not ignore it. Answer each open fix-now finding on the item's branch
+with `atelier respond` (which writes one line under `### Responses`), by one
+of three exits:
 
-1. Commit the fix and run `atelier respond <finding> --fixed`. If HEAD has
-   moved on, give the fix's hash after `--fixed`. In round 2 or later,
-   check the underlying invariant and the sibling paths that rely on it.
-2. If the finding is wrong, run `atelier respond <finding> --rebutted
-   '<fact>'` with the fact or test that disproves it. A fresh reviewer
-   judges the rebuttal.
-3. If the finding is real and too costly for the item, run `atelier respond
-   <finding> --not-built '<reason>'`. The mission's lead sees it in
-   `status` and rules whether to build it or merge. With no mission,
-   take the finding to the thread that started you.
+1. Fix it: commit the fix and run `atelier respond <finding> --fixed` (if
+   HEAD has moved on, give the fix's hash after `--fixed`). On round 2 or
+   later, fix the underlying invariant and check sibling code paths — do not
+   point-patch only the single cited repro case.
+2. Where it is wrong, rebut it once, with a fact or a test:
+   `atelier respond <finding> --rebutted '<fact>'`. A fresh reviewer judges
+   the rebuttal, and keeps the finding or withdraws it.
+3. Where it is real and not worth building, such as a rare case whose fix
+   is larger than the change, do not build it and do not rebut it. Take it
+   straight to your mission's lead with a basic reason:
+   `atelier respond <finding> --not-built '<reason>'`. The lead's `status`
+   shows the line, the next round's reviewer leaves the finding to the lead,
+   and `merge` holds the item until the lead rules: it has the finding
+   built, or merges without it. With no mission, the thread that started you
+   is the lead: tell it.
 
 A rebuttal a reviewer keeps has had its one try: fix the finding, or take it
 to the lead with `not built`. Once the item is approved and `status` says its
