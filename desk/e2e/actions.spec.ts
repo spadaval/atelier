@@ -152,6 +152,17 @@ test("a proposed plan's banner says what its merge waits for, and that it can me
   await expect(page.getByTestId("stop")).toContainText("Its reviews and its planner's answers are complete, so it can merge now, and its items start after that.");
   await expect(page.getByTestId("stop")).not.toContainText("approve");
   await expect(page.getByTestId("stop")).not.toContainText("It merges once");
+  // A plan proposed on an item's branch has both verdicts and cannot merge there: the banner says
+  // so, and does not say reviews or answers would merge it.
+  const refused = "It is on the branch of item atelier-fi01, and an item's branch changes no plan: `atelier merge` refuses it there, whatever its reviews. A mission is planned on its own branch or a backlog branch.";
+  world.missionPages["atelier-k9rf"].mission.branch = "origin/atelier-fi01";
+  world.missionPages["atelier-k9rf"].plan_changes = [{ ...world.missionPages["atelier-pr0x"].plan_changes[0], branch: "origin/atelier-fi01", ready: false, refused }];
+  await load(page, "/r/atelier/mission/atelier-k9rf");
+  await expect(page.getByTestId("plan-change").getByTestId("standing")).toHaveText("cannot merge from this branch");
+  await expect(page.getByTestId("plan-change")).toContainText("2 of 2 verdicts counted");
+  await expect(page.getByTestId("stop")).toContainText(`This plan is proposed. ${refused} Stop it if it should not go ahead.`);
+  await expect(page.getByTestId("stop")).not.toContainText("It merges once");
+  await expect(page.getByTestId("stop")).not.toContainText("can merge now");
   // An item's branch that changes the agreed plan: reviewed, and it cannot merge there.
   await load(page, "/r/atelier/mission/atelier-qr5s");
   const change = page.getByTestId("plan-change");

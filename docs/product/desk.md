@@ -92,7 +92,9 @@ In order of importance:
   one on an amendment, and the planner's answer to each fix-now finding of
   that round. Later rounds advise. A plan finding the planner answered is
   shown closed, as fixed in a commit or as declined with the reason, and
-  not as open for good, whatever a later round says of it.
+  not as open for good, whatever a later round says of it. One the
+  planner still owes an answer stays open until it is answered by name: an
+  answer to a later round's finding does not close it.
 - **An item's reviews** show whether a reviewer approved it, approved it
   conditionally, or asked for changes. An approved item with open conditions
   says how many fixes remain and how many wait on the lead. After merge, each

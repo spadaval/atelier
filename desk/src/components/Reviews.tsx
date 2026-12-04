@@ -124,7 +124,7 @@ const verdictStyle = {
 } as const;
 
 export function ReviewList({ reviews, plan }: { reviews: Review[]; plan?: boolean }) {
-  const fates = findingFates(reviews);
+  const fates = findingFates(reviews, plan);
   return (
     <ol className="timeline">
       {reviews.map((r) => {

@@ -6,8 +6,22 @@
  * planner's answer to every fix-now finding of that round. A later round
  * advises, and holds nothing.
  */
+import type { MissionPage } from "../api/MissionPage";
 import type { PlanStanding } from "../api/PlanStanding";
 import { plural } from "./words";
+
+/**
+ * What a proposed plan's page says of its merge, after "This plan is
+ * proposed.": the standing of the branch the page is read from. A plan
+ * `merge` refuses on that branch is told so, and never that reviews or
+ * answers would merge it.
+ */
+export function proposalWords(page: MissionPage): string {
+  const standing = page.plan_changes.find((s) => s.branch === page.mission.branch) ?? page.plan_changes.find((s) => !s.amendment);
+  if (standing?.refused) return standing.refused;
+  if (standing?.ready) return "Its reviews and its planner's answers are complete, so it can merge now, and its items start after that.";
+  return "It merges once two reviewers have given a verdict on its first round and its planner has answered each finding they asked to fix, and its items start after that.";
+}
 
 /**
  * `ready to merge`, or what the merge waits for: `waits for 1 more review
