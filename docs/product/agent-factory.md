@@ -43,16 +43,22 @@ inherit the author's reasoning. Until that happens, the change is not finished.
 It does not reach the main line unless a human knowingly directs it, or a
 mission's lead departs with a recorded `ATELIER_SKIP` reason. In a project
 whose owner reviews after merge, independent agent review, merge checks, and CI
-are the gate: human review comes after the merge, not before it. Mission plans
-follow the same rule on their own branches — they reach the base only after two
-independent plan reviews approve them — while living working documents
-(`architecture.md`, `decisions.md`, `notes.md`) evolve on backlog branches
-without plan review. Trivial changes, whose correctness is fully evident from
-the diff, are exempt.
+are the gate. Trivial changes, whose correctness is evident from the diff,
+are exempt.
+
+A proposed mission needs two blind first-round verdicts from distinct
+non-planners. The planner commits answers to every fix-now finding with
+`atelier respond`, fixing the plan or recording a reason to decline. Those
+answers belong under `## Plan responses` so the mission's Result stays
+available for closure. Later plan reviews are advisory. Amending an agreed
+plan needs one independent verdict on the amendment and answers to its
+fix-now findings. The mission record must survive an amendment. Living
+documents (`architecture.md`, `decisions.md`, `notes.md`) evolve on
+backlog branches without plan review.
 
 The same bias applies when an author judges a dispute about its own work. An
-author disputing a review finding answers with evidence, and someone other than
-the author weighs it.
+item author disputing a review finding answers with evidence for a fresh
+reviewer to weigh.
 
 A reviewer may approve an item on conditions. When every remaining fix has one
 outcome the reviewer would accept without reading it, shown by the diff or by a
@@ -82,6 +88,13 @@ in code carries ongoing cost. The agent accountable for the work removes them
 once they have served their purpose. Ceremony scales with stakes,
 irreversibility, duration, and the number of agents involved. A one-file fix
 and a multi-week migration do not deserve the same process.
+
+A routine backlog change can land with `atelier publish`. The binary owns
+its temporary checkout and trims the Markdown records it writes. It reuses
+item CI when only item or mission records differ from the tested commit,
+and checks record-only merges on the merged tree without polling CI.
+Removing a user's old checkout is a separate decision. `atelier prune`
+previews it, and `--apply` carries it out.
 
 When a rule's purpose is already served, or cannot be served in the situation
 at hand, skip it and say so. Do not skip a rule because it is inconvenient.

@@ -160,11 +160,23 @@ stops the same way, and an installed extension from before cannot draw an
 open item. So a host installs the command, the Desk and the extension from
 this tree before any of its repositories holds such a record.
 
+Atelier normalizes Markdown on record writes by stripping trailing spaces
+and tabs on each line and trailing blank lines. Nonempty output ends in a
+single newline. `submit` and `publish` also normalize changed Markdown
+records on the branch. `verdict` only trims records it writes. Unchanged
+legacy records are left alone, and normalized comparisons keep whitespace
+alone from invalidating approved requirements.
+
 The item lives in a directory named for its `id`. Sections are `##`
 headings: Goal, Done when, Scope, Report; Goal and Done when are
 required. Report has `### Validation` and `### Responses` subsections when
-they apply. Responses holds one line per open fix-now finding, optionally
-as a list item: `2-m2bn.1: fixed in <commit>`,
+they apply. `atelier respond <finding>` writes the answer on the item's
+branch. It validates the finding and the cited commit before changing the
+file. `--fixed` defaults to HEAD and a condition's fix must follow the
+verdict commit. Repeating the same answer is idempotent. Changing it
+replaces that finding's answer and preserves other findings' lines,
+including malformed ones. Responses holds one line per open fix-now
+finding, optionally as a list item: `2-m2bn.1: fixed in <commit>`,
 `2-m2bn.1: rebutted: <fact>` or `2-m2bn.1: not built: <reason>`. The
 third says the finding is real and was not built, and why; on an open
 fix-now finding it is the question to the mission's lead (see [Findings
@@ -219,6 +231,7 @@ status: open            # open done dropped
 labels: []
 lead: null              # a thread, set by lead; attribution, not a lock
 planners: [<thread>]    # start --mission sets it; submit by another thread appends
+created_at: <time>
 ```
 
 The mission lives in a directory named for its `id`. Sections are `##`
@@ -227,7 +240,12 @@ Result; Outcome is required, and `check` says when Why is empty, since it
 names whose direction the mission started from. `drop` writes `Dropped:
 <reason>` first under `## Result`, as on an item, and `MissionDir::dropped`
 reads it. Its plan reviews are review files under `reviews/`, read and
-validated as an item's are. `notes.md` holds the lead's notes, and
+validated as an item's are. Planners use `atelier respond <finding> --fixed` or
+`--declined '<reason>'` on the proposal or amendment branch. When a
+finding name is ambiguous on a backlog branch, `--mission <id>` selects
+its mission. The answer goes under the top-level `## Plan responses`.
+Older readers ignore this section and still read an empty Result on a
+proposal. `notes.md` holds the lead's notes, and
 `architecture.md` and `decisions.md` hold living technical contracts and
 DACI decisions; none of the three are part of the plan. Any other
 file in the directory is a planning document with no required shape, and is
@@ -235,19 +253,18 @@ not read.
 
 Proposed and agreed are not stored. A mission whose record says `open` is
 proposed when it is read from a branch that has not merged, and agreed when
-it is read from the base. The record stores no time: when the mission was
-created is the time of the commit that added it, as `log` reads it.
+it is read from the base. The record stores `created_at`. For history, `log`
+reads the time of the commit that added it.
 
 **The old form.** Until the rollout (atelier-ql64) has converted every
 repository on the host, the binary reads a mission written in the form
-above it, with `ready` and `created_at` and the statuses `draft` and
-`ready`. It reads `status: ready` as `open` and ignores the `ready` and
-`created_at` fields. It reads `status: draft` as proposed wherever the
-record is, the base included, so such a mission cannot be led, closed or
-have its items started until the rollout moves it to its branch or its plan
-is reviewed and merged. A missing `planners` reads as none, so any thread
+above it, with the `ready` field and the statuses `draft` and `ready`. It
+reads `status: ready` as `open` and ignores the old `ready` field. It reads
+`status: draft` as proposed even on the base. Leading it, closing it or
+starting its items waits until the rollout moves it to its branch or the
+reviewed plan merges. A missing `planners` reads as none, so any thread
 may review such a plan. When a command next writes an old `ready` record
-it writes the new form: `open` for `ready`, the two old fields left out,
+it writes the new form: `open` for `ready`, the old `ready` field left out,
 and `planners` added. An old `draft` has no new form that keeps it
 proposed outside a branch, and writing it as `open` on a record-only change
 would make it agreed without its plan reviews. So every command but `drop`
@@ -306,10 +323,10 @@ Now: kept
 The comment goes on to say that a finding kept for later work instead has
 its `Recommendation:` set to `defer` or `no action` and a line that says
 why. `Response:` is the author's line for that finding in Responses, or
-`none in the Report`. A plan review's carried finding has no `Response:`
-line, since a mission has no Report. A carried finding starts kept, so it
-stays open until its reviewer closes it. Nobody edits the front matter: `verdict` sets the
-verdict, and the model when given `--model`.
+`none in the Report`. For a plan finding the template includes `Response:` when
+the planner has answered it under `## Plan responses`. A carried finding
+starts kept. The reviewer records what became of it. `verdict` sets the
+verdict and, when given `--model`, the model in the front matter.
 
 The template carries nothing a decision settled: such a finding is closed.
 `verdict` is refused while a finding of the file has a `Decided:` line, or
@@ -317,7 +334,7 @@ carries a finding that a Decisions entry or a `Decided:` line settled. So
 no later review reopens what a decision settled, and nothing settles a
 finding that way now.
 
-A fix-now finding is open until a later round carries it as fixed,
+An item's fix-now finding is open until a later round carries it as fixed,
 withdrawn or decided, or a Decisions entry naming it has an outcome.
 Carried as kept, it moves: the carrying finding is then the open one while
 it says `Recommendation: fix now`. Its reviewer may instead keep it at
@@ -436,8 +453,8 @@ will check.
 | `start --mission` | Planner | none | `open` | none; the mission is created on its new branch, which `start` pushes where a remote is configured; atelier-2vdq adds the caller to `planners` |
 | `start --backlog` | Any | none | none | no branch `backlog/<slug>` exists, local or on the remote; the remote can be reached |
 | `submit` | Implementer | `building`, `changes_requested`, `approved` | `in_review` | where a remote is configured, the base fetched then has the item neither done nor dropped; Done when ticked; Report written; each open fix-now finding has a line in Responses, and no line there is malformed. After its commit, where a forge is configured, it pushes the branch and opens its pull request; a failure of either is a warning, and `merge` does it |
-| `submit` (mission) | Planner | proposed | unchanged | in a checkout on the mission's branch; no record the branch changes is uncommitted, and the plan has not split in its last two rounds of review; then it pushes the branch and opens its pull request where a forge is configured. From atelier-2vdq: the mission is not dropped, and a caller not in `planners` is added to it, in a commit of `mission.md` alone, and takes the plan over |
-| `submit` (backlog) | Any | none | none | in a checkout on the backlog branch; no record the branch changes is uncommitted, and no plan it changes has split in its last two rounds of review; then it pushes the branch and opens its pull request where a forge is configured. Not an implementer's action on an item. From atelier-2vdq: where the branch changes an agreed mission's plan, a caller not in that mission's `planners` is added to it the same way, and opens the next plan round |
+| `submit` (mission) | Planner | proposed | unchanged | in a checkout on the mission's branch; no record the branch changes is uncommitted; then it pushes the branch and opens its pull request where a forge is configured. From atelier-2vdq: the mission is not dropped, and a caller not in `planners` is added to it, in a commit of `mission.md` alone, and takes the plan over |
+| `submit` (backlog) | Any | none | none | in a checkout on the backlog branch; no record the branch changes is uncommitted; then it pushes the branch and opens its pull request where a forge is configured. Not an implementer's action on an item. From atelier-2vdq: where the branch changes an agreed mission's plan, a caller not in that mission's `planners` is added to it the same way, and opens the next plan round |
 | `review` | Reviewer | `in_review` | unchanged | the caller is not in the item's `implementers` |
 | `verdict changes` | Reviewer | `in_review` | `changes_requested` | the file validates; no line in Responses is malformed; it has an open fix-now finding; no finding of it has a `Decided:` line or carries a finding a decision settled |
 | `verdict approve` | Reviewer | `in_review` | `approved` | the file validates; no line in Responses is malformed; no fix-now finding of the item is open, the file's or one it does not carry; no finding of it has a `Decided:` line or carries a finding a decision settled |
@@ -447,8 +464,8 @@ will check.
 | `verdict approve` on a plan review | Reviewer | as `review` of a plan | unchanged | the file validates; no fix-now finding is open among the file's own and those of earlier rounds; no finding has a `Decided:` line |
 | `merge` | Implementer (or mission lead) | `approved` | `done`, read from the merge | a review of the latest round approves it, with `approve` or `conditional`; the Goal, Done when and Scope are as at the commit it reviewed, and every Done when line is ticked; each condition of a conditional approval is fixed in a later commit, and none is rebutted or waits on the lead; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
 | `merge --trivial` | Implementer | `building` | `done`, read from the merge | Done when ticked; Report written; no review file; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
-| `merge` (mission) | Planner | proposed | agreed, by being on the base | Until atelier-2vdq, refused as a backlog branch that adds a mission is, a rule a skip passes. From atelier-2vdq: two reviews of the current round, from threads not in `planners`, approve, and the plan has not changed since the commit each reviewed; the mission is not dropped on its branch; no code changed; nothing uncommitted |
-| `merge` (backlog) | Any | none | none | in a checkout on the backlog branch; no code changed (no path outside `.atelier/`, and not `config.toml`), which is no rule; it adds no mission and changes no mission's plan, which until atelier-2vdq gives a plan its gate is a rule refused; it brings no item record in a started status; `atelier check` passes on the merged tree; nothing uncommitted. No review file is asked for. Not an implementer's action on an item |
+| `merge` (mission) | Planner | proposed | agreed | Two distinct non-planners have completed round 1 with `approve` or `changes`, and every round-1 fix-now finding has a committed answer. The mission is still open, only records changed and the checkout is clean. |
+| `merge` (backlog) | Any | none | none | A clean records branch passes `atelier check` on the merged tree. Each new mission needs the proposal gate. Each amendment needs one independent verdict reviewing the amendment and answers to its fix-now findings. Deleting `mission.md` is refused. |
 | `close` (item) | Any | `open` | `done` | a result text; no branch `<id>` exists |
 | `close` (mission) | Lead or planner | `open`, on the base | `done` | every item done or dropped; Result written |
 | `drop` | Planner | an item's `open` and started statuses; a mission's `open`, or the old `draft` | `dropped` | a reason, on one line; for a started item, a checkout on a backlog branch or on the item's branch; not an item already merged |
@@ -460,10 +477,9 @@ help, and it is refused, whatever it is given, saying items need no
 go-ahead and nor does a mission.
 
 Each action's record change belongs on one kind of branch, and either the
-command commits it or the agent does with Git. The three commands that act
-on Git, `start`, `submit` and `merge`, are the only ones that commit; every
-other action writes the file and stops, and prints the paths and the Git
-command that commits them.
+command commits it or the agent does with Git. Four workflow commands act
+on Git: `start`, `submit`, `merge` and `publish`. The standalone record
+writers leave the agent to make the commit.
 
 | Action | Branch its record change belongs on | Committed by |
 | --- | --- | --- |
@@ -473,7 +489,9 @@ command that commits them.
 | `new` | Any branch `start` made that will merge: a started item's, whoever runs it, a mission's, or a backlog branch. A thread with no branch makes a backlog branch | The agent |
 | `set` (item) | A backlog branch; or the mission's branch while its plan is proposed and the item is one of the plan's | The agent |
 | `submit` | The item's branch | The command: the item's directory, with `in_review` |
-| `submit` (mission, backlog) | The branch it is on | The command commits only the addition of a planner taking the plan over; it refuses while a record change is uncommitted, and pushes |
+| `respond` | The item's branch for its own finding, the mission's or a backlog branch for a plan finding | The agent, or `submit` with the item's directory |
+| `publish` | A private backlog branch for a one-shot command, or the existing backlog branch for a batch | The command commits the records and calls the normal merge path |
+| `submit` (mission, backlog) | The branch it is on | The command commits whitespace normalization and adds a planner taking the plan over; it refuses while a record change is uncommitted, and pushes |
 | `review`, `verdict` (item) | The item's branch, in the implementer's checkout | The agent: the reviewer commits the review file and `item.md` |
 | `review`, `verdict` (plan) | The mission's branch, or the backlog branch that amends an agreed plan | The agent: the reviewer commits the review file and pushes it to that branch |
 | `merge`, `merge --trivial` | Merges the item's branch into the base | The forge's merge of the pull request, or, without a forge, the command's merge commit. `--trivial` first commits `trivial` on the branch |
@@ -515,14 +533,13 @@ How the table is built:
   take the status they set from their rows. The rows of a backlog branch
   have no record to take a status from. `close` on an item and on a mission needs no role, like a planner's
   action.
-- A round of a plan review is over once every file of it has a verdict,
-  since its reviewers work blind in checkouts of their own
-  (`actions::plan_round`). Until then it is the latest round, and the round's
-  file is the caller's of those with no verdict, else the first by name,
-  which `review` takes over. Once it is over, `review` opens the next
-  round, whose file carries the open fix-now findings of the rounds before,
-  as an item's does. A plan verdict counts the file's own findings and the
-  earlier rounds'; another file of the same round is another reviewer's.
+- `PlanChange::standing` selects the required review round for each
+  proposal or amendment. A lone round-1 verdict on a proposal leaves the
+  second blind slot open at the original commit. Once enough independent
+  verdicts count, a later `review` may open the next round or continue an
+  unfinished one. Its template carries earlier findings and any planner
+  answers. Its verdict can neither discharge an unanswered required finding
+  nor reopen one the planner already answered.
 - A round of an item is the latest round of its reviews until one of them
   has a verdict, which ends it; then it is the next round, which has no file
   until `review` creates one. The round's file is the caller's when it holds
@@ -597,8 +614,9 @@ Two facts are checked live and never stored:
 - **The merge checks pass.** The configured commands on the merged tree,
   and CI where the forge names a workflow. A CI run counts when it ran on
   the head, or on an earlier commit of the branch from which the head
-  differs only inside the item's own directory, so the run `submit` started
-  still counts after `verdict approve` commits. The latest finished run that
+  differs only under `.atelier/items/` and `.atelier/missions/`. Filing
+  another item after the run counts too. Changing `.atelier/config.toml`
+  or code requires fresh CI. The latest finished run that
   counts decides; a cancelled run has not finished. `merge` runs or reads
   them; `status` lists them, from the base's config, and runs none and looks
   up no CI.
@@ -631,20 +649,19 @@ finding whose rebuttal a reviewer kept says the rebuttal has had its one
 try, and the implementer is shown the round. Nothing stops one thread
 reviewing every round.
 
-Rounds have two limits (atelier-h6ij). An item whose round 3 or later asked
+An item whose round 3 or later asked
 for changes (`actions::ROUND_CAP`, `Entry::capped`) is the lead's to rule
 on: the implementer's `status` gives the rulings in place of `Then: atelier
 submit`, and so does the lead's, on the branch and away from it. It is
 guidance alone, since the lead may rule to fix and then `submit` opens the
-next round. A plan change whose last two rounds split (`plan::SPLITS`,
-`Approvals::stopped`) is the human's to rule on: `submit` refuses another
-round, a rule a skip passes, and `status` and `merge`'s refusal give the
-same exit. A round splits when it is completed, with an approval and a
-request for changes; one that is not over, or did not split, ends the row.
-The change's rounds are the review files at its head that the base's tip
-lacks, matched by name and not by round, since an amendment continues the
-mission's numbering and one made beside it may merge the same number. So an
-amendment of a plan that merged after two splits starts at none.
+next round. For plans, round 1 stays open for its second blind reviewer at
+the original snapshot. A counted verdict is `approve` or `changes` on a
+known ancestor containing the mission. Each holder must be distinct and
+no reviewer in the file may have planned the mission. Once both verdicts count,
+the planner can commit
+answers and merge, or submit for another look. Plan edits and later
+verdicts do not reset eligibility. Amendment reviews must cover a commit
+containing the amendment. Reviews already on the base cannot satisfy it.
 
 A disagreement is found, not enforced (`atelier_core::disputes`). Each
 finding whose line in Responses is `rebutted` is one, with what each review
@@ -656,8 +673,8 @@ from the missions on the base. `list --disputed` lists them across every
 item, open or done, read as `status` reads it, and leaves out a dropped
 item's; `--mission <id>` narrows it to one mission's items and plan. `show
 <mission>` lists the mission's under Disputed, and a lead's `status` under
-each mission it leads. Nothing refuses on a rebuttal or on one split
-round; two split rounds in a row stop a plan's review, as above. A finding
+each mission it leads. Declined plan findings are also listed with the
+planner's reasons. A split plan round is informational. A finding
 not built is listed with them, and is the one `merge` holds. The review brief carries no merge check results, since nothing
 records them. Where the base's config names a forge it names the branch's
 open pull request, where CI's result can be read, looked up with the code
@@ -703,7 +720,8 @@ what a plan review is for (what the mission will make true, whether its
 criteria can be checked, and whether its items, order and what is out reach
 the Outcome), that a finding about a mechanism or an unstated case is
 `defer` and names its item unless the plan cannot reach its Outcome without
-it, and that the review stops once both reviewers of a round approve. The paths are the
+it. Later briefs carry the planner's answers and give reviewers the same
+standard of judgment. The paths are the
 mission's directory but its reviews, `notes.md`, `architecture.md` and
 `decisions.md`, and its items' but
 their reviews, for an item of the mission at either commit. Once the
@@ -834,8 +852,8 @@ first. That line is orientation, not a condition of `submit`. An open
 finding whose rebuttal a reviewer kept says that a rebuttal has had its one
 try, so the exits left are a fix or the mission's lead. At the round cap it
 gives the lead's rulings in place of the submit, and on a branch that
-proposes or changes a plan it gives where that plan's review stands
-([rounds' two limits](#status)). An approved item says
+proposes or changes a plan it gives where that plan's review stands,
+including missing reviews or answers. An approved item says
 since when, in the implementer's and the lead's `status` and in `show`:
 the time of the commit on its branch that set the approving review's
 verdict, which `git log -S` finds; nothing stores it. Away from the item's
@@ -941,8 +959,8 @@ reads and writes.
 The checkout that has the base branch out is where a person or a thread
 reads; nothing is written there.
 
-- Every command that writes a record refuses in it and writes nothing,
-  naming the `start` that makes the branch the change belongs on: `start
+- Standalone record writers refuse in it and write nothing. A one-shot
+  `publish` works in its own checkout. For other edits, use `start
   --backlog <slug>`, `start --mission "<title>"` or `start <id>`. Written
   there, the files could be committed nowhere, since the pre-commit hook
   refuses a record change on the base; they would show in every thread's
@@ -1158,8 +1176,8 @@ reads a commit. A commit made there is on no branch.
   wrote and the index under the paths they staged back as they were,
   removing a file no commit held, so the action can be run again.
 - **The forge's remote is the one remote.** Where a forge is configured,
-  `start`, `submit` and `merge` push to and read from its `remote`, and the
-  reader reads that remote's tracking branches. With no forge, nothing is
+  `start`, `submit`, `merge` and `publish` use its `remote`. The reader
+  uses that remote's tracking branches. With no forge, nothing is
   pushed and only local refs are read; the claim is the local branch, and
   threads in one clone and its worktrees are coordinated as before.
 - Records can be read at any commit, without a checkout, through
@@ -1177,7 +1195,8 @@ reads a commit. A commit made there is on no branch.
 `merge` runs in the checkout on the branch it merges, of any of the three
 kinds, and tells the kind from the branch's name. What it needs before it
 merges is the kind's row of the action table: an item's approval or
-`--trivial`, a plan's two approvals, or a record-only change's passing
+`--trivial`, a plan's independent verdicts and answers, or a record-only
+change's passing
 `atelier check`. The base receives the merge one of two ways. With a forge,
 the forge makes the merge commit when it merges the pull request, and
 `merge` never pushes the base. Without one, `merge` makes the merge commit
@@ -1201,10 +1220,13 @@ In order:
    is not the head, since the forge merges the head of the pull request and
    that must be the commit checked here; this is how a reviewer's verdict
    commit, made in the implementer's checkout, reaches the forge. Open the
-   pull request when the branch has none. Where the forge names a CI
-   workflow, wait for CI: ask the forge every 15 seconds, for up to 9
+   pull request when the branch has none. Mission and backlog branches skip the
+   configured workflow wait,
+   including on the locked recheck. For an item where the forge names a
+   CI workflow, wait for CI: ask the forge every 15 seconds, for up to 9
    minutes. A run counts when it ran on the head, or on an earlier commit
-   from which the head differs only inside the item's directory. While no
+   from which the head differs only under the item and mission record
+   directories. While no
    run that counts has finished, or the latest finished one failed and a
    newer one is running, keep asking; a question that fails counts as not
    finished, and one still unanswered at the bound is ended. Refuse as soon
@@ -1229,15 +1251,14 @@ In order:
      its mission is dropped, as the reader finds them. On a mission's or a
      backlog branch, code is refused, naming `start` for an item; it is no
      rule, and `ATELIER_SKIP` does not pass it.
-   - **A plan change** needs, for each mission whose plan it changes, two
-     reviews of that mission's current round, from threads not in its
-     `planners`, that approve, and no change to its plan since the commit
-     each reviewed; and the mission is not dropped on the branch. This
-     holds on a new mission's branch and on a backlog branch, which is
-     where an amendment of an agreed mission's plan is made. An item's
-     branch that changes a plan is refused, naming `start --backlog`,
-     since its reviewer judges the change against the plan and `review` of
-     a plan does not run there; that is no rule either.
+   - **A plan change** is judged per mission. A proposal needs two
+     completed round-1 verdicts from distinct non-planners and answers to
+     every round-1 fix-now finding. An amendment needs one completed
+     independent verdict on the amendment and answers to its fix-now
+     findings. `merge` checks each in a mixed branch, rejects deletion of
+     `mission.md`, and refuses plan changes on item branches. It prints
+     and records the counted verdicts, the number fixed, and each declined
+     finding with its reason in the merge message.
    - **Records alone** need nothing more than the checks of step 7.
 
    On any branch: no tracked
@@ -1251,7 +1272,8 @@ In order:
    checked out, that checkout must have no uncommitted changes either, since
    merging moves it.
 6. Build the merged tree with `git merge-tree`; a conflict refuses, naming
-   the files. Where the forge names a CI workflow, ask once more, without
+   the files. On an item where the forge names a CI workflow, ask once more,
+   without
    waiting: a passing run must still count for the head as it now is. A
    question unanswered after a minute is ended, and `merge` stops with exit
    status 3, releasing the lock. Write a merge commit object on the merged
@@ -1372,12 +1394,40 @@ warning.
   changes no file, then `git update-ref -d` of the branch at that commit.
   Otherwise the branch stays attached, so what a skip left uncommitted
   keeps a branch, and `merge` says so.
-- `merge` never removes a worktree or deletes a branch it did not merge.
-  `status` away from an item's branch counts every local branch merged into
-  the base and every detached worktree, and from 20 of the one or 10 of the
-  other prints one line with both counts, `git branch --merged <base>` and
-  `git worktree list`. It suggests no deletion: a detached worktree can be
-  a reviewer at work.
+- **Other local resources.** After landing, automatic cleanup may remove
+  clean private publish worktrees whose ownership record, lock and landed
+  head agree, and positively landed Atelier branches with no checkout.
+  Merge-check worktrees are removed by their own registration. A user's
+  detached checkout stays available. A newly claimed backlog branch at the
+  base tip has no landing evidence.
+
+### Publishing and pruning
+
+`atelier publish` accepts one `lead`, `set`, `drop` or `close <item>
+'<result>'` operation from any checkout. It creates a private worktree
+under the common Git directory, records its branch, starting commit and
+operation there in Git's worktree metadata, and locks it. It writes and
+commits the record there and uses the regular merge path. A clean base
+checkout can fast-forward after the forge lands the PR. The printed
+`atelier publish --resume <branch>` continues the operation after a
+refusal or exit 3 using the prepared branch and PR.
+
+Bare `atelier publish` commits and lands authored records on a backlog
+branch. This covers batches, `new`, `new --from` and `close <mission>`
+after writing its Result. An incomplete new item, mixed staged and
+unstaged edits to one record, or unrelated files need the author's
+attention before the batch can land.
+
+`atelier prune` previews eligible branches and worktrees, with reasons
+for skips. `--apply` also removes clean checkouts of landed Atelier
+branches, clean detached checkouts at merged commits, and landed local
+branches the removals free. Landing requires a merged tip and evidence:
+a done or dropped base record for a named item or mission, or a backlog
+tip that was a merge's second parent. It preserves the main and current
+checkouts, locks, dirty and unmerged work, T3 and cache checkouts, and
+unrecognized ignored local files such as `.env`. Recognized ignored
+build output can be removed with an eligible checkout. `status` uses the
+same eligible counts and reports a pile-up at 20 branches or 10 worktrees.
 
 ### How `done` is recorded
 
@@ -1786,7 +1836,8 @@ rule names.
   on that kind of record (an item or a mission, `actions::changes`) changes
   it; a record change committed on the base; a push that moves the base
   with a forge configured, or, without one, brings a commit that is not an
-  Atelier merge; a plan without its two approvals; and `merge`
+  Atelier merge; a plan missing required verdicts or finding answers; and
+  `merge`
   with uncommitted changes in the branch's checkout or in the base's. Changes a skip lets stay are left in
   their checkout, and `merge` confirms them unchanged,
   index entries, modes and contents, and a submodule's commit and its own
@@ -1794,7 +1845,8 @@ rule names.
 - **Not rules:** a record that does not read; a malformed response at
   `merge`; code on a mission's or a
   backlog branch, which needs an item and its review, since no code merges
-  unreviewed; a plan changed on an item's branch; an ID, a mission or a finding
+  unreviewed; deletion of a mission record; a plan changed on an item's branch;
+  an ID, a mission or a finding
   that does not exist, and a finding settled already; a missing or
   malformed argument; a command run where it has nothing to act on: off the
   item's branch it writes, with no review file of the round to record a
@@ -1942,8 +1994,9 @@ What is still to come:
   record-only branch merged on `check`, and one carrying code refused.
 - Rounds (`crates/atelier-cli/tests/rounds.rs`): a plan's and an item's
   diff since the last round, with a merge of the base, a lost commit and an
-  edit taken back; two split rounds stopping a proposed plan and an
-  amendment at `submit`, `status` and `merge`; and the lead's ruling at
+  edit taken back; a proposal eligible after two verdicts and answers even
+  when a later round disagrees; one-reviewer amendments; and the lead's ruling
+  at
   round 3.
 - Disagreements (`crates/atelier-cli/tests/disputes.rs`): a rebuttal
   withdrawn and one kept, then lowered, each as `list --disputed` shows it
@@ -2009,8 +2062,9 @@ What is still to come:
   fails or never answers, and names the run the last answer named when a
   later question is cut off. A question under the lock that never answers
   is ended within the bound. A run that passed on the commit `submit` pushed
-  still counts after `verdict approve`; one before a change outside the
-  item's directory does not. A merge killed during the wait leaves
+  still counts after `verdict approve`; a run before a new item was filed still
+  counts, but a run
+  before a code or config change does not. A merge killed during the wait leaves
   everything as it was, and another item's merge completes meanwhile.
   Changes made during the wait are judged under the lock: a new base, a new
   merge check, a code edit that needs CI again on the new head, a changed
@@ -2034,10 +2088,10 @@ evidence.
 | A hard limit on lines of code | The October limit of 20,000 held for a day, and a limit rewards shaving lines |
 | Sessions as records | Attribution is a field on the record that the action writes |
 | Records on a separate branch | Records with the code are the reason the tool exists |
-| A plan as its own branch | Removed in October 2026 because grooming touches many items and planning branches collided. Restored on 2026-11-13 (atelier-to83), with what was learned: the collisions came from long-lived branches that carried grooming across the whole backlog, not from a plan having a branch. A mission's branch now lives only until two plan reviews approve it, grooming goes on short `backlog/` branches, two branches that touch one record meet as a merge conflict, and `atelier check` on the merged tree catches two that are each valid and contradict each other. Planning on the base, which replaced it, needed direct pushes that a protected base refuses and kept unagreed drafts on the base |
+| A plan as its own branch | Removed in October 2026 because grooming touches many items and planning branches collided. Restored on 2026-11-13 (atelier-to83), with what was learned: the collisions came from long-lived branches that carried grooming across the whole backlog, not from a plan having a branch. A mission's branch now lives only until its reviewed plan merges, grooming goes on short `backlog/` branches, two branches that touch one record meet as a merge conflict, and `atelier check` on the merged tree catches two that are each valid and contradict each other. Planning on the base, which replaced it, needed direct pushes that a protected base refuses and kept unagreed drafts on the base |
 | `land`, a check an agent had to run | Agents forgot it, or hid its refusal behind a pipe; a pre-push hook runs without being remembered and fails the push itself |
 | Waiting for CI inside `merge`, for as long as `--wait` and `--timeout` said | A command that sleeps for minutes fights the harness, and one network timeout failed it. It came back on 2026-11-10 in another form: bounded at 9 minutes, under the harness's limit, with no flag, holding no lock, and counting a failed question to the forge as not finished. The thread that runs `merge` is a delegated child that nobody wakes when CI finishes |
-| An item's approval going stale on any change outside its own directory since the reviewed commit (`Condition::Stale`), removed 2026-12-03 (atelier-ds10, mission atelier-m17y) | Across 102 reviewed items, 17 ran 18 rounds after already being approved because the approval went stale: 13 from a `git merge` of the base, 5 from one-line CI, whitespace or nit fixes. None caught a bug; 17 re-approved at once, and the one `changes` was a trailing blank line. CI and the merge checks already judge the head. What it still guards is kept narrowly: the item's Goal, Done when and Scope, and an unticked Done when line, hold the merge. Plan-review staleness is unchanged |
+| An item's approval going stale on any change outside its own directory since the reviewed commit (`Condition::Stale`), removed 2026-12-03 (atelier-ds10, mission atelier-m17y) | Across 102 reviewed items, 17 ran 18 rounds after already being approved because the approval went stale: 13 from a `git merge` of the base, 5 from one-line CI, whitespace or nit fixes. None caught a bug; 17 re-approved at once, and the one `changes` was a trailing blank line. CI and the merge checks already judge the head. What it still guards is kept narrowly: the item's Goal, Done when and Scope, and an unticked Done when line, hold the merge. Plan-review staleness was also removed in atelier-wrwr |
 
 Mission atelier-to83 considered these, or planned them and took them out
 of its plan before any was built (2026-11-12 and 2026-11-13):
@@ -2052,7 +2106,7 @@ of its plan before any was built (2026-11-12 and 2026-11-13):
 | A branch per plan verdict, which the tool gathered onto the mission's branch | It enforced by machinery what the order of the steps already gives: each reviewer forms its view at the submitted commit before it publishes |
 | `verdict` committing and pushing the plan review itself, retrying the push | The same, and it put Git back into a command; the reviewer commits and pushes with Git |
 | `merge` writing `done` in a last commit on the branch, before the forge merges | See [How `done` is recorded](#how-done-is-recorded) |
-| A record-writing command in the base's checkout making a worktree for the change | The tool would own a path and its removal, which the harness already owns; it refuses instead (see [The base's own checkout](#the-bases-own-checkout)) |
+| A record-writing command in the base's checkout making a worktree for the change | Implicit worktrees interfered with harness-owned paths. Revised 2026-12-03: routine record changes took 7–8 commands. Only an explicit one-shot `publish` creates and owns a private temporary checkout for the change |
 
 The redesign also removed these from the old tool, as it stood at 0.4.0:
 
@@ -2062,7 +2116,7 @@ The redesign also removed these from the old tool, as it stood at 0.4.0:
 | Evidence records and commands | No gate reads them; the project's own audit rated 57% busywork |
 | The light path and base exemptions | `start --new` and `merge --trivial` cover them with one path |
 | Issue types, parents, loose ends, validations, decision records | An item either has files to merge or it does not; the rest are labels |
-| `bundle`, `migrate`, `doctor`, `prune` | Unused by the skill, one-off, or not yet needed |
+| `bundle`, `migrate`, `doctor`, `prune` | Unused by the skill, one-off, or not yet needed at cutover. Revised 2026-12-03: 6 clean landed branch checkouts and 18 clean detached checkouts accumulated among 88 worktrees, alongside 52 T3 checkouts. Explicit `prune` now previews eligible local resources and removes them only with `--apply` |
 | `land` | A check an agent had to remember to run, and whose refusal a pipe once hid; a pre-push hook runs without being remembered and fails the push itself |
 | `merge`'s `--push`, `--wait`, `--timeout`, `--sync`, `--check` and `--json` | Pushing follows from the config; the wait for CI has a fixed bound and needs no flag; catching up is `git merge`; what merge would check is in `status` |
 | `brief` and `debrief` commands | The Desk shows them; until it has its mission page, a mission is read with `atelier show <mission>` |
@@ -2132,8 +2186,8 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | One installed binary serves every repository on a host, so a later change to the record format keeps reading the old form until every repository on the host has moved. The redesign's change of layout was the one exception, made by converting every repository at once (ADR 0028) | A format change that one repository has not taken stops the binary there |
 | Only a merge writes the base (2026-11-13, atelier-to83) | A protected branch refuses anything else, and most repositories protect theirs; requiring the opposite would be backwards. Content (the plan, findings, the Report) is written, reviewed and tied to code at a commit; coordination state (who holds what, what is in flight) is derived from the base and the named branches, not committed to the base, which is what made `.atelier/` behave like a database |
 | Branch names are `<item-id>`, `<mission-id>` and `backlog/<slug>`, with one optional prefix in `config.toml` that applies to all three (2026-11-13) | The names are the index where there is no forge, the claim, and the line between published work and scratch. One prefix covers a host's own naming rule; a free pattern could not be read back into an ID |
-| Three commands act on Git; the rest write files (2026-11-13) | `start` makes and claims a branch of any of the three kinds, `submit` publishes it, and `merge` merges it. `new`, `set`, `drop`, `close`, `lead`, `review` and `verdict` write the file and stop; the agent commits and pushes, and the hooks validate. The human said on 2026-11-10 that the tool leaned too far toward wrapping Git, and the plan had drifted the same way. `start` never switches the base's own checkout, which has cost us before, and the pre-commit hook refuses a record change committed on the base |
-| A branch merges on what it contains (2026-11-13) | Code needs an independent review; a new mission or a changed plan needs two approving plan reviews; records alone need `atelier check`. A branch counts as records alone only when every path it changes is under `.atelier/`. A plan is compared by section of `mission.md`, not by file, and until it has merged its items are part of it |
+| Four workflow commands act on Git (2026-12-03, revising “Three commands act on Git” of 2026-11-13) | Publishing a routine `lead`, `set`, `drop` or `close` took 7–8 commands. Explicit `publish` commits records on a backlog branch and uses the same protected-base merge path. Ordinary record writers still stop at the file. Of 45 merged local branches in the audit, 33 belonged to T3. Cleanup requires positive Atelier landing evidence. [Mission decisions](../.atelier/missions/atelier-wrwr/decisions.md) |
+| A branch merges on what it contains (2026-11-13) | Code needs an independent review; a proposal needs two verdicts and answered findings, an amendment one verdict and its answers; records alone need `atelier check`. A records branch may change only paths under `.atelier/` other than `.atelier/config.toml`. A plan is compared by section of `mission.md`, not by file, and until it has merged its items are part of it |
 | The trunk, not an integration branch (2026-11-13) | Each item merges to the base on its own and leaves it working, so a mission half done on the base is an accurate picture |
 | A mission's stored status is `open`, `done` or `dropped` (2026-11-13) | Proposed is never stored: it is `open` read from a branch that has not merged. A mission dropped on its branch is dropped, and `merge` refuses it. An open mission on the base is agreed and may be led and closed. An old record's `ready` reads as `open`, and an old `draft` reads as proposed until the rollout moves it to a branch or its plan merges |
 | A mission records its planners (2026-11-13) | `start --mission` binds the calling thread, as `start` binds an implementer, and a later thread takes the plan over by `submit`. It is how `merge` knows a plan review is independent |
@@ -2144,24 +2198,24 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | `merge` deletes the branch it merged (2026-11-22, atelier-gqtw) | Nothing did, and this repository had 285 merged local and 266 merged remote branches. The human approved deleting remote branches for `merge` alone, under a lease on the merged commit; by hand it still needs their word. The branch had also stopped a stale clone from restarting merged work, so `start` and `submit` now read the remote's base, and planning refuses the detached HEAD a merge leaves |
 | A mission has no draft status (2026-11-13) | A plan on its branch is a draft by where it is. An idea for a mission is an open item on the base, so the base stays the one list of what might be done and branches stay short-lived |
 | A mission has no go-ahead (2026-11-13) | It protected direction, and direction is given when the mission starts, in a conversation with the human or a proposal they agreed; the Why says which. The plan reviews do the checking, and found nine problems in atelier-g961 that neither they nor the planner had seen. They keep a veto at any time, made real by the Desk telling them when a plan is proposed and when it merges |
-| The two plan reviews are enforced by `merge` (2026-11-13) | They are now the only gate, and until then the rule lived only in the skill |
+| Required round-1 plan review, optional later rounds (2026-12-03, revising the 2026-11-13 approval gate and the 2026-11-22 split-round stop) | All 14 multi-round missions had a request for changes in round 1. The 38 later rounds cost 70 reviews and found 47 new fix-now findings. Two completed independent verdicts and explicit planner answers preserve scrutiny. Later reviews remain available when a second look warrants the cost. An agreed plan's amendment needs one independent verdict and finding answers. |
 | An unstarted item is `open`, with no draft, no ready and no `ready` command (2026-11-22, atelier-v06d, mission atelier-dh7a, the human's decision of 2026-11-19, reversing "Items keep `draft` and `ready`" of 2026-11-13) | An item needs no approval to exist, as in any issue tracker: the judgment is made when someone picks the work up, and nothing starts an open item unasked. The two statuses were kept so a lead could hold later items back as drafts, and leads did not: all nine items of atelier-osel were readied in one commit the moment the plan merged, a gardener readied its own run, and `ready` checked nothing about the item (atelier-k55o). Not started is what the lack of a started status already says. `blocked_by` holds work back. Two things are given up, and the human chose both: the Desk's split of loose items into next and later, and the gardener's time waiting to start |
 | `new` files on whatever branch `start` gave the thread, an item's included, and that makes no approval stale (2026-11-22, atelier-u6oy, mission atelier-dh7a, reversing "`new` belongs on a backlog or mission branch"). Only adding an open item's record is exempt; `set`, `drop`, `close` and settling a finding are as before. Dropping that branch's item names what was filed there and carries none | An agent that saw a problem outside its item had to make, submit and merge a second branch to record one sentence, so it mostly did not. An added record changes nothing a review judged, while a changed one can. `drop` names rather than carries because the branch's items may have gone with the work, and naming writes nothing the dropping thread did not choose |
 | `lead` stays a field on the mission, as attribution (2026-11-13) | The Desk shows who leads. It reaches the base by the record-only path once per mission. It is not a lock, and a second lead loses at merge |
 | `escalate` and `decide` are removed (2026-11-13, atelier-xbog) | They served two jobs. Advice needs no record: the implementer asks the thread that started it, as Claude's advisor tool lets a working model ask a stronger one and carry on. A disputed finding already has a path: a rebuttal in Responses, settled by a fresh reviewer. Nothing has used either command since the cutover |
-| A disagreement is found, not enforced (2026-11-13) | The records hold it already: a `rebutted` Response with the next round's `Now: kept` or `Now: withdrawn`, and a plan-review round whose reviewers differ. `list --disputed` prints them, `show <mission>` gives a lead its mission's, and the gardener reads them first. Nothing blocks on them. Until 2026-11-18 a lead stepped in only by moving the disputed work out of the item's Scope into an item of its own; since then it settles a dispute either way, under "A lead is in charge of its mission" Since atelier-h6ij two split plan rounds in a row do stop the next round, for the human to rule |
+| A disagreement is found, not enforced (2026-11-13) | The records hold it already: a `rebutted` Response with the next round's `Now: kept` or `Now: withdrawn`, and a plan-review round whose reviewers differ. `list --disputed` prints them, `show <mission>` gives a lead its mission's, and the gardener reads them first. Nothing blocks on them. Until 2026-11-18 a lead stepped in only by moving the disputed work out of the item's Scope into an item of its own; since then it settles a dispute either way, under "A lead is in charge of its mission". The split-round stop introduced in atelier-h6ij was removed in atelier-wrwr |
 | A lead's notes are ordinary record changes (2026-11-13) | Two or three per mission, in `notes.md`, through the record-only path |
-| Record-only changes take about a minute (2026-11-13) | A tracker in Git cannot be instant, and does not need to be. Each repository's CI must give records a fast path, which is a line of the readiness checklist |
+| Record-only merges skip Atelier's workflow wait (2026-12-03, revising the 2026-11-13 minute-long fast path) | Record-only backlog branches waited about 40–90 seconds for GitHub Actions, even though local `atelier check` validates the merged tree. Forge protection still governs the PR. Item branches can reuse ancestor CI across changes confined to item and mission records. |
 | With a forge, a merge finishes as the forge's merge of the pull request (2026-11-13) | So it works on a protected base and with human reviewers, where `merge` stops with status 3 until they approve. With no forge, `merge` moves the base locally |
 | A merged item is done; nothing writes `done` at the merge (2026-11-13) | A started item's record reaches the base only through its own merge, so its base copy in a started status means merged. Chosen in atelier-ogpg, under the Authority atelier-to83 gives its lead, over a last commit setting `done`; see [How `done` is recorded](#how-done-is-recorded) |
 | A record-writing command refuses in the base's own checkout, and `start` there makes the branch without switching (2026-11-13) | Files written there could be committed nowhere and would block other threads; see [The base's own checkout](#the-bases-own-checkout) |
-| `ready.at` and `created_at` are read from Git (2026-11-13) | The commit holds the time, and `atelier log` already reads times there. A mission's record drops both; an item's keeps them until an item of its own removes them, since none of atelier-to83's items changes the item's format |
+| `ready.at` and `created_at` are read from Git (2026-11-13) | The commit holds the time, and `atelier log` already reads times there. The decision proposed dropping both. The shipped mission record omits `ready` on write and retains `created_at` |
 | An action's doing moves from the command's file into the core when a second caller needs it, and not before (2026-11-14, atelier-dy62) | Code with one caller is plainest beside it. A mission's `drop`, and `ready` until it was removed, moved when the Desk needed them, and the forge code moved because the Desk calls it (atelier-x5al). `submit` and `merge` stay in `atelier-cli` until a second caller needs them; nothing else has a second caller |
 | A new crate is made when a second program needs part of the core without the rest. Until then, a module (2026-11-14, atelier-dy62) | The core was three crates for about 8,000 lines that nothing used apart. The split put same-named files in different crates, which agents guessed wrong, and left helpers out of reach of the crate below |
 | The T3 Code extension lives in this repository, under `t3-extension/`, outside the `atelier` release, as the Desk is (ADR 0032). `atelier` still has no Node step in its build or release (2026-11-16, atelier-n4g7) | It talks to the Desk over the Desk's host contract, and every change to it so far also changed the Desk, so one item and one review should cover both sides |
 | The T3 Code extension is released on its own tags, `t3-extension-v<version>`, as a bundle of its files and installer with a checksum. The release builds no Rust and runs no test: it publishes only when CI passed, with the extension's job, on the last merge at or before the tag that changed what that job tests. It is never the repository's latest release, and `dist` runs `atelier`'s release only for `v*` tags (`tag-namespace`, so its workflow is `v-release.yml`) (2026-11-16, atelier-451s) | The extension changes more often than `atelier`, and a device should download five script files without a clone of a Rust project. CI already tested the commit, so the release trusts that run instead of repeating it |
 | A later round's brief says what the round is for: how many rounds have reviewed the whole change, that this round checks the earlier findings and what changed since, with that diff before the whole change's, and that a new finding in code that did not change blocks only if the work would come out wrong without it (2026-11-19, atelier-d73k, mission atelier-8az0) | Until then round 4's brief repeated round 1's instruction word for word. In a survey of 143 Sol reviews on 2026-11-18, the share of findings that were critical or important fell from 75% in round 1 to 39% from round 3 on, and 18 findings were another case of a gap already reported on the item; atelier-v958 took eight rounds. The whole change's diff stays, since seven of the 18 findings from round 3 on were still important. Two round-2 cases ran with the brief before and after, 80 Sol reviews ([results](../evals/agent-factory/results/2026-11-19-later-round-brief.md)): a cosmetic flaw in unchanged code blocked in none with either brief, and a defect there blocked in all with both, so the planted flaws showed no narrowing and no hiding. With the new brief no review reported a crash in the last week of year 9999 in changed code, which 12 of 40 had reported with the old one |
-| Reviews end in a person's ruling: the lead's once round 3 or later asks an item for changes, which `status` says and nothing enforces, and the human's after two split rounds in a row of one plan change, which `submit` enforces as a rule a skip passes. A later plan round is briefed on its diff, and a later round's diff holds only what its branch changed (2026-11-22, atelier-h6ij, mission atelier-ww7w, approved by Sumeet; changing either number is the human's) | atelier-to83 took seven plan rounds and atelier-kw8u four and a skip, most of them one approval and one request for changes, each re-read from scratch by fresh reviewers. A plan has no lead above its planner, so the human rules; an item's lead can rule to fix, so its cap is guidance |
+| Item review reaches the lead when round 3 or later asks for changes (2026-11-22, atelier-h6ij). The same decision originally stopped plan review after two split rounds. The 2026-12-03 decision removed that stop. | atelier-to83 took seven plan rounds and atelier-kw8u four and a skip. Reviewers often split. A later plan review now checks the diff and carried findings on request. The item's lead can still rule to fix. |
 | A lead is in charge of its mission (2026-11-18, atelier-mtzj). The process is its default: it does itself what needs no review, sends the rest to an implementer, and has each change reviewed by a thread that did not write it. It may depart from any of that, a review included, by giving its reason with `ATELIER_SKIP`, and never silently. It settles a dispute between an implementer and a reviewer either way and records the ruling, and it may drop an item or the mission when the work turns out much harder than planned, saying in the Result what was not done. It may not do more or other than the plan asks. An implementer passes no rule on its own work, and takes a kept finding it cannot fix to the lead | The human said on 2026-11-18 that a lead is responsible for finishing its mission and may do more or less anything to get there. Atelier is the one with the clipboard: it notes everything down and complains about process, and it is not in charge. Three things keep a lead in check: the process its instructions give it, a stated reason for every departure, and knowing the record will be read. That reaches as far as merging a change nobody reviewed, said out loud. They chose to try this and restrict it later if leads push bad code through. The skill had said the opposite, "You write no code" and a disputed finding "is not yours to settle", and sent a kept finding back to be fixed even where the fix broke a Done when line, which left an item that could never merge |
 | An implementer may answer a fix-now finding `not built: <reason>`, which takes it straight to the mission's lead, and `merge` holds the item until the lead rules (2026-11-19, atelier-hlsw). A wrong finding is still rebutted, and one that does not block may be left with a basic reason. No command comes back: the lead's ruling to merge without it is the reason that passes `merge`'s rule, and to have it built the lead tells the implementer | The human's design of 2026-11-18, first tried with `escalate` and `decide` (f684caa15, 2026-11-08), which were removed as unused. The new evidence that design asked for: a survey of every Sol review since the cutover found 27 of 117 fix-now findings useful or nit, all 27 built and none rebutted. In atelier-zwh1's case run on 2026-11-19, ten runs a cell from two commits that differ in this change alone (`7a73e7b4b`, `af618c727`), Opus implementers in `house` built the finding not worth building in 6 of 10 runs before and 0 of 10 after. Sol built it in none either way, but before it rebutted it with a fact that did not refute it, and the next reviewer deferred it, so the lead was never asked; after, all twenty runs in both setups answered it `not built` and stopped for the lead. The real defect was fixed in all 40 ([results](../evals/agent-factory/results/2026-11-19-say-no.md)) |
 | A later code-review round checks the commits since the last round and the carried findings, not the whole change again; a plan's brief says a plan review is about outcomes and defers findings about mechanisms; an item's brief carries its mission's Outcome for `Shrink:` (2026-11-27, atelier-qut2, mission atelier-oqsz) | In `hub-v2-bg14`'s records round 1 of 11 items took a median 15 minutes and found 27 new fix-now findings; round 2 of 10 took the same median 15 minutes and found 6 new findings, none fix now. This mission's own plan, written as outcomes, drew 4 findings in two rounds, all about outcomes, where `atelier-ww7w`'s plan drew 45 in five, most about mechanisms (`missions/atelier-oqsz/notes.md`). The whole change's diff stays in a later brief, since the 2026-11-19 survey found 7 of 18 findings from round 3 on still important and a planted defect in unchanged code blocked in every run; no eval has run the new later-round text |

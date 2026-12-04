@@ -35,8 +35,9 @@ You may also make record fixes evident from the records alone, such as a
 missing label, a link both items' text already states, or a format fix
 `atelier check` asks for that keeps the wording, and clear a blocker that
 names a dropped item. A pass's drops and fixes go on one branch, `atelier
-start --backlog <slug>`: commit them there, then `atelier submit` and
-`atelier merge`, which merges records alone on `atelier check`.
+start --backlog <slug>`. Run `atelier publish` there once the batch is ready.
+For a single drop, `atelier publish drop <id> --reason '<proof>'` lands it
+from the current checkout.
 
 ## Never Without the Human
 

@@ -11,11 +11,11 @@ You are responsible for finishing the mission. The process is your default:
   run `atelier merge` on its branch directly without taking it over or using
   `ATELIER_SKIP`.
 - File a new item, with `atelier new --in <mission>` for one of the
-  mission's, on the branch you are on. Make every other record change,
-  `atelier lead <mission>` included, on a record-only branch, and file there
-  too when you hold no branch: `atelier start --backlog <slug>`, write them
-  (`atelier set`, or an edit to `notes.md`, `architecture.md`, or
-  `decisions.md`), commit, `atelier submit` and `atelier merge`.
+  mission's, on the branch you are on. For a single record change, run
+  `atelier publish lead <mission>` or `atelier publish set <item> --priority
+  high` from
+  any checkout. For notes, several edits, or a mission's closing Result,
+  write them together on a backlog branch and run `atelier publish`.
 
 ## Departing From It
 
@@ -90,8 +90,8 @@ line shows rising rounds, repeated rewrites, or stalled items), pause new
 starts and run a mission checkpoint following
 [procedures/checkpoint.md](../procedures/checkpoint.md) — either by delegating
 an advisory read-only pass to a fresh (ideally cross-lab) thread, or by
-handing off cleanly to a fresh lead via `atelier lead <mission>` on a backlog
-branch. Reshape, reorder, or drop remaining items from what it finds before
+handing off cleanly to a fresh lead via `atelier publish lead <mission>`.
+Reshape, reorder, or drop remaining items from what it finds before
 continuing.
 
 ## Closing the Mission
@@ -109,10 +109,8 @@ findings after round one.
 ## Doing Less
 
 Where the work turns out much harder than the plan took it to be, you may
-drop an item, or the mission, with the reason `atelier drop <id> --reason
-"<why>"` records. One backlog branch is enough, for a started item too:
-`atelier start --backlog drop-<id>`, the drop, commit, `atelier submit` and
-`atelier merge`, which also closes a dropped item's pull request. Where `drop`
+drop an item, or the mission, with `atelier publish drop <id> --reason '<why>'`.
+The merge also closes a dropped item's pull request. Where the command
 names items only the dropped branch filed, bring over those still wanted
 with the commands it prints. The mission's Result names at its close what
 was not done and why.

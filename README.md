@@ -78,14 +78,15 @@ Title: Greet the user by name
 Status: changes requested in round 1
 To return it to review:
   [ ] Finding 1-yf33.1 (fix now): A name with a space is cut at the first word
-Answer each finding with one line under `### Responses` in the Report, [...]
+Answer each finding with `atelier respond`, which writes its line under `### Responses` in the Report: [...]
 `atelier submit` commits only the item's directory, so commit your change
 first.
 Then: atelier submit
 ```
 
-It fixes the finding and submits again. A third thread reviews round 2 and
-approves. The history so far is in Git, and `atelier log` reads it from
+It commits the fix, runs `atelier respond 1-yf33.1 --fixed`, and submits
+again. A third thread reviews round 2 and approves. The history so far is in
+Git, and `atelier log` reads it from
 there:
 
 ```console
@@ -155,8 +156,14 @@ has none. A branch merges on what it holds:
 | A branch that | Merges once |
 | --- | --- |
 | Changes code: any path outside `.atelier/`, or `config.toml` | An independent review approves it, CI passes on its head, and its Goal, Done when and Scope are as approved. Only an item's branch may change code. |
-| Adds a mission, or changes a mission's plan | Two plan reviews approve it, from threads that did not plan it |
+| Adds a mission | Two distinct non-planners finish blind round-1 reviews. The planner answers every round-1 fix-now finding. |
+| Amends an agreed plan | One non-planner reviews the amendment and its fix-now findings have answers. Deleting `mission.md` is refused. |
 | Changes only records, and no plan | `atelier check` passes on the merged tree. It needs no review. |
+
+For a plan, both `approve` and `changes` count. Commit the fix and run
+`atelier respond <finding> --fixed`, or use `--declined '<reason>'`.
+Commit the answers under `## Plan responses` in the mission. After plan
+edits or split verdicts, another round is available for advice.
 
 `atelier list` and `atelier show` read the base and every branch the clone
 has fetched, and say which one each record came from.
@@ -174,7 +181,8 @@ has fetched, and say which one each record came from.
 - Where every remaining fix is one the reviewer would accept without
   reading it, the reviewer approves on conditions with `atelier verdict
   conditional`. The implementer makes each fix in a later commit, answers
-  the finding `fixed in <commit>`, and merges with no second round.
+  with `atelier respond <finding> --fixed`, commits the answer, and merges
+  with no second round.
 - A review records the model that wrote it, when the reviewer names one, so
   an implementer and its reviewer can come from different labs and the
   record shows it.
@@ -192,7 +200,8 @@ A mission has an outcome, a scope, limits on what agents may decide without
 you (its Authority), and an end. You give its direction in conversation with
 a planner, which writes the plan and its items on a branch. Two reviewers
 that did not plan it review the plan blind, from different labs where two
-are available, and it merges once both approve. Nobody says go after that.
+are available. It can merge once both verdicts and the planner's answers
+to the round-1 fix-now findings are committed.
 
 A lead thread then runs the mission. `atelier lead` prints where each item
 stands and the task that starts each one that can start. Items merge to the
@@ -214,7 +223,11 @@ runs the project's merge checks from
 branch cannot weaken its own checks. With GitHub as the forge, `submit`
 opens the pull request so that CI runs during the review, and `merge` waits
 for CI for up to 9 minutes, then has GitHub merge the pull request. Exit
-status 3 means "not yet": run it again.
+status 3 means the merge is still waiting. On an item branch a passing
+ancestor run counts if the diff to the head touches only `.atelier/items/`
+and `.atelier/missions/`. A change to `.atelier/config.toml` needs its own
+run. Record-only merges skip the CI workflow wait and still run local
+`atelier check` on the merged tree. GitHub's required checks still apply.
 
 ### Rules are nudges, and every one can be skipped on purpose
 
@@ -246,17 +259,28 @@ a cause with counted evidence. It is an item like any other, labelled
 
 | Who | Commands |
 | --- | --- |
-| Anyone | `status`, `show`, `list`, `log`, `check`, `new` |
-| Planner | `start --mission`, `start --backlog`, `set`, `drop`, `close` |
-| Implementer | `start`, `submit`, `merge` |
+| Anyone | `status`, `show`, `list`, `log`, `check`, `new`, `prune` |
+| Planner | `start --mission`, `start --backlog`, `set`, `drop`, `close`, `respond`, `publish` |
+| Implementer | `start`, `submit`, `respond`, `merge` |
 | Reviewer | `review`, `verdict` |
 | Lead | `lead` |
 
-Only `start`, `submit` and `merge` act on Git, and they work on a mission's
-or a backlog branch as they do on an item's. The others write files and
-print the Git command that commits them. `atelier <command> --help` says what
-each does, and the [product specification](docs/product.md) defines all of
-it.
+Atelier has four commands that move work through Git. `start` claims a
+branch, `submit` sends it for review, `merge` lands it, and `publish` lands
+backlog records. For example, `atelier publish set <item> --priority high`
+works from any checkout. One-shot publishing also accepts `lead`, `drop`
+and `close <item> '<result>'`. For a batch, a new item's prose, or a
+mission's Result, write the records on a backlog branch and run bare
+`atelier publish`. If publishing stops, follow its `--resume` command.
+
+Atelier trims trailing spaces, tabs and final blank lines when it writes
+Markdown records. `submit` and `publish` also normalize the branch's
+changed records. After a merge, Atelier removes landed private publish
+checkouts and unused landed Atelier branches. Run `atelier prune` to see
+which other clean local worktrees and branches qualify for removal, then
+`atelier prune --apply` to remove them. The [product
+specification](docs/product.md)
+gives each command's rules.
 
 ## Agent Factory, the skill
 

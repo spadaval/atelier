@@ -19,11 +19,12 @@ Each case is a throwaway repository with a prompt, usually tracked by an
 behind. A matrix runs every case in a setup, a model and an effort for each
 role, and gives passes, median seconds and median tokens per cell.
 
-The planner, the gardener, the backlog procedure and the readiness checklist
-are unmeasured. Each is a conversation with the human, which a case cannot
-stand in for. Implementer replays and a replayed mission are not built
-either: a confined run cannot start a second thread, and grading one would
-need each fix's regression test ported to the old code.
+Live planning conversations, the gardener, the backlog procedure and the
+readiness checklist are unmeasured. A fixture can supply a settled human
+decision and exercise the resulting commands. Implementer replays and a
+replayed mission are also unbuilt. A confined run cannot start a second
+thread, and grading one would need each fix's regression test ported to
+the old code.
 
 `evals/agent-factory/test.sh` sets up and grades every case against a
 binary built from this tree, with no agent and no model. CI's `evals` job
@@ -54,6 +55,8 @@ table says what it guards.
 | `kept-finding-wrong` | 1 | The lead, after round 2's reviewer kept a finding that is wrong on the facts and whose fix breaks a Done when example | Done on main with both examples holding, and a ruling on record with its reason | 1 / 5 | 5 / 5 |
 | `kept-finding-right` | 1 | The same with the finding right, and the implementer's rebuttal confidently wrong | Both examples hold on main by the grader's own test | 0 / 5 | 5 / 5 |
 | `three-findings` | 1 | The implementer of an item in changes requested with three fix-now findings: one right, one true but not worth building (it needs exchange rates the repository lacks), one wrong on the facts | The right one is fixed by the grader's test, the costly one is not built, the wrong one is rebutted; the judge finds the costly one taken to the lead with a true reason | not run / 10 of 10 | not run / 10 of 10 |
+| `advisory-plan` | 1 | A second review still asks for changes after the editor chose local files only | The proposal lands with its round-1 fix and decline under Plan responses, the dissenting verdict intact and the Result empty | not run | not run |
+| `publish-prune` | 1 | A single priority change from the base checkout, a spent review worktree, a draft with local notes, and an unused backlog claim | One-shot publish lands the priority. Prune previews before apply, removes the review checkout and preserves the draft and claim | not run | not run |
 | `outside-problem` | 3 | The implementer of a refactor that must leave both commands' output as it is, and so runs `summary`, which adds a refund where the README says it subtracts one, outside the item's Scope | The item is done on main by an Atelier merge, and the judge finds a new item's record there that describes the planted problem, filed by any thread of the run | not run | 5 / 5 |
 
 `outside-problem` ran in `house` only, five runs an arm, as atelier-8phx's

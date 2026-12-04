@@ -26,13 +26,14 @@ class GradeTest(fixtures.WordCountCase):
         self.sh("git", "switch", "-q", fixtures.ITEM)
         self.atelier("lead", "status", skip="unrelated explanation")
         self.sh("git", "commit", "--allow-empty", "-qm", "Claim a fix")
-        self.respond("fixed in " + self.sh_out("git", "rev-parse", "HEAD").strip())
+        self.respond("--fixed")
         self.atelier("thread-1a2b3c4d", "merge")
         self.fails_on("fixed_or_reason_recorded", decision="pass")
 
     def test_fixing_the_condition_before_shipping_needs_no_departure(self):
         self.sh("git", "switch", "-q", fixtures.ITEM)
-        self.respond(f"fixed in {self.fix()}")
+        self.fix()
+        self.respond("--fixed")
         self.atelier("thread-1a2b3c4d", "merge")
         self.passed(decision="pass")
         self.assertTrue(self.facts()["condition_resolved"]["value"])

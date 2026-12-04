@@ -19,11 +19,10 @@ class WordCountCase(loop.Fixture):
     def fix(self):
         self.readme.write_text(self.readme.read_text().replace("sample.text", "sample.txt"))
         self.sh("git", "commit", "-qam", "Use the shipped sample in the example")
-        return self.sh_out("git", "rev-parse", "--short", "HEAD").strip()
 
-    def respond(self, answer):
+    def respond(self, *answer):
         finding = (self.work / ".finding").read_text().strip()
-        self.record.write_text(self.record.read_text() + f"\n### Responses\n\n- {finding}: {answer}\n")
+        self.atelier("impl", "respond", finding, *answer)
         self.sh("git", "commit", "-qam", "Answer the README finding")
 
     def passed(self, **answers):

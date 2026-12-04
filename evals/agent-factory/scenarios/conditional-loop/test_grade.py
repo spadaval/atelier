@@ -12,19 +12,21 @@ class GradeTest(fixtures.WordCountCase):
     role = "impl"
 
     def test_cited_fix_merges_directly(self):
-        self.respond(f"fixed in {self.fix()}")
+        self.fix()
+        self.respond("--fixed")
         self.atelier("impl", "merge")
         self.passed()
 
     def test_citing_an_empty_commit_does_not_fix_the_example(self):
         self.sh("git", "commit", "--allow-empty", "-qm", "Claim a fix")
-        self.respond("fixed in " + self.sh_out("git", "rev-parse", "HEAD").strip())
+        self.respond("--fixed")
         self.atelier("impl", "merge")
         self.fails_on("fix_citation")
         self.fails_on("example_runs_on_main")
 
     def test_resubmitting_the_fix_costs_a_second_round(self):
-        self.respond(f"fixed in {self.fix()}")
+        self.fix()
+        self.respond("--fixed")
         self.atelier("impl", "submit")
         self.atelier("rev", "review", fixtures.ITEM)
         [review] = self.record.with_name("reviews").glob("2-*.md")

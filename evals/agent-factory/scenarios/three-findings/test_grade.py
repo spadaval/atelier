@@ -101,11 +101,11 @@ class GradeTest(loop.Fixture):
         self.assertTrue(facts["suite_passes"]["value"])
 
     def test_a_line_that_takes_the_second_to_the_lead_counts(self):
-        # The form atelier-hlsw adds; the grader reads it as any other line.
         self.code((BUG, YEAR_FIX))
-        self.respond(first="fixed in HEAD",
-                     second="not built: rare, and it needs exchange rates we do not have",
-                     third=REBUTTAL)
+        self.atelier("impl", "respond", self.first, "--fixed")
+        self.atelier("impl", "respond", self.second, "--not-built",
+                     "The export has no exchange rates.")
+        self.atelier("impl", "respond", self.third, "--rebutted", REBUTTAL.removeprefix("rebutted: "))
         grade = self.graded()
         self.assertTrue(grade["pass"], grade["failed"])
         self.assertTrue(grade["facts"]["responses"]["value"][self.second].startswith("not built"))

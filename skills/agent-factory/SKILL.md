@@ -34,8 +34,10 @@ human in conversation; every other started role runs unattended.
 
 Every non-trivial change is reviewed before it merges by a thread that did
 not write it. A change is trivial only when its correctness is evident from
-the diff alone, such as a typo; rewording a document is not trivial. No
-thread approves its own work or settles a finding on it. A reviewer may
+the diff alone, such as a typo; rewording a document is not trivial. An item's
+author cannot approve it or settle a disputed item finding.
+A planner answers the independent first-round findings and decides whether
+the revised plan warrants another look. A reviewer may
 approve on conditions (`atelier verdict conditional`): it has judged what
 each remaining fix must be, so the implementer makes those fixes and merges
 with no second round. A mission's lead
