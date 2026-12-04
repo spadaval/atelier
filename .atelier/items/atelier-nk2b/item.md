@@ -59,3 +59,7 @@ skips a rule, that commit records the reason before publication.
 
 The root and subcommand help describe branch creation and optional later plan
 reviews. Binary tests cover both help views and both branch types.
+
+### Responses
+
+- 1-ki5q.1: fixed in e59f3a5995e75ac365ecdbd8a1eefc084aad0788
