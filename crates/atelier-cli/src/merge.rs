@@ -16,7 +16,9 @@
 //! without its shared form and re-entry, which nothing here needs.
 //! `committed_snapshot.rs`'s checks of file modes and index flags are not
 //! carried over. The wait for CI before the lock, and which runs count for
-//! the head, are new.
+//! the head, are new. Only an item's branch waits for CI: a branch that
+//! changes records alone merges on `atelier check` of the merged tree,
+//! which runs here, and on whatever the forge's own protection requires.
 
 use crate::cleanup;
 use crate::commands::{self, hold, Outcome};
@@ -28,7 +30,7 @@ use atelier_core::forge::{CiRun, ForgeError, Github, MergeState, PullRequest};
 use atelier_core::model::{Config, Forge, MissionStatus, Named, Status, Thread};
 use atelier_core::plan::{approvals, plan_diff};
 use atelier_core::records::{is_record, load, render_item, CommitReader, CONFIG};
-use atelier_core::repo::{facts, item_dir, item_path, write_and_commit};
+use atelier_core::repo::{facts, item_path, write_and_commit};
 use atelier_core::{refused, Located, Repo, Skip};
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions, TryLockError};
@@ -138,26 +140,21 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
         return Ok(Outcome::Refused(output::conflicts(&id, &base, &conflicts)));
     }
     // A passing run must still count for the head as it now is.
-    if let Some(forge) = &config.forge {
-        if let Some(workflow) = &forge.ci_workflow {
-            let github = match Github::open(&root, forge) {
-                Ok(github) => github.until(locked_until()),
-                Err(error) => return Ok(Outcome::Refused(output::forge_failed(&error, false))),
-            };
-            let mut known = HashMap::new();
-            let own = (!records).then(|| item_dir(&id));
-            let now = ci(
-                &github,
-                workflow,
-                &root,
-                &branch,
-                own.as_deref(),
-                &head,
-                &mut known,
-            )?;
-            if let Some(stopped) = ci_stops(now, workflow, &head, skip) {
-                return Ok(stopped);
-            }
+    if let Some((forge, workflow)) = waited_for(&config, records) {
+        let github = match Github::open(&root, forge) {
+            Ok(github) => github.until(locked_until()),
+            Err(error) => return Ok(Outcome::Refused(output::forge_failed(&error, false))),
+        };
+        let now = ci(
+            &github,
+            workflow,
+            &root,
+            &branch,
+            &head,
+            &mut HashMap::new(),
+        )?;
+        if let Some(stopped) = ci_stops(now, workflow, &head, skip) {
+            return Ok(stopped);
         }
     }
     let item = if records {
@@ -885,10 +882,10 @@ fn records_at(root: &Path, commit: &str) -> Result<Vec<String>> {
 }
 
 /// What comes before the lock where a forge is configured: the branch
-/// pushed and its pull request opened, each only when missing, then the
-/// wait for CI. It prints as it goes, since the wait is long. It returns
-/// the branch it judged, with its pull request where a forge is
-/// configured, or the outcome when `merge` stops here.
+/// pushed and its pull request opened, each only when missing, then, for
+/// an item's branch, the wait for CI. It prints as it goes, since the wait
+/// is long. It returns the branch it judged, with its pull request where a
+/// forge is configured, or the outcome when `merge` stops here.
 fn before_lock(
     root: &Path,
     caller: Thread,
@@ -906,8 +903,6 @@ fn before_lock(
     let (root, base) = (&repo.root, &repo.base);
     let Judged { head, id, .. } = &judged;
     let branch = &judged.branch;
-    let own = (!judged.records).then(|| item_dir(id));
-    let own = own.as_deref();
     // CI does not run on a pull request that conflicts.
     let conflicts = atelier_core::git::merge_tree(root, &repo.base_tip, head)?.conflicts;
     if let Some(conflicts) = conflicts {
@@ -921,9 +916,7 @@ fn before_lock(
     };
     // The forge merges the pull request's head, which must be the commit
     // checked here: this is how a reviewer's verdict commit, made in this
-    // checkout, reaches it. A run on an earlier commit still counts where
-    // the head differs from it only inside the item's directory.
-    let mut known = HashMap::new();
+    // checkout, reaches it.
     let pushed = match git::remote_tip(root, &forge.remote, branch)? {
         Some(tip) if tip == *head => false,
         _ => {
@@ -939,9 +932,12 @@ fn before_lock(
         Err(error) => return Ok(Err(Outcome::Refused(output::forge_failed(&error, pushed)))),
     };
     say(&output::pull_request(branch, &forge.remote, &pull, pushed));
-    let Some(workflow) = &forge.ci_workflow else {
+    let Some((_, workflow)) = waited_for(&judged.config, judged.records) else {
         return Ok(Ok((judged.branch.clone(), Some(pull))));
     };
+    // A run on an earlier commit still counts where the head differs from
+    // it only in records.
+    let mut known = HashMap::new();
     let (wait, poll) = wait_times();
     let deadline = Instant::now() + wait;
     let github = github.until(deadline);
@@ -949,7 +945,7 @@ fn before_lock(
     say(&output::waiting_for_ci(workflow, &pull, wait));
     let mut last = None;
     loop {
-        let now = match ci(&github, workflow, root, branch, own, head, &mut known)? {
+        let now = match ci(&github, workflow, root, branch, head, &mut known)? {
             // A skip passes a run that has not finished without waiting
             // for it; a forge that does not answer is waited for.
             Ci::Pending(now) if now.is_err() || skip.reason().is_none() => now,
@@ -975,6 +971,16 @@ fn before_lock(
         }
         last = Some(pending);
     }
+}
+
+/// The forge and its workflow whose run `merge` waits for, if any: the
+/// one `config` names, for an item's branch. A branch that changes
+/// `records` alone waits for none: `atelier check` on its merged tree runs
+/// here, and a check the forge's protection requires stops the forge's
+/// merge, which [`forge_refused`] answers "not yet".
+fn waited_for(config: &Config, records: bool) -> Option<(&Forge, &str)> {
+    let forge = config.forge.as_ref().filter(|_| !records)?;
+    Some((forge, forge.ci_workflow.as_deref()?))
 }
 
 /// What stops `merge` where CI stands `now`: nothing once it passed, or
@@ -1028,16 +1034,15 @@ enum Ci {
     Pending(Result<Option<CiRun>, ForgeError>),
 }
 
-/// Where CI stands for `head`, on `branch`, from the runs that count for
-/// it: the latest finished one decides, unless it failed and a newer one
-/// is running. `known` keeps what [`counts`] found for each commit, and
-/// `own` is the item's directory, if the branch is an item's.
+/// Where CI stands for `head`, on the item's branch `branch`, from the
+/// runs that count for it: the latest finished one decides, unless it
+/// failed and a newer one is running. `known` keeps what [`counts`] found
+/// for each commit.
 fn ci(
     github: &Github,
     workflow: &str,
     root: &Path,
     branch: &str,
-    own: Option<&str>,
     head: &str,
     known: &mut HashMap<String, bool>,
 ) -> Result<Ci> {
@@ -1047,7 +1052,7 @@ fn ci(
     };
     let mut counting = Vec::new();
     for run in runs {
-        if counts(root, own, head, &run.head_sha, known)? {
+        if counts(root, head, &run.head_sha, known)? {
             counting.push(run);
         }
     }
@@ -1062,13 +1067,19 @@ fn ci(
     })
 }
 
-/// Whether a run on `commit` counts for `head`: `commit` is `head`, or an
-/// earlier commit of it from which `head` differs only inside `own`, the
-/// item's own directory, as when `verdict approve` committed after CI
-/// started.
+/// Where the records are that a CI run need not see again: every item's
+/// and every mission's files. `config.toml` is beside them and is code.
+const RECORD_DIRS: [&str; 2] = [".atelier/items/", ".atelier/missions/"];
+
+/// Whether a run on `commit` counts for `head`, the head of an item's
+/// branch: `commit` is `head`, or an earlier commit of it from which
+/// `head` differs only under [`RECORD_DIRS`], as when `verdict approve`
+/// committed after CI started, or an item was filed on the branch after
+/// CI passed. `atelier check` on the merged tree reads those records; a
+/// change anywhere else, `.atelier/config.toml` included, needs a run of
+/// its own.
 fn counts(
     root: &Path,
-    own: Option<&str>,
     head: &str,
     commit: &str,
     known: &mut HashMap<String, bool>,
@@ -1076,15 +1087,11 @@ fn counts(
     if let Some(counts) = known.get(commit) {
         return Ok(*counts);
     }
-    let Some(own) = own.map(|own| format!("{own}/")) else {
-        return Ok(commit == head);
-    };
+    let record = |path: &String| RECORD_DIRS.iter().any(|dir| path.starts_with(dir));
     let counts = commit == head
         || (git::has_commit(root, commit)?
             && git::is_ancestor(root, commit, head)?
-            && git::changed(root, commit, head)?
-                .iter()
-                .all(|path| path.starts_with(&own)));
+            && git::changed(root, commit, head)?.iter().all(record));
     known.insert(commit.to_string(), counts);
     Ok(counts)
 }

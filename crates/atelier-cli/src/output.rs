@@ -2195,17 +2195,26 @@ pub fn forge_behind(id: &str, base: &str, remote: &str, pull: &PullRequest) -> S
 /// The forge will not merge pull request `pull` until a review or a check
 /// its base's protection requires is given, as `state` says.
 pub fn forge_blocked(pull: &PullRequest, state: &MergeState) -> String {
-    let review = match state.review_decision.as_str() {
-        "REVIEW_REQUIRED" => "a review the base's protection requires has not been given",
-        "CHANGES_REQUESTED" => "a reviewer on the forge requested changes",
-        _ => "a check the base's protection requires has not passed",
+    let (review, once) = match state.review_decision.as_str() {
+        "REVIEW_REQUIRED" => (
+            "a review the base's protection requires has not been given",
+            "it is given",
+        ),
+        "CHANGES_REQUESTED" => (
+            "a reviewer on the forge requested changes",
+            "that reviewer approves",
+        ),
+        _ => (
+            "a check the base's protection requires has not passed",
+            "it passes",
+        ),
     };
     let decision = match state.review_decision.as_str() {
         "" => "none".to_string(),
         decision => decision.to_string(),
     };
     format!(
-        "The forge will not merge pull request #{} yet: {review} (reviewDecision {decision}, mergeStateStatus {}). Nothing was merged.\nRun `atelier merge` again once it is given: {}\n",
+        "The forge will not merge pull request #{} yet: {review} (reviewDecision {decision}, mergeStateStatus {}). Nothing was merged.\nRun `atelier merge` again once {once}: {}\n",
         pull.number, state.merge_state_status, pull.url
     )
 }
