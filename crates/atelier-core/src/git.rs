@@ -428,7 +428,8 @@ pub fn head(repo: &Path) -> Result<String> {
 }
 
 /// The committer time, in RFC 3339, of the last commit in `rev`'s history
-/// that set `verdict: approve` in the review file at `path`.
+/// that wrote an approving verdict, `verdict: approve` or `verdict:
+/// conditional`, in the review file at `path`.
 pub fn approved_at(repo: &Path, rev: &str, path: &str) -> Result<Option<String>> {
     let time = run(
         repo,
@@ -436,13 +437,40 @@ pub fn approved_at(repo: &Path, rev: &str, path: &str) -> Result<Option<String>>
             "log",
             "-1",
             "--format=%cI",
-            "-Sverdict: approve",
+            "-E",
+            "-G^verdict: (approve|conditional)$",
             rev,
             "--",
             path,
         ],
     )?;
     Ok(Some(time).filter(|time| !time.is_empty()))
+}
+
+/// The commits in `rev`'s history that added or removed a line holding
+/// `text` in the file at `path`, oldest first.
+pub fn touching(repo: &Path, rev: &str, path: &str, text: &str) -> Result<Vec<String>> {
+    let pattern = format!("-G{text}");
+    let listed = run(
+        repo,
+        &["log", "--reverse", "--format=%H", &pattern, rev, "--", path],
+    )?;
+    Ok(listed.lines().map(str::to_string).collect())
+}
+
+/// The one commit of this clone that `name`, a full or abbreviated hash,
+/// names; `None` when it names none, several, or is no hash.
+pub fn resolve_commit(repo: &Path, name: &str) -> Result<Option<String>> {
+    let hash = (4..=64).contains(&name.len()) && name.chars().all(|c| c.is_ascii_hexdigit());
+    if !hash {
+        return Ok(None);
+    }
+    let object = format!("{name}^{{commit}}");
+    let found = output(repo, &["rev-parse", "--verify", "--quiet", &object], None)?;
+    Ok(found
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&found.stdout).trim().to_string()))
 }
 
 /// A ref listed by [`refs`]: its full name, the commit it points at, and

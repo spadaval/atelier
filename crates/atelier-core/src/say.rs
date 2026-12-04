@@ -3,8 +3,8 @@
 //! and the commands of `atelier-cli` print too. Moved from `atelier-cli`'s
 //! `output.rs`, which keeps the rest.
 
-use crate::actions::{on_mission, row, Action, Condition, Refusal, Role, ROUND_CAP};
-use crate::model::{MissionStatus, Settlement, Status, Thread, Verdict};
+use crate::actions::{on_mission, row, Action, Condition, Refusal, Role, Unfixed, ROUND_CAP};
+use crate::model::{FindingName, MissionStatus, Settlement, Status, Thread, Verdict};
 use crate::records::Problem;
 use crate::skip::Refused;
 use crate::Entry;
@@ -20,6 +20,31 @@ pub fn status_name(status: Status) -> &'static str {
         Status::Done => "done",
         Status::Dropped => "dropped",
     }
+}
+
+/// The status of `entry`'s item as views show it: an approval with
+/// conditions still to meet is not shown as plain `approved`.
+pub fn entry_status(entry: &Entry) -> String {
+    format!("{}{}", status_name(entry.status), fixes(entry))
+}
+
+/// What follows the status of an item approved on conditions still open:
+/// how many fixes are left to make, and how many wait on the lead.
+pub fn fixes(entry: &Entry) -> String {
+    let waiting = (entry.fixes.iter())
+        .filter(|c| matches!(c, Condition::WaitsOnLead { .. }))
+        .count();
+    let to_make = match entry.fixes.len() - waiting {
+        0 => String::new(),
+        1 => ", 1 fix to make".into(),
+        n => format!(", {n} fixes to make"),
+    };
+    let waits = match waiting {
+        0 => String::new(),
+        1 => ", 1 condition waits on the lead".into(),
+        n => format!(", {n} conditions wait on the lead"),
+    };
+    to_make + &waits
 }
 
 pub fn command(action: Action, id: &str) -> String {
@@ -49,7 +74,9 @@ pub fn goal(action: Action, status: Status) -> &'static str {
         Action::Submit if status == Status::ChangesRequested => "return it to review",
         Action::Submit => "submit it for review",
         Action::Review => "review it",
-        Action::VerdictChanges | Action::VerdictApprove => "record your verdict",
+        Action::VerdictChanges | Action::VerdictApprove | Action::VerdictConditional => {
+            "record your verdict"
+        }
         Action::Merge | Action::MergeTrivial => "merge it",
         Action::Drop => "drop it",
         Action::Close | Action::CloseMission => "close it",
@@ -106,6 +133,15 @@ pub fn condition_text(id: &str, condition: &Condition) -> String {
         Condition::OpenFinding { finding, title } => {
             format!("No fix-now finding is open; {finding} is: {title}")
         }
+        Condition::Uncarried { finding, title } => format!(
+            "Your review file carries {finding}, which an earlier round left open: {title} (a conditional verdict judges each: carry it with `Was: {finding}` and `Now: fixed`, `withdrawn` or `kept`, and a kept one becomes a condition)"
+        ),
+        Condition::Unfixed { finding, title, why } => {
+            format!("Condition {finding} of the approval is fixed: {title} ({})", unfixed(finding, why))
+        }
+        Condition::ConditionRebutted { finding, title } => format!(
+            "Condition {finding} of the approval is fixed: {title} (you rebutted it, and a rebuttal is a reviewer's to judge: run `atelier submit` for a fresh review)"
+        ),
         Condition::WaitsOnLead { finding, title, reason } => format!(
             "No fix-now finding waits on the lead; {finding} does: {title} (not built: {reason})"
         ),
@@ -140,6 +176,30 @@ pub fn condition_text(id: &str, condition: &Condition) -> String {
             settled(settlement)
         ),
         Condition::Invalid(problem) | Condition::MalformedResponse(problem) => valid(problem),
+    }
+}
+
+/// Why condition `finding` of a conditional approval is not met yet.
+fn unfixed(finding: &FindingName, why: &Unfixed) -> String {
+    match why {
+        Unfixed::NoResponse => format!(
+            "fix it, commit the fix, and answer it `{finding}: fixed in <commit>` under `### Responses`; or, if it is wrong, `{finding}: rebutted: <fact>`"
+        ),
+        Unfixed::Conflicting => "Responses answer it more than once, in different ways: keep one line".into(),
+        Unfixed::NoCommit(commit) => {
+            format!("`fixed in {commit}` names no single commit in this clone")
+        }
+        Unfixed::NotAfterVerdict { commit, verdict } => format!(
+            "`fixed in` names {}, which is not after {}, the commit that recorded the conditional verdict: name the commit that fixed it",
+            short(commit),
+            short(verdict)
+        ),
+        Unfixed::NotOnBranch { commit } => {
+            format!("`fixed in` names {}, which is not in the branch's history", short(commit))
+        }
+        Unfixed::NoVerdictCommit => {
+            "no commit on the branch records the conditional verdict, so no fix can follow it: commit the review file".into()
+        }
     }
 }
 
@@ -809,6 +869,7 @@ pub fn mission_refused(action: Action, id: &str, refusal: &Refusal) -> String {
 pub fn verdict_name(verdict: Verdict) -> &'static str {
     match verdict {
         Verdict::Approve => "approved",
+        Verdict::Conditional => "conditionally approved",
         Verdict::Changes => "changes requested",
     }
 }

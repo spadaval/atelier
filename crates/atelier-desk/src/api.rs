@@ -1125,7 +1125,13 @@ named!(
     Medium,
     Low
 );
-named!(Verdict, atelier_core::model::Verdict, Approve, Changes);
+named!(
+    Verdict,
+    atelier_core::model::Verdict,
+    Approve,
+    Conditional,
+    Changes
+);
 named!(
     Recommendation,
     atelier_core::model::Recommendation,

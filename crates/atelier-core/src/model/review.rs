@@ -35,7 +35,19 @@ pub enum ReviewSchema {
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
     Approve,
+    /// An item's approval on condition that the implementer fixes each
+    /// fix-now finding the review file leaves open, with no second round:
+    /// `merge` checks each fix is a commit after the verdict. Never a plan
+    /// review's.
+    Conditional,
     Changes,
+}
+
+impl Verdict {
+    /// Whether the verdict approves: unconditionally or on conditions.
+    pub fn approves(self) -> bool {
+        matches!(self, Verdict::Approve | Verdict::Conditional)
+    }
 }
 
 /// A review file's stem, `<round>-<suffix>`, as in `2-m2bn`.

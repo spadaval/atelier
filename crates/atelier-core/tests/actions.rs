@@ -1,6 +1,6 @@
 use atelier_core::actions::{
     changes, changes_mission, check, check_mission, next, on_mission, row, settle_refusals, unmet,
-    unsettled, Action, Condition, Facts, MissionFacts, Refusal, Role, ON_MISSION, TABLE,
+    unsettled, Action, Condition, Facts, MissionFacts, Refusal, Role, Unfixed, ON_MISSION, TABLE,
 };
 use atelier_core::model::{FindingName, MissionStatus, Settlement, Status, Thread};
 use atelier_core::records::{
@@ -122,7 +122,7 @@ fn facts<'a>(item: &'a ItemDir, caller: &'a Thread) -> Facts<'a> {
 
 /// The architecture specification's action table, for the actions this step
 /// builds, written out here so the code's table is checked against it.
-const SPECIFIED: [(Action, &[Status], Option<Status>); 12] = [
+const SPECIFIED: [(Action, &[Status], Option<Status>); 13] = [
     (Action::Start, &[Status::Open], Some(Status::Building)),
     // Created by the action, so it runs from no status at all.
     (Action::StartNew, &[], Some(Status::Building)),
@@ -149,6 +149,11 @@ const SPECIFIED: [(Action, &[Status], Option<Status>); 12] = [
     ),
     (
         Action::VerdictApprove,
+        &[Status::InReview],
+        Some(Status::Approved),
+    ),
+    (
+        Action::VerdictConditional,
         &[Status::InReview],
         Some(Status::Approved),
     ),
@@ -235,7 +240,8 @@ fn every_action_in_the_table_from_every_status_sets_the_specified_status_or_is_r
             // the round's review, which has an open fix-now finding for
             // `changes` and none for `approve`; a take-over has its branch
             // and a start or a close has none.
-            let findings = if action == Action::VerdictChanges {
+            let findings = if matches!(action, Action::VerdictChanges | Action::VerdictConditional)
+            {
                 FIX_NOW
             } else {
                 ""
@@ -250,7 +256,10 @@ fn every_action_in_the_table_from_every_status_sets_the_specified_status_or_is_r
             let item = with_reviews(record(status, &["t1"], DONE), &reviews);
             let reviewer = matches!(
                 action,
-                Action::Review | Action::VerdictChanges | Action::VerdictApprove
+                Action::Review
+                    | Action::VerdictChanges
+                    | Action::VerdictApprove
+                    | Action::VerdictConditional
             );
             let caller = thread(if reviewer { "r1" } else { "t1" });
             let facts = Facts {
@@ -1105,6 +1114,11 @@ fn verdicts_count_open_findings_across_rounds_and_refuse_an_invalid_file() {
         Err(Refusal::Unmet(unmet)) => assert_eq!(unmet, [open_as("2-bbbb.1")]),
         other => panic!("{other:?}"),
     }
+    // Kept, it can be the condition of a conditional approval instead.
+    assert_eq!(
+        verdict(&kept, Action::VerdictConditional).unwrap(),
+        Some(Status::Approved)
+    );
     // Withdrawn, nothing is open: approve, not changes.
     let withdrawn = [round_1.clone(), carry("withdrawn")];
     assert_eq!(
@@ -1115,10 +1129,29 @@ fn verdicts_count_open_findings_across_rounds_and_refuse_an_invalid_file() {
         Err(Refusal::Unmet(unmet)) => assert_eq!(unmet, [Condition::NoOpenFinding]),
         other => panic!("{other:?}"),
     }
+    // With nothing open, there is no condition to set.
+    match verdict(&withdrawn, Action::VerdictConditional) {
+        Err(Refusal::Unmet(unmet)) => assert_eq!(unmet, [Condition::NoOpenFinding]),
+        other => panic!("{other:?}"),
+    }
     // Not carried at all, round 1's finding stays open and blocks approve.
     let dropped = [round_1.clone(), review("2-bbbb", &["r1"], "null", "")];
     match verdict(&dropped, Action::VerdictApprove) {
         Err(Refusal::Unmet(unmet)) => assert_eq!(unmet, [open_as("1-aaaa.1")]),
+        other => panic!("{other:?}"),
+    }
+    // A conditional verdict with a finding of its own still may not leave
+    // an earlier one uncarried, which would go unjudged.
+    let own = "\n## Finding 1: Other\nRecommendation: fix now\n";
+    let dropped = [round_1.clone(), review("2-bbbb", &["r1"], "null", own)];
+    match verdict(&dropped, Action::VerdictConditional) {
+        Err(Refusal::Unmet(unmet)) => assert_eq!(
+            unmet,
+            [Condition::Uncarried {
+                finding: "1-aaaa.1".parse().unwrap(),
+                title: "Wrong".into(),
+            }]
+        ),
         other => panic!("{other:?}"),
     }
     // A `Was:` naming no earlier finding is refused as the file's problem,
@@ -1392,4 +1425,47 @@ fn every_open_mission_record_of_the_five_repositories_reads_in_the_old_form() {
         assert!(written.contains("\nplanners: []\n"), "{written}");
     }
     assert_eq!((open, drafts), (8, 8));
+}
+
+#[test]
+fn a_conditional_approval_merges_once_each_condition_is_answered_fixed() {
+    let t1 = thread("t1");
+    let approved = |responses: &str| {
+        let body = format!("{DONE}\n### Responses\n\n{responses}");
+        let conditional = review("1-aaaa", &["r1"], "conditional", FIX_NOW);
+        with_reviews(record(Status::Approved, &["t1"], &body), &[conditional])
+    };
+    let unfixed = |why| Condition::Unfixed {
+        finding: "1-aaaa.1".parse().unwrap(),
+        title: "Wrong".into(),
+        why,
+    };
+    // Unanswered, the condition holds the merge, which is still next.
+    let item = approved("");
+    assert_eq!(next(&facts(&item, &t1)).unwrap(), Some(Action::Merge));
+    assert_eq!(
+        unmet(Action::Merge, &facts(&item, &t1)).unwrap(),
+        [unfixed(Unfixed::NoResponse)]
+    );
+    assert_eq!(entry(&facts(&item, &t1)).unwrap().fixes.len(), 1);
+    // Answered fixed, the record alone holds nothing back; `merge` checks
+    // the commit where it reads the branch.
+    let item = approved("- 1-aaaa.1: fixed in abc1234\n");
+    assert_eq!(unmet(Action::Merge, &facts(&item, &t1)).unwrap(), []);
+    assert!(entry(&facts(&item, &t1)).unwrap().fixes.is_empty());
+    // Two answers that differ hold it.
+    let item = approved("- 1-aaaa.1: fixed in abc1234\n- 1-aaaa.1: fixed in def5678\n");
+    assert_eq!(
+        unmet(Action::Merge, &facts(&item, &t1)).unwrap(),
+        [unfixed(Unfixed::Conflicting)]
+    );
+    // Rebutted, a reviewer judges it: the holder submits again.
+    let item = approved("- 1-aaaa.1: rebutted: it is right\n");
+    assert_eq!(next(&facts(&item, &t1)).unwrap(), Some(Action::Submit));
+    // An approve verdict sets no conditions.
+    let plain = with_reviews(
+        record(Status::Approved, &["t1"], DONE),
+        &[review("1-aaaa", &["r1"], "approve", "")],
+    );
+    assert_eq!(unmet(Action::Merge, &facts(&plain, &t1)).unwrap(), []);
 }

@@ -124,10 +124,11 @@ pub fn item(
         None => String::new(),
     };
     format!(
-        "{who}Title: {}\nStatus: {}{}\n{undefined}{unsaved}{}{next}",
+        "{who}Title: {}\nStatus: {}{}{}\n{undefined}{unsaved}{}{next}",
         entry.title,
         status_name(entry.status),
         since(entry),
+        fixes(entry),
         malformed(entry),
     )
 }
@@ -215,10 +216,11 @@ pub fn overview(
         text += "You hold:\n";
         for entry in &overview.held {
             text += &format!(
-                "  {} ({}{}): {}\n",
+                "  {} ({}{}{}): {}\n",
                 entry.id,
                 status_name(entry.status),
                 since(entry),
+                fixes(entry),
                 entry.title
             );
             for problem in &entry.malformed {
@@ -282,7 +284,7 @@ pub fn overview(
             backlog += &format!(
                 "  {} ({}, {}{on}): {}\n",
                 entry.id,
-                status_name(entry.status),
+                entry_status(entry),
                 holder(entry),
                 entry.title
             );
@@ -1652,6 +1654,13 @@ pub fn plan_verdict_recorded(
     )
 }
 
+/// `verdict conditional` on a review of mission `id`'s plan.
+pub fn plan_conditional(id: &str) -> String {
+    format!(
+        "`atelier verdict conditional` refused; nothing changed.\nOnly an item's review approves on conditions. A review of mission {id}'s plan approves it, with `atelier verdict approve`, or asks for changes, with `atelier verdict changes`.\n"
+    )
+}
+
 /// `review` of mission `id`'s plan by one of its planners.
 pub fn planner_reviews(id: &str, caller: &Thread) -> String {
     format!(
@@ -1819,6 +1828,7 @@ pub fn verdict_recorded(
 ) -> String {
     let to = match verdict {
         Verdict::Approve => "to merge",
+        Verdict::Conditional => "to fix each fix-now finding your file holds open, answer it `fixed in <commit>`, and merge with no second round once `merge` finds each fix in a commit after this one",
         Verdict::Changes => "to answer your open findings",
     };
     let implementer = implementer.map_or("nobody yet".to_string(), |t| t.to_string());
@@ -2291,6 +2301,7 @@ pub fn plan_unapproved(
                 None => "approves, and counts".to_string(),
                 Some(NotCounted::NoVerdict) => "has no verdict yet".into(),
                 Some(NotCounted::Changes) => "asks for changes".into(),
+                Some(NotCounted::Conditional) => "approves on conditions, which a plan review cannot, so it does not count".into(),
                 Some(NotCounted::Planner) => "approves, and does not count: its reviewer is a planner of the mission".into(),
                 Some(NotCounted::SameReviewer) => "approves, and does not count: its reviewer's other approval of the round counts already".into(),
                 Some(NotCounted::Unknown) => format!("approves {}, which is not in this clone, so it does not count", short(&review.commit)),

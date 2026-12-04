@@ -205,6 +205,7 @@ impl Happened {
             } => {
                 let verdict = match verdict {
                     Verdict::Approve => "approve",
+                    Verdict::Conditional => "conditional",
                     Verdict::Changes => "changes",
                 };
                 [vec![format!("{review} {verdict}")], moved(status)].concat()

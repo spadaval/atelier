@@ -11,7 +11,7 @@ use atelier_core::repo::{
     facts, item_dir, item_path, mission_path, on_base, planning, write_and_commit,
 };
 use atelier_core::{
-    annotate, annotate_all, entry, overview, refused, Done, Entry, Located, Refused, Repo,
+    annotate, annotate_all, entry, overview, refused, Done, Located, Refused, Repo,
 };
 
 pub enum Outcome {
@@ -67,7 +67,7 @@ fn orientation(repo: &mut Repo) -> Result<String> {
         let checkout = repo.checkout(record, &head)?;
         let facts = facts(repo, &located, &links, Some(&checkout));
         let mut entry = entry(&facts)?;
-        annotate(repo, &mut entry, record)?;
+        annotate(repo, &mut entry, &located)?;
         let config = repo.base_config()?;
         let dropped = record.dropped();
         let leads = match (&links.mission, &links.lead) {
@@ -91,10 +91,10 @@ fn orientation(repo: &mut Repo) -> Result<String> {
     let missions = repo.missions()?;
     let mut overview = overview(&items, &missions, &repo.caller)?;
     annotate_all(repo, &mut overview.held, &items)?;
+    annotate_all(repo, &mut overview.started, &items)?;
     let mut paces = Vec::new();
     for (dir, entries, _) in &mut overview.led {
         annotate_all(repo, entries.iter_mut(), &items)?;
-        approved_needs(repo, entries, &items)?;
         paces.push(atelier_core::pace(repo, &items, &dir.mission.id)?);
     }
     // An item dropped on the base while its branch is there.
@@ -947,19 +947,6 @@ fn share(repo: &Repo, forge: &Forge, branch: &str, text: (String, String)) -> Re
             Err(error) => output::submit_no_pull_request(branch, &error, true),
         },
     )
-}
-
-/// What the holder of each approved item of `entries`, which a lead is
-/// shown, still needs before `merge`, read from the branch's last commit,
-/// including changes to the requirements that its review approved.
-fn approved_needs(repo: &mut Repo, entries: &mut [Entry], items: &[Located]) -> Result<()> {
-    for entry in entries.iter_mut().filter(|e| e.status == Status::Approved) {
-        let found = items.iter().find(|located| located.id == entry.id);
-        if let Some(record) = found.and_then(Located::record) {
-            entry.needs.extend(repo.approved_requirements(record)?);
-        }
-    }
-    Ok(())
 }
 
 /// Tests stop a command at a point between two of its steps by naming a

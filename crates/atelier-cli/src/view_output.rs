@@ -3,11 +3,13 @@
 
 use crate::history::{one_line, passed_by};
 use crate::output::{
-    cap_for_lead, condition, handoff, holder, priority_name, settled, status_name, verdict_name,
+    cap_for_lead, condition, entry_status, handoff, holder, priority_name, settled, short,
+    status_name, verdict_name,
 };
 use atelier_core::actions::{Condition, STARTED};
+use atelier_core::conditional::confirmed_in;
 use atelier_core::model::{
-    Finding, Mission, MissionStatus, Outcome, Ready, Recommendation, Status, Thread,
+    Finding, FindingName, Mission, MissionStatus, Outcome, Ready, Recommendation, Status, Thread,
 };
 use atelier_core::records::{ItemDir, MissionDir, ReviewFile};
 use atelier_core::{Disputes, Entry, Filter, Group, Judged, Logged, Overview, Pace, LIFECYCLE};
@@ -150,7 +152,7 @@ fn standing(entry: &Entry) -> Vec<String> {
 fn line(entry: &Entry, status: bool) -> String {
     let mut facts = Vec::new();
     if status {
-        facts.push(status_name(entry.status).to_string());
+        facts.push(entry_status(entry));
     }
     facts.push(priority_name(entry.priority).to_string());
     facts.extend(standing(entry));
@@ -319,7 +321,8 @@ fn start_threads(items: &[&Entry]) -> String {
 }
 
 /// `show` on an item: its fields, its sections as written, and each review
-/// with its findings. `open` names the fix-now findings still open.
+/// with its findings. `open` names the fix-now findings still open, and
+/// `discharged` those its merge met as conditions, with the commit named.
 pub fn item(
     dir: &ItemDir,
     whence: &Whence,
@@ -327,9 +330,10 @@ pub fn item(
     mission: Option<&(String, Option<MissionStatus>)>,
     findings: &[Finding],
     open: &[Finding],
+    discharged: &[(FindingName, String)],
 ) -> String {
     let item = &dir.item;
-    let mut status = vec![status_name(item.status).to_string()];
+    let mut status = vec![entry_status(entry)];
     status.extend(standing(entry));
     let mission = match mission {
         Some((id, Some(status))) => format!("{id} ({})", status.name()),
@@ -360,13 +364,18 @@ pub fn item(
     for review in &dir.reviews {
         text += &review_line(review);
         for finding in findings.iter().filter(|f| f.name.review == review.name) {
+            let fixed = discharged.iter().find(|(name, _)| *name == finding.name);
             let state = match finding.recommendation {
-                atelier_core::model::Recommendation::FixNow if open.contains(finding) => {
-                    "fix now, open"
-                }
-                atelier_core::model::Recommendation::FixNow => "fix now, closed",
-                atelier_core::model::Recommendation::Defer => "defer",
-                atelier_core::model::Recommendation::NoAction => "no action",
+                Recommendation::FixNow if open.contains(finding) => "fix now, open".into(),
+                Recommendation::FixNow => match (fixed, confirmed_in(&finding.name, findings)) {
+                    (Some((_, commit)), _) => {
+                        format!("fix now, fixed in {}, not re-reviewed", short(commit))
+                    }
+                    (None, Some(round)) => format!("fix now, fixed, confirmed in round {round}"),
+                    (None, None) => "fix now, closed".into(),
+                },
+                Recommendation::Defer => "defer".into(),
+                Recommendation::NoAction => "no action".into(),
             };
             let settled = finding.settlement.as_ref().map(settled);
             let settled = settled.map_or(String::new(), |s| format!(", {s}"));
@@ -737,7 +746,7 @@ pub fn led(led: &[(MissionDir, Vec<Entry>, Disputes)], paces: &[Pace]) -> String
 /// words, and its title. The holder's ID, each blocker's status and the
 /// unmet conditions are in `atelier show`.
 fn led_line(entry: &Entry) -> String {
-    let mut facts = vec![status_name(entry.status).to_string()];
+    let mut facts = vec![entry_status(entry)];
     if entry.status == Status::Open {
         facts.push(priority_name(entry.priority).to_string());
     }
@@ -799,8 +808,13 @@ fn pace_line(pace: &Pace) -> String {
             )
         }
     };
+    let conditional = match pace.conditional {
+        0 => String::new(),
+        1 => " (1 merged on a conditional approval, with no further round)".into(),
+        n => format!(" ({n} merged on a conditional approval, with no further round)"),
+    };
     format!(
-        "Review pace: {} for {}, {per:.1} each; {took}; {found}.",
+        "Review pace: {} for {}{conditional}, {per:.1} each; {took}; {found}.",
         plural(pace.rounds, "round", "rounds"),
         plural(pace.items, "item", "items")
     )

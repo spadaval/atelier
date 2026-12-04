@@ -230,6 +230,8 @@ enum PriorityArg {
 enum VerdictArg {
     /// No fix-now finding is open.
     Approve,
+    /// An item's approval on condition that its implementer fixes each fix-now finding your file holds open, which `merge` checks with no second round. Never a plan review's.
+    Conditional,
     /// Your review file holds an open fix-now finding.
     Changes,
 }
@@ -373,6 +375,7 @@ fn main() -> ExitCode {
             Command::Verdict { verdict, model } => {
                 let verdict = match verdict {
                     VerdictArg::Approve => Verdict::Approve,
+                    VerdictArg::Conditional => Verdict::Conditional,
                     VerdictArg::Changes => Verdict::Changes,
                 };
                 review::verdict(&mut repo, verdict, model)

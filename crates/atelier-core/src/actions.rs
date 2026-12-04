@@ -35,6 +35,8 @@ pub enum Action {
     Review,
     VerdictChanges,
     VerdictApprove,
+    /// `verdict conditional`, an item's approval on conditions.
+    VerdictConditional,
     Merge,
     MergeTrivial,
     /// `drop` on an item or a mission.
@@ -89,7 +91,7 @@ pub const STARTED: &[Status] = &[
 /// the old `draft`, which is proposed wherever it is read.
 pub const UNFINISHED: &[MissionStatus] = &[MissionStatus::Draft, MissionStatus::Open];
 
-pub const TABLE: [Row; 22] = [
+pub const TABLE: [Row; 23] = [
     Row {
         action: Action::Start,
         command: "start",
@@ -199,6 +201,14 @@ pub const TABLE: [Row; 22] = [
     Row {
         action: Action::VerdictApprove,
         command: "verdict approve",
+        role: Role::Reviewer,
+        binds: false,
+        from: &[Status::InReview],
+        to: Some(Status::Approved),
+    },
+    Row {
+        action: Action::VerdictConditional,
+        command: "verdict conditional",
         role: Role::Reviewer,
         binds: false,
         from: &[Status::InReview],
@@ -430,12 +440,12 @@ pub fn mission_of(
 }
 
 /// The review whose verdict approved the item: one of the latest round's
-/// with an approve verdict.
+/// with an approve or a conditional verdict.
 pub fn approval(item: &ItemDir) -> Option<&ReviewFile> {
     let latest = item.reviews.iter().map(|r| r.name.round).max()?;
     item.reviews
         .iter()
-        .find(|r| r.name.round == latest && r.review.verdict == Some(Verdict::Approve))
+        .find(|r| r.name.round == latest && r.review.verdict.is_some_and(Verdict::approves))
 }
 
 /// The round from which changes requested go to the mission's lead, not
@@ -559,8 +569,28 @@ pub enum Condition {
     /// writes since `decide` was removed, or carries a finding that a
     /// decision settled before then.
     Decided(FindingName),
-    /// `verdict changes` needs an open fix-now finding in the caller's file.
+    /// `verdict changes` or `verdict conditional` needs an open fix-now
+    /// finding in the caller's file.
     NoOpenFinding,
+    /// `verdict conditional` needs the caller's file to carry each fix-now
+    /// finding an earlier round left open, so that none is dropped
+    /// unjudged: this one it does not.
+    Uncarried {
+        finding: FindingName,
+        title: String,
+    },
+    /// A condition of the item's conditional approval is not met.
+    Unfixed {
+        finding: FindingName,
+        title: String,
+        why: Unfixed,
+    },
+    /// A condition of the item's conditional approval was answered
+    /// `rebutted`, which another round of review judges.
+    ConditionRebutted {
+        finding: FindingName,
+        title: String,
+    },
     /// `verdict approve` needs no fix-now finding of the item open.
     OpenFinding {
         finding: FindingName,
@@ -610,10 +640,45 @@ pub enum Condition {
     MalformedResponse(Problem),
 }
 
+/// Why a condition of a conditional approval is not met.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unfixed {
+    /// No line of Responses answers it.
+    NoResponse,
+    /// Lines of Responses answer it in different ways.
+    Conflicting,
+    /// Its `fixed in` names no single commit this clone has.
+    NoCommit(String),
+    /// Its `fixed in` names a commit that is not after the commit that
+    /// recorded the conditional verdict, `verdict`: the fix must follow it.
+    NotAfterVerdict { commit: String, verdict: String },
+    /// Its `fixed in` names a commit that is not in the branch's history.
+    NotOnBranch { commit: String },
+    /// The commit that recorded the conditional verdict is not found in
+    /// the branch's history, so no fix can be shown to follow it.
+    NoVerdictCommit,
+}
+
 impl Condition {
     /// Whether this merge condition sends an approved item back to review.
     pub fn requires_resubmit(&self) -> bool {
-        matches!(self, Self::ChangedRequirements { .. } | Self::Unticked(_))
+        matches!(
+            self,
+            Self::ChangedRequirements { .. } | Self::Unticked(_) | Self::ConditionRebutted { .. }
+        )
+    }
+
+    /// Whether this is a fix of a conditional approval still to make.
+    pub fn is_fix(&self) -> bool {
+        matches!(self, Self::Unfixed { .. } | Self::ConditionRebutted { .. })
+    }
+
+    /// Whether this, among what an approved item still needs, is one of
+    /// its conditions still open: a fix to make, or one waiting on the
+    /// lead. [`approved_requirements`] gives a lead's hold only of a
+    /// condition.
+    pub fn is_condition(&self) -> bool {
+        self.is_fix() || matches!(self, Self::WaitsOnLead { .. })
     }
 
     /// Whether `action` refused for this condition breaks a rule, which
@@ -866,6 +931,18 @@ fn verdict(
         if !open.any(|f| f.name.review == file.name) {
             unmet.push(Condition::NoOpenFinding);
         }
+    } else if action == Action::VerdictConditional {
+        // Its conditions are the file's own open findings; an earlier
+        // one it does not carry would go unjudged.
+        let (own, earlier): (Vec<&Finding>, Vec<&Finding>) =
+            open.partition(|f| f.name.review == file.name);
+        if own.is_empty() {
+            unmet.push(Condition::NoOpenFinding);
+        }
+        unmet.extend(earlier.into_iter().map(|f| Condition::Uncarried {
+            finding: f.name.clone(),
+            title: f.title.clone(),
+        }));
     } else {
         unmet.extend(open.map(|f| Condition::OpenFinding {
             finding: f.name.clone(),
@@ -988,7 +1065,7 @@ pub fn unmet(action: Action, facts: &Facts) -> Result<Vec<Condition>, Problem> {
                 unmet.push(Condition::FormerImplementer);
             }
         }
-        Action::VerdictChanges | Action::VerdictApprove => {
+        Action::VerdictChanges | Action::VerdictApprove | Action::VerdictConditional => {
             let Some(file) = facts.reviewing() else {
                 return Ok(unmet);
             };
@@ -1035,8 +1112,11 @@ pub fn unmet(action: Action, facts: &Facts) -> Result<Vec<Condition>, Problem> {
                 if approval(item).is_none() {
                     unmet.push(Condition::NoApproval);
                 }
-                if let Some(checkout) = checkout {
-                    unmet.extend_from_slice(&checkout.requirements);
+                // A condition waiting on the lead is an open finding too.
+                for condition in approved_requirements(facts)? {
+                    if !unmet.contains(&condition) {
+                        unmet.push(condition);
+                    }
                 }
             }
             if let Some(checkout) = checkout.filter(|c| !c.uncommitted.is_empty()) {
@@ -1099,6 +1179,16 @@ pub fn unsettled(item: &ItemDir) -> Result<Vec<Finding>, Problem> {
         .filter(|f| is_deferred(f, &findings, &decisions) && !f.is_settled())
         .cloned()
         .collect())
+}
+
+/// What an approved item still needs before `merge`, besides what every
+/// merge needs: from the checkout's committed head where the CLI read it,
+/// which checks each conditional fix's commit, else from the record alone.
+pub(crate) fn approved_requirements(facts: &Facts) -> Result<Vec<Condition>, Problem> {
+    match facts.checkout {
+        Some(checkout) => Ok(checkout.requirements.clone()),
+        None => crate::conditional::record_unmet(facts.item),
+    }
 }
 
 /// Judge only the committed acceptance criteria. A skip at submit does not
@@ -1166,10 +1256,13 @@ pub fn next(facts: &Facts) -> Result<Option<Action>, Problem> {
         // A reviewer whose review is done is not offered the item itself.
         return Ok(facts.reviewed().is_none().then_some(Action::TakeOver));
     }
+    let resubmit = |facts: &Facts| -> Result<bool, Problem> {
+        Ok(approved_requirements(facts)?
+            .iter()
+            .any(Condition::requires_resubmit))
+    };
     Ok(match status {
-        Status::Approved if facts.checkout.is_some_and(|c| !c.requirements.is_empty()) => {
-            Some(Action::Submit)
-        }
+        Status::Approved if resubmit(facts)? => Some(Action::Submit),
         Status::Approved => Some(Action::Merge),
         Status::InReview => None,
         _ => Some(Action::Submit),
