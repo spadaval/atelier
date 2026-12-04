@@ -515,17 +515,22 @@ fn of_mission(repo: &mut Repo, id: &str, item: &str, (from, to): (&str, &str)) -
 /// What a round of plan review has to check beside the findings it carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanDelta {
-    /// The completed round before it, and the one commit that round reviewed.
-    pub round: u32,
+    /// The completed round before it, or `None` for an amendment's first
+    /// review (which diffs from the fork off the base branch).
+    pub round: Option<u32>,
+    /// The commit to diff from: the prior round's reviewed commit, or the
+    /// merge-base with the base branch for an amendment's first review.
     pub from: String,
     /// The plan's paths changed since; none when the plan is unchanged.
     pub paths: Vec<String>,
 }
 
 /// The [`PlanDelta`] of the round opening at the `standing` of `mission`, at the
-/// commit `head`; `None`, for a review of the whole plan, when no round
-/// before it completed, or that round's reviews are not of one commit in
-/// the history of `head`.
+/// commit `head`: for an amendment's first review, the diff from the
+/// merge-base of the base tip and `head`; for a later round, the diff since
+/// the last completed round reviewed one commit in the history of `head`;
+/// `None` for a review of the whole plan (a proposal's first round, or a
+/// later round whose prior reviews do not share one ancestor commit).
 pub fn plan_delta(
     repo: &mut Repo,
     mission: &MissionDir,
@@ -534,7 +539,19 @@ pub fn plan_delta(
 ) -> Result<Option<PlanDelta>> {
     let round = standing.next_round;
     if round <= standing.round {
-        return Ok(None);
+        if !standing.amendment {
+            return Ok(None);
+        }
+        let fork = git::run(&repo.root, &["merge-base", &repo.base_tip, head])?;
+        let paths = plan_paths(repo, &mission.mission.id, (&fork, head))?;
+        if paths.is_empty() {
+            return Ok(None);
+        }
+        return Ok(Some(PlanDelta {
+            round: None,
+            from: fork,
+            paths,
+        }));
     }
     let last = mission
         .reviews
@@ -566,7 +583,7 @@ pub fn plan_delta(
         return Ok(None);
     }
     Ok(Some(PlanDelta {
-        round: last,
+        round: Some(last),
         from: from.to_string(),
         paths: plan_paths(repo, &mission.mission.id, (from, head))?,
     }))

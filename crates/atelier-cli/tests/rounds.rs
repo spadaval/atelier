@@ -715,6 +715,49 @@ fn an_amendment_counts_its_own_review_and_requires_its_findings_answered() {
 }
 
 #[test]
+fn an_amendments_first_review_names_the_amendment_as_a_diff_from_the_fork() {
+    let scratch = agreed(&["demo-mine", "demo-base"]);
+    let root = scratch.root();
+    let original = git(&root, &["rev-parse", "HEAD"]);
+    plan_review(&root, "1-aaaa", "approve", &original);
+    on_base(&root, "Agree with round 1");
+    let fork = git(&root, &["rev-parse", "HEAD"]);
+
+    start_amendment(&root);
+    let base = scratch.worktree("base");
+    append(&base, &item_path("demo-base"), "Merged: it prints hello.\n");
+    on_base(&base, "Merge demo-base");
+
+    edit(
+        &root,
+        &mission_file("mission.md"),
+        "Greetings.",
+        "Two greetings.",
+    );
+    write(&root, &mission_file("notes.md"), "A note.\n");
+    let amended = commit(&root, "Amend outcome");
+
+    let (brief, at) = plan_brief(&scratch);
+    let expected = format!(
+        "  git diff {fork} {amended} -- {}\n",
+        mission_file("mission.md")
+    );
+    assert!(brief.contains(&expected), "{brief}");
+    assert!(brief.contains("This review judges that change"), "{brief}");
+    assert!(!brief.contains("Review the plan as commit"), "{brief}");
+    assert_eq!(delta_paths(&at, &brief), [mission_file("mission.md")]);
+
+    // A proposal's round 1 keeps the whole-plan task.
+    let proposal = proposed();
+    let (proposal_brief, _) = plan_brief(&proposal);
+    assert!(
+        proposal_brief.contains("Review the plan as commit"),
+        "{proposal_brief}"
+    );
+    assert!(!proposal_brief.contains("git diff"), "{proposal_brief}");
+}
+
+#[test]
 fn skipping_an_unanswered_plan_finding_records_the_specific_ruling() {
     let scratch = proposed();
     let root = scratch.root();

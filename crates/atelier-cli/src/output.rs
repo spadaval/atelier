@@ -1573,7 +1573,10 @@ impl Landing {
 pub fn plan_brief(brief: &PlanBrief) -> String {
     let PlanBrief { id, round, .. } = *brief;
     let task = match &brief.delta {
-        Some(delta) => later_plan_round(delta, brief.commit, brief.at),
+        Some(delta) => match delta.round {
+            Some(prev) => later_plan_round(prev, delta, brief.commit, brief.at),
+            None => amendment_plan_round(delta, brief.commit, brief.at),
+        },
         None => format!(
             "Review the plan as commit {} holds it, as someone who did not write it: the mission below, its other documents and its items. Read them, and write down each problem you find. {PLAN_REVIEW_IS_FOR}",
             short(brief.commit)
@@ -1620,12 +1623,25 @@ pub fn plan_brief(brief: &PlanBrief) -> String {
     ) + "No command commits or pushes your review: you do, with Git. Run the command `verdict` prints, which commits the file alone, then push the commit to the branch of the plan:\n" + &brief.landing.commands() + PLAN_REVIEWER_FILES + "Tell whoever started you the commit. Your review is then done.\n"
 }
 
+/// What an amendment's first reviewer is told, with the diff from the
+/// agreed plan first: judge that change, and block on an unchanged part of
+/// the agreed plan only for a serious defect.
+fn amendment_plan_round(delta: &PlanDelta, commit: &str, at: Option<&Path>) -> String {
+    let PlanDelta { from, paths, .. } = delta;
+    format!(
+        "What this amendment changes in the agreed plan (since commit {}):\n{}This review judges that change, as someone who did not write it. A finding in a part of the agreed plan that did not change blocks only if it is a serious defect: record that one as `fix now`, and any other as `defer`. {PLAN_REVIEW_IS_FOR}\nThe plan as commit {} holds it follows, for reference.",
+        short(from),
+        diff(at, from, commit, paths),
+        short(commit)
+    )
+}
+
 /// What a plan's reviewer after the first round is told, with the diff
 /// first: check `delta` at `commit` and the findings carried, and block on
 /// what did not change only for a serious defect.
-fn later_plan_round(delta: &PlanDelta, commit: &str, at: Option<&Path>) -> String {
-    let PlanDelta { round, from, paths } = delta;
-    let reviewed = format!("since round {round} reviewed it at commit {}", short(from));
+fn later_plan_round(prev: u32, delta: &PlanDelta, commit: &str, at: Option<&Path>) -> String {
+    let PlanDelta { from, paths, .. } = delta;
+    let reviewed = format!("since round {prev} reviewed it at commit {}", short(from));
     let what = match paths.is_empty() {
         true => format!(
             "The plan is unchanged {reviewed}, so there is no diff to read.\nThis round judges each open finding carried from earlier rounds, below."
