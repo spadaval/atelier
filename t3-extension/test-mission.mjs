@@ -80,8 +80,8 @@ try {
     assert.equal(await read(`p.dataset.missionPage`), 'running');
     assert.equal(await read(`text(p.querySelector('h1'))`), 'Make the mission page say what needs you');
     assert.equal(await read(`text(p.querySelector('[data-state]'))`), 'Running');
-    assert.match(await read(`text(p)`), /1 of 10 merged/);
-    assert.equal(await read(`text(p.querySelector('[data-summary]'))`), 'Two items are being built, one is in review and one is merging. One item waits on you and one thread has been quiet for 47m.');
+    assert.match(await read(`text(p)`), /1 of 11 merged/);
+    assert.equal(await read(`text(p.querySelector('[data-summary]'))`), 'Two items are being built, one is in review, one is approved with open conditions and one is merging. One item waits on you and one thread has been quiet for 47m.');
     assert.deepEqual(await rows('needs-you'), ['item:atelier-r001', 'thread:thread:quiet']);
     assert.match(await read(`text(p.querySelector('[data-row="item:atelier-r001"]'))`), /atelier-r001 is labelled needs-human\. One item waits behind it\.Open item$/);
     assert.match(await read(`text(p.querySelector('[data-row="thread:thread:quiet"]'))`), /^Draw the lanes from commit subjectsReviewer has been quiet for 47m\. Last: \$ cargo nextest runOpen reviewer$/);
@@ -127,7 +127,7 @@ try {
   await check('running: the page reads the mission, its history and each listed thread in full, through the gate\'s forms', async () => {
     const reads = [...new Set(await page.evaluate('missionReads'))].sort();
     assert.deepEqual(reads, [
-      '/api/history?repo=atelier&ids=atelier-rm01,atelier-r001,atelier-r002,atelier-r003,atelier-r004,atelier-r005,atelier-r006,atelier-r007,atelier-r008,atelier-r009,atelier-r010',
+      '/api/history?repo=atelier&ids=atelier-rm01,atelier-r001,atelier-r002,atelier-r003,atelier-r004,atelier-r005,atelier-r006,atelier-r007,atelier-r008,atelier-r009,atelier-r010,atelier-r011',
       '/api/repos/atelier/missions/atelier-rm01',
       '/api/thread?id=thread%3Abusy&full=1', '/api/thread?id=thread%3Alead&full=1', '/api/thread?id=thread%3Amerging&full=1', '/api/thread?id=thread%3Aquiet&full=1',
     ]);
@@ -226,10 +226,10 @@ try {
     assert.equal(await read(`text(p.querySelector('[data-state]'))`), 'Done');
     assert.equal(await read(`text(p.querySelector('[data-closed]'))`), '2 of 2 merged. Closed 3h 0m ago, 7h 0m after the plan merged.');
     assert.equal(await read(`[...p.querySelectorAll('[data-section="result"] p')].map(text).join(' ')`), 'The Desk has an embedded mode under /embed and a host contract. All 7 success criteria are checked by a test.');
-    assert.deepEqual(await read(`[...p.querySelectorAll('[data-legend]')].map(l => l.dataset.legend)`), ['building', 'review', 'merging']);
+    assert.deepEqual(await read(`[...p.querySelectorAll('[data-legend]')].map(l => l.dataset.legend)`), ['building', 'review', 'conditional', 'merging']);
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-lane]')].map(l => [l.dataset.lane, [...l.querySelectorAll('[data-span]')].map(s => s.dataset.span).join(' '), text(l.lastElementChild)])`), [
       ['atelier-d002', 'building review merging', '1 round · 50m'],
-      ['atelier-d001', 'building review building review building review merging', '3 rounds · 3h 30m'],
+      ['atelier-d001', 'building review building review building review conditional', '3 rounds · 3h 30m'],
       ['atelier-d003', 'building review building', 'dropped · 1 round · 3h 0m'],
     ]);
     // A dropped item's lane ends where it was dropped, 300 of the 420 minutes in, not at the close.

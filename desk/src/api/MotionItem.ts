@@ -2,7 +2,11 @@
 import type { Agent } from "./Agent";
 import type { Status } from "./Status";
 
-export type MotionItem = { id: string, title: string, status: Status, mission: string | null,
+export type MotionItem = { id: string, title: string, status: Status,
+/**
+ * What an approved item still needs to discharge its conditions.
+ */
+approval_note?: string, mission: string | null,
 /**
  * The ref its record was read from.
  */

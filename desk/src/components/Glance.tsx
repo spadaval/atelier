@@ -89,7 +89,7 @@ function MotionRow({ repo, item, names }: { repo: string; item: MotionItem; name
         <span />
       )}
       <span className="sub">
-        <span className="stage">{statusName(item.status)}</span>
+        <span className="stage">{statusName(item.status, item.approval_note)}</span>
         <span className="who" title={(reviewing ? item.reviewer : item.holder)?.identity ?? undefined}>
           {reviewing ? `Reviewed by ${name(item.reviewer)}` : `Held by ${name(item.holder)}`}
         </span>

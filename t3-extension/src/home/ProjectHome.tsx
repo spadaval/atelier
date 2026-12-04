@@ -271,7 +271,7 @@ function ItemLine({ row, holder, stage, priority, openItem }: { row: ItemRow; ho
           </span>
         ) : null}
         {row.needs_human ? <span className="text-warning-foreground">Needs you</span> : null}
-        {stage ? <span>{h.statusWord(row.status)}</span> : null}
+        {stage ? <span>{h.statusWord(row.status, row.approval_note)}</span> : null}
         {priority ? <Priority priority={row.priority} /> : null}
       </span>
     </button>

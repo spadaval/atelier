@@ -81,6 +81,12 @@ describe("the progress log", () => {
     ["a-0002", page({ by: "conversion", at: "2026-11-16T07:00:00Z" })],
   ]);
 
+  it("shows a conditional verdict as a review and includes its outstanding work in the stage", () => {
+    const approval = event("2026-11-16T10:00:00Z", "review", "a-0002", { round: 2, verdict: "conditionally approved" });
+    expect(logEntries("m-0001", items, [approval], new Map(), "")[0]).toMatchObject({ text: "Review 2 of a-0002: conditionally approved", tone: "review" });
+    expect(stage({ ...row("a-0002", "approved"), approval_note: "1 fix to make" }, [])).toBe("approved, 1 fix to make");
+  });
+
   it("names the steps newest first, and marks what waited on the human", () => {
     const log = logEntries("m-0001", items, events, pages, "Ada");
     expect(log.map((e) => [e.text, e.waited])).toEqual([

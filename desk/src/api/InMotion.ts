@@ -3,7 +3,8 @@ import type { MotionHolder } from "./MotionHolder";
 
 export type InMotion = { id: string, title: string,
 /**
- * `building`, `in review <round>`, `changes requested` or `approved`.
+ * `building`, `in review <round>`, `changes requested` or `approved`
+ * with the open-condition note when present.
  * The round counts the item's submits in the last 60 days of commit
  * subjects.
  */

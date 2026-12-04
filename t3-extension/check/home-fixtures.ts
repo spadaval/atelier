@@ -81,7 +81,7 @@ const nextItems = [item("atelier-x001", "Write the plan's first item", "open"), 
 const nextMission = row("atelier-xm01", "Agreed, not started", "open", nextItems);
 const laterMission = row("atelier-lm01", "A proposed plan", "proposed", []);
 const loose = [
-  item("atelier-l001", "A loose item being built", "building", { holder: "thread:loose", priority: "critical" }),
+  item("atelier-l001", "A loose item awaiting its fix", "approved", { approval_note: "1 fix to make", holder: "thread:loose", priority: "critical" }),
   // Not in the order the home lists them: the Desk gives no order by priority.
   item("atelier-l003", "Another loose open item", "open", { priority: "low" }),
   item("atelier-l005", "A loose item as urgent as another", "open", { priority: "high" }),

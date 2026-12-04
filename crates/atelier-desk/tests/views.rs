@@ -196,6 +196,83 @@ fn strings(value: &Value, field: &str) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn a_conditional_approval_tracks_its_fix_from_the_branch_through_landing() {
+    let served = serve(None);
+    let root = &served.root;
+    let id = "demo-c002"; // A loose item, also shown on Project Home.
+    let uri = format!("/api/repos/demo/items/{id}");
+    let path = format!(".atelier/items/{id}/item.md");
+    git(root, &["switch", "-qc", id]);
+    let record = fs::read_to_string(root.join(&path))
+        .unwrap()
+        .replace("status: open", "status: in_review")
+        .replace("- [ ]", "- [x]");
+    write(root, &path, &record);
+    git(root, &["commit", "-qam", "Submit demo-c002 for review"]);
+    let reviewed = git(root, &["rev-parse", "HEAD"]);
+    write(root, &format!(".atelier/items/{id}/reviews/1-abcd.md"), &format!(
+        "---\nschema: atelier.review\nschema_version: 3\nround: 1\ncommit: {reviewed}\nreviewers: [r1]\nmodel: null\nverdict: conditional\ncreated_at: 2026-11-10T09:00:00Z\n---\n\n## Finding 1: Fix the greeting\nRecommendation: fix now\nEnd with a period.\n"
+    ));
+    let approved = record.replace("status: in_review", "status: approved");
+    // A response citing the reviewed commit looks fixed in the record alone.
+    // The branch comparison must still qualify every row.
+    let answer = |commit: &str| {
+        format!("{approved}\n## Report\n\n### Responses\n\n- 1-abcd.1: fixed in {commit}\n")
+    };
+    write(root, &path, &answer(&reviewed));
+    git(root, &["add", "-A"]);
+    git(
+        root,
+        &[
+            "commit",
+            "-qm",
+            "Review demo-c002, round 1: conditionally approved",
+        ],
+    );
+    let item = ok(&served.app, &uri).await;
+    assert_eq!(item["row"]["approval_note"], "1 fix to make");
+    assert!(item["row"]["needs"].to_string().contains("1-abcd.1"));
+    assert_eq!(item["reviews"][0]["verdict"], "conditional");
+    assert_eq!(item["reviews"][0]["findings"][0]["open"], true);
+    assert_eq!(item["reviews"][0]["changed_since"], serde_json::json!([]));
+    let roadmap = ok(&served.app, "/api/roadmap?repo=demo").await;
+    let loose = roadmap["loose"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id)
+        .unwrap();
+    assert_eq!(loose["approval_note"], "1 fix to make");
+
+    write(root, "greeting.txt", "Hello.\n");
+    git(root, &["add", "greeting.txt"]);
+    git(root, &["commit", "-qm", "End the greeting with a period"]);
+    let fix = git(root, &["rev-parse", "--short", "HEAD"]);
+    write(root, &path, &answer(&fix));
+    git(root, &["commit", "-qam", "Answer the condition"]);
+    let item = ok(&served.app, &uri).await;
+    assert!(item["row"].get("approval_note").is_none());
+    assert_eq!(
+        item["reviews"][0]["changed_since"],
+        serde_json::json!(["greeting.txt"])
+    );
+
+    write(
+        root,
+        &path,
+        &answer(&fix).replace("status: approved", "status: done"),
+    );
+    git(root, &["commit", "-qam", "Mark the item done"]);
+    git(root, &["switch", "-q", "main"]);
+    git(root, &["merge", "--no-ff", "-qm", "Merge demo-c002", id]);
+    let item = ok(&served.app, &uri).await;
+    let review = &item["reviews"][0];
+    assert_eq!(review["findings"][0]["discharged_in"], fix);
+    assert_eq!(review["findings"][0]["open"], false);
+    assert_eq!(review["changed_since"], serde_json::json!(["greeting.txt"]));
+}
+
+#[tokio::test]
 async fn the_sidebar_lists_each_open_mission_with_its_threads() {
     let served = serve(None);
     let sidebar = ok(&served.app, "/api/sidebar").await;

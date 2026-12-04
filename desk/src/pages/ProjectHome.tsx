@@ -37,7 +37,7 @@ function ItemLineSmall({ repo, row, names }: { repo: string; row: ItemRow; names
         {blocked ? <span className="blk">{blocked}</span> : null}
         {holder ? <span className="who">{holder}</span> : null}
         {row.needs_human ? <span className="tag you">Needs you</span> : null}
-        <span className={`stage-word ${row.status}`}>{statusName(row.status)}</span>
+        <span className={`stage-word ${row.status}`}>{statusName(row.status, row.approval_note)}</span>
       </span>
     </Link>
   );
@@ -122,7 +122,7 @@ function LooseItems({ repo, rows }: { repo: string; rows: ItemRow[] }) {
           <span className="note">
             {blockedLine(row) ? <span className="blk">{blockedLine(row)}</span> : null}
             {row.needs_human ? <span className="tag you">Needs you</span> : null}
-            {STARTED.has(row.status) ? <span className={`stage-word ${row.status}`}>{statusName(row.status)}</span> : null}
+            {STARTED.has(row.status) ? <span className={`stage-word ${row.status}`}>{statusName(row.status, row.approval_note)}</span> : null}
             <Priority priority={row.priority} />
           </span>
         </Link>

@@ -6,20 +6,27 @@ import type { Role } from "../api/Role";
 import type { T3State } from "../api/T3State";
 import type { Status } from "../api/Status";
 import type { StatusCount } from "../api/StatusCount";
+import type { Verdict } from "../api/Verdict";
 
 /** Every status, in the order of the lifecycle, as `atelier show` groups items. */
 export const LIFECYCLE: Status[] = ["open", "building", "in_review", "changes_requested", "approved", "done", "dropped"];
 
 /** A status as the CLI names it: `in review`, not `in_review`. */
-export function statusName(status: Status | MissionStatus): string {
-  return status.replaceAll("_", " ");
+export function statusName(status: Status | MissionStatus, approvalNote?: string): string {
+  return [status.replaceAll("_", " "), approvalNote].filter(Boolean).join(", ");
 }
 
 /** The same, starting with a capital, for a heading or a pill. */
-export function statusTitle(status: Status | MissionStatus): string {
-  const name = statusName(status);
+export function statusTitle(status: Status | MissionStatus, approvalNote?: string): string {
+  const name = statusName(status, approvalNote);
   return name[0].toUpperCase() + name.slice(1);
 }
+
+export const verdictWords: Record<Verdict, string> = {
+  approve: "approved",
+  conditional: "conditionally approved",
+  changes: "changes asked",
+};
 
 /** `5 open, 1 building`: a mission's items per status, as one line. */
 export function countsLine(counts: StatusCount[]): string {

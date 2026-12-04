@@ -6,17 +6,17 @@
 
 use crate::api::*;
 use anyhow::Result;
-use atelier_core::actions::{unsettled, STARTED};
+use atelier_core::actions::{approval, unsettled, STARTED};
 use atelier_core::model::{
-    is_deferred, is_open, Decision, Finding, MissionStatus as Stored, Named, Outcome as Settled,
-    Recommendation as Rec, Thread, Time,
+    is_deferred, is_open, Decision, Finding, FindingName, MissionStatus as Stored, Named,
+    Outcome as Settled, Recommendation as Rec, Thread, Time,
 };
 use atelier_core::plan::plan_changed_at;
 use atelier_core::records::{CommitReader, ItemDir, MissionDir, ReadError, ReviewFile};
 use atelier_core::say::condition_text;
 use atelier_core::{
-    annotate, disputes, entries, git, history_until, in_progress, item_view, items_of, list,
-    mission_view, Entry, Filter, Judged, Located, Record, Repo, Skip, LIFECYCLE,
+    annotate, annotate_all, disputes, entries, git, history_until, in_progress, item_view,
+    items_of, list, mission_view, Entry, Filter, Judged, Located, Record, Repo, Skip, LIFECYCLE,
 };
 use chrono::{DateTime, SecondsFormat, Utc};
 use std::collections::BTreeMap;
@@ -342,7 +342,7 @@ pub fn mission(repo: &mut Repo, id: &str) -> Result<Option<MissionPage>> {
     let mut plan_reviews = Vec::new();
     for file in &dir.reviews {
         let changed = plan_changed_at(repo, id, &file.review.commit, &read_at)?;
-        plan_reviews.push(review(file, &findings, &[], changed)?);
+        plan_reviews.push(review(file, &findings, &[], &[], changed)?);
     }
     let rows = items.iter().map(|entry| item_row(entry, &view.located));
     let mut threads = agents(named_in_mission(dir), None);
@@ -722,6 +722,12 @@ fn mission_row(
     })
 }
 
+fn approval_note(entry: &Entry) -> Option<String> {
+    atelier_core::say::fixes(entry)
+        .strip_prefix(", ")
+        .map(str::to_owned)
+}
+
 /// An item's row, from its entry and its records, found among `located`.
 fn item_row(entry: &Entry, located: &[Located]) -> Result<ItemRow> {
     let located = located.iter().find(|l| l.id == entry.id);
@@ -734,6 +740,7 @@ fn item_row(entry: &Entry, located: &[Located]) -> Result<ItemRow> {
         id: entry.id.clone(),
         title: entry.title.clone(),
         status: entry.status.into(),
+        approval_note: approval_note(entry),
         priority: entry.priority.into(),
         labels: entry.labels.clone(),
         needs_human: entry.needs_human(),
@@ -785,30 +792,38 @@ fn review(
     file: &ReviewFile,
     all: &[Finding],
     decisions: &[Decision],
+    discharged: &[(FindingName, String)],
     changed_since: Option<Vec<String>>,
 ) -> Result<Review> {
-    let findings = file.findings()?.into_iter().map(|f| FindingRow {
-        name: f.name.to_string(),
-        title: f.title.clone(),
-        recommendation: f.recommendation.into(),
-        was: f.was.as_ref().map(ToString::to_string),
-        now: f.now.map(Into::into),
-        decided: f.decided.map(Into::into),
-        settlement: f.settlement.as_ref().map(|settlement| match settlement {
-            atelier_core::model::Settlement::Taken { item, by } => Settlement::Taken {
-                item: item.clone(),
-                by: by.to_string(),
-            },
-            atelier_core::model::Settlement::Dropped { by, reason } => Settlement::Dropped {
-                by: by.to_string(),
-                reason: reason.clone(),
-            },
-        }),
-        text: file
-            .finding_text(f.name.number)
-            .map(|text| text.trim().to_string()),
-        open: is_open(&f, all, decisions),
-        deferred: is_deferred(&f, all, decisions),
+    let findings = file.findings()?.into_iter().map(|f| {
+        let discharged_in = discharged
+            .iter()
+            .find(|(name, _)| name == &f.name)
+            .map(|(_, commit)| commit.clone());
+        FindingRow {
+            name: f.name.to_string(),
+            title: f.title.clone(),
+            recommendation: f.recommendation.into(),
+            was: f.was.as_ref().map(ToString::to_string),
+            now: f.now.map(Into::into),
+            decided: f.decided.map(Into::into),
+            settlement: f.settlement.as_ref().map(|settlement| match settlement {
+                atelier_core::model::Settlement::Taken { item, by } => Settlement::Taken {
+                    item: item.clone(),
+                    by: by.to_string(),
+                },
+                atelier_core::model::Settlement::Dropped { by, reason } => Settlement::Dropped {
+                    by: by.to_string(),
+                    reason: reason.clone(),
+                },
+            }),
+            text: file
+                .finding_text(f.name.number)
+                .map(|text| text.trim().to_string()),
+            open: discharged_in.is_none() && is_open(&f, all, decisions),
+            discharged_in,
+            deferred: is_deferred(&f, all, decisions),
+        }
     });
     let review = &file.review;
     Ok(Review {
@@ -821,6 +836,8 @@ fn review(
         created_at: time(&review.created_at),
         findings: findings.collect(),
         changed_since,
+        comparison_conflicts: None,
+        comparison_error: None,
     })
 }
 
@@ -832,7 +849,26 @@ pub fn item(repo: &mut Repo, id: &str) -> Result<Option<ItemPage>> {
     let item = &record.item;
     let decisions = record.decisions()?;
     let section = |heading| record.section(heading).map(|s| s.trim().to_string());
-    let reviews = record.reviews.iter();
+    let approving = approval(record).map(|file| &file.name);
+    let mut reviews = Vec::new();
+    for file in &record.reviews {
+        let mut row = review(file, &view.findings, &decisions, &view.discharged, None)?;
+        if Some(&file.name) == approving {
+            match &view.post_approval {
+                Some(atelier_core::PostApproval::Compared { changed, conflicts }) => {
+                    row.changed_since = Some(changed.clone());
+                    if !conflicts.is_empty() {
+                        row.comparison_conflicts = Some(conflicts.clone());
+                    }
+                }
+                Some(atelier_core::PostApproval::Unavailable(why)) => {
+                    row.comparison_error = Some(why.clone())
+                }
+                None => {}
+            }
+        }
+        reviews.push(row);
+    }
     let responses = record
         .responses()
         .into_iter()
@@ -873,9 +909,7 @@ pub fn item(repo: &mut Repo, id: &str) -> Result<Option<ItemPage>> {
             .collect(),
         decisions: decisions.iter().map(|d| question_of(id, d)).collect(),
         responses: responses.collect(),
-        reviews: reviews
-            .map(|file| review(file, &view.findings, &decisions, None))
-            .collect::<Result<_>>()?,
+        reviews,
         unsettled: unsettled(record)?
             .iter()
             .map(|f| f.name.to_string())
@@ -1086,7 +1120,12 @@ fn changes_of<R: Record>(
 /// branch, with its holder and reviewer, and each agreed mission with a
 /// started item, with its lead.
 pub fn motion(repo: &mut Repo, name: &str) -> Result<Option<MotionRepo>> {
-    let records = Records::read(repo)?;
+    let mut records = Records::read(repo)?;
+    let approved = records
+        .entries
+        .iter_mut()
+        .filter(|e| e.status == atelier_core::model::Status::Approved);
+    annotate_all(repo, approved, &records.items)?;
     let mut items = Vec::new();
     for entry in records.entries.iter() {
         if !STARTED.contains(&entry.status) {
@@ -1099,6 +1138,7 @@ pub fn motion(repo: &mut Repo, name: &str) -> Result<Option<MotionRepo>> {
             id: entry.id.clone(),
             title: entry.title.clone(),
             status: entry.status.into(),
+            approval_note: approval_note(entry),
             mission: entry.mission.clone(),
             branch: branch.map(|b| b.name.clone()),
             holder: (entry.holder.as_ref()).map(|t| agent(t.to_string(), Role::Implementer, id)),
@@ -1226,9 +1266,14 @@ fn time(time: &Time) -> String {
 /// `/api/roadmap`.
 pub fn loose(repo: &mut Repo) -> Result<Option<Vec<ItemRow>>> {
     use atelier_core::model::Status as S;
-    let records = Records::read(repo)?;
+    let mut records = Records::read(repo)?;
+    let approved = records
+        .entries
+        .iter_mut()
+        .filter(|e| e.mission.is_none() && e.status == S::Approved);
+    annotate_all(repo, approved, &records.items)?;
     let mut rows = Vec::new();
-    for entry in records.entries.iter() {
+    for entry in &records.entries {
         if entry.mission.is_none() && !matches!(entry.status, S::Done | S::Dropped) {
             rows.push(item_row(entry, &records.items)?);
         }

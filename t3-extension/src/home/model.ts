@@ -66,7 +66,7 @@ const ORDER: Status[] = ["building", "in_review", "changes_requested", "approved
 export const sortItems = (items: ItemRow[]) => [...items].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status));
 
 /** `in review`: a status as words. */
-export const statusWord = (status: Status) => status.replaceAll("_", " ");
+export const statusWord = (status: Status, note?: string) => [status.replaceAll("_", " "), note].filter(Boolean).join(", ");
 
 /** A thread's name: its title when T3 Code lists it, else the end of its identity (desk/src/components/Glance.tsx, who). */
 export function who(agent: Agent | undefined, identity: string): string {

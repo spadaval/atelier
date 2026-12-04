@@ -186,7 +186,10 @@ pub async fn launch(State(desk): State<Arc<Desk>>, Query(q): Query<RepoQuery>) -
                 let stage = match item.status {
                     Status::InReview => format!("in review {}", submits.max(1)),
                     Status::ChangesRequested => "changes requested".into(),
-                    Status::Approved => "approved".into(),
+                    Status::Approved => item
+                        .approval_note
+                        .as_ref()
+                        .map_or_else(|| "approved".into(), |note| format!("approved, {note}")),
                     _ => "building".into(),
                 };
                 let changed = item.branch.as_ref().and_then(|b| times.get(b)).cloned();

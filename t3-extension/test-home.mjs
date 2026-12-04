@@ -86,6 +86,7 @@ try {
     assert.match(await read(`text(p.querySelector('[data-mission-row="atelier-nm01"]'))`), /^Draw the project home nativelyatelier-nm011 need you1\/5/);
     // The open items in no mission count in their lane.
     assert.match(await read(`text(p.querySelector('[data-lane="next"]'))`), /^Next5agreed, nothing started, and open work/);
+    assert.match(await read(`text(p.querySelector('[data-loose] [data-item-row="atelier-l001"]'))`), /approved, 1 fix to make/);
     // Each item in no mission shows its priority, as the Desk's page does; a mission's items do not.
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-loose] [data-item-row]')].map(r => [r.dataset.itemRow, r.querySelector('[data-priority]')?.dataset.priority, r.querySelectorAll('[data-priority] i.bg-border').length])`), [['atelier-l001', 'critical', 0], ['atelier-l004', 'critical', 0], ['atelier-l002', 'high', 0], ['atelier-l005', 'high', 0], ['atelier-l003', 'low', 2]]);
     assert.equal(await read(`p.querySelector('[data-items] [data-priority]')`), null);

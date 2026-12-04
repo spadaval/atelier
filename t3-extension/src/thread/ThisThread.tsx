@@ -281,7 +281,7 @@ function ItemHold({ tie, page, actions }: { tie: Tie; page: ItemPage | null; act
   const open = () => actions.openItem(tie.repo, tie.id);
   return (
     <Card name={`item:${tie.id}`}>
-      <CardTitle id={tie.id} title={row?.title ?? tie.title} onClick={open} glyph={<StatusDot status={status} />} aside={<Badge variant="outline">{m.statusTitle(status)}</Badge>} action="open its page" />
+      <CardTitle id={tie.id} title={row?.title ?? tie.title} onClick={open} glyph={<StatusDot status={status} />} aside={<Badge variant="outline">{m.statusTitle(status, row?.approval_note)}</Badge>} action="open its page" />
       <p className="text-muted-foreground text-xs">This thread {m.VERBS[tie.role][0]} this item.</p>
       {page && page.done_when.length > 0 ? (
         <>
@@ -357,7 +357,7 @@ function MissionHold({ tie, page, proposed, actions }: { tie: Tie; page: Mission
               glyph={<StatusDot status={i.status} />}
               note={
                 <>
-                  <span>{m.statusName(i.status)}</span>
+                  <span>{m.statusName(i.status, i.approval_note)}</span>
                   {i.holder ? <span className="max-w-32 truncate">{agentName(page?.threads ?? [], i.holder)}</span> : null}
                 </>
               }
@@ -419,7 +419,7 @@ function MissionWork({ tie, page, proposed, infos, actions }: { tie: Tie; page: 
         const agents = (page?.threads ?? []).filter((a) => a.item === i.id && (a.role === "implementer" || a.role === "reviewer"));
         return (
           <div key={i.id} data-work-item={i.id}>
-            <Row id={i.id} row={`item:${i.id}`} title={i.title} glyph={<StatusDot status={i.status} />} note={<span>{m.statusName(i.status)}</span>} onClick={() => actions.openItem(tie.repo, i.id)} dim={m.closed(i.status)} />
+            <Row id={i.id} row={`item:${i.id}`} title={i.title} glyph={<StatusDot status={i.status} />} note={<span>{m.statusName(i.status, i.approval_note)}</span>} onClick={() => actions.openItem(tie.repo, i.id)} dim={m.closed(i.status)} />
             {agents.length > 0 ? (
               <div className="flex flex-wrap gap-1 pb-1 pl-7">
                 {agents.map((a, at) => (

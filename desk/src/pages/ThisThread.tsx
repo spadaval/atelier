@@ -59,7 +59,7 @@ function ItemHold({ tie, page }: { tie: Tie; page: ItemPage | null }) {
         <Link to={to.item(tie.repo, tie.id)} className="hold-title">
           <span className="id">{tie.id}</span> {row?.title ?? tie.title}
         </Link>
-        <span className="tag">{statusTitle(row?.status ?? tie.status)}</span>
+        <span className="tag">{statusTitle(row?.status ?? tie.status, row?.approval_note)}</span>
       </header>
       <p className="hold-role">This thread {VERBS[tie.role][0]} this item.</p>
       {page && page.done_when.length > 0 ? (
@@ -123,7 +123,7 @@ function MissionHold({ tie, page }: { tie: Tie; page: MissionPage | null }) {
               status={i.status}
               note={
                 <>
-                  <span className="stage">{statusName(i.status)}</span>
+                  <span className="stage">{statusName(i.status, i.approval_note)}</span>
                   {i.holder ? <span className="who">{agentName(page?.threads ?? [], i.holder)}</span> : null}
                 </>
               }
@@ -217,7 +217,7 @@ function MissionWork({ tie, page, infos }: { tie: Tie; page: MissionPage | null;
                   <span className="id">{i.id}</span>
                   <span className="title">{i.title}</span>
                   <span className="note">
-                    <span className="stage">{statusName(i.status)}</span>
+                    <span className="stage">{statusName(i.status, i.approval_note)}</span>
                   </span>
                 </Link>
                 {agents.length > 0 ? (

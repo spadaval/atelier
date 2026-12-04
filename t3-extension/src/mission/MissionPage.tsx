@@ -334,8 +334,8 @@ function ItemList({ rows, openItem }: { rows: { row: { id: string; title: string
   );
 }
 
-const stageClass: Record<m.Stage, string> = { building: "bg-info", review: "bg-violet-500", merging: "bg-success" };
-const stageName: Record<m.Stage, string> = { building: "Building", review: "In review", merging: "Approved, merging" };
+const stageClass: Record<m.Stage, string> = { building: "bg-info", review: "bg-violet-500", conditional: "bg-warning", merging: "bg-success" };
+const stageName: Record<m.Stage, string> = { building: "Building", review: "In review", conditional: "Conditionally approved", merging: "Approved, merging" };
 const rounds = (n: number) => `${n} ${n === 1 ? "round" : "rounds"}`;
 
 function Retro({
