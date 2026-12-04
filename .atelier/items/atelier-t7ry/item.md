@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-t7ry
 title: Surface non-blocking post-approval branch changes in core and CLI
-status: in_review
+status: approved
 mission: atelier-m17y
 labels: []
 priority: medium
