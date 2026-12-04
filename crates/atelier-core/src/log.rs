@@ -233,6 +233,27 @@ impl Happened {
         }
     }
 
+    /// The status move this action records, if any.
+    pub fn status_move(&self) -> Option<Move> {
+        match self {
+            Happened::Start { status }
+            | Happened::TakeOver { status, .. }
+            | Happened::Verdict { status, .. } => *status,
+            Happened::Submit { status }
+            | Happened::Merge { status, .. }
+            | Happened::Plan { status }
+            | Happened::Ready { status, .. }
+            | Happened::Drop { status, .. }
+            | Happened::Close { status } => Some(*status),
+            Happened::Review { .. }
+            | Happened::ReviewTakeOver { .. }
+            | Happened::Settle { .. }
+            | Happened::Lead { .. }
+            | Happened::PlanMerge { .. }
+            | Happened::Passed { .. } => None,
+        }
+    }
+
     /// Its row in the log's table, which orders the actions of one commit.
     fn row(&self) -> u8 {
         match self {

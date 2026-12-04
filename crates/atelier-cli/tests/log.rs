@@ -1255,3 +1255,317 @@ fn only_a_new_open_plan_shows_as_planned() {
         assert_eq!(found, expected, "{case}");
     }
 }
+
+#[test]
+fn until_and_since_bound_log_and_refuse_inverted_window() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    let at = |time: &str, thread: &str, args: &[&str]| {
+        let output = atelier_command(&root, thread, args)
+            .env("GIT_COMMITTER_DATE", time)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    at("2026-03-01T10:00:00Z", "t1", &["start", ID]);
+    hello(&root);
+    tick_and_report(&root, ID);
+    at("2026-03-01T10:10:00Z", "t1", &["submit"]);
+    at("2026-03-01T10:20:00Z", "t2", &["review", ID]);
+    let out = atelier_command(&root, "t2", &["verdict", "approve"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let commit = Command::new("git")
+        .current_dir(&root)
+        .args(["add", ".atelier"])
+        .status()
+        .unwrap();
+    assert!(commit.success());
+    let commit = Command::new("git")
+        .current_dir(&root)
+        .env("GIT_COMMITTER_DATE", "2026-03-01T10:25:00Z")
+        .args(["commit", "-qm", "Approve"])
+        .status()
+        .unwrap();
+    assert!(commit.success());
+    at("2026-03-01T10:30:00Z", "t1", &["merge"]);
+
+    let bounded = log(
+        &root,
+        &[
+            "--since",
+            "2026-03-01T10:10:00Z",
+            "--until",
+            "2026-03-01T10:25:00Z",
+        ],
+    );
+    assert!(
+        bounded.iter().any(|l| l.contains(" submit ")),
+        "{bounded:?}"
+    );
+    assert!(
+        bounded.iter().any(|l| l.contains(" verdict ")),
+        "{bounded:?}"
+    );
+    assert!(
+        !bounded.iter().any(|l| l.contains(" start ")),
+        "{bounded:?}"
+    );
+    assert!(
+        !bounded.iter().any(|l| l.contains(" merge ")),
+        "{bounded:?}"
+    );
+
+    let refused = atelier(
+        &root,
+        "t9",
+        &[
+            "log",
+            "--since",
+            "2026-03-02T00:00:00Z",
+            "--until",
+            "2026-03-01T00:00:00Z",
+        ],
+    );
+    assert_eq!(refused.code, 1, "{}{}", refused.stdout, refused.stderr);
+    assert!(refused.stderr.contains("--since is after --until"));
+}
+
+#[test]
+fn summary_computes_window_metrics_including_pre_window_actions_disputes_skips_and_counts() {
+    let scratch = Scratch::new(&[
+        ("demo-aaaa", "open"),
+        ("demo-bbbb", "open"),
+        ("demo-cccc", "open"),
+        ("demo-dddd", "open"),
+    ]);
+    let root = scratch.root();
+    // Block demo-dddd on demo-cccc.
+    write_item(&root, "demo-dddd", "open", &[], &["demo-cccc"], "");
+    on_base(&root, "Block demo-dddd");
+
+    let run_at = |time: &str, thread: &str, args: &[&str], skip: Option<&str>| {
+        let mut cmd = atelier_command(&root, thread, args);
+        cmd.env("GIT_COMMITTER_DATE", time);
+        if let Some(reason) = skip {
+            cmd.env("ATELIER_SKIP", reason);
+        }
+        let output = cmd.output().unwrap();
+        assert!(
+            output.status.success(),
+            "args={args:?} out={} err={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    let commit_at = |time: &str, msg: &str| {
+        let st = Command::new("git")
+            .current_dir(&root)
+            .args(["add", ".atelier"])
+            .status()
+            .unwrap();
+        assert!(st.success());
+        let st = Command::new("git")
+            .current_dir(&root)
+            .env("GIT_COMMITTER_DATE", time)
+            .args(["commit", "-qm", msg])
+            .status()
+            .unwrap();
+        assert!(st.success());
+    };
+
+    // demo-aaaa starts BEFORE window (2026-04-01T10:00:00Z), merges INSIDE window.
+    run_at("2026-04-01T09:50:00Z", "t1", &["start", "demo-aaaa"], None);
+    fs::write(root.join("a.txt"), "a\n").unwrap();
+    git(&root, &["add", "a.txt"]);
+    git(&root, &["commit", "-qm", "Work a"]);
+    tick_and_report(&root, "demo-aaaa");
+    run_at("2026-04-01T10:00:00Z", "t1", &["submit"], None);
+    // Round 1 review: changes requested with one fix-now finding.
+    run_at("2026-04-01T10:04:00Z", "t2", &["review", "demo-aaaa"], None);
+    let (r1, r1_path) = review_of_item(&root, "demo-aaaa", 1);
+    let body = fs::read_to_string(&r1_path).unwrap()
+        + "\n## Finding 1: Wrong branch\nRecommendation: fix now\nDetails.\n";
+    fs::write(&r1_path, body).unwrap();
+    run_at("2026-04-01T10:06:00Z", "t2", &["verdict", "changes"], None);
+    commit_at("2026-04-01T10:06:00Z", "Review demo-aaaa r1");
+    // Rebut finding and submit round 2.
+    let item_p = root.join(item_path("demo-aaaa"));
+    let text = fs::read_to_string(&item_p).unwrap()
+        + &format!("\n### Responses\n\n- {r1}.1: rebutted: verified by test\n");
+    fs::write(&item_p, text).unwrap();
+    run_at("2026-04-01T10:12:00Z", "t1", &["submit"], None);
+    // Round 2 fresh reviewer withdraws finding and adds a deferred finding.
+    run_at("2026-04-01T10:14:00Z", "t3", &["review", "demo-aaaa"], None);
+    let (_, r2_path) = review_of_item(&root, "demo-aaaa", 2);
+    let r2_body = fs::read_to_string(&r2_path)
+        .unwrap()
+        .replace("Now: kept", "Now: withdrawn")
+        + "\n## Finding 2: Later polish\nRecommendation: defer\nCan wait.\n";
+    fs::write(&r2_path, r2_body).unwrap();
+    run_at("2026-04-01T10:16:00Z", "t3", &["verdict", "approve"], None);
+    commit_at("2026-04-01T10:16:00Z", "Review demo-aaaa r2");
+    run_at("2026-04-01T10:18:00Z", "t1", &["merge"], None);
+
+    // demo-bbbb starts and merges inside window, with a take-over and a skip.
+    run_at("2026-04-01T10:20:00Z", "t1", &["start", "demo-bbbb"], None);
+    run_at("2026-04-01T10:22:00Z", "t4", &["start", "demo-bbbb"], None);
+    fs::write(root.join("b.txt"), "b\n").unwrap();
+    git(&root, &["add", "b.txt"]);
+    git(&root, &["commit", "-qm", "Work b"]);
+    tick_and_report(&root, "demo-bbbb");
+    run_at(
+        "2026-04-01T10:24:00Z",
+        "t4",
+        &["merge"],
+        Some("Lead overruled review"),
+    );
+
+    // Add an unmerged proposed item on a backlog branch — must NOT count as open on base.
+    ok(atelier(
+        &root,
+        "t9",
+        &["start", "--backlog", "proposed-item"],
+    ));
+    ok(atelier(&root, "t9", &["new", "Proposed only"]));
+    commit_at("2026-04-01T10:26:00Z", "Add proposed item");
+    git(&root, &["switch", "main"]);
+
+    let run = atelier(
+        &root,
+        "t9",
+        &[
+            "log",
+            "--summary",
+            "--since",
+            "2026-04-01T10:00:00Z",
+            "--until",
+            "2026-04-01T10:30:00Z",
+        ],
+    );
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    let out = &run.stdout;
+    assert!(
+        out.contains("Window: 2026-04-01T10:00:00Z to 2026-04-01T10:30:00Z UTC (2 items merged)"),
+        "{out}"
+    );
+    assert!(out.contains("Merged items: demo-aaaa, demo-bbbb"), "{out}");
+    // demo-aaaa building: 10m (600s, started pre-window!), demo-bbbb building: 4m (240s) -> median 7m, worst demo-aaaa 10m
+    assert!(
+        out.contains("  building: 7m (worst: demo-aaaa, 10m)"),
+        "{out}"
+    );
+    // demo-aaaa in_review: 6m + 4m = 10m, demo-bbbb: 0m -> median 5m, worst demo-aaaa 10m
+    assert!(
+        out.contains("  in review: 5m (worst: demo-aaaa, 10m)"),
+        "{out}"
+    );
+    // demo-aaaa changes_requested: 6m, demo-bbbb: 0m -> median 3m, worst demo-aaaa 6m
+    assert!(
+        out.contains("  changes requested: 3m (worst: demo-aaaa, 6m)"),
+        "{out}"
+    );
+    // demo-aaaa approved: 2m, demo-bbbb: 0m -> median 1m, worst demo-aaaa 2m
+    assert!(
+        out.contains("  approved: 1m (worst: demo-aaaa, 2m)"),
+        "{out}"
+    );
+    // Rounds: 2 and 0 -> median 1, worst demo-aaaa 2; take-overs: 1; disputes: 1 withdrawn; skips > 0
+    assert!(
+        out.contains(
+            "Rounds: median 1 (worst: demo-aaaa, 2); take-overs: 1; disputes: 1 withdrawn; skips: "
+        ),
+        "{out}"
+    );
+    // Open items on base: demo-cccc and demo-dddd (NOT the proposed backlog item!)
+    assert!(
+        out.contains("Open items: 2 (2 open); blocked: 1 (1 open); unsettled deferred findings: 1"),
+        "{out}"
+    );
+    // Threads to read: demo-aaaa first (disputed), then demo-bbbb (skip).
+    assert!(out.contains("Threads to read (2 of 2):"), "{out}");
+    assert!(out.contains("  demo-aaaa: disputed"), "{out}");
+    assert!(out.contains("  demo-bbbb: "), "{out}");
+}
+
+#[test]
+fn summary_handles_empty_window_and_mission_filter() {
+    let scratch = Scratch::new(&[("demo-1111", "open"), ("demo-2222", "open")]);
+    let root = scratch.root();
+    // Put a mission on base and attach demo-1111 to it.
+    let mpath = root.join(format!(".atelier/missions/{MISSION}/mission.md"));
+    fs::create_dir_all(mpath.parent().unwrap()).unwrap();
+    fs::write(
+        &mpath,
+        format!(
+            "---\nschema: atelier.mission\nschema_version: 3\nid: {MISSION}\ntitle: Test\n\
+             status: open\nlabels: []\nlead: null\nplanners: [p1]\ncreated_at: 2026-01-01T00:00:00Z\n---\n\n## Why\n\nTest.\n\n## Outcome\n\nDone.\n"
+        ),
+    )
+    .unwrap();
+    let item1 = fs::read_to_string(root.join(item_path("demo-1111")))
+        .unwrap()
+        .replace("mission: null", &format!("mission: {MISSION}"));
+    fs::write(root.join(item_path("demo-1111")), item1).unwrap();
+    on_base(&root, "Add mission and link demo-1111");
+
+    // Empty window summary.
+    let empty = atelier(
+        &root,
+        "t9",
+        &[
+            "log",
+            "--summary",
+            "--since",
+            "2026-05-01T00:00:00Z",
+            "--until",
+            "2026-05-02T00:00:00Z",
+        ],
+    );
+    assert_eq!(empty.code, 0, "{}{}", empty.stdout, empty.stderr);
+    assert!(
+        empty
+            .stdout
+            .contains("Window: 2026-05-01T00:00:00Z to 2026-05-02T00:00:00Z UTC (0 items merged)"),
+        "{}",
+        empty.stdout
+    );
+    assert!(!empty.stdout.contains("Merged items:"), "{}", empty.stdout);
+    assert!(
+        empty
+            .stdout
+            .contains("Open items: 2 (2 open); blocked: 0; unsettled deferred findings: 0"),
+        "{}",
+        empty.stdout
+    );
+
+    // Mission-scoped summary sees only demo-1111 (1 open), not demo-2222.
+    let scoped = atelier(&root, "t9", &["log", MISSION, "--summary"]);
+    assert_eq!(scoped.code, 0, "{}{}", scoped.stdout, scoped.stderr);
+    assert!(
+        scoped
+            .stdout
+            .contains("Open items: 1 (1 open); blocked: 0; unsettled deferred findings: 0"),
+        "{}",
+        scoped.stdout
+    );
+}
+
+fn review_of_item(root: &Path, id: &str, round: u32) -> (String, std::path::PathBuf) {
+    let dir = root.join(format!(".atelier/items/{id}/reviews"));
+    for entry in fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let stem = path.file_stem().unwrap().to_str().unwrap().to_string();
+        if stem.starts_with(&format!("{round}-")) {
+            return (stem, path);
+        }
+    }
+    panic!("no round {round} review for {id}");
+}
+
+fn tick_and_report(root: &Path, id: &str) {
+    let path = root.join(item_path(id));
+    let text = fs::read_to_string(&path).unwrap().replace("- [ ]", "- [x]") + "Done.\n";
+    fs::write(path, text).unwrap();
+}

@@ -1435,7 +1435,16 @@ not hold, on the first unmerged named branch that adds it, such as the
 mission's or a backlog branch. A proposed mission, on its
 branch alone, is found there. `--since <time>` keeps the actions committed at
 or after an RFC 3339 time or a `YYYY-MM-DD` date, which is that day's start
-in UTC, before the limit is applied. An ID no record has on the base's tip or on a branch named for it is
+in UTC, and `--until <time>` keeps those at or before it, before the limit is
+applied. `--summary` (implemented in `crates/atelier-core/src/summary.rs`,
+mutually exclusive with `--all`) summarizes the items merged in `[since, until]`
+from their full histories — medians and worst items for `building`,
+`in_review`, `changes_requested` and `approved`, rounds, take-overs, disputes
+by outcome, skips by rule, current non-proposed open and blocked item counts
+by status, unsettled deferred findings, and up to six prioritized items for
+thread reading — replacing fragile `awk`/`grep` pipelines in the garden
+procedure while keeping off-Git Scorecard measures (tokens, interventions,
+defect classification) outside the binary. An ID no record has on the base's tip or on a branch named for it is
 refused as `show` refuses it.
 
 | Line | Found where | Thread shown |

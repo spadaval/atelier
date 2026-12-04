@@ -31,9 +31,10 @@ sunk path:
    HEAD today — run the key tests, build, or user-facing commands and read the
    wiring of the core paths. Judge what runs, not what item checkboxes claim.
 3. **History and remaining plan third:** Now read `atelier show <mission>`,
-   `atelier log <mission> --all`, `notes.md`, `architecture.md`,
-   `decisions.md`, disputes (`atelier list --disputed --mission <id>`),
-   skips, and the remaining open items.
+   `atelier log <mission> --summary`, `atelier log <mission> --all`,
+   `notes.md`, `architecture.md`, `decisions.md`, disputes
+   (`atelier list --disputed --mission <id>`), skips, and the remaining open
+   items.
 
 ## Judging Drift vs. Honest Work
 
