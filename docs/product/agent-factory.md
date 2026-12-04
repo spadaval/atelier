@@ -54,6 +54,15 @@ The same bias applies when an author judges a dispute about its own work. An
 author disputing a review finding answers with evidence, and someone other than
 the author weighs it.
 
+A reviewer may approve an item on conditions. When every remaining fix has one
+outcome the reviewer would accept without reading it, shown by the diff or by a
+check `merge` runs, the judgment is already made, and the implementer
+discharges each fix with a later commit and passing CI, with no second round.
+The author still settles nothing: a rebuttal of a condition goes to a fresh
+reviewer. When to approve on conditions is in the item review brief the CLI
+prints, not in `roles/reviewer.md`, and its calibration awaits the live eval
+run in `atelier-f2ii`.
+
 ### Drift is the default
 
 Unsupervised agent work drifts toward local convenience: shallow fixes, stale

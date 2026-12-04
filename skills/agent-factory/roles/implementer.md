@@ -46,3 +46,24 @@ for the next round.
 
 A finding that does not block, at `defer` or `no action`, needs no line. You
 may leave it with a basic reason in the Report.
+
+## Conditional Approval
+
+A reviewer who runs `atelier verdict conditional` approves the item on
+condition that you make each fix-now fix its review holds open. No second
+round reviews those fixes, so `status` says `approved, N fixes to make`.
+
+- To fix one, commit the fix after the verdict commit, then answer the
+  finding `<finding>: fixed in <commit>` with that commit's hash, commit the
+  response too, and run `atelier merge`, not `atelier submit`. `merge`
+  checks that each cited commit comes after the verdict on this branch, and
+  that CI passes on the head.
+- Where a condition is wrong, rebut it as above, and run `atelier submit`:
+  a fresh reviewer judges a rebuttal, so the item goes back to review.
+- Where one is real and not worth building, answer it `not built` as
+  above; `merge` holds it for your mission's lead.
+
+Merging the base in, or a formatting or CI fix after approval, needs no
+new round either: commit it and run `atelier merge`. An edit to the item's
+Goal, Done when or Scope after approval, or a Done when box left unticked,
+holds the merge, and `status` sends you back to `atelier submit`.

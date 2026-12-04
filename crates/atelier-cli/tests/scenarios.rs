@@ -658,7 +658,11 @@ fn review_opens_the_rounds_file_and_prints_the_brief_and_run_again_only_the_brie
         &format!("  git diff main...{head}\n"),
         &format!("Your review file: {path}\n"),
         "  atelier verdict changes --model <your model>",
+        "  atelier verdict conditional --model <your model>   if it does, and each one passes the test below\n",
         "  atelier verdict approve --model <your model>",
+        // An item's brief says when `conditional` is the verdict.
+        "Use `conditional` only when every open fix-now finding has one specified outcome you would accept without reading it, which the diff alone, or a check `merge` runs that you name in the finding, shows was reached.",
+        "A `Critical:` finding, and any finding whose fix needs the item's Goal, Done when or Scope edited, takes `changes`.\n",
     ] {
         assert!(brief.contains(part), "no `{part}` in:\n{brief}");
     }
@@ -804,6 +808,15 @@ fn a_verdict_needs_its_finding_state_and_commits_the_file_with_the_status() {
     );
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
     assert_eq!(read(&root, &path), written);
+    // With a finding open, the reviewer is offered changes, or conditional.
+    let status = atelier(&root, "t2", &["status"]).stdout;
+    assert!(
+        status.ends_with(
+            "Then: atelier verdict changes (or `atelier verdict conditional`, if every open \
+             fix-now finding passes the brief's test for it)\n"
+        ),
+        "{status}"
+    );
 
     let run = atelier(
         &root,

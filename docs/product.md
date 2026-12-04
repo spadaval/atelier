@@ -85,7 +85,7 @@ Each word has one meaning in the CLI, its help, the docs and the skill.
 | Review | One reviewer's examination of one commit: a summary, findings and a verdict, in one file. |
 | Round | The reviews of one submission. Each `submit` opens a new round. |
 | Finding | One problem in a review, with a recommendation: fix now, defer or no action. It is named by its review and its number, as in `2-m2bn.1`. |
-| Verdict | A review's conclusion: approve or changes. |
+| Verdict | A review's conclusion: approve, changes, or, on an item's review alone, conditional: approved once the implementer fixes each fix-now finding the review leaves open, with no second round. |
 | Open | Nobody has started this item and it is not ended. An item is open from the moment it is filed and needs no approval to exist or to start: the judgment is made when someone picks the work up. |
 | Thread | The T3 Code thread that holds a role. Records store its ID. |
 | Role | Lead, implementer, reviewer or planner. A thread gets a role from the command it enters with; `start --mission` makes it a planner of the mission. |
@@ -126,7 +126,7 @@ A branch merges on what it holds, whatever its kind:
 
 | A branch that | Needs before it merges |
 | --- | --- |
-| Changes code: any path outside `.atelier/`, or `config.toml` | An independent review that approves its head, as now |
+| Changes code: any path outside `.atelier/`, or `config.toml` | An independent review that approves the item, with CI passing on its head and the item's Goal, Done when and Scope as approved |
 | Adds a mission, or changes a mission's plan | Two approving plan reviews of the plan its head holds, from threads that are not its planners |
 | Changes only records, and no plan | `atelier check` passing on the merged tree |
 
@@ -176,7 +176,7 @@ shown by `status`, and `start` refuses to switch away from it.
 | `building` | Implementer | `start` | Done when lines are ticked, the Report is written, and `submit` runs |
 | `in_review` | Reviewer | `submit` | The reviewer runs `verdict` |
 | `changes_requested` | Implementer | `verdict changes` | Each open fix-now finding is fixed, rebutted or answered not built, and `submit` runs, from round 3 on after the lead rules to fix |
-| `approved` | Implementer | `verdict approve` | The merge checks pass on the head, and `merge` runs; or the approval went stale, and `submit` runs again |
+| `approved` | Implementer | `verdict approve` or `verdict conditional` | The merge checks pass on the head, each condition of a conditional approval is fixed in a later commit, and `merge` runs; or a condition is rebutted, or the Goal, Done when or Scope changed since the approval, and `submit` runs again |
 | `done` | Nobody | The merge of its branch, or `close` | Never |
 | `dropped` | Nobody | `drop` | Never |
 
@@ -288,7 +288,7 @@ branch for the change.
 | Command | Behaviour |
 | --- | --- |
 | `status` | Who this thread is, what it holds, what each thing needs, and the next command, with what waits on this thread before anything that does not and the backlog last. Away from an item's branch: where the plan a records branch changes stands in review; what it holds, with the way to the first, in the base's checkout the checkout that has the item's branch or the `git worktree add` that makes one, elsewhere `start <id>`; what the checkout has not committed or pushed, and a detached HEAD's commits that no branch holds. For a mission's lead, next, what waits on it: each finding not built, each item at the round cap, and the handoff for each item that can start now. Then each mission it leads: one line of review pace, with rounds per item, the time a round took and what rounds after the first found, then one line for each item not done, with its status, its blocker or how many, and no holder's thread ID or Done when lines, which `show <item>` gives and `status` names. Last, the backlog, without the items of the missions it leads: of the open items `start` would accept now, the 10 most urgent by priority and then ID, or 3 when the thread holds an item or leads a mission, and how many more `list --startable` lists, with none named as the next command, since the thread's task says which to start; one line counting the other open items by what stops them; the items other threads hold; the missions in progress it does not lead; what waits on the human, which is not listed as able to start; and, from 20 merged local branches or 10 detached worktrees, one line that counts both and names the Git commands that list them; it deletes nothing. |
-| `show <id>` | An item in full, with a summary of each review: its round, reviewer, model, the commit it reviewed and its verdict, and each finding's name, recommendation, state and title. A finding's text is in its review file. For a mission, the whole mission on one page: whether it is proposed, agreed, done or dropped, its outcome and criteria, its items grouped by status with who holds each and what blocks each, what is disputed in it as `list --disputed` gives it, and its reviews by round. Either says which ref the record was read from, and, for a fetched ref, how long ago the remote was fetched. |
+| `show <id>` | An item in full, with a summary of each review: its round, reviewer, model, the commit it reviewed and its verdict, and each finding's name, recommendation, state and title. A finding's text is in its review file. For an approved or merged item it lists the paths changed on the branch since the approving review, leaving out what a clean merge of the base brought, and names those it could not compare. For a mission, the whole mission on one page: whether it is proposed, agreed, done or dropped, its outcome and criteria, its items grouped by status with who holds each and what blocks each, what is disputed in it as `list --disputed` gives it, and its reviews by round. Either says which ref the record was read from, and, for a fetched ref, how long ago the remote was fetched. |
 | `list` | With no flags, all open work on the base, grouped by mission and then by label, and apart from it what is proposed: missions on unmerged branches and record changes waiting to merge, each with its branch. Narrowed by `--startable` (open and can start now), `--blocked`, `--needs-human`, `--proposed`, `--mission <id>`, `--label <l>`, `--mine` and `--deferred`; `--done` shows finished missions and items instead. `--disputed` lists instead, across open and done items, each open fix-now finding answered `not built`, which waits on the lead, each finding whose Response is `rebutted` with what the next round made of it (kept, withdrawn, fixed, kept at defer or no action, or not yet reviewed), and each plan-review round whose reviewers gave different verdicts; `--mission <id>` narrows it. The listing refuses nothing; `submit` refuses another plan round after two split rounds in a row (see Review). |
 | `log` | The history of actions, read from Git, one line each and oldest first: when, the commit, which item or mission, the action, the thread where the record holds one, what changed, and any rule its commit skipped. For everything, one item, or one mission with its plan reviews and its items, and only actions `--since` a time. It adds nothing up. |
 | `check` | Validates every record. The Git hooks and CI run it. |
@@ -321,14 +321,14 @@ matter; `set` and the status commands write it.
 | --- | --- |
 | `start <id>` | On an open item on the base whose blockers are done: creates branch `<id>` from the base, sets `building`, binds this thread as implementer, and pushes the branch where a remote is configured, which is the claim. On a started item: switches to its branch and takes it over. For either, where a remote is configured, it first fetches the base and refuses an item done or dropped there, and after its push looks again. `start --new "<title>"` creates an item on a new branch already `building`, for work the human asked for directly. In the checkout that has the base out, `start` makes the branch without switching and prints the Git command that adds a worktree for it. |
 | `submit` | Where a remote is configured, fetches the base and refuses an item done or dropped there. Checks every Done when line is ticked, the Report is written, and each open fix-now finding has a response; sets `in_review` and commits the item's directory; opens a new round; prints the reviewer's handoff line. On a branch that proposes or changes a plan, it opens a round of plan review, and refuses to once the change's last two rounds split. Where a forge is configured it then pushes the branch and opens its pull request, so CI runs while the review does; a push or pull request that fails is a warning, and `merge` does it later. |
-| `merge` | Runs the checks below and merges the branch. On an approved item of a mission, the mission's lead may also run `merge` without holding the item or passing `ATELIER_SKIP`; `--trivial` and `submit` remain implementer-only. With a forge, the forge merges the pull request, as a merge commit; without one, `merge` makes the merge commit and moves the base locally. If CI has not finished it waits for it, up to 9 minutes, then says "not yet" and is run again later. Once merged, it deletes the branch, on the forge's remote and here. Its only flag is `--trivial "<why>"`, which skips review for a change whose correctness is evident from the diff and records the claim. |
+| `merge` | Runs the checks below and merges the branch. On an approved item of a mission, the mission's lead may also run `merge` without holding the item or passing `ATELIER_SKIP`; `--trivial` and `submit` remain implementer-only. With a forge, the forge merges the pull request, as a merge commit; without one, `merge` makes the merge commit and moves the base locally. If CI has not finished it waits for it, up to 9 minutes, then says "not yet" and is run again later. Once merged, it deletes the branch, on the forge's remote and here. On an item it lists the paths changed since the approving review, as `show` does; that holds nothing. Its only flag is `--trivial "<why>"`, which skips review for a change whose correctness is evident from the diff and records the claim. |
 
 ### Reviewer
 
 | Command | Behaviour |
 | --- | --- |
 | `review <id>` | On an item in review: opens this round's review file if it has none and binds this thread as its reviewer, then prints the brief. Run again by the same thread, it only prints the brief. On a mission: opens a plan review for the commit the checkout is at, refused to a planner of the mission. |
-| `verdict approve` or `verdict changes` | Validates the review file and writes the verdict into it. On an item it also sets the status. On a mission it changes no status. `approve` is refused while the file holds an open fix-now finding. The reviewer commits the file with Git; a plan reviewer also pushes it to the branch it reviewed: the mission's branch for a new plan, the backlog branch for an amendment. |
+| `verdict approve`, `verdict conditional` or `verdict changes` | Validates the review file and writes the verdict into it. On an item it also sets the status. On a mission it changes no status. `approve` is refused while the file holds an open fix-now finding. `conditional` approves an item on condition that each fix-now finding the file holds open is fixed, and is refused with none open, while an earlier round's open finding is not carried, and on a plan review. The reviewer commits the file with Git; a plan reviewer also pushes it to the branch it reviewed: the mission's branch for a new plan, the backlog branch for an amendment. |
 
 ### Lead
 
@@ -556,6 +556,19 @@ record is committed on the base.
   the item until the lead rules. With no mission, the thread that started
   the implementer rules. A finding at defer or no action blocks nothing,
   and the implementer may leave it with a basic reason.
+- **Conditional approval.** Where every open fix-now finding has one
+  outcome the reviewer would accept without reading it, shown by the diff
+  or by a check `merge` runs, an item's reviewer may run `verdict
+  conditional`. The item is approved, and each such finding is a condition.
+  The implementer fixes each in a commit after the verdict commit, answers it
+  `fixed in <commit>`, and runs `merge`, which checks the cited commits and
+  CI on the head, with no second round. A condition rebutted goes back to
+  `submit` and a fresh reviewer; one answered `not built` waits on the lead.
+  The item brief says when to choose it: a `Critical:` finding, or one whose
+  fix edits the Goal, Done when or Scope, takes `changes`. Once the item
+  merges, `show` lists a condition as fixed in its commit and not
+  re-reviewed, apart from fixes a later round confirmed. A plan review
+  cannot approve on conditions.
 - **The implementer does not ignore a fix-now finding.** A reviewer settles
   one without a fix, by withdrawing it or lowering it, and so does the
   mission's lead, who rules on a kept finding or one not built, either way,
@@ -629,12 +642,16 @@ by its mission's lead without taking it over or using `ATELIER_SKIP`), or
 with `--trivial` (by its implementer only).
 It checks:
 
-1. The latest round has an approve verdict that still covers the head: since
-   the commit it reviewed, nothing changed outside the item's own directory
-   but to file new items, and the item's Goal, Done when and Scope did not
-   change. Filing adds the record of an open item that neither that commit
-   nor the base holds; any other change to another item's record is stale.
-   An item filed and not committed holds the merge until it is committed.
+1. A review of the latest round approves the item, with `approve` or
+   `conditional`, and the approved requirements still hold: the item's Goal,
+   Done when and Scope are as at the commit it reviewed, and every Done when
+   line is ticked. Code edits and merges of the base since then need no new
+   review; CI and the checks below judge the head. Each condition of a
+   conditional approval has one answer `fixed in <hash>`, naming a commit on
+   the branch after the commit that recorded the verdict. A changed
+   requirement or a rebutted condition sends the item back to `submit`.
+   Anything uncommitted in tracked files or in a newly filed item's record
+   holds the merge until it is committed.
 2. The configured merge checks pass on the merged tree. Where the forge names
    a CI workflow, CI passed on the head, or on an earlier commit of the
    branch from which the head differs only inside the item's directory, such
@@ -696,11 +713,15 @@ again after a fetch does.
 An item that is approved and not merged shows that way, with since when, in
 `status` and `show`, so a wait that was lost is visible. The
 time is that of the commit that recorded the approving verdict. It comes
-from the records; nothing looks up CI to show it.
+from the records; nothing looks up CI to show it. An item approved on
+conditions shows `approved, N fixes to make` until each is fixed.
 
 A base that moved on needs no catch-up unless the merge conflicts or a check
 fails on the merged tree. Catching up is `git merge` of the base, and the
-approval then needs a fresh look, since the branch changed outside the item.
+approval stands. What changed on the branch since the approval, leaving out
+what a clean merge of the base brought and the item's own records, is
+listed by `merge` and `show` (and by the Desk), so it can be looked at after
+the merge; it holds nothing.
 
 ## Hooks and the bypass
 

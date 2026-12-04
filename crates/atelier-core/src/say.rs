@@ -472,6 +472,10 @@ pub fn needs(action: Action, status: Status, id: &str, unmet: &[Condition]) -> S
         Action::VerdictApprove | Action::PlanVerdictApprove => {
             " (or `atelier verdict changes`, once your file holds a fix-now finding)"
         }
+        // Conditional needs what changes does, so it is offered once that holds.
+        Action::VerdictChanges if unmet.is_empty() => {
+            " (or `atelier verdict conditional`, if every open fix-now finding passes the brief's test for it)"
+        }
         _ => "",
     };
     if action == Action::Submit {

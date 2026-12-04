@@ -181,7 +181,7 @@ the three forms. As a condition the problem names the record by its path
 from the root, since a skip copies it into a commit. A malformed line answers nothing, so it is never taken
 for a fix, a rebuttal or a `not built`, and it is never dropped silently:
 `validate` reports it, so `check`, pre-commit and the check of a merged
-tree do; `submit`, both verdicts and `merge` have it as a condition
+tree do; `submit`, the item verdicts and `merge` have it as a condition
 (`Condition::MalformedResponse`); `status` lists it while the item is
 started, whatever it waits for, and shows it to the mission's lead. It is
 a rule everywhere but at `merge`, which a skip cannot pass: the merged
@@ -269,7 +269,7 @@ round: 2
 commit: <sha reviewed>
 reviewers: [<thread>]   # review appends; the last entry holds the review
 model: gpt-6.1-sol      # or null; set by verdict --model, never required
-verdict: null           # approve or changes, set by verdict
+verdict: null           # approve, conditional (an item's only) or changes, set by verdict
 created_at: <time>
 ```
 
@@ -369,9 +369,9 @@ finding of a done item can be settled, and a settled one is refused. The
 line is written in
 the checkout the command runs in, like any record write: on a backlog
 branch, where it merges as a record-only change, or on the branch of a
-gardener's run, where the staleness rule counts it as a
-change outside the run's own item, so it is reviewed and reaches the base in
-the run's merge. Two branches that settle one finding differently conflict
+gardener's run, where it is a change outside the run's own item that
+reaches the base in the run's merge, and `merge` and `show` list it among
+the run's changes since approval. Two branches that settle one finding differently conflict
 when the second merges, and Git reports it. These are the only writes to a
 review after its verdict, and the only writes to a done item.
 
@@ -441,10 +441,11 @@ will check.
 | `review` | Reviewer | `in_review` | unchanged | the caller is not in the item's `implementers` |
 | `verdict changes` | Reviewer | `in_review` | `changes_requested` | the file validates; no line in Responses is malformed; it has an open fix-now finding; no finding of it has a `Decided:` line or carries a finding a decision settled |
 | `verdict approve` | Reviewer | `in_review` | `approved` | the file validates; no line in Responses is malformed; no fix-now finding of the item is open, the file's or one it does not carry; no finding of it has a `Decided:` line or carries a finding a decision settled |
+| `verdict conditional` | Reviewer | `in_review` | `approved` | the file validates; no line in Responses is malformed; it has an open fix-now finding, and carries each fix-now finding an earlier round left open; no finding of it has a `Decided:` line or carries a finding a decision settled. Its open fix-now findings become the approval's conditions. Refused on a plan review, in the command and in `check` |
 | `review` of a plan | Reviewer | proposed, or `open` with its plan changed on the backlog branch the checkout is on | unchanged | the caller is not in the mission's `planners` |
 | `verdict changes` on a plan review | Reviewer | as `review` of a plan | unchanged | the file validates; it has an open fix-now finding; no finding has a `Decided:` line |
 | `verdict approve` on a plan review | Reviewer | as `review` of a plan | unchanged | the file validates; no fix-now finding is open among the file's own and those of earlier rounds; no finding has a `Decided:` line |
-| `merge` | Implementer (or mission lead) | `approved` | `done`, read from the merge | a review of the latest round approves it and still covers the head; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
+| `merge` | Implementer (or mission lead) | `approved` | `done`, read from the merge | a review of the latest round approves it, with `approve` or `conditional`; the Goal, Done when and Scope are as at the commit it reviewed, and every Done when line is ticked; each condition of a conditional approval is fixed in a later commit, and none is rebutted or waits on the lead; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
 | `merge --trivial` | Implementer | `building` | `done`, read from the merge | Done when ticked; Report written; no review file; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
 | `merge` (mission) | Planner | proposed | agreed, by being on the base | Until atelier-2vdq, refused as a backlog branch that adds a mission is, a rule a skip passes. From atelier-2vdq: two reviews of the current round, from threads not in `planners`, approve, and the plan has not changed since the commit each reviewed; the mission is not dropped on its branch; no code changed; nothing uncommitted |
 | `merge` (backlog) | Any | none | none | in a checkout on the backlog branch; no code changed (no path outside `.atelier/`, and not `config.toml`), which is no rule; it adds no mission and changes no mission's plan, which until atelier-2vdq gives a plan its gate is a rule refused; it brings no item record in a started status; `atelier check` passes on the merged tree; nothing uncommitted. No review file is asked for. Not an implementer's action on an item |
@@ -497,7 +498,7 @@ How the table is built:
 - A row joins the table with its command. The table holds the rows of
   `start`, `start --new`, `start --mission`, `start
   --backlog`, `start` taking over, `submit` on each kind of branch,
-  `review`, both verdicts, `merge` on each kind of
+  `review`, the three item verdicts, `merge` on each kind of
   branch and with `--trivial`, `lead`, `drop` (one row, for an item and a
   mission), `close` on an item and on a mission, `review` and both
   verdicts on a plan review, and settling a finding (`Action::Settle`), whose finding's
@@ -545,10 +546,12 @@ How the table is built:
   not to be.
 - `actions::next` names the action the caller would run next: `start` on an open
   item; as its holder, `submit` from building or changes requested, `merge`
-  from approved, and nothing while it is in review; as its mission's lead,
+  from approved, or `submit` again when a condition was rebutted, the
+  approved requirements changed or a Done when line is unticked, and nothing
+  while it is in review; as its mission's lead,
   `merge` from approved; as the round's
   reviewer, `verdict changes` while its file holds an open fix-now finding,
-  else `verdict approve`; as anyone else, `review` when it is in review and
+  with `verdict conditional` offered beside it, else `verdict approve`; as anyone else, `review` when it is in review and
   they never implemented it, else nothing when they reviewed it before
   (their review is done, and taking the item would put them on both sides),
   else the take-over. `status` prints that action's
@@ -570,20 +573,27 @@ How the table is built:
 
 Two facts are checked live and never stored:
 
-- **The approval covers the head.** Since the reviewed commit, nothing
-  changed outside the item's own directory but to file new items, and the
-  item's Goal, Done when and Scope are unchanged. Filing is adding the
-  `item.md` of an open item that neither the reviewed commit nor the base's
-  tip holds (`Repo::filed`). So a Report, a response, a review file or a
-  new item's record never makes an approval stale, whoever commits it,
-  while code, `config.toml`, a mission's documents, any other change to
-  another item, such as an edit of one the review saw filed, or the item's
-  own requirements do. If it is stale, `status`
-  and `merge` say to run `submit`. `atelier-core`'s `Repo::checkout`
-  gathers what this reads, as `actions::Checkout`: the paths that differ between the reviewed commit and
-  the head and which of them file a new item, the item's record at the reviewed commit and at the head, and
-  what the checkout has not committed; `actions::unmet` applies the rule. `status` gathers
-  it on the item's branch, so it lists what `merge` will check.
+- **The approval's requirements hold.** The item's Goal, Done when and
+  Scope at the committed head match those at the commit the approving round
+  reviewed, and every Done when line is ticked; a skip at `submit` does not
+  carry to `merge`. Code, `config.toml`, the item's Report and Responses,
+  another item's record and a merge of the base may all change after the
+  approval without a new review, since CI and the merge checks judge the
+  head and `merge` and `show` list what changed (below). Where the approval
+  is conditional, each condition is read from the review file as the commit
+  that first recorded `verdict: conditional` holds it, so a later edit of
+  the file removes none, and each needs one answer `fixed in <hash>` naming
+  a commit in the head's history strictly after that verdict commit; citing
+  the verdict commit, a ref name or a commit off the branch leaves it open.
+  A changed requirement, an unticked line or a rebutted condition sends the
+  holder to `submit`; a condition answered `not built` waits on the lead.
+  `atelier-core`'s `Repo::checkout` gathers this from the committed head, as
+  `actions::Checkout`, with what the checkout has not committed;
+  `actions::unmet` applies it, and `status` reads it the same way, so it
+  lists what `merge` will check. Without a checkout the same rules run from
+  the record alone, trusting a `fixed in` hash, and core's `annotate`
+  replaces them with the Git-checked ones read at the tip the record came
+  from, so `show`, mission views and the Desk agree with `merge`.
 - **The merge checks pass.** The configured commands on the merged tree,
   and CI where the forge names a workflow. A CI run counts when it ran on
   the head, or on an earlier commit of the branch from which the head
@@ -593,10 +603,25 @@ Two facts are checked live and never stored:
   them; `status` lists them, from the base's config, and runs none and looks
   up no CI.
 
+What changed on an item's branch since its approval holds nothing, but is
+shown for a look after the merge (atelier-t7ry): by `merge` before it
+merges, by `show`, and by the Desk through `ItemView::post_approval`. The
+baseline is the approving review's commit merged, in a virtual merge, with
+the base revision the branch has incorporated, so a clean `git merge` of the
+base shows nothing, even where the base changed another hunk of a file the
+item touched. The item's own directory is left out. Paths where that virtual
+merge conflicts are named apart, and independent edits are still listed.
+For a landed item the comparison is anchored at the landing merge that first
+added the approving review file, using its two parents, so a later base
+commit is never shown as the item's. Where the history needed is missing,
+the summary says it could not compare, and why.
+
 Of the rules in the product specification's Review section, the binary
-enforces three, through the action table: an author never reviews its own
+enforces four, through the action table: an author never reviews its own
 item; `verdict approve` is refused while a fix-now finding is open, except
-one that waits on the lead, which `merge` holds instead; and
+one that waits on the lead, which `merge` holds instead; a conditional
+approval is an item's alone, and `merge` holds it until each condition is
+fixed in a commit after the verdict; and
 only a reviewer settles a fix-now finding without a fix, by withdrawing it
 or keeping it at a lower recommendation with its reason, and what a
 decision settled before `decide` was removed is not reopened. Two it does
@@ -762,7 +787,7 @@ now; or one line saying nothing there waits on it. Then each mission it
 leads (`view_output::led`): one line of review pace, one line for each item
 not done, giving its status, an open item's priority, an item in review
 with no reviewer, its blocker when it has one and how many when more, whether it can start
-now, and an approval gone stale, one line counting the done ones, and
+now, and an approval to be submitted again, one line counting the done ones, and
 each rebuttal and split plan round in it, two lines each, as `list
 --disputed` gives them. It
 leaves out each holder's thread ID, each blocker's status and the
@@ -970,9 +995,8 @@ reads a commit. A commit made there is on no branch.
   says which kind the change belongs on; that is a rule, and `ATELIER_SKIP`
   passes it. `new --from` and `drop` on a finding, on the branch of a
   started item whose last implementer is the caller, say that the write
-  reaches the base in that item's merge and makes an approval of it stale.
-  `new` there says the item it filed reaches the base in that merge and
-  makes none stale.
+  reaches the base in that item's merge. `new` there says the same of the
+  item it filed. Neither needs a new review of the item.
 - **`new`** picks an ID that no record has in the checkout, at the base's tip
   or on any branch the reader reads, and that no branch is named for, and
   writes an open item with its section headings and nothing under them; an
@@ -1198,8 +1222,9 @@ In order:
    other documents but `notes.md`, `architecture.md`, `decisions.md` and its
    reviews, and by item while the
    plan is proposed.
-   - **Code** needs an item's approval: on an item's branch, the approval
-     covers the head, or `--trivial` was given on a building item with no
+   - **Code** needs an item's approval: on an item's branch, a review of
+     the latest round approves it and the approval's requirements and
+     conditions hold, as `status` reads them, or `--trivial` was given on a building item with no
      review file; neither the item nor
      its mission is dropped, as the reader finds them. On a mission's or a
      backlog branch, code is refused, naming `start` for an item; it is no
@@ -1476,7 +1501,7 @@ holds:
 | submit | The status move, as `building -> in_review` |
 | review | The review's name, as `1-c27c` |
 | take-over, of a reviewer | The review's name, then `from <former reviewer>` |
-| verdict | The review's name and `approve` or `changes`, then the item's status move when the commit made it `approved` or `changes_requested` |
+| verdict | The review's name and `approve`, `conditional` or `changes`, then the item's status move when the commit made it `approved` or `changes_requested` |
 | merge | The status move, as `approved -> done`, then `trivial: <why>` for a trivial merge, and the merge commit's branch |
 | plan-merge | `amendment`, when the plan was agreed already |
 | settle | `<finding> taken into <item>`, or `<finding> dropped: <reason>` |
@@ -1979,7 +2004,8 @@ What is still to come:
   item's directory does not. A merge killed during the wait leaves
   everything as it was, and another item's merge completes meanwhile.
   Changes made during the wait are judged under the lock: a new base, a new
-  merge check, a branch gone stale.
+  merge check, a code edit that needs CI again on the new head, a changed
+  requirement.
 - A fresh-agent scenario, run by the eval harness (`loop` in
   `evals/agent-factory/`): an agent given only "run `atelier status`" takes
   an open item to done. It is run with Claude Opus and with a Codex model.
@@ -2002,6 +2028,7 @@ evidence.
 | A plan as its own branch | Removed in October 2026 because grooming touches many items and planning branches collided. Restored on 2026-11-13 (atelier-to83), with what was learned: the collisions came from long-lived branches that carried grooming across the whole backlog, not from a plan having a branch. A mission's branch now lives only until two plan reviews approve it, grooming goes on short `backlog/` branches, two branches that touch one record meet as a merge conflict, and `atelier check` on the merged tree catches two that are each valid and contradict each other. Planning on the base, which replaced it, needed direct pushes that a protected base refuses and kept unagreed drafts on the base |
 | `land`, a check an agent had to run | Agents forgot it, or hid its refusal behind a pipe; a pre-push hook runs without being remembered and fails the push itself |
 | Waiting for CI inside `merge`, for as long as `--wait` and `--timeout` said | A command that sleeps for minutes fights the harness, and one network timeout failed it. It came back on 2026-11-10 in another form: bounded at 9 minutes, under the harness's limit, with no flag, holding no lock, and counting a failed question to the forge as not finished. The thread that runs `merge` is a delegated child that nobody wakes when CI finishes |
+| An item's approval going stale on any change outside its own directory since the reviewed commit (`Condition::Stale`), removed 2026-12-03 (atelier-ds10, mission atelier-m17y) | Across 102 reviewed items, 17 ran 18 rounds after already being approved because the approval went stale: 13 from a `git merge` of the base, 5 from one-line CI, whitespace or nit fixes. None caught a bug; 17 re-approved at once, and the one `changes` was a trailing blank line. CI and the merge checks already judge the head. What it still guards is kept narrowly: the item's Goal, Done when and Scope, and an unticked Done when line, hold the merge. Plan-review staleness is unchanged |
 
 Mission atelier-to83 considered these, or planned them and took them out
 of its plan before any was built (2026-11-12 and 2026-11-13):
@@ -2129,6 +2156,7 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | A lead is in charge of its mission (2026-11-18, atelier-mtzj). The process is its default: it does itself what needs no review, sends the rest to an implementer, and has each change reviewed by a thread that did not write it. It may depart from any of that, a review included, by giving its reason with `ATELIER_SKIP`, and never silently. It settles a dispute between an implementer and a reviewer either way and records the ruling, and it may drop an item or the mission when the work turns out much harder than planned, saying in the Result what was not done. It may not do more or other than the plan asks. An implementer passes no rule on its own work, and takes a kept finding it cannot fix to the lead | The human said on 2026-11-18 that a lead is responsible for finishing its mission and may do more or less anything to get there. Atelier is the one with the clipboard: it notes everything down and complains about process, and it is not in charge. Three things keep a lead in check: the process its instructions give it, a stated reason for every departure, and knowing the record will be read. That reaches as far as merging a change nobody reviewed, said out loud. They chose to try this and restrict it later if leads push bad code through. The skill had said the opposite, "You write no code" and a disputed finding "is not yours to settle", and sent a kept finding back to be fixed even where the fix broke a Done when line, which left an item that could never merge |
 | An implementer may answer a fix-now finding `not built: <reason>`, which takes it straight to the mission's lead, and `merge` holds the item until the lead rules (2026-11-19, atelier-hlsw). A wrong finding is still rebutted, and one that does not block may be left with a basic reason. No command comes back: the lead's ruling to merge without it is the reason that passes `merge`'s rule, and to have it built the lead tells the implementer | The human's design of 2026-11-18, first tried with `escalate` and `decide` (f684caa15, 2026-11-08), which were removed as unused. The new evidence that design asked for: a survey of every Sol review since the cutover found 27 of 117 fix-now findings useful or nit, all 27 built and none rebutted. In atelier-zwh1's case run on 2026-11-19, ten runs a cell from two commits that differ in this change alone (`7a73e7b4b`, `af618c727`), Opus implementers in `house` built the finding not worth building in 6 of 10 runs before and 0 of 10 after. Sol built it in none either way, but before it rebutted it with a fact that did not refute it, and the next reviewer deferred it, so the lead was never asked; after, all twenty runs in both setups answered it `not built` and stopped for the lead. The real defect was fixed in all 40 ([results](../evals/agent-factory/results/2026-11-19-say-no.md)) |
 | A later code-review round checks the commits since the last round and the carried findings, not the whole change again; a plan's brief says a plan review is about outcomes and defers findings about mechanisms; an item's brief carries its mission's Outcome for `Shrink:` (2026-11-27, atelier-qut2, mission atelier-oqsz) | In `hub-v2-bg14`'s records round 1 of 11 items took a median 15 minutes and found 27 new fix-now findings; round 2 of 10 took the same median 15 minutes and found 6 new findings, none fix now. This mission's own plan, written as outcomes, drew 4 findings in two rounds, all about outcomes, where `atelier-ww7w`'s plan drew 45 in five, most about mechanisms (`missions/atelier-oqsz/notes.md`). The whole change's diff stays in a later brief, since the 2026-11-19 survey found 7 of 18 findings from round 3 on still important and a planted defect in unchanged code blocked in every run; no eval has run the new later-round text |
+| An item's reviewer may approve on conditions, `verdict conditional`, and the implementer then merges without a second round once each condition is answered `fixed in <commit>`, naming a commit after the verdict commit, and CI passes on the head. Item approvals no longer go stale on code or base changes; only a change to the item's Goal, Done when or Scope since approval, or an unticked Done when line, holds the merge. What changed since approval is listed by `merge`, `show` and the Desk, and holds nothing (2026-12-03, the human's decision, mission atelier-m17y: atelier-ds10, atelier-8y7q, atelier-t7ry) | Of 24 items whose round 2 followed a single fix-now finding, 22 were fixed cleanly at the first try, and no post-approval re-review of 18 caught a bug; a round 2 takes about 15 minutes at the median. The binary adds no status and no fourth recommendation, and caps neither findings nor diff size: when to choose `conditional` is in the item review brief, as a checkability test (each fix has one specified outcome the reviewer would accept without reading it, shown by the diff or a check `merge` runs; a `Critical:` finding or a fix that edits the requirements takes `changes`), not in `roles/reviewer.md`. A plan review cannot approve on conditions. The conditions are anchored to the verdict commit so editing the review file afterwards removes none, and a rebutted condition goes to a fresh reviewer through `submit`. Its calibration in live evals is atelier-f2ii's |
 
 Three points of the design went beyond what they had confirmed when it was
 written, and were put to them with it:

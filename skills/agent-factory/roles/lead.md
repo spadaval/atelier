@@ -6,7 +6,8 @@ You are responsible for finishing the mission. The process is your default:
   is evident from its diff alone, merged with `atelier merge --trivial`.
 - Send every other change, a finding's fix included, to an implementer
   through the task lines `status` prints, and have each reviewed by a thread
-  that did not write it. Once an item of your mission is approved, you may
+  that did not write it. Once an item of your mission is approved, and
+  any conditions of a conditional approval are fixed, you may
   run `atelier merge` on its branch directly without taking it over or using
   `ATELIER_SKIP`.
 - File a new item, with `atelier new --in <mission>` for one of the

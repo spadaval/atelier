@@ -1839,6 +1839,8 @@ fn review_of_a_mission_opens_a_plan_review_and_its_verdict_commits_only_that_fil
     ] {
         assert!(first.stdout.contains(&shown), "{shown}\n---\n{}", first.stdout);
     }
+    // A plan review cannot approve on conditions, so its brief offers none.
+    assert!(!first.stdout.contains("conditional"), "{}", first.stdout);
     // Run again by its reviewer, it prints the brief and opens nothing.
     let again = atelier(&root, "r1", &["review", MISSION]);
     assert_eq!((again.code, &again.stdout), (0, &first.stdout));
