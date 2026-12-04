@@ -83,3 +83,4 @@ Nothing was installed: the extension in T3 Code and the Desk on this host are as
 - 2-qyuq.5: fixed in 5f96070b075eb0dc0d6b92e08ae4edf105d88f0c
 - 2-qyuq.7: fixed in 5f96070b075eb0dc0d6b92e08ae4edf105d88f0c
 - 2-qyuq.8: fixed in 5f96070b075eb0dc0d6b92e08ae4edf105d88f0c
+- 3-ovk0.5: fixed in b1d5059ae
