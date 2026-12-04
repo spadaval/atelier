@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-j3sx
 title: Set the version to 0.9.0 and document reader-first rollout in CHANGELOG.md
-status: building
+status: in_review
 mission: atelier-m17y
 labels: []
 priority: medium
