@@ -10,6 +10,7 @@ mod output;
 mod plan;
 mod review;
 mod setup;
+mod submission;
 mod view_output;
 mod views;
 

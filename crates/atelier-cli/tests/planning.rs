@@ -239,12 +239,12 @@ fn the_planning_commands_write_nothing_in_the_bases_checkout_nor_on_an_items_bra
 }
 
 /// An item body with a fence, trailing spaces and no final newline, which
-/// a rewrite of its front matter must keep.
+/// exercises normalization when rewriting its front matter.
 const BODY: &str =
     "\n## Goal\n\nGreet.  \n\n```yaml\nstatus: done\n---\n```\n\n## Done when\n\n- [ ] It greets.";
 
 #[test]
-fn set_changes_each_named_field_and_nothing_else_in_the_file() {
+fn set_changes_each_named_field_and_preserves_the_normalized_body() {
     let scratch = Scratch::new(&[("demo-b10c", "open"), (ID, "open")]);
     let root = scratch.root();
     write_mission(&root, MISSION, "draft");
@@ -277,7 +277,8 @@ fn set_changes_each_named_field_and_nothing_else_in_the_file() {
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
     let text = fs::read_to_string(&path).unwrap();
-    assert!(text.ends_with(&format!("\n---\n{BODY}")), "{text}");
+    let normalized = BODY.replace("Greet.  \n", "Greet.\n") + "\n";
+    assert!(text.ends_with(&format!("\n---\n{normalized}")), "{text}");
     for (key, value) in [
         ("title", "'Say hello: twice'"),
         ("priority", "low"),
@@ -327,7 +328,7 @@ fn set_changes_each_named_field_and_nothing_else_in_the_file() {
     ] {
         assert_eq!(front(&text, key), value, "{key}");
     }
-    assert!(text.ends_with(&format!("\n---\n{BODY}")));
+    assert!(text.ends_with(&format!("\n---\n{normalized}")));
 
     // A mission's title and labels; its body is kept too.
     let mission = root.join(mission_path(MISSION));
@@ -2582,5 +2583,36 @@ fn an_items_reviewer_weighs_its_done_when_against_the_missions_outcome_in_every_
         )),
         "{}",
         run.stdout
+    );
+}
+
+#[test]
+fn leading_a_legacy_mission_with_inner_trailing_spaces_needs_no_plan_review() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    write_mission(&root, MISSION, "open");
+    let path = mission_path(MISSION);
+    let legacy = read(&root, &path).replace(
+        "## Outcome\n",
+        "## Why\n\nFirst line with trailing space.   \nSecond line.\n\n## Outcome\n",
+    );
+    fs::write(root.join(&path), legacy).unwrap();
+    commit_all(&root, "Legacy mission with trailing space in Why");
+
+    let started = atelier(&root, "t-lead", &["start", "--backlog", "lead-legacy"]);
+    assert_eq!(started.code, 0, "{}", started.stderr);
+    let led = atelier(&root, "t-lead", &["lead", MISSION]);
+    assert_eq!(led.code, 0, "{}", led.stderr);
+    git(&root, &["add", "--", &path]);
+    git(&root, &["commit", "-qm", &format!("Lead {MISSION}")]);
+    let merged = atelier(&root, "t-lead", &["merge"]);
+    assert_eq!(
+        merged.code, 0,
+        "stdout: {}\nstderr: {}",
+        merged.stdout, merged.stderr
+    );
+    assert!(
+        !read(&root, &path).contains("trailing space.   "),
+        "normalized mission should drop trailing spaces"
     );
 }

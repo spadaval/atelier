@@ -14,6 +14,17 @@ pub(crate) fn join(front_matter: &str, body: &str) -> String {
     format!("---\n{front_matter}---\n{body}")
 }
 
+/// The Markdown that goes on disk at an intentional write. Keep indentation
+/// and internal blank lines, including inside fenced examples.
+pub fn normalize_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.trim_end_matches([' ', '\t', '\r', '\n']).lines() {
+        out.push_str(line.trim_end_matches([' ', '\t']));
+        out.push('\n');
+    }
+    out
+}
+
 /// The lines of a Markdown `text` that are not in a fenced code block, each
 /// with the offset it starts at and without its newline. The fence lines
 /// themselves are left out too, so an example in a fence is never read as a
@@ -86,6 +97,17 @@ pub(crate) fn sections(text: &str, level: usize) -> Vec<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalize_trims_every_line_and_preserves_indentation_and_internal_blanks() {
+        let raw = "\n## Report  \r\n \t\nDone.\t\n```\n  code \t\n```  \n\n\t";
+        let expected = "\n## Report\n\nDone.\n```\n  code\n```\n";
+        assert_eq!(normalize_markdown(raw), expected);
+        assert_eq!(normalize_markdown(expected), expected);
+        assert_eq!(normalize_markdown("no final newline"), "no final newline\n");
+        assert_eq!(normalize_markdown(" \t\n\n"), "");
+        assert_eq!(normalize_markdown(""), "");
+    }
 
     #[test]
     fn keeps_the_body_byte_for_byte() {

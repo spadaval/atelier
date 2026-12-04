@@ -297,7 +297,7 @@ fn an_item_gives_its_sections_and_a_review_each_finding_as_written() {
 }
 
 #[test]
-fn a_body_keeps_its_leading_and_trailing_newlines() {
+fn parsing_preserves_body_bytes_and_rendering_trims_trailing_blank_lines() {
     let path = Path::new("item.md");
     let tight = BLOCKER
         .replace("status: draft", "status: open")
@@ -306,7 +306,33 @@ fn a_body_keeps_its_leading_and_trailing_newlines() {
     let loose = parse_item(path, &tight).unwrap();
     assert!(loose.body.starts_with("\n## Goal") && loose.body.ends_with("d\n\n"));
     assert_ne!(loose.body, parse_item(path, BLOCKER).unwrap().body);
-    assert_eq!(render_item(&loose), tight);
+    assert_eq!(render_item(&loose), tight.strip_suffix('\n').unwrap());
+}
+
+#[test]
+fn no_op_writes_preserve_legacy_bytes_for_every_record_kind() {
+    let item_path = "items/atelier-06jc/item.md";
+    let mission_path = "missions/atelier-icv4/mission.md";
+    let review_path = "items/atelier-06jc/reviews/1-k3fa.md";
+    let item = format!("{ITEM}  \t\n\n");
+    let mission = format!("{MISSION}  \t\n\n");
+    let review = format!("{REVIEW_1}  \t\n\n");
+    let files = [
+        (item_path, item.as_str()),
+        (mission_path, &mission),
+        (review_path, &review),
+    ];
+    let dir = atelier(&files);
+    let store = Store::new(dir.path());
+    let record = store.item("atelier-06jc").unwrap();
+    store.write_item(&record.item).unwrap();
+    store
+        .write_mission(&store.mission("atelier-icv4").unwrap().mission)
+        .unwrap();
+    record.reviews[0].write().unwrap();
+    for (path, original) in files {
+        assert_eq!(fs::read_to_string(dir.path().join(path)).unwrap(), original);
+    }
 }
 
 #[test]
