@@ -4,7 +4,7 @@
 
 use crate::actions::approval;
 use crate::disputed::{disputes, Disputes};
-use crate::model::{Finding, Status};
+use crate::model::{Finding, FindingName, Status};
 use crate::records::{ItemDir, MissionDir};
 use crate::repo::{facts, item_dir, Links};
 use crate::view::{entries, entry, mark, Entry, Located, ReadFrom};
@@ -73,6 +73,10 @@ pub struct ItemView {
     pub findings: Vec<Finding>,
     /// Its open findings, as its record holds them.
     pub open: Vec<Finding>,
+    /// The findings its merge met as conditions of a conditional
+    /// approval, each with the commit its Responses name: closed, though
+    /// no reviewer looked at the fix.
+    pub discharged: Vec<(FindingName, String)>,
 }
 
 impl ItemView {
@@ -113,6 +117,7 @@ pub fn item_view(repo: &mut Repo, id: &str) -> Result<Option<ItemView>> {
         }
     }
     let open = record.open_findings()?;
+    let discharged = crate::conditional::discharged(record)?;
     Ok(Some(ItemView {
         located,
         read_from,
@@ -120,6 +125,7 @@ pub fn item_view(repo: &mut Repo, id: &str) -> Result<Option<ItemView>> {
         entry,
         findings,
         open,
+        discharged,
     }))
 }
 

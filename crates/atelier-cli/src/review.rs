@@ -284,6 +284,7 @@ fn plan_verdict(repo: &mut Repo, verdict: Verdict, model: Option<String>) -> Res
     let action = match verdict {
         Verdict::Approve => Action::PlanVerdictApprove,
         Verdict::Changes => Action::PlanVerdictChanges,
+        Verdict::Conditional => return Ok(Outcome::Refused(output::plan_conditional(&id))),
     };
     let facts = MissionFacts {
         mission: &mission,
@@ -359,6 +360,7 @@ pub fn verdict(repo: &mut Repo, verdict: Verdict, model: Option<String>) -> Resu
     let facts = facts(repo, &located, &links, None);
     let action = match verdict {
         Verdict::Approve => Action::VerdictApprove,
+        Verdict::Conditional => Action::VerdictConditional,
         Verdict::Changes => Action::VerdictChanges,
     };
     if let Some(refused) = repo.skip.refusal(action, &facts)? {

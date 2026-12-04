@@ -50,6 +50,7 @@ pub fn show(repo: &mut Repo, id: &str) -> Result<Outcome> {
         view.links.mission.as_ref(),
         &view.findings,
         &view.open,
+        &view.discharged,
     )))
 }
 

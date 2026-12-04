@@ -18,6 +18,12 @@ pub fn validate(items: &[ItemDir], missions: &[MissionDir]) -> Vec<Problem> {
             problems.push(Problem::new(&dir.path, "Outcome", message));
         }
         let _ = reviews(&dir.reviews, &[], &[], &mut problems);
+        for review in &dir.reviews {
+            if review.review.verdict == Some(Verdict::Conditional) {
+                let message = "conditional, which only an item's review gives: a plan review approves or asks for changes";
+                problems.push(Problem::new(&review.path, "verdict", message));
+            }
+        }
     }
     for dir in items {
         validate_item(dir, items, missions, &mut problems);

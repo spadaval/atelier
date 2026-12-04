@@ -951,13 +951,24 @@ fn share(repo: &Repo, forge: &Forge, branch: &str, text: (String, String)) -> Re
 
 /// What the holder of each approved item of `entries`, which a lead is
 /// shown, still needs before `merge`, read from the branch's last commit,
-/// including changes to the requirements that its review approved.
+/// including changes to the requirements that its review approved and the
+/// conditions of a conditional approval, each fix's commit checked as
+/// `merge` checks it.
 fn approved_needs(repo: &mut Repo, entries: &mut [Entry], items: &[Located]) -> Result<()> {
     for entry in entries.iter_mut().filter(|e| e.status == Status::Approved) {
         let found = items.iter().find(|located| located.id == entry.id);
-        if let Some(record) = found.and_then(Located::record) {
-            entry.needs.extend(repo.approved_requirements(record)?);
-        }
+        let Some(located) = found.filter(|located| located.record().is_some()) else {
+            continue;
+        };
+        let record = located.record().expect("it has a record");
+        let tip = located
+            .source()
+            .map_or(repo.base_tip.clone(), |branch| branch.tip.clone());
+        // These replace what the record alone said of its conditions.
+        entry.needs.retain(|condition| !condition.is_fix());
+        let checked = repo.approved_requirements(record, &tip)?;
+        entry.fixes = checked.iter().filter(|c| c.is_fix()).cloned().collect();
+        entry.needs.extend(checked);
     }
     Ok(())
 }

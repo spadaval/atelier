@@ -2,7 +2,7 @@
 //! its items took, how long a round took, and what the rounds after the
 //! first found.
 
-use crate::model::{Recommendation, Time};
+use crate::model::{Recommendation, Time, Verdict};
 use crate::records::ReviewFile;
 use crate::repo::item_dir;
 use crate::view::Located;
@@ -18,6 +18,10 @@ pub struct Pace {
     pub items: usize,
     /// The rounds that have a verdict.
     pub rounds: usize,
+    /// Of those, the ones that approved on conditions, whose fixes merged
+    /// with no further round: fewer rounds, but not unconditional
+    /// approvals.
+    pub conditional: usize,
     /// For each round whose verdict commit was found: the time from the
     /// review's opening, its `created_at`, to the commit that wrote its
     /// verdict.
@@ -99,6 +103,9 @@ pub fn pace(repo: &Repo, items: &[Located], mission: &str) -> Result<Pace> {
         }
         pace.items += 1;
         pace.rounds += judged.len();
+        pace.conditional += (judged.iter())
+            .filter(|file| file.review.verdict == Some(Verdict::Conditional))
+            .count();
         let at = |file: &ReviewFile| {
             let path = format!("{}/reviews/{}.md", item_dir(&located.id), file.name);
             written.get(&path).copied()

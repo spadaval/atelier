@@ -598,6 +598,8 @@ fn plan_paths(repo: &mut Repo, id: &str, (from, to): (&str, &str)) -> Result<Vec
 pub enum NotCounted {
     NoVerdict,
     Changes,
+    /// A conditional verdict, which a plan review cannot give.
+    Conditional,
     /// Its reviewer is one of the mission's planners.
     Planner,
     /// Its reviewer has an approval of the round counted already.
@@ -704,6 +706,8 @@ pub fn approvals(repo: &mut Repo, id: &str, head: &str, on_base: bool) -> Result
         let not = match file.review.verdict {
             None => Some(NotCounted::NoVerdict),
             Some(crate::model::Verdict::Changes) => Some(NotCounted::Changes),
+            // Only an item's review approves on conditions.
+            Some(crate::model::Verdict::Conditional) => Some(NotCounted::Conditional),
             Some(crate::model::Verdict::Approve) => {
                 let counted = |r: &Counted| r.not.is_none() && r.by == by;
                 if file

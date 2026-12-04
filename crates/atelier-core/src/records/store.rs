@@ -236,13 +236,17 @@ impl ItemDir {
             .collect()
     }
 
-    /// The fix-now findings no later round or decision has closed.
+    /// The fix-now findings no later round or decision has closed, nor
+    /// a merge that met them as conditions of a conditional approval
+    /// ([`crate::conditional::discharged`]).
     pub fn open_findings(&self) -> Result<Vec<Finding>, Problem> {
         let findings = self.findings()?;
         let decisions = self.decisions()?;
+        let discharged = crate::conditional::discharged(self)?;
         Ok(findings
             .iter()
             .filter(|f| crate::model::is_open(f, &findings, &decisions))
+            .filter(|f| !discharged.iter().any(|(name, _)| *name == f.name))
             .cloned()
             .collect())
     }

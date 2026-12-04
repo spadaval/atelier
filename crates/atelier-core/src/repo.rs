@@ -2,8 +2,11 @@
 //! branch's tip, and on the branch named for each, local or the forge's
 //! remote-tracking one.
 
-use crate::actions::{approval, mission_of, requirements, Checkout, Condition, Facts, STARTED};
-use crate::model::{Config, MissionStatus, Named, Status, Thread};
+use crate::actions::{
+    approval, mission_of, requirements, Checkout, Condition, Facts, Unfixed, STARTED,
+};
+use crate::conditional::{self, Answer, Term};
+use crate::model::{Config, MissionStatus, Named, ReviewName, Status, Thread, Verdict};
 use crate::records::{allocate_id, parse_config, CommitReader, ItemDir, MissionDir, Store};
 use crate::view::Record;
 use crate::{git, say, Branch, Located, Skip};
@@ -795,7 +798,7 @@ impl<'s> Repo<'s> {
                 .reader
                 .item(head, id)?
                 .with_context(|| format!("No item {id} at {head}"))?;
-            self.approved_requirements(&committed)?
+            self.approved_requirements(&committed, head)?
         } else {
             Vec::new()
         };
@@ -805,13 +808,97 @@ impl<'s> Repo<'s> {
         })
     }
 
-    /// The requirements still to meet at an approved branch tip.
-    pub fn approved_requirements(&mut self, head: &ItemDir) -> Result<Vec<Condition>> {
+    /// The requirements still to meet at an approved branch tip, `head`,
+    /// the item as the commit `at` holds it: the requirements its review
+    /// approved, and the conditions of a conditional approval.
+    pub fn approved_requirements(&mut self, head: &ItemDir, at: &str) -> Result<Vec<Condition>> {
         let Some(review) = approval(head) else {
             return Ok(Vec::new());
         };
         let reviewed = self.reader.item(&review.review.commit, &head.item.id)?;
-        Ok(requirements(head, review, reviewed.as_ref()))
+        let mut unmet = requirements(head, review, reviewed.as_ref());
+        unmet.extend(self.unfixed(head, &review.name, at)?);
+        Ok(unmet)
+    }
+
+    /// The conditions of `head`'s approval in review `name` not met at
+    /// commit `at`. They are the ones the conditional verdict set when its
+    /// reviewer committed it, so an edit of the review file since takes
+    /// none away; each needs one `fixed in` line naming a commit after
+    /// that one and in `at`'s history.
+    fn unfixed(&mut self, head: &ItemDir, name: &ReviewName, at: &str) -> Result<Vec<Condition>> {
+        let id = &head.item.id;
+        let path = format!("{}/reviews/{name}.md", item_dir(id));
+        let mut anchor = None;
+        for commit in git::touching(&self.root, at, &path, "verdict: conditional")? {
+            let Some(then) = self.reader.item(&commit, id)? else {
+                continue;
+            };
+            let set = then.reviews.iter().any(|file| {
+                file.name == *name && file.review.verdict == Some(Verdict::Conditional)
+            });
+            if set {
+                anchor = Some((commit, then));
+                break;
+            }
+        }
+        let Some((verdict, then)) = anchor else {
+            // A conditional verdict no commit recorded, which `merge`
+            // never meets: its fixes cannot be shown to follow it.
+            let terms = conditional::terms(head)?;
+            return Ok(terms
+                .into_iter()
+                .filter_map(|term| match term.answer {
+                    Answer::Fixed(_) => Some(Condition::Unfixed {
+                        finding: term.finding.name.clone(),
+                        title: term.finding.title.clone(),
+                        why: Unfixed::NoVerdictCommit,
+                    }),
+                    _ => conditional::unmet(&term),
+                })
+                .collect());
+        };
+        let file = (then.reviews.iter())
+            .find(|file| file.name == *name)
+            .expect("the anchor holds the review");
+        let (findings, responses) = (head.findings()?, head.responses());
+        let mut unmet = Vec::new();
+        for finding in conditional::conditions(&then, file)? {
+            let answer = conditional::answer(&finding.name, &findings, &responses);
+            let why = match &answer {
+                Answer::Fixed(commit) => self.fix_problem(commit, &verdict, at)?,
+                _ => None,
+            };
+            let term = Term { finding, answer };
+            unmet.extend(match why {
+                Some(why) => Some(Condition::Unfixed {
+                    finding: term.finding.name,
+                    title: term.finding.title,
+                    why,
+                }),
+                None => conditional::unmet(&term),
+            });
+        }
+        Ok(unmet)
+    }
+
+    /// What is wrong with `commit`, named by a `fixed in` line, as the fix
+    /// of a condition that the commit `verdict` set: it must be one commit
+    /// of this clone, in `at`'s history, and after `verdict`.
+    fn fix_problem(&self, commit: &str, verdict: &str, at: &str) -> Result<Option<Unfixed>> {
+        let Some(resolved) = git::resolve_commit(&self.root, commit)? else {
+            return Ok(Some(Unfixed::NoCommit(commit.to_string())));
+        };
+        if !git::is_ancestor(&self.root, &resolved, at)? {
+            return Ok(Some(Unfixed::NotOnBranch { commit: resolved }));
+        }
+        if resolved == verdict || !git::is_ancestor(&self.root, verdict, &resolved)? {
+            return Ok(Some(Unfixed::NotAfterVerdict {
+                commit: resolved,
+                verdict: verdict.to_string(),
+            }));
+        }
+        Ok(None)
     }
 
     /// What the checkout holds that no commit does and `merge` would leave

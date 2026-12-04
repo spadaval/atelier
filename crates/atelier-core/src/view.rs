@@ -1,7 +1,8 @@
 //! Where an item's record is read from, and what `status` shows.
 
 use crate::actions::{
-    malformed, mission_of, next, unmet, Action, Condition, Facts, ROUND_CAP, STARTED,
+    approved_requirements, malformed, mission_of, next, unmet, Action, Condition, Facts, ROUND_CAP,
+    STARTED,
 };
 use crate::disputed::{disputes, Disputes};
 use crate::model::{MissionStatus, Priority, ReviewName, Status, Thread, Verdict};
@@ -269,6 +270,11 @@ pub struct Entry {
     /// needs, the conditions the holder's `status` lists as unmet, or while
     /// it has no next action, its malformed responses.
     pub needs: Vec<Condition>,
+    /// Once approved on conditions, each condition not met yet: from the
+    /// record alone, or with each fix's commit checked where the CLI read
+    /// the branch. While it is not empty, the item is not shown as plain
+    /// `approved`.
+    pub fixes: Vec<Condition>,
     /// The ref its record was read from, where views name it: a
     /// remote-tracking branch, or the unmerged branch a proposed item is
     /// on. Set by [`entries`], not by [`entry`].
@@ -338,6 +344,13 @@ pub fn entry(facts: &Facts) -> Result<Entry, Problem> {
         next,
         unmet,
         needs: needs(facts)?,
+        fixes: match item.status {
+            Status::Approved => approved_requirements(facts)?
+                .into_iter()
+                .filter(Condition::is_fix)
+                .collect(),
+            _ => Vec::new(),
+        },
         on: None,
         proposed: false,
     })
@@ -347,10 +360,7 @@ pub fn entry(facts: &Facts) -> Result<Entry, Problem> {
 /// next action lists as unmet.
 fn needs(facts: &Facts) -> Result<Vec<Condition>, Problem> {
     if facts.holds() && facts.status() == Status::Approved {
-        return Ok(facts
-            .checkout
-            .map(|c| c.requirements.clone())
-            .unwrap_or_default());
+        return approved_requirements(facts);
     }
     let holder = match facts.holder() {
         Some(holder) if !facts.holds() && STARTED.contains(&facts.status()) => holder,
