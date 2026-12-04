@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8y7q
 title: Add Verdict::Conditional and conditional merge verification in core and CLI
-status: building
+status: in_review
 mission: atelier-m17y
 labels: []
 priority: high
@@ -23,13 +23,44 @@ Add item-only conditional approval (`atelier verdict conditional`) in `atelier-c
 
 ## Done when
 
-- [ ] `Verdict::Conditional` (`verdict: conditional`) is supported in `atelier-core` and `atelier-cli` for items (`atelier verdict conditional`, `InReview` → `Approved`), requires at least one reviewer-owned open `fix now` finding in the current review file, and rejects omitted earlier reviewer-owned open findings.
-- [ ] Plan reviews refuse `verdict conditional` in CLI dispatch, shared record validation (`records/validate.rs`), and plan approval counting (`plan.rs`).
-- [ ] At `merge`, required conditional finding IDs are anchored to the committed conditional verdict; each condition requires one unambiguous `<finding>: fixed in <hash>` response (rejecting conflicting duplicates) resolving to a unique commit strictly after the committed conditional verdict commit and `<= HEAD` (tested so citing the reviewer's own verdict commit leaves the condition open, while citing a subsequent fix commit allows merge once other checks pass); `rebutted:` holds `merge` and directs the holder to `atelier submit` via `next()`/`status`; `not built:` holds for the lead as before.
-- [ ] `git::approved_at()`, `log`, `pace`, `status` (holder and lead `approved_needs`), `show`, `verdict_recorded`, and finding closure (`is_open()` / discharged display) recognize `Verdict::Conditional`, never show bare `"approved"` while conditions remain open, and distinguish conditionally discharged findings (`fixed in <commit>, not re-reviewed`) from reviewer-confirmed fixes and open findings.
-- [ ] Minimal `atelier-desk` enum (`api.rs`) and `desk/src/api/Verdict.ts` sync keeps the whole workspace compiling and `cargo test --workspace`, `atelier check`, and local `./evals/agent-factory/test.sh` passing against the built binary.
+- [x] `Verdict::Conditional` (`verdict: conditional`) is supported in `atelier-core` and `atelier-cli` for items (`atelier verdict conditional`, `InReview` → `Approved`), requires at least one reviewer-owned open `fix now` finding in the current review file, and rejects omitted earlier reviewer-owned open findings.
+- [x] Plan reviews refuse `verdict conditional` in CLI dispatch, shared record validation (`records/validate.rs`), and plan approval counting (`plan.rs`).
+- [x] At `merge`, required conditional finding IDs are anchored to the committed conditional verdict; each condition requires one unambiguous `<finding>: fixed in <hash>` response (rejecting conflicting duplicates) resolving to a unique commit strictly after the committed conditional verdict commit and `<= HEAD` (tested so citing the reviewer's own verdict commit leaves the condition open, while citing a subsequent fix commit allows merge once other checks pass); `rebutted:` holds `merge` and directs the holder to `atelier submit` via `next()`/`status`; `not built:` holds for the lead as before.
+- [x] `git::approved_at()`, `log`, `pace`, `status` (holder and lead `approved_needs`), `show`, `verdict_recorded`, and finding closure (`is_open()` / discharged display) recognize `Verdict::Conditional`, never show bare `"approved"` while conditions remain open, and distinguish conditionally discharged findings (`fixed in <commit>, not re-reviewed`) from reviewer-confirmed fixes and open findings.
+- [x] Minimal `atelier-desk` enum (`api.rs`) and `desk/src/api/Verdict.ts` sync keeps the whole workspace compiling and `cargo test --workspace`, `atelier check`, and local `./evals/agent-factory/test.sh` passing against the built binary.
 
 ## Scope
 
 In: `crates/atelier-core/`, `crates/atelier-cli/`, minimal `Verdict::Conditional` enum/typegen sync in `crates/atelier-desk/src/api.rs` and `desk/src/api/Verdict.ts`, and Rust integration tests.
 Out: removing item code staleness (`atelier-ds10`), non-blocking post-approval branch-diff computation/display (`atelier-t7ry`), full Desk and T3 extension UI rendering (`atelier-nct8`), item review brief calibration prose / Agent Factory skill / docs (`atelier-7mw8`), and eval harness updates (`atelier-ck4r`).
+
+## Report
+
+An item reviewer can now run `atelier verdict conditional`: the item moves `in_review` to `approved`, and the fix-now findings the review file holds open become its conditions. The implementer fixes each, answers `<finding>: fixed in <commit>`, and `atelier merge` merges with no second round once every cited commit checks out.
+
+What `merge` checks, in `Repo::approved_requirements` (`crates/atelier-core/src/repo.rs`):
+- The conditions are read from the review file as the commit that first recorded `verdict: conditional` holds it (`git log --reverse -G`, then read back to confirm the front matter says `conditional`). Editing the review file afterwards, even flipping it to `approve` and deleting the finding, takes no condition away.
+- Each condition needs one answer. Identical duplicate lines count as one; different lines hold the merge as conflicting.
+- A `fixed in <hash>` must be a hex name of exactly one commit in the clone, in the branch head's history, and strictly after the verdict commit. Citing the verdict commit, a non-hash like `HEAD`, or a commit off the branch each hold the merge with their own message.
+- `rebutted:` holds `merge`, counts as `requires_resubmit`, and `next()` sends the holder to `atelier submit`. `not built:` holds for the lead through the existing `WaitsOnLead` check.
+- Without a checkout (overview `status`, `show`), the same rules run from the record alone and trust a `fixed in` hash. The lead's `status` replaces those with the git-checked ones from the branch tip, so a lead and the holder see the same fixes left.
+
+Display: `Entry::fixes` carries the unmet conditions, and `say::entry_status` / `say::fixes` print `approved, N fix(es) to make` in the holder's status, the lead's mission lines, the backlog's "held by others" lines and `show`. `approved_at` now matches `verdict: (approve|conditional)`, so "approved since" still appears. `log` prints `<review> conditional`, `verdict_name` and commit subjects say "conditionally approved", `verdict_recorded` tells the reviewer what the implementer does next, and review pace counts conditional approvals separately ("N approved on conditions, fixed with no further round").
+
+Finding closure: `ItemDir::open_findings` leaves out a done item's conditions answered `fixed in <commit>` (`conditional::discharged`), and `show` prints them as `fix now, fixed in <commit>, not re-reviewed`. A fix a later round carried as fixed now prints `fix now, fixed, confirmed in round N`. `model::is_open` itself is unchanged, so the Desk's `open` flag (`atelier-desk/src/read.rs`) still marks discharged findings open; that rendering is `atelier-nct8`'s.
+
+Plan reviews: `atelier verdict conditional` on a plan review is refused before any write, `validate` reports a plan review file with `verdict: conditional`, and plan counting gives it `NotCounted::Conditional`.
+
+Desk: `named!(Verdict, ...)` gains `Conditional` and `desk/src/api/Verdict.ts` was regenerated with `ATELIER_UPDATE_TYPES=1`. No Desk or extension code matches `Verdict` exhaustively, so the wider union only falls through to their existing "no verdict" arms until `atelier-nct8`.
+
+Choices worth a reviewer's look:
+- A rebutted condition at round 3 or later still goes to `atelier submit`, not to the lead. The round cap triggers on a round that asks for changes, and a conditional verdict approves; changing the cap is the human's call.
+- A `fixed in` must be a hex hash; ref names such as `HEAD` or a branch are refused, so the cited commit cannot move after the check.
+
+Evidence, run in this worktree with `TMPDIR` under `~/.cache`:
+- `cargo nextest run --workspace`: 495 passed, 1 skipped. New: `crates/atelier-cli/tests/conditional.rs` (10 scenario tests: verdict refusals, uncarried earlier finding, the full merge lifecycle including citing the verdict commit, a non-hash and a real fix commit, anchor against a later review edit, conflicting and identical duplicates, rebuttal to submit, not built to lead, the lead's view and pace, log, plan-review refusal in CLI, `check` and plan merge counting), and core cases in `crates/atelier-core/tests/actions.rs`.
+- `cargo clippy --all-targets -- -D warnings` and `cargo fmt -- --check`: clean.
+- `atelier check` with the built binary: passes.
+- `./evals/agent-factory/test.sh` against `target/debug/atelier` built from this branch: "All eval fixtures and harness tests pass." (about 12 minutes on this host).
+- Not run locally: the Desk app's `tsc` and vitest, since `desk/node_modules` is not installed here. CI's `desk` job runs them because `desk/src/api/Verdict.ts` changed.
+
