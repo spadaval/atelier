@@ -1326,6 +1326,192 @@ fn a_run_on_a_commit_before_a_change_outside_the_items_directory_does_not_count(
     assert_eq!(state(&root), before);
 }
 
+/// An item filed on the branch after CI passed, and a note its mission's
+/// lead left there, change records alone. The run did not need them:
+/// `atelier check` on the merged tree reads every record.
+#[test]
+fn a_run_that_passed_before_an_item_was_filed_on_the_branch_still_counts() {
+    let forge = Forge::set_up(Some("ci.yml"), "", &[ID]);
+    let root = forge.scratch.root();
+    let mission = format!(".atelier/missions/{MISSION}");
+    fs::create_dir_all(root.join(&mission)).unwrap();
+    fs::write(
+        root.join(&mission).join("mission.md"),
+        format!(
+            "---\nschema: atelier.mission\nschema_version: 3\nid: {MISSION}\ntitle: Greet\n\
+             status: open\nlabels: []\nlead: null\nready: null\n\
+             created_at: 2026-11-10T09:00:00Z\n---\n\n## Outcome\n\nGreetings.\n"
+        ),
+    )
+    .unwrap();
+    on_base(&root, "Add the mission");
+    git(&root, &["push", "-q", "origin", "main"]);
+    forge.start(&root, ID);
+    let run = forge.submit(&root, ID);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    forge.approve(&root, ID);
+    let approved = head(&root, ID);
+
+    let filed = forge.atelier(&root, "t1", &["new", "Say bye"]);
+    assert_eq!(filed.code, 0, "{}", filed.stderr);
+    run_then(&root, &filed.stdout);
+    fs::write(root.join(&mission).join("notes.md"), "Carry this on.\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "Note it"]);
+    let tip = head(&root, ID);
+    assert_eq!(
+        git(&root, &["diff", "--name-only", &approved, &tip])
+            .lines()
+            .filter(|path| !path.starts_with(".atelier/items/"))
+            .collect::<Vec<_>>(),
+        [format!("{mission}/notes.md")]
+    );
+    // The only run that finished is the one on the approval's commit.
+    forge.ci(
+        ID,
+        &[
+            (&approved, "completed", Some("success")),
+            (&tip, "in_progress", None),
+        ],
+    );
+    let since = Instant::now();
+    let run = forge.merge();
+    assert!(since.elapsed() < Duration::from_secs(10));
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(forge.polls(ID), 2, "one before the lock, one under it");
+    assert_eq!(head(&root, "main^2"), tip);
+    assert_eq!(forge.remote("main"), Some(head(&root, "main")));
+    let listed = forge.atelier(&root, "t1", &["list"]).stdout;
+    assert!(
+        listed.contains("(open, medium, can start now): Say bye\n"),
+        "{listed}"
+    );
+}
+
+/// `config.toml` is under `.atelier/` and is code, as is any other file
+/// there that is no item's and no mission's.
+#[test]
+fn a_run_that_passed_before_a_change_to_the_config_or_to_code_does_not_count() {
+    for path in [".atelier/config.toml", ".atelier/notes.md", "code.txt"] {
+        let forge = Forge::new(Some("ci.yml"));
+        let root = forge.scratch.root();
+        let approved = head(&root, ID);
+        let text = fs::read_to_string(root.join(path)).unwrap_or_default();
+        fs::write(root.join(path), text + "# A note.\n").unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "Note it"]);
+        let tip = head(&root, ID);
+        forge.ci(ID, &[(&approved, "completed", Some("success"))]);
+        let (before, base) = (state(&root), forge.remote("main"));
+        let run = forge.merge_waiting(300);
+        assert_eq!(run.code, 3, "{path}: {}{}", run.stdout, run.stderr);
+        assert!(
+            run.stdout.ends_with(&format!(
+                "CI has not finished on {}, the branch's head: no run of it has started. Nothing else changed.\nRun `atelier merge` again once ci.yml finishes.\n",
+                &tip[..7]
+            )),
+            "{path}: {}",
+            run.stdout
+        );
+        assert_eq!(state(&root), before, "{path}");
+        assert_eq!(forge.remote("main"), base, "{path}");
+
+        // A run on the new head is the one that counts.
+        forge.ci(
+            ID,
+            &[
+                (&approved, "completed", Some("success")),
+                (&tip, "completed", Some("success")),
+            ],
+        );
+        let run = forge.merge();
+        assert_eq!(run.code, 0, "{path}: {}{}", run.stdout, run.stderr);
+        assert_eq!(head(&root, "main^2"), tip, "{path}");
+    }
+}
+
+/// A branch that changes records alone has no code for CI to judge, so
+/// `merge` does not look at the workflow: it checks the records of the
+/// merged tree here, and leaves any check the base's protection requires
+/// to the forge, whose refusal is "not yet".
+#[test]
+fn a_backlog_branch_merges_with_no_look_at_ci_once_its_records_are_valid_and_the_forge_agrees() {
+    let forge = Forge::set_up(Some("ci.yml"), "", &[ID]);
+    let root = forge.scratch.root();
+    let branch = "backlog/tidy";
+    let run = forge.atelier(&root, "p1", &["start", "--backlog", "tidy"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let base = forge.remote("main");
+    let merge = || forge.atelier(&root, "p1", &["merge"]);
+    let pull = |pushed: bool| match pushed {
+        true => format!("Pushed branch {branch} to origin. {PULL}"),
+        false => PULL.to_string(),
+    };
+
+    // Records that are not valid on the merged tree stop it here.
+    write_item(&root, ID, "open", &[], &["demo-zz99"], "");
+    git(&root, &["commit", "-qam", "Block on nothing"]);
+    let run = merge();
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert_eq!(run.stdout, pull(true));
+    assert!(
+        run.stderr.starts_with(&format!(
+            "`atelier merge` refused; nothing changed.\nMerged into main, {branch} leaves records that are not valid:\n"
+        )) && run.stderr.contains("`demo-zz99` names no item"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(forge.remote("main"), base);
+
+    // Valid, where the base's protection requires a check that has not
+    // passed: the forge says so, and `merge` waits for nothing.
+    write_item(&root, ID, "open", &[], &[], "");
+    let set = forge.atelier(&root, "p1", &["set", ID, "--priority", "low"]);
+    assert_eq!(set.code, 0, "{}", set.stderr);
+    git(&root, &["commit", "-qam", "Lower it"]);
+    let tip = head(&root, branch);
+    forge.flag("merge-refused", true);
+    fs::write(
+        forge.gh.join("view"),
+        format!("{{\"state\":\"OPEN\",\"reviewDecision\":\"\",\"mergeStateStatus\":\"BLOCKED\",\"headRefOid\":\"{tip}\"}}"),
+    )
+    .unwrap();
+    let since = Instant::now();
+    let run = merge();
+    assert!(since.elapsed() < Duration::from_secs(10));
+    assert_eq!(run.code, 3, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        format!(
+            "{}The forge will not merge pull request #7 yet: a check the base's protection requires has not passed (reviewDecision none, mergeStateStatus BLOCKED). Nothing was merged.\nRun `atelier merge` again once it passes: https://github.com/owner/repo/pull/7\n",
+            pull(true)
+        )
+    );
+    assert_eq!(forge.remote("main"), base);
+    assert_eq!(forge.remote(branch), Some(tip.clone()));
+
+    // Once it passes there, the same command merges.
+    forge.flag("merge-refused", false);
+    fs::remove_file(forge.gh.join("view")).unwrap();
+    let run = merge();
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        format!(
+            "{}The branch changes records alone, so it merges with no review once its records are valid: `atelier check` passed on the merged tree of main.\nThe forge merged pull request #7 into main; {branch} is done.\nDeleted branch {branch} on origin.\n{}",
+            pull(false),
+            deleted(branch, &tip)
+        )
+    );
+    assert_eq!(forge.remote("main"), Some(head(&root, "main")));
+    assert_eq!(head(&root, "main^2"), tip);
+    assert_eq!(field(&root, "main", "priority"), "low");
+    // In three merges it never asked for the workflow's runs.
+    assert_eq!(forge.polls(branch), 0);
+    let calls = fs::read_to_string(forge.gh.join("calls")).unwrap();
+    assert!(!calls.contains("actions/"), "{calls}");
+}
+
 #[test]
 fn when_the_latest_finished_run_failed_and_none_is_running_merge_refuses() {
     let forge = Forge::new(Some("ci.yml"));
@@ -1784,6 +1970,44 @@ fn a_code_edit_during_the_wait_needs_ci_on_the_new_head() {
     let run = forge.merge();
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(head(&root, "main^2"), edited);
+}
+
+/// Under the lock the head is read again and the same rule applied: an
+/// item filed during the wait leaves the run that passed counting. What
+/// stops this merge is the forge, whose copy of the branch is still the
+/// commit pushed before the wait.
+#[test]
+fn an_item_filed_during_the_wait_needs_no_new_run_and_merges_once_pushed() {
+    let forge = Forge::new(Some("ci.yml"));
+    let root = forge.scratch.root();
+    let approved = head(&root, ID);
+    let base = forge.remote("main");
+    fs::write(
+        forge.gh.join("view"),
+        format!("{{\"state\":\"OPEN\",\"reviewDecision\":\"\",\"mergeStateStatus\":\"CLEAN\",\"headRefOid\":\"{approved}\"}}"),
+    )
+    .unwrap();
+    let run = changed_during_the_wait(&forge, |root| {
+        let filed = forge.atelier(root, "t1", &["new", "Say bye"]);
+        assert_eq!(filed.code, 0, "{}", filed.stderr);
+        run_then(root, &filed.stdout);
+    });
+    let tip = head(&root, ID);
+    assert_ne!(tip, approved);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.starts_with(&format!(
+            "`atelier merge` wrote nothing: branch {ID} changed"
+        )),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(forge.remote("main"), base);
+
+    fs::remove_file(forge.gh.join("view")).unwrap();
+    let run = forge.merge();
+    assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    assert_eq!(head(&root, "main^2"), tip);
 }
 
 #[test]
