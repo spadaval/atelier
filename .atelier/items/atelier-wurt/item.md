@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wurt
 title: Make round-2+ plan reviews advisory, require round-1 finding answers, and lighten post-merge plan amendments
-status: in_review
+status: approved
 mission: atelier-wrwr
 labels: []
 priority: high
