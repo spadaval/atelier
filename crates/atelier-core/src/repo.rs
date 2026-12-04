@@ -158,7 +158,6 @@ pub struct Repo<'s> {
     /// The checkout's config, which names its branches.
     pub config: Config,
     reader: CommitReader,
-    pub(crate) prepared_records: Option<std::cell::RefCell<Vec<(String, String)>>>,
     /// Opened with [`Repo::open_committed`]: no record is read from the
     /// checkout's files.
     pub(crate) committed: bool,
@@ -223,25 +222,8 @@ impl<'s> Repo<'s> {
             root,
             dir: dir.to_path_buf(),
             committed,
-            prepared_records: None,
             changed: Default::default(),
         })
-    }
-
-    /// Run a planning mutation through its usual validation, returning the
-    /// rendered records so a publisher can journal them before writing any.
-    pub fn prepare_records<T>(
-        &mut self,
-        action: impl FnOnce(&mut Self) -> Result<T>,
-    ) -> Result<(T, Vec<(String, String)>)> {
-        self.prepared_records = Some(Default::default());
-        let result = action(self);
-        let records = self
-            .prepared_records
-            .take()
-            .expect("preparing records")
-            .into_inner();
-        Ok((result?, records))
     }
 
     /// Reads the base's tip again, as after a fetch of it: what is read

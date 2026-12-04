@@ -125,7 +125,20 @@ fn deleted(repo: &mut Repo, forge: Option<&Forge>, branch: &str, head: &str) -> 
     }
     let local = git::delete_branch(&root, branch, head);
     said += &match local {
-        Ok(()) => output::branch_deleted(branch, head),
+        Ok(()) if git::root(&std::env::current_dir()?)? == root => {
+            let mut text = output::branch_deleted(branch, head);
+            if crate::prune::worktrees(&root)?
+                .first()
+                .is_some_and(|main| main.path != root)
+            {
+                text += &format!(
+                    "To remove this checkout from another checkout: git worktree remove {}\n",
+                    atelier_core::say::quoted(&root.display().to_string())
+                );
+            }
+            text
+        }
+        Ok(()) => format!("Deleted local branch {branch}.\n"),
         Err(error) => output::cleanup_failed(branch, &error),
     };
     Ok(said)

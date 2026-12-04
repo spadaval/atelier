@@ -17,6 +17,8 @@ use std::path::PathBuf;
 /// one, and what it says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Done {
+    /// The action result without instructions to commit its paths.
+    pub summary: String,
     pub text: String,
     pub paths: Vec<String>,
     pub commit: Option<String>,
@@ -319,22 +321,6 @@ pub fn save_with(
         Ok(paths) => paths,
         Err(refused) => return Ok(Err(refused)),
     };
-    if let Some(prepared) = &repo.prepared_records {
-        use crate::records::{render_item, render_mission, render_review};
-        let texts = items
-            .iter()
-            .map(render_item)
-            .chain(missions.iter().map(render_mission))
-            .chain(reviews.iter().map(|file| render_review(&file.review)));
-        prepared
-            .borrow_mut()
-            .extend(paths.iter().cloned().zip(texts));
-        return Ok(Ok(Done {
-            text: said.to_string(),
-            paths,
-            commit: None,
-        }));
-    }
     let store = repo.store();
     let created: Vec<PathBuf> = (items.iter())
         .map(|item| repo.root.join(item_dir(&item.id)))
@@ -378,6 +364,7 @@ pub fn save_with(
     };
     let guidance = reaches.unwrap_or_else(by_branch);
     Ok(Ok(Done {
+        summary: said.to_owned(),
         text: say::planned(said, &guidance, at, &paths, message, &repo.skip.trailers()),
         paths,
         commit: None,

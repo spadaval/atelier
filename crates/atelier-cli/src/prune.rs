@@ -4,7 +4,7 @@ use crate::{commands::Outcome, git, merge, publish};
 use anyhow::{ensure, Context, Result};
 use atelier_core::git::{listing, refs, Ref};
 use atelier_core::model::{Config, MissionStatus, Named, Status};
-use atelier_core::{repo::on_base, say::quoted, Repo};
+use atelier_core::{repo::on_base, Repo};
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -244,17 +244,6 @@ fn inspect(repo: &mut Repo, mode: Mode) -> Result<Inventory> {
     let remove = matches!(mode, Mode::Apply | Mode::Automatic);
     for (i, tree) in worktrees(&repo.root)?.into_iter().enumerate() {
         let path = &tree.path;
-        if mode == Mode::Automatic
-            && i != 0
-            && path == &repo.root
-            && tree.detached
-            && !path.starts_with(&evidence.common)
-        {
-            inventory.text += &format!(
-                "To remove this checkout from another checkout: git worktree remove {}\n",
-                quoted(&path.display().to_string())
-            );
-        }
         let inspected = inspect_tree(repo, &tree, i == 0, &evidence, mode);
         let reason = match inspected {
             Ok(reason) => reason,

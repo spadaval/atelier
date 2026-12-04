@@ -192,7 +192,10 @@ fn lead_from_master_and_publish_a_staged_record_deletion() {
     fs::write(&mission, "---\nschema: atelier.mission\nschema_version: 3\nid: demo-aaaa\ntitle: Make tea\nstatus: open\nlabels: []\nlead: null\nplanners: []\ncreated_at: 2026-11-10T09:00:00Z\n---\n\n## Why\n\nThe team wants tea.\n\n## Outcome\n\nEveryone has a cup.\n").unwrap();
     git(&master, &["add", ".atelier"]);
     git(&master, &["commit", "-qm", "Agree the mission"]);
-    ok(atelier(&master, "p", &["publish", "lead", "demo-aaaa"]));
+    let run = atelier(&master, "p", &["publish", "lead", "demo-aaaa"]);
+    ok(run.clone());
+    assert!(run.stdout.contains("You now lead mission demo-aaaa"));
+    assert!(!run.stdout.contains("this checkout is on a detached HEAD"));
     assert!(fs::read_to_string(&mission).unwrap().contains("lead: p"));
     let tip = git(&master, &["rev-parse", "master"]);
     ok(atelier(&master, "p", &["publish", "lead", "demo-aaaa"]));
@@ -311,7 +314,7 @@ fn only_a_clean_unlocked_landed_private_checkout_is_swept() {
 }
 
 #[test]
-fn failed_commit_resumes_its_prepared_mutation_without_overwriting_local_edits() {
+fn failed_commit_replays_the_command_in_its_private_worktree() {
     use std::os::unix::fs::PermissionsExt;
     let scratch = Scratch::new(&[(ID, "open")]);
     let root = scratch.root();
@@ -335,14 +338,99 @@ fn failed_commit_resumes_its_prepared_mutation_without_overwriting_local_edits()
         "atelier-{}",
         branch.strip_prefix("backlog/").unwrap()
     ));
-    let file = private.join(item_path(ID));
-    fs::write(&file, "local edits").unwrap();
-    let resume = || atelier(&root, "p", &["publish", "--resume", &branch]);
-    assert!(resume().stderr.contains("differ from the prepared record"));
-    assert_eq!(fs::read_to_string(file).unwrap(), "local edits");
-    git(&private, &["restore", "--", &item_path(ID)]);
-    ok(resume());
+    ok(atelier(&root, "p", &["publish", "--resume", &branch]));
     let landed = git(&root, &["show", &format!("main:{}", item_path(ID))]);
     assert_eq!(landed.matches("Dropped: Superseded").count(), 1);
+    assert!(!private.exists());
+}
+
+#[test]
+fn an_unknown_item_leaves_no_private_branch_or_checkout() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    let run = atelier(
+        &root,
+        "p",
+        &["publish", "set", "demo-zzzz", "--priority", "low"],
+    );
+    assert_eq!(run.code, 1);
+    assert!(
+        run.stderr.contains("no item or mission") && !run.stderr.contains("--resume"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(git(&root, &["branch", "--list", "backlog/*"]), "");
+    assert_eq!(git(&root, &["worktree", "list"]).lines().count(), 1);
+}
+
+#[test]
+fn publishing_from_detached_checkout_preserves_it_and_no_op_legacy_bytes() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    let file = root.join(item_path(ID));
+    let text = fs::read_to_string(&file)
+        .unwrap()
+        .replace("Only hello.", "Only hello.  ");
+    fs::write(&file, &text).unwrap();
+    on_base(&root, "Legacy whitespace");
+    let caller = scratch.worktree("review");
+    let before = git(&root, &["rev-parse", "main"]);
+    let same = atelier(&caller, "p", &["publish", "set", ID, "--priority", "high"]);
+    ok(same.clone());
+    assert!(
+        same.stdout.contains("already up to date"),
+        "{}",
+        same.stdout
+    );
+    assert_eq!(git(&root, &["rev-parse", "main"]), before);
+    let run = atelier(&caller, "p", &["publish", "set", ID, "--priority", "low"]);
+    ok(run.clone());
+    assert!(run.stdout.contains("Set the fields"));
+    assert!(
+        !run.stdout.contains("git worktree remove")
+            && !run.stdout.contains("this checkout is on a detached HEAD"),
+        "{}",
+        run.stdout
+    );
+    assert_eq!(git(&caller, &["rev-parse", "HEAD"]), before);
+}
+
+#[test]
+fn resume_accepts_the_authors_resolution_of_a_conflicting_base_merge() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    git(&root, &["switch", "main"]);
+    let file = root.join(item_path(ID));
+    fs::write(
+        &file,
+        fs::read_to_string(&file)
+            .unwrap()
+            .replace("Say hello", "Other title"),
+    )
+    .unwrap();
+    let run = atelier(&root, "p", &["publish", "set", ID, "--title", "New title"]);
+    assert_ne!(run.code, 0);
+    let branch = git(
+        &root,
+        &["branch", "--format=%(refname:short)", "--list", "backlog/*"],
+    );
+    let private = root.join(".git").join(format!(
+        "atelier-{}",
+        branch.strip_prefix("backlog/").unwrap()
+    ));
+    git(&root, &["commit", "-qam", "Change the same title"]);
+    let resume = || atelier(&root, "p", &["publish", "--resume", &branch]);
+    let conflict = resume();
+    assert!(
+        conflict.stderr.contains("conflict") && conflict.stderr.contains(private.to_str().unwrap()),
+        "{}",
+        conflict.stderr
+    );
+    assert!(!git_output(&private, &["merge", "main"]).status.success());
+    git(&private, &["checkout", "--ours", "--", &item_path(ID)]);
+    git(&private, &["add", &item_path(ID)]);
+    git(&private, &["commit", "-qm", "Resolve the title"]);
+    ok(resume());
+    assert!(fs::read_to_string(file).unwrap().contains("New title"));
     assert!(!private.exists());
 }

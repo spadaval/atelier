@@ -1,4 +1,4 @@
-//! A private operation records its command, written paths, then prepared
+//! A private operation records its command, start commit and prepared
 //! commit in the worktree's Git administration directory. A resume can
 //! therefore finish the original commit/PR without running the mutation twice.
 use crate::{commands::Outcome, git, merge, prune, submission, RecordCommand};
@@ -14,8 +14,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(Serialize, Deserialize)]
 enum Phase {
-    Command(RecordCommand),
-    Writes(Vec<(String, String)>),
+    Command(RecordCommand, atelier_core::model::Thread),
     Behind(String),
     Prepared(String),
 }
@@ -156,7 +155,7 @@ pub fn run(
         let op = Operation {
             branch: branch.clone(),
             start,
-            phase: Phase::Command(command),
+            phase: Phase::Command(command, repo.caller.clone()),
         };
         op.save(&administration)?;
         return continue_private(repo, &path, &branch, locked);
@@ -251,97 +250,117 @@ fn continue_private(repo: &mut Repo, path: &Path, branch: &str, locked: File) ->
             );
             return Ok(Outcome::Done(format!("{branch} already landed.\n")));
         }
-        if let Phase::Command(command) = op.phase {
-            ensure!(
-                git::head(path)? == op.start && prune::dirt(path, false)?.is_none(),
-                "private checkout changed before its mutation was recorded: {}",
-                path.display()
-            );
-            let (result, files) = work.prepare_records(|repo| command.apply(repo))?;
-            match result {
-                Outcome::Written(_) | Outcome::Done(_) => (),
-                refusal => return Ok(refusal),
-            }
-            op.phase = Phase::Writes(files);
-            op.save(&admin)?;
-        }
-        if let Phase::Writes(files) = &op.phase {
-            let paths: Vec<_> = files.iter().map(|(path, _)| path.clone()).collect();
+        if let Phase::Command(command, author) = op.phase {
+            work.caller = author;
             let head = git::head(path)?;
             if head == op.start {
-                install_records(&work, &op.start, files)?;
-                commit_records(&work, &paths, branch)?;
-            } else {
-                // The process may have stopped between committing and saving Prepared.
-                ensure!(
-                    git::run(path, &["rev-parse", "HEAD^"])? == op.start
-                        && git::changed(path, &op.start, &head)?
-                            .iter()
-                            .all(|p| paths.contains(p)),
-                    "private publish head changed unexpectedly"
-                );
-            }
-            let head = git::head(path)?;
-            if head == op.start {
-                ensure!(
-                    prune::dirt(path, false)?.is_none(),
-                    "private checkout holds local changes"
-                );
-                git::run(
-                    &repo.root,
-                    &["worktree", "remove", "--", path.to_str().unwrap()],
-                )?;
-                git::delete_branch(&repo.root, branch, &head)?;
-                return Ok(Outcome::Done(
-                    "The requested records are already up to date.\n".into(),
-                ));
-            }
-            op.phase = Phase::Prepared(head);
-            op.save(&admin)?;
-        }
-        if let Phase::Behind(expected) = &op.phase {
-            let head = git::head(path)?;
-            if head == *expected {
-                // The forge requires a current branch. Only update our own
-                // prepared worktree and never overwrite an ignored local file.
-                if !git::is_ancestor(path, expected, &work.base_tip)? {
-                    ensure!(
-                        prune::dirt(path, false)?.is_none(),
-                        "finish or abort the base merge in {}",
-                        path.display()
-                    );
+                // Interrupted before the commit: replay the ordinary writer in
+                // the operation's own record directories at the recorded start.
+                if !atelier_core::repo::planning(path)?.is_empty() {
                     git::run(
                         path,
                         &[
-                            "-c",
-                            "core.hooksPath=/dev/null",
-                            "merge",
-                            "--no-edit",
-                            "--no-overwrite-ignore",
-                            &work.base_tip,
+                            "restore",
+                            "--source=HEAD",
+                            "--staged",
+                            "--worktree",
+                            "--",
+                            ".atelier",
                         ],
-                    )
-                    .with_context(|| format!("resolve the base merge in {}", path.display()))?;
+                    )?;
+                    git::run(
+                        path,
+                        &["clean", "-fd", "--", ".atelier/items", ".atelier/missions"],
+                    )?;
                 }
+                let acted = command.apply(&mut work);
+                let paths = match acted {
+                    Ok(Outcome::Written(done)) => {
+                        merge::say(&done.summary);
+                        done.paths
+                    }
+                    Ok(Outcome::Done(text)) => {
+                        merge::say(&text);
+                        Vec::new()
+                    }
+                    refusal => {
+                        if prune::dirt(path, false)?.is_none() {
+                            discard_empty(repo, path, branch, &op.start)?;
+                        }
+                        return refusal;
+                    }
+                };
+                let changed = atelier_core::repo::planning(path)?;
+                let owned: Vec<_> = paths
+                    .iter()
+                    .filter(|p| changed.contains(p))
+                    .map(String::as_str)
+                    .collect();
+                if owned.is_empty() {
+                    discard_empty(repo, path, branch, &op.start)?;
+                    return Ok(Outcome::Done(
+                        "The requested records are already up to date.\n".into(),
+                    ));
+                }
+                atelier_core::git::commit_paths(
+                    path,
+                    &owned,
+                    &format!("Publish records on {branch}"),
+                    repo.skip,
+                )?;
             } else {
-                // A crash after merging, or the author's conflict resolution.
-                let parents = git::run(path, &["show", "-s", "--format=%P", "HEAD"])?;
-                let parents: Vec<_> = parents.split_whitespace().collect();
+                // A crash after git commit, before recording the prepared head.
                 ensure!(
-                    parents.len() == 2
-                        && parents[0] == expected
-                        && git::is_ancestor(path, parents[1], &work.base_tip)?,
-                    "publish head moved outside the required base merge"
+                    git::run(path, &["show", "-s", "--format=%P%n%s", "HEAD"])?
+                        == format!("{}\nPublish records on {branch}", op.start),
+                    "private publish head changed unexpectedly"
                 );
             }
             op.phase = Phase::Prepared(git::head(path)?);
             op.save(&admin)?;
         }
-        let head = git::head(path)?;
-        ensure!(
-            matches!(&op.phase, Phase::Prepared(expected) if expected == &head),
-            "prepared publish head moved"
-        );
+        let (expected, behind) = match &op.phase {
+            Phase::Prepared(head) => (head, false),
+            Phase::Behind(head) => (head, true),
+            Phase::Command(..) => unreachable!("command has been committed"),
+        };
+        let mut head = git::head(path)?;
+        if behind && head == *expected && !git::is_ancestor(path, expected, &work.base_tip)? {
+            ensure!(
+                prune::dirt(path, false)?.is_none(),
+                "finish or abort the base merge in {}",
+                path.display()
+            );
+            git::run(
+                path,
+                &[
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    "merge",
+                    "--no-edit",
+                    "--no-overwrite-ignore",
+                    &work.base_tip,
+                ],
+            )
+            .with_context(|| format!("resolve the base merge in {}", path.display()))?;
+            head = git::head(path)?;
+        }
+        if head != *expected {
+            // Accept only a merge of the prepared head with the actual base.
+            // The user can make this commit to resolve either kind of conflict.
+            let parents = git::run(path, &["show", "-s", "--format=%P", &head])?;
+            let parents: Vec<_> = parents.split_whitespace().collect();
+            ensure!(
+                parents.len() == 2
+                    && parents[0] == expected
+                    && git::is_ancestor(path, parents[1], &work.base_tip)?,
+                "publish head moved outside the required base merge"
+            );
+        }
+        if behind || head != *expected {
+            op.phase = Phase::Prepared(head.clone());
+            op.save(&admin)?;
+        }
         match merge::merge(path, repo.caller.clone(), None, repo.skip)? {
             Outcome::Behind(_) => {
                 op.phase = Phase::Behind(head);
@@ -352,6 +371,12 @@ fn continue_private(repo: &mut Repo, path: &Path, branch: &str, locked: File) ->
         }
     })();
     drop(locked);
+    if !path.exists() {
+        return result;
+    }
+    if !matches!(result, Ok(Outcome::Done(_))) {
+        eprintln!("Private publish checkout: {}", path.display());
+    }
     let result = resume_message(result, branch)?;
     if let Outcome::Done(mut text) = result {
         if path.exists() {
@@ -367,44 +392,23 @@ fn continue_private(repo: &mut Repo, path: &Path, branch: &str, locked: File) ->
     Ok(result)
 }
 
-/// Install each journaled file atomically. After interruption each path is
-/// either the original or the prepared copy. Preserve any third version.
-fn install_records(repo: &Repo, start: &str, files: &[(String, String)]) -> Result<()> {
-    use atelier_core::records::{CommitReader, ReadError};
-    use std::io::Write;
-    let mut original = CommitReader::new(&repo.root);
-    for (name, text) in files {
-        let path = repo.root.join(name);
-        let current = match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.is_file() => Some(fs::read_to_string(&path)?),
-            Ok(_) => bail!("expected a regular record at {name}"),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e.into()),
-        };
-        if current.as_ref() == Some(text) {
-            continue;
-        }
-        let before = match original.text(start, name) {
-            Ok(text) => Some(text),
-            Err(ReadError::Missing { .. }) => None,
-            Err(error) => return Err(error.into()),
-        };
-        ensure!(
-            current == before,
-            "local changes to {name} differ from the prepared record"
-        );
-        let parent = path.parent().context("record has no directory")?;
-        fs::create_dir_all(parent)?;
-        // Keep a killed writer's partial file outside the checkout. An
-        // owned worktree and its registration live on the same filesystem.
-        let mut tmp = tempfile::NamedTempFile::new_in(admin(&repo.root)?)?;
-        if let Ok(meta) = fs::metadata(&path) {
-            tmp.as_file().set_permissions(meta.permissions())?;
-        }
-        tmp.write_all(text.as_bytes())?;
-        tmp.persist(path)?;
-    }
-    Ok(())
+fn discard_empty(repo: &Repo, path: &Path, branch: &str, start: &str) -> Result<()> {
+    ensure!(
+        git::current_branch(path)?.as_deref() == Some(branch)
+            && git::head(path)? == start
+            && prune::dirt(path, false)?.is_none(),
+        "private checkout has changed"
+    );
+    git::run(
+        &repo.root,
+        &[
+            "worktree",
+            "remove",
+            "--",
+            path.to_str().context("non-UTF-8 publish path")?,
+        ],
+    )?;
+    git::delete_branch(&repo.root, branch, start)
 }
 
 /// Filing commands deliberately leave prose for the author. Check both

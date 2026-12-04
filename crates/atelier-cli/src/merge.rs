@@ -1015,7 +1015,7 @@ fn ci_stops(now: Ci, workflow: &str, head: &str, skip: &Skip) -> Option<Outcome>
 }
 
 /// Prints `text` at once, while `merge` goes on.
-fn say(text: &str) {
+pub(crate) fn say(text: &str) {
     let mut stdout = std::io::stdout();
     let _ = stdout.write_all(text.as_bytes());
     let _ = stdout.flush();
