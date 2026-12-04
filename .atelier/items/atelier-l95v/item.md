@@ -73,3 +73,8 @@ The built CLI still describes two superseded rules in its help.
 `atelier start --help` calls start the only branch creator. The fixtures
 exercise the current behavior. Both help strings are in the CLI source,
 outside this item's documentation and eval scope.
+
+### Responses
+
+- 1-aa8u.1: fixed in 6722f8782
+- 1-aa8u.2: fixed in 6722f8782
