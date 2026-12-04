@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gwq5
 title: Add one-shot atelier publish for backlog record changes and safe ownership-based cleanup (atelier prune and post-merge sweep)
-status: in_review
+status: changes_requested
 mission: atelier-wrwr
 labels: []
 priority: high
