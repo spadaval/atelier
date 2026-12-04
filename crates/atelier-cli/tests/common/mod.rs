@@ -249,15 +249,22 @@ pub fn sh(at: &Path, thread: &str, line: &str) -> Run {
     }
 }
 
-/// Runs the Git command a command printed on its last `Then: git ...`
-/// line, as the agent would, in `at`.
-pub fn run_then(at: &Path, stdout: &str) {
-    let line = stdout
+/// The Git command for committing just the paths a writer printed.
+pub fn printed_git(stdout: &str) -> &str {
+    stdout
         .lines()
         .rev()
-        .find_map(|line| line.strip_prefix("Then: "))
-        .filter(|line| line.starts_with("git "))
-        .unwrap_or_else(|| panic!("no Then: git line in {stdout}"));
+        .filter_map(|line| {
+            line.strip_prefix("Then: ")
+                .or_else(|| line.strip_prefix("To commit these files separately: "))
+        })
+        .find(|line| line.starts_with("git "))
+        .unwrap_or_else(|| panic!("no Git command in {stdout}"))
+}
+
+/// Runs the printed Git command in `at`.
+pub fn run_then(at: &Path, stdout: &str) {
+    let line = printed_git(stdout);
     let output = identity(Command::new("sh").current_dir(at).args(["-c", line]))
         .output()
         .unwrap();

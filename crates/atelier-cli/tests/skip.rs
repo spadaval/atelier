@@ -159,6 +159,7 @@ fn set_with_a_skip_changes_a_started_items_base_record() {
 fn set_on_a_record_that_is_not_open_passes_with_a_skip_in_the_commit_it_prints() {
     let scratch = Scratch::new(&[(ID, "done")]);
     let root = scratch.root();
+    git(&root, &["switch", "-qc", "backlog/priority"]);
     let rule = format!("{ID} is open (it is done)");
     let run = planned(&root, "p1", &["set", ID, "--priority", "low"]);
     assert_eq!(run.code, 1);
@@ -167,6 +168,7 @@ fn set_on_a_record_that_is_not_open_passes_with_a_skip_in_the_commit_it_prints()
     let run = skipping(&root, "p1", REASON, &["set", ID, "--priority", "low"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(run.stdout.starts_with(&skipped(&[&rule])), "{}", run.stdout);
+    assert!(run.stdout.contains("Use the Git command below to record why the rule was skipped, then run `atelier publish`."), "{}", run.stdout);
     // It makes no commit, and the commit it prints carries its skip.
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
     assert_eq!(git(&root, &["diff", "--name-only"]), item_path(ID));

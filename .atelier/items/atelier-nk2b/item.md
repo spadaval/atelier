@@ -39,12 +39,23 @@ the round-1 review of atelier-l95v, whose Report names the first two.
 
 ## Done when
 
-- [ ] `atelier submit --help` and `atelier --help` no longer say split plan-review rounds refuse a submission.
-- [ ] `atelier start --help` no longer calls `start` the only command that makes a branch.
-- [ ] The line a record write prints on a mission's or a backlog branch names the next command that branch needs: no `atelier submit` after a plan answer that already lets the plan merge, and `atelier publish` on a backlog branch.
-- [ ] A test reads each changed line from the binary's output.
+- [x] `atelier submit --help` and `atelier --help` no longer say split plan-review rounds refuse a submission.
+- [x] `atelier start --help` no longer calls `start` the only command that makes a branch.
+- [x] The line a record write prints on a mission's or a backlog branch names the next command that branch needs: no `atelier submit` after a plan answer that already lets the plan merge, and `atelier publish` on a backlog branch.
+- [x] A test reads each changed line from the binary's output.
 
 ## Scope
 
 `crates/atelier-cli/src/main.rs`, `crates/atelier-core/src/say.rs`, the
 tests that pin their text, and any doc that quotes the changed lines.
+
+## Report
+
+Mission record writes now point to `atelier status` after the commit. A binary
+test answers the first-round findings, commits the response, and verifies that
+status offers `atelier merge`. Backlog writes point to `atelier publish` and
+still print the Git command for committing just the listed files. When a write
+skips a rule, that commit records the reason before publication.
+
+The root and subcommand help describe branch creation and optional later plan
+reviews. Binary tests cover both help views and both branch types.

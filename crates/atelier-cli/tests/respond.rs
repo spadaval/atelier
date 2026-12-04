@@ -690,6 +690,15 @@ fn a_plan_reviews_finding_is_answered_fixed_or_declined_in_the_missions_file() {
         "is no single commit of this clone",
     );
 
+    // The second independent verdict completes the first review round.
+    let reviewer = scratch.worktree("reviewer");
+    git(&reviewer, &["switch", "--detach", &format!("{MISSION}^")]);
+    let review = atelier(&reviewer, "r2", &["review", MISSION]);
+    assert_eq!(review.code, 0, "{}", review.stderr);
+    let approval = verdict(&reviewer, "r2", &["verdict", "approve"]);
+    assert_eq!(approval.code, 0, "{}", approval.stderr);
+    git(&root, &["cherry-pick", &head(&reviewer)]);
+
     // The planner changes the plan, commits, and answers with that commit.
     let text = read(&root, &mission).replace("it greets.", "it greets, in one line.");
     fs::write(root.join(&mission), text).unwrap();
@@ -703,7 +712,7 @@ fn a_plan_reviews_finding_is_answered_fixed_or_declined_in_the_missions_file() {
         run.stdout
     );
     assert_eq!(head(&root), fixed);
-    answered(
+    let run = answered(
         &root,
         "p1",
         &[
@@ -712,6 +721,14 @@ fn a_plan_reviews_finding_is_answered_fixed_or_declined_in_the_missions_file() {
             "its lead is named when it is agreed",
         ],
     );
+    assert!(
+        run.stdout.contains(
+            "\nAfter committing, run `atelier status` to see what the plan needs next.\n"
+        ),
+        "{}",
+        run.stdout
+    );
+    assert!(!run.stdout.contains("atelier submit"), "{}", run.stdout);
     // A section of its own, before a Result that is still empty and last,
     // so that a binary from before the section reads no Result written.
     assert!(
@@ -749,6 +766,12 @@ fn a_plan_reviews_finding_is_answered_fixed_or_declined_in_the_missions_file() {
     assert_eq!(
         git(&root, &["show", "--name-only", "--format=%s", "HEAD"]),
         format!("Answer 1-aaaa.1 of {MISSION}\n\n{mission}")
+    );
+    let status = atelier(&root, "p1", &["status"]);
+    assert!(
+        status.stdout.contains("Then: atelier merge"),
+        "{}",
+        status.stdout
     );
     assert_eq!(atelier(&root, "p1", &["check"]).code, 0);
 }
@@ -800,8 +823,14 @@ fn on_a_backlog_branch_the_mission_is_the_one_whose_review_holds_the_finding() {
     plan_review(&root, other, "1-bbbb", "r2", PLAN_FINDINGS);
     let (mission, second) = (mission_path(MISSION), mission_path(other));
 
+    git(&root, &["switch", "-qc", "backlog/amendment"]);
     // One mission has a review of that name.
-    answered(&root, "p1", &["1-bbbb.1", "--declined", "it is sized"]);
+    let run = answered(&root, "p1", &["1-bbbb.1", "--declined", "it is sized"]);
+    assert!(
+        run.stdout.ends_with("Then: atelier publish\n"),
+        "{}",
+        run.stdout
+    );
     assert_eq!(
         lines_for(&root, &second, "1-bbbb.1"),
         ["- 1-bbbb.1: declined: it is sized"]

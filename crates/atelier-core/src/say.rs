@@ -633,30 +633,35 @@ pub fn planned(
     for path in paths {
         text += &format!("  {path}\n");
     }
+    let commit = commit_line(at, paths, message, trailers);
     text += &match guidance {
-        Guidance::Branch => "It counts once it is committed and its branch is merged: commit it, then run `atelier submit` and `atelier merge` on that branch.\n".into(),
-        Guidance::Settle(id) => format!(
-            "Once committed, it reaches the base when {id} merges.\n"
-        ),
-        Guidance::Filed(id) => format!(
-            "Write it, then commit it: it reaches the base when {id} merges.\n"
-        ),
+        Guidance::Mission => {
+            "After committing, run `atelier status` to see what the plan needs next.\n".into()
+        }
+        Guidance::Backlog if trailers.is_empty() => {
+            return text
+                + &format!("To commit these files separately: {commit}\nThen: atelier publish\n");
+        }
+        Guidance::Backlog => "Use the Git command below to record why the rule was skipped, then run `atelier publish`.\n".into(),
+        Guidance::Settle(id) => format!("Once committed, it reaches the base when {id} merges.\n"),
+        Guidance::Filed(id) => {
+            format!("Write it, then commit it: it reaches the base when {id} merges.\n")
+        }
         Guidance::Own => String::new(),
     };
-    text + &format!("Then: {}\n", commit_line(at, paths, message, trailers))
+    text + &format!("Then: {commit}\n")
 }
 
 /// What a record write says of how its change reaches the base.
 pub enum Guidance {
-    /// By the merge of the backlog or mission branch it is on.
-    Branch,
+    Mission,
+    Backlog,
     /// In the merge of item `0`, whose branch it is on, outside its
     /// directory.
     Settle(String),
     /// In the merge of item `0`, on whose branch a new item was filed.
     Filed(String),
-    /// It is the item's own, on its branch: what the command said already
-    /// says what follows.
+    /// Only the Git command is needed.
     Own,
 }
 

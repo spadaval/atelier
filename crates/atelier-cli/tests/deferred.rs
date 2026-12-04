@@ -119,7 +119,7 @@ fn each_deferred_finding_of_a_done_item_is_listed_until_taken_or_dropped_once() 
     let created = run.stdout.split_whitespace().nth(3).unwrap().to_string();
     let item = item_path(&created);
     assert!(run.stdout.contains(&format!(
-        "Wrote, and did not commit:\n  {item}\n  {REVIEW}\nIt counts once it is committed and its branch is merged: commit it, then run `atelier submit` and `atelier merge` on that branch.\n"
+        "Wrote, and did not commit:\n  {item}\n  {REVIEW}\n"
     )));
     let text = read(&root, &item);
     assert!(text.contains("title: Greet in the locale\nstatus: open\n"));

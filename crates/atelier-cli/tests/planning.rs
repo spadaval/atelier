@@ -157,6 +157,13 @@ fn new_writes_an_open_item_commits_nothing_and_says_how_to_commit() {
         "Created open item {id}, with empty Goal, Done when and Scope sections to write.\n"
     )));
 
+    assert!(
+        item.stdout.contains(
+            "\nAfter committing, run `atelier status` to see what the plan needs next.\n"
+        ),
+        "{}",
+        item.stdout
+    );
     // Nothing is committed or staged; the Then line commits the file alone.
     assert_eq!(head_and_index(&root), before);
     assert_eq!(
@@ -454,7 +461,7 @@ fn an_item_is_open_when_filed_and_starts_once_its_branch_merges_with_no_readying
     let path = wrote(&filed.stdout).pop().unwrap();
     let id = path.split('/').nth(2).unwrap().to_string();
     assert_eq!(front(&read(&root, &path), "status"), "open");
-    shell(&root, &then(&filed.stdout));
+    shell(&root, printed_git(&filed.stdout));
 
     // On a branch that has not merged it is proposed, and nobody starts it.
     let refused = atelier(&root, "t1", &["start", &id]);
@@ -531,6 +538,31 @@ fn ready_is_refused_for_an_item_as_for_a_mission_and_no_help_or_status_names_it(
     }
     let status = atelier(&root, "p1", &["status"]).stdout;
     assert!(!status.contains("ready"), "{status}");
+}
+
+#[test]
+fn help_describes_branch_claims_and_optional_plan_review_rounds() {
+    let scratch = Scratch::new(&[]);
+    let root = scratch.root();
+    for args in [&["--help"][..], &["submit", "--help"], &["start", "--help"]] {
+        let run = atelier(&root, "p1", args);
+        assert_eq!(run.code, 0, "{}", run.stderr);
+        let help = &run.stdout;
+        if !args.contains(&"start") {
+            assert!(
+                help.contains("Further rounds of plan review are optional"),
+                "{help}"
+            );
+            assert!(!help.contains("split"), "{help}");
+        }
+        if !args.contains(&"submit") {
+            assert!(
+                help.contains("Start an item on its own branch, take one over, or create a mission or backlog branch"),
+                "{help}"
+            );
+            assert!(!help.contains("only command that makes a branch"), "{help}");
+        }
+    }
 }
 
 #[test]
@@ -982,7 +1014,7 @@ fn the_printed_commit_works_from_a_subdirectory_and_with_paths_a_shell_would_spl
     commit_all(&base, "Plan");
     let run = atelier(&base, "p1", &["set", ID, "--priority", "low"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    shell(&base, &then(&run.stdout));
+    shell(&base, printed_git(&run.stdout));
     let document = format!(".atelier/missions/{MISSION}/design notes 'v2'.md");
     fs::write(base.join(&document), "# Design\n").unwrap();
     let under = base.join("src");
@@ -1021,7 +1053,7 @@ fn created(run: &Run) -> String {
 fn plan(root: &Path, args: &[&str]) -> Run {
     let run = atelier(root, "p1", args);
     assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
-    shell(root, &then(&run.stdout));
+    shell(root, printed_git(&run.stdout));
     if stands_in(root) {
         git(root, &["branch", "-f", "main", "HEAD"]);
     }
