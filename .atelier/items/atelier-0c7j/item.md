@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-0c7j
 title: Update Desk and T3 extension for advisory plan reviews and answered plan findings
-status: open
+status: building
 mission: atelier-wrwr
 labels: []
 priority: high
 blocked_by:
 - atelier-s3s8
 - atelier-wurt
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A5d096ad4-7f38-4d7e-ab43-e35a8e69fffc%3Adelegate-task%3Aa31f853c-398b-499f-9457-bbd8c0c6b53e
 ready: null
 trivial: null
 caused_by: null
