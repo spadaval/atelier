@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-0c7j
 title: Update Desk and T3 extension for advisory plan reviews and answered plan findings
-status: in_review
+status: approved
 mission: atelier-wrwr
 labels: []
 priority: high
