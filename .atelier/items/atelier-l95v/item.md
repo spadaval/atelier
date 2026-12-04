@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-l95v
 title: Update docs, Agent Factory skill, and eval harness for advisory plan reviews, atelier respond, and publish/prune
-status: open
+status: building
 mission: atelier-wrwr
 labels: []
 priority: high
 blocked_by:
 - atelier-wurt
 - atelier-gwq5
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A5d096ad4-7f38-4d7e-ab43-e35a8e69fffc%3Adelegate-task%3A1cf5e32f-5be1-432b-9618-fc28ab1160bc
 ready: null
 trivial: null
 caused_by: null
