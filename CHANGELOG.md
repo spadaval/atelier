@@ -4,6 +4,130 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.10.0] - 2026-12-04
+
+A planner can merge a new mission after two independent first-round
+verdicts and an answer to each first-round fix-now finding. The planner
+decides when a revision needs another look. `atelier respond` records
+answers for both plans and items. A lead can now land a backlog change
+with one `atelier publish` command, even from the base checkout.
+
+0.10.0 adds no record-schema break for 0.9.0 or 0.8.0 readers. Item
+answers use the existing `### Responses` under `## Report`. Plan answers
+have their own `## Plan responses` section in `mission.md`, which older
+readers ignore. They can still tell whether the lead has written the
+mission's `## Result`. Hosts can keep their records, configuration and hooks.
+Repository CI pins, including astromech's `ATELIER_REV`, need no change
+for this format. The 0.9.0 restriction on `verdict: conditional` still
+applies to a repository with a 0.8.0 reader.
+
+### Updating a host
+
+1. If upgrading directly from 0.8.0, follow the reader-first rollout in
+   the 0.9.0 entry below. Update every reader, including the Desk and CI
+   pins, before a writer records its first conditional item verdict.
+   `atelier-pv58` tracks astromech's pin. The 0.9.0 instructions for the
+   live eval (`atelier-f2ii`) also apply to that upgrade.
+2. Update the Desk and T3 Code extension from a clean 0.10.0 checkout
+   for the new plan-review and answered-finding views. Run
+   `desk/service/install.sh` for the Desk server and app together. In
+   `t3-extension/`, run `pnpm install && pnpm build`, then
+   `python3 install.py`. The new extension reads plan readiness from the
+   updated Desk.
+3. Pull the released `master` into the checkout that supplies this host's
+   symlinked `skills/agent-factory/` and install the CLI at the same time
+   with `cargo install --path crates/atelier-cli --locked`. Once
+   `atelier --version` says 0.10.0, agents following the updated skill can
+   run `respond`, `publish` and `prune`. Refresh any repository's own copy
+   of the skill at this step.
+
+### For agents using `atelier`
+
+- Round 1 stays open until two distinct threads other than the planner
+  each give a blind verdict on the original snapshot. Both `approve` and
+  `changes` count. Once the planner has answered every round-1 fix-now
+  finding, the proposal can merge even after plan edits or split verdicts.
+  Plan staleness and the `two-split-rounds` stop rule are gone. From round
+  2 on, `atelier submit` requests an advisory review of the diff and the
+  earlier answers. A later verdict can neither replace a first-round
+  review nor reopen the merge decision.
+- Amending an agreed plan in `mission.md` or `design.md` needs one
+  independent verdict on the amendment and answers to its fix-now
+  findings. A backlog branch changing several plans meets each plan's
+  requirements separately. Deleting an agreed `mission.md` is refused
+  even with `ATELIER_SKIP`.
+- On an item's branch, `atelier respond <finding> --fixed` records the
+  current `HEAD` in the Report. Give a commit after `--fixed` if the fix
+  landed earlier. The commit must be on the branch and, for a conditional
+  fix, after the verdict. Use `--rebutted '<fact>'` to dispute a finding
+  or `--not-built '<reason>'` to take it to the lead. On a mission or
+  backlog branch, answer a plan finding with `--fixed [<commit>]` or
+  `--declined '<reason>'`. The command writes the answer and prints how
+  to commit it. Repeating the same answer leaves the record alone.
+- `status` names the plan findings that need answers and shows plan edits
+  since review. The merge output and commit record the required verdicts,
+  the number fixed and the reasons for declines. `show` closes answered
+  findings, and `list --disputed` includes declined findings.
+- Atelier trims trailing spaces, tabs and final blank lines when it
+  writes Markdown records. `submit` and `publish` also trim records
+  changed on the branch. `verdict` trims only what it writes. Untouched
+  legacy records keep their bytes, and trimming approved requirements
+  costs no new review.
+- An item branch can reuse a passing ancestor CI run when every path
+  changed since that run is under `.atelier/items/` or
+  `.atelier/missions/`. Editing `.atelier/config.toml` or code needs
+  fresh CI. Mission and backlog merges skip polling the CI workflow.
+  They still run `atelier check` on the merged tree, and exit 3 if
+  branch protection holds the pull request.
+- From any checkout, `atelier publish` takes `lead`, `set`, `drop` or
+  `close <item> '<result>'` with their usual arguments. It commits the
+  change in a private backlog worktree and lands it through `merge`.
+  For a batch, a hand-written `new`, `new --from` or a mission's Result,
+  author the records on a backlog branch and run bare `atelier publish`.
+  If landing pauses, the printed `atelier publish --resume <branch>`
+  continues with the existing branch and pull request.
+- After landing, Atelier removes its own clean, landed private publish
+  worktrees and unused local Atelier branches with evidence they landed.
+  `atelier prune` previews eligible worktrees and branches and explains
+  what it keeps. `atelier prune --apply` can also remove clean checkouts
+  of landed work and clean detached checkouts whose commits reached the
+  base. T3 and cache worktrees, active backlog claims and checkouts with
+  local files such as an ignored `.env` are protected. The pile-up count
+  in `status` uses the same eligibility rules.
+
+### The skill
+
+- Agent Factory's planner keeps round 1 blind, answers with `respond` and
+  requests a later review when the revision warrants one. Implementers use
+  `respond` for item findings. The lead and backlog guidance uses
+  `publish` for record changes. The garden procedure inspects landed work
+  with `prune`.
+
+### The Desk
+
+- Proposed and the mission page show whether each plan change can merge,
+  how many independent verdicts it still needs and which findings need an
+  answer. Each amendment appears on the branch that changes the plan,
+  including a backlog branch. Changing only the lead is a record change.
+- An answered finding shows as closed, with its fix commit or the
+  planner's reason for declining. Disputed includes declines from
+  unmerged amendments alongside rebuttals and split rounds. The T3 Code
+  extension shows each plan change's readiness in This thread and on the
+  mission page.
+
+### Changed
+
+- The product and design docs, Agent Factory constitution and CLI help
+  describe the new review and publish rules. After a mission record
+  edit the CLI points to `atelier status` for the next step. After a
+  backlog edit it points to `atelier publish`.
+- Two deterministic Agent Factory scenarios cover the new workflows.
+  `advisory-plan` checks that the original findings need answers even
+  after a dissenting second round. `publish-prune` lands a priority
+  change, publishes a hand-written item and checks that cleanup keeps a
+  local draft and a newly claimed backlog branch. Existing item scenarios
+  exercise fixed, rebutted and not-built answers through `respond`.
+
 ## [0.9.0] - 2026-12-03
 
 An item reviewer can now approve on conditions. `atelier verdict
