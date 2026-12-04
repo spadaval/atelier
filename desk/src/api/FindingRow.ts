@@ -8,4 +8,8 @@ export type FindingRow = { name: string, title: string, recommendation: Recommen
 /**
  * A fix-now finding nothing has closed.
  */
-open: boolean, deferred: boolean, };
+open: boolean,
+/**
+ * The fix commit accepted at merge under a conditional approval.
+ */
+discharged_in?: string, deferred: boolean, };

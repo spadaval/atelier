@@ -123,6 +123,7 @@ const runningItems = [
     branch: { name: "atelier-r010", merged: false },
     cannot_start: ["No branch atelier-r010 exists yet (one does; if nothing on it is needed, delete it with `git branch -D atelier-r010`)"],
   }),
+  item("atelier-r011", "Resolve the remaining condition", "approved", { approval_note: "1 condition waits on the lead" }),
 ];
 
 export const scenarios: Record<string, Scenario> = {
@@ -213,7 +214,7 @@ export const scenarios: Record<string, Scenario> = {
         event("atelier-d001", "submitted", 380),
         event("atelier-d001", "review", 360, { round: 2, verdict: "changes requested" }),
         event("atelier-d001", "submitted", 330),
-        event("atelier-d001", "review", 300, { round: 3, verdict: "approved" }),
+        event("atelier-d001", "review", 300, { round: 3, verdict: "conditionally approved" }),
         event("atelier-d001", "merged", 290),
         // Built and reviewed once, then dropped two hours before the close.
         event("atelier-d003", "started", 480),

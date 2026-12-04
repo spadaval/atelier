@@ -17,7 +17,7 @@ import { api, to, useData, type Loaded } from "../lib/api";
 import { findingFates, fixedInReview } from "../lib/findings";
 import { groupByStatus, waitingOnYou } from "../lib/group";
 import { fileName, recordPath, splitFrontMatter } from "../lib/links";
-import { countsLine, finished, missionState, plural, shortCommit, shortDate, stateWords, statusTitle, total } from "../lib/words";
+import { countsLine, finished, missionState, verdictWords, plural, shortCommit, shortDate, stateWords, statusTitle, total } from "../lib/words";
 
 /** Which mission a repository opens on: one with work in progress, else an open one, else the first. */
 export function currentMission(missions: MissionRow[]): string | undefined {
@@ -144,7 +144,7 @@ function Overview({ repo, page }: { repo: string; page: MissionPage }) {
             {page.round.reviews.map((r, at) => (
               <span key={r.name}>
                 {at > 0 ? ", " : null}
-                {r.verdict === "approve" ? "approved" : r.verdict === "changes" ? "changes asked" : "not finished"}
+                {r.verdict ? verdictWords[r.verdict] : "not finished"}
                 {r.model ? <span className="muted"> ({r.model})</span> : null}
               </span>
             ))}
@@ -162,13 +162,21 @@ function DoneDetail({ repo, id }: { repo: string; id: string }) {
   const loaded = useData<ItemPage>(api.item(repo, id), 120_000);
   if (!loaded.data) return <div className="report">{loaded.error ? <ErrorBanner loaded={loaded} /> : <Skeleton rows={2} />}</div>;
   const fixed = fixedInReview(loaded.data.reviews);
+  const discharged = loaded.data.reviews.flatMap((r) => r.findings.filter((f) => f.discharged_in));
+  const fates = findingFates(loaded.data.reviews);
   return (
     <div className="report">
       {loaded.data.report ? <Markdown text={loaded.data.report} small from={recordPath.item(id)} /> : <p className="muted">No Report was written.</p>}
       {fixed.length > 0 ? (
         <>
           <h4>Fixed in review</h4>
-          <Findings findings={fixed.map((f) => f.finding)} fates={findingFates(loaded.data.reviews)} />
+          <Findings findings={fixed.map((f) => f.finding)} fates={fates} />
+        </>
+      ) : null}
+      {discharged.length > 0 ? (
+        <>
+          <h4>Conditions met at merge</h4>
+          <Findings findings={discharged} fates={fates} />
         </>
       ) : null}
     </div>

@@ -27,7 +27,7 @@ function ItemDetail({ repo, page }: { repo: string; page: ItemPage }) {
       <article className="issue-main">
         <div className="ids">
           <span className={`status-pill ${pillTone[row.status] ?? "plain"}`} data-testid="status">
-            <StatusGlyph status={row.status} size={13} quiet /> {statusTitle(row.status)}
+            <StatusGlyph status={row.status} size={13} quiet /> {statusTitle(row.status, row.approval_note)}
           </span>
           <span className="mono muted">{row.id}</span>
           <span className="muted read-from">{page.read_from === "branch" ? "Read from its branch" : "Read from the base"}</span>
@@ -156,7 +156,7 @@ function ItemDetail({ repo, page }: { repo: string; page: ItemPage }) {
         <Card title="Details">
           <dl className="kv">
             <dt>Status</dt>
-            <dd>{statusTitle(row.status)}</dd>
+            <dd>{statusTitle(row.status, row.approval_note)}</dd>
             <dt>Mission</dt>
             <dd>{page.mission ? <MissionName repo={repo} id={page.mission} /> : "None"}</dd>
             <dt>Priority</dt>

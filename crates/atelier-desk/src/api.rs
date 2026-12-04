@@ -204,6 +204,10 @@ pub struct ItemRow {
     pub id: String,
     pub title: String,
     pub status: Status,
+    /// What an approved item still needs to discharge its conditions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub approval_note: Option<String>,
     pub priority: Priority,
     pub labels: Vec<String>,
     pub needs_human: bool,
@@ -266,10 +270,18 @@ pub struct Review {
     pub verdict: Option<Verdict>,
     pub created_at: String,
     pub findings: Vec<FindingRow>,
-    /// On a plan review, the plan's paths that differ between the commit
-    /// reviewed and the base's tip; `null` on an item's review, and when
-    /// this clone lacks the commit reviewed.
+    /// Plan paths changed since review, or branch paths changed since the
+    /// item's effective approval, excluding clean base merges and its own
+    /// records. Null when inapplicable or the comparison is unavailable.
     pub changed_since: Option<Vec<String>>,
+    /// Paths without a clean merge baseline in an item comparison.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub comparison_conflicts: Option<Vec<String>>,
+    /// Why the approving item review could not be compared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub comparison_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -284,6 +296,10 @@ pub struct FindingRow {
     pub text: Option<String>,
     /// A fix-now finding nothing has closed.
     pub open: bool,
+    /// The fix commit accepted at merge under a conditional approval.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub discharged_in: Option<String>,
     pub deferred: bool,
 }
 
@@ -580,7 +596,8 @@ pub struct WaitingRecord {
 pub struct InMotion {
     pub id: String,
     pub title: String,
-    /// `building`, `in review <round>`, `changes requested` or `approved`.
+    /// `building`, `in review <round>`, `changes requested` or `approved`
+    /// with the open-condition note when present.
     /// The round counts the item's submits in the last 60 days of commit
     /// subjects.
     pub stage: String,
@@ -973,6 +990,10 @@ pub struct MotionItem {
     pub id: String,
     pub title: String,
     pub status: Status,
+    /// What an approved item still needs to discharge its conditions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub approval_note: Option<String>,
     pub mission: Option<String>,
     /// The ref its record was read from.
     pub branch: Option<String>,

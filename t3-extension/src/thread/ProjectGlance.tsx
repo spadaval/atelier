@@ -125,7 +125,7 @@ export function ProjectGlance({ desk, repo, now, actions }: { desk: string; repo
                   row={`item:${item.id}`}
                   title={item.title}
                   glyph={<StatusDot status={item.status} />}
-                  note={<span className="max-w-40 truncate">{reviewing ? `Reviewed by ${name(item.reviewer)}` : `${m.statusName(item.status)}, ${name(item.holder)}`}</span>}
+                  note={<span className="max-w-40 truncate">{reviewing ? `Reviewed by ${name(item.reviewer)}` : `${m.statusName(item.status, item.approval_note)}, ${name(item.holder)}`}</span>}
                   onClick={() => actions.openItem(repo, item.id)}
                 />
               );

@@ -7,7 +7,7 @@ import type { RoundMark } from "../api/RoundMark";
 import { Crumbs } from "../components/Crumbs";
 import { Empty, ErrorBanner, FetchedNote, Skeleton } from "../components/ui";
 import { api, to, useData } from "../lib/api";
-import { plural } from "../lib/words";
+import { plural, verdictWords } from "../lib/words";
 
 export function PullRequestLink({ pr }: { pr: PrMark | null }) {
   if (!pr) return <span className="muted">no pull request</span>;
@@ -21,7 +21,7 @@ export function PullRequestLink({ pr }: { pr: PrMark | null }) {
 /** A plan review round's verdicts in a few words. */
 export function roundWords(round: RoundMark | null): string {
   if (!round) return "not reviewed yet";
-  const verdicts = round.reviews.map((r) => (r.verdict === "approve" ? "approved" : r.verdict === "changes" ? "changes asked" : "not finished"));
+  const verdicts = round.reviews.map((r) => (r.verdict ? verdictWords[r.verdict] : "not finished"));
   return `round ${round.round}: ${verdicts.join(", ")}`;
 }
 

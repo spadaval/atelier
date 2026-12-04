@@ -292,8 +292,8 @@ below suggest:
   Markdown file of the repository can be shown there, listed or not. A link
   from an item in no mission, or to a file that is not Markdown, is shown as
   text.
-- A done item's Report and its findings fixed in review are read from
-  `/items/{id}` when the human opens them on the Work tab; the item row has
+- A done item's Report, reviewer-confirmed fixes and conditions discharged
+  at merge are read from `/items/{id}` when the human opens them on the Work tab; the item row has
   only `report_written`.
 - An agent with no `thread` is shown with "not running in T3 Code" only
   when `t3` has a list to judge by (`reachable`, or an `age_seconds` from
@@ -497,8 +497,8 @@ Its model is `t3-extension/src/mission/model.ts`.
   *Agreed*): the title, a state badge, items merged of total and a
   **Lead** button with its key, `L`, which opens the lead's thread, else
   the planner's. One sentence: how many items are being built (building or
-  changes requested), in review and merging (approved), then what waits on
-  the human and how many threads are quiet, or "Nothing needs you".
+  changes requested), in review, approved with open conditions, and merging
+  (approved with no conditions left), then what waits on the human and how many threads are quiet, or "Nothing needs you".
   *Needs you*: a row for each open item labelled `needs-human`, then each
   live thread waiting on a person or quiet, each with a button that opens
   the item's Desk page, framed, or the thread. A thread is live when T3
@@ -527,8 +527,8 @@ Its model is `t3-extension/src/mission/model.ts`.
 - Done (or dropped): the state and when it closed, and how long after the
   plan merged; the Result as written; a lane per item, dropped ones
   included and ended where they were dropped, from the plan's merge
-  to the close, with its building, review and merging spans, a legend, and
-  its review rounds and time from start to merge at its end; and the
+  to the close, with its building, review, conditional approval and merging spans,
+  a legend, and its review rounds and time from start to merge at its end; and the
   merged items, most review rounds first, each opening its pull request on
   the forge where the item's page gives one (`pull_request`). One whose
   pull request has left the forge's recent list has none: it says its pull
@@ -765,6 +765,7 @@ An **item row**, in a mission, the inbox and the rail's loose work:
 | Field | Given by | State |
 | --- | --- | --- |
 | `id`, `title`, `status`, `priority`, `labels` | `Entry` | master |
+| `approval_note` | Present while an approval has open conditions. The CLI wording from `say::fixes` gives the number of fixes and conditions waiting on the lead. Mission, item, inbox, loose and motion reads check fixes against the committed branch tip. | Desk |
 | `needs_human`, `startable` | `Entry::needs_human`, `Entry::startable` | master |
 | `blockers[] {id, status}`, `waiting_on[]` | `Entry::blockers`; the IDs of `Entry::waiting_on` | master |
 | `holder`, `reviewer` | `Entry::holder`; `Entry::reviewer`, set only while in review | master |
@@ -782,8 +783,10 @@ A **review**, of an item or a mission's plan:
 | `commit`, `reviewers`, `model`, `verdict`, `created_at` | `atelier_core::model::Review` | master |
 | `findings[] {name, title, recommendation, was, now, decided, settlement}` | `ReviewFile::findings` | master |
 | `findings[].text` | `ReviewFile::finding_text` | master |
-| `findings[].open`, `findings[].deferred` | `atelier_core::model::is_open`, `is_deferred`, over all the record's findings and its decisions (none for a mission) | master |
-| `changed_since` | On a plan review, as above; `null` on an item's | M6 |
+| `findings[].open`, `findings[].deferred` | `atelier_core::model::is_open`, `is_deferred`, over the record's findings and decisions. A discharged finding has `open: false` | master |
+| `findings[].discharged_in` | The commit named by the fix response for a condition accepted at merge, from `ItemView::discharged`. Absent on other findings. | Desk |
+| `changed_since` | On a plan review, as above. On the effective approving item review, the changed paths from `ItemView::post_approval`, excluding clean base merges and the item's own records. A landed item uses its landing merge parents. An empty array means no changed paths. Other reviews and unavailable comparisons return `null`. | Desk, M6 |
+| `comparison_conflicts`, `comparison_error` | Optional on the approving item review. Conflicts list paths without a clean comparison baseline. An error gives the core's reason the comparison is unavailable. | Desk |
 
 ### `GET /api/repos/{repo}/doc?path=<path>`
 
@@ -968,7 +971,7 @@ on the human there, and what is in motion. An unknown repository is `404`.
 | `waiting` | The needs-human items, the proposed plans and `threads_waiting`, counted |
 | `threads_waiting[] {identity, title}` | Live threads that hold work here and that T3 Code shows `waiting` |
 | `waiting_items[] {id, title}` | The first three things waiting on them: proposed plans, then needs-human items by priority |
-| `in_motion[] {id, title, stage, age_seconds, holder, live}` | Each started item, those whose holder is live first, then the most recently moved. `stage` is `building`, `in review <round>`, `changes requested` or `approved`, the round counting its submits in the last 60 days of history; `age_seconds` is since its latest step in that history, else since its branch's last commit; `holder` is its reviewer while it is in review, else its implementer, as `{identity, title}`, the title from `/api/thread` or `null`; `live` is whether that thread is live |
+| `in_motion[] {id, title, stage, age_seconds, holder, live}` | Each started item, those whose holder is live first, then the most recently moved. `stage` is `building`, `in review <round>`, `changes requested` or `approved` with its `approval_note` when present, the round counting its submits in the last 60 days of history; `age_seconds` is since its latest step in that history, else since its branch's last commit; `holder` is its reviewer while it is in review, else its implementer, as `{identity, title}`, the title from `/api/thread` or `null`; `live` is whether that thread is live |
 
 The history is read as `/api/history` reads it, and the page still gets an
 answer when it cannot be: the ages then come from the branches.
@@ -1020,7 +1023,7 @@ unknown repository is `404`, a `days` that is not a number `400`, and a
 | --- | --- |
 | `events[].commit`, `at`, `subject` | The commit, its committer time, and its subject |
 | `events[].kind`, `id` | From the subject: `planned` (`Plan mission <id>`), `plan_review` (`Review the plan of <id>, round <n>: <verdict>`), `started` (`Start <id>`), `submitted` (`Submit <id> ...`), `review` (`Review <id>, round <n>: <verdict>`), `merged` (`Merge <id>: ...` or `Merge <remote>/<id> ...`), `readied` (`Ready <id>, <id> ...`, one for each ID, in history from before items were open), `closed` (`Close <id> ...`), `dropped` (`Drop <id>`) and `led` (`Lead <id>`) |
-| `events[].round`, `verdict` | A review's round and its verdict as the subject words it, such as `changes requested`; otherwise `null` |
+| `events[].round`, `verdict` | A review's round and its verdict as the subject words it, such as `changes requested` or `conditionally approved`; otherwise `null` |
 | `events[].record`, `title` | `item` or `mission` and the record's title, where the repository holds the ID; otherwise `null` |
 
 ### `GET /api/checks?repo=<repo>&pr=<number>`
@@ -1057,7 +1060,7 @@ unknown repository is `404`.
 
 | Field | Given by |
 | --- | --- |
-| `items[] {id, title, status, mission, branch, holder, reviewer}` | Each entry in a started status (`actions::STARTED`), its status from the record that counts, which for a started item is its branch's, local or fetched; `branch` is the ref read; `holder` and `reviewer` are agents (`Entry::holder`, `Entry::reviewer`) |
+| `items[] {id, title, status, approval_note?, mission, branch, holder, reviewer}` | Each entry in a started status (`actions::STARTED`), its status from the record that counts, which for a started item is its branch's, local or fetched; `branch` is the ref read; `holder` and `reviewer` are agents (`Entry::holder`, `Entry::reviewer`) |
 | `items[].changed_at` | When `branch` last had a commit, from one `git for-each-ref` over the local and fetched branches, given 10 seconds; `null` where it cannot be read |
 | `missions[] {mission, lead}` | Each agreed mission with a started item (`in_progress`), and its lead as an agent |
 | `ready[]` | Up to five open items that can start now, needs-human ones included, as item rows, highest priority first, then by ID |

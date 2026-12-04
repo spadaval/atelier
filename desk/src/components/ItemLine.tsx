@@ -31,6 +31,7 @@ export function ItemLine({ repo, row, extra, after }: { repo: string; row: ItemR
         <span className="id">{row.id}</span>
         <span className="title">{row.title}</span>
         <span className="meta">
+          {row.approval_note ? <span className="tag review">{row.approval_note}</span> : null}
           {row.needs_human ? <span className="tag you">Needs you</span> : null}
           {row.branch ? (
             <span className="tag opt" title={`${row.branch.name}: ${row.branch.merged ? "merged" : "not merged yet"}`}>

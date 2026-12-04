@@ -7,7 +7,11 @@ import type { Status } from "./Status";
 /**
  * An item in a mission, in the inbox, or at the top of its own page.
  */
-export type ItemRow = { id: string, title: string, status: Status, priority: Priority, labels: Array<string>, needs_human: boolean, startable: boolean, blockers: Array<Blocker>,
+export type ItemRow = { id: string, title: string, status: Status,
+/**
+ * What an approved item still needs to discharge its conditions.
+ */
+approval_note?: string, priority: Priority, labels: Array<string>, needs_human: boolean, startable: boolean, blockers: Array<Blocker>,
 /**
  * Its blockers that are not done.
  */

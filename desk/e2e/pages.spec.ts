@@ -83,7 +83,9 @@ test("the Work tab groups items by status in lifecycle order, and a done item sh
   await expect(report).toContainText("The inbox route omits draft missions");
   await expect(report).not.toContainText("The history route has no owner");
   await expect(report).not.toContainText("The thread join splits identities on slashes");
-  await expect(report.locator(".findings > li")).toHaveCount(1);
+  await expect(report.getByRole("heading", { name: "Conditions met at merge" })).toBeVisible();
+  await expect(report).toContainText("Fixed in ab12345, no second review");
+  await expect(report.locator(".findings > li")).toHaveCount(2);
   await expectFits(page);
 });
 
@@ -161,6 +163,10 @@ test("the item page shows its goal, Done when ticks, report, reviews and blocker
   const finding = (title: string) => page.locator(".findings > li").filter({ hasText: title });
   await expect(finding("The inbox route omits draft missions")).toContainText("Fixed, confirmed in round 2");
   await expect(finding("The thread join splits identities on slashes")).toContainText("Withdrawn in round 2");
+  await expect(page.locator(".issue-main")).toContainText("Round 2: conditionally approved");
+  await expect(page.locator(".changed")).toContainText("Branch changes since approval: src/count.ts");
+  await expect(page.locator(".changed")).toContainText("Conflicts with the base: src/group.ts");
+  await expect(finding("Include loose items")).toContainText("Fixed in ab12345, no second review");
   await expect(finding("Drafts are in the inbox now")).toContainText("Confirms 1-aaaa.1 fixed");
   await expect(page.locator(".issue-main")).toContainText("fixed in 3333cccc");
   await expectReadableFinding(page, ".issue-main");

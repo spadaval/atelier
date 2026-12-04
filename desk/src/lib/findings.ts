@@ -1,6 +1,6 @@
 import type { FindingRow } from "../api/FindingRow";
 import type { Review } from "../api/Review";
-import { recommendationWords } from "./words";
+import { recommendationWords, shortCommit } from "./words";
 
 /** What became of a finding, in words, with the tone it shows in. */
 export type Fate = { words: string; tone: "" | "ok" | "bad" | "review" };
@@ -86,6 +86,11 @@ export function findingFates(reviews: Review[]): Map<string, Fate> {
   for (const p of all) {
     const f = p.finding;
     const end = lastCarrier(all, p);
+    const discharged = (end?.finding ?? f).discharged_in;
+    if (discharged) {
+      fates.set(f.name, { words: `Fixed in ${shortCommit(discharged)}, no second review`, tone: "ok" });
+      continue;
+    }
     fates.set(f.name, end ? carried(end) : f.was ? carrying(f, f.was) : first(f));
   }
   return fates;

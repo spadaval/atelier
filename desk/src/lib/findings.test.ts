@@ -45,6 +45,13 @@ describe("fixedInReview", () => {
     expect(fate(reviews, "2-bbbb.1")).toBe("Open, kept from 1-aaaa.1");
   });
 
+  it("shows a conditional fix on its kept finding and on the original without counting a reviewer confirmation", () => {
+    const reviews = [round(1, [finding("1-aaaa.1")]), round(2, [finding("2-bbbb.1", { was: "1-aaaa.1", now: "kept", discharged_in: "ab1234567890abcdef" })])];
+    expect(fixed(reviews)).toEqual([]);
+    expect(fate(reviews, "1-aaaa.1")).toBe("Fixed in ab123456, no second review");
+    expect(fate(reviews, "2-bbbb.1")).toBe("Fixed in ab123456, no second review");
+  });
+
   it("leaves out a finding a later round carries as decided", () => {
     const reviews = [round(1, [finding("1-aaaa.1")]), round(2, [finding("2-bbbb.1", { was: "1-aaaa.1", decided: "no_action" })])];
     expect(fixed(reviews)).toEqual([]);

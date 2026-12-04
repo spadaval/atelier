@@ -74,7 +74,7 @@ function RepoMotion({ repo, many, t3 }: { repo: MotionRepo; many: boolean; t3: T
                   <span className="id">{i.id}</span>
                   <span className="title">{i.title}</span>
                   <span className="meta">
-                    <span className="tag">{statusTitle(i.status)}</span>
+                    <span className="tag">{statusTitle(i.status, i.approval_note)}</span>
                     {i.branch ? <span className="tag opt mono">{i.branch}</span> : null}
                   </span>
                 </Link>

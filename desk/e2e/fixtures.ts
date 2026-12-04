@@ -440,7 +440,7 @@ export const items: Record<string, ItemPage> = {
         commit: "2222bbbb00000000000000000000000000000000",
         reviewers: ["codex-reviewer-2"],
         model: "gpt-6.1-sol",
-        verdict: "approve",
+        verdict: "conditional",
         created_at: at,
         findings: [
           {
@@ -467,11 +467,17 @@ export const items: Record<string, ItemPage> = {
             open: false,
             deferred: false,
           },
+          {
+            name: "2-bbbb.3", title: "Include loose items in the count", recommendation: "fix_now",
+            was: null, now: null, decided: null, settlement: null, text: null,
+            open: false, deferred: false, discharged_in: "ab12345",
+          },
         ],
-        changed_since: null,
+        changed_since: ["src/count.ts"],
+        comparison_conflicts: ["src/group.ts"],
       },
     ],
-    responses: [{ kind: "fixed", finding: "1-aaaa.1", commit: "3333cccc00000000000000000000000000000000" }],
+    responses: [{ kind: "fixed", finding: "2-bbbb.3", commit: "ab12345" }, { kind: "fixed", finding: "1-aaaa.1", commit: "3333cccc00000000000000000000000000000000" }],
   }),
   "atelier-uwxy": itemPage(building(), {
     read_from: "branch",

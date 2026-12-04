@@ -4,6 +4,7 @@
  * from the records' history (`GET /api/history`, from commit subjects, so
  * approximate); and whether a mission is under way.
  */
+import { statusName } from "./words";
 import type { HistoryEvent } from "../api/HistoryEvent";
 import type { ItemPage } from "../api/ItemPage";
 import type { ItemRow } from "../api/ItemRow";
@@ -34,7 +35,7 @@ export function stage(row: ItemRow, events: HistoryEvent[]): string {
     case "done":
       return events.some((e) => e.id === row.id && e.kind === "merged") ? "merged" : "done";
     default:
-      return row.status.replaceAll("_", " ");
+      return statusName(row.status, row.approval_note);
   }
 }
 
@@ -56,6 +57,11 @@ export function span(ms: number): string {
 
 /** One line of the progress log. `waited` marks a step the human took or an item that needs a human. */
 export type Entry = { at: string; text: string; id: string; waited: boolean; tone: string };
+
+function reviewTone(verdict: HistoryEvent["verdict"]): string {
+  if (verdict === "conditionally approved") return "review";
+  return verdict === "approved" ? "ok" : "bad";
+}
 
 /**
  * The progress log of mission `missionId`, newest first: a line for each
@@ -80,7 +86,7 @@ export function logEntries(missionId: string, items: ItemRow[], events: HistoryE
         one("Mission planned", "plain");
         break;
       case "plan_review":
-        one(`Plan review ${e.round}: ${e.verdict}`, e.verdict === "approved" ? "ok" : "bad");
+        one(`Plan review ${e.round}: ${e.verdict}`, reviewTone(e.verdict));
         break;
       case "started":
         one(`Started ${e.id}`, "run");
@@ -89,7 +95,7 @@ export function logEntries(missionId: string, items: ItemRow[], events: HistoryE
         one(`Submitted ${e.id} for review`, "review");
         break;
       case "review":
-        one(`Review ${e.round} of ${e.id}: ${e.verdict}`, e.verdict === "approved" ? "ok" : "bad");
+        one(`Review ${e.round} of ${e.id}: ${e.verdict}`, reviewTone(e.verdict));
         break;
       case "merged":
         one(plan ? "Plan merged: mission agreed" : `Merged ${e.id}`, "ok");

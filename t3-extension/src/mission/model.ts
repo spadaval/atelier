@@ -170,12 +170,14 @@ export function summary(page: MissionPage, workers: Worker[]): { work: string; w
   const of = (...statuses: string[]) => items.filter((i) => statuses.includes(i.status)).length;
   const building = of("building", "changes_requested");
   const review = of("in_review");
-  const merging = of("approved");
+  const conditional = items.filter((i) => i.status === "approved" && i.approval_note).length;
+  const merging = of("approved") - conditional;
   const work: string[] = [];
   // The first part names the items; the rest say only how many: "three items are being built and one is merging".
   const part = (n: number, what: string) => work.push(`${work.length ? count(n, "is", "are") : count(n, "item is", "items are")} ${what}`);
   if (building) part(building, "being built");
   if (review) part(review, "in review");
+  if (conditional) part(conditional, "approved with open conditions");
   if (merging) part(merging, "merging");
   const workText = work.length ? `${capital(list(work))}.` : "No item is being built, reviewed or merged.";
   const waitingItems = items.filter((i) => i.needs_human && i.status !== "done").length;
@@ -238,7 +240,7 @@ export function mergedItems(page: MissionPage, events: HistoryEvent[]): ItemRow[
   return page.items.filter((i) => i.status === "done").sort((a, b) => (mergedAt(events, b.id) ?? "").localeCompare(mergedAt(events, a.id) ?? ""));
 }
 
-export type Stage = "building" | "review" | "merging";
+export type Stage = "building" | "review" | "conditional" | "merging";
 export type Span = { stage: Stage; from: number; to: number };
 /** An item's lane: its spans over time, its review rounds, and how long it took from its first step to its merge or its drop. */
 export type Lane = { item: ItemRow; spans: Span[]; rounds: number; took: number | null; dropped: boolean };
@@ -273,7 +275,8 @@ export function lane(item: ItemRow, events: HistoryEvent[], end: number): Lane {
     } else if (e.kind === "review") {
       rounds = Math.max(rounds + 1, e.round ?? 0);
       close(at);
-      open = { stage: e.verdict === "approved" ? "merging" : "building", from: at };
+      const stage = e.verdict === "conditionally approved" ? "conditional" : e.verdict === "approved" ? "merging" : "building";
+      open = { stage, from: at };
     } else if (e.kind === "merged" || e.kind === "dropped") {
       // A dropped item's work ends when it was dropped, not at the mission's close.
       close(at);

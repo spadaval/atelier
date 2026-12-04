@@ -85,6 +85,13 @@ In order of importance:
   published yet, stopped, or done. Each item not started says that it can
   start now or what it cannot start until. A proposed plan has "Stop this
   plan"; an agreed mission shows the commands that stop it.
+- **An item's reviews** show whether a reviewer approved it, approved it
+  conditionally, or asked for changes. An approved item with open conditions
+  says how many fixes remain and how many wait on the lead. After merge, each
+  discharged finding names its fix commit. Findings confirmed by a later
+  reviewer name that round. The approving review lists branch changes since
+  approval, excluding clean base merges, and identifies any paths where the
+  comparison conflicted. These changes are informational.
 - **A mission's history** is served at
   `GET /api/repos/{repo}/missions/{id}/history` (M5), read from the records
   as `atelier log` reads it: when the plan was written, merged and amended,
@@ -133,14 +140,14 @@ settled on in a spike on 2026-11-16:
   components, from the Desk's reads; it replaces mission control, which the
   extension no longer opens. While the mission runs it answers whether it
   needs them and whether it is getting there: one sentence on how many
-  items are being built, in review and merging and what waits on them;
+  items are being built, in review, approved with open conditions or merging;
   *Needs you*, each item labelled needs-human and each thread waiting on a
   person or quiet for 30 minutes, with the button that deals with it; *At
   work*, each other live thread with its latest line; and the items not
   started, each saying it can start or what it waits on, the merged ones
   and the Outcome, each folded to a line. Once
   done it shows the Result as written, a lane per item over time from the
-  plan's merge to the close, and the merged items with the most review
+  plan's merge to the close, including time after a conditional verdict, and the merged items with the most review
   rounds first, each opening its pull request. It has no log of the
   mission's steps. A proposed plan's title opens its record page instead.
   The Desk's own mission control page stays until the release that draws

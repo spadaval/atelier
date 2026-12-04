@@ -7,6 +7,7 @@ import { Identity, ThreadTitle } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
 import { Empty, ErrorBanner, FetchedNote, Skeleton } from "../components/ui";
 import { api, to, useData } from "../lib/api";
+import { verdictWords } from "../lib/words";
 
 /** One side of a disagreement: its thread and the model behind it, where known. */
 function SideMark({ side, role }: { side: Side | null; role: string }) {
@@ -81,7 +82,7 @@ function RepoDisputed({ repo, many }: { repo: DisputedRepo; many: boolean }) {
               {p.reviews.map((r, at) => (
                 <span key={r.name}>
                   {at > 0 ? "; " : null}
-                  {r.verdict === "approve" ? "Approved" : "Changes asked"}, <SideMark side={r.reviewer} role="by" />
+                  {verdictWords[r.verdict][0].toUpperCase() + verdictWords[r.verdict].slice(1)}, <SideMark side={r.reviewer} role="by" />
                 </span>
               ))}
             </span>

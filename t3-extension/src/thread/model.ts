@@ -35,10 +35,10 @@ const CLOSED = new Set<string>(["done", "dropped"]);
 export const closed = (status: string) => CLOSED.has(status);
 
 /** A status as the CLI names it: `in review`, not `in_review`. */
-export const statusName = (status: string) => status.replaceAll("_", " ");
+export const statusName = (status: string, note?: string) => [status.replaceAll("_", " "), note].filter(Boolean).join(", ");
 /** The same, starting with a capital. */
-export const statusTitle = (status: string) => {
-  const name = statusName(status);
+export const statusTitle = (status: string, note?: string) => {
+  const name = statusName(status, note);
   return name.charAt(0).toUpperCase() + name.slice(1);
 };
 /** `5 open, 1 building`: a mission's items per status, as one line. */
