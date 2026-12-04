@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-0c7j
 title: Update Desk and T3 extension for advisory plan reviews and answered plan findings
-status: changes_requested
+status: in_review
 mission: atelier-wrwr
 labels: []
 priority: high
@@ -38,7 +38,7 @@ The Desk now says whether each change to a plan can merge, in `merge`'s terms, a
 
 The API changes only add fields: `standing` on a proposed plan, `plan_changes` on a mission page, `answer` on a finding and `declined` on Disputed. An extension from before this change reads the new Desk as before, and the new extension shows no plan sentences against an older Desk.
 
-The rule is core's. `plan_changes` in `crates/atelier-desk/src/read.rs` finds each branch that changes a plan and asks `PlanChange::read(..).standing(..)` for the round, which verdicts count, the answers and readiness. One step is restated: which branches change a plan and whether as an amendment. `merge`'s function for it, `plans_changed`, is private to `atelier-cli`, outside this item's Scope, so the Desk composes the same core calls (`plan_diff` from the branch's fork). atelier-lmwb, filed on this branch, moves that function into core so both call it.
+The rule is core's. `plan_changes` in `crates/atelier-desk/src/read.rs` finds each branch that changes a plan and asks `PlanChange::read(..).standing(..)` for the round, which verdicts count, the answers and readiness. One step is restated: which branches change a plan and whether as an amendment. `merge`'s function for it, `plans_changed`, is private to `atelier-cli`, outside this item's Scope, so since round 3 the Desk follows it step for step, branch by branch. atelier-lmwb, filed on this branch, moves that function into core so both call it.
 
 Amendment detection changed with it. Before, an agreed mission's own unmerged branch counted as an amendment whatever it held. Now a branch amends only when it changes the plan, as `merge` reads it, and any branch can. An own branch that changes the record and none of the plan, such as the lead, is listed as a changed record.
 
@@ -51,12 +51,21 @@ Round 2 fixed the six findings of review 1-j3yp. They shared one cause: the page
 - A proposed row shows the mission as the branch making the change holds it, so two amendments keep their own titles and branches.
 - The proposed banner, the desktop notification and `docs/product/desk.md` no longer ask for two approvals. The banner says what the merge waits for, or that the plan can merge now.
 
+Round 3 fixed the four findings review 2-qyuq left open.
+
+- `plan_changes` goes through each unmerged branch as `plans_changed` does: the missions of each item the branch touches, as its fork and its tip hold the item, with agreement read at the fork. An item moved into a draft changes that draft's plan, and so does an item edited on a branch that forked before the base agreed the plan. Proposed and Mission call the one function and list the same changes. In a scratch repository `atelier status` named the same missions on `backlog/move`, `backlog/item` and `backlog/later` as the new test asserts.
+- A plan finding the planner owes an answer is open until it is answered by name, and says "Open, no answer from the planner". An answer to a later round's finding stays on that finding. Plan findings have their own fate rule in `desk/src/lib/findings.ts`; an item's findings read as before.
+- A proposed plan's banner follows the standing of the branch its page is read from. A plan proposed on an item's branch is told `merge` refuses it there, and not that reviews would merge it. A branch named for an ID that is no item or mission is refused too, as `merge` does.
+- Disputed keeps each decline with the record that supplies it, so a decline on an amendment's branch is that branch's planner's. A branch adds only what it holds beyond its fork from the base, so a stale branch brings back nothing the base has since changed.
+
+One cost: the mission page now reads every item's branches a second time (`Repo::everything`), because a branch can change a plan through an item the mission does not hold on the base.
+
 Verified on this branch's head:
 
 - `cargo fmt -- --check`: clean.
 - `cargo clippy --all-targets --locked -- -D warnings`: clean.
-- `cargo nextest run --locked -p atelier-desk`: 78 passed, 0 skipped. Five are new, in `crates/atelier-desk/tests/plans.rs`: a proposal from no review to merged with a later round keeping a declined finding, an amendment on a backlog branch, two retitled amendments with a decline on one, a plan change on an item's branch, and an item-only change to a draft and to an agreed mission.
-- `desk/`: `pnpm install --frozen-lockfile`, `pnpm typecheck` clean, `pnpm test` 68 passed in 11 files, `pnpm build` built, `pnpm e2e` 140 passed.
+- `cargo nextest run --locked -p atelier-desk`: 81 passed, 0 skipped. Eight are new, in `crates/atelier-desk/tests/plans.rs`. Round 3 added three and extended one: an item moved into a draft and an item edited before the base agreed the plan, a finding open until answered by name, a decline credited to its branch's planner with a stale branch declining nothing anew, and a proposal and a no-record branch refused beside the item-branch amendment.
+- `desk/`: `pnpm install --frozen-lockfile`, `pnpm typecheck` clean, `pnpm test` 71 passed in 11 files, `pnpm build` built, `pnpm e2e` 140 passed.
 - `t3-extension/`: `pnpm install --frozen-lockfile`, `pnpm typecheck` clean, `pnpm build` built, and `ATELIER_DESK=$PWD/target/debug/atelier-desk BROWSER=/usr/bin/google-chrome node t3-extension/run-tests.mjs` after `cargo build --locked -p atelier-desk -p atelier-cli`: all 7 test files passed. The run names the binary with `ATELIER_DESK`, because `run-tests.mjs` reads `DESK` as the URL of a running Desk, not a path.
 - `target/debug/atelier check`: exit 0, every record valid (306 items, 20 missions), with the three existing empty Why sections reported as before.
 
@@ -70,3 +79,7 @@ Nothing was installed: the extension in T3 Code and the Desk on this host are as
 - 1-j3yp.4: fixed in d32565c47ba84244c94f4347d4138f98ce39764b
 - 1-j3yp.5: fixed in d32565c47ba84244c94f4347d4138f98ce39764b
 - 1-j3yp.6: fixed in d32565c47ba84244c94f4347d4138f98ce39764b
+- 2-qyuq.4: fixed in 5f96070b075eb0dc0d6b92e08ae4edf105d88f0c
+- 2-qyuq.5: fixed in 5f96070b075eb0dc0d6b92e08ae4edf105d88f0c
+- 2-qyuq.7: fixed in 5f96070b075eb0dc0d6b92e08ae4edf105d88f0c
+- 2-qyuq.8: fixed in 5f96070b075eb0dc0d6b92e08ae4edf105d88f0c
