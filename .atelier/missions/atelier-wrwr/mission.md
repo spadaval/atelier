@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-wrwr
 title: 'Reduce workflow friction: advisory plan re-reviews, atelier respond, auto-trim, and one-shot backlog publish'
-status: open
+status: done
 labels: []
 lead: mcp:2f4dbf46-fddc-4eca-957f-550dbb976175
 planners:
@@ -67,3 +67,49 @@ Once all 7 items merge, the lead files and merges a closing version-bump (`0.9.0
 - **Lead authority:** May refine later items' `Done when` checklists as earlier items land (`roles/lead.md`), settle review disputes within `decisions.md`, and file follow-up items for discoveries outside scope. Any reversal of a human decision in `decisions.md` returns to Sumeet.
 
 ## Result
+
+Mission `atelier-wrwr` is complete. All 8 mission items (the 7 planned items plus closing version-bump item `atelier-1luf`), along with follow-up CLI help-alignment item `atelier-nk2b`, were implemented, independently cross-lab reviewed, verified end to end at `f57ccfaa0`, and merged to `master`.
+
+### Merged Items
+
+1. **`atelier-s2ho`** (PR #328, `d1f3535ec`, Claude impl / Codex R1 approve): Reuses passing ancestor CI runs on item branches across `.atelier/items/` and `.atelier/missions/` diffs (excluding `config.toml`) and skips Atelier's CI workflow wait on record-only merges while keeping local merged-tree `atelier check` mandatory.
+2. **`atelier-7xbs`** (PR #329, `7eea7358d`, Codex impl / Claude R1 conditional): Auto-trims trailing horizontal spaces and trailing blank lines in `.atelier/` Markdown records on write and on branch-changed records at `submit`/`publish` (`verdict` trims only its own files), without dirtying untouched legacy files or tripping post-approval requirements checks.
+3. **`atelier-s3s8`** (PR #331, `a373c27e8`, Claude impl / Codex R1 changes, R2 conditional): Adds `atelier respond <finding>` for item findings (`### Responses`, `--fixed` defaulting to `HEAD`, `--rebutted`, `--not-built`) and plan findings (`## Plan responses`, `--fixed`, `--declined`) with immediate validation and single-quoted CLI examples.
+4. **`atelier-gwq5`** (PR #330, `e4476cfee`, Codex impl / Claude R1 changes, R2 approve): Adds one-shot `atelier publish` (`lead`, `set`, `drop`, `close <item>`) + bare `atelier publish` on backlog branches with `--resume`, targeted merge-checkout cleanup, ownership-based post-merge sweep, dry-run-by-default `atelier prune [--apply]`, and honest pile-up reporting in `status`.
+5. **`atelier-wurt`** (PR #332, `0df5c9f10`, Codex impl / Claude R1 conditional): Makes round-2+ plan reviews strictly advisory, merges new missions after 2 completed distinct non-planner round-1 verdicts + answered round-1 `fix now` findings (`ATELIER_SKIP`-skippable), removes plan staleness and `two-split-rounds`, lightens post-merge plan amendments to 1 independent review + finding answers with a non-skippable `mission.md` deletion guard, and updates `status`, `show`, `merge`, and `list --disputed`.
+6. **`atelier-l95v`** (PR #333, `9a7037557`, Codex impl / Claude R1 conditional): Aligns `docs/product.md`, `docs/design.md` (revising the 2026-11-13 decisions with empirical evidence from `decisions.md`), `docs/product/agent-factory.md`, `AGENTS.md`, `README.md`, `skills/agent-factory/` (keeping `roles/reviewer.md` lean), and deterministic eval scenarios in `evals/agent-factory/`.
+7. **`atelier-0c7j`** (PR #334, `b97aee554`, Claude impl / Codex R1 changes, R2 changes, R3 conditional): Updates `atelier-desk`, `desk/`, `t3-extension/`, and Desk docs for advisory plan reviews, Proposed/Mission readiness, closed answered plan findings, Disputed declined plan findings, and core-aligned amendment detection.
+8. **`atelier-1luf`** (PR #337, `f57ccfaa0`, Codex impl / Claude R1 approve): Bumps workspace version `0.9.0` → `0.10.0` (`atelier-desk` stays `0.0.0`) and adds the `[0.10.0]` release and rollout entry to `CHANGELOG.md`.
+- **Related follow-up also merged:** **`atelier-nk2b`** (PR #335, `9cd9491eb`, Codex impl / Claude R1 conditional), filed during `atelier-l95v` review to align stale `start --help`, `submit --help`, and post-write next-step CLI guidance.
+
+### Review Pace & Disputes
+
+- **Review pace** (from `atelier status` at `f57ccfaa0`): **12 rounds for 8 items (5 merged on a conditional approval, with no further round), 1.5 rounds/item**; a reviewer took **4m median / 9m max** per round; verdict-to-verdict took **9m median / 17m max**; later rounds found **4 new findings, 3 to fix now**.
+- **Plan round-2 split (`2-10lb` / `2-ui1r`):** Resolved in round 3 (`3-5oe7` and `3-dkfo` both approved) after refining the plan per `decisions.md`.
+- **Follow-up items filed during the mission:** `atelier-gl2y` (filed in `atelier-gwq5` R2), `atelier-lmwb` (filed in `atelier-0c7j` to move `plans_changed` into `atelier-core`), and `atelier-nk2b` (already implemented and merged).
+
+### Assembled End-to-End Verification at `f57ccfaa0`
+
+Verified in a fresh, read-only independent Codex worktree at `f57ccfaa0` (every command exited `0`):
+- `cargo fmt -- --check`, `cargo clippy --all-targets --locked -- -D warnings`, `cargo metadata --locked --format-version 1`, and `cargo build --locked --workspace`: all passed; checkout CLI reports `atelier 0.10.0`, `atelier-desk` remains `0.0.0`, and installed `~/.cargo/bin/atelier` remained untouched at `0.8.0`.
+- `TMPDIR=/tmp cargo nextest run --locked --workspace`: **565 passed, 1 skipped** (opt-in 200-branch timing test), **0 failed** (including **81/81** `atelier-desk` tests).
+- `desk/`: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` (**71/71 passed** across 11 files), `pnpm build`, and `pnpm e2e` (**140/140 Playwright tests passed**).
+- `t3-extension/`: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm build`, and `ATELIER_DESK="$PWD/target/debug/atelier-desk" BROWSER=/usr/bin/google-chrome node t3-extension/run-tests.mjs` (**7/7 test files passed**).
+- `TMPDIR=/tmp ./evals/agent-factory/test.sh target/debug/atelier`: **594 passed, 4 skipped** (controls without lean reference), **0 failed** across 47 scenarios.
+- `target/debug/atelier check`: **308 items, 20 missions, and `config.toml` valid**.
+- `target/debug/atelier prune` (dry-run only): cleanly listed **24 eligible worktrees and 5 landed local branches** with preservation reasons for protected/active resources.
+- Authority checks: no `v0.10.0` tag locally or on `origin`, no host binaries/Desk/extension installed, no live `prune --apply` executed, clean `git status`.
+
+### Rollout Plan (`0.9.0` → `0.10.0`)
+
+- **Version & changelog:** Workspace is at `0.10.0` (`atelier-desk` stays `0.0.0`) with full rollout instructions in `CHANGELOG.md` (`f57ccfaa0`).
+- **Backwards compatibility:** `0.10.0` adds zero record-schema breaks for `0.9.0` or `0.8.0` readers and repo CI pins (such as `astromech`) — both `0.8.0` and `0.9.0` binaries were verified reading `## Plan responses` written by `0.10.0`. Upgrading directly from `0.8.0` still inherits `0.9.0`'s reader-first requirement for `verdict: conditional`.
+- **Host upgrade order (action for Sumeet on this machine):** Because `/home/supadava/projects/atelier` is already on `master` at `f57ccfaa0` and this host's symlinked `skills/agent-factory/` points into it, agents on this host already read the updated skill naming `atelier respond`, `atelier publish`, and `atelier prune` while `~/.cargo/bin/atelier` is still `0.8.0`. Recommended order now that `atelier-wrwr` is closed:
+  1. Install `atelier 0.10.0`: `cargo install --path crates/atelier-cli --locked` from `/home/supadava/projects/atelier`.
+  2. Reinstall the Desk (`desk/service/install.sh`) and T3 Code extension (`cd t3-extension && pnpm install --frozen-lockfile && pnpm build && python3 install.py`) together from `master` so the Desk reads `verdict: conditional` and shows the new plan readiness and closed-finding views.
+  3. Optionally run `atelier prune` and then `atelier prune --apply` in `/home/supadava/projects/atelier` to clear the 24 stale clean worktrees and 5 landed local branches.
+  4. When ready, cut and push the `v0.10.0` release tag and settle `atelier-pv58` / `atelier-f2ii`.
+
+### Explicitly Unproven at Mission Close
+
+Per `## Authority` and `## Success criteria`, the following remain outside this mission and unproven at close: installing new CLI/Desk/extension artifacts on the host, cutting or pushing a release tag, modifying external repositories (`astromech`), running `atelier prune --apply` on `/home/supadava/projects/atelier`, and running paid live LLM evals.
