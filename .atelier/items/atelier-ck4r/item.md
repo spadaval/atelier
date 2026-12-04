@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ck4r
 title: Update eval harness graders and add deterministic conditional-approval scenarios
-status: in_review
+status: approved
 mission: atelier-m17y
 labels: []
 priority: medium
