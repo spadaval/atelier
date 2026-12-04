@@ -20,6 +20,7 @@ import type { MissionRow } from "../src/api/MissionRow";
 import type { MissionsResponse } from "../src/api/MissionsResponse";
 import type { LiveThread } from "../src/api/LiveThread";
 import type { MotionResponse } from "../src/api/MotionResponse";
+import type { PlanStanding } from "../src/api/PlanStanding";
 import type { ProposedResponse } from "../src/api/ProposedResponse";
 import type { RecordName } from "../src/api/RecordName";
 import type { ReposResponse } from "../src/api/ReposResponse";
@@ -218,6 +219,25 @@ export const z4cr: MissionPage = {
   items: z4crItems,
   threads: z4crAgents,
   t3,
+  // An amendment of the agreed plan, on a backlog branch: its one review is in, and one finding has no answer.
+  plan_changes: [
+    {
+      branch: "origin/backlog/amend-z4cr",
+      amendment: true,
+      round: 3,
+      reviews: [
+        { name: "3-am3d", reviewer: "grok-reviewer", verdict: "changes", not_counted: null },
+        { name: "3-pl4n", reviewer: "planner-thread", verdict: "approve", not_counted: "its reviewer is a planner of the mission" },
+      ],
+      counted: 1,
+      required: 1,
+      fixed: 1,
+      declined: [{ name: "3-am3d.2", title: "Keep the feed out of scope", reason: "The feed is the next mission's" }],
+      unanswered: [{ name: "3-am3d.3", title: "Say who runs the cutover" }],
+      changed: ["its Scope"],
+      ready: false,
+    },
+  ],
   plan_reviews: [
     {
       name: "plan-r1",
@@ -264,11 +284,96 @@ export const z4cr: MissionPage = {
           open: false,
           deferred: false,
         },
+        // Raised by the round that only advised, and closed by the planner's answers.
+        {
+          name: "2-pl4n.2",
+          title: "The Outcome names no host",
+          recommendation: "fix_now",
+          was: null,
+          now: null,
+          decided: null,
+          settlement: null,
+          text: "Say which host.",
+          open: false,
+          answer: { kind: "fixed", commit: "0f1e2d3c4b5a69788796a5b4c3d2e1f001234567" },
+          deferred: false,
+        },
+        {
+          name: "2-pl4n.3",
+          title: "Add a database",
+          recommendation: "fix_now",
+          was: null,
+          now: null,
+          decided: null,
+          settlement: null,
+          text: null,
+          open: false,
+          answer: { kind: "declined", reason: "Records are the store" },
+          deferred: false,
+        },
+      ],
+      changed_since: null,
+    },
+    // A later round, which advises: it keeps the finding the planner declined, and the plan merged so.
+    {
+      name: "plan-r3",
+      round: 3,
+      commit: "0def5678c0ffee00000000000000000000000000",
+      reviewers: ["codex-reviewer-3"],
+      model: "gpt-6.1-sol",
+      verdict: "changes",
+      created_at: at,
+      findings: [
+        {
+          name: "3-pl4n.1",
+          title: "The database is still missing",
+          recommendation: "fix_now",
+          was: "2-pl4n.3",
+          now: "kept",
+          decided: null,
+          settlement: null,
+          text: null,
+          open: true,
+          deferred: false,
+        },
       ],
       changed_since: null,
     },
   ],
 };
+
+/** atelier-295u's first round: both verdicts count, one finding is fixed and one waits for its planner's answer. */
+const round295u: PlanStanding = {
+  branch: "origin/atelier-295u",
+  amendment: false,
+  round: 1,
+  reviews: [
+    { name: "1-aaaa", reviewer: "codex-reviewer", verdict: "approve", not_counted: null },
+    { name: "1-bbbb", reviewer: "grok-reviewer", verdict: "changes", not_counted: null },
+  ],
+  counted: 2,
+  required: 2,
+  fixed: 1,
+  declined: [],
+  unanswered: [{ name: "1-bbbb.2", title: "The checklist has no owner" }],
+  changed: [],
+  ready: false,
+};
+/** A plan no reviewer has read, and an amendment whose one review is in with nothing to answer. */
+const unreviewed = (branch: string): PlanStanding => ({ ...round295u, branch, reviews: [], counted: 0, fixed: 0, unanswered: [] });
+/** A first round split between approve and changes, with every finding answered: it can merge. */
+const readySplit: PlanStanding = { ...round295u, branch: "origin/atelier-pr0x", fixed: 1, declined: [{ name: "1-bbbb.2", title: "The checklist has no owner", reason: "The lead owns it" }], unanswered: [], ready: true };
+/** A change to an agreed plan on a started item's branch: reviewed, and refused by `merge` there all the same. */
+const onItemBranch: PlanStanding = {
+  ...unreviewed("origin/atelier-u1ko"),
+  amendment: true,
+  round: 2,
+  counted: 1,
+  required: 1,
+  reviews: [{ name: "2-u1ko", reviewer: "codex-reviewer", verdict: "approve", not_counted: null }],
+  refused: "It is on the branch of item atelier-u1ko, and an item's branch changes no plan: `atelier merge` refuses it there, whatever its reviews. An amendment goes on a backlog branch.",
+};
+const amendment: PlanStanding = { ...unreviewed("origin/atelier-g6rp"), amendment: true, counted: 1, required: 1, ready: true, reviews: [{ name: "4-g6rp", reviewer: "codex-reviewer", verdict: "approve", not_counted: null }], round: 4 };
 
 /** atelier-295u's plan: proposed on its branch, with a pull request and a split first round. */
 export const planPr = { number: 412, url: "https://github.com/spadaval/atelier/pull/412", state: "OPEN" };
@@ -317,6 +422,7 @@ for (const [id, title, state, items, more] of otherMissions) {
     threads: id === "atelier-qr5s" ? [{ identity: codexChild, role: "reviewer", item: "atelier-u1ko", thread: null }] : [],
     t3: id === "atelier-qr5s" ? unreachable : t3,
     plan_reviews: [],
+    plan_changes: id === "atelier-295u" ? [round295u] : id === "atelier-g6rp" ? [amendment] : id === "atelier-pr0x" ? [readySplit] : id === "atelier-qr5s" ? [onItemBranch] : proposed ? [unreviewed(`origin/${id}`)] : [],
   };
 }
 
@@ -569,8 +675,9 @@ export const proposed: ProposedResponse = {
       error: null,
       fetched,
       plans: [
-        ...["atelier-295u", "atelier-k9rf"].map((id) => ({ mission: missionPages[id].mission, amends: false, pull_request: missionPages[id].pull_request, round: missionPages[id].round })),
-        { mission: { ...missionPages["atelier-g6rp"].mission, branch: "origin/atelier-g6rp" }, amends: true, pull_request: null, round: null },
+        ...["atelier-295u", "atelier-k9rf"].map((id) => ({ mission: missionPages[id].mission, amends: false, pull_request: missionPages[id].pull_request, round: missionPages[id].round, standing: missionPages[id].plan_changes[0] })),
+        { mission: { ...missionPages["atelier-g6rp"].mission, branch: "origin/atelier-g6rp" }, amends: true, pull_request: null, round: null, standing: amendment },
+        { mission: { ...missionPages["atelier-qr5s"].mission, branch: "origin/atelier-u1ko" }, amends: true, pull_request: null, round: null, standing: onItemBranch },
       ],
       changes: [
         {
@@ -649,6 +756,16 @@ export const disputed: DisputedResponse = {
             { name: "1-aaaa", reviewer: { identity: "codex-reviewer", model: "gpt-6.1-sol", provider: null, link: null }, verdict: "approve" },
             { name: "1-bbbb", reviewer: { identity: "grok-reviewer", model: null, provider: null, link: null }, verdict: "changes" },
           ],
+        },
+      ],
+      declined: [
+        {
+          mission: "atelier-z4cr",
+          finding: "2-pl4n.3",
+          title: "Add a database",
+          reason: "Records are the store",
+          raised_by: { identity: "codex-reviewer-2", model: "gpt-6.1-sol", provider: null, link: null },
+          planner: { identity: "planner-thread", model: null, provider: null, link: null },
         },
       ],
     },

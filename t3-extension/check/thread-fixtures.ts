@@ -13,7 +13,7 @@ import type { RecordName } from "../../desk/src/api/RecordName";
 import type { ThreadInfo } from "../../desk/src/api/ThreadInfo";
 import type { Tie } from "../../desk/src/api/Tie";
 import { paths } from "../src/thread/model";
-import { agent, item, minutes, mission, NOW, REPO } from "./mission-fixtures";
+import { agent, item, minutes, mission, NOW, REPO, standing } from "./mission-fixtures";
 
 export { NOW, REPO };
 
@@ -53,10 +53,12 @@ const led = mission("atelier-tlm1", "Draw the extension's pages natively", "open
   agent("thread:tl-review", "reviewer", "atelier-tl01", true),
   agent("thread:tl-impl2", "implementer", "atelier-tl02", false),
 ]);
-// A plan proposed on its branch: its record stores `open`, its read says `proposed`.
+// A plan proposed on its branch: its record stores `open`, its read says `proposed`. One of its two
+// first-round verdicts counts so far, and two of that round's findings have no answer.
 const plan = mission("atelier-tpm1", "Schedule the gardener daily", "open", [item("atelier-tp01", "Write the schedule", "open")], []);
 plan.mission.state = "proposed";
 plan.mission.in_progress = false;
+plan.plan_changes = [standing("origin/atelier-tpm1", false, 1, 2)];
 
 export const scenarios: Record<string, Scenario> = {
   "implements-item": {

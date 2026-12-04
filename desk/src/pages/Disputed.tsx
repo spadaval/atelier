@@ -22,12 +22,12 @@ function SideMark({ side, role }: { side: Side | null; role: string }) {
 
 function RepoDisputed({ repo, many }: { repo: DisputedRepo; many: boolean }) {
   const name = repo.repo;
-  const none = repo.rebuttals.length === 0 && repo.plans.length === 0;
+  const count = repo.rebuttals.length + repo.declined.length + repo.plans.length;
   return (
     <section className="inbox-repo" aria-label={name}>
       {many ? (
         <h2 className="repo-title">
-          <Link to={to.repo(name)}>{name}</Link> <span className="tally">{repo.rebuttals.length + repo.plans.length}</span>
+          <Link to={to.repo(name)}>{name}</Link> <span className="tally">{count}</span>
         </h2>
       ) : null}
       {repo.error ? (
@@ -36,7 +36,7 @@ function RepoDisputed({ repo, many }: { repo: DisputedRepo; many: boolean }) {
             {name} cannot be read: {repo.error}
           </span>
         </div>
-      ) : none ? (
+      ) : count === 0 ? (
         <div className="list">
           <Empty title="Nothing is disputed here." />
         </div>
@@ -65,6 +65,22 @@ function RepoDisputed({ repo, many }: { repo: DisputedRepo; many: boolean }) {
                       {j.judged[0].toUpperCase() + j.judged.slice(1)} in {j.finding}, <SideMark side={j.reviewer} role="by" />
                     </span>
                   ))}
+            </span>
+          </span>
+        </div>
+      ))}
+      {repo.declined.map((d) => (
+        <div key={`${d.mission}/${d.finding}`} className="qline" data-testid="declined">
+          <span className="glyph">
+            <Target size={15} aria-hidden />
+          </span>
+          <span className="grow">
+            <Link to={to.mission(name, d.mission)} className="q">
+              Plan of <span className="mono">{d.mission}</span>/{d.finding}: {d.title}
+            </Link>
+            <span className="sub">Declined: {d.reason}</span>
+            <span className="sub">
+              <SideMark side={d.raised_by} role="Raised by" /> · <SideMark side={d.planner} role="declined by" />
             </span>
           </span>
         </div>
@@ -105,8 +121,8 @@ export function DisputedPage() {
         <div>
           <h1>Disputed</h1>
           <p className="lede">
-            Each finding an implementer rebutted, with what the next round's reviewer made of it, and each plan-review round whose reviewers disagreed. Nothing here waits on you; it shows where two models
-            saw a change differently.
+            Each finding an implementer rebutted, with what the next round's reviewer made of it, each plan-review finding its planner declined, and each plan-review round whose reviewers disagreed. Nothing
+            here waits on you; it shows where two models saw a change differently.
           </p>
         </div>
       </div>

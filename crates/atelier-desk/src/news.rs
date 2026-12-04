@@ -198,7 +198,7 @@ pub fn words(event: &NewsEvent) -> (String, String) {
         NewsKind::Proposed => (
             format!("Plan proposed: {}", event.title),
             format!(
-                "Mission {} in {} is proposed and under plan review. It merges once two reviewers approve; stop it from its page if it should not.",
+                "Mission {} in {} is proposed and under plan review. It merges once two reviewers have given a verdict and its planner has answered their findings; stop it from its page if it should not.",
                 event.mission, event.repo
             ),
         ),

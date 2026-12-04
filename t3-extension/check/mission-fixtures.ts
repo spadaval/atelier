@@ -5,6 +5,7 @@ import type { HistoryEvent } from "../../desk/src/api/HistoryEvent";
 import type { ItemPage } from "../../desk/src/api/ItemPage";
 import type { ItemRow } from "../../desk/src/api/ItemRow";
 import type { MissionPage } from "../../desk/src/api/MissionPage";
+import type { PlanStanding } from "../../desk/src/api/PlanStanding";
 import type { ThreadInfo } from "../../desk/src/api/ThreadInfo";
 import { paths } from "../src/mission/model";
 
@@ -73,6 +74,7 @@ export function mission(id: string, title: string, status: MissionPage["mission"
     documents: [],
     items,
     plan_reviews: [],
+    plan_changes: [],
     threads,
     t3: { reachable: true, age_seconds: 5, error: null },
     fetched: { at: minutes(1), error: null } as unknown as MissionPage["fetched"],
@@ -96,6 +98,24 @@ function itemPage(row: ItemRow, pr: ItemPage["pull_request"]): ItemPage {
 }
 
 type Scenario = { id: string; answers: Record<string, unknown> };
+/** Where a change to a plan stands for its merge: `counted` verdicts of those it needs, and `unanswered` findings. */
+export function standing(branch: string, amendment: boolean, counted: number, unanswered: number): PlanStanding {
+  const required = amendment ? 1 : 2;
+  return {
+    branch,
+    amendment,
+    round: 1,
+    reviews: [],
+    counted,
+    required,
+    fixed: 0,
+    declined: [],
+    unanswered: Array.from({ length: unanswered }, (_, at) => ({ name: `1-pl4n.${at + 1}`, title: "Say who runs it" })),
+    changed: [],
+    ready: counted >= required && unanswered === 0,
+  };
+}
+
 function scenario(page: MissionPage, events: HistoryEvent[], threads: ThreadInfo[], pages: ItemPage[] = []): Scenario {
   const id = page.mission.id;
   const answers: Record<string, unknown> = {
@@ -128,14 +148,23 @@ const runningItems = [
 
 export const scenarios: Record<string, Scenario> = {
   // An item labelled needs-human, a reviewer quiet for 47 minutes, and two live threads still changing.
+  // Three branches amend its plan: one reviewed with a finding its planner has not answered, one
+  // ready, and one an item's own, where merge refuses a plan change whatever its reviews.
   "needs-you": scenario(
-    mission("atelier-rm01", "Make the mission page say what needs you", "open", runningItems, [
-      agent("thread:lead", "lead", null, true),
-      agent("thread:quiet", "reviewer", "atelier-r002", true),
-      agent("thread:busy", "implementer", "atelier-r003", true),
-      agent("thread:merging", "implementer", "atelier-r004", true),
-      agent("thread:ended", "implementer", "atelier-r005", false),
-    ]),
+    {
+      ...mission("atelier-rm01", "Make the mission page say what needs you", "open", runningItems, [
+        agent("thread:lead", "lead", null, true),
+        agent("thread:quiet", "reviewer", "atelier-r002", true),
+        agent("thread:busy", "implementer", "atelier-r003", true),
+        agent("thread:merging", "implementer", "atelier-r004", true),
+        agent("thread:ended", "implementer", "atelier-r005", false),
+      ]),
+      plan_changes: [
+        standing("origin/atelier-rm01", true, 1, 1),
+        standing("origin/backlog/rm01-scope", true, 1, 0),
+        { ...standing("origin/atelier-r003", true, 1, 0), ready: false, refused: "It is on the branch of item atelier-r003, and an item's branch changes no plan." },
+      ],
+    },
     [event("atelier-rm01", "merged", 300), event("atelier-r005", "started", 240), event("atelier-r005", "merged", 120)],
     [
       thread("thread:lead", "Lead atelier-rm01", "running", 2, 280, "Waiting on r002's review"),

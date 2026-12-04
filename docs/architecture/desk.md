@@ -313,6 +313,27 @@ below suggest:
   when an item is started), Stop not published yet, Stopped or Done. Its
   page names the ref it was read from and the pull request of a plan's
   branch, and gives its plan's last round in one line.
+- Above a mission's plan reviews, each change to its plan that has not
+  merged (`plan_changes`) says whether `merge` would find its review
+  complete: "ready to merge", or what it waits for, how many more reviews
+  and how many answers. It lists the reviews that do not count with the
+  reason, the findings with no answer, those the planner declined with the
+  reason, and what of the plan changed since the review that counts. A
+  plan finding the planner answered shows as closed on every page: "Fixed
+  in `<commit>`, by the planner's answer", or "Declined by the planner:
+  `<reason>`" in the colour of a matter to read. A plan's findings follow
+  the plan's rule and not an item's: the planner answers each by name, so
+  an answer is the fate of the finding it names and of no other. A later
+  round advises, and its finding is its own row with its own answer or
+  none. A finding the planner still owes an answer says "Open, no answer
+  from the planner", with what a later round made of it, even where that
+  round found it fixed or the planner answered that round's finding. A
+  later round that confirms an answered fix is named beside the answer. A
+  change `merge` refuses on its branch says "cannot merge from this
+  branch" with the reason, and not what it waits for. A proposed plan's
+  banner follows the standing of the branch its page is read from: what
+  its merge waits for, that it can merge now, or why `merge` refuses it
+  there.
 - A proposed plan's own documents are read with `at` set to `read_at`, the
   tip of its branch; any other Markdown file at the base's tip.
 - An item's Decisions section, from before `escalate` was removed, is shown
@@ -455,7 +476,11 @@ that page says it is waiting for one. Both show, for the thread:
   holds or planned or leads, and the records it names.
 - *Holds*: each item it implements or reviews now, with its Done when
   lines, its pull request and its reviewer; and each mission it leads,
-  plans or reviews the plan of, with its open items.
+  plans or reviews the plan of, with its open items. The extension's card
+  for a mission adds a sentence for each unmerged change to its plan
+  (`plan_changes`): "Its plan on `<branch>` waits for one more review and
+  two answers from its planner." or "An amendment of its plan on
+  `<branch>` is ready to merge."
 - *Work under this thread*: each mission it planned or leads, open or done,
   with every item and a chip for each implementer and reviewer thread,
   which opens that thread in the host. Its title opens mission control on
@@ -516,7 +541,10 @@ Its model is `t3-extension/src/mission/model.ts`.
   live and waiting comes from T3 Code's list as the mission's read gives
   it, which the Desk polls more often than it refreshes a full answer;
   either saying `waiting` lists it. The full answer gives the latest line
-  and times. With none, there is no *Needs you*. *At
+  and times. With none, there is no *Needs you*. Below the sentence, one
+  line for each branch that amends the plan and has not merged
+  (`plan_changes`), in the words This thread uses; a Desk from before
+  `plan_changes` sends none, and the page then shows none. *At
   work*: each other live thread, with its item, latest line and how long
   its latest run has gone. *Not started*, *Merged* and *Outcome and
   success criteria* are each one folded line that opens in place; an item
@@ -757,6 +785,8 @@ gives (added by atelier-uwxy).
 | `items[]` | `MissionView::items`, each as an item row (below) | master |
 | `plan_reviews[]` | `MissionDir::reviews`, each as a review (below) | master |
 | `plan_reviews[].changed_since[]` | The plan's paths that differ between the commit reviewed and `read_at`; `null` when this clone lacks that commit | M6: `atelier_core::plan::plan_changed_at(&mut repo, id, commit, read_at)` |
+| `plan_reviews[].findings[].answer` | The planner's answer to the finding in the plan's `## Plan responses` (`MissionDir::responses`): `{kind: "fixed", commit}` or `{kind: "declined", reason}`. Absent with no answer. An answered finding has `open: false` | Desk, from `PlanResponse` |
+| `plan_changes[]` | Each change to its plan that has not merged, as a plan standing (below): the proposal of a proposed plan, and each amendment of an agreed one, by the branch that makes it. Empty once all of it has merged | Desk, from `atelier_core::plan` |
 | `threads[]` | Its planners, its lead and the reviewers of its plan reviews, with `item: null`, then each of its items' agents (below) with `item` naming the item, so a mission with no lead still shows who works on its items; joined as in [Tying a thread to an item](#tying-a-thread-to-an-item) | Desk, T3 Code |
 | `t3` | Whether T3 Code could be read, as on `/api/threads` | Desk |
 
@@ -783,7 +813,7 @@ A **review**, of an item or a mission's plan:
 | `commit`, `reviewers`, `model`, `verdict`, `created_at` | `atelier_core::model::Review` | master |
 | `findings[] {name, title, recommendation, was, now, decided, settlement}` | `ReviewFile::findings` | master |
 | `findings[].text` | `ReviewFile::finding_text` | master |
-| `findings[].open`, `findings[].deferred` | `atelier_core::model::is_open`, `is_deferred`, over the record's findings and decisions. A discharged finding has `open: false` | master |
+| `findings[].open`, `findings[].deferred` | `atelier_core::model::is_open`, `is_deferred`, over the record's findings and decisions. A discharged finding has `open: false`, and so has a plan finding with an `answer`. A plan finding the planner owes an answer for the merge of the plan the page is read from (`unanswered` in that branch's plan standing) has `open: true` whatever a later round, or an answer to a later finding, says of it: a plan's findings are answered by name | master, Desk |
 | `findings[].discharged_in` | The commit named by the fix response for a condition accepted at merge, from `ItemView::discharged`. Absent on other findings. | Desk |
 | `changed_since` | On a plan review, as above. On the effective approving item review, the changed paths from `ItemView::post_approval`, excluding clean base merges and the item's own records. A landed item uses its landing merge parents. An empty array means no changed paths. Other reviews and unavailable comparisons return `null`. | Desk, M6 |
 | `comparison_conflicts`, `comparison_error` | Optional on the approving item review. Conflicts list paths without a clean comparison baseline. An error gives the core's reason the comparison is unavailable. | Desk |
@@ -1051,8 +1081,45 @@ unknown repository is `404`.
 
 | Field | Given by |
 | --- | --- |
-| `plans[] {mission, amends, pull_request, round}` | Each mission whose `state` is `proposed`, as on its page, and each agreed mission read from its own unmerged branch, an amendment (`amends: true`). A plan dropped on its branch is `stopped` or `stop_pending`, and not listed |
-| `changes[] {branch, pull_request, records[] {kind, id, title, change}}` | By branch: each record an unmerged branch adds (`Located::proposed`, from `Located::source` and `Located::also_added`) or changes (`Located::changes`), with `change` `added`, `changed`, `dropped` or `removed`. A plan's own branch, proposed or stopped there, whose records are its plan, and a started item's own branch, which is work in motion, are left out; an agreed mission's own branch is not: what that branch holds decides, a drop there, not merged yet, listed as `dropped`, or an amendment, listed under `plans` |
+| `plans[] {mission, amends, pull_request, round, standing}` | One for each change to a plan that has not merged: the proposal of each mission whose `state` is `proposed`, as on its page, and each amendment of an agreed mission (`amends: true`), from the mission's own branch or any other, such as a backlog branch. `mission` and `round` are read from the branch that makes the change, and `pull_request` is that branch's. `standing` is the plan standing (below); it is `null` for a proposed mission whose branch no longer changes its plan. A plan dropped on its branch is `stopped` or `stop_pending`, and not listed |
+| `changes[] {branch, pull_request, records[] {kind, id, title, change}}` | By branch: each record an unmerged branch adds (`Located::proposed`, from `Located::source` and `Located::also_added`) or changes (`Located::changes`), with `change` `added`, `changed`, `dropped` or `removed`. A plan's own branch, proposed or stopped there, whose records are its plan, and a started item's own branch, which is work in motion, are left out; an agreed mission's own branch is not: what that branch holds decides, a drop there, not merged yet, listed as `dropped`, an amendment, listed under `plans`, or a change to its record that amends nothing, such as its lead, listed as `changed` |
+
+A plan standing says where the review of one change to a plan stands for
+its merge. The Desk finds the change as `merge` does and asks
+`atelier_core::plan` for the rest. `plan_changes` in
+`crates/atelier-desk/src/read.rs` goes through every unmerged named branch
+that touches a record and follows `merge`'s `plans_changed` step for
+step. That function is private to `atelier-cli`, and atelier-lmwb moves it
+into core so both call one. For each branch:
+
+- The missions it may change are those whose directory it touches and
+  those of each item it touches, as the item is held where the branch
+  forked from the base and at its tip. So an item moved into a mission
+  counts for that mission.
+- A mission the fork holds, and not as an old `draft`, is agreed, and the
+  branch amends it when `plan_diff` between the fork and the tip is not
+  empty. Until then the branch proposes it, its items part of its plan,
+  and so does one that writes a draft plan open. Agreement is read at the
+  fork: a branch that forked before the base agreed a plan still proposes
+  it.
+- A branch that removes the mission, which `merge` refuses, or holds it
+  dropped has no standing.
+
+The mission is read from that branch's tip, so two amendments each show
+their own title. `PlanChange::read(..)` `.standing(..)` then gives every
+field but `refused`. The Proposed and Mission reads both call
+`plan_changes`, so they list the same changes.
+
+| Field | Given by |
+| --- | --- |
+| `branch`, `amendment` | The ref the change was read from, and whether it amends an agreed mission |
+| `round` | `PlanStanding::round`: the round the merge is judged on, a proposal's first or an amendment's own. A later round advises and changes nothing here |
+| `reviews[] {name, reviewer, verdict, not_counted}` | `PlanStanding::reviews`: that round's reviews. `not_counted` is the reason a review's verdict does not count (`NotCounted`), in words, such as "its reviewer is a planner of the mission"; absent on one that counts |
+| `counted`, `required` | `PlanStanding::counted` and `required`: two for a proposal, one for an amendment |
+| `fixed`, `declined[] {name, title, reason}`, `unanswered[] {name, title}` | That round's fix-now findings (`Finding::needs_plan_response`) by the planner's answer (`PlanResponse`): how many were fixed, each declined with the reason, and each with no answer, which holds the merge |
+| `changed[]` | `PlanStanding::changed`: what of the plan changed since the first review that counts. It needs no new review |
+| `ready` | `PlanStanding::ready`: whether `merge` would find the reviews and answers complete. CI and the merge checks are `merge`'s alone. False where `refused` is set |
+| `refused` | Why `merge` refuses the change on this branch whatever its reviews and answers. A branch named for an ID is an item's when the base or that branch holds the item, as `merge` tells it (`records_branch`, `Repo::current`), and an item's branch changes no plan, proposal or amendment. A branch named for an ID that is neither an item nor a mission merges nothing. Absent on a backlog branch and a mission's |
 
 ### `GET /api/motion`
 
@@ -1074,13 +1141,20 @@ response's `t3` says which.
 ### `GET /api/disputed`
 
 `repos[]`, each with `repo`, `commit`, `error` and what
-`atelier_core::disputes(&items, &missions, None)` gives, which `atelier list
---disputed` prints:
+`atelier_core::disputes` gives, which `atelier list --disputed` prints. It
+is asked of each mission's record that counts, and then of the mission's
+copy on each unmerged branch that touches it, so a round split or a
+finding declined on a branch is listed before that branch merges. A
+branch adds only what its copy holds and the copy at its fork from the
+base does not, so a stale branch brings back nothing the base has since
+changed. Each row keeps the record that supplied it, and what a later copy
+repeats is listed once.
 
 | Field | Given by |
 | --- | --- |
 | `rebuttals[] {item, mission, finding, title, fact, implementer, raised_by, judged[] {finding, judged, reviewer}}` | `Rebuttal`: the implementer is the item's holder; `raised_by` the reviewer of the rebutted finding's review; each later finding that judged it, with what it made of it and its review's reviewer |
 | `plans[] {mission, round, reviews[] {name, reviewer, verdict}}` | `SplitRound`: each review of a round whose reviewers' verdicts differ |
+| `declined[] {mission, finding, title, reason, raised_by, planner}` | `Disputes::declined`: each plan finding the planner declined, with the reason. `title` is the finding's, from its review; `raised_by` that review's reviewer; `planner` the latest planner of the record that supplies the decline, so a decline on an amendment's branch is its planner's and not the base's |
 
 Each side is `{identity, model, provider, link}`. `model` is the review's
 `model` where it records one; otherwise, and for the implementer, T3 Code's

@@ -11,7 +11,7 @@ import { PlanningSession, StopControl } from "../components/Actions";
 import { AgentsCard, Identity } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
 import { ItemLine } from "../components/ItemLine";
-import { Findings, ReviewList } from "../components/Reviews";
+import { Findings, PlanChanges, ReviewList } from "../components/Reviews";
 import { Card, Counts, Empty, ErrorBanner, FetchedNote, Markdown, ScopeBar, Skeleton, StatusGlyph, Tabs, useTab } from "../components/ui";
 import { api, to, useData, type Loaded } from "../lib/api";
 import { findingFates, fixedInReview } from "../lib/findings";
@@ -151,6 +151,7 @@ function Overview({ repo, page }: { repo: string; page: MissionPage }) {
             .
           </p>
         ) : null}
+        <PlanChanges changes={page.plan_changes} />
         {page.plan_reviews.length === 0 ? <p className="muted">No one has reviewed this plan.</p> : <ReviewList reviews={page.plan_reviews} plan />}
       </section>
     </>

@@ -5,6 +5,7 @@ import type { MissionPage } from "../api/MissionPage";
 import type { SessionResponse } from "../api/SessionResponse";
 import { action, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
 import { reloadAll } from "../lib/api";
+import { proposalWords } from "../lib/plan";
 import { shortCommit } from "../lib/words";
 import { ThreadTitle } from "./Agents";
 
@@ -133,7 +134,7 @@ export function StopControl({ repo, page }: { repo: string; page: MissionPage })
     <div className="go-note" data-testid="stop">
       {!stopped ? (
         <p>
-          <b>This plan is proposed.</b> It merges once two reviewers approve it, and its items start after that. Stop it if it should not go ahead.
+          <b>This plan is proposed.</b> {proposalWords(page)} Stop it if it should not go ahead.
           {!page.can_stop ? " The Desk cannot publish a stop in this repository, so stop it from its planner's checkout with atelier drop." : null}
         </p>
       ) : null}

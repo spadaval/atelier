@@ -1,7 +1,9 @@
 import { CircleCheck, MessageSquareWarning, RotateCcw } from "lucide-react";
 import type { FindingRow } from "../api/FindingRow";
+import type { PlanStanding } from "../api/PlanStanding";
 import type { Review } from "../api/Review";
 import { findingFates, type Fate } from "../lib/findings";
+import { standingCounts, standingWords } from "../lib/plan";
 import { dateTime, plural, recommendationWords, shortCommit, verdictWords } from "../lib/words";
 import { Identity } from "./Agents";
 import { Markdown } from "./ui";
@@ -16,7 +18,7 @@ export function Findings({ findings, fates }: { findings: FindingRow[]; fates: M
           <li key={f.name}>
             <details>
               <summary>
-                <span className={`glyph ${f.discharged_in ? "ok" : f.recommendation === "fix_now" ? "bad" : "review"}`}>
+                <span className={`glyph ${f.discharged_in || f.answer?.kind === "fixed" ? "ok" : f.recommendation === "fix_now" && !f.answer ? "bad" : "review"}`}>
                   <MessageSquareWarning size={14} aria-hidden />
                 </span>
                 <span className="grow">
@@ -54,6 +56,66 @@ function ChangedSince({ review, plan }: { review: Review; plan?: boolean }) {
   );
 }
 
+/** Whether a plan change can merge, as a tag: `ready to merge`, or what it waits for. */
+export function StandingTag({ standing }: { standing: PlanStanding }) {
+  return (
+    <span className={`tag ${standing.ready ? "ok" : standing.refused ? "bad" : ""}`} data-testid="standing">
+      {standingWords(standing)}
+    </span>
+  );
+}
+
+/**
+ * Each unmerged change to a mission's plan, with where its review stands
+ * for the merge: the verdicts that count and why another does not, the
+ * findings its planner has yet to answer or declined, and what changed
+ * since the review.
+ */
+export function PlanChanges({ changes }: { changes: PlanStanding[] }) {
+  return changes.map((s) => {
+    const left = s.reviews.filter((r) => r.not_counted && r.verdict);
+    return (
+      <div key={s.branch} className="standing" data-testid="plan-change">
+        <p className="round">
+          <StandingTag standing={s} /> {s.amendment ? "An amendment of this plan" : "This plan"} is on <span className="mono">{s.branch}</span>. Round {s.round}: {standingCounts(s)}.
+        </p>
+        {s.refused ? <p className="sub">{s.refused}</p> : null}
+        {left.length + s.unanswered.length + s.declined.length > 0 ? (
+          <ul className="changes">
+            {left.map((r) => (
+              <li key={r.name}>
+                Review <span className="mono">{r.name}</span>
+                {r.reviewer ? (
+                  <>
+                    {" "}
+                    by <Identity id={r.reviewer} />
+                  </>
+                ) : null}{" "}
+                does not count: {r.not_counted}.
+              </li>
+            ))}
+            {s.unanswered.map((f) => (
+              <li key={f.name}>
+                <span className="mono">{f.name}</span> has no answer from the planner yet: {f.title}
+              </li>
+            ))}
+            {s.declined.map((f) => (
+              <li key={f.name}>
+                <span className="mono">{f.name}</span> was declined ({f.reason}): {f.title}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {s.changed.length > 0 ? (
+          <p className="sub changed">
+            Changed since that review, which needs no new one: <Paths paths={s.changed} />
+          </p>
+        ) : null}
+      </div>
+    );
+  });
+}
+
 const verdictStyle = {
   approve: [CircleCheck, "ok"],
   conditional: [CircleCheck, "review"],
@@ -62,7 +124,7 @@ const verdictStyle = {
 } as const;
 
 export function ReviewList({ reviews, plan }: { reviews: Review[]; plan?: boolean }) {
-  const fates = findingFates(reviews);
+  const fates = findingFates(reviews, plan);
   return (
     <ol className="timeline">
       {reviews.map((r) => {

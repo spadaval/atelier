@@ -56,6 +56,21 @@ test("the mission page shows the title, status and counts atelier show prints", 
   await expect(overview).toContainText("Changed since: .atelier/missions/atelier-z4cr/design.md");
   await expect(overview).toContainText("this clone lacks the commit reviewed");
   await expect(overview).toContainText("The strategy does not say where the app's types come from");
+  // The planner's answers close a plan finding that no later round carried.
+  const finding = (title: string) => overview.locator(".findings > li").filter({ hasText: title });
+  await expect(finding("The Outcome names no host")).toContainText("Fixed in 0f1e2d3c, by the planner's answer");
+  await expect(finding("Add a database")).toContainText("Declined by the planner: Records are the store");
+  // A later round kept the declined finding. It advises: the answer stands, and the advice is its own row.
+  await expect(finding("Add a database")).not.toContainText("Open");
+  await expect(finding("The database is still missing")).toContainText("Open, kept from 2-pl4n.3");
+  // An amendment of the agreed plan waits on another branch: what counts, and what it waits for.
+  const change = overview.getByTestId("plan-change");
+  await expect(change.getByTestId("standing")).toHaveText("waits for 1 answer");
+  await expect(change).toContainText("An amendment of this plan is on origin/backlog/amend-z4cr. Round 3: 1 of 1 verdicts counted, its 3 findings: 1 fixed, 1 declined, 1 unanswered.");
+  await expect(change).toContainText("Review 3-pl4n by planner-thread does not count: its reviewer is a planner of the mission.");
+  await expect(change).toContainText("3-am3d.3 has no answer from the planner yet: Say who runs the cutover");
+  await expect(change).toContainText("3-am3d.2 was declined (The feed is the next mission's): Keep the feed out of scope");
+  await expect(change).toContainText("Changed since that review, which needs no new one: its Scope");
   await expectReadableFinding(page, ".paper-body");
   await expectOnlyTheActions(page);
 });
@@ -203,15 +218,23 @@ test("the inbox lists every repository's needs-human items by mission, its propo
   await expectOnlyTheActions(page);
 });
 
-test("the proposed page lists each plan with its branch, pull request and round, and record changes by branch", async ({ page }) => {
+test("the proposed page lists each plan with its branch, pull request, round and what its merge waits for, and record changes by branch", async ({ page }) => {
   await load(page, "/proposed");
   const plans = page.getByTestId("plan");
-  await expect(plans).toHaveCount(3);
+  await expect(plans).toHaveCount(4);
   await expect(plans.nth(2)).toContainText("amends an agreed mission");
   await expect(plans.first()).toContainText("origin/atelier-295u");
   await expect(plans.first()).toContainText("round 1: approved, changes asked");
   await expect(plans.first().getByTestId("pull-request")).toHaveAttribute("href", "https://github.com/spadaval/atelier/pull/412");
   await expect(plans.nth(1)).toContainText("no pull request");
+  await expect(plans.first().getByTestId("standing")).toHaveText("waits for 1 answer");
+  await expect(plans.first()).toContainText("Round 1: 2 of 2 verdicts counted, its 2 findings: 1 fixed, 1 unanswered");
+  await expect(plans.nth(1).getByTestId("standing")).toHaveText("waits for 2 more reviews");
+  await expect(plans.nth(2).getByTestId("standing")).toHaveText("ready to merge");
+  await expect(plans.nth(2)).toContainText("Round 4: 1 of 1 verdicts counted");
+  // A plan change on an item's branch has its review and still cannot merge there.
+  await expect(plans.nth(3).getByTestId("standing")).toHaveText("cannot merge from this branch");
+  await expect(plans.nth(3)).toContainText("It is on the branch of item atelier-u1ko, and an item's branch changes no plan");
   const change = page.getByTestId("change");
   await expect(change).toContainText("origin/backlog/file-bugs");
   await expect(change).toContainText("atelier-n3w1 added: Fix the fetch timer");
@@ -235,7 +258,7 @@ test("the in-motion page lists each started item with its branch and thread, and
   await expectOnlyTheActions(page);
 });
 
-test("the disputed page lists each rebuttal and split plan round, with each side's model where known", async ({ page }) => {
+test("the disputed page lists each rebuttal, declined plan finding and split plan round, with each side's model where known", async ({ page }) => {
   await load(page, "/disputed");
   const rebuttal = page.getByTestId("rebuttal");
   await expect(rebuttal).toContainText("atelier-uwxy/1-cccc.2: The cache key leaves out HEAD");
@@ -243,6 +266,10 @@ test("the disputed page lists each rebuttal and split plan round, with each side
   await expect(rebuttal).toContainText("Raised by codex-reviewer (gpt-6.1-sol)");
   await expect(rebuttal).toContainText("(claude-opus-5-5)");
   await expect(rebuttal).toContainText("Withdrawn in 2-dddd.1");
+  const declined = page.getByTestId("declined");
+  await expect(declined).toContainText("Plan of atelier-z4cr/2-pl4n.3: Add a database");
+  await expect(declined).toContainText("Declined: Records are the store");
+  await expect(declined).toContainText("Raised by codex-reviewer-2 (gpt-6.1-sol) · declined by planner-thread (model unknown)");
   const split = page.getByTestId("split-round");
   await expect(split).toContainText("Plan of atelier-295u, round 1");
   await expect(split).toContainText("grok-reviewer (model unknown)");

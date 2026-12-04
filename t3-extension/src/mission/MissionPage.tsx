@@ -216,6 +216,11 @@ function Running({
       <p className="mt-3 max-w-[75ch] text-pretty text-base leading-normal" data-summary="">
         {sentence.work} {t3Error ? null : <span className={sentence.needs ? "text-warning-foreground" : undefined}>{sentence.warn}</span>}
       </p>
+      {m.planNotes(mission).map((note) => (
+        <p key={note} className="max-w-[75ch] text-muted-foreground text-xs" data-plan-change="">
+          {note}
+        </p>
+      ))}
       {t3Error ? <Note>{`T3 Code's threads could not be read, so threads waiting on you or gone quiet are not shown: ${t3Error}`}</Note> : null}
       {failed.length ? <Note>{`${failed.length === 1 ? "One thread" : `${failed.length} threads`} could not be read again; what is shown of ${failed.length === 1 ? "it" : "them"} is from the last read that answered: ${failed[0]}`}</Note> : null}
       <div className="grid gap-x-8 @min-[1100px]:grid-cols-[minmax(0,75ch)_minmax(0,75ch)]">

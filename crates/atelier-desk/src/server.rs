@@ -744,7 +744,10 @@ async fn proposed(State(desk): State<Arc<Desk>>) -> Response {
             },
             |name, dir, proposed| {
                 for plan in &mut proposed.plans {
-                    let branch = plan.mission.branch.clone();
+                    // An amendment's pull request is its own branch's,
+                    // which is not always the one its record is read from.
+                    let on = plan.standing.as_ref().map(|s| s.branch.clone());
+                    let branch = on.or_else(|| plan.mission.branch.clone());
                     plan.pull_request = branch.and_then(|b| desk.pull_request(name, dir, &b));
                     desk.settle(name, dir, &mut plan.mission);
                 }
@@ -820,6 +823,10 @@ async fn disputed(State(desk): State<Arc<Desk>>) -> Response {
                     for review in &mut plan.reviews {
                         review.reviewer.iter_mut().for_each(describe);
                     }
+                }
+                for declined in &mut disputed.declined {
+                    declined.raised_by.iter_mut().for_each(describe);
+                    declined.planner.iter_mut().for_each(describe);
                 }
             },
         );

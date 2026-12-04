@@ -5,8 +5,10 @@ import type { ProposedRepo } from "../api/ProposedRepo";
 import type { ProposedResponse } from "../api/ProposedResponse";
 import type { RoundMark } from "../api/RoundMark";
 import { Crumbs } from "../components/Crumbs";
+import { StandingTag } from "../components/Reviews";
 import { Empty, ErrorBanner, FetchedNote, Skeleton } from "../components/ui";
 import { api, to, useData } from "../lib/api";
+import { standingCounts } from "../lib/plan";
 import { plural, verdictWords } from "../lib/words";
 
 export function PullRequestLink({ pr }: { pr: PrMark | null }) {
@@ -56,7 +58,7 @@ function RepoProposed({ repo, many }: { repo: ProposedRepo; many: boolean }) {
           </div>
           <div className="list">
             {repo.plans.map((p) => (
-              <div key={p.mission.id} className="qline" data-testid="plan">
+              <div key={`${p.mission.id} ${p.standing?.branch ?? ""}`} className="qline" data-testid="plan">
                 <span className="glyph you">
                   <Target size={15} aria-hidden />
                 </span>
@@ -65,8 +67,14 @@ function RepoProposed({ repo, many }: { repo: ProposedRepo; many: boolean }) {
                     {p.mission.title}
                   </Link>
                   <span className="sub">
-                    {p.amends ? <span className="tag">amends an agreed mission</span> : null} <span className="mono">{p.mission.id}</span> · <span className="mono">{p.mission.branch ?? "on the base"}</span> · <PullRequestLink pr={p.pull_request} /> · {roundWords(p.round)}
+                    {p.amends ? <span className="tag">amends an agreed mission</span> : null} <span className="mono">{p.mission.id}</span> · <span className="mono">{p.standing?.branch ?? p.mission.branch ?? "on the base"}</span> · <PullRequestLink pr={p.pull_request} /> · {roundWords(p.round)}
                   </span>
+                  {p.standing ? (
+                    <span className="sub">
+                      <StandingTag standing={p.standing} /> Round {p.standing.round}: {standingCounts(p.standing)}
+                    </span>
+                  ) : null}
+                  {p.standing?.refused ? <span className="sub">{p.standing.refused}</span> : null}
                 </span>
               </div>
             ))}
@@ -122,7 +130,7 @@ export function ProposedPage() {
         <div>
           <h1>Proposed</h1>
           <p className="lede">
-            What waits to merge: each mission's plan on its branch, with its pull request and its last round of plan review, and record changes on other branches. A plan merges once two reviewers approve it; stop one from its page.
+            What waits to merge: each mission's plan on its branch, with its pull request and its plan review, and record changes on other branches. A plan merges once two reviewers have given a verdict on its first round and its planner has answered each finding they asked to fix; an amendment of an agreed plan needs one review. A later round advises. Stop a plan from its page.
           </p>
         </div>
       </div>

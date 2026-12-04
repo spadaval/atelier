@@ -4,6 +4,7 @@ import type { Document } from "./Document";
 import type { FetchMark } from "./FetchMark";
 import type { ItemRow } from "./ItemRow";
 import type { MissionRow } from "./MissionRow";
+import type { PlanStanding } from "./PlanStanding";
 import type { PrMark } from "./PrMark";
 import type { Review } from "./Review";
 import type { RoundMark } from "./RoundMark";
@@ -47,6 +48,12 @@ can_stop: boolean,
  * of the repository (atelier-yclc moves this into the Desk).
  */
 stop_commands: Array<string>, documents: Array<Document>, items: Array<ItemRow>, plan_reviews: Array<Review>,
+/**
+ * Each unmerged change to its plan, with where its review stands for
+ * the merge: the branch that proposes it, or, once it is agreed, each
+ * branch that amends it.
+ */
+plan_changes: Array<PlanStanding>,
 /**
  * Its lead, the reviewers of its plan reviews, and every agent of
  * each of its items, naming the item.
