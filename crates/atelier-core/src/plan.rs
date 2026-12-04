@@ -17,6 +17,8 @@ use std::path::PathBuf;
 /// one, and what it says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Done {
+    /// The action result without instructions to commit its paths.
+    pub summary: String,
     pub text: String,
     pub paths: Vec<String>,
     pub commit: Option<String>,
@@ -362,6 +364,7 @@ pub fn save_with(
     };
     let guidance = reaches.unwrap_or_else(by_branch);
     Ok(Ok(Done {
+        summary: said.to_owned(),
         text: say::planned(said, &guidance, at, &paths, message, &repo.skip.trailers()),
         paths,
         commit: None,

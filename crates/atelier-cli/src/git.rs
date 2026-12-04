@@ -215,31 +215,10 @@ pub fn unattached(repo: &Path) -> Result<Vec<String>> {
     Ok(run(repo, &args)?.lines().map(str::to_string).collect())
 }
 
-/// How many local branches other than `base` are in the history of `tip`,
-/// whatever their names.
-pub fn merged_branches(repo: &Path, base: &str, tip: &str) -> Result<usize> {
-    let merged = format!("--merged={tip}");
-    let args = ["for-each-ref", "--format=%(refname)", &merged, "refs/heads"];
-    let base = format!("refs/heads/{base}");
-    Ok(run(repo, &args)?
-        .lines()
-        .filter(|name| *name != base)
-        .count())
-}
-
-/// How many of the clone's worktrees are on a detached HEAD.
-pub fn detached_worktrees(repo: &Path) -> Result<usize> {
-    let listed = listing(repo, &["worktree", "list", "--porcelain", "-z"])?;
-    Ok(listed
-        .split('\0')
-        .filter(|line| *line == "detached")
-        .count())
-}
-
 /// Deletes the local branch `name`, refused when it is no longer at `at`.
 pub fn delete_branch(repo: &Path, name: &str, at: &str) -> Result<()> {
     let reference = format!("refs/heads/{name}");
-    run(repo, &["update-ref", "-d", &reference, at]).map(drop)
+    run(repo, &["update-ref", "--no-deref", "-d", &reference, at]).map(drop)
 }
 
 pub fn switch(repo: &Path, branch: &str) -> Result<()> {

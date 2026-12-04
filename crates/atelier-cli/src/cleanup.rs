@@ -76,11 +76,17 @@ pub fn close_pull_requests(repo: &Repo, forge: &Forge, dropped: &[String], by: &
 /// local one only from a checkout with nothing uncommitted, which is left
 /// on a detached HEAD at `head`.
 pub fn delete_merged(repo: &mut Repo, forge: Option<&Forge>, branch: &str, head: &str) -> String {
-    deleted(repo, forge, branch, head)
-        .unwrap_or_else(|error| output::cleanup_failed(branch, &error))
+    let mut text = deleted(repo, forge, branch, head)
+        .unwrap_or_else(|error| output::cleanup_failed(branch, &error));
+    text += &crate::prune::after_merge(repo)
+        .unwrap_or_else(|error| format!("Could not finish local cleanup: {error:#}\n"));
+    text
 }
 
 fn deleted(repo: &mut Repo, forge: Option<&Forge>, branch: &str, head: &str) -> Result<String> {
+    if branch == repo.base || branch.starts_with("t3/") {
+        return Ok(format!("Kept protected branch {branch}.\n"));
+    }
     repo.reread_base()?;
     let root = repo.root.clone();
     let mut holds = git::is_ancestor(&root, head, &repo.base_tip)?;
@@ -111,9 +117,28 @@ fn deleted(repo: &mut Repo, forge: Option<&Forge>, branch: &str, head: &str) -> 
     if !here {
         return Ok(said + &output::branch_attached(branch));
     }
-    let local = git::detach(&root, head).and_then(|()| git::delete_branch(&root, branch, head));
+    git::detach(&root, head)?;
+    if git::checkout_of(&root, branch)?.is_some() {
+        return Ok(
+            said + &format!("Kept local branch {branch}: checked out in another worktree.\n")
+        );
+    }
+    let local = git::delete_branch(&root, branch, head);
     said += &match local {
-        Ok(()) => output::branch_deleted(branch, head),
+        Ok(()) if git::root(&std::env::current_dir()?)? == root => {
+            let mut text = output::branch_deleted(branch, head);
+            if crate::prune::worktrees(&root)?
+                .first()
+                .is_some_and(|main| main.path != root)
+            {
+                text += &format!(
+                    "To remove this checkout from another checkout: git worktree remove {}\n",
+                    atelier_core::say::quoted(&root.display().to_string())
+                );
+            }
+            text
+        }
+        Ok(()) => format!("Deleted local branch {branch}.\n"),
         Err(error) => output::cleanup_failed(branch, &error),
     };
     Ok(said)
