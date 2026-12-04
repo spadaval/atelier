@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-s3s8
 title: Add atelier respond for item and plan findings
-status: open
+status: building
 mission: atelier-wrwr
 labels: []
 priority: high
 blocked_by:
 - atelier-7xbs
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A5d096ad4-7f38-4d7e-ab43-e35a8e69fffc%3Adelegate-task%3A57116ed4-5672-4320-9849-f46c89e690f5
 ready: null
 trivial: null
 caused_by: null
