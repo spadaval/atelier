@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-7mw8
 title: Update item review brief, Agent Factory skill, and docs for conditional approvals
-status: open
+status: building
 mission: atelier-m17y
 labels: []
 priority: high
 blocked_by:
 - atelier-8y7q
 - atelier-t7ry
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Abdecbf5f-00c8-4e0c-a13d-f00d41a033be%3Adelegate-task%3Ab33a07e2-f62c-450e-8723-c3d3bb9a95f8
 ready: null
 trivial: null
 caused_by: null
