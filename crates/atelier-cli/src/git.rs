@@ -361,28 +361,3 @@ pub fn first_parent_line(repo: &Path, tip: &str, known: Option<&str>) -> Result<
         })
         .collect()
 }
-
-/// Git's merge of the commit `theirs` into `ours`, made without a
-/// checkout: the merged tree, or the paths that conflict.
-pub fn merge_tree(repo: &Path, ours: &str, theirs: &str) -> Result<Result<String, Vec<String>>> {
-    let args = [
-        "merge-tree",
-        "--write-tree",
-        "--name-only",
-        "--no-messages",
-        "-z",
-        ours,
-        theirs,
-    ];
-    let output = output(repo, &args, None)?;
-    let listed = String::from_utf8(output.stdout)?;
-    let mut fields = names(&listed).into_iter();
-    match (output.status.code(), fields.next()) {
-        (Some(0), Some(tree)) => Ok(Ok(tree)),
-        (Some(1), Some(_)) => Ok(Err(fields.collect())),
-        _ => bail!(
-            "git merge-tree failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ),
-    }
-}

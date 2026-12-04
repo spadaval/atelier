@@ -133,10 +133,10 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
         base_dirt = Some(Dirt::read(path, dirty)?);
     }
 
-    let tree = match git::merge_tree(&root, &base_tip, &head)? {
-        Ok(tree) => tree,
-        Err(conflicts) => return Ok(Outcome::Refused(output::conflicts(&id, &base, &conflicts))),
-    };
+    let merged_tree = atelier_core::git::merge_tree(&root, &base_tip, &head)?;
+    if let Some(conflicts) = merged_tree.conflicts {
+        return Ok(Outcome::Refused(output::conflicts(&id, &base, &conflicts)));
+    }
     // A passing run must still count for the head as it now is.
     if let Some(forge) = &config.forge {
         if let Some(workflow) = &forge.ci_workflow {
@@ -160,19 +160,23 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
             }
         }
     }
-    let title = match records {
-        true => String::new(),
-        false => (repo.item_at(&head, &id)?)
-            .map(|dir| dir.item.title)
-            .unwrap_or_default(),
+    let item = if records {
+        None
+    } else {
+        repo.item_at(&head, &id)?
     };
+    let changes = item
+        .as_ref()
+        .and_then(|dir| atelier_core::post_approval(repo, dir, Some(&head)));
+    say(&crate::view_output::post_approval(changes.as_ref()));
+    let title = item.map(|dir| dir.item.title).unwrap_or_default();
     let message = |failed: &[FailedCheck]| match records {
         true => output::records_merge_message(&branch, &base),
         false => output::merge_message(&id, &title, &base, &config, failed),
     };
     let commit = match checked_merge(
         &root,
-        &tree,
+        &merged_tree.tree,
         (&base_tip, &head),
         (&id, &branch, &base),
         &config,
@@ -905,7 +909,8 @@ fn before_lock(
     let own = (!judged.records).then(|| item_dir(id));
     let own = own.as_deref();
     // CI does not run on a pull request that conflicts.
-    if let Err(conflicts) = git::merge_tree(root, &repo.base_tip, head)? {
+    let conflicts = atelier_core::git::merge_tree(root, &repo.base_tip, head)?.conflicts;
+    if let Some(conflicts) = conflicts {
         return Ok(Err(Outcome::Refused(output::conflicts(
             id, base, &conflicts,
         ))));

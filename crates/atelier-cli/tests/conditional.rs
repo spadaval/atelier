@@ -205,6 +205,9 @@ fn merge_waits_for_a_fix_committed_after_the_verdict_then_merges_with_no_second_
     let run = merge(&root, "t1");
     assert_eq!(run.code, 0, "{}", run.stderr);
 
+    let summary = "Branch changes since approval:\n  hello.txt\n";
+    assert!(run.stdout.contains(summary), "{}", run.stdout);
+
     // Done, the finding reads as met by that commit, with nobody's review
     // of it, and no longer open.
     let shown = atelier(&root, "t1", &["show", ID]).stdout;
@@ -216,6 +219,7 @@ fn merge_waits_for_a_fix_committed_after_the_verdict_then_merges_with_no_second_
         )),
         "{shown}"
     );
+    assert!(shown.ends_with(summary), "{shown}");
     assert!(shown.contains("conditionally approved"), "{shown}");
 }
 

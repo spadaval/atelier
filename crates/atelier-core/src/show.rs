@@ -2,7 +2,7 @@
 //! `status` reads: the base's record from its last commit, a started
 //! item's from its branch.
 
-use crate::actions::approval;
+use crate::actions::{approval, Condition};
 use crate::disputed::{disputes, Disputes};
 use crate::model::{Finding, FindingName, Status};
 use crate::records::{ItemDir, MissionDir};
@@ -77,6 +77,8 @@ pub struct ItemView {
     /// approval, each with the commit its Responses name: closed, though
     /// no reviewer looked at the fix.
     pub discharged: Vec<(FindingName, String)>,
+    /// The committed branch changes since its approving review, when it has one.
+    pub post_approval: Option<crate::PostApproval>,
 }
 
 impl ItemView {
@@ -118,7 +120,14 @@ pub fn item_view(repo: &mut Repo, id: &str) -> Result<Option<ItemView>> {
     }
     let open = record.open_findings()?;
     let discharged = crate::conditional::discharged(record)?;
+    let post_approval = match located.source() {
+        Some(branch) if own_branch && !repo.committed => repo
+            .item_at(&branch.tip, id)?
+            .and_then(|dir| crate::post_approval(repo, &dir, Some(&branch.tip))),
+        source => crate::post_approval(repo, record, source.map(|branch| branch.tip.as_str())),
+    };
     Ok(Some(ItemView {
+        post_approval,
         located,
         read_from,
         links,
@@ -156,7 +165,24 @@ pub fn annotate(repo: &mut Repo, entry: &mut Entry, located: &Located) -> Result
     let Some(committed) = repo.item_at(&tip, id)? else {
         return Ok(());
     };
-    let checked = repo.approved_requirements(&committed, &tip)?;
+    let checked = match repo.approved_requirements(&committed, &tip) {
+        Ok(checked) => checked,
+        Err(error) => {
+            // The view can still show the approval and its conditions if the
+            // clone lacks the reviewed commit needed by the requirements guard.
+            let Some(anchor) = approval(&committed) else {
+                return Err(error);
+            };
+            if git::has_commit(&repo.root, &anchor.review.commit)? {
+                return Err(error);
+            }
+            let mut checked = repo.unfixed(&committed, &anchor.name, &tip)?;
+            checked.push(Condition::MissingReviewedCommit(
+                anchor.review.commit.clone(),
+            ));
+            checked
+        }
+    };
     // A lead's hold of a finding that is no condition stays.
     entry.needs.retain(|condition| !condition.is_fix());
     for condition in &checked {

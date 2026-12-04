@@ -388,6 +388,33 @@ pub fn item(
     text
 }
 
+/// Shared by `show` and `merge`. A clean comparison needs no output.
+pub fn post_approval(changes: Option<&atelier_core::PostApproval>) -> String {
+    use atelier_core::PostApproval;
+    let mut text = String::new();
+    match changes {
+        Some(PostApproval::Compared { changed, conflicts }) => {
+            if !changed.is_empty() {
+                text += "Branch changes since approval:\n";
+                for path in changed {
+                    text += &format!("  {path}\n");
+                }
+            }
+            if !conflicts.is_empty() {
+                text += "Changes since approval could not be compared on paths where the reviewed tree conflicts with the incorporated base:\n";
+                for path in conflicts {
+                    text += &format!("  {path}\n");
+                }
+            }
+        }
+        Some(PostApproval::Unavailable(reason)) => {
+            text += &format!("Branch changes since approval could not be compared: {reason}\n");
+        }
+        None => {}
+    }
+    text
+}
+
 fn review_line(file: &ReviewFile) -> String {
     let review = &file.review;
     let by = review
