@@ -1425,13 +1425,13 @@ pub fn motion(repo: &mut Repo, name: &str) -> Result<Option<MotionRepo>> {
 /// each split round of a plan's review, and each plan finding declined.
 pub fn disputed(repo: &mut Repo, name: &str) -> Result<Option<DisputedRepo>> {
     let records = Records::read(repo)?;
-    // Each mission's record that counts, then what each unmerged branch
-    // adds to it: a round of review or a decline on a branch is a dispute
-    // before the branch merges. A branch adds what its copy holds and the
-    // copy at its fork from the base does not, so a stale branch brings
-    // back nothing the base has since changed. Each is kept with the
-    // record that supplies it, whose reviewer and planner are its sides,
-    // and what a later copy repeats is listed once, from the first.
+    // Each mission's base record, then what each unmerged branch (the
+    // mission's own or another) adds to it: a round of review or a decline
+    // on a branch is a dispute before the branch merges. A branch adds what
+    // its copy holds and the copy at its fork from the base does not, so a
+    // stale branch brings back nothing the base has since changed. Each is
+    // kept with the record that supplies it, whose reviewer and planner are
+    // its sides, and what a later copy repeats is listed once, from the first.
     let found = disputes(&records.items, &[], None)?;
     let key = |round: &atelier_core::SplitRound| {
         let names: Vec<String> = round.reviews.iter().map(|r| r.0.to_string()).collect();
@@ -1439,7 +1439,7 @@ pub fn disputed(repo: &mut Repo, name: &str) -> Result<Option<DisputedRepo>> {
     };
     let (mut split, mut declines) = (Vec::new(), Vec::new());
     let (mut seen_split, mut seen_declines) = (BTreeSet::new(), BTreeSet::new());
-    for dir in &records.missions {
+    for dir in records.located.iter().filter_map(|l| l.base.as_ref()) {
         let own = disputes(&[], std::slice::from_ref(dir), None)?;
         for round in own.plans {
             if seen_split.insert(key(&round)) {

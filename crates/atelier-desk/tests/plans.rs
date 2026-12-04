@@ -842,88 +842,90 @@ async fn a_finding_stays_open_until_its_planner_answers_it_by_name() {
 
 #[tokio::test]
 async fn a_decline_is_its_branchs_planners_and_a_stale_branch_declines_nothing_anew() {
-    let served = serve();
-    let (root, app) = (&served.root, &served.app);
-    // The agreed plan has two findings of a round that advised: its
-    // planner p1 declined the second, and nobody answered the first.
-    let findings = "\n## Finding 1: Name a host\nRecommendation: fix now\nWhich one.\n\
-        \n## Finding 2: Name a port\nRecommendation: fix now\nWhich one.\n";
-    let base = git(root, &["rev-parse", "HEAD"]);
-    review(
-        root,
-        AGREED,
-        "1-base",
-        "r0",
-        &base,
-        &verdict("changes", findings),
-    );
-    let answer = "\n## Plan responses\n\n- 1-base.2: declined: Any port\n";
-    mission(root, AGREED, "Because.", answer);
-    commit(root, "Agree the plan");
+    for branch in ["backlog/amend", AGREED] {
+        let served = serve();
+        let (root, app) = (&served.root, &served.app);
+        // The agreed plan has two findings of a round that advised: its
+        // planner p1 declined the second, and nobody answered the first.
+        let findings = "\n## Finding 1: Name a host\nRecommendation: fix now\nWhich one.\n\
+            \n## Finding 2: Name a port\nRecommendation: fix now\nWhich one.\n";
+        let base = git(root, &["rev-parse", "HEAD"]);
+        review(
+            root,
+            AGREED,
+            "1-base",
+            "r0",
+            &base,
+            &verdict("changes", findings),
+        );
+        let answer = "\n## Plan responses\n\n- 1-base.2: declined: Any port\n";
+        mission(root, AGREED, "Because.", answer);
+        commit(root, "Agree the plan");
 
-    // A new planner amends it on a backlog branch, and declines the
-    // finding the base left unanswered.
-    git(root, &["switch", "-qc", "backlog/amend"]);
-    rewrite(root, AGREED, "Because.", "Because, and more.");
-    rewrite(root, AGREED, "planners:\n- p1\n", "planners:\n- p1\n- p2\n");
-    rewrite(
-        root,
-        AGREED,
-        "- 1-base.2: declined: Any port\n",
-        "- 1-base.2: declined: Any port\n- 1-base.1: declined: Not now\n",
-    );
-    commit(root, "Amend, and decline the old finding");
-    git(root, &["switch", "-q", "main"]);
+        // A new planner amends it on a backlog or mission-named branch, and
+        // declines the finding the base left unanswered.
+        git(root, &["switch", "-qc", branch]);
+        rewrite(root, AGREED, "Because.", "Because, and more.");
+        rewrite(root, AGREED, "planners:\n- p1\n", "planners:\n- p1\n- p2\n");
+        rewrite(
+            root,
+            AGREED,
+            "- 1-base.2: declined: Any port\n",
+            "- 1-base.2: declined: Any port\n- 1-base.1: declined: Not now\n",
+        );
+        commit(root, "Amend, and decline the old finding");
+        git(root, &["switch", "-q", "main"]);
 
-    let sides = |row: &Value| {
-        let name = |key: &str| row[key]["identity"].as_str().unwrap().to_string();
-        let said = |key: &str| row[key].as_str().unwrap().to_string();
-        (
-            said("finding"),
-            said("reason"),
-            name("raised_by"),
-            name("planner"),
-        )
-    };
-    let rows = |disputed: &Value| -> Vec<_> {
-        let rows = disputed["repos"][0]["declined"].as_array().unwrap();
-        rows.iter().map(sides).collect()
-    };
-    let side = |finding: &str, reason: &str, planner: &str| {
-        (
-            finding.to_string(),
-            reason.to_string(),
-            "r0".to_string(),
-            planner.to_string(),
-        )
-    };
-    // The inherited decline is the base planner's, once; the pending one
-    // is the amendment's planner's.
-    let disputed = ok(app, "/api/disputed").await;
-    assert_eq!(
-        rows(&disputed),
-        [
-            side("1-base.2", "Any port", "p1"),
-            side("1-base.1", "Not now", "p2")
-        ],
-        "{disputed}"
-    );
-    assert_eq!(disputed["repos"][0]["declined"][1]["title"], "Name a host");
+        let sides = |row: &Value| {
+            let name = |key: &str| row[key]["identity"].as_str().unwrap().to_string();
+            let said = |key: &str| row[key].as_str().unwrap().to_string();
+            (
+                said("finding"),
+                said("reason"),
+                name("raised_by"),
+                name("planner"),
+            )
+        };
+        let rows = |disputed: &Value| -> Vec<_> {
+            let rows = disputed["repos"][0]["declined"].as_array().unwrap();
+            rows.iter().map(sides).collect()
+        };
+        let side = |finding: &str, reason: &str, planner: &str| {
+            (
+                finding.to_string(),
+                reason.to_string(),
+                "r0".to_string(),
+                planner.to_string(),
+            )
+        };
+        // The inherited decline is the base planner's, once; the pending one
+        // is the amendment's planner's.
+        let disputed = ok(app, "/api/disputed").await;
+        assert_eq!(
+            rows(&disputed),
+            [
+                side("1-base.2", "Any port", "p1"),
+                side("1-base.1", "Not now", "p2")
+            ],
+            "{branch}: {disputed}"
+        );
+        assert_eq!(disputed["repos"][0]["declined"][1]["title"], "Name a host");
 
-    // The base answers its decline another way. The branch forked before
-    // that and still holds the old line, which is not its own: it
-    // declines only what it added.
-    rewrite(
-        root,
-        AGREED,
-        "- 1-base.2: declined: Any port\n",
-        &format!("- 1-base.2: fixed in {base}\n"),
-    );
-    commit(root, "Fix what was declined");
-    let disputed = ok(app, "/api/disputed").await;
-    assert_eq!(
-        rows(&disputed),
-        [side("1-base.1", "Not now", "p2")],
-        "{disputed}"
-    );
+        // The base answers its decline another way. The branch forked before
+        // that and still holds the old line, which is not its own: it
+        // declines only what it added.
+        rewrite(
+            root,
+            AGREED,
+            "- 1-base.2: declined: Any port\n",
+            &format!("- 1-base.2: fixed in {base}\n"),
+        );
+        commit(root, "Fix what was declined");
+        let disputed = ok(app, "/api/disputed").await;
+        assert_eq!(
+            rows(&disputed),
+            [side("1-base.1", "Not now", "p2")],
+            "{branch}: {disputed}"
+        );
+    }
 }
