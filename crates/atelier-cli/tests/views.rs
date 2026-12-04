@@ -260,7 +260,7 @@ fn lead_takes_an_open_mission_and_hands_each_item_that_can_start_to_another_thre
     // Not an agreed mission: refused, and nothing written. An old draft on
     // the base is proposed.
     for (id, said, skip) in [
-        ("demo-m3dr", "`atelier lead demo-m3dr` refused; nothing written.\nMission demo-m3dr is proposed: main's last commit does not have it open. `atelier lead` runs on an agreed mission, whose plan has merged after two approving plan reviews.\n", SKIP),
+        ("demo-m3dr", "`atelier lead demo-m3dr` refused; nothing written.\nMission demo-m3dr is proposed: main's last commit does not have it open. `atelier lead` runs on an agreed mission, whose plan has merged after its independent reviews.\n", SKIP),
         ("demo-m2dn", "`atelier lead demo-m2dn` refused; nothing changed.\nMission demo-m2dn is done, and `atelier lead` runs on a mission that is open. Nothing is left to lead on it.\n", SKIP),
         ("demo-a1aa", "`atelier lead demo-a1aa` refused; nothing changed.\nNo mission demo-a1aa is in this checkout. `atelier list` shows the missions.\n", ""),
     ] {

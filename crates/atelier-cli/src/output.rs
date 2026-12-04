@@ -8,8 +8,8 @@ use crate::merge::Moved;
 use crate::setup::{Harness, Step};
 use atelier_core::actions::{Action, Condition, Refusal};
 use atelier_core::forge::{CiRun, ForgeError, MergeState, PullRequest};
-use atelier_core::model::{Config, Priority, Response, Status, Thread, Verdict};
-use atelier_core::plan::{Approvals, NotCounted, PlanDelta, APPROVALS, SPLITS};
+use atelier_core::model::{Config, PlanResponse, Priority, Response, Status, Thread, Verdict};
+use atelier_core::plan::{NotCounted, PlanDelta, PlanStanding};
 use atelier_core::records::Problem;
 use atelier_core::{Carried, Entry, Overview, Pace, Refused};
 use std::path::{Path, PathBuf};
@@ -190,7 +190,7 @@ pub fn overview(
     kind: Option<&str>,
     overview: &Overview,
     paces: &[Pace],
-    plans: &Result<Vec<Approvals>, Problem>,
+    plans: &Result<Vec<PlanStanding>, Problem>,
     dropped: &[(String, Option<String>)],
     unreached: &[(String, Option<String>)],
     unsaved: &str,
@@ -210,8 +210,6 @@ pub fn overview(
             format!("Plan review not shown, since a committed record does not read: {problem}\n")
         }
     };
-    // A planner stopped for the human's ruling is pointed at no other work.
-    let stopped = plans.iter().flatten().any(Approvals::stopped);
     if !overview.held.is_empty() {
         text += "You hold:\n";
         for entry in &overview.held {
@@ -231,7 +229,8 @@ pub fn overview(
             }
         }
     }
-    if let (Some(held), false) = (overview.held.first(), stopped) {
+    let planning = plans.as_ref().is_ok_and(|plans| !plans.is_empty());
+    if let Some(held) = overview.held.first().filter(|_| !planning) {
         match there {
             Some(there) => text += there,
             None => text += &format!("Then: atelier start {} (switches to its branch)\n", held.id),
@@ -311,12 +310,9 @@ pub fn overview(
     }
     text += &notices;
     text += piled;
-    if stopped {
-        return text;
-    }
     // A lead holding nothing hands its mission's items to other threads,
     // and is not pointed at one itself.
-    if busy {
+    if busy || planning {
         return text;
     }
     // Which to start is the task's to say: a thread given one task takes a
@@ -1118,35 +1114,36 @@ pub fn records_behind(branch: &str, remote: &str, tip: &str) -> String {
 /// changes the plans of `plans`.
 pub fn plan_pull_request_text(
     branch: &str,
-    plans: &[(String, u32)],
+    plans: &[PlanStanding],
     base: &str,
 ) -> (String, String) {
-    let ids: Vec<&str> = plans.iter().map(|(id, _)| id.as_str()).collect();
+    let ids: Vec<&str> = plans.iter().map(|plan| plan.id.as_str()).collect();
     (
         format!("{branch}: the plan of {}", ids.join(", ")),
-        format!("The plan of mission {}, on {branch}. `atelier merge` merges it into {base} once two plan reviews, by threads that are not its planners, approve the plan its head holds.", ids.join(", ")),
+        format!("The plan of mission {}, on {branch}. `atelier merge` merges it into {base} once the required independent reviews are complete and their fix-now findings have answers.", ids.join(", ")),
     )
 }
 
 /// `submit` of `branch`, at commit `head`, which proposes or changes the
 /// plans of `plans`, each with the round of plan review it opens.
-pub fn plan_submitted(branch: &str, plans: &[(String, u32)], head: &str, forge: &str) -> String {
+pub fn plan_submitted(branch: &str, plans: &[PlanStanding], head: &str, forge: &str) -> String {
     let forge = match forge.is_empty() {
         true => "No forge is configured, so nothing was pushed.\n".to_string(),
         false => forge.to_string(),
     };
     let mut text = String::new();
     let mut tasks = Vec::new();
-    for (id, round) in plans {
-        text += &format!("Submitted the plan of mission {id} on {branch}, at commit {}, for round {round} of plan review. You are one of its planners, so you do not review it.\n", short(head));
-        let task = format!("In a checkout of your own detached at commit {head}, run atelier review {id} and follow what it prints.");
-        tasks.push(task.clone());
-        tasks.push(task);
+    for plan in plans {
+        let id = &plan.id;
+        let round = plan.next_round;
+        let snapshot = plan.blind_snapshot().unwrap_or(head);
+        text += &format!("Submitted the plan of mission {id} on {branch}, at commit {}, for round {round} of plan review. You are one of its planners, so you do not review it.\n", short(snapshot));
+        let task = format!("In a checkout of your own detached at commit {snapshot}, run atelier review {id} and follow what it prints.");
+        tasks.extend(std::iter::repeat_n(task, plan.missing().max(1)));
     }
     text += &forge;
-    text += &format!("Give each reviewer its own checkout at that commit, as `git worktree add --detach <path> {head}` makes one, so that neither sees the other's review.\n");
-    let then = format!("Then wait for both verdicts. Each reviewer pushes its review file to {branch}; once two approve, bring them here with `git pull`, and run `atelier merge`. If either asks for changes, change the plan, commit, and run `atelier submit` again for the next round, unless that makes {SPLITS} rounds in a row on this change where one approves and the other asks for changes: review stops there, and you bring the open findings to the human to rule.");
-    text + &handoff("Each of two reviewers", &tasks, &then)
+    let then = format!("Each reviewer pushes their review file to {branch}. Bring the verdicts here and run `atelier status` for any findings to answer.");
+    text + &handoff("Each reviewer", &tasks, &then)
 }
 
 /// The title and body of a records branch's pull request.
@@ -1231,7 +1228,7 @@ fn waits(carried: &Carried) -> bool {
 
 /// The body of a new review file: a Summary to write, then each finding
 /// it carries, kept until the reviewer says otherwise. An item's carried
-/// finding shows the author's response; a plan has no Responses.
+/// finding shows the author's response; a plan shows its planner's answer when present.
 pub fn template(carried: &[Carried], item: bool) -> String {
     let mut text =
         "\n## Summary\n\n<!-- What you checked and how, and what you could not check. -->\n"
@@ -1240,7 +1237,10 @@ pub fn template(carried: &[Carried], item: bool) -> String {
         let (finding, title) = (&carried.finding.name, &carried.finding.title);
         let response = match item {
             true => format!("Response: {}\n", response(carried.response.as_ref())),
-            false => String::new(),
+            false => carried
+                .plan_response
+                .as_ref()
+                .map_or_else(String::new, |r| format!("Response: {}\n", r.reply())),
         };
         let comment = match waits(carried) {
             true => "It waits on the mission's lead, who rules on it: leave it as it is.",
@@ -1403,7 +1403,7 @@ const PLAN_REVIEWER_FILES: &str = "Only once that push is made, you may file a p
 
 /// What a plan's review is for, where a finding about how something is
 /// built goes, and when the review stops.
-const PLAN_REVIEW_IS_FOR: &str = "A plan review is for what the mission will make true: whether it is what the human asked for, whether each criterion can be checked, and whether the items, their order and what is out reach the Outcome. How an item is built is for its implementer and its reviewer: record a finding about a mechanism, or about a case the plan does not state, as `defer` and name the item it concerns, unless the plan cannot reach its Outcome without it. The plan's review stops once both reviewers of a round approve, and a deferred finding does not hold that up.";
+const PLAN_REVIEW_IS_FOR: &str = "A plan review is for what the mission will make true: whether it is what the human asked for, whether each criterion can be checked, and whether the items, their order and what is out reach the Outcome. How an item is built is for its implementer and its reviewer: record a finding about a mechanism, or about a case the plan does not state, as `defer` and name the item it concerns, unless the plan cannot reach its Outcome without it.";
 
 /// How every round's reviewer is to look.
 const LOOK: &str = "Read the code, run what proves it, and write down each problem you find. The author's reasoning is left out on purpose; judge what is there.";
@@ -1462,6 +1462,8 @@ fn carried_findings(carried: &[Carried], reviewer: bool, item: bool) -> String {
                 "  The author's response: {}\n",
                 response(carried.response.as_ref())
             );
+        } else if let Some(answer) = &carried.plan_response {
+            text += &format!("  The planner's response: {}\n", answer.reply());
         }
     }
     text
@@ -1678,7 +1680,7 @@ pub fn plan_conditional(id: &str) -> String {
 /// `review` of mission `id`'s plan by one of its planners.
 pub fn planner_reviews(id: &str, caller: &Thread) -> String {
     format!(
-        "`atelier review {id}` refused; nothing changed.\nYou ({caller}) are a planner of mission {id}, and a planner of a mission never reviews its plan: its two reviews are what let it merge, so each comes from a thread that did not write it.\nStart two other threads to review it, as `atelier submit` on the mission's branch says.\n"
+        "`atelier review {id}` refused; nothing changed.\nYou ({caller}) are a planner of mission {id}, and a planner of a mission never reviews its plan: each review comes from a thread that did not write the plan.\nStart independent reviewers, as `atelier submit` on the mission's branch says.\n"
     )
 }
 
@@ -1742,7 +1744,7 @@ pub fn dropped(id: &str, kind: &str, reason: &str) -> String {
 /// `command` on mission `id`, which is proposed and not on the base `base`.
 pub fn mission_proposed(command: &str, id: &str, base: &str) -> String {
     format!(
-        "`atelier {command} {id}` refused; nothing written.\nMission {id} is proposed: {base}'s last commit does not have it open. `atelier {command}` runs on an agreed mission, whose plan has merged after two approving plan reviews.\n"
+        "`atelier {command} {id}` refused; nothing written.\nMission {id} is proposed: {base}'s last commit does not have it open. `atelier {command}` runs on an agreed mission, whose plan has merged after its independent reviews.\n"
     )
 }
 
@@ -2267,12 +2269,12 @@ pub fn records_merged(branch: &str, base: &str, commit: &str) -> String {
 }
 
 pub fn records_checked(base: &str) -> String {
-    format!("The branch changes records alone, so it merges with no review once its records are valid: `atelier check` passed on the merged tree of {base}.\n")
+    format!("`atelier check` passed on the merged records of {base}.\n")
 }
 
 /// The merge message of the records branch `branch`.
-pub fn records_merge_message(branch: &str, base: &str) -> String {
-    format!("Merge {branch}\n\nMerges record changes on {branch} into {base}; every record of the merged tree is valid.\n\nAtelier-Merge: {branch}\n")
+pub fn records_merge_message(branch: &str, base: &str, summary: &str) -> String {
+    format!("Merge {branch}\n\nMerges record changes on {branch} into {base}; every record of the merged tree is valid.\n{summary}\nAtelier-Merge: {branch}\n")
 }
 
 /// `merge` of a records branch whose merged tree has invalid records.
@@ -2299,92 +2301,133 @@ pub fn records_code(branch: &str, base: &str, code: &[String]) -> String {
     text + "A change to code needs an independent review: make it on an item's branch (`atelier start <id>`, or `atelier start --new \"<title>\"`), and take it off this one.\n"
 }
 
-/// `merge` of a records branch that adds a mission or changes a plan.
-/// `merge` of `branch`, which adds a mission or changes a plan, refused
-/// for each mission in `unapproved`, with what the branch changes of it,
-/// while fewer than two plan reviews approve the plan its head holds.
+pub fn deleted_plan(id: &str) -> String {
+    format!("Refused: the branch deletes {}. Restore the mission record before submitting or merging.\n", atelier_core::repo::mission_path(id))
+}
+
+fn review_lines(plan: &PlanStanding) -> String {
+    let mut text = String::new();
+    for review in &plan.reviews {
+        let by = review.by.as_ref().map_or("nobody", |t| t.0.as_str());
+        let verdict = review.verdict.map_or("no verdict", verdict_name);
+        let why = match review.not {
+            None => "counts",
+            Some(NotCounted::NoVerdict) => "has no verdict yet",
+            Some(NotCounted::Conditional) => "a plan cannot approve on conditions",
+            Some(NotCounted::NoReviewer) => "has no reviewer",
+            Some(NotCounted::Planner) => "its reviewer is a planner of the mission",
+            Some(NotCounted::SameReviewer) => "its reviewer's other verdict counts already",
+            Some(NotCounted::Unknown) => "the reviewed commit is unknown",
+            Some(NotCounted::NotAncestor) => "the reviewed commit is outside this branch's history",
+            Some(NotCounted::NoMission) => "the reviewed commit does not contain this mission",
+            Some(NotCounted::NoAmendment) => "the reviewed commit does not contain this amendment",
+        };
+        text += &format!(
+            "    Round {}, review {} by {by}: {verdict} ({why}).\n",
+            review.name.round, review.name
+        );
+    }
+    text
+}
+
+fn answers_needed(plan: &PlanStanding) -> String {
+    let mut text = String::new();
+    for (finding, _) in plan.findings.iter().filter(|(_, a)| a.is_none()) {
+        let name = &finding.name;
+        let id = &plan.id;
+        text += &format!("    {name}: {}\n      atelier respond '{name}' --mission '{id}' --fixed\n      atelier respond '{name}' --mission '{id}' --declined '<reason>'\n", finding.title);
+    }
+    text
+}
+
 pub fn plan_unapproved(
     branch: &str,
-    unapproved: &[(String, Approvals)],
+    unapproved: &[(String, PlanStanding)],
     remote: Option<&str>,
 ) -> String {
-    let mut text = format!("`atelier merge` refused; nothing changed.\nA new mission or a changed plan merges once {APPROVALS} plan reviews of its current round, by threads that are not its planners, approve the plan the branch's head holds, and {branch} has fewer:\n");
-    for (what, approvals) in unapproved {
-        let id = &approvals.id;
-        text += &format!("  Mission {id}: {branch} {what}.\n");
-        if approvals.reviews.is_empty() {
+    let mut text = "`atelier merge` refused; nothing changed.\n".to_string();
+    for (what, plan) in unapproved {
+        text += &format!("  Mission {}: {branch} {what}.\n", plan.id);
+        if plan.reviews.is_empty() {
             text += "    Its plan has no review.\n";
         }
-        for review in &approvals.reviews {
-            let by = review
-                .by
-                .as_ref()
-                .map_or("nobody".to_string(), |t| t.to_string());
-            let why = match &review.not {
-                None => "approves, and counts".to_string(),
-                Some(NotCounted::NoVerdict) => "has no verdict yet".into(),
-                Some(NotCounted::Changes) => "asks for changes".into(),
-                Some(NotCounted::Conditional) => "approves on conditions, which a plan review cannot, so it does not count".into(),
-                Some(NotCounted::Planner) => "approves, and does not count: its reviewer is a planner of the mission".into(),
-                Some(NotCounted::SameReviewer) => "approves, and does not count: its reviewer's other approval of the round counts already".into(),
-                Some(NotCounted::Unknown) => format!("approves {}, which is not in this clone, so it does not count", short(&review.commit)),
-                Some(NotCounted::Stale(changed)) => format!("approves {}, and does not count: the plan has changed since ({})", short(&review.commit), changed.join(", ")),
+        text += &review_lines(plan);
+        text += &format!("    {} of {} count.\n", plan.counted(), plan.required());
+        if plan.missing() > 0 {
+            let reviews = if plan.missing() == 1 {
+                "review"
+            } else {
+                "reviews"
             };
-            text += &format!(
-                "    Round {}, review {} by {by}: {why}.\n",
-                approvals.round, review.name
-            );
+            text += &format!("    {} more independent {reviews} needed. Run `atelier submit` here for reviewer instructions.\n", plan.missing());
         }
-        text += &format!("    {} of {APPROVALS} count.\n", approvals.counted());
+        text += &answers_needed(plan);
     }
-    let fetch = match remote {
-        Some(remote) => format!(" Reviewers push their files to {branch}; fetch them with `git pull {remote} {branch}` first if they are there."),
-        None => String::new(),
+    if let Some(remote) = remote {
+        text += &format!(
+            "Fetch verdicts already pushed to {branch} with `git pull {remote} {branch}`.\n"
+        );
+    }
+    text
+}
+
+pub fn plan_summary(plan: &PlanStanding) -> String {
+    let kind = if plan.amendment {
+        "amendment"
+    } else {
+        "proposal"
     };
-    let stopped = split_exits(unapproved.iter().map(|(_, approvals)| approvals));
-    let next = match stopped.is_empty() {
-        true => "Run `atelier submit` here to open the next round of plan reviews, and start two reviewers, each in a checkout of its own at the commit submitted.",
-        false => stopped.trim_end(),
-    };
-    text + &format!("{next}{fetch}\n")
+    let mut text = format!("Mission {} {kind}, round {}:\n", plan.id, plan.round);
+    text += &review_lines(plan);
+    let fixed = plan
+        .findings
+        .iter()
+        .filter(|(_, a)| matches!(a, Some(PlanResponse::Fixed { .. })))
+        .count();
+    text += &format!("    {fixed} fixed.\n");
+    for (finding, answer) in &plan.findings {
+        match answer {
+            Some(PlanResponse::Declined { reason, .. }) => {
+                text += &format!("    {} declined: {reason}\n", finding.name)
+            }
+            None => text += &format!("    {} unanswered.\n", finding.name),
+            _ => {}
+        }
+    }
+    text
 }
 
-/// The human's ruling as the way out, for each of `plans` whose review
-/// stops at the split rounds.
-fn split_exits<'a>(plans: impl IntoIterator<Item = &'a Approvals>) -> String {
-    (plans.into_iter())
-        .filter(|plan| plan.stopped())
-        .map(|plan| plan_split_exit(&plan.id, plan.splits))
-        .collect()
-}
-
-/// `submit` refused, since review of some of `plans` stops for the human.
-pub fn plan_split_refused(plans: &[Approvals]) -> String {
-    format!(
-        "`atelier submit` refused; nothing changed.\n{}",
-        split_exits(plans)
-    )
-}
-
-pub fn rule_plan_split(id: &str) -> String {
-    format!("Plan review of a change to mission {id} stops after {SPLITS} split rounds in a row")
-}
-
-/// Where the review of each plan a records branch changes stands.
-fn plan_standing(plans: &[Approvals]) -> String {
+fn plan_standing(plans: &[PlanStanding]) -> String {
     let mut text = String::new();
     for plan in plans {
         let id = &plan.id;
-        text += &match plan.reviewed {
-            true => format!(
-                "Plan review of mission {id}, round {}: {} of {APPROVALS} approvals count.\n",
+        if plan.reviews.is_empty() {
+            text += &format!("Plan review of mission {id}: no review of this change here yet.\n");
+        } else {
+            text += &format!(
+                "Plan review of mission {id}, round {}: {} of {} verdicts count.\n",
                 plan.round,
-                plan.counted()
-            ),
-            false => format!("Plan review of mission {id}: no review of this change here yet.\n"),
-        };
+                plan.counted(),
+                plan.required()
+            );
+        }
+        if let Some(commit) = plan.blind_snapshot() {
+            text += &format!("  Give the missing blind reviewer a fresh checkout detached at commit {commit} for `atelier review {id}`.\n");
+        }
+        if !plan.changed.is_empty() {
+            text += &format!(
+                "  Plan changes since review (no new review required): {}.\n",
+                plan.changed.join(", ")
+            );
+        }
+        text += &answers_needed(plan);
     }
-    text + &split_exits(plans)
+    if plans.iter().any(|p| p.missing() > 0) {
+        text += "For the remaining independent reviews, run `atelier submit`.\n";
+    } else if !plans.is_empty() && plans.iter().all(PlanStanding::ready) {
+        text += "Then: atelier merge\nFor an optional second look, run `atelier submit`.\n";
+    }
+    text
 }
 
 /// `merge` of item `id`'s branch, which adds or changes the plans of
@@ -2394,15 +2437,11 @@ pub fn item_changes_plan(id: &str, planned: &[(String, String)]) -> String {
     for (mission, what) in planned {
         text += &format!("  Mission {mission}: it {what}.\n");
     }
-    text + "Take those changes off this branch. A new mission is planned with `atelier start --mission \"<title>\"`, and an amendment of an agreed mission's plan goes on a backlog branch, `atelier start --backlog <slug>`, where two plan reviews approve it.\n"
+    text + "Take those changes off this branch. A new mission is planned with `atelier start --mission \"<title>\"`, and an amendment of an agreed mission's plan goes on a backlog branch, `atelier start --backlog <slug>`, where one independent reviewer reviews the amendment.\n"
 }
 
 pub fn rule_item_changes_plan(id: &str) -> String {
     format!("{id}'s branch changes no mission's plan")
-}
-
-pub fn rule_plan_approved(id: &str) -> String {
-    format!("{APPROVALS} plan reviews by threads that are not its planners approve the plan of mission {id} its head holds")
 }
 
 /// `merge` of a records branch that brings `started`, items in a started

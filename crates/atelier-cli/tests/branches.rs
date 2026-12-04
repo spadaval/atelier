@@ -411,7 +411,7 @@ fn a_backlog_branch_merges_its_record_changes_once_check_passes_with_no_review()
     assert_eq!(
         run.stdout,
         format!(
-            "The branch changes records alone, so it merges with no review once its records are valid: `atelier check` passed on the merged tree of main.\nMerged backlog/plan into main with merge commit {}.\n{}",
+            "`atelier check` passed on the merged records of main.\nMerged backlog/plan into main with merge commit {}.\n{}",
             &merged[..7],
             deleted("backlog/plan", &branch)
         )

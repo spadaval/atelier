@@ -277,6 +277,9 @@ fn disputes(disputes: &Disputes) -> String {
             rebuttal.item, rebuttal.finding, rebuttal.title, rebuttal.fact
         );
     }
+    for (mission, finding, reason) in &disputes.declined {
+        text += &format!("  {mission} plan, {finding} declined: {reason}\n");
+    }
     for split in &disputes.plans {
         let reviews: Vec<String> = (split.reviews.iter())
             .map(|(name, by, model, verdict)| {
@@ -299,9 +302,9 @@ fn disputes(disputes: &Disputes) -> String {
 pub fn disputed(found: &Disputes, mission: Option<&str>) -> String {
     let of = mission.map_or(String::new(), |id| format!(" in mission {id}"));
     if found.is_empty() {
-        return format!("Nothing is disputed{of}: no finding was rebutted or is waiting on the lead as not built, and no plan-review round's reviewers disagreed.\n");
+        return format!("Nothing is disputed{of}: no finding was rebutted or is waiting on the lead as not built, no plan finding was declined, and no plan-review round's reviewers disagreed.\n");
     }
-    format!("Disputed{of}: each open finding not built, which waits on the lead; each rebutted finding with what the next round made of it; and each plan-review round whose reviewers' verdicts differ.\n{}", disputes(found))
+    format!("Disputed{of}: each open finding not built, which waits on the lead; each rebutted finding with what the next round made of it; each declined plan finding; and each plan-review round whose reviewers' verdicts differ.\n{}", disputes(found))
 }
 
 /// The handoff for each item of `items` a thread could start now, other
@@ -481,6 +484,9 @@ pub fn mission(
     }
     for review in reviews {
         text += &review_line(review);
+    }
+    for response in dir.responses() {
+        text += &format!("    {} closed: {}\n", response.finding(), response.reply());
     }
     text
 }
@@ -757,7 +763,10 @@ pub fn led(led: &[(MissionDir, Vec<Entry>, Disputes)], paces: &[Pace]) -> String
             (true, n) => text += &format!("  All {n} done.\n"),
             (false, n) => text += &format!("  And {n} done.\n"),
         }
-        if !disputed.rebuttals.is_empty() || !disputed.plans.is_empty() {
+        if !disputed.rebuttals.is_empty()
+            || !disputed.plans.is_empty()
+            || !disputed.declined.is_empty()
+        {
             text += "Disputed in this mission (nothing waits on these; you settle each, either way, and record your ruling):\n";
             let rest = Disputes {
                 not_built: Vec::new(),

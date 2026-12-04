@@ -1,6 +1,6 @@
 //! What a round's review carries from the rounds before it.
 
-use crate::model::{is_open, Decision, Finding, FindingName, Response};
+use crate::model::{is_open, Decision, Finding, FindingName, PlanResponse, Response};
 use crate::records::{ItemDir, MissionDir, Problem, ReviewFile};
 
 /// A fix-now finding an earlier round left open.
@@ -12,6 +12,7 @@ pub struct Carried {
     pub texts: Vec<(FindingName, String)>,
     /// The author's line for it in the Report's Responses, by [`answer`].
     pub response: Option<Response>,
+    pub plan_response: Option<PlanResponse>,
 }
 
 /// The finding named `name` among `findings`, then each finding it carries,
@@ -77,9 +78,18 @@ pub fn carried(item: &ItemDir, round: u32) -> Result<Vec<Carried>, Problem> {
 }
 
 /// What round `round` of a mission's plan reviews carries, as [`carried`]
-/// gives it for an item. A mission has no Responses and no decisions.
+/// gives it for an item, including the planner's latest answer in each chain.
 pub fn carried_plan(mission: &MissionDir, round: u32) -> Result<Vec<Carried>, Problem> {
-    carry(&mission.reviews, &[], &[], round)
+    let responses = mission.responses();
+    let mut carried = carry(&mission.reviews, &[], &[], round)?;
+    for entry in &mut carried {
+        entry.plan_response = entry
+            .texts
+            .iter()
+            .rev()
+            .find_map(|(name, _)| responses.iter().find(|r| r.finding() == name).cloned());
+    }
+    Ok(carried)
 }
 
 fn carry(
@@ -112,6 +122,7 @@ fn carry(
             finding: finding.clone(),
             texts: texts.map(|f| (f.name.clone(), text(&f.name))).collect(),
             response,
+            plan_response: None,
         });
     }
     Ok(carried)

@@ -173,6 +173,13 @@ pub enum Settlement {
 }
 
 impl Finding {
+    /// A planner answers the original fix-now finding even if a later review closed it.
+    pub fn needs_plan_response(&self) -> bool {
+        self.recommendation == Recommendation::FixNow
+            && !matches!(self.now, Some(Now::Fixed | Now::Withdrawn))
+            && self.decided.is_none()
+    }
+
     /// A deferred finding is settled once it is taken into an item or
     /// dropped.
     pub fn is_settled(&self) -> bool {

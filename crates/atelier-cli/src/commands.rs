@@ -5,7 +5,7 @@ use anyhow::{anyhow, Context, Result};
 use atelier_core::actions::{check, row, Action, MissionFacts, STARTED};
 use atelier_core::forge::Github;
 use atelier_core::model::{validate_slug, Forge, MissionStatus, Named, Status};
-use atelier_core::plan::{approvals, Approvals};
+use atelier_core::plan::{PlanChange, PlanStanding};
 use atelier_core::records::{render_item, render_mission, validate_id, Problem, ReadError};
 use atelier_core::repo::{
     facts, item_dir, item_path, mission_path, on_base, planning, write_and_commit,
@@ -188,20 +188,20 @@ fn way_to(repo: &Repo, id: &str) -> Result<String> {
 
 /// [`plans_standing`], or the record a commit holds that does not read:
 /// `status` says it and goes on, since it is where the fix is found.
-fn plan_reviews(repo: &mut Repo) -> Result<Result<Vec<Approvals>, Problem>> {
+fn plan_reviews(repo: &mut Repo) -> Result<Result<Vec<PlanStanding>, Problem>> {
     match plans_standing(repo) {
         Ok(plans) => Ok(Ok(plans)),
         Err(error) => match error.downcast::<ReadError>() {
             Ok(ReadError::Record(problem)) => Ok(Err(problem)),
             Ok(other) => Err(other.into()),
-            Err(error) => Err(error),
+            Err(error) => error.downcast::<Problem>().map(Err),
         },
     }
 }
 
 /// Where the review stands of each plan the checked-out records branch
 /// proposes or changes, as its HEAD holds them; a dropped one has none.
-fn plans_standing(repo: &mut Repo) -> Result<Vec<Approvals>> {
+fn plans_standing(repo: &mut Repo) -> Result<Vec<PlanStanding>> {
     if records_branch(repo)?.is_none() {
         return Ok(Vec::new());
     }
@@ -209,10 +209,15 @@ fn plans_standing(repo: &mut Repo) -> Result<Vec<Approvals>> {
     let mut found = Vec::new();
     for (id, on_base) in plans_here(repo, &head)?.0 {
         let Some(dir) = repo.mission_at(&head, &id)? else {
-            continue;
+            return Err(Problem {
+                file: mission_path(&id).into(),
+                field: String::new(),
+                message: "the branch deletes this mission; restore it before merging".into(),
+            }
+            .into());
         };
         if dir.mission.status != MissionStatus::Dropped {
-            found.push(approvals(repo, &id, &head, on_base)?);
+            found.push(PlanChange::read(repo, dir, on_base)?.standing(repo, &head)?);
         }
     }
     Ok(found)
@@ -760,7 +765,10 @@ pub fn records_branch(repo: &mut Repo) -> Result<Option<String>> {
     let branch = repo.branch.clone();
     Ok(match repo.named() {
         Some(Named::Backlog(_)) => branch,
-        Some(Named::Record(id)) if repo.root.join(mission_path(&id)).exists() => {
+        Some(Named::Record(id))
+            if repo.root.join(mission_path(&id)).exists()
+                || repo.mission_at(&repo.base_tip.clone(), &id)?.is_some() =>
+        {
             match repo.current()? {
                 Some(_) => None,
                 None => branch,
@@ -807,7 +815,8 @@ fn submit_records(repo: &mut Repo) -> Result<Outcome> {
         true => output::records_pull_request_text(&branch, &repo.base),
         false => output::plan_pull_request_text(&branch, &plans, &repo.base),
     };
-    if let [(id, _)] = plans.as_slice() {
+    if let [plan] = plans.as_slice() {
+        let id = &plan.id;
         let title = repo.store().mission(id)?.mission.title;
         text.0 = format!("{id}: {title}");
     }
@@ -827,19 +836,17 @@ fn submit_records(repo: &mut Repo) -> Result<Outcome> {
 /// The missions whose plan the checked-out records branch proposes or
 /// changes, each with the round of plan review its submit opens, once the
 /// caller is written as a planner of each and that is committed; or the
-/// refusal of a plan dropped on its branch, or of one whose review stops at
-/// the split rounds. A proposed plan's old `draft` is written `open`.
-fn planned_here(repo: &mut Repo) -> Result<Result<Vec<(String, u32)>, Outcome>> {
+/// refusal of a plan dropped on its branch. A proposed plan's old `draft` is written `open`.
+fn planned_here(repo: &mut Repo) -> Result<Result<Vec<PlanStanding>, Outcome>> {
     let head = git::head(&repo.root)?;
-    let (mut ids, own) = plans_here(repo, &head)?;
-    let mut plans = Vec::new();
+    let (ids, own) = plans_here(repo, &head)?;
     let mut written = Vec::new();
     let mut messages = Vec::new();
-    // A mission the branch removes has no record here to write.
-    ids.retain(|(id, _)| repo.root.join(mission_path(id)).exists());
-    let mut reviewed = Vec::new();
-    for (id, on_base) in ids {
-        let dir = repo.store().mission(&id)?;
+    for (id, _) in &ids {
+        if !repo.root.join(mission_path(id)).exists() {
+            return Ok(Err(Outcome::Refused(output::deleted_plan(id))));
+        }
+        let dir = repo.store().mission(id)?;
         if own.as_deref() == Some(id.as_str()) {
             let facts = MissionFacts {
                 mission: &dir,
@@ -847,12 +854,10 @@ fn planned_here(repo: &mut Repo) -> Result<Result<Vec<(String, u32)>, Outcome>> 
                 items: &[],
                 review: None,
             };
-            if let Some(refused) = repo.skip.mission_gate(Action::SubmitMission, &id, &facts)? {
+            if let Some(refused) = repo.skip.mission_gate(Action::SubmitMission, id, &facts)? {
                 return Ok(Err(refused.into()));
             }
         }
-        plans.push((id.clone(), next_round(&dir)));
-        reviewed.push(approvals(repo, &id, &head, on_base)?);
         let mut mission = dir.mission;
         let mut changed = false;
         if mission.status == MissionStatus::Draft && own.as_deref() == Some(id.as_str()) {
@@ -868,23 +873,21 @@ fn planned_here(repo: &mut Repo) -> Result<Result<Vec<(String, u32)>, Outcome>> 
             changed = true;
         }
         if changed {
-            written.push((mission_path(&id), render_mission(&mission)));
-        }
-    }
-    let stopped: Vec<&Approvals> = reviewed.iter().filter(|plan| plan.stopped()).collect();
-    if !stopped.is_empty() {
-        let text = output::plan_split_refused(&reviewed);
-        let rules = stopped.iter().map(|plan| output::rule_plan_split(&plan.id));
-        if let Some(refused) = repo.skip.refuse(rules, text) {
-            return Ok(Err(refused.into()));
+            written.push((mission_path(id), render_mission(&mission)));
         }
     }
     let message = match messages.as_slice() {
         [] if written.is_empty() => "Trim whitespace in submitted records".to_string(),
-        [] => format!("Submit the plan of {}", plans[0].0),
+        [] => format!("Submit the plan of {}", ids[0].0),
         _ => messages.join("; "),
     };
     crate::submission::commit(repo, written, None, &message)?;
+    let head = git::head(&repo.root)?;
+    let mut plans = Vec::new();
+    for (id, amendment) in ids {
+        let dir = repo.store().mission(&id)?;
+        plans.push(PlanChange::read(repo, dir, amendment)?.standing(repo, &head)?);
+    }
     Ok(Ok(plans))
 }
 
@@ -914,17 +917,6 @@ fn plans_here(repo: &mut Repo, head: &str) -> Result<(Plans, Option<String>)> {
         }
     }
     Ok((ids, own))
-}
-
-/// The round of plan review a submit of `dir`'s plan opens: the latest
-/// round while a review of it has no verdict, else the next.
-fn next_round(dir: &atelier_core::records::MissionDir) -> u32 {
-    let latest = dir.reviews.iter().map(|r| r.name.round).max().unwrap_or(0);
-    let open = (dir.reviews.iter()).any(|r| r.name.round == latest && r.review.verdict.is_none());
-    match latest > 0 && open {
-        true => latest,
-        false => latest + 1,
-    }
 }
 
 /// Pushes `branch` and opens its pull request, titled and described by

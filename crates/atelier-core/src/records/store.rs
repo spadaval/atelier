@@ -1,6 +1,6 @@
 use crate::model::{
-    Config, Decision, Finding, Item, Mission, Now, PlanResponse, Recommendation, Response, Review,
-    ReviewName, Settlement,
+    Config, Decision, Finding, Item, Mission, PlanResponse, Response, Review, ReviewName,
+    Settlement,
 };
 use crate::records::{body, document, ids, Problem};
 use serde::de::DeserializeOwned;
@@ -314,11 +314,8 @@ impl MissionDir {
     /// none: a round after the first advises, so the planner's answer to a
     /// finding is owed whatever a later reviewer said of it.
     pub fn answerable(&self) -> Result<Vec<Finding>, Problem> {
-        let closes = |finding: &Finding| {
-            matches!(finding.now, Some(Now::Fixed | Now::Withdrawn)) || finding.decided.is_some()
-        };
         let mut findings = self.findings()?;
-        findings.retain(|f| f.recommendation == Recommendation::FixNow && !closes(f));
+        findings.retain(Finding::needs_plan_response);
         Ok(findings)
     }
 }

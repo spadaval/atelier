@@ -680,7 +680,7 @@ fn a_mission_stored_as_draft_is_proposed_so_it_cannot_be_led_and_its_items_canno
         format!(
             "`atelier start {ID}` refused; nothing changed.\nTo start it:\n  [ ] Mission \
              {MISSION} is agreed (its record on the base is an old `draft`, which is proposed: \
-             its plan merges once two plan reviews approve it)\nThen: atelier start {ID}\n{SKIP}"
+             its plan merges once it has two round-1 verdicts and its fix-now findings have answers)\nThen: atelier start {ID}\n{SKIP}"
         )
     );
     assert!(!branch_exists(&root, ID));
@@ -1678,8 +1678,7 @@ fn a_mission_goes_from_its_branch_through_two_plan_reviews_and_its_items_to_clos
                  their order and what is out reach the Outcome. How an item is built is for its \
                  implementer and its reviewer: record a finding about a mechanism, or about a \
                  case the plan does not state, as `defer` and name the item it concerns, unless \
-                 the plan cannot reach its Outcome without it. The plan's review stops once both \
-                 reviewers of a round approve, and a deferred finding does not hold that up."
+                 the plan cannot reach its Outcome without it."
             ),
             "{}",
             run.stdout
@@ -1906,13 +1905,29 @@ fn review_of_a_mission_opens_a_plan_review_and_its_verdict_commits_only_that_fil
     );
     assert_eq!(front(&read(&root, file), "verdict"), "changes");
 
-    // Every file of round 1 has its verdict, so the next review opens round
-    // 2, carrying the open finding with no author's response.
+    // One verdict leaves the second independent reviewer at the original
+    // snapshot. The submit handoff names that SHA exactly once.
+    git(&root, &["switch", "-qc", MISSION]);
+    let missing = atelier(&root, "p1", &["submit"]);
+    assert_eq!(missing.code, 0, "{}", missing.stderr);
+    assert_eq!(
+        missing
+            .stdout
+            .matches(&format!("detached at commit {head}, run atelier review"))
+            .count(),
+        1
+    );
     let next = atelier(&root, "r3", &["review", MISSION]);
+    assert_eq!(next.code, 1);
+    assert!(next.stderr.contains(&head), "{}", next.stderr);
+    assert!(atelier(&root, "p1", &["status"]).stdout.contains(&head));
+    assert_eq!(files_in(&root, &reviews), files);
+    approve(&root, MISSION, "1-next", "r3", &head);
+    let next = atelier(&root, "r4", &["review", MISSION]);
     assert_eq!(next.code, 0, "{}", next.stderr);
     let round2: Vec<String> = files_in(&root, &reviews)
         .into_iter()
-        .filter(|f| *f != *file)
+        .filter(|f| f.contains("/reviews/2-"))
         .collect();
     assert_eq!(round2.len(), 1);
     assert!(round2[0].contains("/reviews/2-"), "{round2:?}");
@@ -2080,34 +2095,14 @@ fn two_blind_plan_reviews_each_commit_their_file_and_merge_counts_only_what_stil
         assert_eq!(front(&read(&root, file), "round"), "1", "{file}");
     }
 
-    // An edit to its item since the commit reviewed makes the approval
-    // stale; the other asks for changes; so neither counts.
+    // Both verdicts count after the plan changes. The outstanding finding
+    // still needs the planner's answer.
     let path = root.join(item_path(ID));
     let text = fs::read_to_string(&path).unwrap();
     fs::write(&path, text.replace("Print hello.", "Print hello twice.")).unwrap();
     commit_all(&root, "Twice");
-    let run = atelier(&root, "p1", &["merge"]);
-    assert_eq!(run.code, 1);
-    let short = &reviewed[..7];
-    for file in &files {
-        let text = read(&root, file);
-        let stem = file
-            .rsplit('/')
-            .next()
-            .unwrap()
-            .strip_suffix(".md")
-            .unwrap();
-        let said = match front(&text, "verdict").as_str() {
-            "approve" => format!(
-                "    Round 1, review {stem} by r1: approves {short}, and does not count: the plan has changed since ({}).\n",
-                item_path(ID)
-            ),
-            _ => format!("    Round 1, review {stem} by r2: asks for changes.\n"),
-        };
-        assert!(run.stderr.contains(&said), "{said}\n---\n{}", run.stderr);
-    }
-    assert!(run.stderr.contains("    0 of 2 count.\n"), "{}", run.stderr);
-
+    plan_refused(&root, "    2 of 2 count.");
+    plan_refused(&root, "No sizing");
     // Round 1 is over, so a submit after the changes opens round 2.
     let run = atelier(&root, "p1", &["submit"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -2203,10 +2198,8 @@ fn plan_refused(root: &Path, said: &str) {
 }
 
 #[test]
-fn a_proposed_plan_merges_on_two_approvals_of_its_head_and_any_change_to_it_after_makes_them_stale()
-{
-    // Changed after its approvals: its Success criteria, a document beside
-    // it, and one of its items' Done when each make both stale.
+fn a_proposed_plan_shows_plan_edits_after_review_and_still_merges() {
+    // Each plan edit appears in status without reopening review.
     let changes: [(&str, &str, &str, &str); 3] = [
         (
             ".atelier/missions/demo-m1ss/mission.md",
@@ -2230,18 +2223,18 @@ fn a_proposed_plan_merges_on_two_approvals_of_its_head_and_any_change_to_it_afte
     for (path, from, to, named) in changes {
         let scratch = Scratch::new(&[]);
         let root = scratch.root();
-        let commit = approved_plan(&scratch);
+        approved_plan(&scratch);
         let text = read(&root, path);
         assert!(text.contains(from), "{path}");
         fs::write(root.join(path), text.replace(from, to)).unwrap();
         commit_all(&root, "Change it");
-        plan_refused(
-            &root,
-            &format!(
-                "    Round 1, review 1-aaaa by r1: approves {}, and does not count: the plan has changed since ({named}).\n",
-                &commit[..7]
-            ),
+        let shown = atelier(&root, "p1", &["status"]).stdout;
+        assert!(
+            shown.contains(named) && shown.contains("Then: atelier merge"),
+            "{shown}"
         );
+        let merge = atelier(&root, "p1", &["merge"]);
+        assert_eq!(merge.code, 0, "{}", merge.stderr);
     }
 
     // Notes, architecture.md, decisions.md, the Result, the lead and a review
@@ -2298,20 +2291,14 @@ fn a_plan_reviewed_by_a_planner_or_twice_by_one_thread_or_dropped_does_not_merge
     approve(&root, MISSION, "1-aaaa", "p1", &commit);
     approve(&root, MISSION, "1-bbbb", "r1", &commit);
     approve(&root, MISSION, "1-cccc", "r1", &commit);
-    plan_refused(
-        &root,
-        "    Round 1, review 1-aaaa by p1: approves, and does not count: its reviewer is a planner of the mission.\n    Round 1, review 1-bbbb by r1: approves, and counts.\n    Round 1, review 1-cccc by r1: approves, and does not count: its reviewer's other approval of the round counts already.\n    1 of 2 count.\n",
-    );
-    // Only the latest round counts.
+    plan_refused(&root, "its reviewer is a planner");
+    plan_refused(&root, "its reviewer's other verdict counts already");
+    // Advisory verdicts cannot supply the missing round-1 reviewer.
     approve(&root, MISSION, "2-dddd", "r2", &commit);
-    plan_refused(
-        &root,
-        "    Round 2, review 2-dddd by r2: approves, and counts.\n    1 of 2 count.\n",
-    );
-
+    plan_refused(&root, "    1 of 2 count.");
     // A thread that is not a planner does not merge it; one that submits
     // it takes the plan over and is added to its planners.
-    approve(&root, MISSION, "2-eeee", "r3", &commit);
+    approve(&root, MISSION, "1-eeee", "r3", &commit);
     let run = atelier(&root, "p2", &["merge"]);
     assert_eq!(run.code, 1);
     assert!(
@@ -2386,7 +2373,7 @@ fn a_plan_reviewed_by_a_planner_or_twice_by_one_thread_or_dropped_does_not_merge
 }
 
 #[test]
-fn an_agreed_missions_record_changes_merge_on_check_and_its_plan_needs_two_reviews() {
+fn an_agreed_missions_record_changes_merge_on_check_and_its_plan_needs_one_review() {
     let scratch = Scratch::new(&[]);
     let root = scratch.root();
     write_mission(&root, MISSION, "open");
@@ -2432,8 +2419,7 @@ fn an_agreed_missions_record_changes_merge_on_check_and_its_plan_needs_two_revie
     let merged = git(&root, &["show", &format!("main:{}", mission_path(MISSION))]);
     assert_eq!(front(&merged, "lead"), "l1");
 
-    // A change to its Why is a change of its plan, and waits for two
-    // reviews of it.
+    // A change to its Why requires a review of the amendment.
     off_base(&root);
     assert_eq!(atelier(&root, "p1", &["start", "--backlog", "why"]).code, 0);
     let path = root.join(mission_path(MISSION));
@@ -2444,8 +2430,7 @@ fn an_agreed_missions_record_changes_merge_on_check_and_its_plan_needs_two_revie
         &root,
         &format!("  Mission {MISSION}: backlog/why changes its plan: its Why.\n"),
     );
-    // The thread that submits it becomes a planner, and two others review
-    // it.
+    // The thread that submits it becomes a planner.
     let run = atelier(&root, "p3", &["submit"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(
@@ -2459,8 +2444,6 @@ fn an_agreed_missions_record_changes_merge_on_check_and_its_plan_needs_two_revie
     );
     let commit = tip(&root, "HEAD");
     approve(&root, MISSION, "1-aaaa", "r1", &commit);
-    plan_refused(&root, "    1 of 2 count.\n");
-    approve(&root, MISSION, "1-bbbb", "r2", &commit);
     let run = atelier(&root, "p3", &["merge"]);
     assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
 }

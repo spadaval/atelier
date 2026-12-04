@@ -5,11 +5,13 @@
 //! branch merges. Nothing is written in the base's own checkout.
 
 use crate::actions::{Action, Facts, STARTED};
-use crate::model::{Item, Mission, MissionStatus, Named};
+use crate::model::{
+    Finding, Item, Mission, MissionStatus, Named, PlanResponse, ReviewName, Thread, Verdict,
+};
 use crate::records::{put_first, validate, validate_id, ItemDir, MissionDir, Problem, ReviewFile};
 use crate::repo::{is_planning, item_dir, item_path, mission_dir, mission_path};
 use crate::skip::Refused;
-use crate::{git, say, split_rounds, Located, Repo};
+use crate::{git, say, Located, Repo};
 use anyhow::{anyhow, Result};
 use std::path::PathBuf;
 
@@ -520,27 +522,42 @@ pub struct PlanDelta {
     pub paths: Vec<String>,
 }
 
-/// The [`PlanDelta`] of round `round` of `mission`'s plan review at the
+/// The [`PlanDelta`] of the round opening at the `standing` of `mission`, at the
 /// commit `head`; `None`, for a review of the whole plan, when no round
 /// before it completed, or that round's reviews are not of one commit in
 /// the history of `head`.
 pub fn plan_delta(
     repo: &mut Repo,
     mission: &MissionDir,
-    round: u32,
+    standing: &PlanStanding,
     head: &str,
 ) -> Result<Option<PlanDelta>> {
-    let last = (mission.reviews.iter())
-        .map(|file| file.name.round)
-        .filter(|last| *last < round && completed(mission, *last))
-        .max();
-    let Some(last) = last else {
+    let round = standing.next_round;
+    if round <= standing.round {
         return Ok(None);
+    }
+    let last = mission
+        .reviews
+        .iter()
+        .map(|file| file.name.round)
+        .filter(|r| *r > standing.round && *r < round && completed(mission, *r))
+        .max()
+        .unwrap_or(standing.round);
+    let mut commits: Vec<&str> = if last == standing.round {
+        standing
+            .reviews
+            .iter()
+            .filter(|r| r.not.is_none())
+            .map(|r| r.commit.as_str())
+            .collect()
+    } else {
+        mission
+            .reviews
+            .iter()
+            .filter(|f| f.name.round == last)
+            .map(|f| f.review.commit.as_str())
+            .collect()
     };
-    let mut commits: Vec<&str> = (mission.reviews.iter())
-        .filter(|file| file.name.round == last)
-        .map(|file| file.review.commit.as_str())
-        .collect();
     commits.dedup();
     let [from] = commits.as_slice() else {
         return Ok(None);
@@ -594,224 +611,243 @@ fn plan_paths(repo: &mut Repo, id: &str, (from, to): (&str, &str)) -> Result<Vec
     Ok(paths)
 }
 
-/// Why a plan review of the current round does not count toward a merge.
+/// Why a review cannot supply an independent verdict for this plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotCounted {
     NoVerdict,
-    Changes,
-    /// A conditional verdict, which a plan review cannot give.
     Conditional,
-    /// Its reviewer is one of the mission's planners.
+    NoReviewer,
     Planner,
-    /// Its reviewer has an approval of the round counted already.
     SameReviewer,
-    /// The commit it reviewed is not in this clone.
     Unknown,
-    /// The plan changed since the commit it reviewed: these.
-    Stale(Vec<String>),
+    NotAncestor,
+    NoMission,
+    NoAmendment,
 }
 
-/// One review of a plan's current round, as `merge` counts it.
-#[derive(Debug, Clone)]
 pub struct Counted {
-    pub name: crate::model::ReviewName,
-    pub by: Option<crate::model::Thread>,
+    pub name: ReviewName,
+    pub by: Option<Thread>,
     pub commit: String,
-    /// `None` when it counts.
+    pub verdict: Option<Verdict>,
     pub not: Option<NotCounted>,
 }
 
-/// The approvals a merge of mission `id`'s plan at `head` has: each review
-/// of the current round, its latest, at `head`, and whether it counts. One
-/// counts when it approves, its reviewer is not a planner of the mission
-/// as `head` holds it nor counted already, and the plan as its commit
-/// holds it is the plan at `head`, items included when `on_base` is false.
-pub struct Approvals {
+/// Review evidence for one proposal or one amendment. Later rounds can
+/// inform the planner, but cannot change which findings need an answer.
+pub struct PlanStanding {
     pub id: String,
-    /// The current round; 0 when the plan has no review.
+    pub amendment: bool,
     pub round: u32,
     pub reviews: Vec<Counted>,
-    /// Whether the plan change under review has a review of its own: one at
-    /// `head` that is not on the base.
-    pub reviewed: bool,
-    /// How many of that change's latest rounds split, in a row.
-    pub splits: usize,
+    pub findings: Vec<(Finding, Option<PlanResponse>)>,
+    pub next_round: u32,
+    pub changed: Vec<String>,
 }
 
-/// How many approving plan reviews a plan needs to merge.
-pub const APPROVALS: usize = 2;
-
-/// How many split rounds in a row end the review of a plan change, for the
-/// human to rule.
-pub const SPLITS: usize = 2;
-
-impl Approvals {
+impl PlanStanding {
     pub fn counted(&self) -> usize {
         self.reviews.iter().filter(|r| r.not.is_none()).count()
     }
 
-    pub fn enough(&self) -> bool {
-        self.counted() >= APPROVALS
+    pub fn required(&self) -> usize {
+        if self.amendment {
+            1
+        } else {
+            2
+        }
     }
 
-    /// Whether review of the plan change stops here for the human to rule.
-    pub fn stopped(&self) -> bool {
-        self.splits >= SPLITS && !self.enough()
+    pub fn missing(&self) -> usize {
+        self.required().saturating_sub(self.counted())
+    }
+
+    pub fn ready(&self) -> bool {
+        self.missing() == 0 && self.findings.iter().all(|(_, answer)| answer.is_some())
+    }
+
+    /// A missing blind reviewer starts where the first reviewer started,
+    /// even when the branch has gained review files and plan edits since.
+    pub fn blind_snapshot(&self) -> Option<&str> {
+        if self.amendment || self.missing() == 0 {
+            return None;
+        }
+        self.reviews
+            .iter()
+            .find(|r| r.not.is_none())
+            .map(|r| r.commit.as_str())
     }
 }
 
-/// How many rounds at the end of `change`'s reviews split in a row: each
-/// completed, with an approval and a request for changes.
-fn trailing_splits(change: &MissionDir) -> usize {
-    let split: Vec<u32> = (split_rounds(change).into_iter())
-        .map(|split| split.round)
-        .collect();
-    let mut rounds: Vec<u32> = change.reviews.iter().map(|r| r.name.round).collect();
-    rounds.sort_unstable_by(|a, b| b.cmp(a));
-    rounds.dedup();
-    (rounds.into_iter())
-        .take_while(|round| split.contains(round) && completed(change, *round))
-        .count()
-}
-
-/// The [`Approvals`] of mission `id`'s plan at the commit `head`.
-pub fn approvals(repo: &mut Repo, id: &str, head: &str, on_base: bool) -> Result<Approvals> {
-    let Some(mission) = repo.mission_at(head, id)? else {
-        return Ok(Approvals {
-            id: id.to_string(),
-            round: 0,
-            reviews: Vec::new(),
-            reviewed: false,
-            splits: 0,
-        });
+fn reviewer(file: &ReviewFile, mission: &MissionDir, prior: &[Counted]) -> Option<NotCounted> {
+    match file.review.verdict {
+        None => return Some(NotCounted::NoVerdict),
+        Some(Verdict::Conditional) => return Some(NotCounted::Conditional),
+        _ => {}
+    }
+    let threads = &file.review.reviewers;
+    let Some(by) = threads.holder().filter(|t| !t.0.trim().is_empty()) else {
+        return Some(NotCounted::NoReviewer);
     };
-    // The change's own reviews, by name: an amendment made beside this one
-    // may have merged a round of the same number.
-    let base = repo.base_tip.clone();
-    let on_base_tip = repo
-        .mission_at(&base, id)?
-        .map_or(vec![], |dir| dir.reviews);
-    let mut change = mission.clone();
-    (change.reviews).retain(|file| !on_base_tip.iter().any(|base| base.name == file.name));
-    let round = mission
-        .reviews
+    if threads
+        .0
         .iter()
-        .map(|r| r.name.round)
-        .max()
-        .unwrap_or(0);
-    let planners = &mission.mission.planners;
-    let mut reviews: Vec<Counted> = Vec::new();
-    for file in mission.reviews.iter().filter(|r| r.name.round == round) {
-        let by = file.review.reviewers.holder().cloned();
-        let commit = file.review.commit.clone();
-        let not = match file.review.verdict {
-            None => Some(NotCounted::NoVerdict),
-            Some(crate::model::Verdict::Changes) => Some(NotCounted::Changes),
-            // Only an item's review approves on conditions.
-            Some(crate::model::Verdict::Conditional) => Some(NotCounted::Conditional),
-            Some(crate::model::Verdict::Approve) => {
-                let counted = |r: &Counted| r.not.is_none() && r.by == by;
-                if file
-                    .review
-                    .reviewers
-                    .0
-                    .iter()
-                    .any(|t| planners.0.contains(t))
-                {
-                    Some(NotCounted::Planner)
-                } else if reviews.iter().any(counted) {
-                    Some(NotCounted::SameReviewer)
-                } else if !git::has_commit(&repo.root, &commit)? {
-                    Some(NotCounted::Unknown)
-                } else {
-                    let changed = plan_diff(repo, id, (&commit, head), !on_base)?;
-                    (!changed.is_empty()).then_some(NotCounted::Stale(changed))
-                }
-            }
-        };
-        reviews.push(Counted {
-            name: file.name.clone(),
-            by,
-            commit,
-            not,
-        });
+        .any(|t| mission.mission.planners.0.contains(t))
+    {
+        return Some(NotCounted::Planner);
     }
-    Ok(Approvals {
-        id: id.to_string(),
-        round,
-        reviews,
-        reviewed: !change.reviews.is_empty(),
-        splits: trailing_splits(&change),
-    })
+    prior
+        .iter()
+        .any(|r| r.not.is_none() && r.by.as_ref() == Some(by))
+        .then_some(NotCounted::SameReviewer)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::records::{parse_mission, parse_review};
-    use std::path::Path;
-
-    /// A mission with a plan review for each of `reviews`: its name and its
-    /// verdict.
-    fn mission(reviews: &[(&str, &str)]) -> MissionDir {
-        let path = Path::new("mission.md");
-        let text = "---\nschema: atelier.mission\nschema_version: 3\nid: demo-m1ss\ntitle: Greet\n\
-                    status: open\nlabels: []\nlead: null\ncreated_at: 2026-11-22T09:00:00Z\n---\n";
-        let reviews = reviews.iter().map(|(name, verdict)| {
-            let name: crate::model::ReviewName = name.parse().unwrap();
-            let text = format!(
-                "---\nschema: atelier.review\nschema_version: 3\nround: {}\ncommit: abc1234\n\
-                 reviewers:\n- r1\nmodel: null\nverdict: {verdict}\n\
-                 created_at: 2026-11-22T09:00:00Z\n---\n",
-                name.round
-            );
-            ReviewFile {
-                path: path.to_path_buf(),
-                review: parse_review(path, &text).unwrap(),
-                name,
-            }
-        });
-        MissionDir {
-            path: path.to_path_buf(),
-            mission: parse_mission(path, text).unwrap(),
-            reviews: reviews.collect(),
+fn snapshot(
+    repo: &mut Repo,
+    id: &str,
+    commit: &str,
+    head: &str,
+    amendment: bool,
+) -> Result<Option<NotCounted>> {
+    if git::resolve_commit(&repo.root, commit)?.is_none() {
+        return Ok(Some(NotCounted::Unknown));
+    }
+    if !git::is_ancestor(&repo.root, commit, head)? {
+        return Ok(Some(NotCounted::NotAncestor));
+    }
+    if repo.mission_at(commit, id)?.is_none() {
+        return Ok(Some(NotCounted::NoMission));
+    }
+    if amendment {
+        let fork = git::run(&repo.root, &["merge-base", &repo.base_tip, commit])?;
+        if plan_diff(repo, id, (&fork, commit), false)?.is_empty() {
+            return Ok(Some(NotCounted::NoAmendment));
         }
     }
+    Ok(None)
+}
 
-    #[test]
-    fn only_completed_split_rounds_at_the_end_count_toward_the_exit() {
-        let (yes, no, open) = ("approve", "changes", "null");
-        type Case<'a> = (&'a [(&'a str, &'a str)], usize);
-        let cases: [Case; 7] = [
-            (&[], 0),
-            (&[("1-aaaa", yes), ("1-bbbb", no)], 1),
-            (&[("1-aaaa", no), ("1-bbbb", no)], 0),
-            (
-                &[
-                    ("1-aaaa", yes),
-                    ("1-bbbb", no),
-                    ("2-cccc", no),
-                    ("2-dddd", yes),
-                ],
-                2,
-            ),
-            // A round that did not split breaks the row.
-            (
-                &[
-                    ("1-aaaa", yes),
-                    ("1-bbbb", no),
-                    ("2-cccc", no),
-                    ("3-dddd", yes),
-                    ("3-eeee", no),
-                ],
-                1,
-            ),
-            // A round not over has not split.
-            (&[("1-aaaa", yes), ("1-bbbb", no), ("2-cccc", open)], 0),
-            (&[("1-aaaa", yes), ("1-bbbb", no), ("1-cccc", open)], 0),
-        ];
-        for (reviews, splits) in cases {
-            assert_eq!(trailing_splits(&mission(reviews)), splits, "{reviews:?}");
+/// The proposal or amendment under review. Historical reviews on the base
+/// set the next available round number but contribute neither verdicts nor
+/// findings to a new amendment.
+pub struct PlanChange {
+    pub mission: MissionDir,
+    amendment: bool,
+    first_round: u32,
+}
+
+impl PlanChange {
+    pub fn read(repo: &mut Repo, mut mission: MissionDir, amendment: bool) -> Result<Self> {
+        let mut first_round = 1;
+        if amendment {
+            let base = repo.base_tip.clone();
+            if let Some(agreed) = repo.mission_at(&base, &mission.mission.id)? {
+                mission
+                    .reviews
+                    .retain(|file| !agreed.reviews.iter().any(|r| r.name == file.name));
+                first_round = mission
+                    .reviews
+                    .iter()
+                    .map(|f| f.name.round)
+                    .min()
+                    .unwrap_or_else(|| {
+                        agreed
+                            .reviews
+                            .iter()
+                            .map(|f| f.name.round)
+                            .max()
+                            .unwrap_or(0)
+                            + 1
+                    });
+            }
         }
+        Ok(Self {
+            mission,
+            amendment,
+            first_round,
+        })
+    }
+
+    /// A proposal always needs round one. For an amendment, an unfinished
+    /// or invalid file from an earlier round cannot disqualify a later
+    /// independent verdict reviewing the amendment.
+    fn required_reviews(&self, repo: &mut Repo, head: &str) -> Result<(u32, Vec<Counted>)> {
+        let mut round = self.first_round;
+        let mut reviews: Vec<Counted> = Vec::new();
+        for file in &self.mission.reviews {
+            if file.name.round != round {
+                if !self.amendment || reviews.iter().any(|r| r.not.is_none()) {
+                    break;
+                }
+                round = file.name.round;
+                reviews.clear();
+            }
+            let commit = &file.review.commit;
+            let not = match reviewer(file, &self.mission, &reviews) {
+                Some(why) => Some(why),
+                None => snapshot(repo, &self.mission.mission.id, commit, head, self.amendment)?,
+            };
+            reviews.push(Counted {
+                name: file.name.clone(),
+                by: file.review.reviewers.holder().cloned(),
+                commit: commit.clone(),
+                verdict: file.review.verdict,
+                not,
+            });
+        }
+        Ok((round, reviews))
+    }
+
+    /// Count the required round against Git history, retaining each original
+    /// finding independently of the advice in later rounds.
+    pub fn standing(&self, repo: &mut Repo, head: &str) -> Result<PlanStanding> {
+        let mission = &self.mission;
+        let own = &mission.reviews;
+        let id = &mission.mission.id;
+        let amendment = self.amendment;
+        let (round, reviews) = self.required_reviews(repo, head)?;
+        let mut findings = Vec::new();
+        let responses = mission.responses();
+        for file in own.iter().filter(|f| f.name.round == round) {
+            if amendment
+                && !reviews
+                    .iter()
+                    .any(|r| r.name == file.name && r.not.is_none())
+            {
+                continue;
+            }
+            for finding in file
+                .findings()?
+                .into_iter()
+                .filter(Finding::needs_plan_response)
+            {
+                let response = responses
+                    .iter()
+                    .find(|r| *r.finding() == finding.name)
+                    .cloned();
+                findings.push((finding, response));
+            }
+        }
+        let mut standing = PlanStanding {
+            id: id.clone(),
+            amendment,
+            round,
+            reviews,
+            findings,
+            next_round: round,
+            changed: Vec::new(),
+        };
+        if standing.missing() == 0 {
+            let latest = own.iter().map(|f| f.name.round).max().unwrap_or(round);
+            let unfinished = latest > round
+                && own
+                    .iter()
+                    .any(|f| f.name.round == latest && f.review.verdict.is_none());
+            standing.next_round = if unfinished { latest } else { latest + 1 };
+            if let Some(first) = standing.reviews.iter().find(|r| r.not.is_none()) {
+                standing.changed = plan_diff(repo, id, (&first.commit, head), !amendment)?;
+            }
+        }
+        Ok(standing)
     }
 }

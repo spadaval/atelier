@@ -1535,7 +1535,7 @@ fn a_backlog_branch_merges_with_no_look_at_ci_once_its_records_are_valid_and_the
     assert_eq!(
         run.stdout,
         format!(
-            "{}The branch changes records alone, so it merges with no review once its records are valid: `atelier check` passed on the merged tree of main.\nThe forge merged pull request #7 into main; {branch} is done.\nDeleted branch {branch} on origin.\n{}",
+            "{}`atelier check` passed on the merged records of main.\nThe forge merged pull request #7 into main; {branch} is done.\nDeleted branch {branch} on origin.\n{}",
             pull(false),
             deleted(branch, &tip)
         )
