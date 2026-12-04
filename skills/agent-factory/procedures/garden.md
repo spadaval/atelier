@@ -58,32 +58,16 @@ checkout. Commit the page's `Focus:` line before taking any number. Every run ta
 ## 2. Take the Numbers and the Checklist
 
 **The window** starts at the end the newest earlier run's `Window:` line
-gives; a first run's, at the time on the first line `atelier log --all` prints. It
-ends when you take the numbers: run `date -u +%Y-%m-%dT%H:%M:%SZ` once and
-use that time for every number. Log times compare as text.
+gives (omit `--since` on a first run, which starts at the log's first action)
+and ends when you run `date -u +%Y-%m-%dT%H:%M:%SZ` once as `<end>`.
 
-**The items** are those whose `merge` line is after the start and at or
-before the end: `atelier log --all | awk -v s=<start> -v e=<end> '$4 == "merge" &&
-$1 > s && $1 <= e {print $3}'`. Copy all of each one's `atelier log <id> --all`,
-its lines before the window too, into `artifacts/numbers.md`.
-
-- **Time in each status.** A line holding `<from> -> <to>` puts the item in
-  `<to>` until the next such line. Sum the seconds in `building`,
-  `in_review`, `changes_requested` and `approved`; a status never reached
-  is 0.
-- **Rounds** are its `submit` lines, **take-overs** its `take-over` lines,
-  and **skips** its `skip <rule>: <reason>` parts, the rule being the text up
-  to the first ` (` or `: `. **Disputes** are its lines in `atelier list
-  --disputed`, counted by the outcome it prints.
-
-Give each status's time and the rounds as a median over the items (the mean
-of the middle two for an even count), the times in whole minutes rounded from
-the median's seconds, halves up, and the rest as totals. Name the item
-with the most beside each, comparing seconds; on a tie, the one merged first.
-Count, including the run's own item, open items by status (`atelier list |
-grep -oE '^ +[^ ]+ \([a-z_]+' | awk '{print $2}' | sort | uniq -c`), blocked
-items (`atelier list --blocked`, counted the same way) and unsettled deferred
-findings (the `<item>/<finding>:` lines of `atelier list --deferred`).
+Run `atelier log --summary [--since <start>] --until <end>`. It prints the
+window's merged items, median and worst time per status (`building`,
+`in review`, `changes requested`, `approved`), rounds, take-overs, disputes
+by outcome, skips by rule, current open and blocked counts by status,
+unsettled deferred findings, and the prioritized items to inspect in step 3.
+Copy the summary output and each merged item's `atelier log <id> --all` (its
+lines before the window too) into `artifacts/numbers.md`.
 
 If the repository keeps additional Scorecard measures or a baseline, carry
 each from the last page into This run with the date it was measured and
@@ -96,21 +80,20 @@ Then check [readiness.md](readiness.md) as it says, into
 
 Threads are the main evidence. A trip is where an agent went wrong or wasted
 effort: a misread refusal, a rule worked around, a retry loop, files read
-again and again before the first edit, a mistake review keeps catching. Pick
-up to six items from the window, in this order, skipping one already picked:
-those with a dispute; the item longest in each status, in step 2's order;
-those with more than one round, most first; those with a skip. With nothing
-merged in the window, take the newest merged items before it; with none in
-the log, read the newest done records and Git history instead.
+again and again before the first edit, a mistake review keeps catching. Read
+the up to six items `atelier log --summary` lists under `Threads to read`
+(ordered by disputes, longest in each status, more than one round, and skips).
+With nothing merged in the window, take the newest merged items before it;
+with none in the log, read the newest done records and Git history instead.
 
-For each, read two threads in full, by their IDs as `atelier log <id>` prints
-them (under T3 Code, with the thread-read tool): the implementer's, the one
-that submitted last after a take-over; and the reviewer's of the latest
-round, or of the round the dispute or skip happened in when that is why
-it was picked. Cheaper agents may read threads in bulk and extract trips;
-check each claim against the thread before it counts as evidence. Read too
-the window's fix-now findings, counting once one a later round carries, and
-the base's failed CI runs.
+For each, read two threads in full, by their IDs as `atelier log <id> --all`
+prints them (under T3 Code, with the thread-read tool): the implementer's, the
+one that submitted last after a take-over; and the reviewer's of the latest
+round, or of the round the dispute or skip happened in when that is why it was
+picked. Cheaper agents may read threads in bulk and extract trips; check each
+claim against the thread before it counts as evidence. Read too the window's
+fix-now findings, counting once one a later round carries, and the base's
+failed CI runs.
 
 **Nothing private on the page.** The page and `artifacts/` reach public Git:
 no text copied from a transcript, no thread title, no home path, no personal

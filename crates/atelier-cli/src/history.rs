@@ -6,8 +6,9 @@
 use crate::commands::Outcome;
 use crate::view_output;
 use anyhow::Result;
-use atelier_core::model::Thread;
-use atelier_core::{history, Logged, Repo};
+use atelier_core::model::{Status, Thread};
+use atelier_core::say::status_name;
+use atelier_core::{history, summarize, Logged, PassedOver, Repo, Summary};
 use chrono::{DateTime, Utc};
 
 /// How many actions `log` prints with no `--all`, newest first: at most
@@ -20,20 +21,34 @@ pub fn log(
     repo: &mut Repo,
     id: Option<&str>,
     since: Option<DateTime<Utc>>,
+    until: Option<DateTime<Utc>>,
     all: bool,
+    summary: bool,
 ) -> Result<Outcome> {
-    let Some(history) = history(repo, id, since)? else {
+    if let (Some(s), Some(u)) = (since, until) {
+        if s > u {
+            return Ok(Outcome::Refused(
+                "`atelier log` refused: --since is after --until.\n".into(),
+            ));
+        }
+    }
+    if summary {
+        let Some(data) = summarize(repo, id, since, until)? else {
+            let id = id.expect("only an ID can name no record");
+            return Ok(Outcome::Refused(view_output::unknown(id, &repo.base)));
+        };
+        warn_passed_over(&data.passed_over);
+        return Ok(Outcome::Done(format_summary(&data)));
+    }
+    let Some(mut history) = history(repo, id, since)? else {
         let id = id.expect("only an ID can name no record");
         return Ok(Outcome::Refused(view_output::unknown(id, &repo.base)));
     };
-    for passed in &history.passed_over {
-        eprintln!(
-            "atelier log: passed over {} in commit {}, which does not read: {}",
-            passed.path,
-            passed.commit,
-            one_line(&passed.problem)
-        );
+    if let Some(until) = until {
+        history.actions.retain(|logged| logged.time <= until);
+        history.passed_over.retain(|passed| passed.time <= until);
     }
+    warn_passed_over(&history.passed_over);
     if all {
         return Ok(Outcome::Done(history.actions.iter().map(line).collect()));
     }
@@ -50,6 +65,107 @@ pub fn log(
         out += &format!("{older} older {actions} not shown. {WHOLE}\n");
     }
     Ok(Outcome::Done(out))
+}
+
+fn warn_passed_over(passed_over: &[PassedOver]) {
+    for passed in passed_over {
+        eprintln!(
+            "atelier log: passed over {} in commit {}, which does not read: {}",
+            passed.path,
+            passed.commit,
+            one_line(&passed.problem)
+        );
+    }
+}
+
+fn format_summary(s: &Summary) -> String {
+    let mut out = String::new();
+    let n = s.merged.len();
+    let item_word = if n == 1 { "item" } else { "items" };
+    out += &format!(
+        "Window: {} to {} UTC ({n} {item_word} merged)\n",
+        s.start.format("%Y-%m-%dT%H:%M:%SZ"),
+        s.end.format("%Y-%m-%dT%H:%M:%SZ"),
+    );
+    if !s.merged.is_empty() {
+        let ids: Vec<&str> = s.merged.iter().map(|m| m.id.as_str()).collect();
+        out += &format!("Merged items: {}\n", ids.join(", "));
+        out += "Time in status (median, worst):\n";
+        for dur in &s.durations {
+            let name = status_name(dur.status);
+            let med = dur.median_minutes();
+            match dur.worst_minutes() {
+                Some((id, worst)) => out += &format!("  {name}: {med}m (worst: {id}, {worst}m)\n"),
+                None => out += &format!("  {name}: {med}m\n"),
+            }
+        }
+        let med_rounds = format_halves(s.rounds.median_x2);
+        let rounds_worst = match &s.rounds.worst {
+            Some((id, max)) => format!(" (worst: {id}, {max})"),
+            None => String::new(),
+        };
+        let disputes = if s.disputes.is_empty() {
+            "none".to_string()
+        } else {
+            s.disputes
+                .iter()
+                .map(|(outcome, count)| format!("{count} {outcome}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let skips = if s.skips_total == 0 {
+            "0".to_string()
+        } else {
+            let by_rule = s
+                .skips_by_rule
+                .iter()
+                .map(|(rule, count)| format!("{rule}: {count}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{} ({by_rule})", s.skips_total)
+        };
+        out += &format!(
+            "Rounds: median {med_rounds}{rounds_worst}; take-overs: {}; disputes: {disputes}; skips: {skips}\n",
+            s.take_overs
+        );
+    }
+    let open = format_status_counts(&s.open_by_status);
+    let blocked = format_status_counts(&s.blocked_by_status);
+    out += &format!(
+        "Open items: {open}; blocked: {blocked}; unsettled deferred findings: {}\n",
+        s.unsettled_deferred
+    );
+    if !s.thread_picks.is_empty() {
+        out += &format!(
+            "Threads to read ({} of {}):\n",
+            s.thread_picks.len(),
+            s.thread_picks.len() + s.more_thread_candidates
+        );
+        for pick in &s.thread_picks {
+            out += &format!("  {}: {}\n", pick.id, pick.reason);
+        }
+    }
+    out
+}
+
+fn format_halves(doubled: u64) -> String {
+    if doubled.is_multiple_of(2) {
+        format!("{}", doubled / 2)
+    } else {
+        format!("{}.5", doubled / 2)
+    }
+}
+
+fn format_status_counts(counts: &[(Status, usize)]) -> String {
+    let total: usize = counts.iter().map(|(_, n)| *n).sum();
+    if total == 0 {
+        return "0".to_string();
+    }
+    let parts: Vec<String> = counts
+        .iter()
+        .map(|(status, n)| format!("{n} {}", status_name(*status)))
+        .collect();
+    format!("{total} ({})", parts.join(", "))
 }
 
 /// What a reader adds to see everything whole. It names no ID, so no line

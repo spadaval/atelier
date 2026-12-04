@@ -26,6 +26,7 @@ mod review;
 pub mod say;
 mod show;
 mod skip;
+pub mod summary;
 mod view;
 mod work;
 
@@ -41,6 +42,7 @@ pub use repo::{Links, Repo, Walked};
 pub use review::{answer, carried, carried_plan, waits_on_lead, Carried};
 pub use show::{annotate, annotate_all, item_view, mission_view, ItemView, MissionView};
 pub use skip::{refused, Refused, Skip, VARIABLE as SKIP_VARIABLE};
+pub use summary::{summarize, Summary};
 pub use view::{
     entries, entry, mark, overview, unreached, Branch, Entry, Located, Overview, ReadFrom, Record,
 };
