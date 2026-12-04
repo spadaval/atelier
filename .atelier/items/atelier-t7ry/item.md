@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-t7ry
 title: Surface non-blocking post-approval branch changes in core and CLI
-status: open
+status: building
 mission: atelier-m17y
 labels: []
 priority: medium
 blocked_by:
 - atelier-8y7q
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Abdecbf5f-00c8-4e0c-a13d-f00d41a033be%3Adelegate-task%3A576e7502-35a6-4b92-a523-04f9faff64d3
 ready: null
 trivial: null
 caused_by: null
