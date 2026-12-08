@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-s74c
 title: Inject diff-derived component review standards and lifecycle guidance into atelier review and post-approval output
-status: changes_requested
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: high
@@ -149,3 +149,8 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 
 - The Desk does not show `entered`; Desk UI is out of Scope.
 - Docs and the reviewer skill do not describe the section yet. Architecture gives that to `atelier-8zsg`.
+
+### Responses
+
+- 1-tx2h.1: fixed in f191035447b64072c784620cb30e1aa83ec212a6
+- 1-tx2h.2: fixed in f191035447b64072c784620cb30e1aa83ec212a6
