@@ -10,6 +10,7 @@
 //! covers.
 
 pub mod actions;
+pub mod components;
 pub mod conditional;
 mod disputed;
 pub mod forge;

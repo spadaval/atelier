@@ -425,6 +425,10 @@ pub fn parse_config(path: &Path, text: &str) -> Result<Config, Problem> {
         crate::model::validate_prefix(prefix)
             .map_err(|message| Problem::new(path, "branch_prefix", message))?;
     }
+    let checks = crate::components::root_check_problems(&config.merge_checks);
+    if let Some((field, message)) = checks.into_iter().next() {
+        return Err(Problem::new(path, field, message));
+    }
     Ok(config)
 }
 

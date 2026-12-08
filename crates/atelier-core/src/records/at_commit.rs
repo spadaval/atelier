@@ -190,6 +190,18 @@ impl CommitReader {
 
     /// The text of the regular file at `path` in `commit`.
     pub fn text(&mut self, commit: &str, path: &str) -> Result<String, ReadError> {
+        let data = self.bytes(commit, path)?;
+        String::from_utf8(data).map_err(|_| {
+            ReadError::Record(Problem::new(
+                &shown(commit, path),
+                "",
+                "the file is not UTF-8",
+            ))
+        })
+    }
+
+    /// The content of the regular file at `path` in `commit`.
+    pub fn bytes(&mut self, commit: &str, path: &str) -> Result<Vec<u8>, ReadError> {
         let (parent, file) = path.rsplit_once('/').unwrap_or(("", path));
         let entry = self
             .tree_at(commit, parent)?
@@ -205,14 +217,7 @@ impl CommitReader {
                 mode: entry.mode,
             });
         }
-        let data = self.object(&entry.oid, "blob")?.data;
-        String::from_utf8(data).map_err(|_| {
-            ReadError::Record(Problem::new(
-                &shown(commit, path),
-                "",
-                "the file is not UTF-8",
-            ))
-        })
+        Ok(self.object(&entry.oid, "blob")?.data)
     }
 
     /// The text of the blob `object` names, such as a blob's ID, whole or

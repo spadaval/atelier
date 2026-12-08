@@ -1254,3 +1254,159 @@ fn no_reset_is_printed_where_a_new_branch_would_not_hold_the_commits() {
     assert!(!push.stderr.contains("branch -f"), "{}", push.stderr);
     assert_eq!(git(&root, &["rev-parse", "main"]), moved);
 }
+
+const DESK: &str = "desk/atelier-component.toml";
+
+/// A valid descriptor of `name`, whose review document is `REVIEW.md`.
+fn component(name: &str) -> String {
+    format!("schema_version = 3\nname = \"{name}\"\n\n[review]\ndocs = [\"REVIEW.md\"]\n\n[[merge_check]]\nname = \"tests\"\nrun = \"true\"\n")
+}
+
+#[test]
+fn check_validates_every_component_descriptor_whether_or_not_the_config_counts_them() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    // Valid, committed or not, the descriptors are counted.
+    fs::create_dir_all(root.join("desk")).unwrap();
+    fs::write(root.join(DESK), component("desk")).unwrap();
+    fs::write(root.join("desk/REVIEW.md"), "Look hard.\n").unwrap();
+    let run = atelier(&root, "t1", &["check"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "Every record is valid: 1 item, 0 missions and config.toml.\nThe 1 component descriptor is valid.\n"
+    );
+
+    // Two of one name, one at the root, a document that is not there, a
+    // check named `setup`, and a root check whose cwd leaves the
+    // repository: each is named.
+    fs::create_dir_all(root.join("web")).unwrap();
+    fs::write(root.join("web/atelier-component.toml"), component("desk")).unwrap();
+    fs::write(
+        root.join("atelier-component.toml"),
+        "schema_version = 3\nname = \"root\"\n",
+    )
+    .unwrap();
+    edit(&root, DESK, "name = \"tests\"", "name = \"setup\"");
+    let run = atelier(&root, "t1", &["check"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    let said = run.stderr;
+    assert!(
+        said.starts_with(
+            "`atelier check` found 5 problems in 1 item, 0 missions and config.toml and the component descriptors.\n\
+             Rule: every component descriptor (atelier-component.toml) is valid. These are not:\n\
+             \x20 atelier-component.toml: a component's descriptor sits in the component's directory"
+        ),
+        "{said}"
+    );
+    for line in [
+        "  desk/atelier-component.toml: merge_check 1: name: `setup` names a component's setup commands, so no check takes it\n",
+        "  desk/atelier-component.toml: name: `desk` names the components in desk and web; each component's name is unique\n",
+        "  web/atelier-component.toml: review.docs: `REVIEW.md` names web/REVIEW.md, which is not a file in the tree\n",
+        "  web/atelier-component.toml: name: `desk` names the components in desk and web; each component's name is unique\n",
+    ] {
+        assert!(said.contains(line), "{line}\nnot in\n{said}");
+    }
+    // What is not valid can be skipped, and is still reported.
+    assert!(said.ends_with(&format!("check again.\n{SKIP}")), "{said}");
+    let run = atelier_command(&root, "t1", &["check"])
+        .env("ATELIER_SKIP", "moving the web app")
+        .output()
+        .unwrap();
+    assert_eq!(run.status.code(), Some(0));
+    let said = String::from_utf8(run.stdout).unwrap();
+    assert!(
+        said.starts_with("Skipped with ATELIER_SKIP: Every component descriptor is valid (atelier-component.toml: a component's descriptor"),
+        "{said}"
+    );
+
+    // A root check's new fields are validated with the config.
+    fs::remove_file(root.join("atelier-component.toml")).unwrap();
+    fs::remove_dir_all(root.join("web")).unwrap();
+    edit(&root, DESK, "name = \"setup\"", "name = \"tests\"");
+    append(
+        &root,
+        ".atelier/config.toml",
+        "\n[[merge_check]]\nrun = \"true\"\ncwd = \"../elsewhere\"\n",
+    );
+    let run = atelier(&root, "t1", &["check"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.contains(
+            "  .atelier/config.toml: merge_check 1: cwd: `../elsewhere` leaves the repository\n"
+        ),
+        "{}",
+        run.stderr
+    );
+    // Valid, the opt-in and the fields read.
+    git(&root, &["checkout", "--", ".atelier/config.toml"]);
+    append(
+        &root,
+        ".atelier/config.toml",
+        "components = true\n\n[[merge_check]]\nname = \"rust\"\nrun = \"true\"\ncwd = \"desk\"\npaths = [\"desk/**\"]\n",
+    );
+    let run = atelier(&root, "t1", &["check"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.starts_with("Every record is valid: 1 item, 0 missions and config.toml.\nThe 1 component descriptor is valid.\n"),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
+fn a_commit_that_leaves_an_invalid_descriptor_in_the_index_is_refused() {
+    let scratch = pushed(&[(ID, "open")]);
+    let root = scratch.root();
+    fs::create_dir_all(root.join("desk")).unwrap();
+    fs::write(root.join(DESK), component("desk")).unwrap();
+    fs::write(root.join("desk/REVIEW.md"), "Look hard.\n").unwrap();
+    let run = commit_all(&root, "Add the desk component");
+    assert_eq!(run.code, 0, "{}", run.stderr);
+
+    // Deleting a document a descriptor names breaks the descriptor, though
+    // the commit does not stage it.
+    git(&root, &["rm", "-q", "desk/REVIEW.md"]);
+    let run = git_as(&root, &["commit", "-qm", "Drop the review guide"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.starts_with(
+            "Atelier's pre-commit hook refused this commit; nothing was committed.\n\
+             Rule: every component descriptor (atelier-component.toml) is valid. These are not:\n\
+             \x20 desk/atelier-component.toml: review.docs: `REVIEW.md` names desk/REVIEW.md, which is not a file in the tree\n"
+        ),
+        "{}",
+        run.stderr
+    );
+    // The index is judged, not the checkout: put back only in the
+    // checkout, the document is still missing.
+    fs::write(root.join("desk/REVIEW.md"), "Look hard.\n").unwrap();
+    let run = git_as(&root, &["commit", "-qm", "Drop the review guide"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    git(&root, &["add", "desk/REVIEW.md"]);
+    assert_eq!(git(&root, &["status", "--porcelain"]), "");
+
+    // A descriptor that does not parse is refused as staged, and a skip
+    // passes it.
+    edit(
+        &root,
+        DESK,
+        "schema_version = 3",
+        "schema_version = 3\nowner = \"ada\"",
+    );
+    git(&root, &["add", DESK]);
+    let run = git_as(&root, &["commit", "-qm", "Own the desk"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr
+            .contains("  desk/atelier-component.toml: line 2: unknown field `owner`"),
+        "{}",
+        run.stderr
+    );
+    let run = git_skipping(
+        &root,
+        Some("an owner field lands next"),
+        &["commit", "-qm", "Own the desk"],
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}

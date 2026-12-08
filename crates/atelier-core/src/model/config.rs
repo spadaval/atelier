@@ -16,13 +16,44 @@ pub struct Config {
     /// Commands `merge` runs on the merged tree, in order.
     #[serde(rename = "merge_check", default, skip_serializing_if = "Vec::is_empty")]
     pub merge_checks: Vec<MergeCheck>,
+    /// Whether the `atelier-component.toml` files in the tree count: their
+    /// merge checks run and their review standards are shown. Written only
+    /// when set, so a config without it renders as it always has, and a
+    /// binary that predates it refuses a config that sets it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub components: bool,
     pub forge: Option<Forge>,
 }
 
+/// A command `merge` runs on the merged tree: a root check in
+/// `config.toml`, or a component's in its `atelier-component.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MergeCheck {
+    /// A slug naming the check, which `ATELIER_SKIP` and the output use in
+    /// place of `run`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub run: String,
+    /// Where it runs: from the repository's root for a root check, from
+    /// the component's directory for a component's; `.` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Globs from the repository's root, `!` before an exclusion: the check
+    /// runs only when a changed path matches them. Empty, it always runs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+}
+
+impl MergeCheck {
+    /// What names the check, unqualified: its `name`, else its `run`.
+    pub fn id(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.run)
+    }
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Where `merge` pushes the branch, opens its pull request and pushes the
@@ -158,6 +189,7 @@ mod tests {
             base_branch: "main".into(),
             branch_prefix: prefix.map(str::to_string),
             merge_checks: Vec::new(),
+            components: false,
             forge: None,
         }
     }
