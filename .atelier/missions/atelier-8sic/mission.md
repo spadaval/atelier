@@ -63,4 +63,14 @@ Once `atelier-g0o7` through `atelier-8zsg` merge, the lead files and merges a cl
 - **Human-only limits:** Respect every explicit no-go in `shaping-brief.md` (no mechanical per-component review gates, no build/compile caching, no `components:` field on `item.md`/`mission.md`, no committed JSON index, no Backstage schema compatibility); do not flip `components = true` in `atelier/.atelier/config.toml` before host binary rollout; do not install host binaries, push release tags, or edit unrelated repositories.
 - **Lead authority:** May refine later items' `Done when` checklists as earlier items land (`roles/lead.md`), settle review disputes within `decisions.md`, and file follow-up items for discoveries outside scope (such as Desk component views or switching `.github/workflows/ci.yml` to `atelier affected` post-release). Any reversal of a human decision in `shaping-brief.md` or `decisions.md` returns to the human.
 
+## Plan responses
+
+- 1-3889.1: fixed in b7c42ad70cdb06a26473f2192c6a2ed9daa1a424
+- 1-3889.2: fixed in b7c42ad70cdb06a26473f2192c6a2ed9daa1a424
+- 1-3889.3: fixed in b7c42ad70cdb06a26473f2192c6a2ed9daa1a424
+- 1-3889.4: fixed in b7c42ad70cdb06a26473f2192c6a2ed9daa1a424
+- 1-846q.1: declined: Human explicitly chose the simple untracked .git/ JSON component index cache in thread 8ffe54c6-1487-4e27-9df7-31590b225c83 (decisions.md Fork 5); fixed the format-mismatch safety risk in this commit by keying on (cache_version, tree_oid) and will surface the 20ms t3code measurement to the human.
+- 1-846q.2: fixed in b7c42ad70cdb06a26473f2192c6a2ed9daa1a424
+- 1-846q.3: fixed in b7c42ad70cdb06a26473f2192c6a2ed9daa1a424
+
 ## Result
