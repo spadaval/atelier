@@ -2042,12 +2042,24 @@ pub fn conflicts(id: &str, base: &str, paths: &[String]) -> String {
     )
 }
 
-/// A merge check that failed on the merged tree, which a skip whose reason
-/// named it passed, or one that did not run because its component's setup
-/// failed: its identity and how.
-pub struct FailedCheck {
+/// What became of one merge check, or of a component's setup, that a
+/// merge selected: its identity and its result. `merge` prints these and
+/// writes them into the merge commit's message from one list.
+pub struct CheckOutcome {
     pub id: String,
-    pub how: Failure,
+    /// A component's setup, which is no merge check of its own.
+    pub setup: bool,
+    pub result: Ran,
+}
+
+/// How a selected merge check came out.
+pub enum Ran {
+    Passed,
+    /// It failed, and a skip whose reason named it passed it.
+    Failed(Failure),
+    /// It did not run, since its component's setup failed: the setup's
+    /// identity.
+    NotRun(String),
 }
 
 /// How a merge check failed.
@@ -2057,9 +2069,9 @@ pub enum Failure {
     /// The directory it runs in, from the repository's root, is not in the
     /// merged tree.
     NoDir(String),
-    /// It did not run, since its component's setup failed: the setup's
-    /// identity.
-    NotRun(String),
+    /// The directory it runs in resolves outside the merged tree, through
+    /// a symbolic link.
+    Outside(String),
 }
 
 impl Failure {
@@ -2067,40 +2079,60 @@ impl Failure {
         match self {
             Failure::Exit(code) => exit_status(*code),
             Failure::NoDir(dir) => format!("its directory {dir} is not in the merged tree"),
-            Failure::NotRun(setup) => format!("did not run, since {setup} failed"),
+            Failure::Outside(dir) => {
+                format!("its directory {dir} leaves the merged tree through a symbolic link")
+            }
         }
     }
 }
 
-/// The merge commit's message, which lists the merge checks `selection`
-/// ran that passed and, apart, those in `failed`, those it skipped, and the
-/// components whose checks did not run because the branch removed them.
-/// Its last line is the trailer the pre-push hook knows an Atelier merge
-/// by.
+/// The merge commit's message, which lists, from `outcomes`, the merge
+/// checks that passed, those that failed and that ATELIER_SKIP passed, and
+/// those that did not run because their setup failed; then those
+/// `selection` skipped, and the components whose checks did not run
+/// because the branch removed them. Its last line is the trailer the
+/// pre-push hook knows an Atelier merge by.
 pub fn merge_message(
     id: &str,
     title: &str,
     base: &str,
     selection: &Selection,
-    failed: &[FailedCheck],
+    outcomes: &[CheckOutcome],
 ) -> String {
     let mut text = format!(
         "Merge {id}: {title}\n\nMerges branch {id} into {base}, where its record reads as done.\n"
     );
-    let failed_id = |id: &str| failed.iter().any(|check| check.id == id);
-    let passed: Vec<&str> = (selection.selected().into_iter())
-        .filter(|id| !failed_id(id))
+    let passed: Vec<&CheckOutcome> = (outcomes.iter())
+        .filter(|o| !o.setup && matches!(o.result, Ran::Passed))
         .collect();
     if !passed.is_empty() {
         text += "These merge checks passed on this tree:\n";
-        for id in passed {
-            text += &format!("- {id}\n");
+        for outcome in passed {
+            text += &format!("- {}\n", outcome.id);
         }
     }
+    let failed: Vec<(&str, &Failure)> = (outcomes.iter())
+        .filter_map(|o| match &o.result {
+            Ran::Failed(how) => Some((o.id.as_str(), how)),
+            _ => None,
+        })
+        .collect();
     if !failed.is_empty() {
         text += "These merge checks failed on this tree, and ATELIER_SKIP passed them (see Atelier-Skip):\n";
-        for check in failed {
-            text += &format!("- {} ({})\n", check.id, check.how.said());
+        for (id, how) in failed {
+            text += &format!("- {id} ({})\n", how.said());
+        }
+    }
+    let not_run: Vec<(&str, &str)> = (outcomes.iter())
+        .filter_map(|o| match &o.result {
+            Ran::NotRun(setup) => Some((o.id.as_str(), setup.as_str())),
+            _ => None,
+        })
+        .collect();
+    if !not_run.is_empty() {
+        text += "These merge checks did not run, since their component's setup failed:\n";
+        for (id, setup) in not_run {
+            text += &format!("- {id} ({setup} failed)\n");
         }
     }
     if !selection.skipped.is_empty() {
@@ -2133,15 +2165,21 @@ pub(crate) fn rule_check(id: &str, how: &Failure) -> String {
     )
 }
 
-/// The last line of a merge that went ahead past each check in `failed`.
-pub fn merged_past(failed: &[FailedCheck]) -> String {
-    let checks: Vec<String> = (failed.iter())
-        .map(|check| match &check.how {
-            Failure::NotRun(setup) => format!(
+/// The last line of a merge that went ahead past each check in `outcomes`
+/// that failed or did not run.
+pub fn merged_past(outcomes: &[CheckOutcome]) -> String {
+    let checks: Vec<String> = (outcomes.iter())
+        .filter_map(|check| match &check.result {
+            Ran::Passed => None,
+            Ran::NotRun(setup) => Some(format!(
                 "`{}` did not run, since `{setup}` failed",
                 history::one_line(&check.id)
-            ),
-            how => format!("`{}` failed ({})", history::one_line(&check.id), how.said()),
+            )),
+            Ran::Failed(how) => Some(format!(
+                "`{}` failed ({})",
+                history::one_line(&check.id),
+                how.said()
+            )),
         })
         .collect();
     let (what, checks) = match checks.len() {
@@ -2334,35 +2372,50 @@ pub fn not_merged(base: &str) -> String {
     )
 }
 
-/// What `merge` says of the merge checks `selection` chose once it ran
-/// them: those that passed, unless `failed`, when the last line says
-/// which failed; those it skipped since no file they watch changed; and
-/// the components whose checks did not run because the branch removed
-/// them. With components off and nothing skipped, it says what it always
-/// has.
-pub fn checks_ran(base: &str, selection: &Selection, failed: bool) -> String {
+/// What `merge` says of the merge checks `selection` chose, from
+/// `outcomes`, what became of each: those that ran and which of them
+/// passed (the last line says which failed or did not run); those it
+/// skipped since no file they watch changed; and the components whose
+/// checks did not run because the branch removed them. With components off
+/// and nothing skipped, it says what it always has.
+pub fn checks_ran(base: &str, selection: &Selection, outcomes: &[CheckOutcome]) -> String {
+    let all_passed = outcomes.iter().all(|o| matches!(o.result, Ran::Passed));
     if !selection.components_enabled && selection.skipped.is_empty() {
-        return match failed {
-            true => String::new(),
-            false => checks_passed(base, selection.root.len()),
+        return match all_passed {
+            false => String::new(),
+            true => checks_passed(base, selection.root.len()),
         };
     }
-    let ran = selection.selected();
+    let ran: Vec<&CheckOutcome> = (outcomes.iter())
+        .filter(|o| !o.setup && !matches!(o.result, Ran::NotRun(_)))
+        .collect();
+    let passed: Vec<&str> = (ran.iter())
+        .filter(|o| matches!(o.result, Ran::Passed))
+        .map(|o| o.id.as_str())
+        .collect();
     let skipped = selection.skipped.len();
     let mut text = String::new();
-    if !failed && !ran.is_empty() {
-        text += &format!(
-            "Ran {} merge {} on the merged tree; {}: {}.\n",
-            ran.len(),
-            checks_noun(ran.len()),
-            match ran.len() {
-                1 => "it passed",
-                _ => "each passed",
-            },
-            check_ids(&ran)
-        );
+    if !ran.is_empty() {
+        let count = ran.len();
+        let noun = checks_noun(count);
+        text += &match (passed.len(), count) {
+            (1, 1) => format!(
+                "Ran 1 merge check on the merged tree; it passed: {}.\n",
+                check_ids(&passed)
+            ),
+            (all, _) if all == count => format!(
+                "Ran {count} merge {noun} on the merged tree; each passed: {}.\n",
+                check_ids(&passed)
+            ),
+            (0, _) => format!("Ran {count} merge {noun} on the merged tree; none passed.\n"),
+            (some, _) => format!(
+                "Ran {count} merge {noun} on the merged tree; {some} passed: {}.\n",
+                check_ids(&passed)
+            ),
+        };
     }
-    if !ran.is_empty() && skipped != 0 {
+    let selected = !selection.selected().is_empty();
+    if selected && skipped != 0 {
         text += &format!(
             "Skipped {skipped} merge {}, since no file {} changed: {}.\n",
             checks_noun(skipped),
@@ -2370,7 +2423,7 @@ pub fn checks_ran(base: &str, selection: &Selection, failed: bool) -> String {
             check_ids(&selection.skipped)
         );
     }
-    if ran.is_empty() && skipped != 0 {
+    if !selected && skipped != 0 {
         text += &format!(
             "0 merge checks ran ({skipped} skipped: no matching files changed): {}.\n",
             check_ids(&selection.skipped)

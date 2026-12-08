@@ -158,7 +158,7 @@ fn a_root_check_that_shares_a_component_checks_identity_is_refused() {
     };
     assert_eq!(
         problems[0].to_string(),
-        ".atelier/config.toml: merge_check 1: `ui:tests` is also a component check's identity, so ATELIER_SKIP could not tell them apart; give the root check a `name`"
+        ".atelier/config.toml: merge_check 1: `ui:tests` is also a component check's or setup's identity, so ATELIER_SKIP could not tell them apart; give the root check a `name`"
     );
 }
 

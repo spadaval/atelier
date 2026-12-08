@@ -445,22 +445,40 @@ pub fn merge_tree(repo: &Path, ours: &str, theirs: &str) -> Result<MergedTree> {
     }
 }
 
-/// The paths that differ between the commits `from` and `to`.
+/// The paths that differ between the commits `from` and `to`, changed
+/// submodule pointers included whatever Git is told to ignore, since a
+/// change hidden here would read as no change at all.
 pub fn changed(repo: &Path, from: &str, to: &str) -> Result<Vec<String>> {
     let listed = listing(
         repo,
-        &["diff", "--name-only", "-z", "--no-renames", from, to, "--"],
+        &[
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--ignore-submodules=none",
+            from,
+            to,
+            "--",
+        ],
     )?;
     Ok(names(&listed))
 }
 
 /// The paths `git diff --no-renames` names between `revs`, two trees or
 /// commits or one range, so a file moved or deleted is named at both its
-/// old and its new path. A path that is not UTF-8 is decoded lossily
+/// old and its new path, and every changed submodule pointer, whatever
+/// local config or a branch's `.gitmodules` says to ignore. A path that is not UTF-8 is decoded lossily
 /// rather than refused: its directories, which are what a glob matches,
 /// read as they are, and no other command breaks on an unrelated name.
 pub fn diff_paths(repo: &Path, revs: &[&str]) -> Result<Vec<String>> {
-    let mut args = vec!["diff", "--name-only", "-z", "--no-renames"];
+    let mut args = vec![
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--ignore-submodules=none",
+    ];
     args.extend(revs);
     args.push("--");
     let listed = listing_bytes(repo, &args)?;
@@ -472,10 +490,19 @@ pub fn diff_paths(repo: &Path, revs: &[&str]) -> Result<Vec<String>> {
 }
 
 /// The paths the commit `head` changes against the commit `base`: since
-/// the two parted, as a pull request shows them.
+/// the two parted, as a pull request shows them, changed submodule
+/// pointers included as [`changed`] includes them.
 pub fn changed_from_base(repo: &Path, base: &str, head: &str) -> Result<Vec<String>> {
     let range = format!("{base}...{head}");
-    let args = ["diff", "--name-only", "-z", "--no-renames", &range, "--"];
+    let args = [
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        "--ignore-submodules=none",
+        &range,
+        "--",
+    ];
     Ok(names(&listing(repo, &args)?))
 }
 

@@ -22,6 +22,7 @@ pub use worktree::{in_checkout, in_index};
 
 use crate::model::{validate_slug, Config, MergeCheck, SchemaVersion};
 use crate::records::{Problem, CONFIG};
+use crate::skip::one_line;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -291,7 +292,8 @@ pub fn root_check_problems(checks: &[MergeCheck]) -> Vec<(String, String)> {
 /// are all distinct.
 fn check_problems(checks: &[MergeCheck], dir: Option<&str>) -> Vec<(String, String)> {
     let mut problems = Vec::new();
-    let mut seen: BTreeMap<&str, &MergeCheck> = BTreeMap::new();
+    // Identities are compared as ATELIER_SKIP reads them: one line.
+    let mut seen: BTreeMap<String, &MergeCheck> = BTreeMap::new();
     for (index, check) in checks.iter().enumerate() {
         let field = format!("merge_check {}", index + 1);
         let mut problem = |message: String| problems.push((field.clone(), message));
@@ -315,12 +317,20 @@ fn check_problems(checks: &[MergeCheck], dir: Option<&str>) -> Vec<(String, Stri
         if let Err(message) = Globs::new(&check.paths) {
             problem(format!("paths: {message}"));
         }
-        if let Some(earlier) = seen.insert(check.id(), check) {
-            let legacy = dir.is_none() && earlier.name.is_none() && check.name.is_none();
+        let identity = one_line(check.id());
+        if dir.is_some() && check.name.is_none() && identity == "setup" {
+            problem(
+                "run: an unnamed check is known by its command, and `setup` names a component's setup commands; give the check a `name`".into(),
+            );
+        }
+        if let Some(earlier) = seen.insert(identity.clone(), check) {
+            let legacy = dir.is_none()
+                && earlier.name.is_none()
+                && check.name.is_none()
+                && earlier.run == check.run;
             if !legacy {
                 problem(format!(
-                    "`{}` names another check too, so ATELIER_SKIP could not tell them apart; give each a distinct `name`",
-                    check.id()
+                    "`{identity}` names another check too, so ATELIER_SKIP could not tell them apart; give each a distinct `name`"
                 ));
             }
         }
@@ -408,6 +418,13 @@ fn validate(
                 "",
                 "a component's descriptor sits in the component's directory, and the repository's root is none: its checks go in .atelier/config.toml",
             ));
+            continue;
+        }
+        if dir == ".atelier" || dir.starts_with(".atelier/") {
+            problem(
+                "",
+                "a component's descriptor cannot sit under .atelier/: that directory holds the records and config.toml, and no component".into(),
+            );
             continue;
         }
         if resolve("", dir).as_deref() != Ok(dir) {

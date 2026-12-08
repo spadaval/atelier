@@ -29,6 +29,18 @@ impl Globs {
                     "`{pattern}` is not a glob from the repository's root: drop the leading `/` and any `..`"
                 ));
             }
+            // Git names files from the root, with no `./` before them and
+            // no `/` after, so such a glob would select nothing, silently.
+            if glob.starts_with("./") || glob.ends_with('/') {
+                let mut wanted = glob.trim_start_matches("./").to_string();
+                if wanted.ends_with('/') {
+                    wanted += "**";
+                }
+                return Err(format!(
+                    "`{pattern}` never matches: Git names a changed file from the repository's root, with no leading `./` and no trailing `/`; write `{}{wanted}`",
+                    if pattern.starts_with('!') { "!" } else { "" }
+                ));
+            }
             let compiled = GlobBuilder::new(glob)
                 .literal_separator(true)
                 .build()

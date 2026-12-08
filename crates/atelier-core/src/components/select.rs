@@ -13,7 +13,9 @@ use super::{at_commit, at_tree, root_check_cwd, selected_root_checks, Catalog, C
 use crate::git;
 use crate::model::{Config, MergeCheck};
 use crate::records::{CommitReader, Problem, CONFIG};
+use crate::skip::one_line;
 use anyhow::Result;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// One merge check to run: its identity, which failures and
@@ -69,6 +71,11 @@ pub struct Selection {
     /// first, in the order they would run.
     pub skipped: Vec<String>,
     pub gone: Vec<Gone>,
+    /// Every identity a check or a setup of this merge has, selected or
+    /// not, in its one-line form: what an `ATELIER_SKIP` reason is read
+    /// against (`Skip::naming`), so that one written inside another is not
+    /// named by it.
+    pub identities: Vec<String>,
 }
 
 impl Selection {
@@ -176,9 +183,11 @@ fn choose(
         components: Vec::new(),
         skipped: Vec::new(),
         gone: Vec::new(),
+        identities: Vec::new(),
     };
     if !config.components {
         selection.skipped = skipped;
+        selection.identities = identities(config, &Catalog::default());
         return Ok(Ok(selection));
     }
     let base = match at_commit(root, reader, base_tip)? {
@@ -190,10 +199,12 @@ fn choose(
         Ok(catalog) => catalog,
         Err(problems) => return Ok(Err(Invalid::Merged(problems))),
     };
+    // Refused before any check runs: a reason could not tell them apart.
     let clashes = clashes(config, &catalog);
     if !clashes.is_empty() {
         return Ok(Err(Invalid::Merged(clashes)));
     }
+    selection.identities = identities(config, &catalog);
     let chosen = catalog.selected(&selection.changed);
     for component in catalog.components() {
         let picked: &[&MergeCheck] = (chosen.iter())
@@ -238,21 +249,57 @@ fn component_check(component: &Component, check: &MergeCheck) -> Check {
     }
 }
 
-/// A problem for each root check whose identity, an unnamed check's
-/// command that holds a colon, is also a component check's, which
-/// `ATELIER_SKIP` could then not tell apart.
+/// The identities of a component's checks and, where it has setup
+/// commands, of its setup, each in its one-line form.
+fn component_identities(component: &Component) -> Vec<String> {
+    let mut ids: Vec<String> = (component.descriptor.merge_checks.iter())
+        .map(|check| one_line(&component.check_id(check)))
+        .collect();
+    if !component.descriptor.setup.is_empty() {
+        ids.push(format!("{}:setup", component.name()));
+    }
+    ids
+}
+
+/// Every identity of the root checks of `config` and of the checks and
+/// setups of `catalog`, one-line and each once.
+fn identities(config: &Config, catalog: &Catalog) -> Vec<String> {
+    let mut ids: Vec<String> = (config.merge_checks.iter())
+        .map(|check| one_line(check.id()))
+        .collect();
+    ids.extend(catalog.components().flat_map(component_identities));
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// A problem for each root check whose identity in its one-line form, an
+/// unnamed check's command, is also a component check's or a component
+/// setup's, and for each identity two components share, which
+/// `ATELIER_SKIP` could then not tell apart. Two unnamed root checks with
+/// one command stay allowed, as `config.toml`'s own rules allow them.
 fn clashes(config: &Config, catalog: &Catalog) -> Vec<Problem> {
     let mut problems = Vec::new();
+    let mut owner: BTreeMap<String, &str> = BTreeMap::new();
+    for component in catalog.components() {
+        for id in component_identities(component) {
+            if let Some(other) = owner.insert(id.clone(), component.name()) {
+                problems.push(Problem::new(
+                    Path::new(&component.descriptor_path()),
+                    "",
+                    format!("`{id}` is also an identity of component `{other}`, so ATELIER_SKIP could not tell them apart"),
+                ));
+            }
+        }
+    }
     for (index, check) in config.merge_checks.iter().enumerate() {
-        let clash = (catalog.components())
-            .any(|c| (c.descriptor.merge_checks.iter()).any(|own| c.check_id(own) == check.id()));
-        if clash {
+        let id = one_line(check.id());
+        if owner.contains_key(&id) {
             problems.push(Problem::new(
                 Path::new(CONFIG),
                 format!("merge_check {}", index + 1),
                 format!(
-                    "`{}` is also a component check's identity, so ATELIER_SKIP could not tell them apart; give the root check a `name`",
-                    check.id()
+                    "`{id}` is also a component check's or setup's identity, so ATELIER_SKIP could not tell them apart; give the root check a `name`"
                 ),
             ));
         }

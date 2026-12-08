@@ -13,6 +13,7 @@ use crate::model::Thread;
 use crate::{entry, say};
 use anyhow::Result;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 
 /// The variable that gives a command a skip's reason, which the Git hooks
 /// an action's commit or push runs are given from its [`Skip`].
@@ -137,12 +138,28 @@ impl Skip {
     /// Whether a reason is given that names `name`, so that `rule` passes,
     /// as [`Skip::pass`] passes it. A rule that fails the work itself, as a
     /// merge check does, passes only this way, so that a reason written for
-    /// another rule cannot carry the work past it (atelier-7ci6).
+    /// another rule cannot carry the work past it (atelier-7ci6). Where
+    /// other identities could be named too, as a merge's checks can, ask
+    /// [`Skip::naming`] once with all of them and [`Skip::pass_named`].
     pub fn pass_naming(&self, name: &str, rule: String) -> bool {
+        self.pass_named(&self.naming(&[name.to_string()]), name, rule)
+    }
+
+    /// Which of `identities`, one invocation's whole set, such as every
+    /// check a merge could run, the reason names, each in its one-line
+    /// form: see [`named`]. Resolved once against the whole set, so an
+    /// identity written inside a longer one is not named by it.
+    pub fn naming(&self, identities: &[String]) -> BTreeSet<String> {
         match &self.reason {
-            Some(reason) if names(reason, name) => self.pass([rule]),
-            _ => false,
+            Some(reason) => named(reason, identities),
+            None => BTreeSet::new(),
         }
+    }
+
+    /// Whether `id` is among `named`, what [`Skip::naming`] found the
+    /// reason names, so that `rule` passes, as [`Skip::pass`] passes it.
+    pub fn pass_named(&self, named: &BTreeSet<String>, id: &str, rule: String) -> bool {
+        self.reason.is_some() && named.contains(&one_line(id)) && self.pass([rule])
     }
 
     /// Each rule passed so far, as `<rule>: <reason>`.
@@ -221,25 +238,68 @@ impl Skip {
     }
 }
 
-/// Whether `reason` names `name`: writes it followed by a colon, at its
-/// start or after a space, quote or backtick, and with a space or the end
-/// after the colon, each with its whitespace made one line. So the short
-/// check `true` is not named by "construe:", and a check's identity names
-/// no other: `desk` is not named by "desk:tests: flaky", nor `tests` or
-/// `setup` by "desk:tests:" or "desk:setup:".
-fn names(reason: &str, name: &str) -> bool {
-    let named = format!("{}:", one_line(name));
+/// The identities among `identities` that `reason` names, each in its
+/// one-line form, as the reason is read in its. An identity is named where
+/// it is written at the reason's start or after a space, quote or
+/// backtick, followed by a colon and then a space or the end, and where
+/// that place is not inside a place a longer identity of the set is
+/// written. So the short check `true` is not named by "construe:", `desk`
+/// not by "desk:tests: flaky", `false` not by "desk:printf x; false:
+/// flaky" while `desk:printf x; false` is a check, and `desk` not by "make
+/// desk: flaky" while `make desk` is one; a reason that writes both, each
+/// with its own colon, names both.
+fn named(reason: &str, identities: &[String]) -> BTreeSet<String> {
     let reason = one_line(reason);
-    (reason.match_indices(&named)).any(|(at, _)| {
-        let before = reason[..at].chars().next_back();
-        let after = reason[at + named.len()..].chars().next();
-        before.is_none_or(|before| before == ' ' || "\"'`".contains(before))
-            && after.is_none_or(|after| after == ' ')
-    })
+    let ids: BTreeSet<String> = (identities.iter())
+        .map(|id| one_line(id))
+        .filter(|id| !id.is_empty())
+        .collect();
+    let mut found = BTreeSet::new();
+    for id in &ids {
+        let named = occurrences(&reason, id).into_iter().any(|(start, end)| {
+            let before = reason[..start].chars().next_back();
+            let rest = &reason[end..];
+            let delimited = rest
+                .strip_prefix(':')
+                .is_some_and(|after| after.is_empty() || after.starts_with(' '));
+            let inside_longer =
+                (ids.iter())
+                    .filter(|longer| longer.len() > id.len())
+                    .any(|longer| {
+                        (occurrences(&reason, longer).into_iter())
+                            .any(|(from, to)| from <= start && end <= to)
+                    });
+            before.is_none_or(|before| before == ' ' || "\"'`".contains(before))
+                && delimited
+                && !inside_longer
+        });
+        if named {
+            found.insert(id.clone());
+        }
+    }
+    found
 }
 
-/// `text` with its whitespace made single spaces, as a trailer's one line.
-fn one_line(text: &str) -> String {
+/// Every place `needle` is written in `text`, overlapping ones included,
+/// as byte spans.
+fn occurrences(text: &str, needle: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find(needle) {
+        let start = from + at;
+        spans.push((start, start + needle.len()));
+        // On to the next character, so overlapping places are found.
+        from = start + text[start..].chars().next().map_or(1, char::len_utf8);
+        if from > text.len() {
+            break;
+        }
+    }
+    spans
+}
+
+/// `text` with its whitespace made single spaces, as a trailer's one line
+/// and as an identity is compared.
+pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -265,28 +325,68 @@ pub fn refused(action: Action, refusal: &Refusal, facts: &Facts) -> Result<Refus
 
 #[cfg(test)]
 mod tests {
-    use super::names;
+    use super::named;
+
+    /// Whether `reason` names `id` among `all`.
+    fn names(reason: &str, id: &str, all: &[&str]) -> bool {
+        let all: Vec<String> = all.iter().map(|id| id.to_string()).collect();
+        named(reason, &all).contains(id)
+    }
+
+    /// Whether `reason` names `id`, the one identity there is.
+    fn alone(reason: &str, id: &str) -> bool {
+        names(reason, id, &[id])
+    }
 
     #[test]
     fn a_reason_names_a_check_only_by_its_whole_identity() {
         // A bare command, as before identities had a component.
-        assert!(names("npm test: flaky", "npm test"));
-        assert!(names("lead ruled 'npm test: flaky'", "npm test"));
-        assert!(!names("construe: x", "true"));
+        assert!(alone("npm test: flaky", "npm test"));
+        assert!(alone("lead ruled 'npm test: flaky'", "npm test"));
+        assert!(!alone("construe: x", "true"));
         // A component's check and the root check its prefix names.
-        assert!(names("desk:tests: flaky", "desk:tests"));
-        assert!(!names("desk:tests: flaky", "desk"));
-        assert!(!names("desk:tests: flaky", "tests"));
-        assert!(names("desk: flaky", "desk"));
-        assert!(!names("desk: flaky", "desk:tests"));
+        let desk = ["desk", "desk:tests", "tests", "setup", "desk:setup"];
+        assert!(names("desk:tests: flaky", "desk:tests", &desk));
+        assert!(!names("desk:tests: flaky", "desk", &desk));
+        assert!(!names("desk:tests: flaky", "tests", &desk));
+        assert!(names("desk: flaky", "desk", &desk));
+        assert!(!names("desk: flaky", "desk:tests", &desk));
         // The reserved setup identity.
-        assert!(names("desk:setup: offline", "desk:setup"));
-        assert!(!names("desk:setup: offline", "setup"));
-        assert!(!names("desk:setup: offline", "desk"));
-        assert!(!names("setup: offline", "desk:setup"));
+        assert!(names("desk:setup: offline", "desk:setup", &desk));
+        assert!(!names("desk:setup: offline", "setup", &desk));
+        assert!(!names("desk:setup: offline", "desk", &desk));
+        assert!(!names("setup: offline", "desk:setup", &desk));
         // A colon followed by more of an identifier is no delimiter.
-        assert!(!names("desk:tests:flaky", "desk:tests"));
+        assert!(!alone("desk:tests:flaky", "desk:tests"));
         // At the end of the reason.
-        assert!(names("it broke desk:", "desk"));
+        assert!(alone("it broke desk:", "desk"));
+    }
+
+    #[test]
+    fn an_identity_written_inside_a_longer_one_is_not_named_by_it() {
+        // A root check `false` and a component's unnamed check whose
+        // command ends in `false`.
+        let all = ["false", "desk:printf x; false"];
+        let reason = "desk:printf x; false: expected flaky";
+        assert!(names(reason, "desk:printf x; false", &all));
+        assert!(!names(reason, "false", &all));
+        // Across components.
+        let all = ["desk:echo tail:nope; false", "tail:nope; false"];
+        let reason = "desk:echo tail:nope; false: flaky";
+        assert!(names(reason, "desk:echo tail:nope; false", &all));
+        assert!(!names(reason, "tail:nope; false", &all));
+        // A longer identity that passed still shadows the shorter one.
+        let all = ["make desk", "desk"];
+        assert!(names("make desk: flaky", "make desk", &all));
+        assert!(!names("make desk: flaky", "desk", &all));
+        // Written separately, each with its colon, both are named.
+        assert!(names("desk: flaky; make desk: flaky", "desk", &all));
+        assert!(names("desk: flaky; make desk: flaky", "make desk", &all));
+        // Whitespace is compared in its one-line form on both sides.
+        assert!(names(
+            "printf  x;\nfalse: x",
+            "printf x; false",
+            &["printf x; false"]
+        ));
     }
 }

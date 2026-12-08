@@ -572,14 +572,24 @@ fn a_check_whose_directory_is_missing_fails_and_a_failed_setup_stops_its_compone
         "{}",
         run.stdout
     );
-    assert!(!run.stdout.contains("passed"), "{}", run.stdout);
+    // Of the checks that ran, none passed; the one whose setup failed is
+    // not counted as run.
+    assert!(
+        run.stdout
+            .contains("\nRan 1 merge check on the merged tree; none passed.\n"),
+        "{}",
+        run.stdout
+    );
+    // The commit message files each outcome apart: a check that did not
+    // run is not filed as failed.
     let message = merged_message(&root);
     assert!(
         message.contains(
             "These merge checks failed on this tree, and ATELIER_SKIP passed them (see Atelier-Skip):\n\
              - api:setup (exit 4)\n\
-             - api:tests (did not run, since api:setup failed)\n\
-             - web:tests (its directory web/missing is not in the merged tree)\n"
+             - web:tests (its directory web/missing is not in the merged tree)\n\
+             These merge checks did not run, since their component's setup failed:\n\
+             - api:tests (api:setup failed)\n"
         ),
         "{message}"
     );
@@ -719,4 +729,435 @@ fn a_diff_that_fails_refuses_the_merge_rather_than_skip_a_check() {
     assert!(run.stderr.contains("orderfile"), "{}", run.stderr);
     assert!(!run.stdout.contains("Merged"), "{}", run.stdout);
     assert_eq!(state(&root), before);
+}
+
+/// `[[merge_check]]` known by its command `run`, with `more` lines after.
+fn unnamed(run: &str, more: &str) -> String {
+    format!("\n[[merge_check]]\nrun = '{run}'\n{more}")
+}
+
+/// A nested repository at `vendor/lib` with one commit, which `git add`
+/// records as a submodule pointer.
+fn vendor(root: &Path) {
+    let lib = root.join("vendor/lib");
+    fs::create_dir_all(&lib).unwrap();
+    git(&lib, &["init", "-q", "-b", "main"]);
+    fs::write(lib.join("lib.rs"), "one\n").unwrap();
+    git(&lib, &["add", "-A"]);
+    git(&lib, &["commit", "-qm", "one"]);
+}
+
+/// A new commit in the nested repository, staged as its new pointer.
+fn bump_vendor(root: &Path) -> String {
+    let lib = root.join("vendor/lib");
+    fs::write(lib.join("lib.rs"), "two\n").unwrap();
+    git(&lib, &["commit", "-qam", "two"]);
+    let tip = git(&lib, &["rev-parse", "HEAD"]);
+    git(
+        root,
+        &[
+            "update-index",
+            "--cacheinfo",
+            &format!("160000,{tip},vendor/lib"),
+        ],
+    );
+    tip
+}
+
+fn vendor_check(root: &Path) {
+    append(
+        root,
+        ".atelier/config.toml",
+        &check("vendor", "exit 12", "paths = [\"vendor/**\"]\n"),
+    );
+    vendor(root);
+}
+
+/// `merge` refuses on the check `vendor`, which a changed submodule
+/// pointer selects, and `status` forecasts it.
+fn vendor_runs(root: &Path) {
+    assert_eq!(
+        forecast(root),
+        "`atelier merge` runs these merge checks on the tree merging makes:\n  vendor\n"
+    );
+    let before = state(root);
+    let run = merge(root, None);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.starts_with(
+            "`atelier merge` refused: the merge check `vendor` (`exit 12`) failed (exit 12)"
+        ),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(state(root), before);
+}
+
+#[test]
+fn a_branch_cannot_hide_its_submodule_change_with_gitmodules() {
+    let scratch = approved(vendor_check, |root| {
+        write(
+            root,
+            ".gitmodules",
+            "[submodule \"vendor/lib\"]\n\tpath = vendor/lib\n\turl = ./vendor/lib\n\tignore = all\n",
+        );
+        let tip = bump_vendor(root);
+        // The branch's commit holds the new pointer.
+        assert!(git(root, &["ls-files", "-s", "vendor/lib"]).contains(&tip));
+    });
+    let root = scratch.root();
+    let pointer = git(&root, &["ls-tree", "HEAD", "vendor/lib"]);
+    assert_ne!(pointer, git(&root, &["ls-tree", "main", "vendor/lib"]));
+    vendor_runs(&root);
+}
+
+#[test]
+fn local_config_cannot_hide_a_submodule_change_from_selection() {
+    let scratch = approved(vendor_check, |root| {
+        bump_vendor(root);
+    });
+    let root = scratch.root();
+    git(&root, &["config", "diff.ignoreSubmodules", "all"]);
+    vendor_runs(&root);
+}
+
+#[test]
+fn a_records_branch_that_changes_a_hidden_submodule_pointer_is_refused_as_code() {
+    let scratch = Scratch::new(&[]);
+    let root = scratch.root();
+    vendor(&root);
+    on_base(&root, "Add vendor");
+    assert_eq!(
+        atelier(&root, "t1", &["start", "--backlog", "notes"]).code,
+        0
+    );
+    bump_vendor(&root);
+    git(&root, &["commit", "-qm", "Bump vendor"]);
+    git(&root, &["config", "diff.ignoreSubmodules", "all"]);
+    let run = merge(&root, None);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr
+            .contains("changes these against main:\n  vendor/lib\n"),
+        "{}",
+        run.stderr
+    );
+}
+
+#[test]
+fn one_reason_names_one_check_even_where_its_command_holds_another_identity() {
+    // A root check `false`, and a component's unnamed check whose command
+    // ends in `false`: the reason naming the component's names only it.
+    let scratch = approved(
+        |root| {
+            let config = format!("components = true\n{}", check("false", "exit 3", ""));
+            append(root, ".atelier/config.toml", &config);
+            write(
+                root,
+                "desk/atelier-component.toml",
+                &(descriptor("desk", "") + &unnamed("printf x; false", "")),
+            );
+        },
+        |root| write(root, "desk/app", "app\n"),
+    );
+    let root = scratch.root();
+    let before = state(&root);
+    let run = merge(&root, Some("desk:printf x; false: expected flaky"));
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.starts_with(
+            "`atelier merge` refused: the merge check `false` (`exit 3`) failed (exit 3)"
+        ),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(state(&root), before);
+    // Named apart, both pass.
+    let run = merge(
+        &root,
+        Some("false: ruled flaky; desk:printf x; false: expected flaky"),
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+
+    // Across components: `desk:echo tail:nope; false` holds `tail:nope;
+    // false`, component tail's check.
+    let scratch = approved(
+        |root| {
+            append(root, ".atelier/config.toml", "components = true\n");
+            write(
+                root,
+                "desk/atelier-component.toml",
+                &(descriptor("desk", "") + &unnamed("echo tail:nope; false", "")),
+            );
+            write(
+                root,
+                "tail/atelier-component.toml",
+                &(descriptor("tail", "") + &unnamed("nope; false", "")),
+            );
+        },
+        |root| {
+            write(root, "desk/app", "app\n");
+            write(root, "tail/app", "app\n");
+        },
+    );
+    let root = scratch.root();
+    let before = state(&root);
+    let run = merge(&root, Some("desk:echo tail:nope; false: flaky"));
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.starts_with(
+            "`atelier merge` refused: the merge check `tail:nope; false` (`nope; false`) failed"
+        ),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(state(&root), before);
+
+    // A longer identity that passed still holds the shorter one: `true
+    // desk` passes, `desk` fails, and a reason naming `true desk` does not
+    // name `desk`.
+    let scratch = approved(
+        |root| {
+            let config = unnamed("true desk", "") + &check("desk", "exit 3", "");
+            append(root, ".atelier/config.toml", &config);
+        },
+        |root| write(root, "app", "app\n"),
+    );
+    let root = scratch.root();
+    let before = state(&root);
+    let run = merge(&root, Some("true desk: flaky"));
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.starts_with(
+            "`atelier merge` refused: the merge check `desk` (`exit 3`) failed (exit 3)"
+        ),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(state(&root), before);
+}
+
+#[test]
+fn identities_equal_once_whitespace_is_one_line_or_taken_by_setup_are_refused_before_any_check_runs(
+) {
+    let cases: [(&str, String, &str); 4] = [
+        // Two commands that differ only in whitespace.
+        (
+            "components = true\n",
+            descriptor("desk", "") + &unnamed(&logs("a"), "") + &unnamed(&logs("a").replace(' ', "  "), ""),
+            "desk/atelier-component.toml: merge_check 2: `echo a $(pwd) >> \"$LOG\"` names another check too, so ATELIER_SKIP could not tell them apart; give each a distinct `name`",
+        ),
+        // An unnamed component check whose command is `setup`.
+        (
+            "components = true\n",
+            descriptor("desk", "") + &unnamed("setup", ""),
+            "desk/atelier-component.toml: merge_check 1: run: an unnamed check is known by its command, and `setup` names a component's setup commands; give the check a `name`",
+        ),
+        // A root check whose command is a component's setup identity.
+        (
+            "components = true\n\n[[merge_check]]\nrun = \"desk:setup\"\n",
+            descriptor("desk", "setup = [\"exit 4\"]\n") + &check("tests", &logs("tests"), ""),
+            ".atelier/config.toml: merge_check 1: `desk:setup` is also a component check's or setup's identity, so ATELIER_SKIP could not tell them apart; give the root check a `name`",
+        ),
+        // The same, whitespace apart.
+        (
+            "components = true\n\n[[merge_check]]\nrun = \"desk:tests  \"\n",
+            descriptor("desk", "") + &check("tests", &logs("tests"), ""),
+            ".atelier/config.toml: merge_check 1: `desk:tests` is also a component check's or setup's identity, so ATELIER_SKIP could not tell them apart; give the root check a `name`",
+        ),
+    ];
+    for (config, desk, problem) in cases {
+        let scratch = approved(
+            |root| append(root, ".atelier/config.toml", config),
+            |root| {
+                write(root, "desk/atelier-component.toml", &desk);
+                write(root, "desk/app", "app\n");
+            },
+        );
+        let root = scratch.root();
+        let before = state(&root);
+        let run = merge(&root, Some("desk:setup: down"));
+        assert_eq!(run.code, 1, "{config}{desk}: {}", run.stdout);
+        assert!(
+            run.stderr.contains(&format!("\n  {problem}\n")),
+            "{}",
+            run.stderr
+        );
+        assert_eq!(logged(&root), Vec::<String>::new());
+        assert_eq!(state(&root), before);
+    }
+}
+
+#[test]
+fn merge_reports_every_outcome_apart_in_its_output_and_its_commit() {
+    let scratch = approved(
+        |root| {
+            let config = format!(
+                "components = true\n{}{}",
+                check("passed", "true", ""),
+                check("failed", "false", "")
+            );
+            append(root, ".atelier/config.toml", &config);
+            write(
+                root,
+                "desk/atelier-component.toml",
+                &(descriptor("desk", "") + &check("tests", "true", "")),
+            );
+            write(
+                root,
+                "api/atelier-component.toml",
+                &(descriptor("api", "setup = [\"exit 4\"]\n") + &check("tests", "true", "")),
+            );
+            write(
+                root,
+                "web/atelier-component.toml",
+                &(descriptor("web", "") + &check("tests", "true", "")),
+            );
+        },
+        |root| {
+            write(root, "desk/app", "app\n");
+            write(root, "api/app", "app\n");
+        },
+    );
+    let root = scratch.root();
+    let run = merge(
+        &root,
+        Some("failed: expected flaky; api:setup: registry down"),
+    );
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let skip = |rule: &str| {
+        format!(
+            "Skipped with ATELIER_SKIP: {rule}: failed: expected flaky; api:setup: registry down\n"
+        )
+    };
+    assert!(
+        run.stdout.starts_with(&format!(
+            "{}{}Ran 3 merge checks on the merged tree; 2 passed: `passed`, `desk:tests`.\n\
+             Skipped 1 merge check, since no file it watches changed: `web:tests`.\n\
+             Merged {ID} into main with merge commit {}; it is done.\n",
+            skip("The merge check `failed` failed (exit 1), and the merge went ahead"),
+            skip("The merge check `api:setup` failed (exit 4), and the merge went ahead"),
+            tip(&root)
+        )),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stdout.ends_with(
+            "The merge went ahead past failed merge checks, as ATELIER_SKIP's reason asked: \
+             `failed` failed (exit 1), and `api:setup` failed (exit 4), and `api:tests` did not run, since `api:setup` failed.\n"
+        ),
+        "{}",
+        run.stdout
+    );
+    let message = merged_message(&root);
+    assert!(
+        message.contains(
+            "These merge checks passed on this tree:\n- passed\n- desk:tests\n\
+             These merge checks failed on this tree, and ATELIER_SKIP passed them (see Atelier-Skip):\n\
+             - failed (exit 1)\n- api:setup (exit 4)\n\
+             These merge checks did not run, since their component's setup failed:\n\
+             - api:tests (api:setup failed)\n\
+             These merge checks did not run, since no file they watch changed:\n- web:tests\n"
+        ),
+        "{message}"
+    );
+}
+
+#[test]
+fn a_descriptor_under_the_records_directory_is_refused() {
+    let problem = ".atelier/notes/atelier-component.toml: a component's descriptor cannot sit under .atelier/: that directory holds the records and config.toml, and no component";
+    // By `atelier check` in the checkout.
+    let scratch = Scratch::new(&[]);
+    let root = scratch.root();
+    write(
+        &root,
+        ".atelier/notes/atelier-component.toml",
+        &descriptor("notes", ""),
+    );
+    let run = atelier(&root, "t1", &["check"]);
+    assert_ne!(run.code, 0, "{}", run.stdout);
+    assert!(
+        format!("{}{}", run.stdout, run.stderr).contains(problem),
+        "{}{}",
+        run.stdout,
+        run.stderr
+    );
+    // And by the merged tree's validation, on a records branch.
+    let scratch = Scratch::new(&[]);
+    let root = scratch.root();
+    assert_eq!(
+        atelier(&root, "t1", &["start", "--backlog", "notes"]).code,
+        0
+    );
+    write(
+        &root,
+        ".atelier/notes/atelier-component.toml",
+        &descriptor("notes", ""),
+    );
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "A component among the records"]);
+    let before = git(&root, &["rev-parse", "main"]);
+    let run = merge(&root, None);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.contains(&format!("\n  {problem}\n")),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(git(&root, &["rev-parse", "main"]), before);
+}
+
+#[test]
+fn a_check_whose_directory_links_out_of_the_merged_tree_fails_by_name() {
+    let outside = TempDirOutside::new();
+    let target = outside.0.path().to_path_buf();
+    let scratch = approved(
+        |root| {
+            append(root, ".atelier/config.toml", "components = true\n");
+            write(
+                root,
+                "web/atelier-component.toml",
+                &(descriptor("web", "") + &check("tests", &logs("web"), "cwd = \"out\"\n")),
+            );
+            std::os::unix::fs::symlink(&target, root.join("web/out")).unwrap();
+            // One that resolves inside the tree stays allowed.
+            write(
+                root,
+                "api/atelier-component.toml",
+                &(descriptor("api", "") + &check("tests", &logs("api"), "cwd = \"in\"\n")),
+            );
+            fs::create_dir_all(root.join("api/real")).unwrap();
+            write(root, "api/real/file", "file\n");
+            std::os::unix::fs::symlink("real", root.join("api/in")).unwrap();
+        },
+        |root| {
+            write(root, "web/app", "app\n");
+            write(root, "api/app", "app\n");
+        },
+    );
+    let root = scratch.root();
+    let before = state(&root);
+    let run = merge(&root, None);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr.starts_with(&format!(
+            "`atelier merge` refused: the merge check `web:tests` (`{}`) failed (its directory web/out leaves the merged tree through a symbolic link) on {ID} merged into main. Nothing changed.\n",
+            logs("web")
+        )),
+        "{}",
+        run.stderr
+    );
+    // The check inside ran from the link's target; the one outside never ran.
+    assert_eq!(logged(&root), ["api /api/real"]);
+    assert_eq!(state(&root), before);
+}
+
+/// A directory outside every repository, removed when dropped.
+struct TempDirOutside(tempfile::TempDir);
+
+impl TempDirOutside {
+    fn new() -> Self {
+        TempDirOutside(tempfile::TempDir::new().unwrap())
+    }
 }
