@@ -7,6 +7,7 @@ use crate::history;
 use crate::merge::Moved;
 use crate::setup::{Harness, Step};
 use atelier_core::actions::{Action, Condition, Refusal};
+use atelier_core::components::{Forecast, Invalid, Selection};
 use atelier_core::forge::{CiRun, ForgeError, MergeState, PullRequest};
 use atelier_core::model::{Config, PlanResponse, Priority, Response, Status, Thread, Verdict};
 use atelier_core::plan::{NotCounted, PlanDelta, PlanStanding};
@@ -42,13 +43,16 @@ pub(crate) fn holder(entry: &Entry) -> String {
 }
 
 /// `status` on an item's branch. `config` is the base's, whose merge
-/// checks and forge `merge` goes through, `dropped` why the item was
-/// dropped, and, for a thread that holds nothing on it, `leads` names the
-/// item's mission when it leads it.
+/// checks and forge `merge` goes through, `checks` the forecast of which
+/// of them `merge` runs, where its merge is next, `dropped` why the item
+/// was dropped, and, for a thread that holds nothing on it, `leads` names
+/// the item's mission when it leads it.
+#[allow(clippy::too_many_arguments)]
 pub fn item(
     caller: &Thread,
     entry: &Entry,
     config: &Config,
+    checks: Option<&Result<Forecast, String>>,
     dropped: Option<&str>,
     leads: Option<&str>,
     unsaved: &str,
@@ -99,7 +103,7 @@ pub fn item(
     }
     if entry.next == Some(Action::Merge) && !entry.unmet.iter().any(Condition::requires_resubmit) {
         let then = next.rfind("Then: ").expect("it ends with a Then line");
-        next.insert_str(then, &gates(config));
+        next.insert_str(then, &gates(config, checks));
     }
     let code = outside(id, &entry.uncommitted);
     if entry.next == Some(Action::Submit) && !code.is_empty() {
@@ -144,15 +148,13 @@ fn since(entry: &Entry) -> String {
     }
 }
 
-/// What `merge` runs and waits for, from the base's config.
-fn gates(config: &Config) -> String {
-    let mut text = String::new();
-    if !config.merge_checks.is_empty() {
-        text += "`atelier merge` runs these merge checks on the tree merging makes:\n";
-        for check in &config.merge_checks {
-            text += &format!("  {}\n", check.run);
-        }
-    }
+/// What `merge` runs and waits for, from the base's config and `checks`,
+/// the forecast of which merge checks it runs.
+fn gates(config: &Config, checks: Option<&Result<Forecast, String>>) -> String {
+    let mut text = match checks {
+        Some(forecast) => forecast_checks(config, forecast),
+        None => listed_checks(config.merge_checks.iter().map(|check| check.id())),
+    };
     if let Some(forge) = &config.forge {
         text += &format!(
             "It pushes the branch to {} where the forge's copy is behind and opens its pull request where `atelier submit` did not",
@@ -165,6 +167,110 @@ fn gates(config: &Config) -> String {
             ),
             None => ", then has the forge merge the pull request.\n".into(),
         };
+    }
+    text
+}
+
+/// The merge checks `merge` runs, `ids`, as `status` lists them.
+fn listed_checks<'a>(ids: impl IntoIterator<Item = &'a str>) -> String {
+    let ids: Vec<&str> = ids.into_iter().collect();
+    if ids.is_empty() {
+        return String::new();
+    }
+    let mut text =
+        "`atelier merge` runs these merge checks on the tree merging makes:\n".to_string();
+    for id in ids {
+        text += &format!("  {id}\n");
+    }
+    text
+}
+
+/// What `status` forecasts of the merge checks `merge` runs on the tree
+/// merging into the base of `config` makes: those it runs, those it skips
+/// since no file they watch changes, and those of components the branch
+/// removes; or why it cannot tell, which `merge` refuses on.
+fn forecast_checks(config: &Config, forecast: &Result<Forecast, String>) -> String {
+    let base = config.base_branch.as_str();
+    let forecast = match forecast {
+        Ok(forecast) => forecast,
+        Err(error) => {
+            return format!("`atelier merge` cannot tell yet which merge checks it runs, and refuses until it can: {error}\n")
+        }
+    };
+    let selection = match &forecast.selection {
+        Ok(selection) => selection,
+        Err(invalid) => {
+            return format!(
+                "`atelier merge` refuses as things stand: {}",
+                invalid_components(base, invalid)
+            )
+        }
+    };
+    let ran = selection.selected();
+    let mut text = listed_checks(ran.iter().copied());
+    if !selection.skipped.is_empty() {
+        let count = selection.skipped.len();
+        let ids = check_ids(&selection.skipped);
+        text += &match ran.is_empty() {
+            true => format!("`atelier merge` runs none of the {count} merge {} configured, since the branch changes no file {}: {ids}.\n", checks_noun(count), they_watch(count)),
+            false => format!("It skips {count} merge {}, since the branch changes no file {}: {ids}.\n", checks_noun(count), they_watch(count)),
+        };
+    }
+    for gone in &selection.gone {
+        text += &format!(
+            "It does not run component `{}`'s {} merge {}: the merged tree no longer holds {}.\n",
+            gone.name,
+            gone.checks,
+            checks_noun(gone.checks),
+            gone.descriptor
+        );
+    }
+    // Only where what runs depends on what changed is the forecast's
+    // ground worth saying.
+    let scoped = config.components || config.merge_checks.iter().any(|c| !c.paths.is_empty());
+    if forecast.conflicts && scoped {
+        text += &format!("The branch does not merge cleanly into {base}, so this forecast is from its changes since it forked.\n");
+    }
+    text
+}
+
+fn they_watch(count: usize) -> &'static str {
+    match count {
+        1 => "it watches",
+        _ => "they watch",
+    }
+}
+
+fn checks_noun(count: usize) -> &'static str {
+    match count {
+        1 => "check",
+        _ => "checks",
+    }
+}
+
+/// `ids`, each made one line and in backticks, joined by commas.
+fn check_ids<S: AsRef<str>>(ids: &[S]) -> String {
+    let ids: Vec<String> = (ids.iter())
+        .map(|id| format!("`{}`", history::one_line(id.as_ref())))
+        .collect();
+    ids.join(", ")
+}
+
+/// Why no merge check can be chosen: the descriptors `invalid` names.
+fn invalid_components(base: &str, invalid: &Invalid) -> String {
+    let (said, problems) = match invalid {
+        Invalid::Merged(problems) => (
+            format!("merged into {base}, the branch leaves component descriptors or merge checks that are not valid:\n"),
+            problems,
+        ),
+        Invalid::Base(problems) => (
+            format!("{base}'s component descriptors are not valid, so which component checks run cannot be told:\n"),
+            problems,
+        ),
+    };
+    let mut text = said;
+    for problem in problems {
+        text += &format!("  {}\n", problem_line(problem));
     }
     text
 }
@@ -1937,40 +2043,76 @@ pub fn conflicts(id: &str, base: &str, paths: &[String]) -> String {
 }
 
 /// A merge check that failed on the merged tree, which a skip whose reason
-/// named it passed: its command and its exit code.
+/// named it passed, or one that did not run because its component's setup
+/// failed: its identity and how.
 pub struct FailedCheck {
-    pub run: String,
-    pub code: Option<i32>,
+    pub id: String,
+    pub how: Failure,
 }
 
-/// The merge commit's message, which lists the merge checks of `config`
-/// that passed and, apart, those in `failed`. Its last line is the trailer
-/// the pre-push hook knows an Atelier merge by.
+/// How a merge check failed.
+pub enum Failure {
+    /// It exited with this code, or none when a signal killed it.
+    Exit(Option<i32>),
+    /// The directory it runs in, from the repository's root, is not in the
+    /// merged tree.
+    NoDir(String),
+    /// It did not run, since its component's setup failed: the setup's
+    /// identity.
+    NotRun(String),
+}
+
+impl Failure {
+    fn said(&self) -> String {
+        match self {
+            Failure::Exit(code) => exit_status(*code),
+            Failure::NoDir(dir) => format!("its directory {dir} is not in the merged tree"),
+            Failure::NotRun(setup) => format!("did not run, since {setup} failed"),
+        }
+    }
+}
+
+/// The merge commit's message, which lists the merge checks `selection`
+/// ran that passed and, apart, those in `failed`, those it skipped, and the
+/// components whose checks did not run because the branch removed them.
+/// Its last line is the trailer the pre-push hook knows an Atelier merge
+/// by.
 pub fn merge_message(
     id: &str,
     title: &str,
     base: &str,
-    config: &Config,
+    selection: &Selection,
     failed: &[FailedCheck],
 ) -> String {
     let mut text = format!(
         "Merge {id}: {title}\n\nMerges branch {id} into {base}, where its record reads as done.\n"
     );
-    let failed_run = |run: &str| failed.iter().any(|check| check.run == run);
-    let passed: Vec<&str> = (config.merge_checks.iter())
-        .map(|check| check.run.as_str())
-        .filter(|run| !failed_run(run))
+    let failed_id = |id: &str| failed.iter().any(|check| check.id == id);
+    let passed: Vec<&str> = (selection.selected().into_iter())
+        .filter(|id| !failed_id(id))
         .collect();
     if !passed.is_empty() {
         text += "These merge checks passed on this tree:\n";
-        for run in passed {
-            text += &format!("- {run}\n");
+        for id in passed {
+            text += &format!("- {id}\n");
         }
     }
     if !failed.is_empty() {
         text += "These merge checks failed on this tree, and ATELIER_SKIP passed them (see Atelier-Skip):\n";
         for check in failed {
-            text += &format!("- {} ({})\n", check.run, exit_status(check.code));
+            text += &format!("- {} ({})\n", check.id, check.how.said());
+        }
+    }
+    if !selection.skipped.is_empty() {
+        text += "These merge checks did not run, since no file they watch changed:\n";
+        for id in &selection.skipped {
+            text += &format!("- {id}\n");
+        }
+    }
+    if !selection.gone.is_empty() {
+        text += "These components left the merged tree, so their merge checks did not run:\n";
+        for gone in &selection.gone {
+            text += &format!("- {} ({})\n", gone.name, gone.descriptor);
         }
     }
     text + &format!("\nAtelier-Merge: {id}\n")
@@ -1983,30 +2125,30 @@ fn exit_status(code: Option<i32>) -> String {
 }
 
 /// The rule a failed merge check breaks, as a skip's line and trailer say
-/// it: that the check `run` failed with `code`.
-pub(crate) fn rule_check(run: &str, code: Option<i32>) -> String {
+/// it: that the check `id` failed `how`.
+pub(crate) fn rule_check(id: &str, how: &Failure) -> String {
     format!(
-        "The merge check `{run}` failed ({}), and the merge went ahead",
-        exit_status(code)
+        "The merge check `{id}` failed ({}), and the merge went ahead",
+        how.said()
     )
 }
 
 /// The last line of a merge that went ahead past each check in `failed`.
 pub fn merged_past(failed: &[FailedCheck]) -> String {
     let checks: Vec<String> = (failed.iter())
-        .map(|check| {
-            format!(
-                "`{}` failed ({})",
-                history::one_line(&check.run),
-                exit_status(check.code)
-            )
+        .map(|check| match &check.how {
+            Failure::NotRun(setup) => format!(
+                "`{}` did not run, since `{setup}` failed",
+                history::one_line(&check.id)
+            ),
+            how => format!("`{}` failed ({})", history::one_line(&check.id), how.said()),
         })
         .collect();
-    let (noun, checks) = match checks.len() {
-        1 => ("check", checks.join("")),
-        _ => ("checks", checks.join(", and ")),
+    let (what, checks) = match checks.len() {
+        1 => ("a failed merge check", checks.join("")),
+        _ => ("failed merge checks", checks.join(", and ")),
     };
-    format!("The merge went ahead past a failed merge {noun}, as ATELIER_SKIP's reason asked: {checks}.\n")
+    format!("The merge went ahead past {what}, as ATELIER_SKIP's reason asked: {checks}.\n")
 }
 
 /// The rule that CI passed on the head, where `run` is the run that
@@ -2028,11 +2170,27 @@ pub(crate) fn rule_ci(workflow: &str, run: Option<&CiRun>) -> String {
     format!("CI passed on the head ({state})")
 }
 
-pub fn check_failed(id: &str, base: &str, run: &str, code: Option<i32>, tail: &str) -> String {
-    let code = exit_status(code);
+/// `merge` refused because the merge check `check`, whose command is
+/// `run`, failed `how` on item `id` merged into `base`, with `tail` the end
+/// of its output.
+pub fn check_failed(
+    id: &str,
+    base: &str,
+    (check, run): (&str, &str),
+    how: &Failure,
+    tail: &str,
+) -> String {
+    let how = how.said();
+    let command = match check == run {
+        true => String::new(),
+        false => format!(" (`{}`)", history::one_line(run)),
+    };
     let mut text = format!(
-        "`atelier merge` refused: the merge check `{run}` failed ({code}) on {id} merged into {base}. Nothing changed.\nThe end of its output:\n"
+        "`atelier merge` refused: the merge check `{check}`{command} failed ({how}) on {id} merged into {base}. Nothing changed.\n"
     );
+    if !tail.is_empty() {
+        text += "The end of its output:\n";
+    }
     for line in tail.lines() {
         text += &format!("  {line}\n");
     }
@@ -2041,13 +2199,13 @@ pub fn check_failed(id: &str, base: &str, run: &str, code: Option<i32>, tail: &s
     )
 }
 
-/// How a merge check that failed, `run`, is passed, after its refusal:
+/// How a merge check that failed, `id`, is passed, after its refusal:
 /// only by a reason that names it. `given` is whether a reason was given,
 /// which then did not name it.
-pub fn check_unnamed(run: &str, given: bool) -> String {
-    // One shell word, so the shell hands the check's command over as
+pub fn check_unnamed(id: &str, given: bool) -> String {
+    // One shell word, so the shell hands the check's identity over as
     // written, quotes and `$` included, for the reason to name it.
-    let skip = quoted(&format!("{}: <why it may fail>", history::one_line(run)));
+    let skip = quoted(&format!("{}: <why it may fail>", history::one_line(id)));
     let mut text = String::new();
     if given {
         text += "ATELIER_SKIP is set, and its reason does not name this check, so it does not pass the failure: a reason given for another rule never carries a merge past a failed check.\n";
@@ -2176,9 +2334,68 @@ pub fn not_merged(base: &str) -> String {
     )
 }
 
+/// What `merge` says of the merge checks `selection` chose once it ran
+/// them: those that passed, unless `failed`, when the last line says
+/// which failed; those it skipped since no file they watch changed; and
+/// the components whose checks did not run because the branch removed
+/// them. With components off and nothing skipped, it says what it always
+/// has.
+pub fn checks_ran(base: &str, selection: &Selection, failed: bool) -> String {
+    if !selection.components_enabled && selection.skipped.is_empty() {
+        return match failed {
+            true => String::new(),
+            false => checks_passed(base, selection.root.len()),
+        };
+    }
+    let ran = selection.selected();
+    let skipped = selection.skipped.len();
+    let mut text = String::new();
+    if !failed && !ran.is_empty() {
+        text += &format!(
+            "Ran {} merge {} on the merged tree; {}: {}.\n",
+            ran.len(),
+            checks_noun(ran.len()),
+            match ran.len() {
+                1 => "it passed",
+                _ => "each passed",
+            },
+            check_ids(&ran)
+        );
+    }
+    if !ran.is_empty() && skipped != 0 {
+        text += &format!(
+            "Skipped {skipped} merge {}, since no file {} changed: {}.\n",
+            checks_noun(skipped),
+            they_watch(skipped),
+            check_ids(&selection.skipped)
+        );
+    }
+    if ran.is_empty() && skipped != 0 {
+        text += &format!(
+            "0 merge checks ran ({skipped} skipped: no matching files changed): {}.\n",
+            check_ids(&selection.skipped)
+        );
+    }
+    if selection.configured() == 0 && selection.gone.is_empty() {
+        text += &format!(
+            "Neither {base}'s config.toml nor a component names a merge check, so none ran.\n"
+        );
+    }
+    for gone in &selection.gone {
+        text += &format!(
+            "Component `{}`'s {} merge {} did not run: the merged tree no longer holds {}.\n",
+            gone.name,
+            gone.checks,
+            checks_noun(gone.checks),
+            gone.descriptor
+        );
+    }
+    text
+}
+
 /// What `merge` says once each of the `count` merge checks in the base's
 /// config passed on the merged tree.
-pub fn checks_passed(base: &str, count: usize) -> String {
+fn checks_passed(base: &str, count: usize) -> String {
     match count {
         0 => format!("{base}'s config.toml names no merge check, so none ran.\n"),
         1 => {
@@ -2320,18 +2537,29 @@ pub fn records_merge_message(branch: &str, base: &str, summary: &str) -> String 
     format!("Merge {branch}\n\nMerges record changes on {branch} into {base}; every record of the merged tree is valid.\n{summary}\nAtelier-Merge: {branch}\n")
 }
 
-/// `merge` refused because the base's config sets merge policy, `set`,
-/// that this release cannot run.
-pub fn policy_unrunnable(base: &str, set: &[String]) -> String {
-    let mut text = format!("`atelier merge` refused; nothing changed.\n{base}'s .atelier/config.toml sets merge policy this atelier cannot run yet:\n");
-    for what in set {
-        text += &format!("  {what}\n");
-    }
-    text + "Merged by this release, the merge would leave component checks out, or run a check without its cwd and paths, and say it passed. Merge with an atelier that runs component and path-scoped merge checks. Past this rule, this one runs every root check from the repository's root and no component check.\n"
+/// `merge` refused because which merge checks run cannot be told:
+/// `invalid` names why.
+pub fn components_invalid(base: &str, invalid: &Invalid) -> String {
+    format!(
+        "`atelier merge` refused; nothing changed.\n{}Fix them on the branch, as `atelier check` there says, commit, and merge again.\n",
+        capitalized(&invalid_components(base, invalid))
+    )
 }
 
-pub(crate) fn rule_policy_unrunnable(base: &str) -> String {
-    format!("{base}'s merge policy runs as its config says")
+/// `merge` of `branch` refused because the paths it changes could not be
+/// read, so which merge checks run cannot be told.
+pub fn checks_unknown(branch: &str, base: &str, error: &anyhow::Error) -> String {
+    format!(
+        "`atelier merge` refused; nothing changed.\nWhich merge checks {branch} needs cannot be told, so none is skipped and the merge does not go ahead: reading what it changes against {base} failed: {error:#}\n"
+    )
+}
+
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+        None => String::new(),
+    }
 }
 
 /// `merge` of a records branch whose merged tree has invalid records.

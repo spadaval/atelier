@@ -12,10 +12,12 @@
 
 mod cache;
 mod paths;
+mod select;
 mod worktree;
 
-pub use cache::{at_commit, CACHE_FILE, CACHE_VERSION};
+pub use cache::{at_commit, at_tree, CACHE_FILE, CACHE_VERSION};
 pub use paths::{resolve, Globs};
+pub use select::{forecast, select, Check, ComponentChecks, Forecast, Gone, Invalid, Selection};
 pub use worktree::{in_checkout, in_index};
 
 use crate::model::{validate_slug, Config, MergeCheck, SchemaVersion};
@@ -209,6 +211,35 @@ impl Catalog {
             }
         }
         selected
+    }
+}
+
+impl Catalog {
+    /// The components a merge into the tree of `self`, the base's catalog,
+    /// runs checks from, where `merged` is the merged tree's: each of the
+    /// base's whose descriptor is still at its path in the merged tree, as
+    /// the base holds it, so a branch cannot loosen the checks it merges
+    /// past; and each of the merged tree's in a directory the base has none
+    /// in, as one added or moved there. Also the base's components the
+    /// merged tree no longer holds, which no check runs from. Two of these
+    /// with one name are refused.
+    pub fn merging(&self, merged: &Catalog) -> (Result<Catalog, Vec<Problem>>, Vec<Component>) {
+        let at = |catalog: &Catalog, dir: &str| catalog.components().any(|c| c.dir == dir);
+        let mut kept = Vec::new();
+        let mut gone = Vec::new();
+        for component in self.components() {
+            match at(merged, &component.dir) {
+                true => kept.push(component.clone()),
+                false => gone.push(component.clone()),
+            }
+        }
+        kept.extend(
+            (merged.components())
+                .filter(|component| !at(self, &component.dir))
+                .cloned(),
+        );
+        let problems = shared_names(&kept);
+        (checked(kept, problems), gone)
     }
 }
 
@@ -412,6 +443,13 @@ fn validate(
             problem(&field, message);
         }
     }
+    problems.extend(shared_names(components));
+    Ok(problems)
+}
+
+/// A problem for each of `components` whose name another has too.
+fn shared_names(components: &[Component]) -> Vec<Problem> {
+    let mut problems = Vec::new();
     let mut named: BTreeMap<&str, Vec<&Component>> = BTreeMap::new();
     for component in components {
         named.entry(component.name()).or_default().push(component);
@@ -429,7 +467,7 @@ fn validate(
             ));
         }
     }
-    Ok(problems)
+    problems
 }
 
 /// Whether the file at `path`, from the repository's root, is named as a

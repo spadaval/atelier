@@ -222,16 +222,19 @@ impl Skip {
 }
 
 /// Whether `reason` names `name`: writes it followed by a colon, at its
-/// start or after a space, quote or backtick, each with its whitespace made
-/// one line. So the short check `true` is not named by "construe:".
+/// start or after a space, quote or backtick, and with a space or the end
+/// after the colon, each with its whitespace made one line. So the short
+/// check `true` is not named by "construe:", and a check's identity names
+/// no other: `desk` is not named by "desk:tests: flaky", nor `tests` or
+/// `setup` by "desk:tests:" or "desk:setup:".
 fn names(reason: &str, name: &str) -> bool {
     let named = format!("{}:", one_line(name));
     let reason = one_line(reason);
     (reason.match_indices(&named)).any(|(at, _)| {
-        reason[..at]
-            .chars()
-            .next_back()
-            .is_none_or(|before| before == ' ' || "\"'`".contains(before))
+        let before = reason[..at].chars().next_back();
+        let after = reason[at + named.len()..].chars().next();
+        before.is_none_or(|before| before == ' ' || "\"'`".contains(before))
+            && after.is_none_or(|after| after == ' ')
     })
 }
 
@@ -258,4 +261,32 @@ pub fn refused(action: Action, refusal: &Refusal, facts: &Facts) -> Result<Refus
         entry.as_ref(),
         facts.item.dropped(),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names;
+
+    #[test]
+    fn a_reason_names_a_check_only_by_its_whole_identity() {
+        // A bare command, as before identities had a component.
+        assert!(names("npm test: flaky", "npm test"));
+        assert!(names("lead ruled 'npm test: flaky'", "npm test"));
+        assert!(!names("construe: x", "true"));
+        // A component's check and the root check its prefix names.
+        assert!(names("desk:tests: flaky", "desk:tests"));
+        assert!(!names("desk:tests: flaky", "desk"));
+        assert!(!names("desk:tests: flaky", "tests"));
+        assert!(names("desk: flaky", "desk"));
+        assert!(!names("desk: flaky", "desk:tests"));
+        // The reserved setup identity.
+        assert!(names("desk:setup: offline", "desk:setup"));
+        assert!(!names("desk:setup: offline", "setup"));
+        assert!(!names("desk:setup: offline", "desk"));
+        assert!(!names("setup: offline", "desk:setup"));
+        // A colon followed by more of an identifier is no delimiter.
+        assert!(!names("desk:tests:flaky", "desk:tests"));
+        // At the end of the reason.
+        assert!(names("it broke desk:", "desk"));
+    }
 }

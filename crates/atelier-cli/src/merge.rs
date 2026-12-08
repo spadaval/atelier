@@ -23,9 +23,10 @@
 use crate::cleanup;
 use crate::commands::{self, hold, Outcome};
 use crate::git;
-use crate::output::{self, FailedCheck};
+use crate::output::{self, FailedCheck, Failure};
 use anyhow::{Context, Result};
 use atelier_core::actions::{check, Action, MissionFacts, Refusal, STARTED};
+use atelier_core::components::{self, Check, Selection};
 use atelier_core::forge::{CiRun, ForgeError, Github, MergeState, PullRequest};
 use atelier_core::model::{Config, Forge, MissionStatus, Named, Status, Thread};
 use atelier_core::plan::{plan_diff, PlanChange};
@@ -178,11 +179,11 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
     say(&crate::view_output::post_approval(changes.as_ref()));
     say(&plan_summary);
     let title = item.map(|dir| dir.item.title).unwrap_or_default();
-    let message = |failed: &[FailedCheck]| match records {
+    let message = |selection: &Selection, failed: &[FailedCheck]| match records {
         true => output::records_merge_message(&branch, &base, &plan_summary),
-        false => output::merge_message(&id, &title, &base, &config, failed),
+        false => output::merge_message(&id, &title, &base, selection, failed),
     };
-    let commit = match checked_merge(
+    let merged = match checked_merge(
         &root,
         &merged_tree.tree,
         (&base_tip, &head),
@@ -202,7 +203,7 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
         &uncommitted,
         base_read,
         &id,
-        commit,
+        merged,
         &config,
         records,
         pull.as_ref(),
@@ -250,11 +251,13 @@ fn record_trivial(root: &Path, caller: Thread, why: &str, skip: &Skip) -> Result
 /// The merge commit of `branch`, item `id`'s or a records branch, at
 /// `head` into the base at `base_tip`, whose merged tree is `tree`, with
 /// the message `message` writes, once the merge checks pass on it:
-/// `atelier check` always, and for an item the merge checks of `config`.
-/// Also each check that failed, which a skip whose reason named it passed;
-/// the message lists those apart from the checks that passed. With a forge
-/// the commit is not written anywhere; the forge makes its own with the
-/// same message.
+/// `atelier check` and the validation of the merged tree's component
+/// descriptors always, and for an item the merge checks of `config` and of
+/// its components that the merge's changed paths select. Also those
+/// checks, and each check that failed, which a skip whose reason named it
+/// passed; the message lists those apart from the checks that passed and
+/// those skipped. With a forge the commit is not written anywhere; the
+/// forge makes its own with the same message.
 #[allow(clippy::too_many_arguments)]
 fn checked_merge(
     root: &Path,
@@ -263,12 +266,34 @@ fn checked_merge(
     (id, branch, base): (&str, &str, &str),
     config: &Config,
     records: bool,
-    message: &dyn Fn(&[FailedCheck]) -> String,
+    message: &dyn Fn(&Selection, &[FailedCheck]) -> String,
     skip: &Skip,
-) -> Result<Result<(String, Vec<FailedCheck>), Outcome>> {
+) -> Result<Result<Merged, Outcome>> {
+    // What runs is told before anything runs, and a failure to tell
+    // refuses: no check is skipped for want of a diff.
+    let mut reader = CommitReader::new(root);
+    let selection = match components::select(root, &mut reader, config, base_tip, tree) {
+        Ok(Ok(selection)) => selection,
+        Ok(Err(invalid)) => {
+            return Ok(Err(Outcome::Refused(output::components_invalid(
+                base, &invalid,
+            ))))
+        }
+        Err(error) => {
+            return Ok(Err(Outcome::Refused(output::checks_unknown(
+                branch, base, &error,
+            ))))
+        }
+    };
     // Its message carries each rule skipped so far.
     let commit_merge = |failed: &[FailedCheck]| {
-        git::commit_tree(root, tree, &[base_tip, head], &message(failed), skip)
+        git::commit_tree(
+            root,
+            tree,
+            &[base_tip, head],
+            &message(&selection, failed),
+            skip,
+        )
     };
     let mut commit = commit_merge(&[])?;
     let problems = records_at(root, &commit)?;
@@ -278,24 +303,50 @@ fn checked_merge(
         ))));
     }
     let mut failed = Vec::new();
-    if !records && !config.merge_checks.is_empty() {
+    // With no check selected, the merged tree is not checked out at all.
+    if !records && !selection.selected().is_empty() {
         let checkout = MergedCheckout::add(root, &commit)?;
-        for check in &config.merge_checks {
-            if let Some((code, tail)) = run_check(&checkout.path, &check.run)? {
-                // A reason passes a failed check only where it names it,
-                // so one given for another rule does not carry it.
-                let rule = output::rule_check(&check.run, code);
-                if !skip.pass_naming(&check.run, rule) {
-                    let text = output::check_failed(id, base, &check.run, code, &tail);
-                    let given = skip.reason().is_some();
-                    return Ok(Err(Outcome::Unnamed(
-                        text + &output::check_unnamed(&check.run, given),
-                    )));
+        let run = |check: &Check| run_named(&checkout.path, check, (id, base), skip);
+        for check in &selection.root {
+            match run(check)? {
+                Ok(None) => {}
+                Ok(Some(failure)) => failed.push(failure),
+                Err(refused) => return Ok(Err(refused)),
+            }
+        }
+        for component in &selection.components {
+            // Setup runs once, in the component's directory, before the
+            // first of its checks; a setup that fails stops them.
+            let mut set_up = true;
+            for command in &component.setup {
+                let setup = Check {
+                    id: component.setup_id(),
+                    run: command.clone(),
+                    cwd: component.dir.clone(),
+                };
+                match run(&setup)? {
+                    Ok(None) => {}
+                    Ok(Some(failure)) => {
+                        failed.push(failure);
+                        set_up = false;
+                        break;
+                    }
+                    Err(refused) => return Ok(Err(refused)),
                 }
-                failed.push(FailedCheck {
-                    run: check.run.clone(),
-                    code,
-                });
+            }
+            for check in &component.checks {
+                if !set_up {
+                    failed.push(FailedCheck {
+                        id: check.id.clone(),
+                        how: Failure::NotRun(component.setup_id()),
+                    });
+                    continue;
+                }
+                match run(check)? {
+                    Ok(None) => {}
+                    Ok(Some(failure)) => failed.push(failure),
+                    Err(refused) => return Ok(Err(refused)),
+                }
             }
         }
         // The same merge, its message listing the checks that failed and
@@ -304,7 +355,52 @@ fn checked_merge(
             commit = commit_merge(&failed)?;
         }
     }
-    Ok(Ok((commit, failed)))
+    Ok(Ok(Merged {
+        commit,
+        selection,
+        failed,
+    }))
+}
+
+/// What [`checked_merge`] made: the merge commit, the checks it chose, and
+/// those that failed and a skip passed.
+struct Merged {
+    commit: String,
+    selection: Selection,
+    failed: Vec<FailedCheck>,
+}
+
+/// Runs `check` in the merged checkout at `checkout`, for item `id` merged
+/// into `base`. Where it fails, the failure, when a skip whose reason
+/// names its identity passes it, else the refusal.
+fn run_named(
+    checkout: &Path,
+    check: &Check,
+    (id, base): (&str, &str),
+    skip: &Skip,
+) -> Result<Result<Option<FailedCheck>, Outcome>> {
+    let dir = checkout.join(&check.cwd);
+    let (how, tail) = match dir.is_dir() {
+        false => (Failure::NoDir(check.cwd.clone()), String::new()),
+        true => match run_check(&dir, &check.run)? {
+            None => return Ok(Ok(None)),
+            Some((code, tail)) => (Failure::Exit(code), tail),
+        },
+    };
+    // A reason passes a failed check only where it names it, so one given
+    // for another rule does not carry it.
+    let rule = output::rule_check(&check.id, &how);
+    if !skip.pass_naming(&check.id, rule) {
+        let text = output::check_failed(id, base, (&check.id, &check.run), &how, &tail);
+        let given = skip.reason().is_some();
+        return Ok(Err(Outcome::Unnamed(
+            text + &output::check_unnamed(&check.id, given),
+        )));
+    }
+    Ok(Ok(Some(FailedCheck {
+        id: check.id.clone(),
+        how,
+    })))
 }
 
 /// Merges `commit`, the merge of the branch whose `head` the checks ran
@@ -318,11 +414,16 @@ fn finish(
     uncommitted: &Dirt,
     (base_checkout, base_dirt): (Option<&Path>, Option<&Dirt>),
     id: &str,
-    (commit, failed): (String, Vec<FailedCheck>),
+    merged: Merged,
     config: &Config,
     records: bool,
     pull: Option<&PullRequest>,
 ) -> Result<Outcome> {
+    let Merged {
+        commit,
+        selection,
+        failed,
+    } = merged;
     let commit = commit.as_str();
     let (root, base) = (repo.root.clone(), repo.base.clone());
     let branch = repo.branch.clone().context("merge runs on a branch")?;
@@ -341,10 +442,9 @@ fn finish(
     }
     // A check a skip passed failed, and its skip's line says so, as does
     // the last line.
-    let mut said = match (records, failed.is_empty()) {
-        (true, _) => output::records_checked(&base),
-        (false, false) => String::new(),
-        (false, true) => output::checks_passed(&base, config.merge_checks.len()),
+    let mut said = match records {
+        true => output::records_checked(&base),
+        false => output::checks_ran(&base, &selection, !failed.is_empty()),
     };
     let past = match failed.is_empty() {
         true => String::new(),
@@ -660,9 +760,6 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
         && located.branch.as_ref().is_some_and(|branch| branch.merged);
     let uncommitted = Dirt::read(&repo.root, repo.uncommitted(&id)?)?;
     if !merged {
-        if let Some(refused) = unrunnable_policy(repo, &config) {
-            return Ok(Err(refused));
-        }
         let checkout = repo.checkout(record, &head)?;
         let facts = facts(repo, &located, &links, Some(&checkout));
         if let Some(refused) = repo.skip.refusal(action, &facts)? {
@@ -715,32 +812,6 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
     }))
 }
 
-/// A refusal of the merge when `config`, the base tip's, sets merge
-/// policy this release cannot run: `components = true`, or a root check
-/// with `cwd` or `paths`. Run as before, the merge would leave component
-/// checks out or run a check where its config does not say, and report it
-/// passed. A stopgap until atelier-wtdg runs them; `ATELIER_SKIP` passes it.
-fn unrunnable_policy(repo: &Repo, config: &Config) -> Option<Outcome> {
-    let mut set = Vec::new();
-    if config.components {
-        set.push("components = true".to_string());
-    }
-    for check in &config.merge_checks {
-        if check.cwd.is_some() || !check.paths.is_empty() {
-            set.push(format!(
-                "[[merge_check]] `{}` sets cwd or paths",
-                check.id()
-            ));
-        }
-    }
-    if set.is_empty() {
-        return None;
-    }
-    let text = output::policy_unrunnable(&repo.base, &set);
-    let rule = output::rule_policy_unrunnable(&repo.base);
-    repo.skip.refuse([rule], text).map(Outcome::from)
-}
-
 /// [`read`] on `branch`, a backlog or mission branch at `head`: every path
 /// it changes against the base is under `.atelier/`, any plans it changes
 /// satisfy their review requirements, and nothing is uncommitted.
@@ -766,9 +837,6 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
     };
     if merged {
         return Ok(Ok(judged(Dirt::read(&root, uncommitted)?, String::new())));
-    }
-    if let Some(refused) = unrunnable_policy(repo, &config) {
-        return Ok(Err(refused));
     }
     let changed = git::changed_from_base(&root, &repo.base_tip, &head)?;
     let code: Vec<String> = (changed.iter())

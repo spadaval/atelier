@@ -454,6 +454,23 @@ pub fn changed(repo: &Path, from: &str, to: &str) -> Result<Vec<String>> {
     Ok(names(&listed))
 }
 
+/// The paths `git diff --no-renames` names between `revs`, two trees or
+/// commits or one range, so a file moved or deleted is named at both its
+/// old and its new path. A path that is not UTF-8 is decoded lossily
+/// rather than refused: its directories, which are what a glob matches,
+/// read as they are, and no other command breaks on an unrelated name.
+pub fn diff_paths(repo: &Path, revs: &[&str]) -> Result<Vec<String>> {
+    let mut args = vec!["diff", "--name-only", "-z", "--no-renames"];
+    args.extend(revs);
+    args.push("--");
+    let listed = listing_bytes(repo, &args)?;
+    Ok(listed
+        .split(|byte| *byte == 0)
+        .filter(|path| !path.is_empty())
+        .map(|path| String::from_utf8_lossy(path).into_owned())
+        .collect())
+}
+
 /// The paths the commit `head` changes against the commit `base`: since
 /// the two parted, as a pull request shows them.
 pub fn changed_from_base(repo: &Path, base: &str, head: &str) -> Result<Vec<String>> {

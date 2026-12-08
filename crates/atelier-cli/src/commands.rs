@@ -3,10 +3,13 @@
 use crate::{git, merge, output, plan, setup};
 use anyhow::{anyhow, Context, Result};
 use atelier_core::actions::{check, row, Action, MissionFacts, STARTED};
+use atelier_core::components::{self, Forecast};
 use atelier_core::forge::Github;
-use atelier_core::model::{validate_slug, Forge, MissionStatus, Named, Status};
+use atelier_core::model::{validate_slug, Config, Forge, MissionStatus, Named, Status};
 use atelier_core::plan::{PlanChange, PlanStanding};
-use atelier_core::records::{render_item, render_mission, validate_id, Problem, ReadError};
+use atelier_core::records::{
+    render_item, render_mission, validate_id, CommitReader, Problem, ReadError,
+};
 use atelier_core::repo::{
     facts, item_dir, item_path, mission_path, on_base, planning, write_and_commit,
 };
@@ -66,6 +69,15 @@ pub fn status(repo: &mut Repo) -> Result<String> {
     Ok(hooks + &orientation(repo)?)
 }
 
+/// Which merge checks `merge` would run for the branch at `head` merged
+/// into the base as it now stands, as `merge` selects them; or why that
+/// cannot be told, which `merge` refuses on.
+fn forecast_checks(repo: &Repo, config: &Config, head: &str) -> Result<Forecast, String> {
+    let mut reader = CommitReader::new(&repo.root);
+    components::forecast(&repo.root, &mut reader, config, &repo.base_tip, head)
+        .map_err(|error| format!("{error:#}"))
+}
+
 /// What `status` says to the caller about where it stands.
 fn orientation(repo: &mut Repo) -> Result<String> {
     if let Some(located) = repo.current()? {
@@ -77,6 +89,9 @@ fn orientation(repo: &mut Repo) -> Result<String> {
         let mut entry = entry(&facts)?;
         annotate(repo, &mut entry, &located)?;
         let config = repo.base_config()?;
+        // Which merge checks `merge` runs, forecast where it is next.
+        let checks =
+            (entry.next == Some(Action::Merge)).then(|| forecast_checks(repo, &config, &head));
         let dropped = record.dropped();
         let leads = match (&links.mission, &links.lead) {
             (Some((mission, _)), Some(lead)) if *lead == repo.caller => Some(mission.as_str()),
@@ -89,6 +104,7 @@ fn orientation(repo: &mut Repo) -> Result<String> {
             &repo.caller,
             &entry,
             &config,
+            checks.as_ref(),
             dropped,
             leads,
             &unsaved,
