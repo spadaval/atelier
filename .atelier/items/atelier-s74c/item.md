@@ -39,23 +39,40 @@ Out: Mechanical per-component gates (no-go), merge-check execution (`atelier-wtd
 
 ### Questions for the lead
 
-- **Out-of-scope one-line edit in `crates/atelier-desk/src/read.rs`.** Section 5 has `PostApproval::Compared { changed, .. }` carry what the notice needs, so I added an `entered` field to `Compared`. The Desk's pattern match on it needed `..` to compile. Nothing the Desk shows changed. If you would rather keep the Desk untouched, the alternative is a separate `entered` call in `show` and `merge`, which duplicates the base/head recovery `post_approval` already does.
-- **A component with no `lifecycle`** prints no lifecycle word (`- api, in desk/api/.`). Architecture lists the three values without saying what an unset one means, so I did not call it `production`.
+Both round-1 questions were accepted as implemented: the `..` in `crates/atelier-desk/src/read.rs`, and no lifecycle word when `lifecycle` is unset.
+
+One reading of the round-1 rulings: Ruling A says the policy-edit notice covers "any descriptor ... that the fork-point diff touches". I list a changed descriptor, `config.toml` or referenced document only when the path **existed at the fork point**. That means `git diff --diff-filter=A` on the fork-point range leaves it out. So a descriptor or document the branch creates for a new component is not called an edit, which matches the Done when line's "modifies an existing `atelier-component.toml`". The base tip plays no part. In Finding 1's reproduction the notice prints `svc/REVIEW.md, svc/atelier-component.toml`. Say so if you meant new descriptors to be listed too; it is a one-line change in `Touch::edited`.
+
+### Identity rules (lead's round-1 rulings)
+
+These are also the doc comment at the top of `crates/atelier-core/src/components/touch.rs`.
+
+- **Whose standards: a component is its name.** If the base tip has a component with that name, the base's copy holds, read at the base tip in the base's directory. That applies wherever the branch keeps its copy: unchanged, edited, moved on the branch, or left at an old path because the base moved it. Only a name the base tip lacks counts as added by the branch, and its standards are read at the commit under review.
+- **Touched** is the union, by name, of the base's components and the head's components that the fork-point diff touches. Each name appears once. When the head keeps the component in another directory, `Touched::moved` names that directory and the brief prints one line naming both.
+- **Policy edits** are the fork-point diff's paths that existed at the fork and are `.atelier/config.toml`, a descriptor, or a document named by a descriptor at the base tip or at the head.
+- **What an approval covered: a component is its name and its directory.** A change since approval enters a component unless the reviewed commit touched a component with the same name in the same head directory (`Touched::head_dir`). A move, a rename, and a reused name in a new directory all count as entered.
+
+A rename in place therefore shows two entries: the old name with the base's standards, and the new name as added. The policy-edit notice also prints.
 
 ### What changed
 
-- **Core, `crates/atelier-core/src/components/touch.rs` (new).** This is the one place that answers "which components does this diff touch, with the revision holding each one's standards":
-  - `Touch::read(root, base, head) -> Result<Option<Touch>>` returns `None` unless the base commit's `config.toml` sets `components = true`. It reads the base's catalog and the head's catalog with `at_commit` (cached). A head component counts as added when its descriptor is missing at the base. Catalogs that fail validation are left out and listed in `Touch::unreadable` with their problems; only Git failing is an error.
-  - `Touch::touched(changed) -> Vec<Touched>` returns the base's components that `Catalog::touched` finds, plus the components the head adds. Each `Touched` carries `component`, `added` and `revision` (the commit holding its standards). The list is sorted by name, then directory. It has no brief wording; **`atelier-nxxq` should call `Touch::read` + `touched` for `show` and `log`.**
-  - `Touch::edited(changed)` lists, among the changed paths, `.atelier/config.toml`, any descriptor the base holds, and any review document a base component names. A descriptor the head adds is new, so it is not listed.
-  - `standards(root, base, head)` is what the brief calls. It judges the change by `git::changed_from_base` (`git diff --no-renames <base>...<head>`, which is the fork-point diff).
-  - `entered(root, base, reviewed, head, changed)` is what the post-approval notice calls. It returns the components the post-approval `changed` touches minus those touched by the reviewed commit's fork-point diff, compared by name. For the reviewed commit it reads base descriptors plus those added at `review.commit`.
-- **`post_approval.rs`.** `PostApproval::Compared` gains `entered: Result<Vec<Touched>, String>`. It is empty when components are off or nothing changed, and an `Err` with a message when descriptors cannot be read. `merge` and `show` already print `Compared` through `view_output::post_approval`, so **`merge.rs` is not edited at all**.
-- **Brief (`review.rs`, `output.rs`).** `Brief.components` holds the standards. The section prints before the diff command. A Git failure prints one line saying the standards could not be read and that the review can go on.
-- **Notice (`view_output.rs`).** `entered_components` prints after "Branch changes since approval".
-- No action, reviewer count, `merge --trivial`, `verdict conditional` or skip rule changed. The diff does not touch `actions`, `skip.rs` or `merge.rs`.
+- **Core, `crates/atelier-core/src/components/touch.rs` (new).** This module is the one computation behind the brief and the notice.
+  - `Touch::read(root, base, head) -> Result<Option<Touch>>` returns `None` unless the base commit's `config.toml` sets `components = true`. It reads both catalogs with `at_commit`, which is cached. A catalog that fails validation is named in `Touch::unreadable`; only a Git failure is an error. If the base's catalog is unreadable, no component is listed, because whose standards hold cannot be told.
+  - `Touch::touched(changed) -> Vec<Touched>` applies the name rule above. Each `Touched` holds:
+    - `component`: the authoritative copy.
+    - `added`.
+    - `revision`: the commit its documents are read at.
+    - `moved`: the head's directory, when it differs from the authoritative copy's.
 
-### Sample brief section (from the first test; OIDs from that run)
+    The list is sorted by name and has no brief wording. **`atelier-nxxq` should call `Touch::read` + `touched` for `show` and `log`.**
+  - `Touch::edited(changed, created)` lists the policy edits.
+  - `standards(root, base, head)` is what the brief calls. Its diff is `git::changed_from_base`, the fork-point diff (`--no-renames`).
+  - `entered(root, base, reviewed, head, changed)` is what the post-approval notice calls, using the name-and-directory rule.
+- **`post_approval.rs`.** `PostApproval::Compared` gains `entered: Result<Vec<Touched>, String>`. `merge` and `show` already print `Compared` through `view_output::post_approval`, so **`merge.rs` is not edited**.
+- **Brief (`review.rs`, `output.rs`).** The new section prints before the diff command. **Notice (`view_output.rs`).** It prints after "Branch changes since approval".
+- Nothing refuses or gates. No action, reviewer count, `merge --trivial`, `verdict conditional` or skip rule changed. `actions`, `skip.rs` and `merge.rs` are untouched.
+
+### Sample brief section (first test; OIDs from that run)
 
 ```
 Component standards: this change touches 4 components, and each sets how a change to it is reviewed. Weigh each one's lifecycle and guidance, and read its documents, as you size the change's risk: they may ask for more scrutiny, such as a threat model, or for less. They add no rule your verdict must pass.
@@ -72,45 +89,63 @@ Component standards: this change touches 4 components, and each sets how a chang
 - old, in old/: deprecated. It is being retired: a change should keep what still depends on it working, and one that extends it should say why.
 ```
 
-A component the branch adds instead reads `This branch adds it, so its documents are the branch's, at the commit under review:` followed by `git show <commit>:<path>`. Policy edits add this line: `This branch edits review policy: .atelier/config.toml, desk/REVIEW.md, desk/atelier-component.toml. The standards above are the base's, not these edits. Review the edits as part of the change, since they change how later work is reviewed and checked.` Descriptors that fail validation add `The component descriptors at commit <short> do not validate, so the components this branch adds and their standards are left out here:`, then each problem, then `The review can go on without them; `atelier check` names the same problems, and `atelier merge` refuses them.`
-
-### Sample post-approval notice (`show` and `merge`)
+### Sample brief for a moved component (Finding 1's reproduction: the base moved `svc` to `backend/`, the branch weakened `svc/`)
 
 ```
-Branch changes since approval:
-  desk/api/handler.rs
-  desk/app.js
-  lab/try.py
+- svc, in backend/: production.
+  The base holds it in backend/ and this branch in svc/; the base's copy and its standards hold.
+  Guidance: Check every query.
+  Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:
+    git show <base tip>:backend/REVIEW.md
+
+This branch edits review policy: svc/REVIEW.md, svc/atelier-component.toml. The standards above are the base's, not these edits. Review the edits as part of the change, since they change how later work is reviewed and checked.
+```
+
+Other cases print these lines:
+
+- **Added component:** "This branch adds it, so its documents are the branch's, at the commit under review:" then `git show <commit>:<path>`.
+- **Unreadable descriptors at the head:** "The component descriptors at commit <short>, under review, do not validate, so only the base's components that this change's paths touch are listed here:" then each problem, then "The review can go on without them; `atelier check` names the same problems, and `atelier merge` refuses them."
+
+### Sample post-approval notice (`show` and `merge`; Finding 2's reproduction)
+
+```
 The changes since approval enter components the approved change did not touch, so no reviewer read them against these components' standards. This does not stop the merge; read the changes against them, or ask for another review:
-  api, in desk/api/
-    git show <base>:desk/api/THREAT_MODEL.md
-  lab, in lab/
+  svc, in newsvc/, which the base holds in svc/
+    git show <base tip>:svc/REVIEW.md
+  svc-v2, in svc/
+    git show <branch tip>:svc/REVIEW.md
 ```
 
 ### The merge guard
 
-`unrunnable_policy` is untouched. The `merge` test runs `atelier merge` with `ATELIER_SKIP="component checks run from atelier-wtdg"`. With the guard in place, the skip passes it. Once `atelier-wtdg` deletes the guard, the skip passes nothing and the merge runs the same way, because the fixture's components have no merge checks. So the test holds in both worlds without change. The test asserts the notice in `merge`'s stdout, exit 0, and the same notice from `show` after landing. After `atelier-wtdg` merges, the `ATELIER_SKIP` env line in `changes_after_approval_entering_a_new_component_are_named_and_do_not_stop_the_merge` can be dropped. That is a tidy-up, not a fix.
+`unrunnable_policy` is untouched. The merge tests run `atelier merge` with `ATELIER_SKIP="component checks run from atelier-wtdg"`. Today the skip passes the guard. Once `atelier-wtdg` deletes the guard, the skip passes nothing, and the fixtures' components have no checks. So the tests hold in both worlds; the round-1 reviewer confirmed this. After `atelier-wtdg` merges, the `ATELIER_SKIP` line in `show_and_merge_say` and in `changes_after_approval_entering_a_new_component_are_named_and_do_not_stop_the_merge` can be dropped as a tidy-up.
 
 ### Evidence
 
-All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, at commit 1f143fd2a.
+All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, at commit f19103544.
 
 - `cargo fmt -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings` (`-j 4`): exit 0.
-- `cargo nextest run --workspace -j 4`: 605 passed, 1 skipped. No existing test was edited.
-- New tests in `crates/atelier-cli/tests/components.rs` (7):
-  - The exact brief section: nested `desk` and `desk/api`, the `experimental` and `deprecated` wording, and no `other` component, from a base commit the branch merged in or from one it did not.
-  - Rubric, descriptor and `config.toml` edits on the branch are listed, the base's guidance still shows, and a component the branch adds reads at the commit under review.
-  - Standards the base changed after the fork show the new guidance and `git show <new base tip>:…`, while the checkout still holds the old file.
-  - An invalid descriptor on the branch is named, the base's components are still listed, and `review` exits 0.
-  - With `components` off, the brief says nothing of components, even with descriptors present and `config.toml` edited.
-  - Changes after approval that enter `api` and `lab`: `show` before merge, `merge` (exit 0) and `show` after landing all print the notice.
-  - Changes after approval only inside reviewed components print no notice.
+- `cargo nextest run --workspace -j 4`: 610 passed, 1 skipped. No pre-existing test was edited.
+- `crates/atelier-cli/tests/components.rs` has 12 tests. In every brief and notice test, each printed `git show <rev>:<path>` is checked with `git cat-file -e`.
+  - Round 1:
+    - The exact section: nested `desk`/`desk/api`, `experimental` and `deprecated` wording, and nothing from base commits, merged in or not.
+    - Branch edits to a rubric, a descriptor and `config.toml` are called out, and an added component reads at the commit under review.
+    - The base's standards changed after the fork are read at the base tip.
+    - Invalid descriptors are named and `review` exits 0.
+    - With components off, the brief says nothing of them.
+    - A post-approval entry into a new component prints in `show` before and after merge, and in `merge` (exit 0).
+    - Post-approval changes inside reviewed components print no notice.
+  - Round 2:
+    - Finding 1's reproduction: the base moves `svc`, the branch weakens it, and the virtual merge is clean. The brief shows one entry with the base's standards from `backend/`, the both-directories line, and the policy-edit notice.
+    - A branch-side move: one entry with the base's standards and the both-directories line.
+    - A rename in place: two entries and the notice.
+    - Finding 2's reproduction, in `show` and `merge`.
+    - A move after approval, in `show` and `merge`.
 - `target/debug/atelier check`: "Every record is valid: 314 items, 21 missions and config.toml." (exit 0).
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass."
 
 ### Left out
 
-- The Desk does not show `entered`. Desk UI is out of Scope.
-- Docs (`docs/design.md`, `docs/product.md`) and the reviewer skill do not describe the section yet. Architecture puts them in `atelier-8zsg`.
-- The post-approval comparison matches components by name. A component that is moved and keeps its name counts as the same one.
+- The Desk does not show `entered`; Desk UI is out of Scope.
+- Docs and the reviewer skill do not describe the section yet. Architecture gives that to `atelier-8zsg`.
