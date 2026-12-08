@@ -19,6 +19,7 @@ Codebase-verified contracts, seams, and failure modes for in-tree components, di
   - `pub run: String` — shell command (required, non-empty).
   - `pub cwd: Option<String>` — optional repo-relative working directory (validated: relative, no `..` escape, no leading `/`).
   - `pub paths: Vec<String>` — optional repo-relative glob patterns; when empty, the root check runs on every code merge (100% backward compatible).
+- **Root check identities:** unique within the config, with one exception kept for configs written before `name` existed: two unnamed root checks with an identical `run` are allowed. Component checks get no such exception (lead ruling, 2026-12-08).
 - **Independent activation:** Root `MergeCheck` extensions (`name`, `cwd`, `paths`) apply to root checks independently and NEVER activate `atelier-component.toml` loading/execution while `config.components == false`.
 - **Intermediate commit safety (`atelier-g0o7`):** Until `atelier-wtdg` implements execution, `merge.rs` must refuse any merge whose `base_tip` config has `components = true` or any root `[[merge_check]]` with `cwd.is_some()` or `!paths.is_empty()`.
 - **Old-binary safety:** Because existing `Config` and `MergeCheck` use `#[serde(deny_unknown_fields)]`, any repo setting `components = true` (or using `paths`/`cwd`/`name` on root checks) causes older binaries to refuse loudly instead of silently skipping checks.
@@ -49,7 +50,7 @@ paths = []                                      # optional repo-relative globs n
 - **Strict single-rule path semantics (`crates/atelier-core/src/components.rs`):**
   - **Glob engine:** Use the `globset` crate in workspace `Cargo.toml` (deterministic, tested segment matching supporting `*`, `**`, `?`).
   - **Component match rule:** A path matches a component iff it matches `<component-dir>/**` OR any positive glob in `watch`, AND does NOT match any `!`-prefixed exclusion glob in `watch`. Overlapping/nested components are allowed.
-  - **Per-check `paths` rule:** When a component `[[merge_check]]` has `paths = []` (empty), it runs whenever any changed path matches the component. When `paths` is non-empty, it runs only when a changed path matches the check's own `paths` globs (positive globs minus `!` exclusions)—or when `.atelier/config.toml` or the component's own `atelier-component.toml` changed.
+  - **Per-check `paths` rule:** When a component `[[merge_check]]` has `paths = []` (empty), it runs whenever any changed path matches the component. When `paths` is non-empty it is a true narrowing: the check runs only when one changed path both matches the component and matches the check's own `paths` globs (positive globs minus `!` exclusions)—or when `.atelier/config.toml` or the component's own `atelier-component.toml` changed. A path that matches `paths` but lies outside the component does not run the check; add it to the component's `watch` to make it count (lead ruling, 2026-12-08, as `atelier-g0o7` landed).
   - **`review.docs` path rule:** Strictly relative to `<component-dir>` (leading `/` rejected; `..` may not escape the repository root; normalized path must exist in the validated checkout/commit).
   - **`cwd` path rule:** On a component check, relative to `<component-dir>` (default `.`); on a root check, relative to repo root (default `.`). Leading `/` and `..` escaping repo root are rejected.
   - **Special policy-file triggers:**
@@ -112,6 +113,18 @@ paths = []                                      # optional repo-relative globs n
 - `atelier affected [<base> [<head>]]`: plain line-oriented output (no `--json`, matching ADR 0022 in `docs/design.md:2181`): prints affected components, selected check IDs, and skipped count. Defaults to branch-forecast mode (virtual merge against `base_tip`, matching `merge` and `status`); explicit `<base> <head>` diffs `<base>..<head>` directly.
 - `atelier show <item>`: when `components = true`, displays diff-derived `Components:` line (sorted touched component names) for started and merged items.
 - `atelier log --component <name>`: filters item history to items whose merge diff (or active branch diff) touched component `<name>` against `base_tip` descriptors, refusing clearly if `<name>` is unknown or `components` is not enabled.
+
+## Landed: `atelier-g0o7` (2026-12-08)
+
+The core API later items call is `atelier_core::components`; its list, with one line per type and function, is the "Core API for later items" section of `.atelier/items/atelier-g0o7/item.md`. What later items must know:
+
+- **One validated `Catalog`.** A `Catalog` comes only from discovery (`at_commit`, `in_checkout`, `in_index`, `scan`), each returning `Result<Result<Catalog, Vec<Problem>>>`: the outer error is Git failing, the inner one is an invalid descriptor set. `Catalog::new` is private so no caller holds an unvalidated catalog. Do not add a second construction path.
+- **Selection is already written.** `Catalog::touched(changed)` answers the review brief, `show`, `log` and `affected`. `Catalog::selected(changed)` and `selected_root_checks(config, changed)` answer `merge`, `status` and `affected`, including the `.atelier/config.toml` and own-descriptor triggers. `Component::check_id`, `check_cwd`, `review_docs` and `root_check_cwd` give identities, working directories and document paths. Later items call these rather than matching globs again.
+- **`at_commit` pins and caches.** It resolves its revision to a commit OID once, reads only that commit, and caches a valid catalog by tree in `<git-common-dir>/atelier-components-cache.json`. A cache hit passes the same validation as a fresh read.
+- **Paths are bytes until they are descriptors.** Git listings are read as bytes and only descriptor candidates are decoded, so an unrelated non-UTF-8 filename never breaks a command. Any new listing a later item adds (for example the changed-path diff) must keep that property or fail closed with a message that names the path.
+- **The temporary guard** is `unrunnable_policy` in `crates/atelier-cli/src/merge.rs`, called from `read` and `read_records`. It refuses every merge, records merges and `publish` included, while the base tip sets `components = true` or a root check sets `cwd`/`paths`; `ATELIER_SKIP` passes it. `atelier-wtdg` deletes it together with its two tests in `crates/atelier-cli/tests/merge.rs`.
+- **Left for `atelier-wtdg`:** merged-tree catalog validation in `merge`, `setup`, scoped execution, and ran/skipped reporting. `check` validates `cwd` only lexically; a `cwd` missing from the merged tree fails that check when it runs. `status` still lists every root check as one `merge` will run.
+- **Validation is whole-index.** The pre-commit hook validates every descriptor in the index, not only staged ones, because staging a deletion of a review document breaks a descriptor that was not staged.
 
 ## Known Rabbit Holes & Rollout Ordering
 
