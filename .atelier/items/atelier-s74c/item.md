@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-s74c
 title: Inject diff-derived component review standards and lifecycle guidance into atelier review and post-approval output
-status: open
+status: building
 mission: atelier-8sic
 labels: []
 priority: high
 blocked_by:
 - atelier-g0o7
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Acd8001c6-b152-4627-b4b9-2b0887d0990d%3Adelegate-task%3A4907d78f-63b9-45bd-a5b3-8a1b7a8a6fa2
 ready: null
 trivial: null
 caused_by: null
