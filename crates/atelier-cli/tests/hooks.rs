@@ -1410,3 +1410,25 @@ fn a_commit_that_leaves_an_invalid_descriptor_in_the_index_is_refused() {
     );
     assert_eq!(run.code, 0, "{}", run.stderr);
 }
+
+#[test]
+fn a_file_name_that_is_not_utf8_changes_nothing_in_a_repository_without_components() {
+    use std::os::unix::ffi::OsStrExt;
+    let scratch = pushed(&[(ID, "open")]);
+    let root = scratch.root();
+    let odd = root.join(std::ffi::OsStr::from_bytes(b"notes-\xff.txt"));
+    fs::write(&odd, "x").unwrap();
+    // Untracked in the checkout.
+    let run = atelier(&root, "t1", &["check"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert_eq!(
+        run.stdout,
+        "Every record is valid: 1 item, 0 missions and config.toml.\n"
+    );
+    // Staged, the hook passes the commit.
+    git(&root, &["add", "-A"]);
+    let run = git_as(&root, &["commit", "-qm", "Keep notes"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let run = atelier(&root, "t1", &["check"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}

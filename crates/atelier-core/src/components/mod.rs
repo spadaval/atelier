@@ -139,21 +139,13 @@ struct Entry {
 }
 
 impl Catalog {
-    /// The catalog of `components`, sorted by name, whose globs compile and
-    /// whose cwds and review documents resolve within the repository, as
-    /// [`scan`] makes sure; refused otherwise, as a cache edited by hand.
-    pub fn new(mut components: Vec<Component>) -> Result<Catalog, String> {
+    /// The catalog of `components`, which [`validate`] found nothing wrong
+    /// with, sorted by name, with their globs compiled.
+    fn compile(mut components: Vec<Component>) -> Result<Catalog, String> {
         components.sort_by(|a, b| a.name().cmp(b.name()));
         let entries = components
             .into_iter()
             .map(|component| {
-                let dir = component.dir.as_str();
-                let cwds = component.descriptor.merge_checks.iter();
-                let cwds = cwds.filter_map(|check| check.cwd.as_deref());
-                let docs = component.descriptor.review.iter().flat_map(|r| &r.docs);
-                for path in cwds.chain(docs.map(String::as_str)) {
-                    resolve(dir, path)?;
-                }
                 let watch = Globs::new(&component.descriptor.watch)?;
                 let checks = (component.descriptor.merge_checks.iter())
                     .map(|check| Globs::new(&check.paths))
@@ -324,15 +316,104 @@ pub fn scan(
             Ok(bytes) => String::from_utf8(bytes).map_err(|_| "the file is not UTF-8".to_string()),
             Err(message) => Err(message),
         };
-        let (found, wrong) = match text {
-            Ok(text) => component(path, &text, files),
-            Err(message) => (None, vec![Problem::new(file, "", message)]),
-        };
-        parsed.extend(found);
-        problems.extend(wrong);
+        let descriptor = text
+            .map_err(|message| Problem::new(file, "", message))
+            .and_then(|text| parse_descriptor(file, &text));
+        match descriptor {
+            Ok(descriptor) => parsed.push(Component {
+                dir: path[..path.len() - DESCRIPTOR.len()]
+                    .trim_end_matches('/')
+                    .to_string(),
+                descriptor,
+            }),
+            Err(problem) => problems.push(problem),
+        }
+    }
+    problems.extend(validate(&parsed, |path| Ok(files.contains(path)))?);
+    Ok(checked(parsed, problems))
+}
+
+/// The catalog of `components`, which [`validate`] found `problems` in:
+/// the problems, by file, where there are any.
+fn checked(
+    components: Vec<Component>,
+    mut problems: Vec<Problem>,
+) -> Result<Catalog, Vec<Problem>> {
+    if !problems.is_empty() {
+        problems.sort_by(|a, b| a.file.cmp(&b.file));
+        return Err(problems);
+    }
+    Catalog::compile(components).map_err(|message| {
+        vec![Problem::new(
+            Path::new(DESCRIPTOR),
+            "",
+            format!("a validated glob does not compile: {message}"),
+        )]
+    })
+}
+
+/// What is wrong with `components`, those of one tree in which `exists`
+/// says whether a path names a file: the one check of a component, whether
+/// read from its descriptor or from the cache. Its directory is a
+/// normalized directory below the root holding its descriptor; its name is
+/// a slug no other component has; its globs compile; its commands are not
+/// empty; its review documents and its checks' cwds stay in the
+/// repository, and the documents are there; and its checks' names and
+/// identities hold their rules.
+fn validate(
+    components: &[Component],
+    mut exists: impl FnMut(&str) -> anyhow::Result<bool>,
+) -> anyhow::Result<Vec<Problem>> {
+    let mut problems = Vec::new();
+    for component in components {
+        let (dir, descriptor) = (component.dir.as_str(), &component.descriptor);
+        let path = component.descriptor_path();
+        let file = Path::new(&path);
+        let mut problem =
+            |field: &str, message: String| problems.push(Problem::new(file, field, message));
+        if dir.is_empty() {
+            problems.push(Problem::new(
+                Path::new(DESCRIPTOR),
+                "",
+                "a component's descriptor sits in the component's directory, and the repository's root is none: its checks go in .atelier/config.toml",
+            ));
+            continue;
+        }
+        if resolve("", dir).as_deref() != Ok(dir) {
+            problem(
+                "",
+                format!("`{dir}` is not a directory below the repository's root"),
+            );
+            continue;
+        }
+        if !exists(&path)? {
+            problem("", "the tree holds no descriptor here".into());
+        }
+        if let Err(message) = validate_slug(&descriptor.name) {
+            problem("name", message);
+        }
+        if let Err(message) = Globs::new(&descriptor.watch) {
+            problem("watch", message);
+        }
+        if descriptor.setup.iter().any(|run| run.trim().is_empty()) {
+            problem("setup", "a setup command is empty".into());
+        }
+        for doc in descriptor.review.iter().flat_map(|review| &review.docs) {
+            match resolve(dir, doc) {
+                Err(message) => problem("review.docs", message),
+                Ok(found) if !exists(&found)? => problem(
+                    "review.docs",
+                    format!("`{doc}` names {found}, which is not a file in the tree"),
+                ),
+                Ok(_) => {}
+            }
+        }
+        for (field, message) in check_problems(&descriptor.merge_checks, Some(dir)) {
+            problem(&field, message);
+        }
     }
     let mut named: BTreeMap<&str, Vec<&Component>> = BTreeMap::new();
-    for component in &parsed {
+    for component in components {
         named.entry(component.name()).or_default().push(component);
     }
     for (name, same) in named.iter().filter(|(_, same)| same.len() > 1) {
@@ -348,75 +429,60 @@ pub fn scan(
             ));
         }
     }
-    if !problems.is_empty() {
-        problems.sort_by(|a, b| a.file.cmp(&b.file));
-        return Ok(Err(problems));
-    }
-    Ok(Catalog::new(parsed).map_err(|message| {
-        vec![Problem::new(
-            Path::new(DESCRIPTOR),
-            "",
-            format!("a validated glob does not compile: {message}"),
-        )]
-    }))
+    Ok(problems)
 }
 
 /// Whether the file at `path`, from the repository's root, is named as a
 /// component descriptor, at the root or not.
 pub fn is_descriptor(path: &str) -> bool {
-    path == DESCRIPTOR || path.ends_with(&format!("/{DESCRIPTOR}"))
+    is_descriptor_bytes(path.as_bytes())
 }
 
-/// The component the descriptor at `path`, holding `text`, makes in a
-/// tree of `files`, where it parses, and its problems.
-fn component(
-    path: &str,
-    text: &str,
-    files: &BTreeSet<String>,
-) -> (Option<Component>, Vec<Problem>) {
-    let file = Path::new(path);
-    let Some(dir) = path.strip_suffix(&format!("/{DESCRIPTOR}")) else {
-        let problem = Problem::new(
-            file,
-            "",
-            "a component's descriptor sits in the component's directory, and the repository's root is none: its checks go in .atelier/config.toml",
-        );
-        return (None, vec![problem]);
-    };
-    let descriptor = match parse_descriptor(file, text) {
-        Ok(descriptor) => descriptor,
-        Err(problem) => return (None, vec![problem]),
-    };
-    let mut problems = Vec::new();
-    let mut problem =
-        |field: &str, message: String| problems.push(Problem::new(file, field, message));
-    if let Err(message) = validate_slug(&descriptor.name) {
-        problem("name", message);
-    }
-    if let Err(message) = Globs::new(&descriptor.watch) {
-        problem("watch", message);
-    }
-    if descriptor.setup.iter().any(|run| run.trim().is_empty()) {
-        problem("setup", "a setup command is empty".into());
-    }
-    for doc in descriptor.review.iter().flat_map(|review| &review.docs) {
-        match resolve(dir, doc) {
-            Err(message) => problem("review.docs", message),
-            Ok(found) if !files.contains(&found) => problem(
-                "review.docs",
-                format!("`{doc}` names {found}, which is not a file in the tree"),
-            ),
-            Ok(_) => {}
+fn is_descriptor_bytes(path: &[u8]) -> bool {
+    let name = DESCRIPTOR.as_bytes();
+    path == name || (path.ends_with(name) && path[..path.len() - name.len()].ends_with(b"/"))
+}
+
+/// The paths of a tree's files from the root, as Git lists them with
+/// `-z`, that are UTF-8, and a problem for each descriptor whose path is
+/// not. Any other path that is not UTF-8 is passed over: no descriptor or
+/// document names it, as theirs are UTF-8 text.
+fn listed_files<'a>(paths: impl IntoIterator<Item = &'a [u8]>) -> (BTreeSet<String>, Vec<Problem>) {
+    let (mut files, mut problems) = (BTreeSet::new(), Vec::new());
+    for path in paths {
+        match std::str::from_utf8(path) {
+            Ok(path) => {
+                files.insert(path.to_string());
+            }
+            Err(_) if is_descriptor_bytes(path) => problems.push(Problem::new(
+                Path::new(&*String::from_utf8_lossy(path)),
+                "",
+                "the descriptor's path is not UTF-8, so no component can be read from it: rename its directory",
+            )),
+            Err(_) => {}
         }
     }
-    for (field, message) in check_problems(&descriptor.merge_checks, Some(dir)) {
-        problem(&field, message);
+    (files, problems)
+}
+
+/// The entries of a list Git separates with NULs, as bytes.
+fn entries(listed: &[u8]) -> impl Iterator<Item = &[u8]> {
+    listed
+        .split(|byte| *byte == 0)
+        .filter(|entry| !entry.is_empty())
+}
+
+/// `scanned`, with `problems` found before it among them.
+fn with(
+    scanned: Result<Catalog, Vec<Problem>>,
+    mut problems: Vec<Problem>,
+) -> Result<Catalog, Vec<Problem>> {
+    if problems.is_empty() {
+        return scanned;
     }
-    let component = Component {
-        dir: dir.to_string(),
-        descriptor,
-    };
-    (Some(component), problems)
+    problems.extend(scanned.err().unwrap_or_default());
+    problems.sort_by(|a, b| a.file.cmp(&b.file));
+    Err(problems)
 }
 
 /// The descriptor `text` holds, as TOML alone says: each field known, of

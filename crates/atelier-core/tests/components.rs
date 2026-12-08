@@ -291,3 +291,137 @@ fn a_cached_component_whose_paths_leave_the_repository_is_read_again() {
     fs::write(cache(repo), serde_json::to_vec(&cached).unwrap()).unwrap();
     assert_eq!(names(&catalog_at(repo, &head)), ["desk"]);
 }
+
+/// A change to a cached component.
+type Edit = fn(&mut Value);
+
+/// Edits the first cached component with `edit`, then reads `commit`.
+fn with_cached(repo: &Path, commit: &str, edit: impl Fn(&mut Value)) -> Catalog {
+    catalog_at(repo, commit);
+    let mut cached = read_cache(repo);
+    edit(&mut cached["entries"][0]["components"][0]);
+    fs::write(cache(repo), serde_json::to_vec(&cached).unwrap()).unwrap();
+    catalog_at(repo, commit)
+}
+
+#[test]
+fn a_cached_entry_is_validated_as_a_fresh_read_is_and_read_again_when_it_fails() {
+    let (dir, head) = repository();
+    let repo = dir.path();
+    let edits: [(&str, Edit); 7] = [
+        ("an escaping directory", |c| {
+            c["dir"] = "../../outside".into()
+        }),
+        ("a directory not normalized", |c| c["dir"] = "./desk".into()),
+        ("the root", |c| c["dir"] = "".into()),
+        ("a directory with no descriptor", |c| {
+            c["dir"] = "web".into()
+        }),
+        ("a name that is no slug", |c| {
+            c["descriptor"]["name"] = "Not a slug".into()
+        }),
+        ("an empty run", |c| {
+            c["descriptor"]["merge_check"] = serde_json::json!([{ "run": "" }])
+        }),
+        ("a document not in the tree", |c| {
+            c["descriptor"]["review"]["docs"][0] = "GONE.md".into()
+        }),
+    ];
+    catalog_at(repo, &head);
+    let fresh = read_cache(repo);
+    for (what, edit) in edits {
+        let catalog = with_cached(repo, &head, edit);
+        assert_eq!(names(&catalog), ["desk"], "{what}");
+        let desk = catalog.get("desk").unwrap();
+        assert_eq!(desk.dir, "desk", "{what}");
+        assert_eq!(desk.review_docs(), ["desk/REVIEW.md"], "{what}");
+        assert!(desk.descriptor.merge_checks.is_empty(), "{what}");
+        // Read again, the entry is the commit's.
+        assert_eq!(read_cache(repo), fresh, "{what}");
+    }
+}
+
+#[test]
+fn a_revision_is_resolved_once_to_its_commit_and_every_read_is_of_that_commit() {
+    let (dir, first) = repository();
+    let repo = dir.path();
+    // An annotated tag names a tag object, which no tree read accepts:
+    // read through the tag's name rather than the commit it resolves to,
+    // the descriptors would not read.
+    git(repo, &["tag", "-a", "-m", "first", "v1"]);
+    write(repo, "desk/atelier-component.toml", &descriptor("renamed"));
+    git(repo, &["commit", "-qam", "rename"]);
+    assert_eq!(names(&catalog_at(repo, "v1")), ["desk"]);
+    assert_eq!(read_cache(repo)["entries"][0]["tree"], tree(repo, &first));
+    assert_eq!(names(&catalog_at(repo, "HEAD")), ["renamed"]);
+    assert_eq!(names(&catalog_at(repo, &first)), ["desk"]);
+    // A revision that names no commit is an error.
+    let mut reader = CommitReader::new(repo);
+    let blob = git(repo, &["rev-parse", "HEAD:desk/REVIEW.md"]);
+    assert!(at_commit(repo, &mut reader, &blob).is_err());
+}
+
+/// The path `name`, from the root of `repo`, whose bytes need not be
+/// UTF-8.
+fn raw(repo: &Path, name: &[u8]) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    repo.join(std::ffi::OsStr::from_bytes(name))
+}
+
+#[test]
+fn a_path_that_is_not_utf8_is_passed_over_unless_it_names_a_descriptor() {
+    let (dir, _) = repository();
+    let repo = dir.path();
+    let index = || in_index(repo, &mut CommitReader::new(repo)).unwrap();
+    // Untracked, staged and committed, an unrelated name changes nothing.
+    fs::write(raw(repo, b"notes-\xff.txt"), "x").unwrap();
+    assert_eq!(names(&in_checkout(repo).unwrap().unwrap()), ["desk"]);
+    git(repo, &["add", "-A"]);
+    assert_eq!(names(&index().unwrap()), ["desk"]);
+    git(repo, &["commit", "-qm", "notes"]);
+    assert_eq!(names(&catalog_at(repo, "HEAD")), ["desk"]);
+
+    // A descriptor whose own path is not UTF-8 is refused, by its path.
+    fs::create_dir(raw(repo, b"web-\xff")).unwrap();
+    fs::write(
+        raw(repo, b"web-\xff/atelier-component.toml"),
+        descriptor("web"),
+    )
+    .unwrap();
+    let said = "web-\u{fffd}/atelier-component.toml: the descriptor's path is not UTF-8, so no component can be read from it: rename its directory";
+    let problems = in_checkout(repo).unwrap().unwrap_err();
+    assert_eq!(problems[0].to_string(), said);
+    git(repo, &["add", "-A"]);
+    assert_eq!(index().unwrap_err()[0].to_string(), said);
+    git(repo, &["commit", "-qm", "web"]);
+    let mut reader = CommitReader::new(repo);
+    let problems = at_commit(repo, &mut reader, "HEAD").unwrap().unwrap_err();
+    assert_eq!(problems[0].to_string(), said);
+}
+
+#[test]
+fn a_descriptor_staged_as_a_symbolic_link_is_refused_though_its_target_parses() {
+    let (dir, _) = repository();
+    let repo = dir.path();
+    // A link whose target is itself a valid descriptor.
+    write(repo, "payload", "schema_version = 3\nname = \"linked\"\n");
+    let blob = git(repo, &["hash-object", "-w", "payload"]);
+    fs::remove_file(repo.join("payload")).unwrap();
+    git(
+        repo,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("120000,{blob},component/atelier-component.toml"),
+        ],
+    );
+    let problems = in_index(repo, &mut CommitReader::new(repo))
+        .unwrap()
+        .unwrap_err();
+    let said: Vec<String> = problems.iter().map(Problem::to_string).collect();
+    assert_eq!(
+        said,
+        ["component/atelier-component.toml: the descriptor is not a regular file"]
+    );
+}

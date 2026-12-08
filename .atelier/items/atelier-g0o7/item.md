@@ -68,11 +68,11 @@ Three readings of architecture.md I had to choose; each is one line to change if
   - `components()`, `get(name)`, `is_empty()`.
   - `touched(changed)` returns the components the changed paths touch. Use it for the review brief, `show`, `log` and `affected`.
   - `selected(changed)` returns each component that has selected checks, with those checks in descriptor order, including the config and own-descriptor triggers. Use it for `merge`, `status` and `affected`.
-  - `Catalog::new(components)` compiles a catalog and checks that its globs, cwds and docs are valid.
+  - A `Catalog` is only made by discovery (`scan`, `at_commit`, `in_checkout`, `in_index`), so every catalog has passed validation. Round 2 made `Catalog::new` private for this reason.
 - `selected_root_checks(config, changed)`: the root checks selected, in config order.
 - `root_check_cwd(check)`: a root check's working directory.
 - `root_check_problems(checks)`: the root-check rules that `parse_config` applies.
-- `at_commit(root, reader, commit)` returns `Result<Result<Catalog, Vec<Problem>>>`. It reads through the `.git` cache, and a valid catalog is cached. Use it for the base tip and the merged tree.
+- `at_commit(root, reader, commit)` returns `Result<Result<Catalog, Vec<Problem>>>`. It resolves `commit` to a commit OID once and reads only that commit. A valid catalog is cached by tree. A cache hit goes through the same validation as a fresh read, and an entry that fails is read again from the commit. Use it for the base tip and the merged tree.
 - `in_checkout(root)` and `in_index(root, reader)`: uncached checkout and index discovery.
 - `scan(files, read)`: validates the descriptors of any file set. `is_descriptor(path)`, `parse_descriptor(path, text)`.
 - `Globs` (`new`, `matches`, `includes`, `excludes`) and `resolve(dir, path)`: the path rules.
@@ -80,16 +80,24 @@ Three readings of architecture.md I had to choose; each is one line to change if
 
 Problems name files by their path from the repository root. Callers reading at a commit add the revision when they print.
 
+### Round 2
+
+- **1-ur0u.1:** `at_commit` now resolves `<rev>^{commit}` to an OID first. The tree key, `ls-tree` and every descriptor read use that OID.
+- **1-ur0u.2:** cache hits and fresh reads now share one private `validate`. It checks that the directory is a normalized path below the root that holds a descriptor, which also covers the default cwd. It also checks name, globs, commands, docs (which must resolve and exist in the commit) and check rules, plus duplicate names across the catalog. A cached entry that fails is read again from the commit.
+- **1-ur0u.3:** checkout, index and `ls-tree` listings are now read as bytes. Paths that are not UTF-8 are passed over without decoding, because no descriptor or document can name them. The `ls-tree` path in `at_commit` had the same bug and is fixed the same way.
+- **Descriptor paths that are not UTF-8:** a descriptor whose own path is not UTF-8 is refused by its path, shown lossily: "the descriptor's path is not UTF-8, so no component can be read from it: rename its directory". The checkout, the index and a commit all refuse it the same way.
+- **1-ur0u.4 (deferred by the reviewer, fixed here):** `in_index` reads modes from `ls-files --stage` and refuses a staged descriptor that is not a regular file. The regression stages a symbolic link whose target is itself a valid descriptor.
+
 ### Evidence
 
 All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`.
 
 - `cargo fmt -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings` (`-j 4`): clean.
-- `cargo nextest run --workspace -j 4`: 592 passed, 1 skipped. The new component tests then ran again after the final hardening: `cargo nextest run -p atelier-core` gave 160 passed.
+- `cargo nextest run --workspace -j 4`: 598 passed, 1 skipped (round 2). After a test-only clippy fix, `cargo nextest run -p atelier-core --test components` gave 13 passed.
   - Unit tests in `crates/atelier-core/src/components/tests.rs` (15): parsing, unknown fields and schema version, the root-level descriptor refused, every field's validation, duplicate names, non-UTF-8 and non-regular files, overlapping and nested matching with exclusions and `*` versus `**`, per-check `paths` narrowing, config and descriptor triggers, root `paths` selection and cwd, root-check rules in `parse_config`, byte-identical config rendering, `resolve`, and the JSON round trip.
-  - Integration tests in `crates/atelier-core/tests/components.rs` (9): cache miss writes then hit reads, rebuild on version mismatch and on corruption, the 16-tree bound and its eviction order, a read-only `.git`, invalid commits not cached, a hand-edited cache entry with an escaping path read again, linked worktrees sharing the common-dir cache, checkout versus index discovery (ignored, deleted, staged), and symbolic-link descriptors.
-  - CLI tests in `crates/atelier-cli/tests/hooks.rs` (2): `check` reports, skips and accepts descriptors and root-check fields; the pre-commit hook refuses an index that breaks a descriptor through a deleted review document, and one that does not parse, and a skip passes it.
+  - Integration tests in `crates/atelier-core/tests/components.rs` (13). Round 2 added: an annotated tag resolved to its commit (the round-1 code failed here, because it read through the tag's name); seven kinds of corrupt cache entry read again (an escaping, un-normalized, root or descriptor-less `dir`, a name that is no slug, an empty `run`, a missing document); paths that are not UTF-8 in the checkout, index and commit; and a symbolic-link descriptor staged in the index. Round 1's tests cover: cache miss writes then hit reads, rebuild on version mismatch and on corruption, the 16-tree bound and its eviction order, a read-only `.git`, invalid commits not cached, a hand-edited cache entry with an escaping path read again, linked worktrees sharing the common-dir cache, checkout versus index discovery (ignored, deleted, staged), and symbolic-link descriptors.
+  - CLI tests in `crates/atelier-cli/tests/hooks.rs` (3). Round 2 added: with no components, an untracked non-UTF-8 file name leaves `check` printing exactly what it did before, and a staged one passes the pre-commit hook. Round 1's tests cover: `check` reports, skips and accepts descriptors and root-check fields; the pre-commit hook refuses an index that breaks a descriptor through a deleted review document, and one that does not parse, and a skip passes it.
   - CLI tests in `crates/atelier-cli/tests/merge.rs` (2): the guard refuses with nothing changed for `components = true`, root `paths` and root `cwd`; `ATELIER_SKIP` passes it and records it in the merge message; a records merge is refused too.
 - `target/debug/atelier check`: "Every record is valid: 314 items, 21 missions and config.toml." (exit 0).
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass."
