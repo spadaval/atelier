@@ -3094,3 +3094,70 @@ fn mission_lead_merges_approved_item_without_holding_it_or_skipping() {
     assert_eq!(merged.code, 0, "{}{}", merged.stdout, merged.stderr);
     assert!(merged.stdout.contains("Merged"), "{}", merged.stdout);
 }
+
+#[test]
+fn merge_refuses_merge_policy_on_the_base_it_cannot_run_until_a_skip_passes_it() {
+    for (config, said) in [
+        ("components = true\n", "  components = true\n"),
+        (
+            "\n[[merge_check]]\nname = \"rust\"\nrun = \"true\"\npaths = [\"crates/**\"]\n",
+            "  [[merge_check]] `rust` sets cwd or paths\n",
+        ),
+        (
+            "\n[[merge_check]]\nrun = \"test -f hello.txt\"\ncwd = \".\"\n",
+            "  [[merge_check]] `test -f hello.txt` sets cwd or paths\n",
+        ),
+    ] {
+        let scratch = approved_with(config, |_| {});
+        let root = scratch.root();
+        let before = state(&root);
+        let refused = merge(&root, "t1", &[]);
+        assert_eq!(refused.code, 1, "{config}: {}", refused.stdout);
+        assert_eq!(
+            refused.stderr,
+            format!(
+                "`atelier merge` refused; nothing changed.\n\
+                 main's .atelier/config.toml sets merge policy this atelier cannot run yet:\n\
+                 {said}\
+                 Merged by this release, the merge would leave component checks out, or run a check without its cwd and paths, and say it passed. Merge with an atelier that runs component and path-scoped merge checks. Past this rule, this one runs every root check from the repository's root and no component check.\n\
+                 {SKIP}"
+            )
+        );
+        assert_eq!(state(&root), before);
+
+        // Given a reason, it merges, and the commit records the rule passed.
+        let output = atelier_command(&root, "t1", &["merge"])
+            .env("ATELIER_SKIP", "reverting the opt-in")
+            .output()
+            .unwrap();
+        let passed = run(output);
+        assert_eq!(passed.code, 0, "{config}: {}", passed.stderr);
+        let message = git(&root, &["show", "-s", "--format=%B", "main"]);
+        assert!(
+            message.contains("main's merge policy runs as its config says: reverting the opt-in"),
+            "{message}"
+        );
+    }
+}
+
+#[test]
+fn a_records_merge_is_refused_on_a_base_with_merge_policy_it_cannot_run() {
+    let scratch = Scratch::new(&[]);
+    let root = scratch.root();
+    append(&root, ".atelier/config.toml", "components = true\n");
+    on_base(&root, "Opt in");
+    let run = atelier(&root, "t1", &["start", "--backlog", "notes"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let run = atelier(&root, "t1", &["new", "A note"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "File a note"]);
+    let run = merge(&root, "t1", &[]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stderr
+            .starts_with("`atelier merge` refused; nothing changed.\nmain's .atelier/config.toml sets merge policy this atelier cannot run yet:\n  components = true\n"),
+        "{}",
+        run.stderr
+    );
+}

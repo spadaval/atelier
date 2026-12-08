@@ -660,6 +660,9 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
         && located.branch.as_ref().is_some_and(|branch| branch.merged);
     let uncommitted = Dirt::read(&repo.root, repo.uncommitted(&id)?)?;
     if !merged {
+        if let Some(refused) = unrunnable_policy(repo, &config) {
+            return Ok(Err(refused));
+        }
         let checkout = repo.checkout(record, &head)?;
         let facts = facts(repo, &located, &links, Some(&checkout));
         if let Some(refused) = repo.skip.refusal(action, &facts)? {
@@ -712,6 +715,32 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
     }))
 }
 
+/// A refusal of the merge when `config`, the base tip's, sets merge
+/// policy this release cannot run: `components = true`, or a root check
+/// with `cwd` or `paths`. Run as before, the merge would leave component
+/// checks out or run a check where its config does not say, and report it
+/// passed. A stopgap until atelier-wtdg runs them; `ATELIER_SKIP` passes it.
+fn unrunnable_policy(repo: &Repo, config: &Config) -> Option<Outcome> {
+    let mut set = Vec::new();
+    if config.components {
+        set.push("components = true".to_string());
+    }
+    for check in &config.merge_checks {
+        if check.cwd.is_some() || !check.paths.is_empty() {
+            set.push(format!(
+                "[[merge_check]] `{}` sets cwd or paths",
+                check.id()
+            ));
+        }
+    }
+    if set.is_empty() {
+        return None;
+    }
+    let text = output::policy_unrunnable(&repo.base, &set);
+    let rule = output::rule_policy_unrunnable(&repo.base);
+    repo.skip.refuse([rule], text).map(Outcome::from)
+}
+
 /// [`read`] on `branch`, a backlog or mission branch at `head`: every path
 /// it changes against the base is under `.atelier/`, any plans it changes
 /// satisfy their review requirements, and nothing is uncommitted.
@@ -737,6 +766,9 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
     };
     if merged {
         return Ok(Ok(judged(Dirt::read(&root, uncommitted)?, String::new())));
+    }
+    if let Some(refused) = unrunnable_policy(repo, &config) {
+        return Ok(Err(refused));
     }
     let changed = git::changed_from_base(&root, &repo.base_tip, &head)?;
     let code: Vec<String> = (changed.iter())

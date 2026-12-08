@@ -8,6 +8,7 @@ use crate::output::{BaseCheckout, WayBack};
 use crate::{git, output, setup};
 use anyhow::{bail, Context, Result};
 use atelier_core::actions::{changes, changes_mission};
+use atelier_core::components;
 use atelier_core::model::{Config, MissionStatus, Status};
 use atelier_core::records::{
     is_record, load, parse_config, parse_item, parse_mission, CommitReader, Problem, ReadError,
@@ -28,8 +29,9 @@ pub enum Hook {
     PostCheckout,
 }
 
-/// `atelier check`: every record in the checkout, and the record changes
-/// not committed yet, which change nothing about its outcome.
+/// `atelier check`: every record and component descriptor in the
+/// checkout, and the record changes not committed yet, which change
+/// nothing about its outcome.
 pub fn check(skip: &Skip) -> Result<Outcome> {
     let root = git::root(Path::new("."))?;
     // Tracked, and untracked whether Git ignores them or not: the commands
@@ -66,18 +68,21 @@ pub fn check(skip: &Skip) -> Result<Outcome> {
         .map(|dir| dir.mission.id.as_str())
         .collect();
     let why = output::why_unwritten(&unwritten);
-    if unread.is_empty() && invalid.is_empty() {
-        return Ok(Outcome::Done(output::checked(counts, &uncommitted) + &why));
+    // Every component descriptor in the checkout, whether the config
+    // counts components yet or not.
+    let (components, descriptors) = match components::in_checkout(&root)? {
+        Ok(catalog) => (catalog.components().count(), Vec::new()),
+        Err(problems) => (0, problems),
+    };
+    if unread.is_empty() && invalid.is_empty() && descriptors.is_empty() {
+        let checked = output::checked(counts, components, &uncommitted);
+        return Ok(Outcome::Done(checked + &why));
     }
-    let text = output::check_found(counts, unread, invalid, &uncommitted) + &why;
+    let text = output::check_found(counts, unread, invalid, &descriptors, &uncommitted) + &why;
     // What a skip passes is still reported.
-    Ok(rules(
-        skip,
-        unread,
-        invalid.iter().map(output::valid),
-        text.clone(),
-    )
-    .unwrap_or(Outcome::Done(text)))
+    let broken =
+        (invalid.iter().map(output::valid)).chain(descriptors.iter().map(output::rule_descriptor));
+    Ok(rules(skip, unread, broken, text.clone()).unwrap_or(Outcome::Done(text)))
 }
 
 /// A refusal `text` of the rules `rules`, which `ATELIER_SKIP` passes when
@@ -177,7 +182,8 @@ fn kept(name: &str, args: &[String], input: Option<&str>) -> Result<Option<Strin
     })
 }
 
-/// Every staged record reads and validates, as staged, and each status a
+/// Every staged record reads and validates, as staged, every component
+/// descriptor in the index validates, and each status a
 /// record changes from `HEAD`'s is a change some action makes.
 fn pre_commit(root: &Path, skip: &Skip) -> Result<Outcome> {
     let mut reader = CommitReader::new(root);
@@ -198,6 +204,11 @@ fn pre_commit(root: &Path, skip: &Skip) -> Result<Outcome> {
     let staged = |problem: &Problem| changed.contains(&problem.file);
     let unread: Vec<Problem> = loaded.unread.into_iter().filter(staged).collect();
     let invalid: Vec<Problem> = loaded.invalid.into_iter().filter(staged).collect();
+    // Every component descriptor the index holds, staged or not: a change
+    // to one file, such as a review document, can break another.
+    let descriptors = components::in_index(root, &mut reader)?
+        .err()
+        .unwrap_or_default();
 
     let imported_from = verified_base_import(root, &mut reader)?;
     let mut actions = Vec::new();
@@ -264,12 +275,19 @@ fn pre_commit(root: &Path, skip: &Skip) -> Result<Outcome> {
         Some(_) => git::staged_all(root, ".atelier")?,
         None => Vec::new(),
     };
-    if unread.is_empty() && invalid.is_empty() && actions.is_empty() && base_records.is_empty() {
+    if unread.is_empty()
+        && invalid.is_empty()
+        && descriptors.is_empty()
+        && actions.is_empty()
+        && base_records.is_empty()
+    {
         return Ok(Outcome::Done(String::new()));
     }
     let base = on_base.unwrap_or_default();
-    let text = output::commit_refused(&unread, &invalid, &actions, &base, &base_records);
+    let found = (&unread[..], &invalid[..], &descriptors[..]);
+    let text = output::commit_refused(found, &actions, &base, &base_records);
     let broken = (invalid.iter().map(output::valid))
+        .chain(descriptors.iter().map(output::rule_descriptor))
         .chain(
             actions
                 .iter()

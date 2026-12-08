@@ -104,6 +104,11 @@ pub(crate) fn listing_until(
 
 /// What `git` printed, run with `args`, where it succeeded.
 fn listed(args: &[&str], output: Output) -> Result<String> {
+    Ok(String::from_utf8(listed_bytes(args, output)?)?)
+}
+
+/// [`listed`], as bytes.
+fn listed_bytes(args: &[&str], output: Output) -> Result<Vec<u8>> {
     if !output.status.success() {
         bail!(
             "git {} failed: {}",
@@ -111,7 +116,12 @@ fn listed(args: &[&str], output: Output) -> Result<String> {
             String::from_utf8_lossy(&output.stderr).trim()
         );
     }
-    Ok(String::from_utf8(output.stdout)?)
+    Ok(output.stdout)
+}
+
+/// [`listing`], as bytes: the paths Git lists need not be UTF-8.
+pub fn listing_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    listed_bytes(args, output(repo, args, None)?)
 }
 
 /// Everything written to `file`, from its start.

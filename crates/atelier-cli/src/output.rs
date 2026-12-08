@@ -698,9 +698,36 @@ fn not_committed_records(paths: &[String]) -> String {
     }
 }
 
-pub fn checked(counts: (usize, usize), uncommitted: &[String]) -> String {
+/// Component descriptors that break the rule that each is valid, each with
+/// its file and field.
+fn descriptor_problems(descriptors: &[Problem]) -> String {
+    let mut text = String::new();
+    if !descriptors.is_empty() {
+        text +=
+            "Rule: every component descriptor (atelier-component.toml) is valid. These are not:\n";
+    }
+    for problem in descriptors {
+        text += &format!("  {problem}\n");
+    }
+    text
+}
+
+/// The rule that every component descriptor is valid, as `problem` breaks
+/// it.
+pub(crate) fn rule_descriptor(problem: &Problem) -> String {
+    format!("Every component descriptor is valid ({problem})")
+}
+
+/// `check` that found nothing wrong in its records and `components`
+/// component descriptors.
+pub fn checked(counts: (usize, usize), components: usize, uncommitted: &[String]) -> String {
+    let components = match components {
+        0 => String::new(),
+        1 => "The 1 component descriptor is valid.\n".to_string(),
+        n => format!("The {n} component descriptors are valid.\n"),
+    };
     format!(
-        "Every record is valid: {}.\n{}",
+        "Every record is valid: {}.\n{components}{}",
         records(counts),
         not_committed_records(uncommitted)
     )
@@ -710,31 +737,38 @@ pub fn check_found(
     counts: (usize, usize),
     unread: &[Problem],
     invalid: &[Problem],
+    descriptors: &[Problem],
     uncommitted: &[String],
 ) -> String {
-    let found = unread.len() + invalid.len();
+    let found = unread.len() + invalid.len() + descriptors.len();
     let plural = if found == 1 { "" } else { "s" };
+    let within = match descriptors.is_empty() {
+        true => String::new(),
+        false => " and the component descriptors".into(),
+    };
     format!(
-        "`atelier check` found {found} problem{plural} in {}.\n{}{}Fix each in the file named, then run atelier check again.\n",
+        "`atelier check` found {found} problem{plural} in {}{within}.\n{}{}{}Fix each in the file named, then run atelier check again.\n",
         records(counts),
         problems(unread, invalid),
+        descriptor_problems(descriptors),
         not_committed_records(uncommitted)
     )
 }
 
 /// The pre-commit hook's refusal: records that do not read or validate as
-/// staged, and each status changed as no action changes it, with the status
+/// staged, the index's component descriptors that do not validate, and
+/// each status changed as no action changes it, with the status
 /// `HEAD` has and the one staged.
 pub fn commit_refused(
-    unread: &[Problem],
-    invalid: &[Problem],
+    (unread, invalid, descriptors): (&[Problem], &[Problem], &[Problem]),
     actions: &[(String, &str, &str)],
     base: &str,
     on_base: &[String],
 ) -> String {
     let mut text = "Atelier's pre-commit hook refused this commit; nothing was committed.\n"
         .to_string()
-        + &problems(unread, invalid);
+        + &problems(unread, invalid)
+        + &descriptor_problems(descriptors);
     if !on_base.is_empty() {
         text += &format!("Rule: only a merge writes the base branch {base}, so no record changes in a commit on it. This commit changes:\n");
         for path in on_base {
@@ -2284,6 +2318,20 @@ pub fn records_checked(base: &str) -> String {
 /// The merge message of the records branch `branch`.
 pub fn records_merge_message(branch: &str, base: &str, summary: &str) -> String {
     format!("Merge {branch}\n\nMerges record changes on {branch} into {base}; every record of the merged tree is valid.\n{summary}\nAtelier-Merge: {branch}\n")
+}
+
+/// `merge` refused because the base's config sets merge policy, `set`,
+/// that this release cannot run.
+pub fn policy_unrunnable(base: &str, set: &[String]) -> String {
+    let mut text = format!("`atelier merge` refused; nothing changed.\n{base}'s .atelier/config.toml sets merge policy this atelier cannot run yet:\n");
+    for what in set {
+        text += &format!("  {what}\n");
+    }
+    text + "Merged by this release, the merge would leave component checks out, or run a check without its cwd and paths, and say it passed. Merge with an atelier that runs component and path-scoped merge checks. Past this rule, this one runs every root check from the repository's root and no component check.\n"
+}
+
+pub(crate) fn rule_policy_unrunnable(base: &str) -> String {
+    format!("{base}'s merge policy runs as its config says")
 }
 
 /// `merge` of a records branch whose merged tree has invalid records.
