@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wtdg
 title: Scope merge checks by git diff for components and root config, with truthful ran/skipped reporting
-status: open
+status: building
 mission: atelier-8sic
 labels: []
 priority: high
 blocked_by:
 - atelier-g0o7
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Acd8001c6-b152-4627-b4b9-2b0887d0990d%3Adelegate-task%3A5fb71103-5387-4208-864c-d34fb28d0f33
 ready: null
 trivial: null
 caused_by: null
