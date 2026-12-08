@@ -5,7 +5,7 @@ id: atelier-8sic
 title: 'In-tree components: per-component review standards and diff-scoped merge checks'
 status: open
 labels: []
-lead: null
+lead: mcp:3b27853b-d5ef-4ebd-b05c-49b72cc8a870
 planners:
 - 8ffe54c6-1487-4e27-9df7-31590b225c83
 created_at: 2026-12-08T22:11:14.508547018Z
