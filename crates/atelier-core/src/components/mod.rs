@@ -9,13 +9,18 @@
 //! [`scan`] reads and validates a tree's descriptors from any source;
 //! [`at_commit`] reads a commit's, through a cache in the Git directory,
 //! and [`in_checkout`] and [`in_index`] a checkout's and its index's.
+//! [`Touch`] answers which components a change touches, read at the base
+//! for the components it has; [`standards`] and [`entered`] are what a
+//! review is told of them and what changed after its approval.
 
 mod cache;
 mod paths;
+mod touch;
 mod worktree;
 
 pub use cache::{at_commit, CACHE_FILE, CACHE_VERSION};
 pub use paths::{resolve, Globs};
+pub use touch::{entered, standards, Standards, Touch, Touched};
 pub use worktree::{in_checkout, in_index};
 
 use crate::model::{validate_slug, Config, MergeCheck, SchemaVersion};

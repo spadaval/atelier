@@ -1072,7 +1072,9 @@ pub fn item(repo: &mut Repo, id: &str) -> Result<Option<ItemPage>> {
         let mut row = review(file, &view.findings, &decisions, discharged, &[], None)?;
         if Some(&file.name) == approving {
             match &view.post_approval {
-                Some(atelier_core::PostApproval::Compared { changed, conflicts }) => {
+                Some(atelier_core::PostApproval::Compared {
+                    changed, conflicts, ..
+                }) => {
                     row.changed_since = Some(changed.clone());
                     if !conflicts.is_empty() {
                         row.comparison_conflicts = Some(conflicts.clone());
