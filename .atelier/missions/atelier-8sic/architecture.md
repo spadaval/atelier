@@ -1,0 +1,120 @@
+# Mission `atelier-8sic` Architecture
+
+Codebase-verified contracts, seams, and failure modes for in-tree components, diff-scoped merge checks, and component review guidance. Living document: update as items land.
+
+## Walking Skeleton & Item Seams
+
+1. **`atelier-g0o7` (Walking Skeleton):** Core `Component` schema (`atelier-component.toml`), `components = true` opt-in and extended `MergeCheck` fields in `Config`, `globset` matcher, `base_tip`/commit and working-tree discovery, `.git/` versioned tree-OID JSON index cache, `atelier check` + `pre-commit` validation, and a fail-closed `merge` guard refusing any `base_tip` config that sets `components = true` or root `cwd`/`paths` until `atelier-wtdg` lands.
+2. **`atelier-wtdg` (Delivery, blocked by `atelier-g0o7`):** Diff-scoped `merge_check` selection in `merge.rs` and `status` (with root `MergeCheck` extensions and `components = true` activated independently), merged-tree catalog validation, component `setup` + `cwd`, skipping `MergedCheckout` when zero checks apply, unambiguous qualified check IDs for `ATELIER_SKIP`, and truthful ran/skipped reporting in CLI output and merge commit messages.
+3. **`atelier-s74c` (Delivery, blocked by `atelier-g0o7`; parallel with `atelier-wtdg`):** Diff-derived component review guidance injection in `atelier review` (`review.rs`, `output.rs`) with rubric revision/edit notices, and non-blocking post-approval new-component notice via `post_approval.rs`.
+4. **`atelier-nxxq` (Delivery, blocked by `atelier-g0o7`, `atelier-wtdg`):** `atelier affected [<base> [<head>]]` CLI command (plain line-oriented output, no `--json`) matching `merge` on diverged branches by default, and diff-derived component display/filtering in `atelier show` and `atelier log --component <name>`.
+5. **`atelier-8zsg` (Delivery, blocked by `atelier-wtdg`, `atelier-s74c`, `atelier-nxxq`):** Dogfood `atelier-component.toml` files in `atelier` itself (with a scratch-repo verification test enabling `components = true` against `scripts/ci-jobs.test.sh` scenarios, without flipping `components = true` in `atelier/.atelier/config.toml` until rollout item `atelier-oz72`), update docs (`docs/product.md`, `docs/design.md`, `AGENTS.md`, `README.md`), update `skills/agent-factory/` (staying compatible with installed 0.10.0 binaries), and add deterministic eval harness coverage (`evals/agent-factory/`).
+
+## Verified Contracts
+
+### 1. Root `.atelier/config.toml` (`crates/atelier-core/src/model/config.rs:5-26`)
+- Add optional `#[serde(default, skip_serializing_if = "is_false")] pub components: bool` to `Config` (serialized only when `true`, so existing configs remain byte-identical).
+- Extend `MergeCheck` with optional fields (all `#[serde(default, skip_serializing_if = "...")]`, `deny_unknown_fields` preserved):
+  - `pub name: Option<String>` — optional short slug (`validate_slug`: lowercase letters, digits, single inner hyphens; no spaces, no `:`).
+  - `pub run: String` — shell command (required, non-empty).
+  - `pub cwd: Option<String>` — optional repo-relative working directory (validated: relative, no `..` escape, no leading `/`).
+  - `pub paths: Vec<String>` — optional repo-relative glob patterns; when empty, the root check runs on every code merge (100% backward compatible).
+- **Independent activation:** Root `MergeCheck` extensions (`name`, `cwd`, `paths`) apply to root checks independently and NEVER activate `atelier-component.toml` loading/execution while `config.components == false`.
+- **Intermediate commit safety (`atelier-g0o7`):** Until `atelier-wtdg` implements execution, `merge.rs` must refuse any merge whose `base_tip` config has `components = true` or any root `[[merge_check]]` with `cwd.is_some()` or `!paths.is_empty()`.
+- **Old-binary safety:** Because existing `Config` and `MergeCheck` use `#[serde(deny_unknown_fields)]`, any repo setting `components = true` (or using `paths`/`cwd`/`name` on root checks) causes older binaries to refuse loudly instead of silently skipping checks.
+
+### 2. In-Tree Component Descriptor (`atelier-component.toml`)
+Lives at `<component-dir>/atelier-component.toml` (root-level `atelier-component.toml` is refused to avoid ambiguity with `.atelier/config.toml`). Parsed with `toml` (already in `crates/atelier-core/Cargo.toml`) and `#[serde(deny_unknown_fields)]`:
+
+```toml
+schema_version = 3
+name = "desk"
+description = "The Desk web application"       # optional
+lifecycle = "production"                        # optional: experimental | production | deprecated
+watch = ["Cargo.lock", "!desk/src/api/**"]      # optional extra repo-relative globs/exclusions
+
+setup = ["pnpm install --frozen-lockfile"]      # optional ordered setup run once when >=1 check applies
+
+[review]                                        # optional
+guidance = "Internal tool UI; prioritize broken flows over hardening."  # optional short inline rubric
+docs = ["REVIEW.md", "THREAT_MODEL.md"]         # optional paths strictly relative to component dir
+
+[[merge_check]]                                 # optional, zero or more
+name = "tests"                                  # optional slug (cannot be "setup"); defaults to `run`
+run = "pnpm test"
+cwd = "."                                       # optional; relative to component dir (default `.`)
+paths = []                                      # optional repo-relative globs narrowing when this check runs
+```
+
+- **Strict single-rule path semantics (`crates/atelier-core/src/components.rs`):**
+  - **Glob engine:** Use the `globset` crate in workspace `Cargo.toml` (deterministic, tested segment matching supporting `*`, `**`, `?`).
+  - **Component match rule:** A path matches a component iff it matches `<component-dir>/**` OR any positive glob in `watch`, AND does NOT match any `!`-prefixed exclusion glob in `watch`. Overlapping/nested components are allowed.
+  - **Per-check `paths` rule:** When a component `[[merge_check]]` has `paths = []` (empty), it runs whenever any changed path matches the component. When `paths` is non-empty, it runs only when a changed path matches the check's own `paths` globs (positive globs minus `!` exclusions)—or when `.atelier/config.toml` or the component's own `atelier-component.toml` changed.
+  - **`review.docs` path rule:** Strictly relative to `<component-dir>` (leading `/` rejected; `..` may not escape the repository root; normalized path must exist in the validated checkout/commit).
+  - **`cwd` path rule:** On a component check, relative to `<component-dir>` (default `.`); on a root check, relative to repo root (default `.`). Leading `/` and `..` escaping repo root are rejected.
+  - **Special policy-file triggers:**
+    - Editing `.atelier/config.toml` runs all checks (root + all enabled components) and requires fresh CI.
+    - Editing `<dir>/atelier-component.toml` counts as touching that component (triggers all its checks) and counts as code (never record-only).
+    - Path diffing always uses `git diff --no-renames --name-only` so deletions and moved files match both old and new paths. Any diff failure fails closed (refuses rather than skipping).
+
+### 3. Discovery, `.git/` JSON Cache & Validation (`crates/atelier-core/src/components.rs`, `crates/atelier-cli/src/check.rs`)
+- **Commit-pinned discovery (`base_tip` or any commit):**
+  - Resolve the commit's root tree OID (`git rev-parse <commit>^{tree}`).
+  - Cache file at `<git-common-dir>/atelier-components-cache.json` with one concrete bounded format:
+    ```json
+    {
+      "cache_version": 1,
+      "entries": [
+        { "tree": "<tree-oid>", "components": [ ... ] }
+      ]
+    }
+    ```
+    (Keep at most 16 most-recent entries.)
+  - Cache hit requires BOTH `cache_version == CURRENT_CACHE_VERSION` AND matching `tree == <tree-oid>`. Any version mismatch, JSON parse error, or missing entry discards/ignores the cache and rebuilds via `git ls-tree -r --name-only <commit>` + `CommitReader` (`crates/atelier-core/src/records/at_commit.rs`), writing back atomically via temp file + rename (ignoring non-fatal write errors on read-only dirs).
+- **Working-tree & index discovery (used by `atelier check` and `pre-commit`):**
+  - Never uses the commit cache. Uses `git ls-files` + `git ls-files --others --exclude-standard` in `atelier check`, and staged index entries in `pre-commit`.
+- **Validation contract (`atelier check`, `pre-commit`, and merged-tree check in `merge`):**
+  - `atelier check` and `pre-commit` validate every `atelier-component.toml` present in the checkout/index regardless of whether `components = true` is flipped yet (so dogfooded descriptors are validated continuously before rollout).
+  - Validation checks: valid TOML (`deny_unknown_fields`), `schema_version == 3`, non-root path, unique slug `name` across the entire repo, valid slug `check.name` (no spaces, no `:`, and not `"setup"` on component checks), unique check identities within each component and within root config, valid `globset` patterns in `watch`/`paths`, valid in-repo `cwd`, non-empty `setup`/`run` strings, and existing `review.docs` paths.
+  - Runtime behavior in `merge`, `status`, `review`, `show`, `log`, and `affected` reads component descriptors strictly when `config.components == true` at `base_tip`.
+
+### 4. Scoped Merge Checks & Merged-Tree Catalog Validation (`crates/atelier-cli/src/merge.rs`, `crates/atelier-cli/src/output.rs`, `crates/atelier-core/src/skip.rs`)
+- **Merged-tree catalog validation (`merge.rs:274`):**
+  - Always validate the merged commit's combined component descriptors (analogous to `records_at`), even when zero configured merge checks apply, so two concurrent branches that each validly add the same component `name` under different directories are refused at merge instead of corrupting `base`.
+- **Base-tip authority & moved/deleted components (`merge.rs:259-308`):**
+  - When `config.components == true` at `base_tip`: load existing descriptors from `base_tip` and newly added descriptors from the merged tree.
+  - If a branch deletes or moves a component that existed at `base_tip` (its `<dir>/atelier-component.toml` no longer exists at that path in the merged tree), skip that removed base-tip descriptor's checks (since its directory/cwd may be gone) while running any newly added/moved component's checks at its new path; if a component's descriptor still exists in the merged tree but its `cwd` is missing, fail the check cleanly.
+  - Compute changed paths via `git diff --no-renames --name-only <base_tip> <merged_commit>`.
+- **Branch-forecast parity (`status` and default `affected`):**
+  - `status` (on an approved item) and `atelier affected` (with no explicit revision args) forecast the same net branch delta `merge` will test: attempt a virtual `git merge-tree <base_tip> HEAD` and diff `<base_tip>` against that merged tree (falling back to `git merge-base <base_tip> HEAD..HEAD` if the virtual merge conflicts). On a diverged, cleanly mergeable branch where base added `api/file` and the branch added `ui/file`, `status`, default `affected`, and `merge` all see only `ui/file`.
+  - Explicit `atelier affected <base> <head>` compares `<base>..<head>` directly with `--no-renames`.
+- **Selection, Setup & Skipped Checkout:**
+  - Select matching root `[[merge_check]]` entries (in config order), then matching components (sorted by `name`).
+  - If zero checks are selected (and `!records`), skip creating `MergedCheckout` completely and report `0 merge checks ran (N skipped: no matching files changed)`.
+  - If ≥1 checks are selected, create `MergedCheckout` once, run selected root checks in their `cwd`, then for each affected component with ≥1 selected check run its `setup` commands in order in `<component-dir>` (failing setup stops that component's checks with ID `<component>:setup`), then run its selected `merge_check`s in order.
+- **Unambiguous Check Identity & `ATELIER_SKIP` (`skip.rs:227`, `output.rs:1915-2015`):**
+  - Root check ID: `check.name` (a slug, no `:`) if set, else `check.run`.
+  - Component check ID: `<component>:<name>` when `name` is set, else `<component>:<run>`; setup failure ID: `<component>:setup`.
+  - `Skip::pass_naming` must ensure a qualified prefix cannot cross-match a shorter check ID (e.g. `ATELIER_SKIP='desk:tests: flaky'` matches ONLY `desk:tests`, never a root check named `desk`—enforce exact token boundary before `:` and require the delimiter after `:` to be whitespace or end-of-token rather than another identifier segment, while keeping existing bare command matching like `ATELIER_SKIP='npm test: reason'` working).
+- **Truthful Reporting:**
+  - `atelier status`, `atelier merge` stdout, and the merge commit message separately report passed checks, skipped (unaffected) checks, and failed checks passed by `ATELIER_SKIP`—never listing a skipped check as passed.
+
+### 5. Review Brief Injection & Post-Approval Visibility (`crates/atelier-cli/src/review.rs`, `crates/atelier-cli/src/output.rs`, `crates/atelier-core/src/post_approval.rs`)
+- **Review brief (`review.rs:434-485`, `output.rs:1310-1384`):**
+  - When `components = true` at `base_tip`, compute touched components from `git diff --no-renames --name-only <merge-base> <commit>` (so unrelated base commits never pollute the brief), reading descriptors from `base_tip` plus newly added descriptors at `commit`.
+  - If ≥1 components are touched, print a **Component standards** section before the diff command listing each touched component (sorted by `name`), its directory, `lifecycle` (`experimental` / `production` / `deprecated`), inline `review.guidance`, and each `review.docs` path together with which revision holds the authoritative copy (`base_tip` vs. branch `HEAD` for newly added components, e.g. `git show <base_tip>:<path>` when the checkout may lag an advanced base).
+  - If the branch modifies an existing `atelier-component.toml`, `.atelier/config.toml`, or any referenced `review.docs` file, print a clear one-line notice calling out those policy/rubric edits for the reviewer.
+  - Zero mechanical per-component gates.
+- **Post-approval boundary notice (`post_approval.rs`, `view_output.rs`, `merge.rs:175-178`):**
+  - When `components = true` and `PostApproval::Compared { changed, .. }` is non-empty, compare components matched by `changed` against components touched at `review.commit`; if any new component was entered after approval, print a clear non-blocking notice in `atelier merge` and `atelier show` naming the newly entered component(s) and their `review.docs`.
+
+### 6. `atelier affected`, `show`, and `log --component` (`crates/atelier-cli/src/main.rs`, `commands.rs`, `history.rs`)
+- `atelier affected [<base> [<head>]]`: plain line-oriented output (no `--json`, matching ADR 0022 in `docs/design.md:2181`): prints affected components, selected check IDs, and skipped count. Defaults to branch-forecast mode (virtual merge against `base_tip`, matching `merge` and `status`); explicit `<base> <head>` diffs `<base>..<head>` directly.
+- `atelier show <item>`: when `components = true`, displays diff-derived `Components:` line (sorted touched component names) for started and merged items.
+- `atelier log --component <name>`: filters item history to items whose merge diff (or active branch diff) touched component `<name>` against `base_tip` descriptors, refusing clearly if `<name>` is unknown or `components` is not enabled.
+
+## Known Rabbit Holes & Rollout Ordering
+
+- **Dogfooding verification without premature flag flip (`atelier-8zsg` → `atelier-oz72`):** Because older host binaries and `astromech`'s CI pin refuse `components = true` in `.atelier/config.toml`, `atelier-8zsg` keeps `components = true` unset in `atelier/.atelier/config.toml` and verifies the dogfooded `atelier-component.toml` files (carrying only fast local checks matching today's `config.toml`: `cargo fmt -- --check`, `cargo metadata --locked`, etc.—not cold `cargo nextest run`) via a deterministic test that flips `components = true` in a scratch copy of the tree and asserts selection & review-brief output against `scripts/ci-jobs.test.sh` cases. Flipping `components = true` on `master` is tracked in `atelier-oz72` (`needs-human`, blocked by `atelier-8zsg`).
+- **Symlinked skills on this host:** `~/.claude/skills/agent-factory` and `~/.agents/skills/agent-factory` symlink directly to `master`. Skill edits in `atelier-8zsg` must stay safe and accurate while installed host binaries are still on `0.10.0` (e.g., do not tell agents to run `atelier affected` unconditionally without noting it applies when available/opted in).
+- **CI `evals` job (`scripts/ci-jobs.sh:49-52`):** Runs only when `evals/` changes, so Rust items (`atelier-g0o7` through `atelier-nxxq`) run `./evals/agent-factory/test.sh target/debug/atelier` locally as part of proof.
