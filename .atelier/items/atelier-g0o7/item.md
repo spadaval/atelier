@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-g0o7
 title: Add in-tree component descriptors, base-tip discovery with .git JSON cache, and atelier check validation
-status: changes_requested
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: high
@@ -107,3 +107,9 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 - The merged-tree catalog validation in `merge`, scoped execution, `setup`, and ran/skipped reporting are `atelier-wtdg`'s work. `status` still lists every root check as one `merge` will run.
 - `cwd` existence is not checked at validation. Architecture.md has a missing `cwd` fail the check when it runs (`atelier-wtdg`), so `check` validates `cwd` lexically only.
 - A review document must be a file in the tree. A directory named in `docs` is refused.
+
+### Responses
+
+- 1-ur0u.1: fixed in 54602ef6f0f2be7800b6bfbe9f4ff58f48293f1c
+- 1-ur0u.2: fixed in 54602ef6f0f2be7800b6bfbe9f4ff58f48293f1c
+- 1-ur0u.3: fixed in 54602ef6f0f2be7800b6bfbe9f4ff58f48293f1c
