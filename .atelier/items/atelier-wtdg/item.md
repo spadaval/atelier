@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wtdg
 title: Scope merge checks by git diff for components and root config, with truthful ran/skipped reporting
-status: changes_requested
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: high
