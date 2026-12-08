@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-g0o7
 title: Add in-tree component descriptors, base-tip discovery with .git JSON cache, and atelier check validation
-status: in_review
+status: changes_requested
 mission: atelier-8sic
 labels: []
 priority: high
