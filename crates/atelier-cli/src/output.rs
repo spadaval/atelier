@@ -1454,12 +1454,12 @@ fn component_standards(standards: &Standards, at: Option<&Path>) -> String {
         );
     }
     for (commit, problems) in &standards.unreadable {
-        let whose = match *commit == standards.base {
-            true => "the base's components",
-            false => "the components this branch adds",
+        let left = match *commit == standards.base {
+            true => "at the base's tip, do not validate, so whose standards hold cannot be told and no component is listed here",
+            false => "under review, do not validate, so only the base's components that this change's paths touch are listed here",
         };
         text += &format!(
-            "\nThe component descriptors at commit {} do not validate, so {whose} and their standards are left out here:\n",
+            "\nThe component descriptors at commit {}, {left}:\n",
             short(commit)
         );
         for problem in problems {
@@ -1482,6 +1482,12 @@ fn touched_standards(touched: &Touched, at: Option<&Path>) -> String {
         Some(Lifecycle::Deprecated) => ": deprecated. It is being retired: a change should keep what still depends on it working, and one that extends it should say why.".to_string(),
     };
     let mut text = format!("- {}, in {}/{lifecycle}\n", component.name(), component.dir);
+    if let Some(moved) = &touched.moved {
+        text += &format!(
+            "  The base holds it in {}/ and this branch in {moved}/; the base's copy and its standards hold.\n",
+            component.dir
+        );
+    }
     if let Some(guidance) = descriptor.review.as_ref().and_then(|r| r.guidance.as_ref()) {
         text += &format!("  Guidance: {}\n", guidance.trim());
     }

@@ -438,7 +438,11 @@ fn entered_components(entered: &Result<Vec<Touched>, String>) -> String {
     let mut text = "The changes since approval enter components the approved change did not touch, so no reviewer read them against these components' standards. This does not stop the merge; read the changes against them, or ask for another review:\n".to_string();
     for touched in entered {
         let component = &touched.component;
-        text += &format!("  {}, in {}/\n", component.name(), component.dir);
+        text += &format!("  {}, in {}/", component.name(), touched.head_dir());
+        if touched.moved.is_some() {
+            text += &format!(", which the base holds in {}/", component.dir);
+        }
+        text += "\n";
         for doc in component.review_docs() {
             text += &format!("    {}\n", show_at(None, &touched.revision, &doc));
         }

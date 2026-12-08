@@ -1,52 +1,86 @@
-//! Which components a change touches, as the base defines them: the
-//! descriptors at the base's tip hold for every component it has, and a
-//! change's own descriptors only for the components it adds, so a branch
-//! cannot rewrite the standards it is reviewed against. The review brief
-//! and the notice of changes since approval read the same answer here.
+//! Which components a change touches, and whose standards hold for each.
+//! The review brief and the notice of changes since approval read the same
+//! answer here, so a branch cannot rewrite the standards it is reviewed
+//! against.
+//!
+//! The rules (lead's rulings for `atelier-s74c`, round 1):
+//!
+//! - **Whose standards: a component is its name.** Where the base's tip has
+//!   a component of that name, the base's copy holds, read at the base's
+//!   tip in the base's directory for it, wherever the branch holds its own
+//!   copy: unchanged, edited, moved on the branch, or left at an old path
+//!   because the base moved it. Only a name the base's tip lacks is added
+//!   by the branch, and its standards are the branch's, read at the commit
+//!   under review.
+//! - **Touched** is the union, by name, of the base's components and the
+//!   head's that the change's paths touch. A branch that edits `api/` while
+//!   the base moved `api` to `backend/` touches `api`, with the base's
+//!   standards from `backend/`. A branch that renames a component in place
+//!   touches both names: the old one with the base's standards, the new
+//!   one as added.
+//! - **Policy edits** are the paths the branch changed since its fork point
+//!   that were there at the fork point and are `.atelier/config.toml`, a
+//!   descriptor, or a document a descriptor names at the base's tip or at
+//!   the head. Whether a path is still at the base's tip does not matter.
+//! - **What an approval covered: a component is its name and its
+//!   directory.** A change since approval enters a component unless one of
+//!   the same name, in the same directory at the head, was touched at the
+//!   reviewed commit. A move or rename after approval is entered.
 
-use super::{at_commit, is_descriptor, Catalog, Component, DESCRIPTOR};
+use super::{at_commit, is_descriptor, Catalog, Component};
 use crate::git;
 use crate::records::{parse_config, CommitReader, Problem, ReadError, CONFIG};
 use anyhow::Result;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The components of a base and of a change made on it: every component
-/// the base holds, as it holds it, and those the change adds, as the
+/// the base holds, as it holds it, and those whose names it lacks, as the
 /// change holds them.
 #[derive(Debug, Clone)]
 pub struct Touch {
-    /// The commit whose descriptors hold for each component it has.
+    /// The commit whose descriptors hold for each component name it has.
     pub base: String,
-    /// The commit whose descriptors add the components the base lacks.
+    /// The commit whose descriptors add the names the base lacks.
     pub head: String,
     base_catalog: Option<Catalog>,
     head_catalog: Option<Catalog>,
-    /// The directories of the components `head` has and `base` does not.
-    added: BTreeSet<String>,
     /// Each commit, `base` or `head`, whose descriptors do not validate,
-    /// with their problems: its components are left out.
+    /// with their problems. Where it is `base`, whose standards hold
+    /// cannot be told, so no component is touched; where it is `head`,
+    /// only the base's components are.
     pub unreadable: Vec<(String, Vec<Problem>)>,
 }
 
 /// A component a change touches, and the commit holding its standards.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Touched {
+    /// The copy whose standards hold: the base's, or the head's where the
+    /// base has no component of its name.
     pub component: Component,
-    /// The change adds it, so its standards are the change's.
+    /// The base has no component of its name, so the change adds it.
     pub added: bool,
-    /// The commit its descriptor and review documents are read at: the
-    /// base's for a component the base has, else the change's.
+    /// The commit its descriptor and review documents are read at.
     pub revision: String,
+    /// The directory the head holds a component of this name in, where it
+    /// is not `component.dir`: the base or the branch moved it.
+    pub moved: Option<String>,
+}
+
+impl Touched {
+    /// The directory the head holds it in, or the base's where the head
+    /// holds none.
+    pub fn head_dir(&self) -> &str {
+        self.moved.as_deref().unwrap_or(&self.component.dir)
+    }
 }
 
 impl Touch {
     /// The components of `base` and of `head`, a commit made on it, where
     /// `base`'s `.atelier/config.toml` sets `components = true`; `None`
     /// where it does not, as components then mean nothing. Both are
-    /// resolved to commits first. Descriptors that do not validate leave
-    /// their commit's components out and are named in
-    /// [`Touch::unreadable`]; only Git failing is an error.
+    /// resolved to commits first. Descriptors that do not validate are
+    /// named in [`Touch::unreadable`]; only Git failing is an error.
     pub fn read(root: &Path, base: &str, head: &str) -> Result<Option<Touch>> {
         let base = commit(root, base)?;
         let head = commit(root, head)?;
@@ -60,8 +94,8 @@ impl Touch {
             return Ok(None);
         }
         let mut unreadable = Vec::new();
-        let mut read = |commit: &str, reader: &mut CommitReader| -> Result<Option<Catalog>> {
-            Ok(match at_commit(root, reader, commit)? {
+        let mut read = |commit: &str| -> Result<Option<Catalog>> {
+            Ok(match at_commit(root, &mut reader, commit)? {
                 Ok(catalog) => Some(catalog),
                 Err(problems) => {
                     unreadable.push((commit.to_string(), problems));
@@ -69,73 +103,69 @@ impl Touch {
                 }
             })
         };
-        let base_catalog = read(&base, &mut reader)?;
-        let head_catalog = read(&head, &mut reader)?;
-        let mut added = BTreeSet::new();
-        for component in head_catalog.iter().flat_map(Catalog::components) {
-            match reader.bytes(&base, &component.descriptor_path()) {
-                Err(ReadError::Missing { .. }) => {
-                    added.insert(component.dir.clone());
-                }
-                Ok(_) | Err(ReadError::NotAFile { .. }) => {}
-                Err(error) => return Err(error.into()),
-            }
-        }
+        let base_catalog = read(&base)?;
+        let head_catalog = read(&head)?;
         Ok(Some(Touch {
             base,
             head,
             base_catalog,
             head_catalog,
-            added,
             unreadable,
         }))
     }
 
     /// The components a change of `changed`, paths from the repository's
-    /// root, touches, by name and then directory: the base's that
-    /// [`Catalog::touched`] finds, read at the base, and the ones the head
-    /// adds, read at the head.
+    /// root, touches, by name, each once: the names of the base's and the
+    /// head's components that [`Catalog::touched`] finds, each with the
+    /// base's copy where the base has the name, else the head's.
     pub fn touched(&self, changed: &[String]) -> Vec<Touched> {
-        let ours = |catalog: &Option<Catalog>, added: bool| {
-            let found = catalog.iter().flat_map(|catalog| catalog.touched(changed));
-            found
-                .filter(move |component| self.added.contains(&component.dir) == added)
-                .map(move |component| Touched {
-                    component: component.clone(),
-                    added,
-                    revision: if added { &self.head } else { &self.base }.clone(),
-                })
-                .collect::<Vec<_>>()
+        let Some(base) = &self.base_catalog else {
+            return Vec::new();
         };
-        let mut touched = ours(&self.base_catalog, false);
-        touched.extend(ours(&self.head_catalog, true));
-        touched.sort_by(|a, b| {
-            (a.component.name(), &a.component.dir).cmp(&(b.component.name(), &b.component.dir))
-        });
-        touched
+        let head = self.head_catalog.as_ref();
+        let mut names: BTreeSet<&str> = base.touched(changed).iter().map(|c| c.name()).collect();
+        names.extend(
+            head.iter()
+                .flat_map(|h| h.touched(changed))
+                .map(|c| c.name()),
+        );
+        let in_head = |name: &str| head.and_then(|head| head.get(name));
+        names
+            .into_iter()
+            .map(|name| match base.get(name) {
+                Some(component) => Touched {
+                    component: component.clone(),
+                    added: false,
+                    revision: self.base.clone(),
+                    moved: in_head(name)
+                        .filter(|copy| copy.dir != component.dir)
+                        .map(|copy| copy.dir.clone()),
+                },
+                None => Touched {
+                    component: in_head(name)
+                        .expect("a touched name is in a catalog")
+                        .clone(),
+                    added: true,
+                    revision: self.head.clone(),
+                    moved: None,
+                },
+            })
+            .collect()
     }
 
     /// The paths among `changed` that set how changes are reviewed or
-    /// checked as the base has them: `.atelier/config.toml`, a descriptor
-    /// the base holds, and a review document one of the base's components
-    /// names. A descriptor the head adds is not among them: it is new, not
-    /// an edit.
-    pub fn edited(&self, changed: &[String]) -> Vec<String> {
-        let docs: BTreeSet<String> = (self.base_catalog.iter())
+    /// checked, leaving out `created`, those the change creates:
+    /// `.atelier/config.toml`, a descriptor, and a document a descriptor
+    /// names at the base or the head.
+    pub fn edited(&self, changed: &[String], created: &BTreeSet<String>) -> Vec<String> {
+        let docs: BTreeSet<String> = (self.base_catalog.iter().chain(&self.head_catalog))
             .flat_map(Catalog::components)
             .flat_map(Component::review_docs)
             .collect();
-        let added_descriptor = |path: &str| {
-            let dir = path[..path.len() - DESCRIPTOR.len()].trim_end_matches('/');
-            self.added.contains(dir)
-        };
         changed
             .iter()
-            .filter(|path| {
-                *path == CONFIG
-                    || (is_descriptor(path) && !added_descriptor(path))
-                    || docs.contains(*path)
-            })
+            .filter(|path| !created.contains(*path))
+            .filter(|path| *path == CONFIG || is_descriptor(path) || docs.contains(*path))
             .cloned()
             .collect()
     }
@@ -165,9 +195,23 @@ pub fn standards(root: &Path, base: &str, head: &str) -> Result<Option<Standards
         return Ok(None);
     };
     let changed = git::changed_from_base(root, &touch.base, &touch.head)?;
+    let range = format!("{}...{}", touch.base, touch.head);
+    let created = git::listing(
+        root,
+        &[
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--diff-filter=A",
+            &range,
+            "--",
+        ],
+    )?;
+    let created = git::names(&created).into_iter().collect();
     Ok(Some(Standards {
         touched: touch.touched(&changed),
-        edited: touch.edited(&changed),
+        edited: touch.edited(&changed, &created),
         base: touch.base,
         head: touch.head,
         unreadable: touch.unreadable,
@@ -176,8 +220,10 @@ pub fn standards(root: &Path, base: &str, head: &str) -> Result<Option<Standards
 
 /// The components that `changed`, the paths the change `head` changed
 /// after the review of `reviewed`, touch and that the reviewed change did
-/// not, each judged by its diff since parting from `base`; empty where
-/// `base` does not set `components = true`.
+/// not, each judged by its diff since parting from `base`: each touched
+/// now whose name and directory at the head no component touched at
+/// `reviewed` had there. Empty where `base` does not set
+/// `components = true`.
 pub fn entered(
     root: &Path,
     base: &str,
@@ -202,11 +248,18 @@ pub fn entered(
         );
     }
     let at_review = git::changed_from_base(root, &then.base, &then.head)?;
-    let reviewed: BTreeSet<String> = (then.touched(&at_review).into_iter())
-        .map(|touched| touched.component.name().to_string())
+    let covered: BTreeMap<String, String> = (then.touched(&at_review).into_iter())
+        .map(|touched| {
+            (
+                touched.component.name().to_string(),
+                touched.head_dir().to_string(),
+            )
+        })
         .collect();
     let mut entered = now.touched(changed);
-    entered.retain(|touched| !reviewed.contains(touched.component.name()));
+    entered.retain(|touched| {
+        covered.get(touched.component.name()).map(String::as_str) != Some(touched.head_dir())
+    });
     Ok(entered)
 }
 

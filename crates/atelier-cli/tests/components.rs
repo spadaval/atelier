@@ -31,8 +31,8 @@ fn put(root: &Path, path: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
-/// A base with five components, `desk` and `api` nested in it, `lab`,
-/// `old` and `other`, and `components = true` when `on` holds.
+/// A base with six components, `desk` and `api` nested in it, `lab`,
+/// `old`, `other` and `svc`, and `components = true` when `on` holds.
 fn base(on: bool) -> Scratch {
     let scratch = Scratch::new(&[(ID, "open")]);
     let root = scratch.root();
@@ -62,6 +62,13 @@ fn base(on: bool) -> Scratch {
     );
     component(&root, "old", "old", "lifecycle = \"deprecated\"\n", &[]);
     component(&root, "other", "other", "", &[]);
+    component(
+        &root,
+        "svc",
+        "svc",
+        "lifecycle = \"production\"\n[review]\nguidance = \"Check every query.\"\ndocs = [\"REVIEW.md\"]\n",
+        &["REVIEW.md"],
+    );
     put(&root, "desk/app.js", "app\n");
     put(&root, "other/a.txt", "a\n");
     on_base(&root, "Add components");
@@ -141,6 +148,7 @@ fn the_brief_gives_each_touched_components_standards_and_nothing_from_base_commi
     // does not edit as a policy edit.
     assert!(!brief.contains("other/"), "{brief}");
     assert!(!brief.contains("edits review policy"), "{brief}");
+    assert_eq!(assert_shows(&root, section(&brief)), 2);
     let shown = run_git_show(&root, &format!("{base}:desk/api/THREAT_MODEL.md"));
     assert_eq!(shown, "THREAT_MODEL.md of api");
 }
@@ -200,6 +208,7 @@ fn rubric_edits_on_the_branch_are_called_out_and_the_bases_standards_hold() {
         "{section}"
     );
     assert!(!section.contains("approve everything"), "{section}");
+    assert_eq!(assert_shows(&root, section), 2);
     assert_eq!(
         run_git_show(&root, &format!("{commit}:tools/NOTES.md")),
         "NOTES.md of tools"
@@ -238,6 +247,7 @@ fn standards_the_base_changed_after_the_fork_are_read_at_the_bases_tip() {
     );
     // The base's edit is not the branch's.
     assert!(!section.contains("edits review policy"), "{section}");
+    assert_eq!(assert_shows(&root, section), 1);
     // The checkout still holds the old rubric; the command reads the new.
     assert_eq!(read(&root, "desk/REVIEW.md"), "REVIEW.md of desk\n");
     assert_eq!(
@@ -263,7 +273,7 @@ fn descriptors_that_do_not_validate_are_named_and_the_review_goes_on() {
         "{section}"
     );
     let problem = format!(
-        "\nThe component descriptors at commit {} do not validate, so the components this branch adds and their standards are left out here:\n  \
+        "\nThe component descriptors at commit {}, under review, do not validate, so only the base's components that this change's paths touch are listed here:\n  \
          bad/atelier-component.toml: name: ",
         &commit[..7]
     );
@@ -363,4 +373,226 @@ fn changes_after_approval_inside_reviewed_components_give_no_notice() {
         "{}",
         shown.stdout
     );
+}
+
+/// Asserts that each `git show <rev>:<path>` line in `text` names an
+/// object that is there, and returns how many there are.
+fn assert_shows(root: &Path, text: &str) -> usize {
+    let objects: Vec<&str> = (text.lines())
+        .filter_map(|line| line.trim().strip_prefix("git show "))
+        .collect();
+    for object in &objects {
+        let found = git_output(root, &["cat-file", "-e", object]);
+        assert!(found.status.success(), "{object} is not there:\n{text}");
+    }
+    objects.len()
+}
+
+/// Edits `svc`'s descriptor and rubric in `root` to ask for less.
+fn weaken_svc(root: &Path, dir: &str) {
+    let descriptor = root.join(dir).join("atelier-component.toml");
+    let text = fs::read_to_string(&descriptor).unwrap();
+    fs::write(
+        &descriptor,
+        text.replace("production", "experimental")
+            .replace("Check every query.", "Approve anything."),
+    )
+    .unwrap();
+    put(root, &format!("{dir}/REVIEW.md"), "Approve anything.\n");
+}
+
+/// What the brief says of `svc` with the base's standards, from `dir`.
+fn svc_standards(base: &str, dir: &str) -> String {
+    format!(
+        "  Guidance: Check every query.\n  \
+         Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:\n    \
+         git show {base}:{dir}/REVIEW.md\n"
+    )
+}
+
+#[test]
+fn a_component_the_base_moved_keeps_the_bases_standards_against_a_branch_that_weakens_them() {
+    let scratch = base(true);
+    let root = scratch.root();
+    submit(&root, |root| weaken_svc(root, "svc"));
+    let side = scratch.worktree("base");
+    git(&side, &["mv", "svc", "backend"]);
+    on_base(&side, "Move svc to backend");
+    // Git merges the two cleanly, so no conflict stops this at merge.
+    let merged = git_output(&root, &["merge-tree", "--write-tree", "main", "HEAD"]);
+    assert!(merged.status.success());
+
+    let brief = brief(&root);
+    let base = head(&root, "main");
+    let section = section(&brief);
+    assert_eq!(section.matches("\n- svc,").count(), 1, "{section}");
+    assert!(
+        section.contains(&format!(
+            "\n- svc, in backend/: production.\n  \
+             The base holds it in backend/ and this branch in svc/; the base's copy and its standards hold.\n{}",
+            svc_standards(&base, "backend")
+        )),
+        "{section}"
+    );
+    assert!(!section.contains("Approve anything"), "{section}");
+    assert!(!section.contains("This branch adds it"), "{section}");
+    assert!(
+        section.contains(
+            "\nThis branch edits review policy: svc/REVIEW.md, svc/atelier-component.toml. "
+        ),
+        "{section}"
+    );
+    assert_eq!(assert_shows(&root, section), 1);
+}
+
+#[test]
+fn a_component_the_branch_moves_is_listed_once_with_the_bases_standards() {
+    let scratch = base(true);
+    let root = scratch.root();
+    submit(&root, |root| {
+        git(root, &["mv", "svc", "service"]);
+        weaken_svc(root, "service");
+    });
+
+    let brief = brief(&root);
+    let base = head(&root, "main");
+    let section = section(&brief);
+    assert_eq!(section.matches("\n- svc,").count(), 1, "{section}");
+    assert!(
+        section.contains(&format!(
+            "\n- svc, in svc/: production.\n  \
+             The base holds it in svc/ and this branch in service/; the base's copy and its standards hold.\n{}",
+            svc_standards(&base, "svc")
+        )),
+        "{section}"
+    );
+    assert!(!section.contains("Approve anything"), "{section}");
+    assert!(
+        section.contains(
+            "\nThis branch edits review policy: svc/REVIEW.md, svc/atelier-component.toml. "
+        ),
+        "{section}"
+    );
+    assert_eq!(assert_shows(&root, section), 1);
+}
+
+#[test]
+fn renaming_a_component_in_place_keeps_the_old_names_standards_beside_the_new_one() {
+    let scratch = base(true);
+    let root = scratch.root();
+    submit(&root, |root| {
+        weaken_svc(root, "svc");
+        let descriptor = root.join("svc/atelier-component.toml");
+        let text = fs::read_to_string(&descriptor).unwrap();
+        fs::write(
+            &descriptor,
+            text.replace("name = \"svc\"", "name = \"svc-lite\""),
+        )
+        .unwrap();
+    });
+
+    let brief = brief(&root);
+    let (base, commit) = (head(&root, "main"), head(&root, "HEAD"));
+    let section = section(&brief);
+    assert!(
+        section.contains(&format!(
+            "\n- svc, in svc/: production.\n{}- svc-lite, in svc/: experimental.",
+            svc_standards(&base, "svc")
+        )),
+        "{section}"
+    );
+    assert!(
+        section.contains(&format!(
+            "  Guidance: Approve anything.\n  \
+             This branch adds it, so its documents are the branch's, at the commit under review:\n    \
+             git show {commit}:svc/REVIEW.md\n"
+        )),
+        "{section}"
+    );
+    assert!(
+        section.contains(
+            "\nThis branch edits review policy: svc/REVIEW.md, svc/atelier-component.toml. "
+        ),
+        "{section}"
+    );
+    assert_eq!(assert_shows(&root, section), 2);
+}
+
+/// Approves the item in `root` as t2, then commits `change` as t1's.
+fn approve_then(root: &Path, change: impl Fn(&Path)) {
+    assert_eq!(atelier(root, "t2", &["review", ID]).code, 0);
+    let run = verdict(root, "t2", &["verdict", "approve"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    change(root);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-qm", "Change more after approval"]);
+}
+
+/// `show`, and `merge` past the guard atelier-wtdg removes, which both
+/// exit 0 and end with or hold `notice`.
+fn show_and_merge_say(root: &Path, notice: &str) {
+    let shown = atelier(root, "t1", &["show", ID]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(shown.stdout.ends_with(notice), "{}", shown.stdout);
+    assert_eq!(
+        assert_shows(root, notice),
+        notice.matches("git show").count()
+    );
+    let merged = atelier_command(root, "t1", &["merge"])
+        .env("ATELIER_SKIP", "component checks run from atelier-wtdg")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8(merged.stdout).unwrap();
+    let stderr = String::from_utf8(merged.stderr).unwrap();
+    assert_eq!(merged.status.code(), Some(0), "{stdout}{stderr}");
+    assert!(stdout.contains(notice), "{stdout}");
+}
+
+const ENTERED: &str = "The changes since approval enter components the approved change did not touch, so no reviewer read them against these components' standards. This does not stop the merge; read the changes against them, or ask for another review:\n";
+
+#[test]
+fn a_new_component_reusing_a_reviewed_name_after_approval_is_entered() {
+    let scratch = base(true);
+    let root = scratch.root();
+    submit(&root, |root| put(root, "svc/query.sql", "select 1;\n"));
+    approve_then(&root, |root| {
+        let descriptor = root.join("svc/atelier-component.toml");
+        let text = fs::read_to_string(&descriptor).unwrap();
+        fs::write(
+            &descriptor,
+            text.replace("name = \"svc\"", "name = \"svc-v2\""),
+        )
+        .unwrap();
+        component(
+            root,
+            "newsvc",
+            "svc",
+            "[review]\ndocs = [\"THREAT.md\"]\n",
+            &["THREAT.md"],
+        );
+    });
+    let (base, tip) = (head(&root, "main"), head(&root, "HEAD"));
+    let notice = format!(
+        "{ENTERED}  svc, in newsvc/, which the base holds in svc/\n    \
+         git show {base}:svc/REVIEW.md\n  \
+         svc-v2, in svc/\n    \
+         git show {tip}:svc/REVIEW.md\n"
+    );
+    show_and_merge_say(&root, &notice);
+}
+
+#[test]
+fn a_component_moved_after_approval_is_entered() {
+    let scratch = base(true);
+    let root = scratch.root();
+    submit(&root, |root| put(root, "svc/query.sql", "select 1;\n"));
+    approve_then(&root, |root| {
+        git(root, &["mv", "svc", "moved"]);
+    });
+    let base = head(&root, "main");
+    let notice = format!(
+        "{ENTERED}  svc, in moved/, which the base holds in svc/\n    \
+         git show {base}:svc/REVIEW.md\n"
+    );
+    show_and_merge_say(&root, &notice);
 }
