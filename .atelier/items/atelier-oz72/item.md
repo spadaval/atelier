@@ -21,6 +21,14 @@ created_at: 2026-12-08T22:19:29.257385876Z
 
 After mission `atelier-8sic` closes and the updated `atelier` binary is installed on the home and work hosts (and pinned CI revisions such as `astromech` are upgraded), enable `components = true` in `atelier/.atelier/config.toml` so `atelier` runs its dogfooded in-tree `atelier-component.toml` descriptors live on `master`.
 
+What mission `atelier-8sic` learned for this step (its Result has the full upgrade order, and `CHANGELOG.md` `[0.11.0]` "Updating a host" is the reference):
+
+- **Delete both root `[[merge_check]]` entries in the commit that sets `components = true`.** Each crate's descriptor already runs the same two commands (`cargo fmt -- --check` and `cargo metadata --locked`), narrowed to the paths that can break them, so the root copies would rerun them on every merge. The one thing they cover that the descriptors do not is a new crate added without a descriptor; CI's `rust` job still catches that. To keep the guard at merge time instead, keep the root entries with `paths = ["crates/**/*.rs", "**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]` and drop the per-crate copies.
+- **Change `AGENTS.md` in the same commit:** the sentence that `merge` "runs the merge checks in `config.toml`" and the bullet that says this repository has not set `components = true`.
+- **After the flip, a `README.md` or `docs/` change runs no merge check** and makes no merged checkout, where today it runs both root checks.
+- **Changing `.atelier/config.toml` needs fresh CI and runs every check**, so the flip is an ordinary item with a review.
+- `atelier-w3cd` (`needs-human`) asks whether a branch may drop a component's checks by deleting, moving or renaming it. It does not block this item, but decide it before relying on component checks as a guard.
+
 ## Done when
 
 - [ ] Updated `atelier` binary from `atelier-8sic` (or its closing release) is installed on home and work hosts, and `atelier-desk` / pinned CI binaries reading `atelier` are upgraded so no older binary refuses `components = true`.

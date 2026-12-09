@@ -74,3 +74,57 @@ Once `atelier-g0o7` through `atelier-8zsg` merge, the lead files and merges a cl
 - 1-846q.3: fixed in b7c42ad70cdb06a26473f2192c6a2ed9daa1a424
 
 ## Result
+
+Atelier 0.11.0 is on `master` (2be2edb0d) with in-tree components: a repository that sets `components = true` gives each part its own merge checks and review standards in an `atelier-component.toml`, `merge` runs only the checks a change selects, and `affected`, `show` and `log --component` report what a change touches. All six items merged. Nothing is tagged or installed, and this repository has not opted in; both are the human's, in the order under "Rollout" below.
+
+### Three things for the human
+
+1. **A branch can drop a component's merge checks by deleting, moving or renaming it**, which the shaping brief said it could not ("work branches cannot weaken or delete existing checks"). An edit in place cannot loosen them. The agreed architecture allowed the delete and move, I extended it to a rename, and the drop is reported in `status`, `merge`, the merge commit and the review brief. Whether a visible notice is enough is his call: `atelier-w3cd` (`needs-human`) has the three options and my recommendation.
+2. **0.11.0 refuses two configs 0.10.0 accepted**, against the criterion that a repository which has not opted in behaves identically: a root `[[merge_check]]` with an empty `run`, and two unnamed root checks whose `run` differ only in whitespace. `status` and `list` exit 2. No repository under `~/projects` on this host has one; the work host is unchecked. The changelog's first upgrade step says to look before installing. Also changed for everyone: `ATELIER_SKIP` names a check only where its identity is followed by a colon and a space or the end, so `true:flaky` no longer names `true`.
+3. **The `.git/` component cache saves about 20 ms.** A plan reviewer measured discovery without it on `t3code`, the largest repository here (33,534 files): 0.02 s to list and 0.01 s to read 30 descriptors. The cache was kept as chosen in `decisions.md` Fork 5, keyed by cache version and tree so a new binary never reads an old entry. Removing it would delete code and three tests; it is his to reverse.
+
+### What landed
+
+| Item | Pull request | Review rounds |
+| --- | --- | --- |
+| `atelier-g0o7`, descriptors, discovery, cache, validation | #341 | 2 |
+| `atelier-s74c`, component standards in the review brief | #343 | 3 |
+| `atelier-wtdg`, diff-scoped merge checks | #344 | 3, conditional |
+| `atelier-nxxq`, `affected`, `show`, `log --component` | #348 | 2 |
+| `atelier-8zsg`, this repository's descriptors, docs, skill, evals | #349 | 4 |
+| `atelier-w9aa`, version 0.11.0 and `CHANGELOG.md` | #352 | 1, conditional |
+
+Review pace, as `status` prints it: 15 rounds for 6 items (2 merged on a conditional approval, with no further round), 2.5 each; a reviewer took 8m a round at the median, 10m at most; from one verdict to the next took 20m at the median, 31m at most; later rounds found 7 new findings, 6 to fix now. The extra rounds came from two contracts the plan left unstated (what makes a component the same component across revisions; how a skip reason names a check) and from short summaries in the docs that restated rules the feature changed. `notes.md` has each ruling.
+
+### Evidence against the success criteria
+
+A verifier that wrote and reviewed none of it built `master` at 2dd00e903 (every feature item merged; `atelier-w9aa` then changed only the version and `CHANGELOG.md`) and checked each criterion clause against a named test and against one scratch repository walked through an item's whole life with two threads and a bare origin. It found no defect. Its suites: `cargo fmt -- --check` and `cargo clippy --all-targets -- -D warnings` clean; `cargo nextest run --workspace` 666 passed, 1 ignored (a host-timing test); `target/debug/atelier check` valid with 6 descriptors; `./evals/agent-factory/test.sh target/debug/atelier` 609 tests passed. At 2be2edb0d, `target/debug/atelier --version` says 0.11.0, `atelier check` passes, and CI passed on #352.
+
+- **component-model-and-cache: met, with a recorded difference.** 30 core tests and the hook tests pass. In the scratch repository `check` refused an unknown descriptor field, and a cache overwritten with malformed JSON was rebuilt. The difference: the temporary merge refusal was deleted when `atelier-wtdg` replaced it with execution, as planned. A second difference is item 2 above.
+- **scoped-merge-checks: met, with a recorded difference.** 25 integration tests pass. Observed: root check first, `setup` once in the component's directory, checks in their `cwd`; "Ran 3 merge checks on the merged tree; each passed: `desk`, `api:tests`, `desk:tests`" with the skipped one named in stdout and the commit; "0 merge checks ran (4 skipped: no matching files changed)" from a merge that succeeded while `.git/worktrees` was blocked, so no checkout was made; `ATELIER_SKIP="desk:tests: ..."` refused to excuse a failing root check `desk`. The difference: the diff adds `--ignore-submodules=none`.
+- **review-guidance: met, with a recorded difference.** 15 integration tests pass. The brief showed the component's lifecycle, its guidance, `git show <base>:api/REVIEW.md` and a policy-edit line; a commit after approval into a second component was named in `show` and `merge` with "This does not stop the merge". The difference: rulings A to C in `architecture.md` define identity across revisions where the criterion's wording was short.
+- **diff-derived-views: met, with a recorded difference.** 11 integration tests pass. On a diverged branch, `affected`, `status` and `merge` selected only `api`, and `affected main HEAD` selected `api` and `desk`. `show` printed `Components:` for a started and a merged item, and `log --component` filtered. The binary refuses `--json` on all three; no test pins that. The difference: an item merged before the `Atelier-Merge:` trailer (2026-11-11) has no footprint, 194 of 316 items here.
+- **dogfood-docs-evals: met, with recorded differences.** 7 dogfood tests pass, the six descriptors validate, and five sentences sampled from `docs/product.md` matched real output. The differences: only the three crates carry merge checks; the descriptors do not copy CI's run-on-anything `rust` rule; `agent-factory-evals` does not watch `crates/**`; `roles/reviewer.md` is unchanged, because `docs/product/agent-factory.md` forbids review guidance without eval evidence and the brief carries it.
+- **rollout-plan: met** by the section below.
+- **Not run or proven, as the criteria say:** `components = true` on this repository's `master` (`atelier-oz72`), CI choosing its jobs with `atelier affected` (`atelier-qnjx`), and measurements on the work host's large repository.
+
+### Rollout: version, changelog and the order into `atelier-oz72`
+
+`Cargo.toml` and `Cargo.lock` say 0.11.0 for `atelier-core` and `atelier-cli` (`atelier-desk` stays 0.0.0). `CHANGELOG.md` has the `[0.11.0]` entry, reviewed against both binaries, with "Updating a host" as its reference. No `v0.11.0` tag exists and no binary, Desk or extension was installed. The installed 0.10.0 refuses `components = true` ("unknown field `components`") and a root `name`, `cwd` or `paths` ("unknown field `name`, expected `run`"), so every reader is upgraded before a repository uses either. In order:
+
+1. In each repository, look in `.atelier/config.toml` for a root check with an empty `run`, or two unnamed root checks whose `run` differ only in whitespace, and fix it. 0.11.0 refuses such a config.
+2. Tag the release on `master` (the human's; `v0.11.0`).
+3. On each host, pull `master` into the checkout that supplies the symlinked `skills/agent-factory/` and, in the same step, `cargo install --path crates/atelier-cli --locked`; `atelier --version` says 0.11.0. Records and hooks stay as they are. On this host the skill is already live from `master`; its two new sentences were written and reviewed to hold on a 0.10.0 binary.
+4. Rebuild the Desk server with `desk/service/install.sh` before any repository it serves opts in. Nothing it shows changed. The T3 Code extension needs no reinstall.
+5. Move each repository's CI pin to the tagged commit before that repository opts in. astromech's `ATELIER_REV` is `atelier-pv58`.
+6. Only then `atelier-oz72`, as an ordinary item in this repository: set `components = true`, delete both root `[[merge_check]]` entries in the same commit (each crate's descriptor runs the same two commands), update the two `AGENTS.md` sentences that describe today's state, and verify with `atelier check`, `atelier affected` and a live merge. The item carries this recommendation and the alternative.
+
+### Not done, and filed
+
+- `atelier-oz72` (`needs-human`): opt this repository in, after the rollout.
+- `atelier-w3cd` (`needs-human`): whether a branch may drop a component's checks by deleting, moving or renaming it.
+- `atelier-qnjx`: choose CI's jobs with `atelier affected` and delete `scripts/ci-jobs.sh`; blocked by `atelier-oz72`.
+- `atelier-4gdy`: `docs/product.md` does not state the two rules in item 2's first sentence or that diffs count hidden submodule pointers; `CHANGELOG.md` and `docs/design.md` do.
+- `atelier-cpfn`: `atelier merge` fails with a bare "invalid utf-8 sequence" on a branch holding a file name that is not UTF-8. It predates the mission and was found by a test for it.
+- Declined on purpose: changed paths are decoded lossily before glob matching, so a `?` over a non-UTF-8 byte can miss; the component's directory still matches.
+- Not attempted, as planned: Desk pages for components, a `components:` field on records, per-component review gates, build caching, `--json`.
