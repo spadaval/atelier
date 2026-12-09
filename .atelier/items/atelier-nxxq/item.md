@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-nxxq
 title: Add atelier affected and diff-derived component views in show and log
-status: open
+status: building
 mission: atelier-8sic
 labels: []
 priority: medium
 blocked_by:
 - atelier-g0o7
 - atelier-wtdg
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa2aae27c-71fa-43fe-b823-112281f40b60%3Adelegate-task%3Aa0b1ca92-6f45-486e-827a-00c87c71e4e9
 ready: null
 trivial: null
 caused_by: null
