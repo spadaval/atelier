@@ -133,6 +133,18 @@ These supersede section 5 where they differ. They are implemented in `atelier_co
 - A descriptor may not live under `.atelier/` (validation refuses it), so a descriptor can never merge as a record.
 - `watch` and `paths` globs starting with `./` or `/`, or ending in `/`, are refused at validation: Git reports root-relative file names, so they would match nothing.
 
+## Landed: `atelier-nxxq` (2026-12-08)
+
+This supersedes section 6 where they differ. Samples of every line are in the Report of `.atelier/items/atelier-nxxq/item.md`.
+
+- **`atelier affected`** with no revision calls `components::forecast`, the call `status` makes, so it names what `merge` would run now. With `<base> [<head>]` it calls `components::select` with `<base>`'s config and components plus those `<head>` adds. Output is one fact per line: `Changed paths:`, `Components:`, `Runs:`, `Skips:`, `Not run:` and a `Merge checks:` count. Every `Runs:` and `Skips:` value is the identity `ATELIER_SKIP` takes. A revision that names no commit, a missing config and an invalid catalog are refusals (exit 1); a Git failure is an error (exit 2); neither prints an empty answer. On a backlog or mission branch, or a head already in the base, it says there is nothing to forecast and exits 0.
+- **A branch is a records branch by `commands::records_branch`**, the one function `merge`, `submit` and `affected` ask.
+- **An item's change in Git is `atelier_core::footprint`.** `Merges::read` finds each merge on the base's first-parent line by its `Atelier-Merge:` trailer. `Work::of` takes an item's merge, else its unmerged branch's tip, else nothing. `Work::paths` is the merge against its first parent, or the branch since it forked. An item merged before the trailer existed has no footprint.
+- **`atelier show <item>`** prints `Components:` after `Blocked by:` when the base tip sets `components = true` and the item has a footprint: a started item's fork-point diff against the base tip's components and its branch tip's (ruling A), a merged item's merge diff against the base tip's components alone.
+- **`atelier log --component <name>`** keeps the actions of items whose footprint touches `<name>` in the base tip's catalog alone. History is read against today's components: a change to a directory before it joined the component counts, and one to a component's old directory before a move does not. It refuses an unknown name (listing the names) and a base without `components = true`, and conflicts with `--summary`.
+- **`Selection.touched`** holds the touched components' names, computed from the same catalogs the selection uses.
+- **Cost.** `log --all --component` on this repository adds about 1.1 s to `log --all` (one diff per item, no cache).
+
 ## Landed: `atelier-wtdg` (2026-12-08)
 
 The list of what it added is "What changed" and "For the later items" in `.atelier/items/atelier-wtdg/item.md`. What later items must know:

@@ -33,3 +33,22 @@ Round 3 was a conditional approval; its one condition (a message that said a ren
 One more ruling, made when merging `atelier-s74c` into the branch showed a rename-plus-reused-name branch was refused as two components of one name: a base component counts as kept only where the merged tree has the same name in the same directory (`Catalog::merging`). A branch that renames a component in place therefore runs its own descriptor's checks, not the base's. Accepted, because section 4 already lets a branch drop a base component's checks by deleting or moving its descriptor, the drop is reported in `status`, `merge` and the commit message, and the review brief shows the descriptor edit. An edit that keeps name and directory still runs the base's checks.
 
 Pace so far: 8 rounds for 3 items. The extra rounds on `atelier-s74c` and `atelier-wtdg` all traced to two contracts the plan left unstated (component identity across revisions; how a skip reason names a check). Both are now written in `architecture.md`, and the briefs for the remaining items name which existing function answers each question so nothing is computed twice.
+
+## 2026-12-08: rulings on `atelier-nxxq`
+
+Two rounds. Accepted as implemented, and now in `architecture.md` ("Landed: `atelier-nxxq`"):
+
+1. **A merged item's merge is found by its `Atelier-Merge:` trailer**, not by matching merge subjects. An item merged before the 2026-11-11 cutover has no footprint: no `Components:` line and no place in `log --component`. Here that is 194 of 316 items. Reason: subject matching is title matching, and a wrong footprint is worse than none.
+2. **`show` and `log --component` read different catalogs for a started item.** `show` follows ruling A and lists a component the branch adds; `log --component` reads the base tip's catalog alone and refuses that name until it lands. Reason: a filter needs one set of names for every item it walks.
+3. **`affected`'s `Components:` line follows ruling A**, so a component the branch deletes or moves is listed beside its `Not run:` line.
+4. **A backlog or mission branch has nothing to forecast**, and `affected` says so with exit 0, since `merge` runs no merge check for one.
+
+Round 1 found one thing: `affected` decided "is this a records branch" its own way, from a file in the checkout. The fix was to call `commands::records_branch`, which `merge` and `submit` use, and I had the implementer check every other decision on `affected`'s path for a second answer. None was found.
+
+## 2026-12-08: rulings on `atelier-8zsg`
+
+1. **`roles/reviewer.md` is unchanged, against my own brief.** I asked for a paragraph telling reviewers to read the Component standards section. `docs/product/agent-factory.md` forbids adding review guidance without eval evidence, and the implementer raised it. The guidance lives in the brief `atelier review` prints, and the new `component-standards` eval scenario is there for a later with-and-without comparison.
+2. **The skill names neither new command.** `skills/agent-factory/` is live from `master` on this host while installed binaries are 0.10.0, so it says only what is true on both.
+3. **The descriptors do not copy `scripts/ci-jobs.sh`'s `rust` catch-all.** A path outside every component (`scripts/x.sh`, `.atelier/workflow.yaml`, a CI workflow file) touches no component. `atelier-cli` and `atelier-desk` watch `crates/atelier-core/**`. No merge checks on `desk`, `t3-extension` or the evals, since none is fast enough to match today's `config.toml`.
+4. **`agent-factory-evals` does not watch `crates/**`.** Round 2 asked; I ruled no. Its test needs a built binary and is not a merge check, so the watch would only widen the review brief. The Report records the gap.
+5. **An unqualified "the base decides a component's checks" was found stale in the docs in round 1 and again in round 2.** I stopped line-by-line fixes and had the implementer search the whole change for every statement of who decides checks or standards, check each against the three cases, and list them in the Report. The promise itself is the human's to revisit: `atelier-w3cd` (`needs-human`) asks whether a branch should be able to drop a component's checks by deleting, moving or renaming it, which the shaping brief said it could not and the agreed architecture allowed.
