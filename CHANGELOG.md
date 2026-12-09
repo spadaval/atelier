@@ -19,16 +19,17 @@ which items touched a component. Without opting in, a root
 `[[merge_check]]` can now take a `name`, a `cwd` and `paths`, so a
 documentation change can skip a slow check.
 
-0.11.0 changes no record format. It reads a 0.10.0 repository's records,
-configuration and hooks as they are, and writes nothing an older reader
-cannot read. A person editing `.atelier/config.toml` is what makes a
-repository unreadable to an older reader. Setting `components = true`, or
-giving a root check a `name`, `cwd` or `paths`, makes a 0.10.0 binary
-refuse the config for every command, `status`, `list` and `check`
-included, with exit 2: "unknown field `components`, expected one of ..."
-or "unknown field `name`, expected `run`". The Desk server reads the
-config through the same code. A 0.10.0 reader refuses outright, so it
-never merges without the checks a component holds. Upgrade every reader
+0.11.0 changes no record format. It reads the existing records and uses
+the existing hooks. Before upgrading, fix the legacy root-check
+configurations listed below. It writes nothing an older reader cannot
+read. Using the new configuration keys makes a repository unreadable to an
+older reader. Setting `components = true`, or giving a root check a
+`name`, `cwd` or `paths`, makes a 0.10.0 binary refuse the config:
+`status` and `list` exit 2, and `check` reports the problem and exits 1.
+They say "unknown field `components`, expected one of ..." or "unknown
+field `name`, expected `run`". The Desk also cannot read the repository
+and reports its error through the API. A 0.10.0 reader refuses outright,
+so it never merges without the checks a component holds. Upgrade every reader
 of a repository before it uses either.
 
 ### What changes in a repository that has not opted in
@@ -42,11 +43,12 @@ of a repository before it uses either.
   reading goes on after its colon.
 - A root check whose `run` is empty or only whitespace, or two unnamed root
   checks whose `run` differ only in whitespace, now make the config
-  invalid. 0.10.0 accepted both. Every 0.11.0 command, and the Desk, then
-  refuses the repository with exit 2, saying "merge_check 1: `run` is
-  empty" or "merge_check 2: `cargo test` names another check too, so
-  ATELIER_SKIP could not tell them apart". Two unnamed checks with a
-  byte-identical `run` stay allowed.
+  invalid. 0.10.0 accepted both. 0.11.0 then refuses the config: `status`
+  and `list` exit 2, and `check` reports the problem and exits 1. They say
+  "merge_check 1: `run` is empty" or "merge_check 2: `cargo test` names
+  another check too, so ATELIER_SKIP could not tell them apart". The Desk
+  also cannot read the repository and reports its error through the API.
+  Two unnamed checks with a byte-identical `run` stay allowed.
 - `atelier check`, the pre-commit hook and `atelier merge` validate every
   `atelier-component.toml` present, whether or not `components` is set.
   They refuse one at the repository's root or under `.atelier/`. With valid
@@ -117,8 +119,7 @@ order:
   A check's `paths` only narrow it within the component. A change to
   `.atelier/config.toml` runs every check, and a change to a descriptor
   runs all of that component's. When nothing is selected, `merge` checks
-  nothing out and says `0 merge checks ran (N skipped: no matching files
-  changed)`.
+  nothing out.
 - Which descriptor decides a component's checks depends on what the branch
   did to it. Edited in place, keeping its name and directory, it runs the
   base tip's checks, so editing a descriptor cannot loosen them. Moved,
