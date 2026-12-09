@@ -318,7 +318,7 @@ fn checked_merge(
     if !records && !selection.selected().is_empty() {
         let checkout = MergedCheckout::add(root, &commit)?;
         // What the reason names is read once, against every identity of
-        // this merge, so one written inside a longer one is not named.
+        // this merge, since which one a place in it names depends on all.
         let named = skip.naming(&selection.identities);
         let run = |check: &Check, setup: bool| {
             run_named(&checkout.path, check, setup, (id, base), (skip, &named))

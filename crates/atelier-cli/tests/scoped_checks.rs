@@ -1173,6 +1173,32 @@ fn merge_reports_every_outcome_apart_in_its_output_and_its_commit() {
 }
 
 #[test]
+fn a_scoped_policy_lists_what_passed_even_where_this_merge_selected_every_check() {
+    // Components unset, but the root checks have `paths`, so the policy is
+    // past 0.10.0's: its outcome list is said, though both checks ran.
+    let scratch = approved(
+        |root| {
+            let config = check("passed", "true", "paths = [\"desk/**\"]\n")
+                + &check("failed", "false", "paths = [\"desk/**\"]\n");
+            append(root, ".atelier/config.toml", &config);
+        },
+        |root| write(root, "desk/file", "file\n"),
+    );
+    let root = scratch.root();
+    let run = merge(&root, Some("failed: expected flaky"));
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains(&format!(
+            "Ran 2 merge checks on the merged tree; 1 passed: `passed`.\n\
+             Merged {ID} into main with merge commit {}; it is done.\n",
+            tip(&root)
+        )),
+        "{}",
+        run.stdout
+    );
+}
+
+#[test]
 fn a_descriptor_under_the_records_directory_is_refused() {
     let problem = ".atelier/notes/atelier-component.toml: a component's descriptor cannot sit under .atelier/: that directory holds the records and config.toml, and no component";
     // By `atelier check` in the checkout.

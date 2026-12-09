@@ -175,7 +175,8 @@ fn with_components_off_only_root_checks_are_selected_but_descriptors_are_still_v
         .unwrap()
         .unwrap();
     assert_eq!(chosen(&selection), (vec!["rust"], vec![]));
-    assert!(!selection.components_enabled);
+    // Its `name` and `paths` go past what 0.10.0 could hold.
+    assert!(selection.extended);
 
     write(
         repo,

@@ -2472,11 +2472,11 @@ pub fn not_merged(base: &str) -> String {
 /// `outcomes`, what became of each: those that ran and which of them
 /// passed (the last line says which failed or did not run); those it
 /// skipped since no file they watch changed; and the components whose
-/// checks did not run because the branch removed them. With components off
-/// and nothing skipped, it says what it always has.
+/// checks did not run because the branch removed them. A policy 0.10.0
+/// could hold ([`Selection::extended`] is false) is said as it always was.
 pub fn checks_ran(base: &str, selection: &Selection, outcomes: &[CheckOutcome]) -> String {
     let all_passed = outcomes.iter().all(|o| matches!(o.result, Ran::Passed));
-    if !selection.components_enabled && selection.skipped.is_empty() {
+    if !selection.extended {
         return match all_passed {
             false => String::new(),
             true => checks_passed(base, selection.root.len()),

@@ -63,8 +63,11 @@ pub struct Gone {
 pub struct Selection {
     /// The paths the merge changes, which chose the checks.
     pub changed: Vec<String>,
-    /// Whether the base tip's config sets `components = true`.
-    pub components_enabled: bool,
+    /// Whether the base tip's policy goes past what 0.10.0 could hold: it
+    /// sets `components`, or a root check has a `name`, `cwd` or `paths`.
+    /// Only a policy that does not is reported in 0.10.0's words, whatever
+    /// one merge selects.
+    pub extended: bool,
     pub root: Vec<Check>,
     pub components: Vec<ComponentChecks>,
     /// The identities of the configured checks not selected, root checks
@@ -178,7 +181,7 @@ fn choose(
         .collect();
     let mut selection = Selection {
         changed,
-        components_enabled: config.components,
+        extended: extended(config),
         root: root_checks,
         components: Vec::new(),
         skipped: Vec::new(),
@@ -239,6 +242,12 @@ fn choose(
         })
         .collect();
     Ok(Ok(selection))
+}
+
+fn extended(config: &Config) -> bool {
+    config.components
+        || (config.merge_checks.iter())
+            .any(|check| check.name.is_some() || check.cwd.is_some() || !check.paths.is_empty())
 }
 
 fn component_check(component: &Component, check: &MergeCheck) -> Check {
