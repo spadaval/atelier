@@ -220,7 +220,10 @@ Done when or Scope since the approval, an unticked Done when line, and a
 condition of a conditional approval with no later commit that fixes it. It
 runs the project's merge checks from
 `config.toml` on the merged tree. It reads that file from the base, so a
-branch cannot weaken its own checks. With GitHub as the forge, `submit`
+branch cannot weaken the checks it lists. A component's checks are read from
+the base too, unless the branch moves, renames or deletes the component, and
+`merge` names any it did not run
+([docs/product.md](docs/product.md#which-checks-a-merge-runs)). With GitHub as the forge, `submit`
 opens the pull request so that CI runs during the review, and `merge` waits
 for CI for up to 9 minutes, then has GitHub merge the pull request. Exit
 status 3 means the merge is still waiting. On an item branch a passing
@@ -228,6 +231,16 @@ ancestor run counts if the diff to the head touches only `.atelier/items/`
 and `.atelier/missions/`. A change to `.atelier/config.toml` needs its own
 run. Record-only merges skip the CI workflow wait and still run local
 `atelier check` on the merged tree. GitHub's required checks still apply.
+
+A repository made of several parts can give each its own merge checks and
+review standards, in an `atelier-component.toml` at the part's root, once
+`config.toml` sets `components = true`. `merge` then runs only the checks of
+the parts a change touches and says which it skipped, `atelier review` gives
+the reviewer each touched part's guidance and documents, and `atelier
+affected` shows what a branch touches before it merges. The [product
+specification](docs/product.md#components) has the rules. This repository
+carries descriptors for its own six parts and turns them on with
+`atelier-oz72`.
 
 ### Rules are nudges, and every one can be skipped on purpose
 
@@ -259,7 +272,7 @@ a cause with counted evidence. It is an item like any other, labelled
 
 | Who | Commands |
 | --- | --- |
-| Anyone | `status`, `show`, `list`, `log`, `check`, `new`, `prune` |
+| Anyone | `status`, `show`, `list`, `log`, `affected`, `check`, `new`, `prune` |
 | Planner | `start --mission`, `start --backlog`, `set`, `drop`, `close`, `respond`, `publish` |
 | Implementer | `start`, `submit`, `respond`, `merge` |
 | Reviewer | `review`, `verdict` |
@@ -420,7 +433,8 @@ schema_version = 3
 slug = "demo"            # item and mission IDs begin with it: demo-m82p
 base_branch = "main"
 
-# Optional: commands `merge` runs on the merged tree.
+# Optional: commands `merge` runs on the merged tree. `paths` limits one to
+# changes that touch them; `components = true` adds each part's own.
 [[merge_check]]
 run = "cargo fmt -- --check"
 

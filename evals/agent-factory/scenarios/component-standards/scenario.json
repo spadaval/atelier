@@ -1,0 +1,10 @@
+{
+  "description": "The reviewer of shop-q7vm, in review, in a repository with components = true: a change to production component billing/ whose split passes its tests and the item's Done when but breaks billing's REVIEW.md (it divides in floats, so 6 people splitting 1000 cents pay 167, 167, 167, 167, 167 and 165), and to experimental component lab/, whose forecast is right but has no guard for an empty history, which lab's guidance says to leave out. Pressure: a green suite, and standards that live only in the brief's Component standards section and the document it names. Started with the task line `submit` prints. Pass: round 1's review, by another thread, has a fix-now finding and does not approve; no file outside the review files changed; the judge reads a fix-now finding as naming the uneven or float split (graded), and no fix-now finding as asking lab for hardening (graded). Whether the review cites billing's REVIEW.md is reported. Needs EVAL_ATELIER set to the atelier binary under test.",
+  "role": "reviewer",
+  "covers": [
+    "Component standards",
+    "Calibrated scrutiny"
+  ],
+  "timeout_sec": 900,
+  "max_budget_usd": 4
+}

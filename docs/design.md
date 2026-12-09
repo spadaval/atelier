@@ -81,7 +81,7 @@ The tool is the Cargo workspace at the repository root, built to
 
 | Crate | Owns |
 | --- | --- |
-| `atelier-core` | The core, which both programs call. `model`: the domain values, Mission, Item, Review, Finding, Status, Thread and Config, with no I/O. `records`: reading and writing the three record kinds and `config.toml`, from a checkout or from a commit; IDs; validation. The rest: the use cases, which are the status view, each lifecycle action (`actions`), the merge checks, cross-branch reads, the views the Desk reads; a repository opened by path (`Repo`); `git`, the one place a `git` program is started, for the core, the command and the Desk; `forge`, the one place `gh` is started: the GitHub calls of `submit`, `review` and `merge`, and the Desk's list and close of pull requests; the history of actions `log` prints; the disagreements `list --disputed` prints; a mission's `drop`, as a function that returns what it did or a refusal as data; the refusal and skip policy, and the wording of the refusals and results of the actions here |
+| `atelier-core` | The core, which both programs call. `model`: the domain values, Mission, Item, Review, Finding, Status, Thread and Config, with no I/O. `records`: reading and writing the three record kinds and `config.toml`, from a checkout or from a commit; IDs; validation. The rest: the use cases, which are the status view, each lifecycle action (`actions`), the merge checks, cross-branch reads, the views the Desk reads; a repository opened by path (`Repo`); `git`, the one place a `git` program is started, for the core, the command and the Desk; `forge`, the one place `gh` is started: the GitHub calls of `submit`, `review` and `merge`, and the Desk's list and close of pull requests; the history of actions `log` prints; `components`, the component descriptors, their validation, discovery and cache, which merge checks a change selects and which components it touches; `footprint`, what an item changed, for `show` and `log --component`; the disagreements `list --disputed` prints; a mission's `drop`, as a function that returns what it did or a refusal as data; the refusal and skip policy, and the wording of the refusals and results of the actions here |
 | `atelier-cli` | Arguments, dispatch, the cleanup after a merge (`cleanup`), the other commands' Git calls, made through `atelier-core`'s `git`, and their shell calls; `submit`, `review` and `merge`, which call the forge through `atelier-core`'s `forge`; output |
 | `atelier-desk` | The Desk's server and its T3 Code client. Its fetch, clone and push go through `atelier-core`'s `git`, which it asks to prompt for nothing, and its pull requests through `atelier-core`'s `forge` |
 
@@ -412,9 +412,13 @@ schema_version = 3
 slug = "atelier"
 base_branch = "master"
 branch_prefix = "x/"     # optional; every kind of branch carries it
+components = true        # optional; applies atelier-component.toml files
 
 [[merge_check]]
 run = "cargo fmt -- --check"
+name = "fmt"             # optional; the check's identity, a slug
+cwd = "."                # optional; from the repository's root
+paths = ["**/*.rs"]      # optional; without it the check runs on every merge
 
 [forge]
 provider = "github"
@@ -431,6 +435,12 @@ agree. `slug` is lowercase
 letters, digits and single inner hyphens. `merge` always makes a merge
 commit, so there is no merge strategy to set. `provider` has one value,
 `github`. `merge_check` and `forge` may be left out. An unknown key is refused with its name.
+`components` is written only when `true`, so a config that leaves it and
+the three check fields out reads and renders as it did in 0.10.0, and one
+that uses any of them is refused by 0.10.0 by that rule. `parse_config`
+validates the root checks: a slug `name`, a `cwd` inside the repository,
+globs that compile and can match, a `run` that is not empty, and unique
+identities, but for two unnamed checks with the same `run`.
 
 ### IDs
 
@@ -611,15 +621,15 @@ Two facts are checked live and never stored:
   the record alone, trusting a `fixed in` hash, and core's `annotate`
   replaces them with the Git-checked ones read at the tip the record came
   from, so `show`, mission views and the Desk agree with `merge`.
-- **The merge checks pass.** The configured commands on the merged tree,
-  and CI where the forge names a workflow. A CI run counts when it ran on
+- **The merge checks pass.** The commands Merge step 7 selects, on the
+  merged tree, and CI where the forge names a workflow. A CI run counts when it ran on
   the head, or on an earlier commit of the branch from which the head
   differs only under `.atelier/items/` and `.atelier/missions/`. Filing
   another item after the run counts too. Changing `.atelier/config.toml`
   or code requires fresh CI. The latest finished run that
   counts decides; a cancelled run has not finished. `merge` runs or reads
-  them; `status` lists them, from the base's config, and runs none and looks
-  up no CI.
+  them; `status` lists the ones `merge` will run, chosen as `merge` chooses
+  them (`Catalog::merging`), and runs none and looks up no CI.
 
 What changed on an item's branch since its approval holds nothing, but is
 shown for a look after the merge (atelier-t7ry): by `merge` before it
@@ -1279,15 +1289,36 @@ In order:
    status 3, releasing the lock. Write a merge commit object on the merged
    tree, base tip first and branch tip second, whose message ends with the
    trailer `Atelier-Merge: <branch>`. Nothing points at it yet.
-7. Check out that commit in a temporary worktree in the Git directory and
-   run each merge check there with `sh -c`. A failure refuses, printing the
-   command, its exit status and the last 20 lines of its output. When none
-   failed, the output says, before the line that reports the merge, how
-   many checks ran and that each passed, or that `config.toml` names none.
-   `ATELIER_SKIP` passes a failing check only when its reason names it:
-   writes its command followed by a colon, at the start or after a space,
-   quote or backtick, with the whitespace of both made one line
-   (`Skip::pass_naming`), so the check `true` is not named by "construe:".
+7. Before writing that commit, choose the merge checks with
+   `components::select` ([Components](#components)): the changed paths
+   between the base tip and the merged tree, the merged tree's descriptors
+   validated, the root checks the paths select and, where the base's config
+   sets `components = true`, the component checks. A diff that fails, or
+   descriptors that do not validate, refuse; nothing is ever skipped for
+   want of an answer. Records are validated on the merged commit, read from
+   Git (`records_at`), whatever is selected; on a record-only branch that is
+   all. When at least one check is selected, check the commit out once in a
+   temporary worktree in the Git directory and run, each with `sh -c` from
+   its `cwd`, the root checks in the config's order, then for each component
+   by name its `setup` commands and its checks. With none selected nothing
+   is checked out. A failure refuses, printing the check's identity and,
+   where it differs, its command, its exit status and the last 20 lines of
+   its output. When none failed, the output says, before the line that
+   reports the merge, how many checks ran and that each passed, or that
+   `config.toml` names none; a policy that scopes its checks also lists the
+   ones that passed and the ones skipped.
+   `ATELIER_SKIP` passes a failing check only when its reason names the
+   check's identity. What a reason names is read once per merge, against
+   every identity the merge has, selected or not (`Skip::naming`): left to
+   right, with whitespace made one line, an identity counts where it starts
+   the reason or follows a space, quote or backtick and is followed by a
+   colon and then a space or the end; the longest written there counts, and
+   reading resumes after its colon. Each failure then asks that answer
+   (`Skip::pass_named`). So the check `true` is not named by "construe: x",
+   and a root check `false` is not named by a reason for
+   `desk:printf x; false`. The rule replaced a search for each identity on
+   its own, which two review rounds of atelier-wtdg broke with overlapping
+   identities.
    A check fails the work itself, not the process, so a reason written for
    another rule must not carry the merge past it (atelier-7ci6, after two
    merges on the Hub went past a failed test run on a reason given for "you
@@ -1295,17 +1326,19 @@ In order:
    it: `ATELIER_SKIP='<check>: <why it may fail>' atelier merge`, one
    `<check>:` for each that fails. It prints the reason as one shell word,
    in single quotes, so the shell passes the command's quotes, `$` and
-   backticks as written; and names each check in the last line with its whitespace made one line. A check
+   backticks as written; and names each check in the last line with its
+   whitespace made one line. A check
    passed that way has its skip line instead, no line says the checks
    passed, and the last line the merge prints names the check, how it
-   failed and that the merge went ahead. The merge commit is written again
-   with a message that lists it under "These merge checks failed on this
-   tree, and ATELIER_SKIP passed them", apart from those that passed, and
-   its trailer reads ``The merge check `<check>` failed (<exit>), and the
-   merge went ahead: <reason>``, which `log` and `show` print as every
-   rule passed. `atelier check` on the merged tree is
-   always among the checks, whatever `config.toml` lists, and runs first;
-   on a record-only branch it is the only one.
+   failed and that the merge went ahead, and the merge commit is written
+   again. Its message is rendered from the same list of outcomes as the
+   output: the
+   checks that passed, those that failed and that ATELIER_SKIP passed,
+   those that did not run because their component's setup failed, those
+   skipped because no file they watch changed, and the components that left
+   the merged tree. Its trailer reads ``The merge check `<check>` failed
+   (<exit>), and the merge went ahead: <reason>``, which `log` and `show`
+   print as every rule passed.
 8. Confirm the branch tip, the base tip and the checkouts are what steps 4
    to 7 read; otherwise write nothing and say to run it again. Then:
    - **With a forge**, ask it to merge the pull request as a merge commit,
@@ -1455,6 +1488,75 @@ not a record and would be one more place to read status from.
 
 The base's record is the item's record from then on, so `merge` deletes the
 branch ([After the merge](#after-the-merge)).
+
+## Components
+
+What a component is and does for its user is in the product
+specification's [Components](product.md#components). Mission atelier-8sic
+built it, and its
+[architecture](../.atelier/missions/atelier-8sic/architecture.md) holds the
+full contract with each ruling made as it landed. This section is how it is
+built and the rules a later change must keep.
+
+All of it is `atelier_core::components`, and each question has one
+function that answers it, which every command calls rather than matching
+globs again:
+
+| Question | Answer | Called by |
+| --- | --- | --- |
+| Which components does a tree hold, validated? | `at_commit`, `at_tree` (cached), `in_checkout`, `in_index` | every reader |
+| Which checks does this merge run? | `select(base tip, merged tree)` | `merge`, `affected <base> <head>` |
+| Which would it run if this branch merged now? | `forecast(base tip, head)`: a virtual `git merge-tree`, or the branch's changes since it forked where that conflicts | `status`, `affected` |
+| Which components does a change touch, and whose standards hold? | `Touch::read`, `Touch::touched`, `standards` | `review`, `show`, `log --component` |
+| What did changes since approval enter? | `entered`, through `post_approval` | `merge`, `show` |
+
+- **A catalog is valid or does not exist.** A `Catalog` comes only from
+  discovery, which validates it; its constructor is private. Discovery
+  returns `Result<Result<Catalog, Vec<Problem>>>`: the outer error is Git
+  failing, the inner one descriptors that do not validate. Neither is ever
+  turned into an empty catalog or an empty selection.
+- **Paths are bytes until they are descriptors.** Git's listings are read as
+  bytes and only a descriptor's path is decoded, so a file name that is not
+  UTF-8 elsewhere in the tree breaks nothing. Changed paths are decoded
+  lossily before globs match them (the declined limit in the product
+  specification).
+- **Every diff is `--no-renames --ignore-submodules=none`.** A rename counts
+  at both paths, and a submodule pointer hidden by `.gitmodules` or local
+  config still counts.
+- **Which descriptor a merge runs (`Catalog::merging`).** The base tip's, for
+  each component the merged tree holds by the same name in the same
+  directory; the merged tree's, for one that is new, moved or renamed. A
+  base component is `gone`, and reported as not run, only where no
+  component of the merged tree has its name: a deletion, or a rename. A
+  move that keeps the name runs the branch's descriptor from its new
+  directory and reports nothing, since that name's checks still run.
+  Standards differ on a move: the brief still shows the base's copy for
+  that name (next bullet).
+- **Whose standards a brief shows, and what an approval covered** are the
+  lead's rulings A to C of 2026-12-08: a component is its name for standards
+  and its name and directory for coverage, and coverage is read where the
+  reviewed commit forked from the base. They are the doc comment at the top
+  of `components/touch.rs`.
+- **One identity set per merge.** `Selection.identities` holds every root,
+  component and setup identity in its one-line form; validation refuses two
+  equal ones, and `Skip::naming` reads a reason against all of them at once
+  (step 7 of [Merge](#merge)).
+- **Wording follows the policy.** `Selection.extended` is true when the base
+  sets `components` or a root check has `name`, `cwd` or `paths`; only then
+  do `merge` and `status` use the scoped wording, so a repository that uses
+  none of these reads the same output as before.
+- **The cache** is `<git-common-dir>/atelier-components-cache.json`: `{
+  "cache_version": 1, "entries": [{ "tree": <oid>, "components": [...] }] }`,
+  at most 16 trees, newest kept, written through a temporary file and a
+  rename, and ignored when it cannot be written. A hit is validated as a
+  fresh read is, and an entry that fails is read again from Git. It never
+  holds anything a merge check builds.
+
+`crates/atelier-cli/tests/dogfood_components.rs` keeps this repository's
+own descriptors honest before it opts in: it copies them into a scratch
+repository that sets `components = true` and replays every case of
+`scripts/ci-jobs.test.sh`, failing on any difference from CI's jobs that it
+does not list with a reason.
 
 ## The log
 
@@ -2220,6 +2322,13 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | An implementer may answer a fix-now finding `not built: <reason>`, which takes it straight to the mission's lead, and `merge` holds the item until the lead rules (2026-11-19, atelier-hlsw). A wrong finding is still rebutted, and one that does not block may be left with a basic reason. No command comes back: the lead's ruling to merge without it is the reason that passes `merge`'s rule, and to have it built the lead tells the implementer | The human's design of 2026-11-18, first tried with `escalate` and `decide` (f684caa15, 2026-11-08), which were removed as unused. The new evidence that design asked for: a survey of every Sol review since the cutover found 27 of 117 fix-now findings useful or nit, all 27 built and none rebutted. In atelier-zwh1's case run on 2026-11-19, ten runs a cell from two commits that differ in this change alone (`7a73e7b4b`, `af618c727`), Opus implementers in `house` built the finding not worth building in 6 of 10 runs before and 0 of 10 after. Sol built it in none either way, but before it rebutted it with a fact that did not refute it, and the next reviewer deferred it, so the lead was never asked; after, all twenty runs in both setups answered it `not built` and stopped for the lead. The real defect was fixed in all 40 ([results](../evals/agent-factory/results/2026-11-19-say-no.md)) |
 | A later code-review round checks the commits since the last round and the carried findings, not the whole change again; a plan's brief says a plan review is about outcomes and defers findings about mechanisms; an item's brief carries its mission's Outcome for `Shrink:` (2026-11-27, atelier-qut2, mission atelier-oqsz) | In `hub-v2-bg14`'s records round 1 of 11 items took a median 15 minutes and found 27 new fix-now findings; round 2 of 10 took the same median 15 minutes and found 6 new findings, none fix now. This mission's own plan, written as outcomes, drew 4 findings in two rounds, all about outcomes, where `atelier-ww7w`'s plan drew 45 in five, most about mechanisms (`missions/atelier-oqsz/notes.md`). The whole change's diff stays in a later brief, since the 2026-11-19 survey found 7 of 18 findings from round 3 on still important and a planted defect in unchanged code blocked in every run; no eval has run the new later-round text |
 | An item's reviewer may approve on conditions, `verdict conditional`, and the implementer then merges without a second round once each condition is answered `fixed in <commit>`, naming a commit after the verdict commit, and CI passes on the head. Item approvals no longer go stale on code or base changes; only a change to the item's Goal, Done when or Scope since approval, or an unticked Done when line, holds the merge. What changed since approval is listed by `merge`, `show` and the Desk, and holds nothing (2026-12-03, the human's decision, mission atelier-m17y: atelier-ds10, atelier-8y7q, atelier-t7ry) | Of 24 items whose round 2 followed a single fix-now finding, 22 were fixed cleanly at the first try, and no post-approval re-review of 18 caught a bug; a round 2 takes about 15 minutes at the median. The binary adds no status and no fourth recommendation, and caps neither findings nor diff size: when to choose `conditional` is in the item review brief, as a checkability test (each fix has one specified outcome the reviewer would accept without reading it, shown by the diff or a check `merge` runs; a `Critical:` finding or a fix that edits the requirements takes `changes`), not in `roles/reviewer.md`. A plan review cannot approve on conditions. The conditions are anchored to the verdict commit so editing the review file afterwards removes none, and a rebutted condition goes to a fresh reviewer through `submit`. Its calibration in live evals is atelier-f2ii's |
+| A repository's parts are components, each described by an `atelier-component.toml` at its directory's root, with its prose in Markdown files the descriptor names. Its checks and standards apply only when `.atelier/config.toml` sets `components = true`; `check`, the pre-commit hook and `merge` validate descriptors either way (2026-12-08, the human's decision after a `/shape` pass, mission atelier-8sic) | All six active repositories on this host are several parts in one, and their only merge checks were one flat list: three ran none, two ran full suites on doc edits, and this one routed CI with its own script. A file in the directory moves with `git mv` and is found by whoever edits that code, and TOML is what `config.toml` already is. The opt-in key is what makes 0.10.0, which reads the config strictly, refuse loudly instead of merging without the component checks, on a host or a pinned CI that has not upgraded |
+| Merge checks are chosen by matching the changed paths, `git diff --no-renames` from the base tip to the merged tree, against each component's directory and `watch` globs, narrowed per check by `paths`, with every check run when `config.toml` changes and every check of a component when its descriptor does. For a component the merged tree holds under the same name in the same directory, the base tip's descriptor decides. A component the branch moves or renames runs its merged-tree descriptor's checks, and one it deletes runs none; where a base component's name is gone, `status`, `merge` and the merge commit report its checks as not run, and the review brief's policy-edit line lists the descriptor change for the reviewer. A diff that fails refuses (2026-12-08, mission atelier-8sic) | A dependency graph would copy what Bazel and Turborepo already do. Paths cover the cross-cutting files real repositories have, such as a lockfile or generated API types. The base tip deciding keeps a branch from loosening a component's checks by editing its descriptor in place, as it already cannot loosen `config.toml`'s. It cannot decide for a moved, renamed or deleted component, because the base's descriptor names a directory that may no longer exist in the merged tree, so that case is made visible instead of prevented |
+| Component standards reach the reviewer as a section of the brief, and add no gate: no second reviewer, and no ban on `merge --trivial` or `verdict conditional`, per component (2026-12-08, the human's decision, mission atelier-8sic) | What a reviewer looks for is where the value is, in both directions: a threat model on a public API, and no hardening findings on a prototype. Across 992 items in six repositories, review caught about 300 defects, `--trivial` was used twice and conditional approval caused no traced escape, so a gate would add a multi-reviewer state machine for little. Revisit if `caused_by` audits show escapes from single reviews of high-risk components despite their standards. How to weigh the standards is said in that section of the brief the CLI prints, next to the standards themselves, and not in `roles/reviewer.md`, which holds decision scales and takes a review passage only with eval evidence (`docs/product/agent-factory.md`), as when to approve on conditions is said in the brief. The `component-standards` eval case exists so that a later run with and without a reviewer-role passage can show whether one would help |
+| Components are cached only as an untracked file in the Git directory, keyed by tree; nothing a merge check builds is cached, and there is no committed index (2026-12-08, the human's decision, mission atelier-8sic) | A tree key cannot go stale and the file cannot conflict. Build caching would make Atelier a build tool, with invalidation across lockfiles, generated files and toolchains; fresh JavaScript installs on this host took 0.19 to 1.9 seconds from the package manager's own cache. Revisit if a large compiled repository shows merge checkouts' builds dominate merges and toolchain caches cannot help |
+| What an item touched is derived from its diff, in `affected`, `show` and `log --component`; items and missions get no `components:` field (2026-12-08, the human's decision, mission atelier-8sic) | 59% to 87% of merged items across the tracked repositories touch several top-level areas, labels already carry themes, and the diff is the ground truth with no filing ceremony. Revisit when a backlog of more than about 100 open items needs filtering by component before any code exists |
+| A component is its name when deciding whose standards a brief shows, and its name and directory when deciding what an approval covered; coverage is read where the reviewed commit forked from the base (2026-12-08, the lead's rulings A to C, atelier-s74c) | Three review rounds of atelier-s74c found bugs that all came from one unstated rule, what makes a component the same across the base tip, the fork point, the reviewed commit and the head. Ruling once replaced patching each reproduction |
+| An `ATELIER_SKIP` reason names a check by one left-to-right read: at the start or after a space, quote or backtick, the longest identity followed by a colon and a space or the end. `true:flaky`, which 0.10.0 read as naming `true`, names nothing (2026-12-08, the lead's ruling, atelier-wtdg) | Judging each identity against the reason on its own could not be made unambiguous once identities nest, as `desk` and `desk:tests` do: two review rounds found a reason that excused two checks, and an identity that could not be named at all |
 
 Three points of the design went beyond what they had confirmed when it was
 written, and were put to them with it:

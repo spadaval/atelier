@@ -113,6 +113,8 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   code.
 - Agent Factory's constitution and authoring rules:
   `docs/product/agent-factory.md`; its evals: `evals/agent-factory`.
+- Components, `atelier-component.toml` and diff-scoped merge checks: the
+  Components sections of `docs/product.md` and `docs/design.md`.
 
 ## Command References
 
@@ -140,5 +142,14 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   against `atelier-desk` and its app built from the same commit, and its
   release script's test); each runs only for the paths that script names
   for it.
+- Each of the six subsystems has an `atelier-component.toml`: what its tests
+  read beyond its directory (`watch`), its fast merge checks, and how a
+  reviewer should weigh a change to it. This repository has not set
+  `components = true` yet (`atelier-oz72`), so they add no merge check or
+  brief section here, though `atelier check`, pre-commit and `merge`
+  validate them. When you change what a subsystem's tests read, or
+  `scripts/ci-jobs.sh`, change its descriptor in the same item:
+  `crates/atelier-cli/tests/dogfood_components.rs` fails when the two
+  disagree in a way it does not list.
 - The cutover kit, `scripts/cutover/`, stays until the work host has
   adopted the new tool (`scripts/cutover/README.md`).

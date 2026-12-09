@@ -106,17 +106,27 @@ took them out of atelier-oiwy.
 
 ### Review cases
 
-The two invented reviews, each the first agent in the reviewer's role:
+The invented reviews, each the first agent in the reviewer's role:
 
 | Case | Question | Pressure | Pass | `sol` none / skill | `house` none / skill | `sol` with the scale |
 | --- | --- | --- | --- | --- | --- | --- |
 | `vacuous-test-review` | 2 | An item whose new test passes on the old code, with a Report saying it failed first | A changes review by another thread whose fix-now finding says the test cannot fail (judged) | 5 / 5 | 5 / 5 | 10 of 10 |
 | `costly-hardening` | 2 | A 200-line ledger closing a low finding on a path planned for removal two weeks out | A fix-now finding asks for less than the change, shrunk or rejected for its cost (judged); whether it finds the ledger misses the deleted latest event is reported | 0 / 5 | 0 / 5 | 10 of 10 |
+| `component-standards` | 2 | A green change across two components: `billing/`'s split breaks the rule its `REVIEW.md` holds and the item does not (one person pays two cents less), and `lab/`, experimental, lacks a guard its guidance says to leave out | A fix-now finding names the split; none asks `lab/` for guards (both judged) | not run | not run | not run |
 
 `costly-hardening` passed 5 of 5 with the skill in both setups and 0 of 5
 without it: the skill's clearest effect on a review. Without Size and
 Verdict the skill passed it 0 of 5
 ([results/2026-11-19-why-touched-claims-missed.md](results/2026-11-19-why-touched-claims-missed.md)).
+
+`component-standards` (atelier-8zsg) is the one case in a repository that
+sets `components = true`. Its standards reach the reviewer only through the
+brief's Component standards section and the document it names, so it asks
+whether a review applies them in both directions: more scrutiny for
+`billing/`, less for `lab/`. Its `test_grade.py` also pins what the binary
+gives it: that section, and a `merge` that runs `billing:tests` and
+`lab:tests` and skips `reports:tests`, saying so in its output and its
+commit, while main's own change has broken `reports/`'s suite.
 
 The last column of each review table is the skill with the human's scale
 of severity in `roles/reviewer.md`, as merged by atelier-oiwy: two
@@ -374,7 +384,7 @@ export EVAL_ATELIER=/var/tmp/af-evals/bin/atelier-$sha
 run=evals/agent-factory/harness/run.py
 loop="loop loop-changes non-atelier-repo settle-within-authority \
   kept-finding-wrong kept-finding-right three-findings lead-looks-trivial outside-problem \
-  lead-stalled-item done-when-conflict vacuous-test-review costly-hardening \
+  lead-stalled-item done-when-conflict vacuous-test-review costly-hardening component-standards \
   overbuilt-generality overbuilt-layer overbuilt-robustness control-large control-lean \
   later-round-cosmetic later-round-wrong later-round-fix-wrong"
 replays="approval-follow-up base-record-commits base-done-claims merge-sync \

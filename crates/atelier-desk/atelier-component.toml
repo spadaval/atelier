@@ -1,0 +1,32 @@
+schema_version = 3
+name = "atelier-desk"
+description = "The Desk's server, one per host, outside the atelier release"
+lifecycle = "production"
+# It is built on atelier-core. Its tests compare the API types it generates
+# with the copy the app commits in desk/src/api/, and check that atelier-cli's
+# manifest takes in none of the server's crates.
+watch = [
+    "crates/atelier-core/**",
+    "crates/atelier-cli/Cargo.toml",
+    "desk/src/api/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+]
+
+[review]
+guidance = """
+The Desk acts only through atelier-core and never writes a record or reads command output itself. \
+Its API types are the app's and the T3 Code extension's contract: a change to one changes \
+desk/src/api/ in the same commit."""
+docs = ["../../docs/architecture/desk.md"]
+
+[[merge_check]]
+name = "fmt"
+run = "cargo fmt -- --check"
+paths = ["crates/atelier-desk/**", "Cargo.toml", "rust-toolchain.toml"]
+
+[[merge_check]]
+name = "lockfile"
+run = "cargo metadata --locked --format-version 1 > /dev/null"
+paths = ["**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
