@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-8sic
 title: 'In-tree components: per-component review standards and diff-scoped merge checks'
-status: open
+status: done
 labels: []
 lead: mcp:3b27853b-d5ef-4ebd-b05c-49b72cc8a870
 planners:
