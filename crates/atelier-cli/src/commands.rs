@@ -1,6 +1,6 @@
 //! `status`, `start` and `submit`, and what the commands share.
 
-use crate::{git, merge, output, plan, setup};
+use crate::{git, merge, output, plan, setup, view_output};
 use anyhow::{anyhow, Context, Result};
 use atelier_core::actions::{check, row, Action, MissionFacts, STARTED};
 use atelier_core::components::{self, Forecast};
@@ -8,14 +8,17 @@ use atelier_core::forge::Github;
 use atelier_core::model::{validate_slug, Config, Forge, MissionStatus, Named, Status};
 use atelier_core::plan::{PlanChange, PlanStanding};
 use atelier_core::records::{
-    render_item, render_mission, validate_id, CommitReader, Problem, ReadError,
+    parse_config, render_item, render_mission, validate_id, CommitReader, Problem, ReadError,
+    CONFIG,
 };
 use atelier_core::repo::{
     facts, item_dir, item_path, mission_path, on_base, planning, write_and_commit,
 };
+use atelier_core::say::short;
 use atelier_core::{
     annotate, annotate_all, entry, overview, refused, Done, Located, Refused, Repo,
 };
+use std::path::Path;
 
 pub enum Outcome {
     Written(Done),
@@ -76,6 +79,100 @@ fn forecast_checks(repo: &Repo, config: &Config, head: &str) -> Result<Forecast,
     let mut reader = CommitReader::new(&repo.root);
     components::forecast(&repo.root, &mut reader, config, &repo.base_tip, head)
         .map_err(|error| format!("{error:#}"))
+}
+
+/// `affected`: which components and merge checks a change touches, as
+/// `merge` selects them, by the one selection `merge` and `status` use.
+///
+/// With no revision, the forecast `status` gives (`components::forecast`):
+/// `HEAD` merged virtually into the base's tip, read by the base tip's
+/// config and components, with components the merge adds; where it
+/// conflicts, its changes since it forked. `HEAD` already in the base, or a
+/// branch of record changes alone as `merge` tells one
+/// ([`records_branch`]), whose merge runs no check, has nothing to
+/// forecast, which is said rather than refused.
+///
+/// With `base` (and `head`, `HEAD` unless given), `components::select` on
+/// those two commits: `git diff --no-renames <base> <head>`, read by
+/// `base`'s config and components, with components `head` adds. A revision
+/// that names no commit, a missing config, descriptors that do not
+/// validate and a diff that fails each refuse, never an empty answer.
+pub fn affected(repo: &mut Repo, base: Option<&str>, head: Option<&str>) -> Result<Outcome> {
+    let Some(base) = base else {
+        return forecast_affected(repo);
+    };
+    let head = head.unwrap_or("HEAD");
+    let refused = |why: String| {
+        Ok(Outcome::Refused(format!(
+            "`atelier affected` refused: {why}\n"
+        )))
+    };
+    let mut commits = Vec::new();
+    for rev in [base, head] {
+        let object = format!("{rev}^{{commit}}");
+        match git::run(&repo.root, &["rev-parse", "--verify", "--quiet", &object]) {
+            Ok(commit) => commits.push(commit),
+            Err(_) => return refused(format!("`{rev}` names no commit in this clone.")),
+        }
+    }
+    let (base_commit, head_commit) = (&commits[0], &commits[1]);
+    let mut reader = CommitReader::new(&repo.root);
+    let config = match reader.text(base_commit, CONFIG) {
+        Ok(text) => parse_config(Path::new(&format!("{base}:{CONFIG}")), &text)?,
+        Err(ReadError::Missing { .. }) => {
+            let why = format!("`{base}` holds no {CONFIG}, so it has no merge checks or components to select from.");
+            return refused(why);
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let selection = components::select(&repo.root, &mut reader, &config, base_commit, head_commit)?;
+    let selection = match selection {
+        Ok(selection) => selection,
+        Err(invalid) => return refused(output::invalid_components(base, &invalid)),
+    };
+    let compared = view_output::Compared::Range {
+        base: (base, base_commit),
+        head: (head, head_commit),
+    };
+    Ok(Outcome::Done(view_output::affected(
+        &compared, &config, &selection,
+    )))
+}
+
+/// `affected` with no revision: the forecast of merging `HEAD`.
+fn forecast_affected(repo: &mut Repo) -> Result<Outcome> {
+    let base = repo.base.clone();
+    // The branch's kind is `merge`'s own answer (`records_branch`), so the
+    // two cannot disagree: on a records branch it runs no merge check.
+    if let Some(branch) = records_branch(repo)? {
+        return Ok(Outcome::Done(format!("Nothing to forecast: {branch} holds record changes alone, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.\n")));
+    }
+    let head = git::head(&repo.root)?;
+    // As `merge` judges a records branch already merged.
+    if atelier_core::git::is_ancestor(&repo.root, &head, &repo.base_tip)? {
+        return Ok(Outcome::Done(format!("Nothing to forecast: HEAD ({}) is already in {base}, so merging it changes nothing. `atelier affected <base> [<head>]` compares two revisions.\n", short(&head))));
+    }
+    let config = repo.base_config()?;
+    let mut reader = CommitReader::new(&repo.root);
+    let forecast = components::forecast(&repo.root, &mut reader, &config, &repo.base_tip, &head)?;
+    let selection = match forecast.selection {
+        Ok(selection) => selection,
+        Err(invalid) => {
+            return Ok(Outcome::Refused(format!(
+                "`atelier affected` refused: {}",
+                output::invalid_components(&base, &invalid)
+            )))
+        }
+    };
+    let compared = view_output::Compared::Forecast {
+        base: &base,
+        base_tip: &repo.base_tip,
+        head: &head,
+        conflicts: forecast.conflicts,
+    };
+    Ok(Outcome::Done(view_output::affected(
+        &compared, &config, &selection,
+    )))
 }
 
 /// What `status` says to the caller about where it stands.

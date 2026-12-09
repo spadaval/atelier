@@ -59,6 +59,20 @@ struct Cli {
 enum Command {
     /// Who this thread is, what it holds, what each thing needs, and the next command.
     Status,
+    /// Which components and merge checks a change touches, as `atelier merge` selects them, one fact a line.
+    ///
+    /// With no revision it forecasts this branch, as `atelier status` does: HEAD merged into the base's tip, read by the base tip's config and components and those the merge adds; where it conflicts, its changes since it forked. HEAD already in the base, or a backlog or mission branch, has nothing to forecast.
+    ///
+    /// With <BASE> it compares two revisions directly, `git diff --no-renames <BASE> <HEAD>`, read by <BASE>'s config and components and those <HEAD> adds. A revision that names no commit, a diff that fails or descriptors that do not validate refuse with a non-zero exit, never an empty answer.
+    ///
+    /// Each line is a label and its value: `Changed paths:`, `Components:` (names, comma-separated, or `none touched`, or `not enabled`), one `Runs:` or `Skips:` per merge check by its identity as `merge` prints it, `Not run:` per component the merged tree removes, and `Merge checks:` with the counts.
+    Affected {
+        /// The revision whose config and components select the checks; with none, this branch's forecast.
+        base: Option<String>,
+        /// The revision compared with <BASE>; HEAD unless given.
+        #[arg(requires = "base")]
+        head: Option<String>,
+    },
     /// Validate every record in this checkout, and list record changes not committed yet.
     Check {
         /// Run as this Git hook, with the arguments Git gave the hook.
@@ -75,6 +89,8 @@ enum Command {
     /// Install Atelier's Git hooks in this clone, keeping any hook it has as <name>.local; or with a harness, its session hooks in this repository.
     Setup { harness: Option<setup::Harness> },
     /// One item in full with its reviews, or one mission on one page with its items, disputed findings and the rules its commits passed, found on the base or on any named branch this clone has, local or fetched, and saying where it was read from. It fetches nothing.
+    ///
+    /// Where the base's config sets components = true, an item also shows a `Components:` line after its blockers: for a started item, the components its branch's diff since it forked from the base's tip touches, among the base tip's components and its branch tip's; for a merged item, those its merge's diff against its first parent touches, among the base tip's components alone. An item not started, or merged before merges carried the `Atelier-Merge:` trailer, shows no such line.
     Show { id: String },
     /// The history of actions, read from Git, one line each, the 30 newest first, or with --all every one oldest first: of everything, of one item, or of one mission with its plan reviews and its items. With --summary, summarizes merged items in the window and current open, blocked, and deferred counts.
     ///
@@ -98,6 +114,9 @@ enum Command {
         /// Summarize lifecycle metrics for items merged in the window and current open, blocked, and deferred counts.
         #[arg(long, conflicts_with = "all")]
         summary: bool,
+        /// Only the actions of items whose change touches this component of the base's last commit, where its config sets components = true: a merged item's merge against its first parent, a started item's branch since it forked. History is read against today's components, so a change to a directory before it joined the component counts, and one to a component's old directory before a move does not. An item merged before merges carried the `Atelier-Merge:` trailer has no diff to read and is never listed.
+        #[arg(long, value_name = "NAME", conflicts_with = "summary")]
+        component: Option<String>,
     },
     /// All open work on the base, grouped by mission and then by label, and then what is proposed on branches not yet merged; each flag given narrows it. It reads the branches this clone has, local and fetched, and fetches nothing.
     List {
@@ -414,6 +433,9 @@ fn main() -> ExitCode {
         .and_then(|here| open(&here, &skip))
         .and_then(|mut repo| match cli.command {
             Command::Status => commands::status(&mut repo).map(Outcome::Done),
+            Command::Affected { base, head } => {
+                commands::affected(&mut repo, base.as_deref(), head.as_deref())
+            }
             Command::Check { .. } => unreachable!("check runs before the repository is opened"),
             Command::Setup { harness: None } => setup::git_hooks(&repo.root),
             Command::Setup {
@@ -426,7 +448,16 @@ fn main() -> ExitCode {
                 until,
                 all,
                 summary,
-            } => history::log(&mut repo, id.as_deref(), since, until, all, summary),
+                component,
+            } => history::log(
+                &mut repo,
+                id.as_deref(),
+                since,
+                until,
+                all,
+                summary,
+                component.as_deref(),
+            ),
             Command::List { deferred: true, .. } => views::deferred(&mut repo),
             Command::List {
                 disputed: true,

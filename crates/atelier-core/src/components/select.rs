@@ -1,5 +1,5 @@
 //! Which merge checks a merge runs, and which it skips: the one answer
-//! `merge` acts on and `status` (and later `affected`) forecasts
+//! `merge` acts on and `status` and `affected` forecast
 //! (`.atelier/missions/atelier-8sic/architecture.md`, section 4).
 //!
 //! The root checks come from the base tip's config. Component checks run
@@ -15,7 +15,7 @@ use crate::model::{Config, MergeCheck};
 use crate::records::{CommitReader, Problem, CONFIG};
 use crate::skip::one_line;
 use anyhow::Result;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// One merge check to run: its identity, which failures and
@@ -70,6 +70,13 @@ pub struct Selection {
     /// one merge selects.
     pub extended: bool,
     pub root: Vec<Check>,
+    /// The names of the components the changed paths touch, sorted,
+    /// whether or not a check of theirs is selected: each name the base
+    /// tip's or the merged tree's [`Catalog::touched`] finds, once, as
+    /// [`Touch::touched`](super::Touch::touched) counts by the identity
+    /// ruling A, so a component the branch removes or moves is touched.
+    /// `affected` prints it. Empty where `components` is not `true`.
+    pub touched: Vec<String>,
     pub components: Vec<ComponentChecks>,
     /// The identities of the configured checks not selected, root checks
     /// first, in the order they would run.
@@ -184,6 +191,7 @@ fn choose(
         changed,
         extended: extended(config),
         root: root_checks,
+        touched: Vec::new(),
         components: Vec::new(),
         skipped: Vec::new(),
         gone: Vec::new(),
@@ -209,6 +217,14 @@ fn choose(
         return Ok(Err(Invalid::Merged(clashes)));
     }
     selection.identities = identities(config, &catalog);
+    // By the identity ruling A, as `Touch::touched` counts them: the
+    // base's components and the merged tree's, by name, so one the branch
+    // removes is touched too.
+    let touched: BTreeSet<&str> = (base.touched(&selection.changed).into_iter())
+        .chain(merged_catalog.touched(&selection.changed))
+        .map(Component::name)
+        .collect();
+    selection.touched = touched.into_iter().map(str::to_string).collect();
     let chosen = catalog.selected(&selection.changed);
     for component in catalog.components() {
         let picked: &[&MergeCheck] = (chosen.iter())

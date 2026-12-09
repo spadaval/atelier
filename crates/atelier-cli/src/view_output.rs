@@ -7,10 +7,11 @@ use crate::output::{
     status_name, verdict_name,
 };
 use atelier_core::actions::{Condition, STARTED};
-use atelier_core::components::Touched;
+use atelier_core::components::{Selection, Touch, Touched};
 use atelier_core::conditional::confirmed_in;
 use atelier_core::model::{
-    Finding, FindingName, Mission, MissionStatus, Outcome, Ready, Recommendation, Status, Thread,
+    Config, Finding, FindingName, Mission, MissionStatus, Outcome, Ready, Recommendation, Status,
+    Thread,
 };
 use atelier_core::records::{ItemDir, MissionDir, ReviewFile};
 use atelier_core::{Disputes, Entry, Filter, Group, Judged, Logged, Overview, Pace, LIFECYCLE};
@@ -327,6 +328,9 @@ fn start_threads(items: &[&Entry]) -> String {
 /// `show` on an item: its fields, its sections as written, and each review
 /// with its findings. `open` names the fix-now findings still open, and
 /// `discharged` those its merge met as conditions, with the commit named.
+/// `components` is its `Components:` line ([`components_line`]), or
+/// nothing, after its blockers.
+#[allow(clippy::too_many_arguments)]
 pub fn item(
     dir: &ItemDir,
     whence: &Whence,
@@ -335,6 +339,7 @@ pub fn item(
     findings: &[Finding],
     open: &[Finding],
     discharged: &[(FindingName, String)],
+    components: &str,
 ) -> String {
     let item = &dir.item;
     let mut status = vec![entry_status(entry)];
@@ -350,7 +355,7 @@ pub fn item(
         .map(|(id, s)| format!("{id} ({})", s.map_or("not found", status_name)))
         .collect();
     let mut text = format!(
-        "Item {}: {}\n{}Status: {}\nMission: {mission}\nLabels: {}\nPriority: {}\nBlocked by: {}\n{}",
+        "Item {}: {}\n{}Status: {}\nMission: {mission}\nLabels: {}\nPriority: {}\nBlocked by: {}\n{components}{}",
         item.id,
         item.title,
         self::whence(whence),
@@ -390,6 +395,114 @@ pub fn item(
         }
     }
     text
+}
+
+/// What `affected` compared: the branch's forecast merge into the base,
+/// as `status` forecasts it, or two revisions given.
+pub enum Compared<'a> {
+    /// `HEAD`, at `head`, merged into the base `base`, at `base_tip`;
+    /// `conflicts` where it does not merge cleanly.
+    Forecast {
+        base: &'a str,
+        base_tip: &'a str,
+        head: &'a str,
+        conflicts: bool,
+    },
+    /// The revisions given, each as written and the commit it names.
+    Range {
+        base: (&'a str, &'a str),
+        head: (&'a str, &'a str),
+    },
+}
+
+/// `affected`: one fact a line, each line a fixed label and its value,
+/// identities in their one-line form as `merge` prints them, so a line can
+/// be read by a script or pasted into `ATELIER_SKIP`. `config` is the
+/// policy the selection was made by.
+pub fn affected(compared: &Compared, config: &Config, selection: &Selection) -> String {
+    let (mut text, policy) = match compared {
+        Compared::Forecast {
+            base,
+            base_tip,
+            head,
+            conflicts,
+        } => {
+            let mut text = format!(
+                "Forecast: HEAD ({}) merged into {base} ({}), as `atelier merge` would merge it now.\n",
+                short(head),
+                short(base_tip)
+            );
+            if *conflicts {
+                text += &format!("HEAD does not merge cleanly into {base}, so this forecast is from its changes since it forked.\n");
+            }
+            (text, *base)
+        }
+        Compared::Range { base, head } => (
+            format!(
+                "Range: {} ({}) to {} ({}), with the config and components of {}, and components {} adds.\n",
+                base.0,
+                short(base.1),
+                head.0,
+                short(head.1),
+                base.0,
+                head.0
+            ),
+            base.0,
+        ),
+    };
+    text += &format!("Changed paths: {}\n", selection.changed.len());
+    text += &match (config.components, selection.touched.is_empty()) {
+        (false, _) => format!("Components: not enabled, since {policy}'s .atelier/config.toml does not set components = true\n"),
+        (true, true) => "Components: none touched\n".to_string(),
+        (true, false) => format!("Components: {}\n", selection.touched.join(", ")),
+    };
+    for id in selection.selected() {
+        text += &format!("Runs: {}\n", one_line(id));
+    }
+    for id in &selection.skipped {
+        text += &format!("Skips: {}\n", one_line(id));
+    }
+    for gone in &selection.gone {
+        text += &format!(
+            "Not run: component {}'s {} merge {}, since the merged tree no longer holds component {} at {}\n",
+            gone.name,
+            gone.checks,
+            match gone.checks {
+                1 => "check",
+                _ => "checks",
+            },
+            gone.name,
+            gone.descriptor
+        );
+    }
+    let ran = selection.selected().len();
+    text += &format!(
+        "Merge checks: {ran} run, {} skipped, of {} configured\n",
+        selection.skipped.len(),
+        selection.configured()
+    );
+    text
+}
+
+/// `show`'s line naming the components an item's change touches,
+/// `touched`, read by `touch` against the base `base`'s tip: their names,
+/// sorted, after `Components: `, or `none touched`. Where the base's
+/// descriptors do not validate, which components hold cannot be told; where
+/// the branch's do not, only the base's are counted, and the line says so.
+pub fn components_line(base: &str, touch: &Touch, touched: &[Touched]) -> String {
+    let unreadable = |commit: &str| touch.unreadable.iter().any(|(c, _)| c == commit);
+    if unreadable(&touch.base) {
+        return format!("Components: unknown, since {base}'s component descriptors do not validate; `atelier check` names the problems\n");
+    }
+    let names: Vec<&str> = touched.iter().map(|t| t.component.name()).collect();
+    let mut line = match names.is_empty() {
+        true => "Components: none touched".to_string(),
+        false => format!("Components: {}", names.join(", ")),
+    };
+    if touch.head != touch.base && unreadable(&touch.head) {
+        line += &format!(" (the branch's own component descriptors do not validate, so only {base}'s components are counted)");
+    }
+    line + "\n"
 }
 
 /// Shared by `show` and `merge`. A clean comparison needs no output.

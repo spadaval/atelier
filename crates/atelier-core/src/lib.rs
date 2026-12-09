@@ -13,6 +13,7 @@ pub mod actions;
 pub mod components;
 pub mod conditional;
 mod disputed;
+pub mod footprint;
 pub mod forge;
 pub mod git;
 mod identity;

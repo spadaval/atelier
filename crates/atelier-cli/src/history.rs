@@ -6,10 +6,13 @@
 use crate::commands::Outcome;
 use crate::view_output;
 use anyhow::Result;
+use atelier_core::components::Touch;
+use atelier_core::footprint::{Merges, Work};
 use atelier_core::model::{Status, Thread};
 use atelier_core::say::status_name;
-use atelier_core::{history, summarize, Logged, PassedOver, Repo, Summary};
+use atelier_core::{history, summarize, History, Logged, PassedOver, Repo, Summary};
 use chrono::{DateTime, Utc};
+use std::collections::BTreeSet;
 
 /// How many actions `log` prints with no `--all`, newest first: at most
 /// 9,000 characters of actions at [`WIDTH`] a line, and one line more.
@@ -24,6 +27,7 @@ pub fn log(
     until: Option<DateTime<Utc>>,
     all: bool,
     summary: bool,
+    component: Option<&str>,
 ) -> Result<Outcome> {
     if let (Some(s), Some(u)) = (since, until) {
         if s > u {
@@ -32,6 +36,15 @@ pub fn log(
             ));
         }
     }
+    // Refused before the history is walked: a name the base's tip does not
+    // hold filters on nothing.
+    let component = match component {
+        None => None,
+        Some(name) => match component_at_base_tip(repo, name)? {
+            Ok(touch) => Some((name, touch)),
+            Err(text) => return Ok(Outcome::Refused(text)),
+        },
+    };
     if summary {
         let Some(data) = summarize(repo, id, since, until)? else {
             let id = id.expect("only an ID can name no record");
@@ -47,6 +60,15 @@ pub fn log(
     if let Some(until) = until {
         history.actions.retain(|logged| logged.time <= until);
         history.passed_over.retain(|passed| passed.time <= until);
+    }
+    if let Some((name, touch)) = &component {
+        let touching = touching(repo, touch, name, &history)?;
+        history
+            .actions
+            .retain(|logged| touching.contains(&logged.id));
+        history
+            .passed_over
+            .retain(|passed| touching.contains(&passed.id));
     }
     warn_passed_over(&history.passed_over);
     if all {
@@ -65,6 +87,70 @@ pub fn log(
         out += &format!("{older} older {actions} not shown. {WHOLE}\n");
     }
     Ok(Outcome::Done(out))
+}
+
+/// The components of the base's tip, read to filter on the one named
+/// `name`; or why `log --component` refuses: `components` is not `true`
+/// there, its descriptors do not validate, or none is named `name`.
+fn component_at_base_tip(repo: &Repo, name: &str) -> Result<Result<Touch, String>> {
+    let base = &repo.base;
+    let refused = |why: String| format!("`atelier log --component {name}` refused: {why}\n");
+    let Some(touch) = Touch::read(&repo.root, &repo.base_tip, &repo.base_tip)? else {
+        return Ok(Err(refused(format!(
+            "{base}'s .atelier/config.toml does not set components = true, so no item touches a component."
+        ))));
+    };
+    if let Some((_, problems)) = touch.unreadable.first() {
+        let mut text = refused(format!(
+            "{base}'s component descriptors do not validate, so which items touch `{name}` cannot be told:"
+        ));
+        for problem in problems {
+            text += &format!("  {problem}\n");
+        }
+        return Ok(Err(text));
+    }
+    if !touch.base_components().any(|c| c.name() == name) {
+        let names: Vec<&str> = touch.base_components().map(|c| c.name()).collect();
+        let held = match names.is_empty() {
+            true => "It has none.".to_string(),
+            false => format!("Its components: {}.", names.join(", ")),
+        };
+        return Ok(Err(refused(format!(
+            "{base}'s last commit has no component named `{name}`. {held}"
+        ))));
+    }
+    Ok(Ok(touch))
+}
+
+/// The IDs of the items in `history` whose change ([`Work::of`]) touches
+/// the component `name` of the base's tip, `touch`, by
+/// [`Touch::touched`]: one diff read per item.
+fn touching(
+    repo: &mut Repo,
+    touch: &Touch,
+    name: &str,
+    history: &History,
+) -> Result<BTreeSet<String>> {
+    let ids: BTreeSet<&str> = history.actions.iter().map(|l| l.id.as_str()).collect();
+    let merges = Merges::read(&repo.root, &repo.base_tip)?;
+    let mut touching = BTreeSet::new();
+    for located in repo.everything()? {
+        if !ids.contains(located.id.as_str()) {
+            continue;
+        }
+        let Some(work) = Work::of(&located, &merges) else {
+            continue;
+        };
+        let paths = work.paths(&repo.root, &repo.base_tip)?;
+        if touch
+            .touched(&paths)
+            .iter()
+            .any(|t| t.component.name() == name)
+        {
+            touching.insert(located.id);
+        }
+    }
+    Ok(touching)
 }
 
 fn warn_passed_over(passed_over: &[PassedOver]) {

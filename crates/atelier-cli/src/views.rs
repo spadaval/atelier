@@ -7,6 +7,8 @@ use crate::commands::Outcome;
 use crate::view_output;
 use anyhow::{anyhow, Result};
 use atelier_core::actions::{check_mission, unsettled, Action, MissionFacts, Refusal};
+use atelier_core::components::Touch;
+use atelier_core::footprint::{Merges, Work};
 use atelier_core::model::{MissionStatus, Named};
 use atelier_core::plan::{misplaced, save, Belongs};
 use atelier_core::records::{validate_id, ItemDir, MissionDir};
@@ -43,6 +45,7 @@ pub fn show(repo: &mut Repo, id: &str) -> Result<Outcome> {
         return Ok(Outcome::Refused(view_output::unknown(id, &repo.base)));
     };
     let whence = whence(repo, &view.located, |dir| status_name(dir.item.status))?;
+    let components = components(repo, &view.located)?;
     let mut text = view_output::item(
         view.record(),
         &whence,
@@ -51,9 +54,32 @@ pub fn show(repo: &mut Repo, id: &str) -> Result<Outcome> {
         &view.findings,
         &view.open,
         &view.discharged,
+        &components,
     );
     text += &view_output::post_approval(view.post_approval.as_ref());
     Ok(Outcome::Done(text))
+}
+
+/// `show`'s `Components:` line for the item `located`, or nothing where
+/// the base's tip does not set `components = true` or the item has no
+/// change in Git ([`Work::of`]). A merged item's merge diff is read
+/// against the base tip's components alone; a started item's branch diff
+/// since it forked against the base tip's and its branch's, by the
+/// identity ruling A, as its review brief reads it.
+fn components(repo: &mut Repo, located: &Located) -> Result<String> {
+    if !repo.base_config()?.components {
+        return Ok(String::new());
+    }
+    let merges = Merges::read(&repo.root, &repo.base_tip)?;
+    let Some(work) = Work::of(located, &merges) else {
+        return Ok(String::new());
+    };
+    let head = work.head(&repo.base_tip);
+    let Some(touch) = Touch::read(&repo.root, &repo.base_tip, head)? else {
+        return Ok(String::new());
+    };
+    let touched = touch.touched(&work.paths(&repo.root, &repo.base_tip)?);
+    Ok(view_output::components_line(&repo.base, &touch, &touched))
 }
 
 /// Each rule a commit of mission `id` or of its items passed, oldest
