@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-s74c
 title: Inject diff-derived component review standards and lifecycle guidance into atelier review and post-approval output
-status: changes_requested
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: high
@@ -162,3 +162,4 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 
 - 1-tx2h.1: fixed in f191035447b64072c784620cb30e1aa83ec212a6
 - 1-tx2h.2: fixed in f191035447b64072c784620cb30e1aa83ec212a6
+- 2-2jsl.3: fixed in 48ebdddcf7ebd5e2cfc0f4cfde7bda5d69e7d4ed
