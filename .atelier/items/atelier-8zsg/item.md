@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8zsg
 title: Dogfood component descriptors in atelier, update docs and Agent Factory skill, and add eval coverage
-status: open
+status: building
 mission: atelier-8sic
 labels: []
 priority: medium
@@ -11,7 +11,8 @@ blocked_by:
 - atelier-wtdg
 - atelier-s74c
 - atelier-nxxq
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A3f31b81b-14b2-46b8-97a7-4246fc74a7f5%3Adelegate-task%3Ad1187707-3825-4f6a-8f14-197e089c6b6c
 ready: null
 trivial: null
 caused_by: null
