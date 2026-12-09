@@ -218,10 +218,11 @@ fn forecast_checks(config: &Config, forecast: &Result<Forecast, String>) -> Stri
     }
     for gone in &selection.gone {
         text += &format!(
-            "It does not run component `{}`'s {} merge {}: the merged tree no longer holds {}.\n",
+            "It does not run component `{}`'s {} merge {}: the merged tree no longer holds component `{}` at {}.\n",
             gone.name,
             gone.checks,
             checks_noun(gone.checks),
+            gone.name,
             gone.descriptor
         );
     }
@@ -2532,10 +2533,11 @@ pub fn checks_ran(base: &str, selection: &Selection, outcomes: &[CheckOutcome]) 
     }
     for gone in &selection.gone {
         text += &format!(
-            "Component `{}`'s {} merge {} did not run: the merged tree no longer holds {}.\n",
+            "Component `{}`'s {} merge {} did not run: the merged tree no longer holds component `{}` at {}.\n",
             gone.name,
             gone.checks,
             checks_noun(gone.checks),
+            gone.name,
             gone.descriptor
         );
     }

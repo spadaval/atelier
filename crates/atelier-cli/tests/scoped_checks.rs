@@ -375,7 +375,7 @@ fn a_moved_component_runs_from_its_new_place_and_a_deleted_one_is_said_not_to_ru
         forecast(&root),
         "`atelier merge` runs these merge checks on the tree merging makes:\n  bin:tests\n  lib:tests\n  mover:tests\n\
          It skips 1 merge check, since the branch changes no file it watches: `quiet:tests`.\n\
-         It does not run component `gone`'s 1 merge check: the merged tree no longer holds gone/atelier-component.toml.\n"
+         It does not run component `gone`'s 1 merge check: the merged tree no longer holds component `gone` at gone/atelier-component.toml.\n"
     );
     let run = merge(&root, None);
     assert_eq!(run.code, 0, "{}", run.stderr);
@@ -383,7 +383,7 @@ fn a_moved_component_runs_from_its_new_place_and_a_deleted_one_is_said_not_to_ru
         run.stdout.starts_with(
             "Ran 3 merge checks on the merged tree; each passed: `bin:tests`, `lib:tests`, `mover:tests`.\n\
              Skipped 1 merge check, since no file it watches changed: `quiet:tests`.\n\
-             Component `gone`'s 1 merge check did not run: the merged tree no longer holds gone/atelier-component.toml.\n"
+             Component `gone`'s 1 merge check did not run: the merged tree no longer holds component `gone` at gone/atelier-component.toml.\n"
         ),
         "{}",
         run.stdout
@@ -392,6 +392,45 @@ fn a_moved_component_runs_from_its_new_place_and_a_deleted_one_is_said_not_to_ru
     assert!(merged_message(&root).contains(
         "These components left the merged tree, so their merge checks did not run:\n- gone (gone/atelier-component.toml)\n"
     ));
+}
+
+#[test]
+fn a_component_renamed_in_place_is_said_to_leave_its_path_which_still_holds_a_descriptor() {
+    let scratch = approved(
+        |root| {
+            append(root, ".atelier/config.toml", "components = true\n");
+            write(
+                root,
+                "svc/atelier-component.toml",
+                &(descriptor("old", "") + &check("strict", "exit 13", "")),
+            );
+        },
+        |root| {
+            write(
+                root,
+                "svc/atelier-component.toml",
+                &(descriptor("new", "") + &check("replacement", "true", "")),
+            );
+        },
+    );
+    let root = scratch.root();
+    assert_eq!(
+        forecast(&root),
+        "`atelier merge` runs these merge checks on the tree merging makes:\n  new:replacement\n\
+         It does not run component `old`'s 1 merge check: the merged tree no longer holds component `old` at svc/atelier-component.toml.\n"
+    );
+    let run = merge(&root, None);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.starts_with(
+            "Ran 1 merge check on the merged tree; it passed: `new:replacement`.\n\
+             Component `old`'s 1 merge check did not run: the merged tree no longer holds component `old` at svc/atelier-component.toml.\n"
+        ),
+        "{}",
+        run.stdout
+    );
+    // The path still holds a descriptor: the renamed component's.
+    assert!(git(&root, &["show", "main:svc/atelier-component.toml"]).contains("name = \"new\""));
 }
 
 #[test]

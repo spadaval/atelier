@@ -46,9 +46,10 @@ impl ComponentChecks {
 }
 
 /// A base-tip component with checks that the merged tree no longer holds:
-/// its descriptor is gone from its path, and no component of its name is
-/// elsewhere, so none of its checks runs. One moved runs from its new
-/// place, as the merged tree describes it.
+/// no component of its name is at its descriptor's path, which may be
+/// deleted or hold another component, and none is elsewhere, so none of its
+/// checks runs. One moved runs from its new place, as the merged tree
+/// describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Gone {
     pub name: String,
