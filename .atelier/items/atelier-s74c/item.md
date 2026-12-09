@@ -39,20 +39,21 @@ Out: Mechanical per-component gates (no-go), merge-check execution (`atelier-wtd
 
 ### Questions for the lead
 
-Both round-1 questions were accepted as implemented: the `..` in `crates/atelier-desk/src/read.rs`, and no lifecycle word when `lifecycle` is unset.
+None are open. The lead accepted the round-1 questions (the `..` in `crates/atelier-desk/src/read.rs`, and no lifecycle word when unset) and the round-2 reading that only files that existed at the fork count as policy edits.
 
-One reading of the round-1 rulings: Ruling A says the policy-edit notice covers "any descriptor ... that the fork-point diff touches". I list a changed descriptor, `config.toml` or referenced document only when the path **existed at the fork point**. That means `git diff --diff-filter=A` on the fork-point range leaves it out. So a descriptor or document the branch creates for a new component is not called an edit, which matches the Done when line's "modifies an existing `atelier-component.toml`". The base tip plays no part. In Finding 1's reproduction the notice prints `svc/REVIEW.md, svc/atelier-component.toml`. Say so if you meant new descriptors to be listed too; it is a one-line change in `Touch::edited`.
+### Contract (lead's Rulings A, B and C)
 
-### Identity rules (lead's round-1 rulings)
+These rules are also the doc comment at the top of `crates/atelier-core/src/components/touch.rs`.
 
-These are also the doc comment at the top of `crates/atelier-core/src/components/touch.rs`.
-
-- **Whose standards: a component is its name.** If the base tip has a component with that name, the base's copy holds, read at the base tip in the base's directory. That applies wherever the branch keeps its copy: unchanged, edited, moved on the branch, or left at an old path because the base moved it. Only a name the base tip lacks counts as added by the branch, and its standards are read at the commit under review.
-- **Touched** is the union, by name, of the base's components and the head's components that the fork-point diff touches. Each name appears once. When the head keeps the component in another directory, `Touched::moved` names that directory and the brief prints one line naming both.
-- **Policy edits** are the fork-point diff's paths that existed at the fork and are `.atelier/config.toml`, a descriptor, or a document named by a descriptor at the base tip or at the head.
-- **What an approval covered: a component is its name and its directory.** A change since approval enters a component unless the reviewed commit touched a component with the same name in the same head directory (`Touched::head_dir`). A move, a rename, and a reused name in a new directory all count as entered.
-
-A rename in place therefore shows two entries: the old name with the base's standards, and the new name as added. The policy-edit notice also prints.
+- **A. Whose standards: a component is its name.** If the base tip has a component with that name, the base's copy holds, read at the base tip in the base's directory. That applies wherever the branch keeps its copy: unchanged, edited, moved on the branch, or left at an old path because the base moved it. Only a name the base tip lacks is added by the branch, and its standards are read at the commit under review.
+  - **Touched** is the union, by name, of the base's components and the head's components that the fork-point diff touches. Each name appears once. A rename in place shows the old name with the base's standards and the new name as added.
+  - **Policy edits** are the fork-point diff's paths that existed at the fork and are `.atelier/config.toml`, a descriptor, or a document named by a descriptor at the base tip or at the head.
+- **B. What an approval covered: a component is its name and its directory.** A change since approval enters a component unless a component with the same name in the same directory was covered. A move, a rename, or a reused name in a new directory after approval counts as entered.
+- **C. Coverage is what the reviewed commit could have been reviewed against.** That means the base's descriptors at the reviewed commit's fork point from the base tip, plus the reviewed commit's own descriptors, over its diff since that fork point.
+  - Nothing the base gained after that fork point adds coverage.
+  - If `components` was not `true` at the fork point, the approval covered nothing.
+  - This errs toward extra notices: if the base tip at review time was already past the fork point, the real brief may have shown a component this rule does not count. The notice never stops a merge.
+  - "Touched now", and whose standards are shown, still follow A against the current base tip.
 
 ### What changed
 
@@ -67,7 +68,7 @@ A rename in place therefore shows two entries: the old name with the base's stan
     The list is sorted by name and has no brief wording. **`atelier-nxxq` should call `Touch::read` + `touched` for `show` and `log`.**
   - `Touch::edited(changed, created)` lists the policy edits.
   - `standards(root, base, head)` is what the brief calls. Its diff is `git::changed_from_base`, the fork-point diff (`--no-renames`).
-  - `entered(root, base, reviewed, head, changed)` is what the post-approval notice calls, using the name-and-directory rule.
+  - `entered(root, base, reviewed, head, changed)` is what the post-approval notice calls. It applies Rulings B and C: coverage is read at `merge-base(<base>, <reviewed>)` and at `<reviewed>`.
 - **`post_approval.rs`.** `PostApproval::Compared` gains `entered: Result<Vec<Touched>, String>`. `merge` and `show` already print `Compared` through `view_output::post_approval`, so **`merge.rs` is not edited**.
 - **Brief (`review.rs`, `output.rs`).** The new section prints before the diff command. **Notice (`view_output.rs`).** It prints after "Branch changes since approval".
 - Nothing refuses or gates. No action, reviewer count, `merge --trivial`, `verdict conditional` or skip rule changed. `actions`, `skip.rs` and `merge.rs` are untouched.
@@ -98,7 +99,7 @@ Component standards: this change touches 4 components, and each sets how a chang
   Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:
     git show <base tip>:backend/REVIEW.md
 
-This branch edits review policy: svc/REVIEW.md, svc/atelier-component.toml. The standards above are the base's, not these edits. Review the edits as part of the change, since they change how later work is reviewed and checked.
+This branch edits review policy: svc/REVIEW.md, svc/atelier-component.toml. The standards shown above for components the base already has are the base's, and these edits do not change them. Review the edits as part of the change, since they change how later work is reviewed and checked.
 ```
 
 Other cases print these lines:
@@ -122,12 +123,12 @@ The changes since approval enter components the approved change did not touch, s
 
 ### Evidence
 
-All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, at commit f19103544.
+All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, at commit 48ebdddcf.
 
 - `cargo fmt -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings` (`-j 4`): exit 0.
-- `cargo nextest run --workspace -j 4`: 610 passed, 1 skipped. No pre-existing test was edited.
-- `crates/atelier-cli/tests/components.rs` has 12 tests. In every brief and notice test, each printed `git show <rev>:<path>` is checked with `git cat-file -e`.
+- `cargo nextest run --workspace -j 4`: 613 passed, 1 skipped. No pre-existing test was edited.
+- `crates/atelier-cli/tests/components.rs` has 15 tests. In every brief and notice test, each printed `git show <rev>:<path>` is checked with `git cat-file -e`.
   - Round 1:
     - The exact section: nested `desk`/`desk/api`, `experimental` and `deprecated` wording, and nothing from base commits, merged in or not.
     - Branch edits to a rubric, a descriptor and `config.toml` are called out, and an added component reads at the commit under review.
@@ -142,6 +143,13 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
     - A rename in place: two entries and the notice.
     - Finding 2's reproduction, in `show` and `merge`.
     - A move after approval, in `show` and `merge`.
+  - Round 3, each in `show` and `merge`, and each first checking that the base sync alone prints nothing:
+    - The base adds a component around a directory the approved change touched.
+    - The base adds a `watch` rule that matches an approved path.
+    - The repository opts in after the fork, so the approval covered no component.
+
+    With coverage read against the current base tip instead, which was the round-2 behaviour, all three fail and the other 12 pass.
+  - The rename-in-place test pins the policy-edit notice's new sentence in full.
 - `target/debug/atelier check`: "Every record is valid: 314 items, 21 missions and config.toml." (exit 0).
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass."
 
