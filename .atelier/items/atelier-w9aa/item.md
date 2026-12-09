@@ -95,3 +95,9 @@ All in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, at `
 
 - `atelier-cpfn` (a merge stops on a non-UTF-8 file name), the lossy `?` glob limit and `log --component`'s 1.7 s cost: they are in `docs/product.md`'s Limits and no upgrader needs them. The changelog's Known limits keeps the two a reader would otherwise trip on.
 - The per-field descriptor validation list: the changelog names the format, and `docs/product.md` "Validation and the cache" lists the rules.
+
+### Responses
+
+- 1-9qot.1: fixed in d9aa0c42206ca74044947128687a07310e06037a
+- 1-9qot.2: fixed in d9aa0c42206ca74044947128687a07310e06037a
+- 1-9qot.3: fixed in d9aa0c42206ca74044947128687a07310e06037a
