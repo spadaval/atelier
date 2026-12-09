@@ -58,3 +58,13 @@ Round 1 found one thing: `affected` decided "is this a records branch" its own w
 Round 3 confirmed the fix for the base-authority row and asked for changes on one new finding: three summaries in `docs/product.md` and `docs/design.md` said every configured check runs when components are off, which root `paths` made untrue. I checked it and it holds. Ruling: fix it and submit round 4. I did not merge past it, because the fix is three sentences and a documented rule the binary does not follow is what this item exists to prevent.
 
 All three rounds found the same kind of thing: a short summary, written before or early in the mission, of a rule that the feature changed and that is stated correctly in its own section. Each fix came with a wider search (stale sentences in round 1, who decides checks and standards in round 2, what depends on `components = true` in round 3). The lesson for a later documentation item is to delete asides that restate a rule and link to the one place that states it.
+
+## 2026-12-09: `atelier-8zsg` and `atelier-w9aa` landed; closing
+
+Round 4 of `atelier-8zsg` approved with no finding. The implementer's read of everything tied to `components = true` had corrected seven more sentences than the three the reviewer named.
+
+`atelier-w9aa` took one round, a conditional approval with three wording conditions, all fixed. Its implementer found a compatibility break the plan and I had both missed: a root check with an empty `run`, or two unnamed root checks whose `run` differ only in whitespace, were accepted by 0.10.0 and make 0.11.0 refuse the config. It comes from validating identities in their one-line form (`atelier-wtdg`). I accepted it as shipped: the configs are degenerate, no repository under `~/projects` on this host has one, the changelog's first upgrade step says to look, and the reviewer advised the same. It contradicts the criterion that repositories which have not opted in behave identically, so the Result says so to the human.
+
+Filed at close: `atelier-4gdy` (the same two rules are missing from `docs/product.md`) and `atelier-qnjx` (choose CI's jobs with `atelier affected`, blocked by `atelier-oz72`). `atelier-oz72` now carries the recommendation on the root checks.
+
+The plan's disputed finding 1-846q.1 (drop the `.git/` cache, which a reviewer measured as saving about 20 ms on the largest repository here) stays declined: the cache was the human's choice in `decisions.md` Fork 5, and it shipped keyed by cache version and tree. The measurement is in the Result for him, as the planner promised.
