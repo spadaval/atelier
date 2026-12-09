@@ -96,9 +96,15 @@ paths = []                                      # optional repo-relative globs n
 - **Unambiguous Check Identity & `ATELIER_SKIP` (`skip.rs:227`, `output.rs:1915-2015`):**
   - Root check ID: `check.name` (a slug, no `:`) if set, else `check.run`.
   - Component check ID: `<component>:<name>` when `name` is set, else `<component>:<run>`; setup failure ID: `<component>:setup`.
-  - `Skip::pass_naming` must ensure a qualified prefix cannot cross-match a shorter check ID (e.g. `ATELIER_SKIP='desk:tests: flaky'` matches ONLY `desk:tests`, never a root check named `desk`—enforce exact token boundary before `:` and require the delimiter after `:` to be whitespace or end-of-token rather than another identifier segment, while keeping existing bare command matching like `ATELIER_SKIP='npm test: reason'` working).
+  - **One identity set per merge.** Every root check id, every component check id and every `<component>:setup` id in the effective catalog, selected or not. Identities are compared in one-line form (whitespace collapsed). Validation refuses two identities equal in that form, except two unnamed root checks whose `run` is byte-identical; an unnamed component check with `run = "setup"`; and an unnamed root check whose `run` equals any component identity. All are refused before any check runs.
+  - **How a reason names checks (lead ruling, 2026-12-08, replacing the per-identity substring search after two review rounds found bypasses in it).** The reason is read once, left to right, like a lexer, in one-line form. A position is a boundary when it is the reason's start or follows a space, a quote or a backtick. At a boundary, among the identities written there and followed by `:` and then a space or the reason's end, the longest is named, and reading resumes after its colon. Otherwise reading moves on one character. Nothing else names a check. What a reason names is resolved once per merge, before checks run, against the whole identity set, and each failure asks that answer.
+    - So text inside a named identity, or straddling it and its explanation, names nothing: `desk:printf x; false: flaky` names only `desk:printf x; false`; `make desk: flaky` names only `make desk`; `false tail: flaky: expected` names only `false tail`, not `tail: flaky`.
+    - Every identity has a usable form, the one the tool's hints print: `<id>: <why>` at the start of the reason or of a later clause. With identities `false` and `false:`, `false: why` names the first and `false:: why` the second.
+    - A reason that writes two identities, each at a boundary with its own colon, names both: `failed: flaky; api:setup: registry down`.
+    - Since 0.10.0 the colon must be followed by a space or the end: `true:flaky` names nothing.
 - **Truthful Reporting:**
-  - `atelier status`, `atelier merge` stdout, and the merge commit message separately report passed checks, skipped (unaffected) checks, and failed checks passed by `ATELIER_SKIP`—never listing a skipped check as passed.
+  - `atelier status`, `atelier merge` stdout, and the merge commit message separately report passed checks, skipped (unaffected) checks, and failed checks passed by `ATELIER_SKIP`—never listing a skipped check as passed. Checks that did not run because their component's `setup` failed are a fourth outcome, never filed under failed. Stdout and the commit message are rendered from one list of outcomes.
+  - The unchanged 0.10.0 wording is used only when the policy has no extension at all: `components` unset and no root check with `name`, `cwd` or `paths`. It is chosen from the policy, never from what one merge happened to select or skip.
 
 ### 5. Review Brief Injection & Post-Approval Visibility (`crates/atelier-cli/src/review.rs`, `crates/atelier-cli/src/output.rs`, `crates/atelier-core/src/post_approval.rs`)
 - **Review brief (`review.rs:434-485`, `output.rs:1310-1384`):**
@@ -113,6 +119,19 @@ paths = []                                      # optional repo-relative globs n
 - `atelier affected [<base> [<head>]]`: plain line-oriented output (no `--json`, matching ADR 0022 in `docs/design.md:2181`): prints affected components, selected check IDs, and skipped count. Defaults to branch-forecast mode (virtual merge against `base_tip`, matching `merge` and `status`); explicit `<base> <head>` diffs `<base>..<head>` directly.
 - `atelier show <item>`: when `components = true`, displays diff-derived `Components:` line (sorted touched component names) for started and merged items.
 - `atelier log --component <name>`: filters item history to items whose merge diff (or active branch diff) touched component `<name>` against `base_tip` descriptors, refusing clearly if `<name>` is unknown or `components` is not enabled.
+
+## Component identity across revisions (lead rulings A to C, 2026-12-08, landed with `atelier-s74c`)
+
+These supersede section 5 where they differ. They are implemented in `atelier_core::components::touch` (`Touch::read`, `Touch::touched`, `standards`, `entered`); `atelier-nxxq` calls `Touch::touched` for `show` and `log`.
+
+- **A. Whose standards: a component is its name.** If the base tip has a component with that name, the base's copy holds, read at the base tip in the base's directory, wherever the branch keeps its copy: unchanged, edited, moved on the branch, or left at an old path because the base moved it. Only a name the base tip lacks is added by the branch, read at the commit under review.
+  - **Touched** is the union, by name, of the base's components and the head's components that the fork-point diff touches. Each name appears once. A rename in place shows the old name with the base's standards and the new name as added.
+  - **Policy edits** are the fork-point diff's paths that existed at the fork and are `.atelier/config.toml`, a descriptor, or a document named by a descriptor at the base tip or at the head.
+- **B. What an approval covered: a component is its name and its directory.** A change since approval enters a component unless a component with the same name in the same directory was covered. A move, a rename, or a reused name in a new directory after approval counts as entered.
+- **C. Coverage is what the reviewed commit could have been reviewed against:** the base's descriptors at the reviewed commit's fork point from the base tip, plus the reviewed commit's own, over its diff since that fork point. Nothing the base gained later adds coverage. If `components` was not `true` at that fork point, the approval covered nothing. This errs toward an extra notice, which never stops a merge.
+- A component with no `lifecycle` prints no lifecycle word: unset means unspecified, not `production`.
+- A descriptor may not live under `.atelier/` (validation refuses it), so a descriptor can never merge as a record.
+- `watch` and `paths` globs starting with `./` or `/`, or ending in `/`, are refused at validation: Git reports root-relative file names, so they would match nothing.
 
 ## Landed: `atelier-g0o7` (2026-12-08)
 
