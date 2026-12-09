@@ -14,13 +14,6 @@ one-line reason:
   it reaches users or other repositories but shows and can be undone; high,
   silent wrong results, lost data or a security hole.
 
-When the brief has a Component standards section, use it on these scales.
-A component's lifecycle, guidance and documents can raise the risk, as a
-threat model for a public API does, or lower it, as an experimental
-prototype does, and they say what that component's owners count as broken.
-They are the base's standards: where the branch edits a component's
-descriptor or a document it names, review that edit as part of the change.
-
 A fix-now finding blocks the merge. The implementer must fix it, rebut it,
 or take it to the mission's lead as not worth building. A finding at `defer`
 or `no action` blocks nothing, and the implementer may leave it with a reason.

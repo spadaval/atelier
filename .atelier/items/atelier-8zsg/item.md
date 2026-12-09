@@ -38,14 +38,12 @@ Out: Setting `components = true` in `atelier/.atelier/config.toml` (`atelier-oz7
 
 ## Report
 
-### Questions for the lead
+### Questions for the lead, as ruled
 
-1. **The skill passages have no eval evidence, which the skill's constitution asks for.** `docs/product/agent-factory.md` says not to add review passages, or any skill instruction, without a comparison showing they change behaviour. Your brief asked for reviewer guidance on component standards, so I added it, kept to five sentences in `roles/reviewer.md` and one short paragraph each in `roles/implementer.md` and `roles/planner.md`, each conditioned on what the agent sees. The new eval case `component-standards` is the instrument to settle it: run it with the skill and with the skill minus the reviewer paragraph. If the lead prefers to hold the reviewer paragraph until that run, deleting it changes nothing else.
-2. **"`skills/agent-factory/` accurately documents `affected` / `log --component`."** I read this as: nothing the skill says about components is untrue or unsafe on 0.10.0, and the commands are documented in `docs/product.md`. The skill names neither command. The constitution keeps command syntax out of the skill, and every installed binary lacks both, so any sentence naming them would be conditional on the version for no gain.
-3. **Crate dependency edges.** `atelier-cli` and `atelier-desk` watch `crates/atelier-core/**`, because a change to core can break their tests and core holds much of the CLI's wording. `scripts/ci-jobs.sh` has no such edge because it runs one `rust` job for all three. The cost: a core-only change lists three components in the brief. Their `fmt` checks are narrowed to their own directories, so no extra check runs.
-4. **The evals component is named `agent-factory-evals`**, not `agent-factory`, so it cannot be read as the skill.
-
-None of these blocks the merge.
+1. **Reviewer guidance (ruled: removed).** I had added a paragraph to `roles/reviewer.md`, though `docs/product/agent-factory.md` asks for eval evidence before any review passage. The lead removed it: the brief's Component standards section already says what it said, and the rule is the human's to change. `docs/design.md`'s decision record now says where that guidance lives and why. The `implementer.md` and `planner.md` sentences stay.
+2. **The skill names neither `atelier affected` nor `log --component` (accepted).** Both are documented in `docs/product.md`, and every installed binary lacks them.
+3. **`atelier-cli` and `atelier-desk` watch `crates/atelier-core/**` (accepted).** A change to core can break their tests, and core holds much of the CLI's wording. `scripts/ci-jobs.sh` has no such edge because it runs one `rust` job for all three crates. A core-only change lists three components in the brief; their `fmt` checks are narrowed to their own directories, so no extra check runs.
+4. **The evals component is `agent-factory-evals` (accepted)**, so it cannot be read as the skill.
 
 ### What changed
 
@@ -62,7 +60,7 @@ None of these blocks the merge.
   - `docs/design.md` gets a Components section (each question and the one function that answers it, and the invariants a later change must keep). Merge step 7 is rewritten for selection, the skip of the checkout, identities and `Skip::naming`; it had described `Skip::pass_naming` and said `atelier check` "runs first" as a check. The `config.toml` example gains the new fields, the core crate's row names `components` and `footprint`, and Decisions has seven rows dated 2026-12-08.
   - `AGENTS.md` gains a Sources pointer and one rule: change a subsystem's descriptor when you change what its tests read or `scripts/ci-jobs.sh`.
   - `README.md` gains a paragraph under "Merge checks what will land", `affected` in the command table, and a comment on `paths` in the config example.
-- **Skill**: see below.
+- **Skill**: two sentences in `roles/implementer.md` and one in `roles/planner.md` (below). `roles/reviewer.md` is unchanged.
 
 ### The descriptors
 
@@ -141,11 +139,11 @@ Component standards: this change touches 5 components, and each sets how a chang
 
 ### Skill sentences, and why each is safe on 0.10.0
 
-The skill is live from `master` for every repository the moment this merges. Each addition is conditioned on something a 0.10.0 binary never prints, or a repository without components never holds, and names no command:
+The skill is live from `master` for every repository the moment this merges. Each addition is conditioned on something a repository without components never holds, and names no command:
 
-- `roles/reviewer.md`, Size and Verdict: "When the brief has a Component standards section, use it on these scales. A component's lifecycle, guidance and documents can raise the risk, as a threat model for a public API does, or lower it, as an experimental prototype does, and they say what that component's owners count as broken. They are the base's standards: where the branch edits a component's descriptor or a document it names, review that edit as part of the change." It ties the section to the existing decision scale rather than adding a checklist. 0.10.0 never prints that section. I left out "they add no rule your verdict must pass", because the section itself says so.
 - `roles/implementer.md`: "Where the repository has component descriptors (`atelier-component.toml`) and your change makes a component's code or tests read a file outside its directory, add that file to the descriptor's `watch` in the same change, or a later change to the file will skip that component's checks and standards. Editing a descriptor or its documents does not change how your own change is checked or reviewed: the base's copy holds until you merge." Nothing the binary prints tells an implementer about a new edge, and the second sentence heads off expecting a descriptor edit to apply to its own merge. Both are inert where no descriptor exists.
 - `roles/planner.md`, The Level of a Plan: "Where `.atelier/config.toml` sets `components = true`, the item that creates a new part of the code also adds its `atelier-component.toml`, or that part merges with no merge checks and no review standards of its own." Inert unless the config sets the key, which 0.10.0 refuses anyway.
+- `roles/reviewer.md` is deliberately unchanged, which is how the third Done when line is met for it. The brief's Component standards section already tells the reviewer how to weigh a component's standards, and the skill's constitution admits a review passage only with eval evidence, which this mission may not spend model allowance to get.
 - `SKILL.md` and `roles/lead.md` are unchanged. The post-approval notice tells the implementer and lead what to do in its own words.
 
 ### Evidence
@@ -154,7 +152,7 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 
 - `cargo fmt -- --check`: clean.
 - `cargo clippy --all-targets -j 4 -- -D warnings`: clean.
-- `cargo nextest run --workspace -j 4`: 665 passed, 1 skipped (6 new in `dogfood_components.rs`).
+- `cargo nextest run --workspace -j 4`: 665 passed, 1 skipped (6 new in `dogfood_components.rs`). After the lead's ruling, which changed only the skill, docs and this Report, `cargo nextest run -p atelier-cli --test dogfood_components -j 4`: 6 passed.
 - `target/debug/atelier check`: "Every record is valid: 316 items, 21 missions and config.toml." and "The 6 component descriptors are valid." The three "Why is empty" lines it also prints are about old missions and are there on `master`.
 - `git diff --check master...HEAD`: clean.
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass." (exit 0), with the new case's 11 tests.
