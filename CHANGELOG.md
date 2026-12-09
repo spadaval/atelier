@@ -4,6 +4,195 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.11.0] - 2026-12-09
+
+A repository with several parts can now give each part its own merge
+checks and its own review standards, in an `atelier-component.toml` at the
+root of that part's directory. Once `.atelier/config.toml` sets
+`components = true`, `atelier merge` runs only the checks of the parts a
+change touches, and checks nothing out when it selects no check. The
+`atelier review` brief tells the reviewer what each touched part asks of a
+review, such as a threat model to apply or a prototype that needs no
+hardening. `atelier affected` shows which components and checks a branch
+would run, and `atelier show` and `atelier log --component <name>` show
+which items touched a component. Without opting in, a root
+`[[merge_check]]` can now take a `name`, a `cwd` and `paths`, so a
+documentation change can skip a slow check.
+
+0.11.0 changes no record format. It reads a 0.10.0 repository's records,
+configuration and hooks as they are, and writes nothing an older reader
+cannot read. A person editing `.atelier/config.toml` is what makes a
+repository unreadable to an older reader. Setting `components = true`, or
+giving a root check a `name`, `cwd` or `paths`, makes a 0.10.0 binary
+refuse the config for every command, `status`, `list` and `check`
+included, with exit 2: "unknown field `components`, expected one of ..."
+or "unknown field `name`, expected `run`". The Desk server reads the
+config through the same code. A 0.10.0 reader refuses outright, so it
+never merges without the checks a component holds. Upgrade every reader
+of a repository before it uses either.
+
+### What changes in a repository that has not opted in
+
+- `ATELIER_SKIP` names a failed merge check only where the check's identity
+  is followed by a colon and then a space or the end of the reason.
+  `ATELIER_SKIP='false:flaky'` named the check `false` in 0.10.0 and names
+  nothing now. Write `false: flaky`, as the refusal's hint does. The
+  reason is read once, left to right. At its start, and after a space, a
+  quote or a backtick, the longest identity written there counts, and
+  reading goes on after its colon.
+- A root check whose `run` is empty or only whitespace, or two unnamed root
+  checks whose `run` differ only in whitespace, now make the config
+  invalid. 0.10.0 accepted both. Every 0.11.0 command, and the Desk, then
+  refuses the repository with exit 2, saying "merge_check 1: `run` is
+  empty" or "merge_check 2: `cargo test` names another check too, so
+  ATELIER_SKIP could not tell them apart". Two unnamed checks with a
+  byte-identical `run` stay allowed.
+- `atelier check`, the pre-commit hook and `atelier merge` validate every
+  `atelier-component.toml` present, whether or not `components` is set.
+  They refuse one at the repository's root or under `.atelier/`. With valid
+  descriptors, `check` adds the line "The N component descriptors are
+  valid." A repository with no descriptor sees no difference.
+- The diffs that decide which merge checks run, whether a branch holds
+  only records, whether an ancestor's CI run can be reused, and what changed
+  since approval now count changed submodule pointers, whatever
+  `.gitmodules` or local Git config says to ignore. A backlog branch that
+  moves a hidden submodule pointer is refused as code, and an item cannot
+  reuse an ancestor's CI run across one.
+- `merge` and `status` print what 0.10.0 printed for a config with no
+  `components` and no root `name`, `cwd` or `paths`, with two fixes. A
+  merge past two or more failed checks says "past failed merge checks",
+  where it said "past a failed merge checks". A failed check that printed
+  nothing no longer gets an empty "The end of its output:" line.
+- `atelier affected` is new and works without opting in. It forecasts the
+  root checks a branch selects, and says components are not enabled.
+
+### Updating a host
+
+Install the binary everywhere first, and opt a repository in last. In
+order:
+
+1. Before installing, look in each repository's `.atelier/config.toml` for
+   a root check with an empty `run`, or for two unnamed root checks whose
+   `run` differ only in whitespace. 0.11.0 refuses such a config. Delete
+   the empty check, or make the two commands identical or different in
+   more than whitespace. Do not give them a `name` yet, since 0.10.0
+   refuses that.
+2. Pull the released `master` into the checkout that supplies this host's
+   symlinked `skills/agent-factory/`, and install the CLI in the same step
+   with `cargo install --path crates/atelier-cli --locked`. The skill goes
+   live as soon as that checkout pulls. `atelier --version` then says
+   0.11.0. Records and hooks stay as they are, and no `atelier setup` is
+   needed: the hooks run the installed `atelier`, so the pre-commit hook
+   validates descriptors from this step on. Refresh any repository's own
+   copy of the skill here.
+3. Rebuild the Desk server from a clean 0.11.0 checkout with
+   `desk/service/install.sh` before any repository it serves opts in.
+   Nothing the Desk shows changed in this release, and it has no view of
+   components. The T3 Code extension needs no reinstall.
+4. Move each CI pin of a repository to the `v0.11.0` commit before that
+   repository opts in. astromech's `ATELIER_REV` is tracked in
+   `atelier-pv58`. A repository that never opts in can keep its pin.
+5. Only then opt a repository in, on an item's branch: set `components =
+   true`, or give a root check a `name`, `cwd` or `paths`. `atelier`
+   itself opts in through `atelier-oz72`, after this rollout.
+
+### For agents using `atelier`
+
+- A component is a directory with an `atelier-component.toml` at its root:
+  `schema_version = 3`, a slug `name` unique in the repository, and
+  optional `description`, `lifecycle` (`experimental`, `production` or
+  `deprecated`), `watch` globs for paths outside it that count (a `!` glob
+  excludes), `setup` commands, `[review]` with `guidance` and `docs`, and
+  `[[merge_check]]` entries with `name`, `run`, `cwd` and `paths`. Prose
+  goes in the Markdown files `review.docs` names.
+- A root `[[merge_check]]` in `.atelier/config.toml` may take a `name`, a
+  `cwd` from the repository's root, and `paths`, with or without
+  `components`. A root check without `paths` runs on every merge that runs
+  checks.
+- `merge` diffs the base's tip against the merged tree with `git diff
+  --no-renames`, so a moved file counts at both paths. It runs each root
+  check with no `paths` or whose `paths` match, in config order. With
+  `components = true` it then runs, for each touched component by name,
+  its `setup` once in its directory and its selected checks in their `cwd`.
+  A check's `paths` only narrow it within the component. A change to
+  `.atelier/config.toml` runs every check, and a change to a descriptor
+  runs all of that component's. When nothing is selected, `merge` checks
+  nothing out and says `0 merge checks ran (N skipped: no matching files
+  changed)`.
+- Which descriptor decides a component's checks depends on what the branch
+  did to it. Edited in place, keeping its name and directory, it runs the
+  base tip's checks, so editing a descriptor cannot loosen them. Moved,
+  keeping its name, it runs the branch's descriptor's checks from the new
+  directory. Deleted or renamed, its old name's checks do not run, and
+  `status`, `merge` and the merge commit say so by name. `atelier-w3cd`
+  asks the human whether those last two cases should stay.
+- Each check ends one of four ways, which `merge` prints and writes into
+  the merge commit from one list: passed; skipped, since no file it
+  watches changed; failed and passed by `ATELIER_SKIP`; or not run, since
+  its component's `setup` failed. `status` on an approved item forecasts
+  the same selection.
+- A check's identity is a root check's `name`, else its `run`;
+  `<component>:<name>`, else `<component>:<run>`; and `<component>:setup`
+  for a failed setup. `ATELIER_SKIP` takes `<identity>: <why>`, as the
+  hint prints it, and `failed: flaky; api:setup: registry down` names
+  both. Two identities that read the same on one line are refused before
+  any check runs.
+- With `components = true`, the `atelier review` brief has a Component
+  standards section before the diff. It lists each touched component's
+  directory, lifecycle, guidance and a `git show <revision>:<path>` line
+  for each of its documents. The section asks the reviewer to weigh them
+  as it sizes the risk, toward more scrutiny or less, and adds no rule the
+  verdict must pass. Standards follow the name, not the directory: where
+  the base's tip has a component of that name, the base's copy holds
+  wherever the branch keeps or moves it. A branch that edits
+  `config.toml`, a descriptor or a document one names gets a line listing
+  those edits.
+- Where changes since an approval enter a component the approved change
+  did not cover, `merge` and `show` name it and its documents. The notice
+  never stops a merge.
+- `atelier affected` prints one fact a line: `Changed paths:`,
+  `Components:`, `Runs:` and `Skips:` by identity, `Not run:` for a
+  removed component, and `Merge checks:` with counts. With no revision it
+  forecasts this branch as `merge` would merge it now. `atelier affected
+  <base> [<head>]` compares two revisions, for a CI job choosing its work.
+- With `components = true`, `atelier show <item>` adds a `Components:`
+  line after the blockers, and `atelier log --component <name>` keeps the
+  actions of items whose change touched that component.
+- Component checks, the brief's section, the post-approval notice, `show`'s
+  line and `log --component` all need `components = true` at the base's
+  tip. Root `name`, `cwd` and `paths`, and descriptor validation, do not.
+
+### Known limits
+
+- An item merged before merges carried the `Atelier-Merge:` trailer
+  (2026-11-11) has no footprint. It gets no `Components:` line in `show`
+  and is never listed by `log --component`.
+- `log --component` reads history against today's components. A change to
+  a directory before it joined the component counts, and a change to a
+  component's old directory before a move does not.
+
+### The skill
+
+- `roles/implementer.md` says to add a file to a component's `watch` when
+  a change makes that component's code or tests read it.
+  `roles/planner.md` says that, where `components = true`, the item that
+  creates a new part of the code also adds its descriptor. Both hold on a
+  0.10.0 binary, and the skill names neither `affected` nor `log
+  --component`. `roles/reviewer.md` is unchanged, since the brief carries
+  the component guidance.
+
+### Changed
+
+- `docs/product.md` and `docs/design.md` have a Components section each,
+  and `README.md` and `AGENTS.md` describe component checks.
+- `atelier` carries descriptors for its six parts. They are validated and
+  add no check until `atelier-oz72`.
+  `crates/atelier-cli/tests/dogfood_components.rs` proves them in a
+  scratch copy that opts in, against every case of
+  `scripts/ci-jobs.test.sh`.
+- A deterministic Agent Factory scenario, `component-standards`, reviews a
+  change in a repository that sets `components = true`.
+
 ## [0.10.0] - 2026-12-04
 
 A planner can merge a new mission after two independent first-round
