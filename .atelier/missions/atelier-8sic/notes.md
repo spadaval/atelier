@@ -25,3 +25,11 @@ A read-only second opinion (GPT-6.2 Astra) on "can a check that should run be sk
 **Skip naming bounced twice, so the contract is now written once.** Round 1 found that one reason could excuse two checks. My first ruling (an occurrence inside a longer identity does not count) was a patch on a per-identity substring search, and round 2 found two more bypasses in it: partially overlapping identities, and a longer identity that made a shorter one impossible to name. The cause is that judging each identity separately against free text cannot be made unambiguous. The ruling in `architecture.md` section 4 replaces it with one left-to-right read of the reason that takes the longest identity at each boundary and resumes after its colon. The round-2 choice that a longer identity's text shadows a shorter one wherever it appears is withdrawn.
 
 Legacy output wording is chosen from the policy (no `components`, no root `name`, `cwd` or `paths`), not from what one merge selected.
+
+## 2026-12-08: `atelier-wtdg` landed after three rounds
+
+Round 3 was a conditional approval; its one condition (a message that said a renamed component's descriptor path had disappeared) was fixed before the merge. The reviewer ran 1,408 generated hint and catalog cases against the left-to-right skip rule and found no break.
+
+One more ruling, made when merging `atelier-s74c` into the branch showed a rename-plus-reused-name branch was refused as two components of one name: a base component counts as kept only where the merged tree has the same name in the same directory (`Catalog::merging`). A branch that renames a component in place therefore runs its own descriptor's checks, not the base's. Accepted, because section 4 already lets a branch drop a base component's checks by deleting or moving its descriptor, the drop is reported in `status`, `merge` and the commit message, and the review brief shows the descriptor edit. An edit that keeps name and directory still runs the base's checks.
+
+Pace so far: 8 rounds for 3 items. The extra rounds on `atelier-s74c` and `atelier-wtdg` all traced to two contracts the plan left unstated (component identity across revisions; how a skip reason names a check). Both are now written in `architecture.md`, and the briefs for the remaining items name which existing function answers each question so nothing is computed twice.
