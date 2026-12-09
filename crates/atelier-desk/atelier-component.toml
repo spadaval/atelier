@@ -3,8 +3,16 @@ name = "atelier-desk"
 description = "The Desk's server, one per host, outside the atelier release"
 lifecycle = "production"
 # It is built on atelier-core. Its tests compare the API types it generates
-# with the copy the app commits in desk/src/api/.
-watch = ["crates/atelier-core/**", "desk/src/api/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+# with the copy the app commits in desk/src/api/, and check that atelier-cli's
+# manifest takes in none of the server's crates.
+watch = [
+    "crates/atelier-core/**",
+    "crates/atelier-cli/Cargo.toml",
+    "desk/src/api/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+]
 
 [review]
 guidance = """

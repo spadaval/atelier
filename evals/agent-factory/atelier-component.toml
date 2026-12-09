@@ -2,6 +2,13 @@ schema_version = 3
 name = "agent-factory-evals"
 description = "Agent Factory's eval cases, their graders and harness, and recorded results"
 lifecycle = "experimental"
+# Its harness tests stage the skill from this repository, and check the
+# removal and defect replays against the rows of the two documents they cite.
+watch = [
+    "skills/agent-factory/**",
+    "docs/design.md",
+    "docs/architecture/quality/scorecard-baseline/defects.md",
+]
 
 [review]
 guidance = """

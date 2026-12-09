@@ -47,7 +47,7 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
     ("workflow-policy", &[], &[]),
     ("github-workflow", &[], &[]),
     ("script", &[], &[]),
-    ("skill", &[], &[]),
+    ("skill", &[EVALS], &[]),
     (
         "markdown-and-code",
         &[CLI, CORE, DESK_SERVER, EXTENSION],
@@ -86,14 +86,14 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
         ALL_CHECKS,
     ),
     ("ci-jobs-script", &[], &[]),
-    ("ci-jobs-test", &[], &[]),
+    ("ci-jobs-test", &[CLI], &[]),
     ("other-workflow", &[], &[]),
     ("t3-extension-release-script", &[EXTENSION], &[]),
     ("t3-extension-release-test", &[EXTENSION], &[]),
     ("t3-extension-test", &[EXTENSION], &[]),
     ("cli", &[CLI], &["atelier-cli:fmt"]),
     ("eval-scenario", &[EVALS], &[]),
-    ("skill-reference", &[], &[]),
+    ("skill-reference", &[EVALS], &[]),
 ];
 
 const CORE: &str = "atelier-core";
@@ -118,10 +118,11 @@ const ALL_CHECKS: &[&str] = &[
     "atelier-desk:lockfile",
 ];
 
-/// Where a CI job runs and no component it tests is touched or runs a
-/// check, by case and job, with why. CI's `rust` job runs for every path
-/// but the ones it names, while a component is its directory and the paths
-/// it watches, so a path no Rust reads reaches no Rust component.
+/// Where CI's answer for a job and the components' answer differ, by case
+/// and job, with why. CI's `rust` job runs for every path but the ones it
+/// names, while a component is its directory and the paths its tests read,
+/// so a path no Rust reads reaches no Rust component. The evals go the other
+/// way: their tests read the skill, which CI does not count.
 const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("markdown-under-crates", "rust", UNDESCRIBED_CRATE),
     ("rust-source", "rust", UNDESCRIBED_CRATE),
@@ -130,6 +131,8 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("workflow-policy", "rust", NO_RUST_READS_IT),
     ("script", "rust", NO_RUST_READS_IT),
     ("skill", "rust", NO_RUST_READS_IT),
+    ("skill", "evals", EVALS_STAGE_THE_SKILL),
+    ("skill-reference", "evals", EVALS_STAGE_THE_SKILL),
     ("t3-extension-release-script", "rust", NO_RUST_READS_IT),
     ("t3-extension-release-test", "rust", NO_RUST_READS_IT),
     ("github-workflow", "rust", CI_ITSELF),
@@ -138,13 +141,14 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("ci-jobs-script", "rust", CI_ITSELF),
     ("ci-jobs-script", "extension", CI_ITSELF),
     ("ci-jobs-script", "evals", CI_ITSELF),
-    ("ci-jobs-test", "rust", CI_ITSELF),
     ("other-workflow", "rust", CI_ITSELF),
 ];
 
 const UNDESCRIBED_CRATE: &str =
     "ci-jobs.test.sh's crates/a has no descriptor; a crate added under crates/ brings its own";
 const NO_RUST_READS_IT: &str = "no Rust code or test reads this path";
+const EVALS_STAGE_THE_SKILL: &str =
+    "the evals' harness tests stage the skill from this repository, and CI runs them only when evals/ changes";
 const CI_ITSELF: &str =
     "CI runs every job when its own workflow or routing changes; that is CI's rule, not a component's";
 
@@ -419,17 +423,32 @@ fn the_brief_calls_the_evals_experimental() {
 }
 
 #[test]
-fn the_brief_of_a_docs_and_skill_change_names_no_component() {
+fn the_brief_of_a_docs_change_names_no_component() {
     let scratch = dogfood();
     let root = scratch.root();
-    let text = brief(
-        &root,
-        &[
-            "README.md",
-            "docs/index.md",
-            "skills/agent-factory/SKILL.md",
-        ],
-    );
+    let text = brief(&root, &["README.md", "docs/index.md"]);
     assert!(text.contains("\nThe change, at commit"), "{text}");
     assert!(!text.contains("Component standards"), "{text}");
+}
+
+#[test]
+fn an_edit_to_any_descriptor_touches_the_cli_whose_test_reads_it() {
+    let scratch = dogfood();
+    let root = scratch.root();
+    git(&root, &["checkout", "-q", "-B", "rename", "main"]);
+    let path = root.join("desk/atelier-component.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(
+        &path,
+        text.replace("name = \"desk\"", "name = \"desk-app\""),
+    )
+    .unwrap();
+    git(&root, &["commit", "-qam", "Rename desk"]);
+    let run = atelier(&root, "t1", &["affected", "main", "HEAD"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        (run.stdout).contains("\nComponents: atelier-cli, desk, desk-app, t3-extension\n"),
+        "{}",
+        run.stdout
+    );
 }
