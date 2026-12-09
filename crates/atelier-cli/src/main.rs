@@ -89,6 +89,8 @@ enum Command {
     /// Install Atelier's Git hooks in this clone, keeping any hook it has as <name>.local; or with a harness, its session hooks in this repository.
     Setup { harness: Option<setup::Harness> },
     /// One item in full with its reviews, or one mission on one page with its items, disputed findings and the rules its commits passed, found on the base or on any named branch this clone has, local or fetched, and saying where it was read from. It fetches nothing.
+    ///
+    /// Where the base's config sets components = true, an item also shows a `Components:` line after its blockers: for a started item, the components its branch's diff since it forked from the base's tip touches, among the base tip's components and its branch tip's; for a merged item, those its merge's diff against its first parent touches, among the base tip's components alone. An item not started, or merged before merges carried the `Atelier-Merge:` trailer, shows no such line.
     Show { id: String },
     /// The history of actions, read from Git, one line each, the 30 newest first, or with --all every one oldest first: of everything, of one item, or of one mission with its plan reviews and its items. With --summary, summarizes merged items in the window and current open, blocked, and deferred counts.
     ///
@@ -112,7 +114,7 @@ enum Command {
         /// Summarize lifecycle metrics for items merged in the window and current open, blocked, and deferred counts.
         #[arg(long, conflicts_with = "all")]
         summary: bool,
-        /// Only the actions of items whose change touches this component of the base's last commit, where its config sets components = true: a merged item's merge against its first parent, a started item's branch since it forked. History is read against today's components, so a change to a directory before it joined the component counts, and one to a component's old directory before a move does not.
+        /// Only the actions of items whose change touches this component of the base's last commit, where its config sets components = true: a merged item's merge against its first parent, a started item's branch since it forked. History is read against today's components, so a change to a directory before it joined the component counts, and one to a component's old directory before a move does not. An item merged before merges carried the `Atelier-Merge:` trailer has no diff to read and is never listed.
         #[arg(long, value_name = "NAME", conflicts_with = "summary")]
         component: Option<String>,
     },

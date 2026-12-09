@@ -88,7 +88,8 @@ fn forecast_checks(repo: &Repo, config: &Config, head: &str) -> Result<Forecast,
 /// `HEAD` merged virtually into the base's tip, read by the base tip's
 /// config and components, with components the merge adds; where it
 /// conflicts, its changes since it forked. `HEAD` already in the base, or a
-/// backlog or mission branch, whose merge runs no check, has nothing to
+/// branch of record changes alone as `merge` tells one
+/// ([`records_branch`]), whose merge runs no check, has nothing to
 /// forecast, which is said rather than refused.
 ///
 /// With `base` (and `head`, `HEAD` unless given), `components::select` on
@@ -141,17 +142,13 @@ pub fn affected(repo: &mut Repo, base: Option<&str>, head: Option<&str>) -> Resu
 /// `affected` with no revision: the forecast of merging `HEAD`.
 fn forecast_affected(repo: &mut Repo) -> Result<Outcome> {
     let base = repo.base.clone();
-    let records = match repo.named() {
-        Some(Named::Backlog(_)) => Some("a backlog branch"),
-        Some(Named::Record(id)) if repo.root.join(mission_path(&id)).exists() => {
-            Some("a mission's branch")
-        }
-        _ => None,
-    };
-    if let Some(kind) = records {
-        return Ok(Outcome::Done(format!("Nothing to forecast: this is {kind}, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.\n")));
+    // The branch's kind is `merge`'s own answer (`records_branch`), so the
+    // two cannot disagree: on a records branch it runs no merge check.
+    if let Some(branch) = records_branch(repo)? {
+        return Ok(Outcome::Done(format!("Nothing to forecast: {branch} holds record changes alone, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.\n")));
     }
     let head = git::head(&repo.root)?;
+    // As `merge` judges a records branch already merged.
     if atelier_core::git::is_ancestor(&repo.root, &head, &repo.base_tip)? {
         return Ok(Outcome::Done(format!("Nothing to forecast: HEAD ({}) is already in {base}, so merging it changes nothing. `atelier affected <base> [<head>]` compares two revisions.\n", short(&head))));
     }

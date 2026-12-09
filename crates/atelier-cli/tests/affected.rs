@@ -238,7 +238,7 @@ fn affected_with_nothing_to_forecast_says_so() {
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(
         run.stdout,
-        "Nothing to forecast: this is a backlog branch, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.\n"
+        "Nothing to forecast: backlog/notes holds record changes alone, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.\n"
     );
 }
 
@@ -449,5 +449,67 @@ fn affected_names_the_checks_of_a_component_the_branch_removes() {
             "Not run: component api's 1 merge check, since the merged tree no longer holds component api at api/atelier-component.toml",
             "Merge checks: 0 run, 1 skipped, of 1 configured",
         ]
+    );
+}
+
+/// A file left untracked in the checkout where a mission of the item's ID
+/// would keep its record does not make the item's branch a mission's:
+/// `affected` asks `merge`'s own question, so it forecasts what `status`
+/// forecasts and `merge` runs, and refuses what they refuse.
+#[test]
+fn an_untracked_mission_file_on_an_item_branch_changes_nothing_affected_says() {
+    let stray = |root: &Path| {
+        write(
+            root,
+            &format!(".atelier/missions/{ID}/mission.md"),
+            "stray\n",
+        )
+    };
+    let scratch = base();
+    let root = scratch.root();
+    started(&root, ID, |root| write(root, "ui/new", "ui\n"));
+    approve(&root, ID);
+    stray(&root);
+    let run = atelier(&root, "t1", &["affected"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.contains("\nRuns: ui:tests\nSkips: api:tests\n"),
+        "{}",
+        run.stdout
+    );
+    let status = atelier(&root, "t1", &["status"]).stdout;
+    assert!(status.contains("merging makes:\n  ui:tests\n"), "{status}");
+    let merged = merge(&root);
+    assert_eq!(merged.code, 0, "{}{}", merged.stdout, merged.stderr);
+    assert_eq!(logged(&root), "ui\n");
+
+    // With a catalog that does not validate, all three refuse it.
+    let scratch = base();
+    let root = scratch.root();
+    started(&root, ID, |root| {
+        write(root, "ui/new", "ui\n");
+        component(root, "api2", "api");
+    });
+    approve(&root, ID);
+    stray(&root);
+    let run = atelier(&root, "t1", &["affected"]);
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(run.stdout.is_empty(), "{}", run.stdout);
+    assert!(
+        run.stderr.contains("api2/atelier-component.toml"),
+        "{}",
+        run.stderr
+    );
+    let status = atelier(&root, "t1", &["status"]).stdout;
+    assert!(
+        status.contains("`atelier merge` refuses as things stand"),
+        "{status}"
+    );
+    let merged = merge(&root);
+    assert_ne!(merged.code, 0, "{}", merged.stdout);
+    assert!(
+        merged.stderr.contains("api2/atelier-component.toml"),
+        "{}",
+        merged.stderr
     );
 }
