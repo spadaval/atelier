@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-w9aa
 title: Set the version to 0.11.0 and document the components rollout in CHANGELOG.md
-status: building
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: medium
