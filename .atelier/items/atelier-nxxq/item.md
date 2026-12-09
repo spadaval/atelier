@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-nxxq
 title: Add atelier affected and diff-derived component views in show and log
-status: changes_requested
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: medium
@@ -102,7 +102,7 @@ Components: none touched
 Components: not enabled, since main's .atelier/config.toml does not set components = true
 Not run: component api's 1 merge check, since the merged tree no longer holds component api at api/atelier-component.toml
 Nothing to forecast: HEAD (<short>) is already in main, so merging it changes nothing. `atelier affected <base> [<head>]` compares two revisions.
-Nothing to forecast: this is a backlog branch, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.
+Nothing to forecast: backlog/notes holds record changes alone, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.
 `atelier affected` refused: `nowhere` names no commit in this clone.
 `atelier log --component ui` refused: main's .atelier/config.toml does not set components = true, so no item touches a component.
 ```
@@ -119,7 +119,7 @@ All commands ran in the worktree with `TMPDIR=/home/supadava/.local/state/atelie
 
 - `cargo fmt -- --check`: clean.
 - `cargo clippy --all-targets -j 4 -- -D warnings`: clean. `view_output::item` gained an eighth argument and an `#[allow(clippy::too_many_arguments)]`, as `output::overview` has.
-- `cargo nextest run --workspace -j 4`: 658 passed, 1 skipped, on the final code.
+- `cargo nextest run --workspace -j 4`: 658 passed, 1 skipped, in round 1; 659 passed, 1 skipped, in round 2.
 - `target/debug/atelier check`: "Every record is valid: 316 items, 21 missions and config.toml."
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass." (exit 0).
 - New tests, `crates/atelier-cli/tests/affected.rs` (10):
@@ -136,3 +136,21 @@ All commands ran in the worktree with `TMPDIR=/home/supadava/.local/state/atelie
 
 - **`atelier-cpfn`, filed on this branch.** `atelier merge` exits 2 with a bare "invalid utf-8 sequence" when the branch holds a file name that is not UTF-8. My `show` test hit it while merging, so that case is tested on an unmerged item instead. The cause is the strict listings in `atelier-core/src/git.rs`, which this item does not use.
 - **`log --summary --component` is refused by clap.** Filtering the summary's metrics is a different question.
+
+### Round 2
+
+Review `1-vs72` asked for changes with one fix-now finding and one deferred. Both are fixed in 804c99fae, and the lead accepted the four readings above as implemented.
+
+- **1-vs72.1, `affected` told a mission's branch its own way.** It called any branch with `.atelier/missions/<id>/mission.md` in the checkout a mission's branch. So an untracked file of that name on an item branch made it answer "Nothing to forecast" with exit 0, while `status` selected `ui:tests` and `merge` ran it, and it hid an invalid-catalog refusal. The cause was a second answer to "is this a records branch". `forecast_affected` now calls `commands::records_branch`, the function `merge` and `submit` already use, and the local test is deleted. `records_branch` needed no change. The answer for a real backlog or mission branch now names the branch: "Nothing to forecast: backlog/notes holds record changes alone, …". Regression: `an_untracked_mission_file_on_an_item_branch_changes_nothing_affected_says` leaves the file untracked on an approved item branch. `affected`, `status` and `merge` all select or run `ui:tests`. With a duplicate component name on the branch, all three refuse on `api2/atelier-component.toml`. It fails on round 1's `commands.rs` and passes now.
+- **1-vs72.2 (deferred), `show --help` said nothing of the line.** Its long help now ends: "Where the base's config sets components = true, an item also shows a `Components:` line after its blockers: for a started item, the components its branch's diff since it forked from the base's tip touches, among the base tip's components and its branch tip's; for a merged item, those its merge's diff against its first parent touches, among the base tip's components alone. An item not started, or merged before merges carried the `Atelier-Merge:` trailer, shows no such line." `log --component`'s help now adds that such an item is never listed. `affected --help` already named the catalog for each mode.
+- **The other decisions on `affected`'s path, checked as the lead asked.**
+  - *Which base:* `repo.base` and `repo.base_tip`, which `status` and `merge` also read. `merge` takes `config` from `repo.base_config()`, and so does the forecast.
+  - *Which head:* `git::head`, as `merge`'s `read` and `status` take it.
+  - *What is selected:* `components::forecast`, the call `status` makes.
+  - *Already merged:* `git::is_ancestor(head, base_tip)`, the predicate `merge`'s `read_records` uses for a records branch. For an item, `merge` judges "already merged" from the record (`Done` and its branch merged). That is a different question, about an item rather than a commit. `affected` also runs on a detached HEAD, which has no item.
+  - *Record-only items:* `merge` runs selected checks for every item, whatever paths it changes (`records: false`), and `affected` does the same, so there is no second rule.
+  - I found no other computation of its own. Outside `affected`, `status`'s base-branch overview still labels "the branch of a mission's plan" from the checkout's file alone (`orientation`, `commands.rs`). It only picks a label shown away from an item's branch, so I left it.
+
+### Responses
+
+- 1-vs72.1: fixed in 804c99fae29aa41f234b1ac7d62ab4c2ad608f0c
