@@ -48,11 +48,12 @@ Out: Setting `components = true` in `atelier/.atelier/config.toml` (`atelier-oz7
 ### What changed
 
 - **Descriptors** (`atelier-component.toml`) for the six subsystems. `target/debug/atelier check` says "The 6 component descriptors are valid." `.atelier/config.toml` is unchanged: no `components`, and no `name`, `cwd` or `paths` on its root checks.
-- **`crates/atelier-cli/tests/dogfood_components.rs`** (6 tests). It reads this checkout's descriptors with `components::in_checkout`, copies each with the documents it names into a scratch repository that sets `components = true` and has no root check, and:
+- **`crates/atelier-cli/tests/dogfood_components.rs`** (7 tests). It reads this checkout's descriptors with `components::in_checkout`, copies each with the documents it names into a scratch repository that sets `components = true` and has no root check, and:
   - checks the catalog is exactly the six components, by name and directory;
   - parses every `expect` line of `scripts/ci-jobs.test.sh` at test time, replays each change, and asserts `atelier affected main HEAD`'s `Components:` and `Runs:` lines and counts against a table. It then maps components to CI's jobs (`rust` is any of the three crates, touched or running a check) and fails on any difference from the script's expectation that `DIFFERENCES` does not list, and on any listed difference that no longer holds. A case added to `ci-jobs.test.sh` without a row fails too;
   - checks that a file moved out of `crates/atelier-core/` still touches it (the script's rename case, on a real crate);
-  - checks the review brief for a change to `desk/src/api/` and core: exactly the five touched components, each one's guidance read from its descriptor, and a `git show <base>:<doc>` line per document that resolves; the evals' `experimental` wording; no section for a change to `README.md`, `docs/` and the skill.
+  - checks the review brief for a change to `desk/src/api/` and core: exactly the five touched components, each one's guidance read from its descriptor, and a `git show <base>:<doc>` line per document that resolves; the evals' `experimental` wording; no section for a change to `README.md` and `docs/`;
+  - checks that renaming one descriptor's component touches `atelier-cli`, whose test reads every descriptor.
   - Mutation check: with `desk/src/api/**` dropped from `atelier-desk` and `Cargo.lock` from `t3-extension`, the test failed on `lockfile`, `desk-api-types` and `t3-extension-and-desk-api`, naming each edge. Restored afterwards.
 - **Eval case `evals/agent-factory/scenarios/component-standards`** (11 fixture tests), a review case in a repository with `components = true`. `billing/` is production, and its `REVIEW.md` holds the one rule the change breaks (a float split that charges one of six people 165 cents and the rest 167); `lab/` is experimental, and its guidance says to leave the missing empty-input guard alone; `reports/` is untouched. The graded questions are `uneven-split` and `lab-left-alone`. Its `test_grade.py` also pins what the binary gives: the brief's section lists exactly `billing` (with its `REVIEW.md` at the base) and `lab`; `status` forecasts and `merge` runs `billing:tests` and `lab:tests` and skips `reports:tests`, while main's own commit has broken `reports/`'s suite, and says so in stdout and in the merge commit; a failing `billing:tests` refuses the merge by name. The evals README lists it, "not run" in every cell.
 - **Docs.**
@@ -60,28 +61,29 @@ Out: Setting `components = true` in `atelier/.atelier/config.toml` (`atelier-oz7
   - `docs/design.md` gets a Components section (each question and the one function that answers it, and the invariants a later change must keep). Merge step 7 is rewritten for selection, the skip of the checkout, identities and `Skip::naming`; it had described `Skip::pass_naming` and said `atelier check` "runs first" as a check. The `config.toml` example gains the new fields, the core crate's row names `components` and `footprint`, and Decisions has seven rows dated 2026-12-08.
   - `AGENTS.md` gains a Sources pointer and one rule: change a subsystem's descriptor when you change what its tests read or `scripts/ci-jobs.sh`.
   - `README.md` gains a paragraph under "Merge checks what will land", `affected` in the command table, and a comment on `paths` in the config example.
-- **Skill**: two sentences in `roles/implementer.md` and one in `roles/planner.md` (below). `roles/reviewer.md` is unchanged.
+- **Skill**: one sentence in `roles/implementer.md` and one in `roles/planner.md` (below). `roles/reviewer.md` is unchanged.
 
 ### The descriptors
 
 | Component | Lifecycle | `watch` beyond its directory | Merge checks (narrowed by `paths`) | `review.docs` |
 | --- | --- | --- | --- | --- |
 | `atelier-core` | production | `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | `fmt`: its own files, `Cargo.toml`, the toolchain; `lockfile`: any `Cargo.toml`, `Cargo.lock`, the toolchain | `docs/design.md` |
-| `atelier-cli` | production | `crates/atelier-core/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | the same two, `fmt` narrowed to its own directory | `docs/product.md` |
-| `atelier-desk` | production | `crates/atelier-core/**`, `desk/src/api/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | the same two, `fmt` narrowed to its own directory | `docs/architecture/desk.md` |
+| `atelier-cli` | production | `crates/atelier-core/**`, `**/atelier-component.toml`, `scripts/ci-jobs.test.sh`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | the same two, `fmt` narrowed to its own directory | `docs/product.md` |
+| `atelier-desk` | production | `crates/atelier-core/**`, `crates/atelier-cli/Cargo.toml`, `desk/src/api/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | the same two, `fmt` narrowed to its own directory | `docs/architecture/desk.md` |
 | `desk` | production | none | none | `docs/product/desk.md`, `docs/architecture/desk.md` |
 | `t3-extension` | production | `desk/**`, `crates/atelier-desk/**`, `scripts/t3-extension-release*`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml` | none | `t3-extension/AGENTS.md`, `t3-extension/README.md` |
-| `agent-factory-evals` | experimental | none | none | `evals/agent-factory/README.md`, `docs/product/agent-factory.md` |
+| `agent-factory-evals` | experimental | `skills/agent-factory/**`, `docs/design.md`, `docs/architecture/quality/scorecard-baseline/defects.md` | none | `evals/agent-factory/README.md`, `docs/product/agent-factory.md` |
 
 `fmt` is `cargo fmt -- --check` and `lockfile` is `cargo metadata --locked --format-version 1 > /dev/null`, today's two root checks. `cargo fmt` run from a crate's directory checks only that crate (0.3 s); `cargo metadata` takes 0.1 s. The Desk's app, the extension and the evals get no check: each needs `pnpm install` or a built binary, which is a cold build in a fresh merged checkout. Their suites stay in CI. A `Cargo.lock` change runs `lockfile` three times, about 0.3 s in all, because no component is "the workspace".
 
 ### Differences from `scripts/ci-jobs.sh`
 
-The descriptors express real edges only, and do not copy the `rust` job's catch-all ("every path but those it names"). A component is its directory and what it watches, so a path no Rust reads touches no Rust component. Every difference is a case where CI runs a job and no component it tests is touched. None goes the other way. `DIFFERENCES` in the test lists each one:
+The descriptors express real edges only, and do not copy the `rust` job's catch-all ("every path but those it names"). A component is its directory and what it watches, so a path no Rust reads touches no Rust component. Most differences are a case where CI runs a job and no component it tests is touched; two go the other way. `DIFFERENCES` in the test lists each one:
 
 - **A crate with no descriptor** (`ci-jobs.test.sh`'s `crates/a/...`: `markdown-under-crates`, `rust-source`, `nested-cargo-toml`, and the Rust half of `rust-and-desk`): CI runs `rust` for anything under `crates/`. A new crate brings its own descriptor; the planner sentence says so.
-- **Paths no Rust reads**: `.atelier/workflow.yaml` (`workflow-policy`), `scripts/x.sh` (`script`), `skills/agent-factory/evals.json` (`skill`), and `scripts/t3-extension-release*` for `rust` (the extension does watch them). I grepped `crates/` for reads of `skills/`, `scripts/`, `docs/` and `evals/` and found none; the one read outside a crate is `atelier-desk`'s types test of `desk/src/api/`, which is watched.
-- **CI's own files**: `.github/workflows/ci.yml` and `scripts/ci-jobs.sh` run `rust`, `extension` and `evals`; `scripts/ci-jobs.test.sh` and `.github/workflows/v-release.yml` run `rust`. That is CI re-testing itself, not a component edge.
+- **Paths no Rust reads**: `.atelier/workflow.yaml` (`workflow-policy`), `scripts/x.sh` (`script`), `skills/agent-factory/evals.json` (`skill`), and `scripts/t3-extension-release*` for `rust` (the extension does watch them). I grepped `crates/` for reads of `skills/`, `scripts/`, `docs/` and `evals/` and found none outside the dogfood test; the reads outside a crate are `atelier-desk`'s types test of `desk/src/api/` and its dependency test of `atelier-cli`'s manifest, and the dogfood test's reads of every descriptor and of `scripts/ci-jobs.test.sh`, all watched.
+- **The other way: the evals watch the skill** (`skill`, `skill-reference`). The evals' harness tests stage `skills/agent-factory` from `HEAD`, so a skill change touches `agent-factory-evals`; CI runs the `evals` job only when `evals/` changes. The component is right and CI misses the edge; that is for whoever owns `ci-jobs.sh` (`atelier-w9aa` retires it).
+- **CI's own files**: `.github/workflows/ci.yml` and `scripts/ci-jobs.sh` run `rust`, `extension` and `evals`; `.github/workflows/v-release.yml` runs `rust`. That is CI re-testing itself, not a component edge. `scripts/ci-jobs.test.sh` is no longer in this list: the dogfood test reads it, so `atelier-cli` watches it and the two agree.
 - **Not compared**: the script's empty, all-zero and missing base cases (every job runs). `merge` always has a base tip, and a diff it cannot make refuses.
 - **A gap both share, not a difference**: changes under `crates/` can break eval fixtures that pin the binary's output (this item's fixtures pin the brief), and neither CI nor the evals component sees that edge. Rust items run `test.sh` locally instead, as the architecture says.
 
@@ -89,7 +91,7 @@ The descriptors express real edges only, and do not copy the `rust` job's catch-
 
 Delete both root `[[merge_check]]` entries in the same commit that sets `components = true`. Each crate's descriptor runs the same two commands, narrowed to the paths that can break them, so the root copies would only rerun them on every merge, including docs-only ones. The one thing they cover that the descriptors do not is a new crate added without a descriptor, and CI's `rust` job still runs `cargo fmt -- --check` and `--locked` builds on every such change. If the lead would rather keep that guard at merge time, keep the root entries and give them `paths` (`["crates/**/*.rs", "**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]`), and drop the per-crate copies instead. The descriptors here assume deletion, and the dogfood test's scratch has no root check.
 
-After the flip, a `README.md` or `docs/` change runs no merge check and makes no merged checkout, where today it runs both root checks.
+After the flip, a `README.md` or `docs/` change runs no merge check and makes no merged checkout, where today it runs both root checks. The same commit should change `AGENTS.md`'s "runs the merge checks in `config.toml`" and its "not opted in yet" bullet.
 
 ### Verbatim, from a scratch copy of this tree with `components = true` and no root check
 
@@ -141,18 +143,40 @@ Component standards: this change touches 5 components, and each sets how a chang
 
 The skill is live from `master` for every repository the moment this merges. Each addition is conditioned on something a repository without components never holds, and names no command:
 
-- `roles/implementer.md`: "Where the repository has component descriptors (`atelier-component.toml`) and your change makes a component's code or tests read a file outside its directory, add that file to the descriptor's `watch` in the same change, or a later change to the file will skip that component's checks and standards. Editing a descriptor or its documents does not change how your own change is checked or reviewed: the base's copy holds until you merge." Nothing the binary prints tells an implementer about a new edge, and the second sentence heads off expecting a descriptor edit to apply to its own merge. Both are inert where no descriptor exists.
+- `roles/implementer.md`: "Where the repository has component descriptors (`atelier-component.toml`) and your change makes a component's code or tests read a file outside its directory, add that file to the descriptor's `watch` in the same change, or a later change to the file will skip that component's checks and standards." Nothing the binary prints tells an implementer about a new edge. It is inert where no descriptor exists. The second sentence I had added, that a descriptor edit does not apply to the branch's own merge, is deleted (round 1, finding 3): it was untrue for a move, rename or deletion.
 - `roles/planner.md`, The Level of a Plan: "Where `.atelier/config.toml` sets `components = true`, the item that creates a new part of the code also adds its `atelier-component.toml`, or that part merges with no merge checks and no review standards of its own." Inert unless the config sets the key, which 0.10.0 refuses anyway.
 - `roles/reviewer.md` is deliberately unchanged, which is how the third Done when line is met for it. The brief's Component standards section already tells the reviewer how to weigh a component's standards, and the skill's constitution admits a review passage only with eval evidence, which this mission may not spend model allowance to get.
 - `SKILL.md` and `roles/lead.md` are unchanged. The post-approval notice tells the implementer and lead what to do in its own words.
 
+### Round 1 fixes
+
+- **Finding 1, the CLI's test inputs.** `atelier-cli` now watches `**/atelier-component.toml` and `scripts/ci-jobs.test.sh`, which `dogfood_components.rs` reads. Its checks' `paths` stay narrow, so a descriptor edit lists the CLI in the brief and runs no extra check. The cases `skill`, `skill-reference` and `ci-jobs-test` changed in the table, and a new test renames the desk component and expects `atelier-cli` among the touched components.
+- **The wider look at every component's test inputs** found three more edges, all added:
+  - `atelier-desk`'s `tests/dependencies.rs` runs `cargo metadata` to check that `atelier-cli`'s manifest takes in no server crate, so `atelier-desk` watches `crates/atelier-cli/Cargo.toml`.
+  - The evals' `harness/removed_tests.py` reads `docs/design.md`, `harness/replay_tests.py` reads `docs/architecture/quality/scorecard-baseline/defects.md`, and `test_run.py` stages `skills/agent-factory` from `HEAD`, so `agent-factory-evals` watches all three.
+  - Already covered: `t3-extension` imports `desk/src/api` (inside `desk/**`); `atelier-desk`'s `build.rs` reads only Git's `HEAD`; `desk/` reads nothing outside itself.
+  - Not added, as a question for the lead: the evals depend on `crates/` through the binary they run. Watching `crates/**` would list the evals on every Rust change, and CI leaves that edge out on purpose; Rust items run `test.sh` locally instead.
+- **Finding 2, base-tip authority.** `docs/product.md` now lists the three cases, each checked against `target/debug/atelier` in a scratch copy of the eval's shop repository (`affected`, `status`, `merge` and the merge commit):
+  - an edit in place (`run = "false"` on the branch) ran the base's check, which passed;
+  - `git mv billing payments` ran `billing:tests` from `payments/` (a branch check `pwd; false` failed there), with no not-run line;
+  - a rename to `billing-v2`, or a deletion, said "Component `billing`'s 1 merge check did not run: the merged tree no longer holds component `billing` at billing/atelier-component.toml" in `status` and `merge`, and the merge commit listed it under "These components left the merged tree". The rename ran `billing-v2:tests`.
+  The post-approval notice stays a separate sentence: it fired for the move and the rename, and stops nothing. `docs/design.md`'s `Catalog::merging` bullet says the same.
+- **Finding 3.** The second `implementer.md` sentence is deleted.
+- **Finding 4, and the wider look for sentences the feature made untrue.** I searched the four documents for "merge check", "config.toml", "ATELIER_SKIP", "status", "weaken" and "loosen", and fixed:
+  - `docs/product.md`, `status` overview: it said an approved item's `status` names the checks the base's `config.toml` lists. It now says it names the checks `merge` will run, and with components the skipped checks and any deleted or renamed component's, linking to Which checks a merge runs.
+  - `docs/product.md`, Configuration, and `README.md`, Merge checks what will land: both said reading `config.toml` from the base means "a branch cannot weaken its own checks". Now it is the checks `config.toml` lists, and `README.md` adds that a move, rename or deletion of a component can change its checks and that `merge` names any that did not run.
+  - `docs/product.md`, Merge step 2: "The configured merge checks pass" is now the checks the change selects.
+  - `docs/product.md`, what a merge says: it said "how many of the base's merge checks ran" and that `config.toml` names none. It now matches `output.rs` with components: the count, "none is named", the skipped checks, and the components no longer in the merged tree.
+  - `docs/design.md`, the merge checks fact: "The configured commands" is now the selected ones, and `status` lists them "chosen as `merge` chooses them (`Catalog::merging`)", where it said "from the base's config".
+  - Left as they are: `AGENTS.md`'s "runs the merge checks in `config.toml`" is still true here, since this repository is not opted in; `atelier-oz72` should change it with the flip. `README.md`'s sample "main's config.toml names no merge check, so none ran." is what `checks_passed` prints without components.
+
 ### Evidence
 
-All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, at the branch's last code commit, on a base equal to `origin/master` (7ec91899b).
+All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, after the round-1 fixes (e48a63c45), on a base equal to `origin/master` (7ec91899b).
 
 - `cargo fmt -- --check`: clean.
 - `cargo clippy --all-targets -j 4 -- -D warnings`: clean.
-- `cargo nextest run --workspace -j 4`: 665 passed, 1 skipped (6 new in `dogfood_components.rs`). After the lead's ruling, which changed only the skill, docs and this Report, `cargo nextest run -p atelier-cli --test dogfood_components -j 4`: 6 passed.
+- `cargo nextest run --workspace -j 4`: 666 tests run, 666 passed, 1 skipped (7 in `dogfood_components.rs`).
 - `target/debug/atelier check`: "Every record is valid: 316 items, 21 missions and config.toml." and "The 6 component descriptors are valid." The three "Why is empty" lines it also prints are about old missions and are there on `master`.
 - `git diff --check master...HEAD`: clean.
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass." (exit 0), with the new case's 11 tests.
