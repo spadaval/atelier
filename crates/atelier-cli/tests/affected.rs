@@ -7,6 +7,7 @@ mod common;
 
 use common::*;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 const OTHER: &str = "demo-cd34";
@@ -323,6 +324,10 @@ fn show_names_the_components_of_a_started_and_a_merged_item() {
         write(root, "ui/file", "ui\n");
         component(root, "web", "web");
     });
+    // What the base changes after the fork is not the item's.
+    let moved = scratch.worktree("base");
+    write(&moved, "api/file", "api\n");
+    on_base(&moved, "Change api");
     assert_eq!(
         components_line(&root, ID).as_deref(),
         Some("Components: ui, web")
@@ -346,6 +351,15 @@ fn show_names_the_components_of_a_started_and_a_merged_item() {
     assert_eq!(
         components_line(&root, OTHER).as_deref(),
         Some("Components: none touched")
+    );
+    // A file name that is not UTF-8 breaks nothing.
+    let name = std::ffi::OsStr::from_bytes(b"api/bad-\xff-name");
+    fs::write(root.join(name), "x\n").unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "Odd name"]);
+    assert_eq!(
+        components_line(&root, OTHER).as_deref(),
+        Some("Components: api")
     );
 }
 

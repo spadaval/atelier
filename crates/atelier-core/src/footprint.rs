@@ -91,10 +91,14 @@ impl Work {
     /// The paths it changes: a merge's against its first parent, a
     /// branch's since it forked from `base_tip`. A diff that fails is an
     /// error, never an empty footprint.
+    ///
+    /// Read by [`git::diff_paths`], as `select` reads a merge's, so a file
+    /// name that is not UTF-8 is decoded lossily rather than failing `show`
+    /// or `log` on an unrelated path.
     pub fn paths(&self, root: &Path, base_tip: &str) -> Result<Vec<String>> {
         match self {
-            Work::Merged(merge) => git::changed(root, &format!("{merge}^1"), merge),
-            Work::Started(tip) => git::changed_from_base(root, base_tip, tip),
+            Work::Merged(merge) => git::diff_paths(root, &[&format!("{merge}^1"), merge]),
+            Work::Started(tip) => git::diff_paths(root, &[&format!("{base_tip}...{tip}")]),
         }
     }
 
