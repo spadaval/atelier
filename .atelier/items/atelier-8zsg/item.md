@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8zsg
 title: Dogfood component descriptors in atelier, update docs and Agent Factory skill, and add eval coverage
-status: in_review
+status: changes_requested
 mission: atelier-8sic
 labels: []
 priority: medium
