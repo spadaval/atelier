@@ -73,8 +73,8 @@ pub struct Selection {
     pub gone: Vec<Gone>,
     /// Every identity a check or a setup of this merge has, selected or
     /// not, in its one-line form: what an `ATELIER_SKIP` reason is read
-    /// against (`Skip::naming`), so that one written inside another is not
-    /// named by it.
+    /// against (`Skip::naming`), since which identity a place in the
+    /// reason names depends on all of them.
     pub identities: Vec<String>,
 }
 

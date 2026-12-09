@@ -913,9 +913,8 @@ fn one_reason_names_one_check_even_where_its_command_holds_another_identity() {
     );
     assert_eq!(state(&root), before);
 
-    // A longer identity that passed still holds the shorter one: `true
-    // desk` passes, `desk` fails, and a reason naming `true desk` does not
-    // name `desk`.
+    // Text inside a named identity names nothing: `true desk` passes,
+    // `desk` fails, and a reason naming `true desk` does not name `desk`.
     let scratch = approved(
         |root| {
             let config = unnamed("true desk", "") + &check("desk", "exit 3", "");
@@ -935,6 +934,115 @@ fn one_reason_names_one_check_even_where_its_command_holds_another_identity() {
         run.stderr
     );
     assert_eq!(state(&root), before);
+}
+
+#[test]
+fn a_reason_for_one_check_names_nothing_that_starts_inside_its_identity() {
+    // `tail: flaky` starts inside `false tail: flaky: expected`, the reason
+    // written for `false tail`.
+    let scratch = approved(
+        |root| {
+            let config = unnamed("false tail", "") + &unnamed("tail: flaky", "");
+            append(root, ".atelier/config.toml", &config);
+        },
+        |root| write(root, "app", "app\n"),
+    );
+    let root = scratch.root();
+    let before = state(&root);
+    let run = merge(&root, Some("false tail: flaky: expected"));
+    assert_eq!(run.code, 1, "{}", run.stdout);
+    assert!(
+        run.stdout
+            .starts_with("Skipped with ATELIER_SKIP: The merge check `false tail` failed (exit 1)"),
+        "{}",
+        run.stdout
+    );
+    assert!(
+        run.stderr
+            .starts_with("`atelier merge` refused: the merge check `tail: flaky` failed"),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.stderr.contains("its reason does not name this check"),
+        "{}",
+        run.stderr
+    );
+    assert_eq!(state(&root), before);
+    let run = merge(&root, Some("false tail: expected; tail: flaky: expected"));
+    assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+/// The value the shell gives `ATELIER_SKIP` when the hint at the end of
+/// `stderr`, `ATELIER_SKIP=<word> in front of it.`, is typed as printed.
+fn hinted_reason(stderr: &str) -> String {
+    let at = stderr.rfind("ATELIER_SKIP=").expect(stderr);
+    let hint = &stderr[at..];
+    let assignment = &hint[..hint.find(" in front of it.").expect(stderr)];
+    let output = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(format!(r#"{assignment} sh -c 'printf %s "$ATELIER_SKIP"'"#))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn the_hint_for_each_check_names_it_apart_from_one_that_adds_a_colon() {
+    // Each fails, `false:` as a command not found. Each hint, typed as
+    // printed, names its check alone: the next check still refuses the
+    // merge, and all four hints together pass.
+    let checks = ["false", "false:", "false # gate", "false # gate:"];
+    let scratch = approved(
+        |root| {
+            let config: String = checks.iter().map(|run| unnamed(run, "")).collect();
+            append(root, ".atelier/config.toml", &config);
+        },
+        |root| write(root, "app", "app\n"),
+    );
+    let root = scratch.root();
+    let before = state(&root);
+    let mut reasons: Vec<String> = Vec::new();
+    for (index, check) in checks.iter().enumerate() {
+        let joined = reasons.join("; ");
+        let run = merge(&root, (!joined.is_empty()).then_some(joined.as_str()));
+        assert_eq!(run.code, 1, "{}", run.stdout);
+        assert!(
+            run.stderr.starts_with(&format!(
+                "`atelier merge` refused: the merge check `{check}` failed (exit"
+            )),
+            "{check}: {}",
+            run.stderr
+        );
+        assert_eq!(state(&root), before);
+        let reason = hinted_reason(&run.stderr);
+        assert_eq!(reason, format!("{check}: <why it may fail>"));
+        // Alone, the hint names its own check and no other: the checks
+        // before it fail again, refused by name.
+        if index > 0 {
+            let run = merge(&root, Some(&reason));
+            assert!(
+                run.stderr.starts_with(&format!(
+                    "`atelier merge` refused: the merge check `{}` failed",
+                    checks[0]
+                )),
+                "{reason}: {}",
+                run.stderr
+            );
+        }
+        reasons.push(reason);
+    }
+    let run = merge(&root, Some(&reasons.join("; ")));
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    assert!(
+        run.stdout.ends_with(
+            "as ATELIER_SKIP's reason asked: `false` failed (exit 1), and `false:` failed (exit 127), \
+             and `false # gate` failed (exit 1), and `false # gate:` failed (exit 1).\n"
+        ),
+        "{}",
+        run.stdout
+    );
 }
 
 #[test]
