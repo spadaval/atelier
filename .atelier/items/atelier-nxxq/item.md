@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-nxxq
 title: Add atelier affected and diff-derived component views in show and log
-status: in_review
+status: approved
 mission: atelier-8sic
 labels: []
 priority: medium
