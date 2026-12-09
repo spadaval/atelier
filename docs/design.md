@@ -621,15 +621,16 @@ Two facts are checked live and never stored:
   the record alone, trusting a `fixed in` hash, and core's `annotate`
   replaces them with the Git-checked ones read at the tip the record came
   from, so `show`, mission views and the Desk agree with `merge`.
-- **The merge checks pass.** The configured commands on the merged tree,
+- **The merge checks pass.** The selected commands on the merged tree
+  (every configured one without components; see Merge step 7),
   and CI where the forge names a workflow. A CI run counts when it ran on
   the head, or on an earlier commit of the branch from which the head
   differs only under `.atelier/items/` and `.atelier/missions/`. Filing
   another item after the run counts too. Changing `.atelier/config.toml`
   or code requires fresh CI. The latest finished run that
   counts decides; a cancelled run has not finished. `merge` runs or reads
-  them; `status` lists them, from the base's config, and runs none and looks
-  up no CI.
+  them; `status` lists the ones `merge` will run, chosen as `merge` chooses
+  them (`Catalog::merging`), and runs none and looks up no CI.
 
 What changed on an item's branch since its approval holds nothing, but is
 shown for a look after the merge (atelier-t7ry): by `merge` before it

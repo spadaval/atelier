@@ -371,9 +371,13 @@ it says the 3-round cap is reached and gives the lead's rulings in place of
 `Then: atelier submit`, and the lead's `status` gives them too. On a branch
 that proposes or changes a plan it gives where that plan's review stands,
 including missing verdicts, unanswered findings and when it can merge. On
-an approved item it names, before `Then: atelier merge`, the merge checks the
-base's `config.toml` lists, which `merge` runs on the merged tree. It does not
-say when they last passed, since nothing records that.
+an approved item it names, before `Then: atelier merge`, the merge checks
+`merge` will run on the merged tree. Without components those are the ones the
+base's `config.toml` lists. With them it names the checks the branch's changed
+files select, the checks it skips, and any base component whose checks will
+not run because the branch deleted or renamed it
+([Which checks a merge runs](#which-checks-a-merge-runs)). It does not say
+when they last passed, since nothing records that.
 
 Away from an item's branch, a mission's lead reads first what waits on it,
 then its missions one line an item, and the backlog last:
@@ -671,7 +675,9 @@ It checks:
    requirement or a rebutted condition sends the item back to `submit`.
    Anything uncommitted in tracked files or in a newly filed item's record
    holds the merge until it is committed.
-2. The configured merge checks pass on the merged tree. Where the forge names
+2. The merge checks the change selects pass on the merged tree (all of
+   them without components; see [Which checks a merge
+   runs](#which-checks-a-merge-runs)). Where the forge names
    a CI workflow, CI passed on the head, or on an earlier commit of the
    branch from which the head differs only under `.atelier/items/` and
    `.atelier/missions/`, including a newly filed item's record. A change
@@ -714,10 +720,12 @@ the harness neither lets watch a pull request nor wakes reliably. A forge
 with no CI workflow still gets the branch pushed and a pull request opened,
 and `merge` waits for nothing.
 
-A merge that runs the checks says, before the line that reports the merge, how many of the base's merge checks ran on the
-merged tree and that they passed, or that `config.toml` names none. Where
-the base's policy scopes its checks ([Components](#components)), it also
-names the checks it skipped and why. A
+A merge that runs the checks says, before the line that reports the merge,
+how many merge checks ran on the merged tree and that they passed, or that
+none is named. Where the base's policy scopes its checks
+([Components](#components)), it also names the checks it skipped and why,
+and each base component whose checks did not run because the merged tree
+no longer holds a component of its name. A
 failing check refuses the merge, naming the check and how it failed, and
 `ATELIER_SKIP` passes it only when its reason names the check's identity
 (for an unnamed root check, its command) followed by a colon and a space,
@@ -798,7 +806,7 @@ included, and leaves no trace, so agents are told to use `ATELIER_SKIP`.
 `.atelier/config.toml` holds the project slug, the base branch, the
 optional branch prefix, the merge checks and the forge. `merge` reads it
 from the base
-branch, so a work branch cannot weaken its own checks, and a change to it
+branch, so a work branch cannot weaken the checks it lists, and a change to it
 counts as code: it is reviewed and merged like any other. There is no
 workflow file and no per-project lifecycle. A named option is added when a
 second real project needs one. `components = true` turns on the repository's

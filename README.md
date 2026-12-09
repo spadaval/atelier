@@ -220,7 +220,10 @@ Done when or Scope since the approval, an unticked Done when line, and a
 condition of a conditional approval with no later commit that fixes it. It
 runs the project's merge checks from
 `config.toml` on the merged tree. It reads that file from the base, so a
-branch cannot weaken its own checks. With GitHub as the forge, `submit`
+branch cannot weaken the checks it lists. A component's checks are read from
+the base too, unless the branch moves, renames or deletes the component, and
+`merge` names any it did not run
+([docs/product.md](docs/product.md#which-checks-a-merge-runs)). With GitHub as the forge, `submit`
 opens the pull request so that CI runs during the review, and `merge` waits
 for CI for up to 9 minutes, then has GitHub merge the pull request. Exit
 status 3 means the merge is still waiting. On an item branch a passing
