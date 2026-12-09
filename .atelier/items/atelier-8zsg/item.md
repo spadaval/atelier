@@ -170,6 +170,30 @@ The skill is live from `master` for every repository the moment this merges. Eac
   - `docs/design.md`, the merge checks fact: "The configured commands" is now the selected ones, and `status` lists them "chosen as `merge` chooses them (`Catalog::merging`)", where it said "from the base's config".
   - Left as they are: `AGENTS.md`'s "runs the merge checks in `config.toml`" is still true here, since this repository is not opted in; `atelier-oz72` should change it with the flip. `README.md`'s sample "main's config.toml names no merge check, so none ran." is what `checks_passed` prints without components.
 
+### Round 2 fix: every statement of who decides a component's checks or standards
+
+Finding 2-rvbp.4: `docs/design.md`'s Decisions row on merge-check selection still said the base tip's descriptors decide and that this keeps a branch from loosening its own checks. Both cells now state the three cases, and the reason cell gives why the base cannot decide for a moved, renamed or deleted component: its descriptor names a directory that may no longer exist in the merged tree. I checked the row's claim about the brief against `Touch::edited`: a move, rename or deletion changes the base's descriptor path, which is not a created path, so the policy-edit line lists it.
+
+To close the claim at its source, I searched every file this branch changes for who decides a component's checks or standards. The search covered `docs/`, `README.md`, `AGENTS.md`, `skills/agent-factory/`, `evals/agent-factory/` (README, and the new case's rubric, prompt, scenario, setup and grader), the six descriptors' comments and the test's comments. I searched on "base", "decide", "loosen", "weaken", "holds", "cannot", "its own checks" and "own standards", and read each Components section whole. I checked each statement against the three cases for checks and against ruling A for standards (a component is its name; the base's copy holds wherever the branch keeps or moves it). Line numbers are at this commit:
+
+- `docs/design.md:2327`, Decisions row on merge-check selection: **changed**, as above.
+- `docs/design.md:1527`, `Catalog::merging` bullet: already true. **Changed** only to add that standards differ on a move, pointing to the next bullet.
+- `docs/design.md:1536`, whose standards a brief shows (rulings A to C): already true.
+- `docs/design.md:1293`, Merge step 7: already true. It names `components::select` and validation of the merged tree's descriptors, and claims no base authority.
+- `docs/design.md:2331`, Decisions row for rulings A to C: already true.
+- `docs/product.md:809`, Configuration, "a work branch cannot weaken the checks it lists": already true (round 1 changed it).
+- `docs/product.md:891` to `:912`, the three cases and the paragraph after them: already true (round 1).
+- `docs/product.md:921`, validation of the merged tree's descriptors: already true.
+- `docs/product.md:979`, "A component is its name": already true. **Changed** to add one sentence: a moved component keeps the base's standards but runs the branch's checks from its new directory.
+- `docs/product.md:988`, the policy-edit bullet: **changed**. It said the line says "the standards shown are still the base's"; the line says that only of components the base already has, and a component the branch adds shows its own.
+- `docs/product.md:993`, After approval: already true. It is about coverage, by name and directory.
+- `README.md:223`, the checks `config.toml` lists, and a component's checks read from the base unless the branch moves, renames or deletes it: already true (round 1).
+- `AGENTS.md:79`, `merge` runs the checks in `config.toml`: already true here, since this repository is not opted in. `atelier-oz72` changes it.
+- `AGENTS.md:148`, the descriptors "change no merge or brief here": already true.
+- `skills/agent-factory/roles/implementer.md:18` and `roles/planner.md:94`: already true. Neither says who decides.
+- `evals/agent-factory/README.md`, and the case's `rubric.md`, `prompt.md`, `scenario.json`, `setup.sh` and `grade.py`: no statement of who decides. The README says the standards reach the reviewer through the brief, which is true.
+- The six `atelier-component.toml` comments and `review.guidance`, and the comments in `dogfood_components.rs`: no statement of who decides.
+
 ### Evidence
 
 All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, after the round-1 fixes (e48a63c45), on a base equal to `origin/master` (7ec91899b).
@@ -180,6 +204,7 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 - `target/debug/atelier check`: "Every record is valid: 316 items, 21 missions and config.toml." and "The 6 component descriptors are valid." The three "Why is empty" lines it also prints are about old missions and are there on `master`.
 - `git diff --check master...HEAD`: clean.
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass." (exit 0), with the new case's 11 tests.
+- After the round-2 fix, which changed only `docs/product.md`, `docs/design.md` and this Report: `git diff --check` clean; `target/debug/atelier check` as above; `cargo nextest run -p atelier-cli --test dogfood_components -j 4`: 7 passed; `./evals/agent-factory/test.sh target/debug/atelier`: all pass. The dogfood test copies `docs/product.md` and `docs/design.md` as review documents, and the evals' `removed_tests.py` reads `docs/design.md`; no other test reads either file, so the workspace suite was not rerun.
 - Installed 0.10.0 on a scratch config with `components = true`: "unknown field `components`"; with a root check's `name`: "unknown field `name`, expected `run`". The docs say this.
 
 ### Left out

@@ -981,11 +981,14 @@ Whose standards those are:
   branch did to its own copy: kept, edited, moved, or left behind by a base
   that moved it. Only a name the base lacks is the branch's, read at the
   commit under review. A component renamed in place shows its old name with
-  the base's standards and its new one as added.
+  the base's standards and its new one as added. This differs from merge
+  checks on a move: a moved component keeps the base's standards but runs
+  the branch's checks from its new directory ([Which checks a merge
+  runs](#which-checks-a-merge-runs)).
 - **Edits to the policy are part of the change.** A branch that changes
   `.atelier/config.toml`, a descriptor, or a document a descriptor names
-  gets a line that lists them, says the standards shown are still the
-  base's, and asks the reviewer to review the edits, since they change how
+  gets a line that lists them, says the standards shown for components the
+  base already has are still the base's, and asks the reviewer to review the edits, since they change how
   later work is reviewed and checked.
 - **After approval.** Where changes since an approval enter a component the
   approved change did not cover, `merge` and `show` name each such component
