@@ -880,15 +880,28 @@ It selects:
 - every check, root and component, when `.atelier/config.toml` changed, and
   every check of a component when its own descriptor changed.
 
-The base's tip decides, as it does for `config.toml`. A component that the
-merged tree still holds under the same name, in the same directory, runs the
-base's checks, so a branch cannot loosen them by editing its own copy. A
-component the branch adds runs its own checks. A component the branch
-deletes, moves or renames runs from wherever the merged tree holds it, and
-the base's copy that left its path is reported as not run, by name, in
-`status`, `merge` and the merge commit. That is the one way a branch can
-drop a component's checks from its own merge, and its reviewer is shown the
-descriptor edit.
+The base's tip decides which checks a component runs, as it does for
+`config.toml`, except where the branch moves, renames or deletes the
+component:
+
+- **Edited in place.** A component the merged tree still holds under the
+  same name, in the same directory, runs the base's checks, whatever the
+  branch did to its copy, so editing a descriptor cannot loosen its checks.
+- **Moved, keeping its name.** A component whose descriptor the branch moves
+  to another directory runs the checks of the branch's descriptor, from the
+  new directory. Nothing reports it as not run, since a component of that
+  name still runs.
+- **Deleted, or renamed.** Where no component in the merged tree has a base
+  component's name, that component's checks do not run, and `status`,
+  `merge` and the merge commit say so by name. A component renamed in place
+  runs the branch's checks under its new name.
+
+A component the branch adds runs its own checks. So moving, renaming or
+deleting a component is how a branch can change or drop that component's
+checks for its own merge. The review brief lists the descriptor edit for the
+reviewer. Apart from checks, a move or a rename made after approval also
+gets the post-approval notice ([What a reviewer is
+told](#what-a-reviewer-is-told)), which is about review and stops nothing.
 
 When no check is selected, `merge` makes no checkout of the merged tree and
 says `0 merge checks ran (N skipped: no matching files changed)`. Otherwise it
@@ -982,7 +995,8 @@ Whose standards those are:
 - **`atelier affected`** forecasts this branch as `merge` would merge it now,
   the same answer `status` gives, one fact a line: `Changed paths:`,
   `Components:`, a `Runs:` or `Skips:` line for each check by identity, a
-  `Not run:` line for each component the merged tree no longer holds, and
+  `Not run:` line for each base component whose name no component of the
+  merged tree has, and
   `Merge checks:` with the counts. `atelier affected <base> [<head>]`
   compares two revisions directly, by `<base>`'s config and components and
   those `<head>` adds, which is what a CI job choosing its work would call.

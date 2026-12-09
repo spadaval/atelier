@@ -1526,8 +1526,10 @@ globs again:
 - **Which descriptor a merge runs (`Catalog::merging`).** The base tip's, for
   each component the merged tree holds by the same name in the same
   directory; the merged tree's, for one that is new, moved or renamed. A
-  base component no longer at its path under its name is `gone`, and
-  reported.
+  base component is `gone`, and reported as not run, only where no
+  component of the merged tree has its name: a deletion, or a rename. A
+  move that keeps the name runs the branch's descriptor from its new
+  directory and reports nothing, since that name's checks still run.
 - **Whose standards a brief shows, and what an approval covered** are the
   lead's rulings A to C of 2026-12-08: a component is its name for standards
   and its name and directory for coverage, and coverage is read where the
