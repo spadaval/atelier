@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8zsg
 title: Dogfood component descriptors in atelier, update docs and Agent Factory skill, and add eval coverage
-status: changes_requested
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: medium
@@ -218,3 +218,4 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 - 1-z48m.1: fixed in 2901d79278d4936ae20c2ee7123cb4514bddecdd
 - 1-z48m.2: fixed in e48a63c454c21c7ef6022586581a626152788751
 - 1-z48m.3: fixed in 58faf928dee64a7be6d7d2639b1469468c66dc7e
+- 2-rvbp.4: fixed in 4ec034effbfac1cdc187d8b905d2861e23e69010
