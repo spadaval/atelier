@@ -1,0 +1,11 @@
+schema_version = 3
+name = "agent-factory-evals"
+description = "Agent Factory's eval cases, their graders and harness, and recorded results"
+lifecycle = "experimental"
+
+[review]
+guidance = """
+Decisions about the skill and the brief rest on these results. A grader that passes a wrong run, \
+or a fixture called correct that review would reject, makes every result built on it wrong, so each \
+fixture is proved by its test_grade.py against the binary."""
+docs = ["README.md", "../../docs/product/agent-factory.md"]

@@ -1,0 +1,20 @@
+schema_version = 3
+name = "t3-extension"
+description = "The T3 Code extension, which shows the Desk inside T3 Code, released on its own tags"
+lifecycle = "production"
+# Its tests run against an atelier-desk and its app built from the same
+# commit, and test its release script.
+watch = [
+    "desk/**",
+    "crates/atelier-desk/**",
+    "scripts/t3-extension-release*",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+]
+
+[review]
+guidance = """
+It runs inside T3 Code on every device, against whichever Desk that host runs. Weigh breakage \
+against the Desk's host contract and across T3 Code versions."""
+docs = ["AGENTS.md", "README.md"]

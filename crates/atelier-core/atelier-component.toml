@@ -1,0 +1,23 @@
+schema_version = 3
+name = "atelier-core"
+description = "The tracker's core: records, the lifecycle, merge policy, Git and the forge, for both atelier and the Desk"
+lifecycle = "production"
+# The workspace's manifest, lockfile and toolchain build this crate too.
+watch = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+
+[review]
+guidance = """
+One installed binary runs this code for every repository on a host. Weigh silent wrong results \
+first: a guard that passes what it should refuse, a record read or written wrong, a Git call that \
+fails open. A change to a record or config format must still read the old form."""
+docs = ["../../docs/design.md"]
+
+[[merge_check]]
+name = "fmt"
+run = "cargo fmt -- --check"
+paths = ["crates/atelier-core/**", "Cargo.toml", "rust-toolchain.toml"]
+
+[[merge_check]]
+name = "lockfile"
+run = "cargo metadata --locked --format-version 1 > /dev/null"
+paths = ["**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]

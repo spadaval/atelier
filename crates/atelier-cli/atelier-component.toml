@@ -1,0 +1,23 @@
+schema_version = 3
+name = "atelier-cli"
+description = "The atelier command: arguments, dispatch, submit, review and merge, and what each prints"
+lifecycle = "production"
+# It is built on atelier-core, and core holds much of the wording it prints.
+watch = ["crates/atelier-core/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]
+
+[review]
+guidance = """
+Agents act on what this command prints, so an untrue line or a wrong next command is a defect, \
+not a wording nit. New or changed output should be pinned by a test. Logic a second caller needs \
+belongs in atelier-core."""
+docs = ["../../docs/product.md"]
+
+[[merge_check]]
+name = "fmt"
+run = "cargo fmt -- --check"
+paths = ["crates/atelier-cli/**", "Cargo.toml", "rust-toolchain.toml"]
+
+[[merge_check]]
+name = "lockfile"
+run = "cargo metadata --locked --format-version 1 > /dev/null"
+paths = ["**/Cargo.toml", "Cargo.lock", "rust-toolchain.toml"]

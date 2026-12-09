@@ -1,0 +1,10 @@
+schema_version = 3
+name = "desk"
+description = "The Desk's web app, the human's view of every repository's work"
+lifecycle = "production"
+
+[review]
+guidance = """
+One person uses it, on their own hosts. Weigh a broken flow, or state shown wrong to the human, \
+over hardening and scale. It reads the Desk's API and acts only through it."""
+docs = ["../docs/product/desk.md", "../docs/architecture/desk.md"]
