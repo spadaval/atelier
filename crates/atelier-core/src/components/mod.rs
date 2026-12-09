@@ -15,16 +15,19 @@
 
 mod cache;
 mod paths;
+mod select;
 mod touch;
 mod worktree;
 
-pub use cache::{at_commit, CACHE_FILE, CACHE_VERSION};
+pub use cache::{at_commit, at_tree, CACHE_FILE, CACHE_VERSION};
 pub use paths::{resolve, Globs};
+pub use select::{forecast, select, Check, ComponentChecks, Forecast, Gone, Invalid, Selection};
 pub use touch::{entered, standards, Standards, Touch, Touched};
 pub use worktree::{in_checkout, in_index};
 
 use crate::model::{validate_slug, Config, MergeCheck, SchemaVersion};
 use crate::records::{Problem, CONFIG};
+use crate::skip::one_line;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -217,6 +220,41 @@ impl Catalog {
     }
 }
 
+impl Catalog {
+    /// The components a merge into the tree of `self`, the base's catalog,
+    /// runs checks from, where `merged` is the merged tree's: each of the
+    /// base's that the merged tree still holds by its name in its
+    /// directory, as the base holds it, so a branch cannot loosen the checks
+    /// it merges past; and each of the merged tree's that the base does not
+    /// hold that way, as one added, moved or renamed there. Also the base's
+    /// components the merged tree no longer holds by name and directory,
+    /// which no check of the base's runs from. Two of these with one name
+    /// are refused.
+    pub fn merging(&self, merged: &Catalog) -> (Result<Catalog, Vec<Problem>>, Vec<Component>) {
+        // A component is its name and its directory (architecture.md,
+        // "Component identity across revisions", B): one renamed in place
+        // is a new component, so its old name is free for another.
+        let at = |catalog: &Catalog, one: &Component| {
+            (catalog.components()).any(|c| c.dir == one.dir && c.name() == one.name())
+        };
+        let mut kept = Vec::new();
+        let mut gone = Vec::new();
+        for component in self.components() {
+            match at(merged, component) {
+                true => kept.push(component.clone()),
+                false => gone.push(component.clone()),
+            }
+        }
+        kept.extend(
+            (merged.components())
+                .filter(|component| !at(self, component))
+                .cloned(),
+        );
+        let problems = shared_names(&kept);
+        (checked(kept, problems), gone)
+    }
+}
+
 impl Entry {
     fn matches(&self, path: &str) -> bool {
         let inside = path
@@ -265,7 +303,8 @@ pub fn root_check_problems(checks: &[MergeCheck]) -> Vec<(String, String)> {
 /// are all distinct.
 fn check_problems(checks: &[MergeCheck], dir: Option<&str>) -> Vec<(String, String)> {
     let mut problems = Vec::new();
-    let mut seen: BTreeMap<&str, &MergeCheck> = BTreeMap::new();
+    // Identities are compared as ATELIER_SKIP reads them: one line.
+    let mut seen: BTreeMap<String, &MergeCheck> = BTreeMap::new();
     for (index, check) in checks.iter().enumerate() {
         let field = format!("merge_check {}", index + 1);
         let mut problem = |message: String| problems.push((field.clone(), message));
@@ -289,12 +328,20 @@ fn check_problems(checks: &[MergeCheck], dir: Option<&str>) -> Vec<(String, Stri
         if let Err(message) = Globs::new(&check.paths) {
             problem(format!("paths: {message}"));
         }
-        if let Some(earlier) = seen.insert(check.id(), check) {
-            let legacy = dir.is_none() && earlier.name.is_none() && check.name.is_none();
+        let identity = one_line(check.id());
+        if dir.is_some() && check.name.is_none() && identity == "setup" {
+            problem(
+                "run: an unnamed check is known by its command, and `setup` names a component's setup commands; give the check a `name`".into(),
+            );
+        }
+        if let Some(earlier) = seen.insert(identity.clone(), check) {
+            let legacy = dir.is_none()
+                && earlier.name.is_none()
+                && check.name.is_none()
+                && earlier.run == check.run;
             if !legacy {
                 problem(format!(
-                    "`{}` names another check too, so ATELIER_SKIP could not tell them apart; give each a distinct `name`",
-                    check.id()
+                    "`{identity}` names another check too, so ATELIER_SKIP could not tell them apart; give each a distinct `name`"
                 ));
             }
         }
@@ -384,6 +431,13 @@ fn validate(
             ));
             continue;
         }
+        if dir == ".atelier" || dir.starts_with(".atelier/") {
+            problem(
+                "",
+                "a component's descriptor cannot sit under .atelier/: that directory holds the records and config.toml, and no component".into(),
+            );
+            continue;
+        }
         if resolve("", dir).as_deref() != Ok(dir) {
             problem(
                 "",
@@ -417,6 +471,13 @@ fn validate(
             problem(&field, message);
         }
     }
+    problems.extend(shared_names(components));
+    Ok(problems)
+}
+
+/// A problem for each of `components` whose name another has too.
+fn shared_names(components: &[Component]) -> Vec<Problem> {
+    let mut problems = Vec::new();
     let mut named: BTreeMap<&str, Vec<&Component>> = BTreeMap::new();
     for component in components {
         named.entry(component.name()).or_default().push(component);
@@ -434,7 +495,7 @@ fn validate(
             ));
         }
     }
-    Ok(problems)
+    problems
 }
 
 /// Whether the file at `path`, from the repository's root, is named as a

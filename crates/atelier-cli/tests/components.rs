@@ -331,13 +331,7 @@ fn changes_after_approval_entering_a_new_component_are_named_and_do_not_stop_the
         shown.stdout
     );
 
-    // Until atelier-wtdg runs component checks, merge refuses a base with
-    // `components = true` unless a skip passes that rule. The skip passes
-    // no other, so the notice and the merge are as they will be after.
-    let merged = atelier_command(&root, "t1", &["merge"])
-        .env("ATELIER_SKIP", "component checks run from atelier-wtdg")
-        .output()
-        .unwrap();
+    let merged = atelier_command(&root, "t1", &["merge"]).output().unwrap();
     let stdout = String::from_utf8(merged.stdout).unwrap();
     let stderr = String::from_utf8(merged.stderr).unwrap();
     assert_eq!(merged.status.code(), Some(0), "{stdout}{stderr}");
@@ -533,8 +527,7 @@ fn approve_then(root: &Path, change: impl Fn(&Path)) {
     git(root, &["commit", "-qm", "Change more after approval"]);
 }
 
-/// `show`, and `merge` past the guard atelier-wtdg removes, which both
-/// exit 0 and end with or hold `notice`.
+/// `show` and `merge`, which both exit 0 and end with or hold `notice`.
 fn show_and_merge_say(root: &Path, notice: &str) {
     let shown = atelier(root, "t1", &["show", ID]);
     assert_eq!(shown.code, 0, "{}", shown.stderr);
@@ -543,10 +536,7 @@ fn show_and_merge_say(root: &Path, notice: &str) {
         assert_shows(root, notice),
         notice.matches("git show").count()
     );
-    let merged = atelier_command(root, "t1", &["merge"])
-        .env("ATELIER_SKIP", "component checks run from atelier-wtdg")
-        .output()
-        .unwrap();
+    let merged = atelier_command(root, "t1", &["merge"]).output().unwrap();
     let stdout = String::from_utf8(merged.stdout).unwrap();
     let stderr = String::from_utf8(merged.stderr).unwrap();
     assert_eq!(merged.status.code(), Some(0), "{stdout}{stderr}");

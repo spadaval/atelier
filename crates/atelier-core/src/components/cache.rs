@@ -50,13 +50,38 @@ pub fn at_commit(
         root,
         &["rev-parse", "--verify", &format!("{commit}^{{commit}}")],
     )?;
+    at_object(root, reader, &commit)
+}
+
+/// [`at_commit`] for a tree, or anything Git peels to one, such as the
+/// tree a virtual merge writes, which no commit holds yet. `tree` is
+/// resolved once to the tree it names, and only that tree is read.
+pub fn at_tree(
+    root: &Path,
+    reader: &mut CommitReader,
+    tree: &str,
+) -> Result<Result<Catalog, Vec<Problem>>> {
+    let tree = git::run(
+        root,
+        &["rev-parse", "--verify", &format!("{tree}^{{tree}}")],
+    )?;
+    at_object(root, reader, &tree)
+}
+
+/// The components of `commit`, a commit's or a tree's full ID, read
+/// through the cache.
+fn at_object(
+    root: &Path,
+    reader: &mut CommitReader,
+    commit: &str,
+) -> Result<Result<Catalog, Vec<Problem>>> {
     let tree = git::run(
         root,
         &["rev-parse", "--verify", &format!("{commit}^{{tree}}")],
     )?;
     let path = cache_path(root);
     if let Some(components) = path.as_deref().and_then(|path| cached(path, &tree)) {
-        let exists = |file: &str| exists_at(reader, &commit, file);
+        let exists = |file: &str| exists_at(reader, commit, file);
         let problems = validate(&components, exists)?;
         if let Ok(catalog) = checked(components, problems) {
             return Ok(Ok(catalog));
@@ -64,10 +89,10 @@ pub fn at_commit(
     }
     let listed = git::listing_bytes(
         root,
-        &["ls-tree", "-r", "-z", "--name-only", "--full-tree", &commit],
+        &["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit],
     )?;
     let (files, unnamed) = listed_files(entries(&listed));
-    let scanned = scan(&files, |file| match reader.bytes(&commit, file) {
+    let scanned = scan(&files, |file| match reader.bytes(commit, file) {
         Ok(bytes) => Ok(Ok(bytes)),
         Err(error @ ReadError::NotAFile { .. }) => Ok(Err(error.to_string())),
         Err(error) => Err(error.into()),

@@ -475,3 +475,44 @@ fn a_catalog_round_trips_through_json_as_the_cache_holds_it() {
     let back: Vec<Component> = serde_json::from_str(&json).unwrap();
     assert_eq!(back, components);
 }
+
+#[test]
+fn a_glob_git_could_never_report_a_path_for_is_refused_with_what_to_write() {
+    let refused = |pattern: &str| Globs::new(&[pattern.to_string()]).err().unwrap();
+    assert_eq!(
+        refused("./desk/"),
+        "`./desk/` never matches: Git names a changed file from the repository's root, with no leading `./` and no trailing `/`; write `desk/**`"
+    );
+    assert!(refused("desk/").ends_with("write `desk/**`"));
+    assert!(refused("./desk/*.rs").ends_with("write `desk/*.rs`"));
+    assert!(refused("!./desk/gen/").ends_with("write `!desk/gen/**`"));
+    // A leading `/` keeps its own refusal.
+    assert!(refused("/desk/**").contains("drop the leading `/`"));
+    assert!(Globs::new(&["desk/**".into(), "!desk/gen/**".into()]).is_ok());
+    // In a descriptor, it is a problem of the field.
+    let found = problems(
+        &[],
+        &[(
+            "desk/atelier-component.toml",
+            "schema_version = 3\nname = \"desk\"\nwatch = [\"./api/\"]\n",
+        )],
+    );
+    assert!(
+        found[0].starts_with("desk/atelier-component.toml: watch: `./api/` never matches"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_descriptor_under_the_records_directory_is_refused() {
+    assert_eq!(
+        problems(
+            &[],
+            &[(
+                ".atelier/items/x/atelier-component.toml",
+                "schema_version = 3\nname = \"x\"\n"
+            )]
+        ),
+        [".atelier/items/x/atelier-component.toml: a component's descriptor cannot sit under .atelier/: that directory holds the records and config.toml, and no component"]
+    );
+}

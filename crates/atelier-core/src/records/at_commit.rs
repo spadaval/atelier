@@ -260,17 +260,22 @@ impl CommitReader {
     }
 
     /// The entries of the directory at `dir` in `commit`, or `None` when the
-    /// commit has no directory there. `""` is the root.
+    /// commit has no directory there. `""` is the root. `commit` may also
+    /// name a tree, such as the one a virtual merge writes, which is then
+    /// read as a commit's.
     fn tree_at(&mut self, commit: &str, dir: &str) -> Result<Option<Vec<Entry>>, ReadError> {
-        let object = self.object(commit, "commit")?;
-        let tree = object
-            .data
-            .split(|byte| *byte == b'\n')
-            .next()
-            .and_then(|line| line.strip_prefix(b"tree "))
-            .and_then(|tree| std::str::from_utf8(tree).ok())
-            .ok_or_else(|| ReadError::Git(format!("commit {commit} names no tree")))?
-            .to_string();
+        let object = self.object_of(commit, &["commit", "tree"])?;
+        let tree = match object.kind.as_str() {
+            "tree" => commit.to_string(),
+            _ => object
+                .data
+                .split(|byte| *byte == b'\n')
+                .next()
+                .and_then(|line| line.strip_prefix(b"tree "))
+                .and_then(|tree| std::str::from_utf8(tree).ok())
+                .ok_or_else(|| ReadError::Git(format!("commit {commit} names no tree")))?
+                .to_string(),
+        };
         let mut entries = self.tree(&tree)?;
         for component in dir.split('/').filter(|part| !part.is_empty()) {
             let Some(found) = entries
@@ -312,18 +317,29 @@ impl CommitReader {
 
     /// The object `expression` names, which must be of `kind`.
     fn object(&mut self, expression: &str, kind: &str) -> Result<Object, ReadError> {
+        self.object_of(expression, &[kind])
+    }
+
+    /// The object `expression` names, which must be of one of `kinds`.
+    fn object_of(&mut self, expression: &str, kinds: &[&str]) -> Result<Object, ReadError> {
         let result = self.read(expression);
         if result.is_err() {
             // The batch stream may be out of step; start a new one next time.
             self.batch = None;
         }
+        let wanted = kinds.join(" or ");
         match result? {
-            Some(object) if object.kind == kind => Ok(object),
+            Some(object) if kinds.contains(&object.kind.as_str()) => Ok(object),
             Some(object) => Err(ReadError::Git(format!(
-                "{expression} is a {}, not a {kind}",
+                "{expression} is a {}, not a {wanted}",
                 object.kind
             ))),
-            None => Err(ReadError::Git(format!("{expression} names no {kind}"))),
+            // What it was asked for first: a tree is read where a commit
+            // was named only for a virtual merge's.
+            None => Err(ReadError::Git(format!(
+                "{expression} names no {}",
+                kinds[0]
+            ))),
         }
     }
 
