@@ -17,8 +17,6 @@ Where the repository has component descriptors (`atelier-component.toml`)
 and your change makes a component's code or tests read a file outside its
 directory, add that file to the descriptor's `watch` in the same change, or
 a later change to the file will skip that component's checks and standards.
-Editing a descriptor or its documents does not change how your own change
-is checked or reviewed: the base's copy holds until you merge.
 
 ## Findings
 
