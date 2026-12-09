@@ -145,8 +145,9 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 - Each of the six subsystems has an `atelier-component.toml`: what its tests
   read beyond its directory (`watch`), its fast merge checks, and how a
   reviewer should weigh a change to it. This repository has not set
-  `components = true` yet (`atelier-oz72`), so they change no merge or
-  brief here. When you change what a subsystem's tests read, or
+  `components = true` yet (`atelier-oz72`), so they add no merge check or
+  brief section here, though `atelier check`, pre-commit and `merge`
+  validate them. When you change what a subsystem's tests read, or
   `scripts/ci-jobs.sh`, change its descriptor in the same item:
   `crates/atelier-cli/tests/dogfood_components.rs` fails when the two
   disagree in a way it does not list.

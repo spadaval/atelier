@@ -194,6 +194,35 @@ To close the claim at its source, I searched every file this branch changes for 
 - `evals/agent-factory/README.md`, and the case's `rubric.md`, `prompt.md`, `scenario.json`, `setup.sh` and `grade.py`: no statement of who decides. The README says the standards reach the reviewer through the brief, which is true.
 - The six `atelier-component.toml` comments and `review.guidance`, and the comments in `dogfood_components.rs`: no statement of who decides.
 
+### Round 3 fix: what depends on `components = true`
+
+Finding 3-7lbz.2: three summaries said every configured check runs when components are off. Since `atelier-wtdg`, a root check's `paths` selects it either way. I deleted the two asides and let the link to "Which checks a merge runs" carry the rule, and rewrote the `status` sentence around what the changed files select.
+
+Then I read every sentence in `docs/product.md`, `docs/design.md`, `README.md` and `AGENTS.md` that says what happens without `components = true`, or that ties selection, skipped-check reporting, `name`, `cwd`, `paths`, the scoped wording or descriptor validation to the key. I checked each against the binary:
+
+- Root `name`, `cwd` and `paths` work with the key unset.
+- `check`, pre-commit and `merge` validate descriptors with the key unset. `merge` does so in `select.rs`'s `choose`, before it reads the key.
+- The scoped wording follows `Selection.extended`.
+- Component checks, the brief's section, the post-approval notice, `show`'s line (`views.rs`'s `components`) and `log --component` need the key.
+
+Line numbers are at this commit:
+
+- `docs/product.md:374`, the `status` overview: **changed**. It names the checks the changed files select, those it skips and any deleted or renamed component's, with no claim tied to the key.
+- `docs/product.md:677`, Merge condition 2: **changed**. The aside "(all of them without components)" is deleted.
+- `docs/design.md:624`, the merge checks fact: **changed**. It is now "The commands Merge step 7 selects", with the aside deleted.
+- `docs/product.md:858`, Opting in: **changed**. "Descriptors change nothing until" the key, though the next sentence has `merge` validate them; now they "add no check and no review standards until" it.
+- `docs/product.md:1013`, `show`'s `Components:` line: **changed**. It read as unconditional; the binary prints it only where the base sets the key.
+- `docs/product.md:1087`, This repository: **changed**. It said the descriptors "are validated by `atelier check` and change nothing"; now `check`, pre-commit and `merge` validate them, and they add no check and no standards.
+- `docs/design.md:1547`, Wording follows the policy: **changed**. "A repository that has not opted in reads the same output as before" was untrue for root `paths` with the key unset; now it is a repository "that uses none of these".
+- `docs/design.md:2325`, Decisions row for components: **changed**. It said descriptors are "read only when" the key is set; now their checks and standards apply only then, and `check`, pre-commit and `merge` validate them either way.
+- `docs/design.md:415`, the config example's comment: **changed**, from "reads atelier-component.toml files" to "applies" them, for the same reason.
+- `AGENTS.md:147`: **changed**. It said the descriptors "change no merge or brief here"; now they add no merge check or brief section, though `check`, pre-commit and `merge` validate them.
+- Already true:
+  - `docs/product.md`: 296 (`show` row, conditioned on the key), 298 (`log` row), 302 (`check` row), 561, 646, 810, 868, 879 to 890, 919, 927, 963, 999, 1023.
+  - `docs/design.md`: 438, 1295 to 1296, 1544 to 1546.
+  - `README.md`: 237 and 437.
+  - `AGENTS.md`: 79.
+
 ### Evidence
 
 All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, after the round-1 fixes (e48a63c45), on a base equal to `origin/master` (7ec91899b).
@@ -205,6 +234,7 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 - `git diff --check master...HEAD`: clean.
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass." (exit 0), with the new case's 11 tests.
 - After the round-2 fix, which changed only `docs/product.md`, `docs/design.md` and this Report: `git diff --check` clean; `target/debug/atelier check` as above; `cargo nextest run -p atelier-cli --test dogfood_components -j 4`: 7 passed; `./evals/agent-factory/test.sh target/debug/atelier`: all pass. The dogfood test copies `docs/product.md` and `docs/design.md` as review documents, and the evals' `removed_tests.py` reads `docs/design.md`; no other test reads either file, so the workspace suite was not rerun.
+- After the round-3 fix, which changed only `docs/product.md`, `docs/design.md`, `AGENTS.md` and this Report: the same four commands as after round 2, all passing (dogfood test: 7 passed).
 - Installed 0.10.0 on a scratch config with `components = true`: "unknown field `components`"; with a root check's `name`: "unknown field `name`, expected `run`". The docs say this.
 
 ### Left out

@@ -372,10 +372,9 @@ it says the 3-round cap is reached and gives the lead's rulings in place of
 that proposes or changes a plan it gives where that plan's review stands,
 including missing verdicts, unanswered findings and when it can merge. On
 an approved item it names, before `Then: atelier merge`, the merge checks
-`merge` will run on the merged tree. Without components those are the ones the
-base's `config.toml` lists. With them it names the checks the branch's changed
-files select, the checks it skips, and any base component whose checks will
-not run because the branch deleted or renamed it
+the branch's changed files select, which `merge` will run on the merged tree,
+the checks it skips, and any base component whose checks will not run
+because the branch deleted or renamed it
 ([Which checks a merge runs](#which-checks-a-merge-runs)). It does not say
 when they last passed, since nothing records that.
 
@@ -675,9 +674,8 @@ It checks:
    requirement or a rebutted condition sends the item back to `submit`.
    Anything uncommitted in tracked files or in a newly filed item's record
    holds the merge until it is committed.
-2. The merge checks the change selects pass on the merged tree (all of
-   them without components; see [Which checks a merge
-   runs](#which-checks-a-merge-runs)). Where the forge names
+2. The merge checks the change selects pass on the merged tree ([Which
+   checks a merge runs](#which-checks-a-merge-runs)). Where the forge names
    a CI workflow, CI passed on the head, or on an earlier commit of the
    branch from which the head differs only under `.atelier/items/` and
    `.atelier/missions/`, including a newly filed item's record. A change
@@ -857,8 +855,8 @@ holds only what the tool reads.
 
 ### Opting in
 
-Descriptors change nothing until `.atelier/config.toml` sets `components =
-true`. Before that, `atelier check`, the pre-commit hook and `merge` still
+Descriptors add no check and no review standards until `.atelier/config.toml`
+sets `components = true`. Before that, `atelier check`, the pre-commit hook and `merge` still
 validate every descriptor, so a repository can add its descriptors and prove
 them first. The key is also what makes an older binary refuse: Atelier
 0.10.0 reads the config strictly and stops with "unknown field
@@ -1012,7 +1010,8 @@ Whose standards those are:
   compares two revisions directly, by `<base>`'s config and components and
   those `<head>` adds, which is what a CI job choosing its work would call.
   A backlog or mission branch has nothing to forecast.
-- **`atelier show <item>`** adds a `Components:` line after the blockers: for
+- **`atelier show <item>`**, where the base sets `components = true`, adds a
+  `Components:` line after the blockers: for
   a started item, what its branch changed since it forked, among the base
   tip's components and its branch tip's; for a merged item, what its merge
   changed, among the base tip's components.
@@ -1085,8 +1084,8 @@ Atelier carries descriptors for its six parts: `crates/atelier-core`,
 `crates/atelier-cli`, `crates/atelier-desk`, `desk`, `t3-extension` and
 `evals/agent-factory`. It has not set `components = true`: item
 `atelier-oz72` sets it once every host and astromech's pinned CI run a
-binary that reads it. Until then the descriptors are validated by `atelier
-check` and change nothing, and
+binary that reads it. Until then `atelier check`, the pre-commit hook and
+`merge` validate the descriptors, which add no check and no standards, and
 `crates/atelier-cli/tests/dogfood_components.rs` proves them in a scratch
 copy that opts in, against every case of `scripts/ci-jobs.test.sh`.
 
