@@ -3,10 +3,11 @@
 
 use crate::history::{one_line, passed_by};
 use crate::output::{
-    cap_for_lead, condition, entry_status, handoff, holder, priority_name, settled, short,
+    cap_for_lead, condition, entry_status, handoff, holder, priority_name, settled, short, show_at,
     status_name, verdict_name,
 };
 use atelier_core::actions::{Condition, STARTED};
+use atelier_core::components::Touched;
 use atelier_core::conditional::confirmed_in;
 use atelier_core::model::{
     Finding, FindingName, Mission, MissionStatus, Outcome, Ready, Recommendation, Status, Thread,
@@ -396,13 +397,18 @@ pub fn post_approval(changes: Option<&atelier_core::PostApproval>) -> String {
     use atelier_core::PostApproval;
     let mut text = String::new();
     match changes {
-        Some(PostApproval::Compared { changed, conflicts }) => {
+        Some(PostApproval::Compared {
+            changed,
+            conflicts,
+            entered,
+        }) => {
             if !changed.is_empty() {
                 text += "Branch changes since approval:\n";
                 for path in changed {
                     text += &format!("  {path}\n");
                 }
             }
+            text += &entered_components(entered);
             if !conflicts.is_empty() {
                 text += "Changes since approval could not be compared on paths where the reviewed tree conflicts with the incorporated base:\n";
                 for path in conflicts {
@@ -414,6 +420,32 @@ pub fn post_approval(changes: Option<&atelier_core::PostApproval>) -> String {
             text += &format!("Branch changes since approval could not be compared: {reason}\n");
         }
         None => {}
+    }
+    text
+}
+
+/// The notice that changes since approval enter components the approved
+/// change did not touch, so no review read them against those standards.
+/// It informs the merger and stops nothing.
+fn entered_components(entered: &Result<Vec<Touched>, String>) -> String {
+    let entered = match entered {
+        Ok(entered) if entered.is_empty() => return String::new(),
+        Ok(entered) => entered,
+        Err(reason) => {
+            return format!("Whether the changes since approval enter components the approved change did not touch could not be read: {reason}\n");
+        }
+    };
+    let mut text = "The changes since approval enter components the approved change did not touch, so no reviewer read them against these components' standards. This does not stop the merge; read the changes against them, or ask for another review:\n".to_string();
+    for touched in entered {
+        let component = &touched.component;
+        text += &format!("  {}, in {}/", component.name(), touched.head_dir());
+        if touched.moved.is_some() {
+            text += &format!(", which the base holds in {}/", component.dir);
+        }
+        text += "\n";
+        for doc in component.review_docs() {
+            text += &format!("    {}\n", show_at(None, &touched.revision, &doc));
+        }
     }
     text
 }

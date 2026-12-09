@@ -6,6 +6,7 @@ use crate::output::{self, Brief, Landing, PlanBrief, Previous};
 use crate::{git, merge};
 use anyhow::{anyhow, Context, Result};
 use atelier_core::actions::{check, row, Action, Facts, MissionFacts, Refusal};
+use atelier_core::components;
 use atelier_core::forge::Github;
 use atelier_core::model::{
     Forge, Review, ReviewName, ReviewSchema, SchemaVersion, Thread, Threads, Verdict,
@@ -481,6 +482,9 @@ fn brief(
         at: repo.git_at(),
         carried: &carried(item, round.number)?,
         path: path.as_deref(),
+        components: components::standards(&repo.root, &repo.base_tip, &commit)
+            .map_err(|error| format!("{error:#}"))
+            .transpose(),
     }))
 }
 

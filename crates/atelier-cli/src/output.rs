@@ -7,7 +7,7 @@ use crate::history;
 use crate::merge::Moved;
 use crate::setup::{Harness, Step};
 use atelier_core::actions::{Action, Condition, Refusal};
-use atelier_core::components::{Forecast, Invalid, Selection};
+use atelier_core::components::{Forecast, Invalid, Lifecycle, Selection, Standards, Touched};
 use atelier_core::forge::{CiRun, ForgeError, MergeState, PullRequest};
 use atelier_core::model::{Config, PlanResponse, Priority, Response, Status, Thread, Verdict};
 use atelier_core::plan::{NotCounted, PlanDelta, PlanStanding};
@@ -1408,6 +1408,9 @@ pub struct Brief<'a> {
     pub path: Option<&'a str>,
     /// What [`brief_pull_request`] says, where a forge is configured.
     pub pull_request: Option<String>,
+    /// The standards of the components the change touches, where the base
+    /// sets `components = true`, or why they could not be read.
+    pub components: Option<Result<Standards, String>>,
 }
 
 /// The commit the round before reviewed, and the diff that can be given
@@ -1487,6 +1490,13 @@ pub fn brief(brief: &Brief) -> String {
             outcome.trim()
         );
     }
+    text += &match &brief.components {
+        None => String::new(),
+        Some(Ok(standards)) => component_standards(standards, brief.at),
+        Some(Err(reason)) => format!(
+            "\nThe standards of the components this change touches could not be read: {reason}. The review can go on without them.\n"
+        ),
+    };
     let whole = format!("  git diff {}...{commit}\n", brief.base);
     let since = match &brief.previous {
         None | Some(Previous::Lost(_)) => None,
@@ -1521,6 +1531,92 @@ pub fn brief(brief: &Brief) -> String {
         "writes it and the item's new status and prints the Git command that commits the two",
         ITEM_VERDICTS,
     ) + "Run that command; your review is then done.\n"
+}
+
+/// The brief's section on the components a change touches: each one's
+/// lifecycle, guidance and documents, read where they hold, and the
+/// policy and rubric files the change edits. Nothing where it touches
+/// none, edits none, and every descriptor read.
+fn component_standards(standards: &Standards, at: Option<&Path>) -> String {
+    let mut text = String::new();
+    let touched = &standards.touched;
+    if !touched.is_empty() {
+        let count = match touched.len() {
+            1 => "a component".to_string(),
+            n => format!("{n} components"),
+        };
+        text += &format!(
+            "\nComponent standards: this change touches {count}, and each sets how a change to it is reviewed. Weigh each one's lifecycle and guidance, and read its documents, as you size the change's risk: they may ask for more scrutiny, such as a threat model, or for less. They add no rule your verdict must pass.\n"
+        );
+        for touched in touched {
+            text += &touched_standards(touched, at);
+        }
+    }
+    if !standards.edited.is_empty() {
+        text += &format!(
+            "\nThis branch edits review policy: {}. The standards shown above for components the base already has are the base's, and these edits do not change them. Review the edits as part of the change, since they change how later work is reviewed and checked.\n",
+            standards.edited.join(", ")
+        );
+    }
+    for (commit, problems) in &standards.unreadable {
+        let left = match *commit == standards.base {
+            true => "at the base's tip, do not validate, so whose standards hold cannot be told and no component is listed here",
+            false => "under review, do not validate, so only the base's components that this change's paths touch are listed here",
+        };
+        text += &format!(
+            "\nThe component descriptors at commit {}, {left}:\n",
+            short(commit)
+        );
+        for problem in problems {
+            text += &format!("  {problem}\n");
+        }
+        text += "The review can go on without them; `atelier check` names the same problems, and `atelier merge` refuses them.\n";
+    }
+    text
+}
+
+/// One component in the brief's section, read at the commit that holds its
+/// standards.
+fn touched_standards(touched: &Touched, at: Option<&Path>) -> String {
+    let component = &touched.component;
+    let descriptor = &component.descriptor;
+    let lifecycle = match descriptor.lifecycle {
+        None => ".".to_string(),
+        Some(Lifecycle::Production) => ": production.".to_string(),
+        Some(Lifecycle::Experimental) => ": experimental. Judge whether it works; leave findings on hardening, polish or scale out unless its guidance asks for them or the work would come out wrong without them.".to_string(),
+        Some(Lifecycle::Deprecated) => ": deprecated. It is being retired: a change should keep what still depends on it working, and one that extends it should say why.".to_string(),
+    };
+    let mut text = format!("- {}, in {}/{lifecycle}\n", component.name(), component.dir);
+    if let Some(moved) = &touched.moved {
+        text += &format!(
+            "  The base holds it in {}/ and this branch in {moved}/; the base's copy and its standards hold.\n",
+            component.dir
+        );
+    }
+    if let Some(guidance) = descriptor.review.as_ref().and_then(|r| r.guidance.as_ref()) {
+        text += &format!("  Guidance: {}\n", guidance.trim());
+    }
+    let docs = component.review_docs();
+    if docs.is_empty() {
+        return text;
+    }
+    text += match touched.added {
+        false => "  Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:\n",
+        true => "  This branch adds it, so its documents are the branch's, at the commit under review:\n",
+    };
+    for doc in docs {
+        text += &format!("    {}\n", show_at(at, &touched.revision, &doc));
+    }
+    text
+}
+
+/// The command that prints the file at `path` in `commit`.
+pub(crate) fn show_at(at: Option<&Path>, commit: &str, path: &str) -> String {
+    format!(
+        "{} show {}",
+        git_command(at),
+        quoted(&format!("{commit}:{path}"))
+    )
 }
 
 /// What an item's reviewer may write beside its review file, in the
