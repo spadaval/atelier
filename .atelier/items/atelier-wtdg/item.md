@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wtdg
 title: Scope merge checks by git diff for components and root config, with truthful ran/skipped reporting
-status: changes_requested
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: high
@@ -41,28 +41,28 @@ Out: Review brief injection (`atelier-s74c`), `atelier affected`/`show`/`log` (`
 
 ### Readings for the lead to rule on
 
-The lead accepted all six as implemented after round 1. Round 2 refined readings 3, 4 and 6, as the lines below say.
+The lead accepted all six as implemented after round 1. Rounds 2 and 3 refined readings 3, 4, 5 and 6, as the lines below say.
 
 1. **The merged tree's descriptors are validated on every merge, `components = false` included.** Architecture section 3 lists "merged-tree check in `merge`" in the validation contract beside `atelier check`, which validates descriptors whether or not the flag is set. Without it, two branches could each land a component named `ui` and leave `atelier check` failing on `master`. A repository with no descriptors sees no difference.
 2. **A named root check is passed by its `name` alone.** The identity is `name`, else `run` (section 4), so `ATELIER_SKIP='rust: …'` passes `name = "rust"` and its `run` does not. Unnamed checks pass by `run`, as before.
-3. **`ATELIER_SKIP` now needs a space or the end after the colon.** So `desk:tests: flaky` cannot pass a root check `desk`. The one old form this refuses is `ATELIER_SKIP='true:flaky'` with no space; every reason `atelier` prints has the space. Round 2 made the matching set-based (see below).
+3. **`ATELIER_SKIP` now needs a space or the end after the colon.** So `desk:tests: flaky` cannot pass a root check `desk`. The one old form this refuses is `ATELIER_SKIP='true:flaky'` with no space; every reason `atelier` prints has the space. Round 3 replaced how a reason names checks with the lead's left-to-right rule (see Round 3).
 4. **A setup failure that a skip passes stops its component's checks, and they are reported as not run.** A skip need not name them, since they did not fail. Since round 2, stdout and the merge commit both list them in a section of their own, never as passed or failed.
-5. **A component the branch moves is not reported as gone.** It runs from its new directory, with the merged tree's descriptor. Only a base-tip component whose name is nowhere in the merged catalog is reported as not run.
+5. **A component the branch moves is not reported as gone.** It runs from its new directory, with the merged tree's descriptor. Only a base-tip component whose name is nowhere in the merged catalog is reported as not run. Since round 3, a component renamed in place is a new component too (see Round 3).
 6. **An unnamed root check whose `run` equals a component check's or setup's identity is refused** (for example `run = "ui:tests"` beside component `ui`'s check `tests`, or `run = "desk:setup"` beside a component `desk` with setup), since `ATELIER_SKIP` could not tell them apart. This is the one cross-file identity rule `check` cannot see. It is enforced in selection, before any check runs, so both `merge` and `status` report it.
 
 ### What changed
 
 - `atelier_core::components::select` (new `components/select.rs`) is the one place that answers "what runs for this base and this merged tree": the changed paths (`git diff --no-renames --name-only <base_tip> <merged>`), the merged tree's catalog validated, the root checks selected in config order, and, with `components = true` at the base tip, the components selected by name with their setup, every unselected check's identity, and the components the branch removed. `components::forecast` gives the same answer for a branch head: a virtual `merge-tree` against the base tip, or `merge-base..HEAD` with the head's descriptors when that conflicts. A diff that fails is an `Err`, never an empty selection.
-- `Catalog::merging(base, merged)` builds the catalog a merge runs from: the base tip's descriptor for each component still at its path in the merged tree (so a branch cannot loosen an existing component's checks), and the merged tree's for each new or moved one. It refuses two of one name.
+- `Catalog::merging(base, merged)` builds the catalog a merge runs from: the base tip's descriptor for each component the merged tree still holds by its name in its directory (so a branch cannot loosen an existing component's checks), and the merged tree's for each new, moved or renamed one. It refuses two of one name.
 - `components::at_tree` reads a tree that no commit holds yet, through the same cache and validation as `at_commit`; `CommitReader` now reads a tree where a commit is named. `git::diff_paths` lists a diff as bytes and decodes lossily, so a non-UTF-8 path still selects its component's directory.
 - `merge` selects before it writes the merge commit. It refuses invalid descriptors (base or merged tree) and a diff it cannot read. It checks the merged tree out only when at least one check is selected, runs root checks in their `cwd` in config order, then for each component (by name) its `setup` once in its directory, then its selected checks in their `cwd`. A `cwd` missing from the merged tree fails that check by name.
-- Check identities are root `name` or `run`, `<component>:<name|run>`, and `<component>:setup`. Failures, `ATELIER_SKIP` and the trailers use them. Since round 2 they are compared in their one-line form, and what a reason names is resolved once per merge against all of them (`Skip::naming`).
+- Check identities are root `name` or `run`, `<component>:<name|run>`, and `<component>:setup`. Failures, `ATELIER_SKIP` and the trailers use them. Since round 2 they are compared in their one-line form, and what a reason names is resolved once per merge against all of them (`Skip::naming`), by the rule in Round 3.
 - `unrunnable_policy` and its output (`policy_unrunnable`, `rule_policy_unrunnable`) are deleted, with their two tests in `crates/atelier-cli/tests/merge.rs`.
 - `status` on an approved item forecasts with `components::forecast` in place of listing every root check.
 
 ### What `merge` and `status` print
 
-With `components = false` and no skipped check, `merge` and `status` print exactly what they printed before (`Ran 2 merge checks from main's config.toml on the merged tree; each passed.` and the `status` list of commands). Otherwise, from `crates/atelier-cli/tests/scoped_checks.rs`:
+With a policy 0.10.0 could hold (`components` unset and no root check with `name`, `cwd` or `paths`), `merge` and `status` print exactly what they printed before (`Ran 2 merge checks from main's config.toml on the merged tree; each passed.` and the `status` list of commands). Otherwise, from `crates/atelier-cli/tests/scoped_checks.rs`:
 
 `merge`, checks ran and some were skipped:
 
@@ -141,7 +141,7 @@ It also prints "`atelier merge` refuses as things stand: …" with the descripto
 - The last line of a merge past two or more failed checks read "past a failed merge checks"; it now reads "past failed merge checks". No existing test covered the plural.
 - `status`'s check list prints each check's identity. For an unnamed root check that is its `run`, so existing output is unchanged.
 
-No existing test needed changing; only the two guard tests were deleted.
+No existing test needed changing; only the two guard tests were deleted. `atelier-s74c`'s tests in `components.rs` are covered in Round 3.
 
 ### For the later items
 
@@ -153,6 +153,7 @@ No existing test needed changing; only the two guard tests were deleted.
 - `gone`: removed components.
 - `changed`: the changed paths.
 - `identities`: every check and setup identity of the merge, one-line, which a skip reason is read against.
+- `extended`: whether the base's policy goes past 0.10.0's, which chooses the wording.
 - `selected()` and `configured()`.
 
 `Selection.components` holds only components with a selected check. A component footprint (`show`, `log`, `affected`'s touched list) needs `Catalog::touched` as well (the round-1 reviewer's note).
@@ -164,7 +165,7 @@ Invalid descriptors return `Invalid::Merged` or `Invalid::Base`, and any Git fai
 Findings from review `1-u5vq`:
 
 - **1-u5vq.1, submodules:** `git::diff_paths` (selection), `git::changed` and `git::changed_from_base` (the records-only classifier, CI reuse, and the plan checks) pass `--ignore-submodules=none`. Tests: a branch hides its pointer change with `.gitmodules` `ignore = all`, and local `diff.ignoreSubmodules=all` does the same. In both, `status` forecasts `vendor` and `merge` refuses on it. A records branch that changes a hidden pointer is refused as code.
-- **1-u5vq.2, one reason naming two checks:** implemented as the lead ruled. `Selection.identities` is the merge's whole set: every root, component and setup identity in the effective catalog, in one-line form. `Skip::naming(identities)` resolves once, before checks run, what the reason names. It names an identity at a boundary, followed by `:` and a space or the end, and not inside an occurrence of a longer identity from the set. Each failure asks `Skip::pass_named`. `pass_naming` stays as the one-identity form, so `library.rs`'s cases pass unchanged. Validation compares identities in one-line form, keeping only the ruled exception: two unnamed root checks whose `run` is byte-identical. Merge-level tests: root `false` against `desk:printf x; false`; `desk:echo tail:nope; false` against component `tail`'s `nope; false`; a passing `true desk` that still shadows a failing `desk`; and two commands that differ only in whitespace, refused.
+- **1-u5vq.2, one reason naming two checks:** implemented as the lead ruled. `Selection.identities` is the merge's whole set: every root, component and setup identity in the effective catalog, in one-line form. `Skip::naming(identities)` resolves once, before checks run, what the reason names. Since round 3 it reads the reason once, left to right, naming the longest identity at each boundary that is followed by `:` and a space or the end (see Round 3). Each failure asks `Skip::pass_named`. `pass_naming` stays as the one-identity form, so `library.rs`'s cases pass unchanged. Validation compares identities in one-line form, keeping only the ruled exception: two unnamed root checks whose `run` is byte-identical. Merge-level tests: root `false` against `desk:printf x; false`; `desk:echo tail:nope; false` against component `tail`'s `nope; false`; a passing `true desk` and a failing `desk`; and two commands that differ only in whitespace, refused. These tests pass unchanged under the round-3 rule.
 - **1-u5vq.3, setup identities:** `<component>:setup` is in the identity set for every component with `setup`. An unnamed component check with `run = "setup"` is refused like `name = "setup"`. A root check whose identity equals any component identity, setup included, is refused in selection before any check runs. Setup failure still stops its component's checks.
 - **1-u5vq.4, passed checks hidden:** `checks_ran` takes the outcomes. stdout lists the checks that passed beside the ones a skip passed: "Ran 3 merge checks on the merged tree; 2 passed: …", or "none passed". The legacy output is byte-for-byte unchanged, and its tests in `merge.rs` pass unchanged.
 
@@ -175,21 +176,29 @@ Lead direction from the second opinion (no `respond` lines):
 7. **Symlinked `cwd`:** `run_named` canonicalizes the checkout and the check's directory, and runs only where the directory resolves inside the checkout. Otherwise the check fails by name: "its directory web/out leaves the merged tree through a symbolic link". Setup goes through the same function. A link that resolves inside the checkout still runs from its target (tested beside the outside one).
 8. **Globs that never match:** `Globs::new` refuses a pattern (or `!` exclusion) starting with `./` or ending in `/`, and says what to write instead: "`./desk/` never matches: Git names a changed file from the repository's root, with no leading `./` and no trailing `/`; write `desk/**`". A leading `/` keeps its existing refusal.
 
-The skip-naming contract worked as stated. Two details of how I applied it:
+"Equal in one-line form" applies to the legacy exception too: two unnamed root checks whose `run`s differ only in whitespace are now refused, and only byte-identical ones stay allowed.
 
-- A "longer identity" occurrence that hides a shorter one is any place its text is written in the reason, overlapping places included, whether or not that longer one is itself followed by `: `. This errs toward naming less.
-- "Equal in one-line form" applies to the legacy exception too: two unnamed root checks whose `run`s differ only in whitespace are now refused, and only byte-identical ones stay allowed.
+### Round 3
+
+Master merged in with `atelier-s74c` (merge commit 3a95dbed0; only import lines conflicted).
+
+- **`atelier-s74c`'s tests needed a fix in my code, not in theirs.** One of them, `a_new_component_reusing_a_reviewed_name_after_approval_is_entered`, failed on the merged branch: the branch renames `svc` to `svc-v2` in place and adds a new `svc` in `newsvc/`, and `merge` refused it as two components named `svc`. Both trees are valid. `Catalog::merging` had kept the base's descriptor wherever the merged tree had any descriptor in that directory. It now keeps it only where the merged tree holds the same name in the same directory, as the identity ruling B defines a component. So a rename in place runs the branch's descriptor, like a move, and the base's old name is reported gone only when no component holds it. Core test: `a_component_renamed_in_place_frees_its_old_name_for_another`. With that, all 15 tests in `components.rs` pass unchanged. I then dropped their `ATELIER_SKIP="component checks run from atelier-wtdg"` and the comments about the guard, since the skip names no check now; they pass without it.
+- **2-8cmo.5 and 2-8cmo.6, skip naming.** `Skip::naming` now reads the reason as the lead ruled in architecture.md section 4: once, left to right, in one-line form. A position is a boundary at the start and after a space, a quote or a backtick. At a boundary, of the identities written there and followed by `:` and then a space or the end, the longest is named, and reading resumes after its colon. Otherwise reading moves on one character. Nothing else names a check. The per-identity search and its "inside a longer identity" test are deleted.
+  - Unit tests in `skip.rs` cover each case the lead listed: `desk:printf x; false: flaky`, `make desk: flaky`, `desk:tests: flaky`, `false tail: flaky: expected` (and `tail: flaky` alone naming nothing until `tail: flaky: why`), `false # gate` with `false # gate:` and `false` with `false:` (each hint names its own, and one reason names both), `failed: flaky; api:setup: registry down`, `lead ruled 'npm test: flaky'`, `construe: x` and `true:flaky`.
+  - Merge-level tests: `a_reason_for_one_check_names_nothing_that_starts_inside_its_identity` (`false tail: flaky: expected` waives `false tail` and `tail: flaky` still refuses, until named with its own colon), and `the_hint_for_each_check_names_it_apart_from_one_that_adds_a_colon`. That one holds four failing checks, `false`, `false:`, `false # gate` and `false # gate:`. For each in turn it runs the printed hint through `sh` to get the reason, shows the merge then refuses at the next check, shows the hint alone still refuses the first, and merges with all four. The round-2 merge-level tests pass unchanged.
+  - Before writing it, I tried to break the rule on paper with raw shell-command identities and found no break. Each match names exactly one identity. Any identity X is named by `X: z`: a longer identity written at that spot would have to be `X:` (followed by a space, not a colon) or `X: z` (followed by the end, not a colon). The one way a written name excuses two failures is two unnamed root checks with byte-identical `run`, which the contract keeps on purpose. Text in one check's explanation can still name another check when it starts at a boundary with its own colon (`npm test: flaky: retry` names a check `flaky`), as the rule says.
+- **2-8cmo.4, passed checks hidden.** `Selection.extended` is true when `components` is set or any root check has `name`, `cwd` or `paths`, and `checks_ran` keeps 0.10.0's wording only when it is false, whatever one merge selected. Regression: `a_scoped_policy_lists_what_passed_even_where_this_merge_selected_every_check` (components unset, `passed` and `failed` both on `desk/**`, `ATELIER_SKIP='failed: expected flaky'`; stdout says "Ran 2 merge checks on the merged tree; 1 passed: `passed`."). The unscoped tests in `merge.rs` pass unchanged.
 
 ### Evidence
 
-All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`.
+All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, on the branch with master merged in (round 3).
 
 - `cargo fmt -- --check`: clean.
 - `cargo clippy --all-targets -- -D warnings` (`-j 4`): clean.
-- `cargo nextest run --workspace -j 4`: 626 passed, 1 skipped (round 2; 615 in round 1).
+- `cargo nextest run --workspace -j 4`: 647 passed, 1 skipped (round 3; 626 in round 2, 615 in round 1).
 - `target/debug/atelier check`: "Every record is valid: 314 items, 21 missions and config.toml."
 - `./evals/agent-factory/test.sh target/debug/atelier`: "All eval fixtures and harness tests pass." (exit 0).
-- New CLI tests, `crates/atelier-cli/tests/scoped_checks.rs` (21 after round 2), cover:
+- New CLI tests, `crates/atelier-cli/tests/scoped_checks.rs` (24 after round 3), cover:
   - Root `name`/`cwd`/`paths` with `components = false` and a dormant descriptor whose setup and check would fail.
   - Root-then-component order, setup once in the component's directory, check `cwd`, and per-check `paths` narrowing.
   - Zero selected: the merge succeeds even where Git cannot add a worktree. A control test shows the same block stops a merge that selects a check.
@@ -202,10 +211,12 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
   - `ATELIER_SKIP` prefix overlaps: root `desk` and `setup` against `desk:tests` and `desk:setup`.
   - `status` matches `merge` on a diverged branch, and the conflict fallback.
   - A failing `git diff` refuses the merge with nothing changed.
+  - Round 3: the left-to-right naming rule at merge level, each printed hint run through `sh`, and a scoped policy's passed checks listed.
   - Round 2: hidden submodule pointers (`.gitmodules` and local config, and a records branch); identities inside longer identities, at merge level; whitespace and setup identity clashes refused before any check runs; every outcome reported apart in stdout and the commit; a descriptor under `.atelier/`; a `cwd` linking out of the checkout.
 - New core tests:
-  - `crates/atelier-core/tests/selection.rs` (5): `select` and `forecast` return an error, never an empty selection, when the diff fails; a virtual merge's tree selects exactly what its merge commit does; a non-UTF-8 changed path still selects its component; a root check clashing with a component check's identity is refused; with components off only root checks are selected, but descriptors are still validated.
-  - Unit tests in `skip.rs`: whole-identity naming, and identities written inside longer ones.
+  - `crates/atelier-core/tests/selection.rs` (5 in round 2): `select` and `forecast` return an error, never an empty selection, when the diff fails; a virtual merge's tree selects exactly what its merge commit does; a non-UTF-8 changed path still selects its component; a root check clashing with a component check's identity is refused; with components off only root checks are selected, but descriptors are still validated.
+  - Unit tests in `skip.rs`: the left-to-right naming rule and each case the lead listed (Round 3).
+  - `selection.rs` (6 after round 3): a component renamed in place frees its old name.
   - Unit tests in `components/tests.rs`: globs that never match, and a descriptor under `.atelier/`.
 
 ### Left out
@@ -221,3 +232,6 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 - 1-u5vq.2: fixed in 9d60b181cd96ed54abc84530668c7cb8ce253086
 - 1-u5vq.3: fixed in 9d60b181cd96ed54abc84530668c7cb8ce253086
 - 1-u5vq.4: fixed in 9d60b181cd96ed54abc84530668c7cb8ce253086
+- 2-8cmo.4: fixed in c59ef69efcad81b6556806c17c203667413046f1
+- 2-8cmo.5: fixed in 546f6318d62d009acf471db95d39c42f51ad0ee6
+- 2-8cmo.6: fixed in 546f6318d62d009acf471db95d39c42f51ad0ee6
