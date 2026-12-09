@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-w9aa
 title: Set the version to 0.11.0 and document the components rollout in CHANGELOG.md
-status: open
+status: building
 mission: atelier-8sic
 labels: []
 priority: medium
 blocked_by:
 - atelier-8zsg
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad62e278a-9288-45f4-8b8e-89783765365f%3Adelegate-task%3A56e0fabc-0ee2-43f0-b293-67b24759f23e
 ready: null
 trivial: null
 caused_by: null
