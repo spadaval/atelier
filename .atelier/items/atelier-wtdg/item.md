@@ -80,7 +80,7 @@ Skipped 1 merge check, since no file it watches changed: `web:lint`.
 `merge`, a removed component:
 
 ```
-Component `gone`'s 1 merge check did not run: the merged tree no longer holds gone/atelier-component.toml.
+Component `gone`'s 1 merge check did not run: the merged tree no longer holds component `gone` at gone/atelier-component.toml.
 ```
 
 `merge`, mixed outcomes with a waived setup failure (round 2; from `merge_reports_every_outcome_apart_in_its_output_and_its_commit`), with `ATELIER_SKIP='failed: expected flaky; api:setup: registry down'`. Root checks `passed` and `failed` ran; component `api`'s setup failed, so `api:tests` did not run; `desk:tests` passed; and `web:tests` was unaffected. stdout:
@@ -189,6 +189,10 @@ Master merged in with `atelier-s74c` (merge commit 3a95dbed0; only import lines 
   - Before writing it, I tried to break the rule on paper with raw shell-command identities and found no break. Each match names exactly one identity. Any identity X is named by `X: z`: a longer identity written at that spot would have to be `X:` (followed by a space, not a colon) or `X: z` (followed by the end, not a colon). The one way a written name excuses two failures is two unnamed root checks with byte-identical `run`, which the contract keeps on purpose. Text in one check's explanation can still name another check when it starts at a boundary with its own colon (`npm test: flaky: retry` names a check `flaky`), as the rule says.
 - **2-8cmo.4, passed checks hidden.** `Selection.extended` is true when `components` is set or any root check has `name`, `cwd` or `paths`, and `checks_ran` keeps 0.10.0's wording only when it is false, whatever one merge selected. Regression: `a_scoped_policy_lists_what_passed_even_where_this_merge_selected_every_check` (components unset, `passed` and `failed` both on `desk/**`, `ATELIER_SKIP='failed: expected flaky'`; stdout says "Ran 2 merge checks on the merged tree; 1 passed: `passed`."). The unscoped tests in `merge.rs` pass unchanged.
 
+### Round 3 condition
+
+- **3-9740.4, a rename said its path was gone:** `status` and `merge` now say "the merged tree no longer holds component `<name>` at <descriptor>", true of a deletion, a move and an in-place rename. Regression: `a_component_renamed_in_place_is_said_to_leave_its_path_which_still_holds_a_descriptor` (`svc/` renamed from `old` to `new`; the forecast and stdout say so, `new:replacement` passes, and `main:svc/atelier-component.toml` still holds `name = "new"`). Checked with `cargo fmt -- --check`, `cargo clippy --all-targets -j 4 -- -D warnings`, `cargo nextest run -p atelier-cli -j 4` (391 passed, 1 skipped), `cargo nextest run -p atelier-core -j 4` (176 passed) and `target/debug/atelier check`.
+
 ### Evidence
 
 All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/atelier-tmp`, on the branch with master merged in (round 3).
@@ -235,3 +239,4 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 - 2-8cmo.4: fixed in c59ef69efcad81b6556806c17c203667413046f1
 - 2-8cmo.5: fixed in 546f6318d62d009acf471db95d39c42f51ad0ee6
 - 2-8cmo.6: fixed in 546f6318d62d009acf471db95d39c42f51ad0ee6
+- 3-9740.4: fixed in 5e615885def8d3db24bf1421bded2c624e3ce108
