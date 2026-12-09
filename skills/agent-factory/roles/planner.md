@@ -89,6 +89,10 @@ later items that build on unlanded work their Goal and what they owe the
 Outcome, leaving the detailed checklist for the lead once earlier work lands
 ([roles/lead.md](lead.md)).
 
+Where `.atelier/config.toml` sets `components = true`, the item that creates
+a new part of the code also adds its `atelier-component.toml`, or that part
+merges with no merge checks and no review standards of its own.
+
 ## Plan Review Rounds
 
 Keep round 1 blind. If only one verdict has landed, send the second

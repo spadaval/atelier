@@ -13,6 +13,13 @@ platform code, ask the lead to split it into a separate `enabler` item rather
 than burying unrelated infrastructure rewrites inside a feature diff; if it is
 large and tangential, file it as a new item and move on.
 
+Where the repository has component descriptors (`atelier-component.toml`)
+and your change makes a component's code or tests read a file outside its
+directory, add that file to the descriptor's `watch` in the same change, or
+a later change to the file will skip that component's checks and standards.
+Editing a descriptor or its documents does not change how your own change
+is checked or reviewed: the base's copy holds until you merge.
+
 ## Findings
 
 You pass no rule on your own work. A fix-now finding blocks the merge, and
