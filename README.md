@@ -229,6 +229,16 @@ and `.atelier/missions/`. A change to `.atelier/config.toml` needs its own
 run. Record-only merges skip the CI workflow wait and still run local
 `atelier check` on the merged tree. GitHub's required checks still apply.
 
+A repository made of several parts can give each its own merge checks and
+review standards, in an `atelier-component.toml` at the part's root, once
+`config.toml` sets `components = true`. `merge` then runs only the checks of
+the parts a change touches and says which it skipped, `atelier review` gives
+the reviewer each touched part's guidance and documents, and `atelier
+affected` shows what a branch touches before it merges. The [product
+specification](docs/product.md#components) has the rules. This repository
+carries descriptors for its own six parts and turns them on with
+`atelier-oz72`.
+
 ### Rules are nudges, and every one can be skipped on purpose
 
 Git hooks guard the rules where the action happens: pre-commit validates
@@ -259,7 +269,7 @@ a cause with counted evidence. It is an item like any other, labelled
 
 | Who | Commands |
 | --- | --- |
-| Anyone | `status`, `show`, `list`, `log`, `check`, `new`, `prune` |
+| Anyone | `status`, `show`, `list`, `log`, `affected`, `check`, `new`, `prune` |
 | Planner | `start --mission`, `start --backlog`, `set`, `drop`, `close`, `respond`, `publish` |
 | Implementer | `start`, `submit`, `respond`, `merge` |
 | Reviewer | `review`, `verdict` |
@@ -420,7 +430,8 @@ schema_version = 3
 slug = "demo"            # item and mission IDs begin with it: demo-m82p
 base_branch = "main"
 
-# Optional: commands `merge` runs on the merged tree.
+# Optional: commands `merge` runs on the merged tree. `paths` limits one to
+# changes that touch them; `components = true` adds each part's own.
 [[merge_check]]
 run = "cargo fmt -- --check"
 
