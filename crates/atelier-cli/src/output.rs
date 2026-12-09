@@ -1449,7 +1449,7 @@ fn component_standards(standards: &Standards, at: Option<&Path>) -> String {
     }
     if !standards.edited.is_empty() {
         text += &format!(
-            "\nThis branch edits review policy: {}. The standards above are the base's, not these edits. Review the edits as part of the change, since they change how later work is reviewed and checked.\n",
+            "\nThis branch edits review policy: {}. The standards shown above for components the base already has are the base's, and these edits do not change them. Review the edits as part of the change, since they change how later work is reviewed and checked.\n",
             standards.edited.join(", ")
         );
     }

@@ -203,7 +203,7 @@ fn rubric_edits_on_the_branch_are_called_out_and_the_bases_standards_hold() {
     );
     assert!(
         section.ends_with(
-            "\nThis branch edits review policy: .atelier/config.toml, desk/REVIEW.md, desk/atelier-component.toml. The standards above are the base's, not these edits. Review the edits as part of the change, since they change how later work is reviewed and checked.\n"
+            "\nThis branch edits review policy: .atelier/config.toml, desk/REVIEW.md, desk/atelier-component.toml. The standards shown above for components the base already has are the base's, and these edits do not change them. Review the edits as part of the change, since they change how later work is reviewed and checked.\n"
         ),
         "{section}"
     );
@@ -511,18 +511,23 @@ fn renaming_a_component_in_place_keeps_the_old_names_standards_beside_the_new_on
     );
     assert!(
         section.contains(
-            "\nThis branch edits review policy: svc/REVIEW.md, svc/atelier-component.toml. "
+            "\nThis branch edits review policy: svc/REVIEW.md, svc/atelier-component.toml. The standards shown above for components the base already has are the base's, and these edits do not change them. Review the edits as part of the change, since they change how later work is reviewed and checked.\n"
         ),
         "{section}"
     );
     assert_eq!(assert_shows(&root, section), 2);
 }
 
-/// Approves the item in `root` as t2, then commits `change` as t1's.
-fn approve_then(root: &Path, change: impl Fn(&Path)) {
+/// Approves the item in `root` as t2.
+fn approve_item(root: &Path) {
     assert_eq!(atelier(root, "t2", &["review", ID]).code, 0);
     let run = verdict(root, "t2", &["verdict", "approve"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
+}
+
+/// Approves the item in `root` as t2, then commits `change` as t1's.
+fn approve_then(root: &Path, change: impl Fn(&Path)) {
+    approve_item(root);
     change(root);
     git(root, &["add", "-A"]);
     git(root, &["commit", "-qm", "Change more after approval"]);
@@ -592,6 +597,97 @@ fn a_component_moved_after_approval_is_entered() {
     let base = head(&root, "main");
     let notice = format!(
         "{ENTERED}  svc, in moved/, which the base holds in svc/\n    \
+         git show {base}:svc/REVIEW.md\n"
+    );
+    show_and_merge_say(&root, &notice);
+}
+
+/// Commits `change` on the base from a second checkout of `scratch`, then
+/// merges the base into the item's branch in `root`.
+fn base_then_sync(scratch: &Scratch, root: &Path, change: impl Fn(&Path)) {
+    let side = scratch.worktree("base");
+    change(&side);
+    on_base(&side, "Change the base");
+    git(root, &["merge", "-q", "--no-edit", "main"]);
+}
+
+#[test]
+fn a_component_the_base_adds_after_approval_was_not_covered_by_it() {
+    let scratch = base(true);
+    let root = scratch.root();
+    submit(&root, |root| put(root, "newarea/a.txt", "a\n"));
+    approve_item(&root);
+    base_then_sync(&scratch, &root, |side| {
+        component(
+            side,
+            "newarea",
+            "newarea",
+            "[review]\ndocs = [\"REVIEW.md\"]\n",
+            &["REVIEW.md"],
+        );
+    });
+    // The sync alone enters nothing.
+    let shown = atelier(&root, "t1", &["show", ID]);
+    assert!(!shown.stdout.contains("since approval"), "{}", shown.stdout);
+    put(&root, "newarea/b.txt", "b\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "Change newarea after approval"]);
+    let base = head(&root, "main");
+    let notice = format!(
+        "Branch changes since approval:\n  newarea/b.txt\n{ENTERED}  newarea, in newarea/\n    \
+         git show {base}:newarea/REVIEW.md\n"
+    );
+    show_and_merge_say(&root, &notice);
+}
+
+#[test]
+fn a_watch_rule_the_base_adds_after_approval_was_not_covered_by_it() {
+    let scratch = base(true);
+    let root = scratch.root();
+    submit(&root, |root| put(root, "shared/a.txt", "a\n"));
+    approve_item(&root);
+    base_then_sync(&scratch, &root, |side| {
+        let descriptor = side.join("svc/atelier-component.toml");
+        let text = fs::read_to_string(&descriptor).unwrap();
+        fs::write(
+            &descriptor,
+            text.replace(
+                "lifecycle = \"production\"\n",
+                "lifecycle = \"production\"\nwatch = [\"shared/**\"]\n",
+            ),
+        )
+        .unwrap();
+    });
+    let shown = atelier(&root, "t1", &["show", ID]);
+    assert!(!shown.stdout.contains("since approval"), "{}", shown.stdout);
+    put(&root, "shared/b.txt", "b\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "Change shared after approval"]);
+    let base = head(&root, "main");
+    let notice = format!(
+        "Branch changes since approval:\n  shared/b.txt\n{ENTERED}  svc, in svc/\n    \
+         git show {base}:svc/REVIEW.md\n"
+    );
+    show_and_merge_say(&root, &notice);
+}
+
+#[test]
+fn an_approval_before_the_repository_opted_in_covered_no_component() {
+    let scratch = base(false);
+    let root = scratch.root();
+    submit(&root, |root| put(root, "svc/query.sql", "select 1;\n"));
+    approve_item(&root);
+    base_then_sync(&scratch, &root, |side| {
+        append(side, ".atelier/config.toml", "components = true\n");
+    });
+    let shown = atelier(&root, "t1", &["show", ID]);
+    assert!(!shown.stdout.contains("since approval"), "{}", shown.stdout);
+    put(&root, "svc/more.sql", "select 2;\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "Change svc after approval"]);
+    let base = head(&root, "main");
+    let notice = format!(
+        "Branch changes since approval:\n  svc/more.sql\n{ENTERED}  svc, in svc/\n    \
          git show {base}:svc/REVIEW.md\n"
     );
     show_and_merge_say(&root, &notice);

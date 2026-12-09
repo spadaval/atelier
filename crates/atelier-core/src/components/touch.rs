@@ -3,29 +3,35 @@
 //! answer here, so a branch cannot rewrite the standards it is reviewed
 //! against.
 //!
-//! The rules (lead's rulings for `atelier-s74c`, round 1):
+//! The contract (the lead's rulings A, B and C for `atelier-s74c`):
 //!
-//! - **Whose standards: a component is its name.** Where the base's tip has
-//!   a component of that name, the base's copy holds, read at the base's
-//!   tip in the base's directory for it, wherever the branch holds its own
-//!   copy: unchanged, edited, moved on the branch, or left at an old path
-//!   because the base moved it. Only a name the base's tip lacks is added
-//!   by the branch, and its standards are the branch's, read at the commit
-//!   under review.
-//! - **Touched** is the union, by name, of the base's components and the
-//!   head's that the change's paths touch. A branch that edits `api/` while
-//!   the base moved `api` to `backend/` touches `api`, with the base's
-//!   standards from `backend/`. A branch that renames a component in place
-//!   touches both names: the old one with the base's standards, the new
-//!   one as added.
-//! - **Policy edits** are the paths the branch changed since its fork point
-//!   that were there at the fork point and are `.atelier/config.toml`, a
-//!   descriptor, or a document a descriptor names at the base's tip or at
-//!   the head. Whether a path is still at the base's tip does not matter.
-//! - **What an approval covered: a component is its name and its
+//! - **A. Whose standards: a component is its name.** Where the base's tip
+//!   has a component of that name, the base's copy holds, read at the
+//!   base's tip in the base's directory for it, wherever the branch holds
+//!   its own copy: unchanged, edited, moved on the branch, or left at an
+//!   old path because the base moved it. Only a name the base's tip lacks
+//!   is added by the branch, with the branch's standards, read at the
+//!   commit under review. **Touched** is the union, by name, of the base's
+//!   components and the head's that the change's fork-point diff touches,
+//!   each name once; a rename in place touches the old name, with the
+//!   base's standards, and the new one, as added. **Policy edits** are the
+//!   fork-point diff's paths that were there at the fork point and are
+//!   `.atelier/config.toml`, a descriptor, or a document a descriptor names
+//!   at the base's tip or at the head.
+//! - **B. What an approval covered: a component is its name and its
 //!   directory.** A change since approval enters a component unless one of
-//!   the same name, in the same directory at the head, was touched at the
-//!   reviewed commit. A move or rename after approval is entered.
+//!   the same name, in the same directory, was covered. A move, a rename or
+//!   a reused name in a new directory after approval is entered.
+//! - **C. Coverage is what the reviewed commit could have been reviewed
+//!   against:** the base's descriptors at the reviewed commit's fork point
+//!   from the base's tip, the reviewed commit's own, over its diff since
+//!   that fork point. Nothing the base gained after it adds coverage, and
+//!   where `components` was not `true` there, the approval covered nothing.
+//!   This is conservative where the base's tip at review time was already
+//!   past that fork point: its brief may have shown a component this does
+//!   not count, giving an extra notice, which never stops a merge. What
+//!   "touched now" means, and whose standards are shown, still follow A
+//!   against the current base's tip.
 
 use super::{at_commit, is_descriptor, Catalog, Component};
 use crate::git;
@@ -219,11 +225,13 @@ pub fn standards(root: &Path, base: &str, head: &str) -> Result<Option<Standards
 }
 
 /// The components that `changed`, the paths the change `head` changed
-/// after the review of `reviewed`, touch and that the reviewed change did
-/// not, each judged by its diff since parting from `base`: each touched
-/// now whose name and directory at the head no component touched at
-/// `reviewed` had there. Empty where `base` does not set
-/// `components = true`.
+/// after the review of `reviewed`, touch and that the approval did not
+/// cover: each touched now, judged against `base`, whose name and
+/// directory at the head no component covered had. What the approval
+/// covered is judged as `reviewed` could have been reviewed: the base's
+/// descriptors at its fork point from `base`, its own, and its diff since
+/// that fork point. Where `components` was not `true` at that fork point,
+/// it covered none. Empty where `base` does not set `components = true`.
 pub fn entered(
     root: &Path,
     base: &str,
@@ -234,28 +242,27 @@ pub fn entered(
     if changed.is_empty() {
         return Ok(Vec::new());
     }
-    let (Some(now), Some(then)) = (
-        Touch::read(root, base, head)?,
-        Touch::read(root, base, reviewed)?,
-    ) else {
+    let Some(now) = Touch::read(root, base, head)? else {
         return Ok(Vec::new());
     };
-    if let Some((commit, problems)) = now.unreadable.iter().chain(&then.unreadable).next() {
+    let fork = git::run(root, &["merge-base", &now.base, reviewed])?;
+    let then = Touch::read(root, &fork, reviewed)?;
+    let unreadable = then.iter().flat_map(|then| &then.unreadable);
+    if let Some((commit, problems)) = now.unreadable.iter().chain(unreadable).next() {
         let problems: Vec<String> = problems.iter().map(ToString::to_string).collect();
         anyhow::bail!(
             "the component descriptors at commit {commit} do not validate: {}",
             problems.join("; ")
         );
     }
-    let at_review = git::changed_from_base(root, &then.base, &then.head)?;
-    let covered: BTreeMap<String, String> = (then.touched(&at_review).into_iter())
-        .map(|touched| {
-            (
-                touched.component.name().to_string(),
-                touched.head_dir().to_string(),
-            )
-        })
-        .collect();
+    let mut covered = BTreeMap::new();
+    if let Some(then) = then {
+        let at_review = git::changed(root, &then.base, &then.head)?;
+        for touched in then.touched(&at_review) {
+            let dir = touched.head_dir().to_string();
+            covered.insert(touched.component.name().to_string(), dir);
+        }
+    }
     let mut entered = now.touched(changed);
     entered.retain(|touched| {
         covered.get(touched.component.name()).map(String::as_str) != Some(touched.head_dir())
