@@ -120,6 +120,12 @@ impl Touch {
         }))
     }
 
+    /// The base's components, by name; none where its descriptors do not
+    /// validate. `log --component` names what it can filter on from here.
+    pub fn base_components(&self) -> impl Iterator<Item = &Component> {
+        self.base_catalog.iter().flat_map(Catalog::components)
+    }
+
     /// The components a change of `changed`, paths from the repository's
     /// root, touches, by name, each once: the names of the base's and the
     /// head's components that [`Catalog::touched`] finds, each with the

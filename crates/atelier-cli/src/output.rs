@@ -258,7 +258,7 @@ fn check_ids<S: AsRef<str>>(ids: &[S]) -> String {
 }
 
 /// Why no merge check can be chosen: the descriptors `invalid` names.
-fn invalid_components(base: &str, invalid: &Invalid) -> String {
+pub(crate) fn invalid_components(base: &str, invalid: &Invalid) -> String {
     let (said, problems) = match invalid {
         Invalid::Merged(problems) => (
             format!("merged into {base}, the branch leaves component descriptors or merge checks that are not valid:\n"),

@@ -1,5 +1,5 @@
 //! Which merge checks a merge runs, and which it skips: the one answer
-//! `merge` acts on and `status` (and later `affected`) forecasts
+//! `merge` acts on and `status` and `affected` forecast
 //! (`.atelier/missions/atelier-8sic/architecture.md`, section 4).
 //!
 //! The root checks come from the base tip's config. Component checks run
@@ -70,6 +70,12 @@ pub struct Selection {
     /// one merge selects.
     pub extended: bool,
     pub root: Vec<Check>,
+    /// The names of the components the changed paths touch
+    /// ([`Catalog::touched`]) in the catalog the merge acts on, by name,
+    /// whether or not a check of theirs is selected: a component's
+    /// footprint, which `affected` prints. Empty where `components` is not
+    /// `true`.
+    pub touched: Vec<String>,
     pub components: Vec<ComponentChecks>,
     /// The identities of the configured checks not selected, root checks
     /// first, in the order they would run.
@@ -184,6 +190,7 @@ fn choose(
         changed,
         extended: extended(config),
         root: root_checks,
+        touched: Vec::new(),
         components: Vec::new(),
         skipped: Vec::new(),
         gone: Vec::new(),
@@ -209,6 +216,10 @@ fn choose(
         return Ok(Err(Invalid::Merged(clashes)));
     }
     selection.identities = identities(config, &catalog);
+    selection.touched = (catalog.touched(&selection.changed).into_iter())
+        .map(|component| component.name().to_string())
+        .collect();
+    selection.touched.sort();
     let chosen = catalog.selected(&selection.changed);
     for component in catalog.components() {
         let picked: &[&MergeCheck] = (chosen.iter())
