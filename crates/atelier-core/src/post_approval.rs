@@ -2,6 +2,7 @@
 //! merging the base would have brought in.
 
 use crate::actions::approval;
+use crate::components::{self, Touched};
 use crate::model::Status;
 use crate::records::ItemDir;
 use crate::repo::item_dir;
@@ -16,6 +17,10 @@ pub enum PostApproval {
     Compared {
         changed: Vec<String>,
         conflicts: Vec<String>,
+        /// The components `changed` touches that the approved change did
+        /// not, where the base sets `components = true`, or why they could
+        /// not be read. It never stops a merge.
+        entered: Result<Vec<Touched>, String>,
     },
     Unavailable(String),
 }
@@ -90,5 +95,11 @@ fn compare(root: &Path, id: &str, reviewed: &str, base: &str, head: &str) -> Res
     conflicts.retain(|path| !path.starts_with(&own));
     let mut changed = git::changed(root, &merged.tree, head)?;
     changed.retain(|path| !path.starts_with(&own) && !conflicts.contains(path));
-    Ok(PostApproval::Compared { changed, conflicts })
+    let entered = components::entered(root, base, &reviewed, head, &changed)
+        .map_err(|error| format!("{error:#}"));
+    Ok(PostApproval::Compared {
+        changed,
+        conflicts,
+        entered,
+    })
 }
