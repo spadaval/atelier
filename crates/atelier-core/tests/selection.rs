@@ -186,3 +186,30 @@ fn with_components_off_only_root_checks_are_selected_but_descriptors_are_still_v
     let refused = select(repo, &mut reader, &config(off), &base, &broken).unwrap();
     assert!(matches!(refused, Err(Invalid::Merged(_))), "{refused:?}");
 }
+
+#[test]
+fn a_component_renamed_in_place_frees_its_old_name_for_another() {
+    let (dir, base) = repository(CONFIG);
+    let repo = dir.path();
+    // `ui` renamed to `ui-v2` in place, and a new `ui` in `web/`.
+    write(
+        repo,
+        "ui/atelier-component.toml",
+        "schema_version = 3\nname = \"ui-v2\"\n\n[[merge_check]]\nname = \"tests\"\nrun = \"true\"\n",
+    );
+    write(
+        repo,
+        "web/atelier-component.toml",
+        "schema_version = 3\nname = \"ui\"\n\n[[merge_check]]\nname = \"web\"\nrun = \"true\"\n",
+    );
+    let head = commit(repo, "rename ui and reuse its name");
+    let mut reader = CommitReader::new(repo);
+    let selection = select(repo, &mut reader, &config(CONFIG), &base, &head)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        chosen(&selection),
+        (vec!["ui:web", "ui-v2:tests"], vec!["rust", "api:tests"])
+    );
+    assert!(selection.gone.is_empty(), "{:?}", selection.gone);
+}

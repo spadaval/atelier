@@ -223,25 +223,31 @@ impl Catalog {
 impl Catalog {
     /// The components a merge into the tree of `self`, the base's catalog,
     /// runs checks from, where `merged` is the merged tree's: each of the
-    /// base's whose descriptor is still at its path in the merged tree, as
-    /// the base holds it, so a branch cannot loosen the checks it merges
-    /// past; and each of the merged tree's in a directory the base has none
-    /// in, as one added or moved there. Also the base's components the
-    /// merged tree no longer holds, which no check runs from. Two of these
-    /// with one name are refused.
+    /// base's that the merged tree still holds by its name in its
+    /// directory, as the base holds it, so a branch cannot loosen the checks
+    /// it merges past; and each of the merged tree's that the base does not
+    /// hold that way, as one added, moved or renamed there. Also the base's
+    /// components the merged tree no longer holds by name and directory,
+    /// which no check of the base's runs from. Two of these with one name
+    /// are refused.
     pub fn merging(&self, merged: &Catalog) -> (Result<Catalog, Vec<Problem>>, Vec<Component>) {
-        let at = |catalog: &Catalog, dir: &str| catalog.components().any(|c| c.dir == dir);
+        // A component is its name and its directory (architecture.md,
+        // "Component identity across revisions", B): one renamed in place
+        // is a new component, so its old name is free for another.
+        let at = |catalog: &Catalog, one: &Component| {
+            (catalog.components()).any(|c| c.dir == one.dir && c.name() == one.name())
+        };
         let mut kept = Vec::new();
         let mut gone = Vec::new();
         for component in self.components() {
-            match at(merged, &component.dir) {
+            match at(merged, component) {
                 true => kept.push(component.clone()),
                 false => gone.push(component.clone()),
             }
         }
         kept.extend(
             (merged.components())
-                .filter(|component| !at(self, &component.dir))
+                .filter(|component| !at(self, component))
                 .cloned(),
         );
         let problems = shared_names(&kept);
