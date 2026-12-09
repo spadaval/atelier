@@ -101,7 +101,7 @@ paths = []                                      # optional repo-relative globs n
     - So text inside a named identity, or straddling it and its explanation, names nothing: `desk:printf x; false: flaky` names only `desk:printf x; false`; `make desk: flaky` names only `make desk`; `false tail: flaky: expected` names only `false tail`, not `tail: flaky`.
     - Every identity has a usable form, the one the tool's hints print: `<id>: <why>` at the start of the reason or of a later clause. With identities `false` and `false:`, `false: why` names the first and `false:: why` the second.
     - A reason that writes two identities, each at a boundary with its own colon, names both: `failed: flaky; api:setup: registry down`.
-    - Since 0.10.0 the colon must be followed by a space or the end: `true:flaky` names nothing.
+    - The colon must be followed by a space or the end, so `true:flaky`, which named `true` in 0.10.0, names nothing. The changelog records this.
 - **Truthful Reporting:**
   - `atelier status`, `atelier merge` stdout, and the merge commit message separately report passed checks, skipped (unaffected) checks, and failed checks passed by `ATELIER_SKIP`—never listing a skipped check as passed. Checks that did not run because their component's `setup` failed are a fourth outcome, never filed under failed. Stdout and the commit message are rendered from one list of outcomes.
   - The unchanged 0.10.0 wording is used only when the policy has no extension at all: `components` unset and no root check with `name`, `cwd` or `paths`. It is chosen from the policy, never from what one merge happened to select or skip.
@@ -133,6 +133,18 @@ These supersede section 5 where they differ. They are implemented in `atelier_co
 - A descriptor may not live under `.atelier/` (validation refuses it), so a descriptor can never merge as a record.
 - `watch` and `paths` globs starting with `./` or `/`, or ending in `/`, are refused at validation: Git reports root-relative file names, so they would match nothing.
 
+## Landed: `atelier-wtdg` (2026-12-08)
+
+The list of what it added is "What changed" and "For the later items" in `.atelier/items/atelier-wtdg/item.md`. What later items must know:
+
+- **One place answers "what runs".** `atelier_core::components::select(root, reader, config, base_tip, merged)` diffs the two with `--no-renames --ignore-submodules=none`, validates the merged tree's catalog, and returns a `Selection`: `root` checks, `components` (each with `setup` and checks, each check an `id`, `run` and `cwd`), `skipped` identities, `gone` components, `changed` paths, `identities` and `extended`. `forecast(root, reader, config, base_tip, head)` gives the same for a branch: a virtual `merge-tree` against the base tip, or `merge-base..HEAD` when that conflicts. `merge` and `status` call these; `affected` must too. An invalid catalog is `Invalid::Merged` or `Invalid::Base`; any Git failure is an `Err`, never an empty selection.
+- **`Selection.components` holds only components with a selected check.** A component footprint needs `Catalog::touched` or `Touch::touched` as well.
+- **Which descriptor a merge runs (`Catalog::merging`).** The base tip's, for each component the merged tree still holds by the same name in the same directory, so an edit in place cannot loosen an existing component's checks. The merged tree's, for a new, moved or renamed component. A base component no longer at its path under its name is `gone`: its checks do not run, and `status`, `merge` and the merge commit message say so ("the merged tree no longer holds component `<name>` at <descriptor>"). Deleting, moving or renaming a component is therefore how a branch can drop that component's checks for its own merge; it is reported, and the review brief's policy-edit notice shows the descriptor edit to the reviewer.
+- **Four outcomes, one list.** Passed; skipped because no watched file changed; failed and passed by `ATELIER_SKIP`; did not run because the component's `setup` failed. Stdout and the merge commit message are both rendered from it.
+- **A check's directory must resolve inside the merged checkout.** A `cwd` or setup directory missing from the merged tree, or leading out of it through a symbolic link, fails that check by name.
+- **Known limit, declined on purpose.** Changed paths are decoded lossily before glob matching, so a `?` pattern over a non-UTF-8 byte can miss. The component's directory still matches.
+- **Wording.** The 0.10.0 output is unchanged for a policy with no extension. `status` prints each check's identity, which for an unnamed root check is its `run`.
+
 ## Landed: `atelier-g0o7` (2026-12-08)
 
 The core API later items call is `atelier_core::components`; its list, with one line per type and function, is the "Core API for later items" section of `.atelier/items/atelier-g0o7/item.md`. What later items must know:
@@ -141,8 +153,7 @@ The core API later items call is `atelier_core::components`; its list, with one 
 - **Selection is already written.** `Catalog::touched(changed)` answers the review brief, `show`, `log` and `affected`. `Catalog::selected(changed)` and `selected_root_checks(config, changed)` answer `merge`, `status` and `affected`, including the `.atelier/config.toml` and own-descriptor triggers. `Component::check_id`, `check_cwd`, `review_docs` and `root_check_cwd` give identities, working directories and document paths. Later items call these rather than matching globs again.
 - **`at_commit` pins and caches.** It resolves its revision to a commit OID once, reads only that commit, and caches a valid catalog by tree in `<git-common-dir>/atelier-components-cache.json`. A cache hit passes the same validation as a fresh read.
 - **Paths are bytes until they are descriptors.** Git listings are read as bytes and only descriptor candidates are decoded, so an unrelated non-UTF-8 filename never breaks a command. Any new listing a later item adds (for example the changed-path diff) must keep that property or fail closed with a message that names the path.
-- **The temporary guard** is `unrunnable_policy` in `crates/atelier-cli/src/merge.rs`, called from `read` and `read_records`. It refuses every merge, records merges and `publish` included, while the base tip sets `components = true` or a root check sets `cwd`/`paths`; `ATELIER_SKIP` passes it. `atelier-wtdg` deletes it together with its two tests in `crates/atelier-cli/tests/merge.rs`.
-- **Left for `atelier-wtdg`:** merged-tree catalog validation in `merge`, `setup`, scoped execution, and ran/skipped reporting. `check` validates `cwd` only lexically; a `cwd` missing from the merged tree fails that check when it runs. `status` still lists every root check as one `merge` will run.
+- **The temporary guard** `unrunnable_policy` is gone: `atelier-wtdg` replaced it with real execution.
 - **Validation is whole-index.** The pre-commit hook validates every descriptor in the index, not only staged ones, because staging a deletion of a review document breaks a descriptor that was not staged.
 
 ## Known Rabbit Holes & Rollout Ordering
