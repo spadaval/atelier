@@ -429,3 +429,25 @@ fn log_by_component_refuses_without_components() {
         "`atelier log --component ui` refused: main's .atelier/config.toml does not set components = true, so no item touches a component.\n"
     );
 }
+
+#[test]
+fn affected_names_the_checks_of_a_component_the_branch_removes() {
+    let scratch = base();
+    let root = scratch.root();
+    started(&root, ID, |root| {
+        fs::remove_file(root.join("api/atelier-component.toml")).unwrap();
+    });
+    let run = atelier(&root, "t1", &["affected"]);
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    let lines: Vec<&str> = run.stdout.lines().skip(1).collect();
+    assert_eq!(
+        lines,
+        [
+            "Changed paths: 2",
+            "Components: api",
+            "Skips: ui:tests",
+            "Not run: component api's 1 merge check, since the merged tree no longer holds component api at api/atelier-component.toml",
+            "Merge checks: 0 run, 1 skipped, of 1 configured",
+        ]
+    );
+}
