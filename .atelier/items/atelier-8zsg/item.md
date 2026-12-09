@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8zsg
 title: Dogfood component descriptors in atelier, update docs and Agent Factory skill, and add eval coverage
-status: changes_requested
+status: in_review
 mission: atelier-8sic
 labels: []
 priority: medium
@@ -187,3 +187,9 @@ All commands ran in this worktree with `TMPDIR=/home/supadava/.local/state/ateli
 - The rest of the extension's and the Desk's CI (Vitest, Playwright, the extension's Chrome tests) stays out of merge checks: each needs `pnpm install` or a build, and build caching is a no-go.
 - I did not split any part out. All four fit, and the test and the eval case each reuse existing helpers.
 - I found no place where the binary does what the architecture's landed sections say it should not. Two documents disagreed with the binary, and both are fixed here: `docs/product.md`'s Merge text and `docs/design.md`'s step 7 still described 0.10.0's skip rule.
+
+### Responses
+
+- 1-z48m.1: fixed in 2901d79278d4936ae20c2ee7123cb4514bddecdd
+- 1-z48m.2: fixed in e48a63c454c21c7ef6022586581a626152788751
+- 1-z48m.3: fixed in 58faf928dee64a7be6d7d2639b1469468c66dc7e
