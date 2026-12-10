@@ -9,7 +9,7 @@ labels:
 - needs-human
 priority: high
 blocked_by:
-- atelier-eegm
+- atelier-zc46
 implementers: []
 ready: null
 trivial: null
@@ -21,14 +21,14 @@ created_at: 2026-12-10T21:31:22.142575321Z
 
 Upgrade the installed `atelier` CLI (from `0.10.0` to `0.12.0`), rebuild the Desk server, update external repository CI pins (including astromech's `ATELIER_REV` in `atelier-pv58`), and release/install the updated T3 Code extension bundle on home and work hosts.
 
-Because `atelier 0.10.0` and `0.11.0` strictly require `## Done when` in `validate_item()`, this host upgrade must complete before `atelier-jz1b` migrates open items in this repository to `## Ready for review` (otherwise local pre-commit hooks and `atelier merge` on older host binaries will refuse the migrated records).
+Because `atelier 0.10.0` and `0.11.0` strictly require `## Done when` in `validate_item()`, and because `skills/agent-factory/` is symlinked live from `master` across all repositories on this host, this host upgrade must complete before `atelier-jz1b` migrates open items in this repository and before `atelier-pm0z` swaps the live skill wording to `Ready for review`.
 
 ## Done when
 
-- [ ] `atelier --version` reports `0.12.0` (built from `master` after `atelier-kdnh`'s release item merges) on home and work hosts.
+- [ ] `atelier --version` reports `0.12.0` (built from `master` after `atelier-zc46` merges) on home and work hosts.
 - [ ] Desk server is rebuilt and running from `0.12.0`, and any external CI pins (such as `atelier-pv58`) are updated before those repos file items with `0.12.0`.
 - [ ] Updated T3 Code extension bundle (with `Ready for review` labels) is released/installed if desired (safe in any order because `ItemPage.done_when` is unchanged on the JSON wire).
-- [ ] This item is closed with the result so `atelier-jz1b` can start.
+- [ ] This item is closed with the result so `atelier-jz1b` and `atelier-pm0z` can start.
 
 ## Scope
 
