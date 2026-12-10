@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-kdnh
 title: Item updates on any merging branch and Done when to Ready for review rename
-status: open
+status: done
 labels: []
 lead: mcp:launch:30e678ba6f775c5ad7691360119e0d7681e016e7e821163d1c0bfdd7a4da4e99
 planners:
@@ -75,3 +75,32 @@ Post-rollout follow-ups tracked outside the mission (so `atelier-kdnh` can close
 - 1-urnq.3: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
 
 ## Result
+
+All five mission items landed on `master` through independent review and CI, culminating at `3066eb0ba` (`atelier 0.12.0`):
+
+- **`atelier-hv2c` (PR #356, 1 round, 0 findings):** Unified fence-aware checklist resolver in `atelier-core` recognizing `## Ready for review` and legacy `## Done when` permanently, strict single-heading validation, semantic `actions::requirements` diffing, and Desk `ItemPage.done_when` wire parity tests.
+- **`atelier-ga71` (PR #357, 1 round, 0 findings):** Unified `Belongs::ItemUpdate` merging-branch placement predicate; `atelier set` enabled on backlog, started item, and non-dropped mission branches for open items, own started items across all started statuses, and other started items' open base copies (with holder/visibility/conflict warnings and early refusal of foreign `start --new` items); merged-tree requirement and trivial-merge checklist guards plus stale-foreign-edit refusal.
+- **`atelier-djql` (PR #358, 3 rounds, 2 findings fixed):** Moved `drop` (items and findings), `close` (open items), `carry_drop`, and `new --from` onto `Belongs::ItemUpdate`; hardened stale foreign `close` guard (including local merge lock on `start` and re-fetch before landing); widened `cleanup::dropped_here` PR closure to all merging branches; and generalized drop-recovery warnings to both dropped started items and dropped proposed missions (covering newly added items, modified existing items, and settled findings safely).
+- **`atelier-eegm` (PR #360, 1 round, 0 findings):** Switched `ITEM_BODY`, `review::brief()`, `actions::ChangedRequirements`, `plan::dropped_copy()`, `publish::unfinished_item()`, CLI output/help, Desk web UI, T3 extension UI, `AGENTS.md`, `docs/product.md`, and `docs/design.md` to `Ready for review` while keeping `ItemPage.done_when` unchanged on the JSON wire, keeping `skills/agent-factory/` untouched until `atelier-pm0z`, preserving historical replay evals, and adding deterministic eval coverage.
+- **`atelier-zc46` (PR #361, 1 round, 0 findings):** Bumped `atelier-core` and `atelier-cli` to `0.12.0` (`atelier-desk` stays `0.0.0`) and documented the `0.10.0`/`0.11.0` incompatibility warning and rollout order in `CHANGELOG.md`, with no release tag pushed and no host binary installed.
+
+### End-to-end verification at `HEAD` (`3066eb0ba`)
+
+Verified by a fresh read-only thread against assembled `HEAD` (`3066eb0ba`):
+
+- `cargo fmt -- --check`: passed (exit 0).
+- `cargo clippy --all-targets -- -D warnings`: passed (exit 0).
+- `cargo nextest run --workspace`: 691 passed across 48 binaries (1 host-timing benchmark skipped by default).
+- `cargo build -p atelier-cli -p atelier-desk` & `target/debug/atelier --version`: `atelier 0.12.0`.
+- `target/debug/atelier check`: passed (327 items, 22 missions, `config.toml`, and 6 component descriptors valid; 3 pre-existing empty-`Why` warnings).
+- `evals/agent-factory/test.sh target/debug/atelier`: passed (605 Python tests passed, 4 control-case tests skipped, plus branch-update shell test).
+- `desk`: `pnpm typecheck && pnpm test && pnpm build && pnpm e2e` passed (71 unit tests in 11 files; 70 desktop + 70 phone Playwright e2e tests).
+- `t3-extension`: `pnpm typecheck && pnpm build && node t3-extension/run-tests.mjs` passed (all 7 suites against `atelier-desk` and Desk app built from `HEAD`).
+- Scratch-repository cross-item check with `target/debug/atelier` (`0.12.0`): verified `## Ready for review` creation alongside legacy `## Done when` validation, `new` + `set --labels needs-human` and `set --priority low` on a started item's branch preserving `building`, and canonical `## Ready for review` rendering in review briefs for both formats without mutating legacy files.
+- Authority & rollout invariants confirmed: `git diff 1fad69555..HEAD` is empty for both `skills/agent-factory/` and `desk/src/api/ItemPage.ts`; host `atelier --version` remains `0.10.0`; no `0.12.0` / `v0.12.0` tag exists; `atelier-5q9j` is closed (`done`, PR #359); `atelier-fuzq` remains open (narrowed to `new --labels` sugar and plain `list --needs-human` proposed visibility); `atelier-pv58` updated to require `>= 3066eb0ba` (`0.12.0`); and `atelier-en75` is unblocked.
+
+### Review pace and residual observations
+
+- **Review pace:** 7 rounds for 5 items (1.4 rounds/item); 2m median / 9m max per review round; 3m median / 12m max between verdicts; 1 new finding after round 1 (1 fix-now).
+- **Explicitly deferred post-rollout items (outside mission):** `atelier-en75` (`needs-human`, unblocked — host `0.12.0` install, Desk rebuild, CI pins including `atelier-pv58`, T3 extension release), `atelier-jz1b` (blocked on `atelier-en75` — open-item heading migration), and `atelier-pm0z` (blocked on `atelier-en75` — live symlinked `skills/agent-factory/` terminology swap).
+- **Minor non-blocking observations:** `crates/atelier-cli/src/main.rs:246` (`atelier merge --help`) still mentions PR closure for items dropped by "a backlog branch" (though runtime behavior works for backlog, item, and mission branches — verified directly against the test forge during end-to-end verification, where the committed suite directly asserts backlog and item branches).
