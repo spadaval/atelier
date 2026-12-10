@@ -17,14 +17,14 @@ created_at: 2026-11-22T18:46:12.216917161Z
 
 ## Goal
 
-An agent can now file an item on the branch it is on (atelier-u6oy), and
-cannot label it there. `new` has no `--labels`, `set` is refused on an
-item's branch, and agents do not edit front matter by hand. So a question
-for the human filed that way has no `needs-human` and `list --needs-human`
-does not show it, and a bug has no `bug`, until someone makes a backlog
-branch to run `set`, which is the trip atelier-u6oy removed. The skill
-tells an implementer to take such a question to a `needs-human` item.
-Found by atelier-u6oy's implementer.
+An agent can file and label an item on any merging branch using `atelier new`
+followed by `atelier set --labels ...` (delivered by `atelier-ga71` under
+`atelier-kdnh`), and such a proposed item is visible across clones via
+`atelier list --needs-human --proposed` and plain `atelier list`. Two things
+remain if still wanted: optional `atelier new --labels` convenience sugar so
+filing and labelling take one command, and deciding whether plain
+`atelier list --needs-human` (without `--proposed`) should show proposed items
+on unmerged branches. Originally filed by `atelier-u6oy`'s implementer.
 
 ## Done when
 

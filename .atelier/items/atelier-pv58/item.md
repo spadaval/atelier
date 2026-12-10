@@ -21,19 +21,21 @@ created_at: 2026-11-22T18:33:36.796809892Z
 astromech's CI installs Atelier at a pinned commit: `ATELIER_REV:
 24a00e836b7bd6cedbda3d6bd1b1ab2d60650896` (v0.7.0) in its
 `.github/workflows/atelier.yml`, and runs `atelier check` on every pull
-request and push to `main`. That commit's `Status` has no `open`. Since
-atelier-v06d merged (3f97eaae8) and was installed on this host on
-2026-11-22, `atelier new` writes `status: open`, so the first item filed
-in astromech will fail its `atelier check` job. The other repositories'
-workflows run no `atelier check`. astromech held no open item when this
-was filed. The work belongs in astromech, which atelier-dh7a may not
-write, so it waits for the human to send someone there.
+request and push to `main`. That commit's `Status` has no `open`, and
+commits before `0.12.0` (`3066eb0ba`) also reject `## Ready for review`
+headings written by `atelier 0.12.0`. Since `atelier-v06d` merged
+(`3f97eaae8`) and `atelier-kdnh` (`0.12.0`, `3066eb0ba`) landed, the first
+item filed in astromech will fail its `atelier check` job unless the pin
+reaches `0.12.0` (`3066eb0ba`) or later. The other repositories' workflows
+run no `atelier check`. astromech held no open item when this was filed.
+The work belongs in astromech, which this repository may not write, so it
+waits for the human to send someone there.
 
 ## Done when
 
 - [ ] astromech's `ATELIER_REV` names a commit of Atelier's `master` at or
-  after 3f97eaae8, and its `atelier check` job passes on a pull request
-  that holds an open item.
+  after `3066eb0ba` (`0.12.0`), and its `atelier check` job passes on a pull
+  request that holds an open item written with `## Ready for review`.
 
 ## Scope
 
