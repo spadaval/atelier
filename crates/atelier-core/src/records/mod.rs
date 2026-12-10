@@ -11,7 +11,7 @@ mod store;
 mod validate;
 
 pub use at_commit::{CommitReader, ReadError};
-pub use body::{answer, put_first};
+pub use body::{answer, put_first, CHECKLIST_HEADING, LEGACY_CHECKLIST_HEADING};
 pub use document::normalize_markdown;
 pub use ids::{allocate_id, validate_id};
 pub use load::{is_record, load, Loaded, CONFIG};

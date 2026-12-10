@@ -7,7 +7,7 @@ use crate::model::{
     is_deferred, is_open, Decision, Finding, FindingName, MissionStatus, Response, Settlement,
     Status, Thread, Verdict,
 };
-use crate::records::{validate, ItemDir, MissionDir, Problem, ReviewFile};
+use crate::records::{validate, ItemDir, MissionDir, Problem, ReviewFile, CHECKLIST_HEADING};
 use crate::review::{answer, chain, waits_on_lead};
 use std::path::Path;
 
@@ -418,8 +418,22 @@ pub fn approval(item: &ItemDir) -> Option<&ReviewFile> {
 /// straight into another round of review.
 pub const ROUND_CAP: u32 = 3;
 
-/// The sections of an item that a review approves along with the code.
-const REQUIREMENTS: [&str; 3] = ["Goal", "Done when", "Scope"];
+/// The sections of an item that a review approves along with the code. The
+/// checklist is one slot under either of its headings, so renaming
+/// `## Done when` to `## Ready for review` changes nothing a review
+/// approved.
+const REQUIREMENTS: [&str; 3] = ["Goal", CHECKLIST_HEADING, "Scope"];
+
+/// The content of the requirement `name` names in `item`, normalized as on
+/// disk, for comparing what a review approved with the branch's head.
+fn requirement(item: &ItemDir, name: &str) -> Option<String> {
+    let content = if name == CHECKLIST_HEADING {
+        item.checklist_section().map(|(_, content)| content)
+    } else {
+        item.section(name)
+    };
+    content.map(crate::records::normalize_markdown)
+}
 
 /// The round of review an item is in.
 pub struct Round<'a> {
@@ -519,7 +533,8 @@ pub enum Condition {
     BranchExists,
     /// No branch named for the item exists to take over.
     NoBranch,
-    /// A Done when line is not ticked.
+    /// A checklist line, under `## Ready for review` or a legacy
+    /// `## Done when`, is not ticked.
     Unticked(String),
     NoReport,
     /// An open fix-now finding has no line in Responses. `rebutted` when a
@@ -1169,14 +1184,15 @@ pub(crate) fn requirements(
     let mut unmet = Vec::new();
     let changed: Vec<_> = REQUIREMENTS
         .into_iter()
-        .filter(|heading| {
-            let section = |item: &ItemDir| {
-                item.section(heading)
-                    .map(crate::records::normalize_markdown)
-            };
-            reviewed.and_then(section) != section(head)
+        .filter(|name| reviewed.and_then(|item| requirement(item, name)) != requirement(head, name))
+        .map(|name| {
+            // The checklist is named as the head's record has it, so an
+            // author reads the heading their file holds.
+            let heading = (name == CHECKLIST_HEADING)
+                .then(|| head.checklist_section().map(|(heading, _)| heading))
+                .flatten();
+            heading.unwrap_or(name).to_owned()
         })
-        .map(str::to_owned)
         .collect();
     if !changed.is_empty() {
         unmet.push(Condition::ChangedRequirements {

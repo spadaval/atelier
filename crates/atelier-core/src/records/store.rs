@@ -191,10 +191,17 @@ pub(crate) fn review_file(path: PathBuf, stem: &str, text: &str) -> Result<Revie
 }
 
 impl ItemDir {
-    /// Each checklist line of `## Done when`: whether it is ticked, and its
-    /// text.
+    /// Each line of the item's checklist, under `## Ready for review` or a
+    /// legacy record's `## Done when`: whether it is ticked, and its text.
     pub fn done_when(&self) -> Vec<(bool, String)> {
-        body::done_when(&self.item.body)
+        body::checklist(&self.item.body)
+    }
+
+    /// The item's checklist section, as its heading and content: under
+    /// `## Ready for review`, or `## Done when` in a legacy record, which
+    /// is read as written and never rewritten.
+    pub fn checklist_section(&self) -> Option<(&str, &str)> {
+        body::checklist_section(&self.item.body)
     }
 
     /// The content under the item's `## <heading>`, if it has one.

@@ -579,12 +579,71 @@ fn an_unknown_front_matter_key_is_refused_naming_it() {
 }
 
 #[test]
-fn an_item_needs_goal_and_done_when() {
+fn an_item_needs_goal_and_exactly_one_checklist_heading() {
     let file = "items/atelier-b10c/item.md";
     let problems = problems_after(&[(file, "## Goal\n", "## Aim\n")]);
     assert_one_problem(&problems, file, "Goal", "no `## Goal` section");
+
+    // Either heading alone is valid: the legacy one as the fixture has it,
+    // and the current one.
+    assert_eq!(problems_after(&[]), []);
+    let current = (file, "## Done when\n", "## Ready for review\n");
+    assert_eq!(problems_after(&[current]), []);
+
+    // Neither asks for the current heading.
     let problems = problems_after(&[(file, "## Done when\n", "## Done\n")]);
-    assert_one_problem(&problems, file, "Done when", "no `## Done when` section");
+    assert_one_problem(
+        &problems,
+        file,
+        "Ready for review",
+        "no `## Ready for review` section",
+    );
+
+    // Both name the one to keep.
+    let both = (
+        file,
+        "## Done when\n",
+        "## Ready for review\nr\n## Done when\n",
+    );
+    let problems = problems_after(&[both]);
+    assert_one_problem(
+        &problems,
+        file,
+        "Ready for review",
+        "both `## Ready for review` and `## Done when` sections; keep only `## Ready for review`",
+    );
+
+    // A heading repeated is named.
+    for heading in ["Done when", "Ready for review"] {
+        let twice = format!("## {heading}\nd\n## {heading}\n");
+        let problems = problems_after(&[(file, "## Done when\n", &twice)]);
+        assert_one_problem(
+            &problems,
+            file,
+            heading,
+            &format!("more than one `## {heading}` section"),
+        );
+    }
+
+    // A checklist heading in a fence is text, and counts for nothing.
+    let fenced = "```\n## Ready for review\n```\n## Done when\n";
+    assert_eq!(problems_after(&[(file, "## Done when\n", fenced)]), []);
+}
+
+#[test]
+fn a_legacy_done_when_heading_is_written_back_as_it_was() {
+    let dir = atelier(&[]);
+    let store = Store::new(dir.path());
+    let item = parse_item(Path::new("item.md"), ITEM).unwrap();
+    store.write_item(&item).unwrap();
+    let written = store.item("atelier-06jc").unwrap();
+    assert!(written.item.body.contains("\n## Done when\n"));
+    assert!(!written.item.body.contains("Ready for review"));
+    assert_eq!(written.checklist_section().unwrap().0, "Done when");
+    assert_eq!(
+        written.done_when(),
+        [(true, "The brief prints them.".to_string())]
+    );
 }
 
 #[test]

@@ -499,12 +499,40 @@ fn set<T>(slot: &mut Option<T>, key: &str, value: T) -> Result<(), String> {
     Ok(())
 }
 
-/// The checklist of an item's `## Done when`: each list line outside a
-/// fenced code block that starts `[ ]` or `[x]`, as whether it is ticked and
-/// its text. A line that wraps it, right under it, not blank and neither a
-/// list line nor a heading, is part of its text, joined by a space.
-pub(crate) fn done_when(body: &str) -> Vec<(bool, String)> {
-    let Some(content) = section(body, 2, "Done when") else {
+/// The heading of an item's checklist: the boxes its implementer ticks
+/// before review.
+pub const CHECKLIST_HEADING: &str = "Ready for review";
+
+/// The checklist's earlier heading, which records written before
+/// `Ready for review` keep. It is read forever and never rewritten, so a
+/// done item's bytes and an eval's replay of old commits stay as they were.
+pub const LEGACY_CHECKLIST_HEADING: &str = "Done when";
+
+/// Every level-2 section of `body` outside a fence whose heading is a
+/// checklist heading, current or legacy, as (heading, content) in order.
+/// An item validates with exactly one.
+pub(crate) fn checklist_headings(body: &str) -> Vec<(&str, &str)> {
+    sections(body, 2)
+        .into_iter()
+        .filter(|(heading, _)| [CHECKLIST_HEADING, LEGACY_CHECKLIST_HEADING].contains(heading))
+        .collect()
+}
+
+/// The item's checklist section, as (heading, content): its
+/// `## Ready for review`, else its legacy `## Done when`.
+pub(crate) fn checklist_section(body: &str) -> Option<(&str, &str)> {
+    let found = checklist_headings(body);
+    let first = |wanted: &str| found.iter().copied().find(|(h, _)| *h == wanted);
+    first(CHECKLIST_HEADING).or_else(|| first(LEGACY_CHECKLIST_HEADING))
+}
+
+/// The checklist of an item's [`checklist_section`]: each list line
+/// outside a fenced code block that starts `[ ]` or `[x]`, as whether it is
+/// ticked and its text. A line that wraps it, right under it, not blank and
+/// neither a list line nor a heading, is part of its text, joined by a
+/// space.
+pub(crate) fn checklist(body: &str) -> Vec<(bool, String)> {
+    let Some((_, content)) = checklist_section(body) else {
         return Vec::new();
     };
     let mut checks: Vec<(bool, String)> = Vec::new();
@@ -618,11 +646,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_done_when_checklist_outside_fences() {
+    fn reads_the_checklist_outside_fences() {
         let body = "## Done when\n\n- [ ] One\n  wrapped\n* [x] Two\n  - [X] Nested\n- [ ]\n\
                     - [-] Not a box\n- [ ]x glued\n```\n- [ ] In a fence\n```\n## Report\n- [ ] Elsewhere\n";
         assert_eq!(
-            done_when(body),
+            checklist(body),
             [
                 (false, "One wrapped".to_string()),
                 (true, "Two".to_string()),
@@ -630,7 +658,35 @@ mod tests {
                 (false, String::new()),
             ]
         );
-        assert!(done_when("## Goal\n- [ ] x\n").is_empty());
+        assert!(checklist("## Goal\n- [ ] x\n").is_empty());
+    }
+
+    #[test]
+    fn the_checklist_is_read_under_either_heading_and_never_from_a_fence() {
+        let legacy = "## Goal\ng\n\n## Done when\n\n- [x] One\n- [ ] Two\n";
+        let current = legacy.replace("## Done when", "## Ready for review");
+        let expected = [(true, "One".to_string()), (false, "Two".to_string())];
+        assert_eq!(checklist(legacy), expected);
+        assert_eq!(checklist(&current), expected);
+        assert_eq!(checklist_section(legacy).unwrap().0, "Done when");
+        assert_eq!(checklist_section(&current).unwrap().0, "Ready for review");
+
+        // A heading in a fence is text, and a level-3 heading is no section.
+        let fenced =
+            "## Goal\n```\n## Ready for review\n- [ ] Fenced\n```\n### Done when\n- [ ] Deep\n";
+        assert!(checklist_headings(fenced).is_empty());
+        assert!(checklist(fenced).is_empty());
+
+        // With both, which validation refuses, `Ready for review` is read.
+        let both = "## Done when\n- [ ] Old\n## Ready for review\n- [x] New\n";
+        assert_eq!(
+            checklist_headings(both)
+                .iter()
+                .map(|(h, _)| *h)
+                .collect::<Vec<_>>(),
+            ["Done when", "Ready for review"]
+        );
+        assert_eq!(checklist(both), [(true, "New".to_string())]);
     }
 
     #[test]
@@ -640,7 +696,7 @@ mod tests {
                     - [ ] Above a list\n  1. numbered\n- [ ] The output links to\n  #123 and explains the fix.\n\
                     - [ ] Above a heading\n### Notes\n";
         assert_eq!(
-            done_when(body),
+            checklist(body),
             [
                 (
                     false,

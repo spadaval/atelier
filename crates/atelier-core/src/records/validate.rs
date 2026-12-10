@@ -1,5 +1,7 @@
 use crate::model::{is_open, Decision, Finding, FindingName, Response, ReviewName, Verdict};
-use crate::records::body::{section, PLAN_RESPONSES};
+use crate::records::body::{
+    checklist_headings, section, CHECKLIST_HEADING, LEGACY_CHECKLIST_HEADING, PLAN_RESPONSES,
+};
 use crate::records::{ids, ItemDir, MissionDir, Problem, ReviewFile};
 use crate::review::waits_on_lead;
 use std::path::Path;
@@ -83,10 +85,35 @@ fn validate_item(
             );
         }
     }
-    for heading in ["Goal", "Done when"] {
-        if section(&item.body, 2, heading).is_none() {
-            problem(heading, format!("the item has no `## {heading}` section"));
-        }
+    if section(&item.body, 2, "Goal").is_none() {
+        problem("Goal", "the item has no `## Goal` section".into());
+    }
+    // One checklist: `## Ready for review`, or a legacy record's
+    // `## Done when`, which stays as written.
+    let headings: Vec<&str> = checklist_headings(&item.body)
+        .into_iter()
+        .map(|(heading, _)| heading)
+        .collect();
+    let both = [CHECKLIST_HEADING, LEGACY_CHECKLIST_HEADING]
+        .iter()
+        .all(|wanted| headings.contains(wanted));
+    match headings.as_slice() {
+        [] => problem(
+            CHECKLIST_HEADING,
+            format!("the item has no `## {CHECKLIST_HEADING}` section"),
+        ),
+        [_] => {}
+        _ if both => problem(
+            CHECKLIST_HEADING,
+            format!(
+                "the item has both `## {CHECKLIST_HEADING}` and `## {LEGACY_CHECKLIST_HEADING}` \
+                 sections; keep only `## {CHECKLIST_HEADING}`"
+            ),
+        ),
+        [heading, ..] => problem(
+            heading,
+            format!("the item has more than one `## {heading}` section"),
+        ),
     }
 
     let decisions = dir.decisions().unwrap_or_else(|p| {
