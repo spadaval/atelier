@@ -747,7 +747,7 @@ fn rules_passed(page: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_proposed_plans_lead_and_merge_and_a_set_of_a_started_item_each_show_their_passed_rule() {
+fn a_proposed_plans_lead_and_merge_and_a_set_of_a_done_item_each_show_their_passed_rule() {
     let scratch = Scratch::new(&[(ID, "ready")]);
     let root = scratch.root();
     // The plan, proposed on its own branch, with the item in it.
@@ -806,11 +806,11 @@ fn a_proposed_plans_lead_and_merge_and_a_set_of_a_started_item_each_show_their_p
         "{lines:?}"
     );
 
-    // A started item's priority set on a backlog branch: no action, and
-    // its rule still shows.
+    // Changing a done item's priority still records the skipped rule.
     off_base(&root);
-    ok(atelier(&root, "t1", &["start", ID]));
-    off_base(&root);
+    let closed = atelier(&root, "p1", &["close", ID, "Already delivered"]);
+    run_then(&root, &closed.stdout);
+    git(&root, &["branch", "-f", "main", "HEAD"]);
     ok(atelier(&root, "p1", &["start", "--backlog", "tidy"]));
     let lower = "Ada lowered it";
     let run = skipping(&root, "p1", lower, &["set", ID, "--priority", "low"]);
@@ -824,7 +824,7 @@ fn a_proposed_plans_lead_and_merge_and_a_set_of_a_started_item_each_show_their_p
     let dirty = "Ada keeps the note";
     skipping(&root, "p1", dirty, &["merge"]);
     let backlog = short(&root, "main");
-    let rule = format!("{ID} is open (it is building)");
+    let rule = format!("{ID} is open (it is done)");
     let page = show(&root, MISSION);
     assert!(
         rules_passed(&page).contains(&format!("  {ID}, change in {set}, by p1: {rule}: {lower}")),

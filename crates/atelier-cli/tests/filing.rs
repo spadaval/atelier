@@ -138,6 +138,7 @@ fn an_item_filed_on_an_items_branch_is_proposed_until_that_merges_and_then_open(
     git(&seed, &["push", "-q", "origin", "HEAD:main"]);
 
     let a = hooked(&hub, "a");
+    let b = hub.clone("b");
     done(&hub, &a, "t1", &format!("atelier start {ID}"));
     let said = done(&hub, &a, "t1", "atelier new 'Fix the help'");
     let found = created(&said);
@@ -162,6 +163,18 @@ fn an_item_filed_on_an_items_branch_is_proposed_until_that_merges_and_then_open(
     assert_ne!(refused.code, 0, "{}", refused.stdout);
     fs::write(a.join(&path), &text).unwrap();
     done(&hub, &a, "t1", printed_git(&said));
+    let labelled = done(
+        &hub,
+        &a,
+        "t1",
+        &format!("atelier set {found} --labels needs-human"),
+    );
+    assert!(!labelled.contains("atelier publish set"), "{labelled}");
+    assert!(
+        labelled.contains(&format!("when {ID} merges")),
+        "{labelled}"
+    );
+    done(&hub, &a, "t1", printed_git(&labelled));
     let joined = file(
         &hub,
         &a,
@@ -176,10 +189,14 @@ fn an_item_filed_on_an_items_branch_is_proposed_until_that_merges_and_then_open(
 
     // Run elsewhere, once fetched: proposed, with its branch, and not yet
     // anyone's to start.
-    let b = hub.clone("b");
+    git(&b, &["fetch", "-q", "origin"]);
     let listed = done(&hub, &b, "t2", "atelier list --proposed");
-    let shown = format!("    {found} (open, medium, on origin/{ID}): Fix the help\n");
+    let shown =
+        format!("    {found} (open, medium, waits on a human, on origin/{ID}): Fix the help\n");
     assert!(listed.contains(&shown), "{listed}");
+    for command in ["atelier list", "atelier list --needs-human --proposed"] {
+        assert!(done(&hub, &b, "t2", command).contains(&shown));
+    }
     assert!(!done(&hub, &b, "t2", "atelier list --startable").contains(&found));
     assert_ne!(
         run(&hub, &b, "t2", &format!("atelier start {found}")).code,
@@ -290,7 +307,7 @@ fn new_is_refused_on_the_branch_of_a_dropped_item() {
         assert_eq!(
             refused.stderr,
             format!(
-                "`atelier new` refused; nothing written.\nThis checkout is on {ID}, the branch of item {ID}, which is dropped: only a started item's branch merges, so an item filed here would not reach the base.\nRun it on a backlog branch, made with `atelier start --backlog <slug>`.\n{SKIP}"
+                "`atelier new` refused; nothing written.\nItem {ID} is dropped. A record written here would not reach the base.\nRun it on a backlog branch, made with `atelier start --backlog <slug>`.\n{SKIP}"
             )
         );
         assert_eq!(git(&at, &["status", "--porcelain", "-uall"]), before);
@@ -399,4 +416,39 @@ fn a_plan_reviewer_publishes_then_files_on_a_backlog_branch_as_its_brief_says() 
         git(&hub.remote, &["rev-parse", &format!("{published}^")]),
         git(&planner, &["rev-parse", "HEAD"])
     );
+}
+
+#[test]
+fn set_waits_for_the_fetched_owner_tip_and_preserves_the_working_copy() {
+    let hub = Hub::new(&[(ID, "open")]);
+    let holder = hooked(&hub, "holder");
+    submit(&hub, &holder);
+    let reviewer = hooked(&hub, "reviewer");
+    git(&reviewer, &["switch", "-q", ID]);
+    approve(&hub, &reviewer);
+    done(&hub, &reviewer, "r1", &format!("git push -q origin {ID}"));
+    git(&holder, &["fetch", "-q", "origin"]);
+    let command = format!("atelier set {ID} --labels ready");
+    let before = read(&holder, &item_path(ID));
+    let stale = run(&hub, &holder, "t1", &command);
+    assert_eq!(stale.code, 1);
+    assert!(
+        stale.stderr.contains("ahead of this checkout"),
+        "{}",
+        stale.stderr
+    );
+    assert_eq!(read(&holder, &item_path(ID)), before);
+    git(
+        &holder,
+        &["merge", "-q", "--ff-only", &format!("origin/{ID}")],
+    );
+    append(&holder, &item_path(ID), "A note for the report.\n");
+    let before = read(&holder, &item_path(ID));
+    let updated = done(&hub, &holder, "t1", &command);
+    assert_eq!(
+        read(&holder, &item_path(ID)),
+        before.replace("labels: []", "labels:\n- ready")
+    );
+    done(&hub, &holder, "t1", printed_git(&updated));
+    done(&hub, &holder, "t1", "atelier merge");
 }

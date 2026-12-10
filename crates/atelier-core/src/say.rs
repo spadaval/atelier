@@ -722,14 +722,9 @@ pub fn rule_belongs_on_backlog(command: &str, branch: &str) -> String {
     format!("`atelier {command}` writes on a backlog or mission branch, not on the item branch {branch}")
 }
 
-/// A new item filed on `branch`, of item `id`, which at `status` will not
-/// merge.
-pub fn files_on_unmerging(command: &str, id: &str, branch: &str, status: Status) -> Refused {
+pub fn unmerging_branch(command: &str, reason: &str) -> Refused {
     Refused::then(
-        format!(
-            "`atelier {command}` refused; nothing written.\nThis checkout is on {branch}, the branch of item {id}, which is {}: only a started item's branch merges, so an item filed here would not reach the base.\n",
-            status_name(status)
-        ),
+        format!("`atelier {command}` refused; nothing written.\n{reason} A record written here would not reach the base.\n"),
         "Run it on a backlog branch, made with `atelier start --backlog <slug>`.".to_string(),
     )
 }

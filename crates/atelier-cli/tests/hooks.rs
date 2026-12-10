@@ -762,8 +762,8 @@ fn an_atelier_merge_of_a_branch_with_code_commits_reaches_the_base_and_its_branc
     let run = atelier(&root, "t1", &["merge"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
 
-    // Planning on either side of the merge, pushed with it.
-    off_base(&root);
+    // File a follow-up after the merge.
+    git(&root, &["switch", "-qc", "backlog/follow-up", "main"]);
     let run = atelier(&root, "t1", &["new", "Say goodbye"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert_eq!(commit_all(&root, "Plan goodbye").code, 0);

@@ -937,7 +937,7 @@ fn a_record_write_says_how_its_change_reaches_the_base_for_its_branch() {
     assert_eq!(
         run.stdout,
         format!(
-            "Set the fields of item {ID}.\nWrote, and did not commit:\n  {path}\nTo commit these files separately: git add -- {path} && git commit -m \"Set fields of {ID}\" -- {path}\nThen: atelier publish\n"
+            "Set the fields of item {ID}.\nThis change reaches the base when backlog/plan merges.\nTo publish these fields separately, run `atelier publish set {ID} --priority low`.\nWrote, and did not commit:\n  {path}\nTo commit these files separately: git add -- {path} && git commit -m \"Set fields of {ID}\" -- {path}\nThen: atelier publish\n"
         )
     );
 

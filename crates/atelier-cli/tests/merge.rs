@@ -3094,3 +3094,100 @@ fn mission_lead_merges_approved_item_without_holding_it_or_skipping() {
     assert_eq!(merged.code, 0, "{}{}", merged.stdout, merged.stderr);
     assert!(merged.stdout.contains("Merged"), "{}", merged.stdout);
 }
+
+#[test]
+fn merges_judge_the_requirements_in_the_tree_they_would_land() {
+    for trivial in [false, true] {
+        let scratch = Scratch::new(&[(ID, "open")]);
+        let root = scratch.root();
+        let path = item_path(ID);
+        let ticked = read(&root, &path).replace("- [ ]", "- [x]");
+        fs::write(root.join(&path), ticked).unwrap();
+        on_base(&root, "Record completed work");
+        assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
+        append(&root, &path, "The change works.\n");
+        git(&root, &["commit", "-qam", "Report"]);
+        if !trivial {
+            finish_and_submit(&root, "t1");
+            assert_eq!(atelier(&root, "r1", &["review", ID]).code, 0);
+            assert_eq!(verdict(&root, "r1", &["verdict", "approve"]).code, 0);
+        }
+        let base = scratch.worktree("planner");
+        git(&base, &["switch", "-qc", "backlog/requirement"]);
+        let body = read(&base, &path);
+        let edited = if trivial {
+            body.replace("## Done when\n", "## Done when\n\n- [ ] Test on Linux.\n")
+        } else {
+            body.replace("Print hello.", "Print hello on Linux.")
+        };
+        fs::write(base.join(&path), edited).unwrap();
+        git(
+            &base,
+            &["commit", "-qam", "Add Linux support to the requirements"],
+        );
+        let landed = merge(&base, "p1", &[]);
+        assert_eq!(landed.code, 0, "{}", landed.stderr);
+        let base_tip = head(&root, "main");
+        let args = if trivial {
+            &["--trivial", "a typo"][..]
+        } else {
+            &[]
+        };
+        let refused = merge(&root, "t1", args);
+        assert_eq!(refused.code, 1);
+        let expected = if trivial { "Test on Linux" } else { "Goal" };
+        assert!(
+            refused.stderr.contains(expected)
+                && refused.stderr.contains("Sync")
+                && refused.stderr.ends_with(SKIP),
+            "{}",
+            refused.stderr
+        );
+        assert_eq!(head(&root, "main"), base_tip);
+    }
+}
+
+#[test]
+fn a_foreign_edit_must_land_before_the_open_item_finishes() {
+    let foreign = "demo-f111";
+    for (item_branch, terminal) in [(true, "approved"), (false, "dropped")] {
+        let scratch = Scratch::new(&[(ID, "open"), (foreign, "open")]);
+        let root = scratch.root();
+        let args = if item_branch {
+            vec!["start", ID]
+        } else {
+            vec!["start", "--backlog", "edit"]
+        };
+        assert_eq!(atelier(&root, "t1", &args).code, 0);
+        let edit = atelier(&root, "t1", &["set", foreign, "--labels", "examined"]);
+        assert_eq!(edit.code, 0, "{}", edit.stderr);
+        run_then(&root, &edit.stdout);
+        if item_branch {
+            finish_and_submit(&root, "t1");
+            assert_eq!(atelier(&root, "r1", &["review", ID]).code, 0);
+            assert_eq!(verdict(&root, "r1", &["verdict", "approve"]).code, 0);
+        }
+        let base = scratch.worktree("base");
+        let path = item_path(foreign);
+        fs::write(
+            base.join(&path),
+            read(&base, &path).replace("status: open", &format!("status: {terminal}")),
+        )
+        .unwrap();
+        on_base(&base, "Finish the other item");
+        let before = head(&root, "main");
+        let result = merge(&root, "t1", &[]);
+        assert_eq!(result.code, 1);
+        assert!(
+            result.stderr.contains(foreign)
+                && result.stderr.contains("stale edit")
+                && result.stderr.ends_with(SKIP),
+            "{}",
+            result.stderr
+        );
+        assert_eq!(head(&root, "main"), before);
+        let result = atelier(&root, "t1", &["set", foreign, "--priority", "low"]);
+        assert_eq!(result.code, 1);
+        assert!(result.stderr.ends_with(SKIP), "{}", result.stderr);
+    }
+}

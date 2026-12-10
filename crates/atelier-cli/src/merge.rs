@@ -25,13 +25,13 @@ use crate::commands::{self, hold, Outcome};
 use crate::git;
 use crate::output::{self, CheckOutcome, Failure, Ran};
 use anyhow::{Context, Result};
-use atelier_core::actions::{check, Action, MissionFacts, Refusal, STARTED};
+use atelier_core::actions::{approval, check, Action, Condition, MissionFacts, Refusal, STARTED};
 use atelier_core::components::{self, Check, Selection};
 use atelier_core::forge::{CiRun, ForgeError, Github, MergeState, PullRequest};
 use atelier_core::model::{Config, Forge, MissionStatus, Named, Status, Thread};
 use atelier_core::plan::{plan_diff, PlanChange};
-use atelier_core::records::{is_record, load, render_item, CommitReader, CONFIG};
-use atelier_core::repo::{facts, item_path, write_and_commit};
+use atelier_core::records::{is_record, load, render_item, CommitReader, ItemDir, CONFIG};
+use atelier_core::repo::{facts, item_of_record, item_path, on_base, write_and_commit};
 use atelier_core::{refused, Located, Repo, Skip};
 use std::collections::{BTreeSet, HashMap};
 use std::fs::{File, OpenOptions, TryLockError};
@@ -150,6 +150,18 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
     if let Some(conflicts) = merged_tree.conflicts {
         return Ok(Outcome::Refused(output::conflicts(&id, &base, &conflicts)));
     }
+    let item = if records {
+        None
+    } else {
+        repo.item_at(&head, &id)?
+    };
+    if let Some(branch_item) = &item {
+        if let Some(refused) =
+            merged_requirements(repo, branch_item, &merged_tree.tree, trivial.is_some())?
+        {
+            return Ok(refused);
+        }
+    }
     // A passing run must still count for the head as it now is.
     if let Some((forge, workflow)) = waited_for(&config, records) {
         let github = match Github::open(&root, forge) {
@@ -168,11 +180,6 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
             return Ok(stopped);
         }
     }
-    let item = if records {
-        None
-    } else {
-        repo.item_at(&head, &id)?
-    };
     let changes = item
         .as_ref()
         .and_then(|dir| atelier_core::post_approval(repo, dir, Some(&head)));
@@ -208,6 +215,46 @@ pub fn merge(root: &Path, caller: Thread, trivial: Option<String>, skip: &Skip) 
         records,
         pull.as_ref(),
     )
+}
+
+/// The base can change an item's requirements after its branch was reviewed.
+fn merged_requirements(
+    repo: &mut Repo,
+    branch_item: &ItemDir,
+    tree: &str,
+    trivial: bool,
+) -> Result<Option<Outcome>> {
+    let id = &branch_item.item.id;
+    let merged = repo
+        .item_at(tree, id)?
+        .with_context(|| format!("The merged tree has no item {id}"))?;
+    if merged.item.body == branch_item.item.body {
+        return Ok(None); // Already checked at the branch head.
+    }
+    let (unmet, next) = if trivial {
+        let unchecked = merged
+            .done_when()
+            .into_iter()
+            .filter_map(|(ticked, text)| (!ticked).then_some(Condition::Unticked(text)))
+            .collect();
+        (unchecked, "complete its checklist")
+    } else if let Some(review) = approval(branch_item) {
+        (
+            repo.reviewed_requirements(&merged, review)?,
+            "run `atelier submit` for a new review",
+        )
+    } else {
+        return Ok(None); // The caller skipped the head's approval rule.
+    };
+    if unmet.is_empty() {
+        return Ok(None);
+    }
+    let rules: Vec<_> = unmet
+        .iter()
+        .map(|c| output::condition_text(id, c))
+        .collect();
+    let text = format!("The merged record of {id} does not meet its requirements:\n  {}\nSync this branch with {} and {next}.\n", rules.join("\n  "), repo.base);
+    Ok(repo.skip.refuse(rules, text).map(Outcome::from))
 }
 
 /// Step 1 of `merge --trivial`: once the merge's conditions hold, writes
@@ -813,13 +860,8 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
             }
         }
         let branch = repo.branch_of(&id);
-        let started = started(repo, &head, &changed, Some(&id))?;
-        if !started.is_empty() {
-            let text = output::records_started(&branch, &started);
-            let rule = output::rule_records_started(&branch);
-            if let Some(refused) = repo.skip.refuse([rule], text) {
-                return Ok(Err(refused.into()));
-            }
+        if let Some(refused) = started(repo, &branch, &head, &changed, Some(&id))? {
+            return Ok(Err(refused));
         }
     }
     Ok(Ok(Judged {
@@ -889,13 +931,8 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
             }
         }
     }
-    let started = started(repo, &head, &changed, None)?;
-    if !started.is_empty() {
-        let text = output::records_started(&branch, &started);
-        let rule = output::rule_records_started(&branch);
-        if let Some(refused) = repo.skip.refuse([rule], text) {
-            return Ok(Err(refused.into()));
-        }
+    if let Some(refused) = started(repo, &branch, &head, &changed, None)? {
+        return Ok(Err(refused));
     }
     let mut summary = String::new();
     let mut unapproved = Vec::new();
@@ -937,32 +974,50 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
     Ok(Ok(judged(Dirt::read(&root, uncommitted)?, summary)))
 }
 
-/// The items other than `own` whose record the branch at `head`, which
-/// changes `changed` against the base, brings to the base in a started
-/// status. A started item's record changes on its own branch and reaches
-/// the base only in its own merge, which is why a started copy on the base
-/// reads as done.
+/// Only an item's own merge may bring it to the base started. A foreign
+/// edit of its open record must also arrive before the item finishes.
 fn started(
     repo: &mut Repo,
+    branch: &str,
     head: &str,
     changed: &[String],
     own: Option<&str>,
-) -> Result<Vec<(String, Status)>> {
-    let mut started = Vec::new();
-    for path in changed {
-        let Some(id) = path
-            .strip_prefix(".atelier/items/")
-            .and_then(|rest| rest.strip_suffix("/item.md"))
-            .filter(|id| Some(*id) != own)
-        else {
+) -> Result<Option<Outcome>> {
+    let base = repo.base_tip.clone();
+    let mut foreign_started = Vec::new();
+    for id in changed
+        .iter()
+        .filter_map(|path| item_of_record(path))
+        .filter(|id| Some(*id) != own)
+    {
+        let Some(dir) = repo.item_at(head, id)? else {
             continue;
         };
-        let status = repo.item_at(head, id)?.map(|dir| dir.item.status);
-        if let Some(status) = status.filter(|status| STARTED.contains(status)) {
-            started.push((id.to_string(), status));
+        if STARTED.contains(&dir.item.status) {
+            foreign_started.push((id.to_string(), dir.item.status));
+        } else if dir.item.status == Status::Open {
+            if let Some(finished) = repo
+                .item_at(&base, id)?
+                .map(on_base)
+                .filter(Located::terminal)
+            {
+                let status = output::status_name(finished.item.status);
+                let rule = format!("Item {id} is still open on the base (it is {status})");
+                let text = format!("Branch {branch} edits the open copy of {id}, which is already {status} on {}. Sync and remove the stale edit before merging.\n", repo.base);
+                if let Some(refused) = repo.skip.refuse([rule], text) {
+                    return Ok(Some(refused.into()));
+                }
+            }
         }
     }
-    Ok(started)
+    if foreign_started.is_empty() {
+        return Ok(None);
+    }
+    let text = output::records_started(branch, &foreign_started);
+    Ok(repo
+        .skip
+        .refuse([output::rule_records_started(branch)], text)
+        .map(Outcome::from))
 }
 
 /// The missions whose plan a branch changes, from `fork`, where it forked

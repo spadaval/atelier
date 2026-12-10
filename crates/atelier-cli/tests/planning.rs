@@ -186,6 +186,7 @@ fn new_writes_an_open_item_commits_nothing_and_says_how_to_commit() {
 fn new_in_a_mission_that_does_not_exist_is_refused_and_writes_nothing() {
     let scratch = Scratch::new(&[(ID, "open")]);
     let root = scratch.root();
+    git(&root, &["switch", "-qc", "backlog/plan"]);
     // An item is no mission.
     for missing in ["demo-zzzz", ID] {
         let run = atelier(&root, "p1", &["new", "Say hello", "--in", missing]);
@@ -202,7 +203,7 @@ fn new_in_a_mission_that_does_not_exist_is_refused_and_writes_nothing() {
 }
 
 #[test]
-fn the_planning_commands_write_nothing_in_the_bases_checkout_nor_on_an_items_branch() {
+fn planning_commands_refuse_the_base_and_reserve_mission_changes_for_planning_branches() {
     let scratch = Scratch::new(&[(ID, "open"), ("demo-b2b2", "open")]);
     let root = scratch.root();
     let base = scratch.worktree("base");
@@ -234,9 +235,12 @@ fn the_planning_commands_write_nothing_in_the_bases_checkout_nor_on_an_items_bra
         assert_eq!(git(&base, &["status", "--porcelain", "-uall"]), "");
     }
     // On an item's branch, a change that is not the item's is refused,
-    // but for filing a new item.
+    // except for filing or updating an item.
     assert_eq!(atelier(&root, "t1", &["start", "demo-b2b2"]).code, 0);
-    for args in commands.iter().filter(|args| args[0] != "new") {
+    for args in commands
+        .iter()
+        .filter(|args| !matches!(args[0], "new" | "set"))
+    {
         let run = atelier(&root, "p1", args);
         assert_eq!(run.code, 1, "{args:?}");
         assert!(
@@ -267,6 +271,7 @@ fn set_changes_each_named_field_and_preserves_the_normalized_body() {
     let (front_matter, _) = text.split_at(text.find("---\n\n## Goal").unwrap() + 4);
     fs::write(&path, format!("{front_matter}{BODY}")).unwrap();
     commit_all(&root, "Plan");
+    git(&root, &["switch", "-qc", "backlog/plan"]);
     let before = head_and_index(&root);
 
     let run = atelier(
@@ -306,7 +311,7 @@ fn set_changes_each_named_field_and_preserves_the_normalized_body() {
     }
     assert_eq!(wrote(&run.stdout), [item_path(ID)]);
     assert_eq!(
-        then(&run.stdout),
+        printed_git(&run.stdout),
         format!(
             "git add -- {p} && git commit -m \"Set fields of {ID}\" -- {p}",
             p = item_path(ID)
@@ -371,6 +376,7 @@ fn set_is_refused_with_nothing_written_for_a_field_or_record_it_cannot_change() 
     write_mission(&root, MISSION, "draft");
     write_mission(&root, "demo-m2ss", "done");
     commit_all(&root, "Plan");
+    git(&root, &["switch", "-qc", "backlog/plan"]);
     let refusals: [(&[&str], &str); 9] = [
         (
             &["set", MISSION, "--priority", "low", "--title", "T"],
@@ -431,20 +437,6 @@ fn set_is_refused_with_nothing_written_for_a_field_or_record_it_cannot_change() 
             "{args:?}"
         );
     }
-
-    // A started item's record changes only on its branch, which is named.
-    assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
-    off_base(&root);
-    let run = atelier(&root, "p1", &["set", ID, "--title", "T"]);
-    assert_eq!(run.code, 1);
-    assert_eq!(
-        run.stderr,
-        format!(
-            "`atelier set {ID}` refused; nothing changed.\n{ID} is building: it is started, and \
-             its record now changes only on branch {ID}, by its implementer.\n{SKIP}"
-        )
-    );
-    assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
 }
 
 #[test]
@@ -577,6 +569,7 @@ fn an_old_records_status_is_respelled_only_by_a_command_that_changes_it() {
     fs::write(root.join(&ready), readied).unwrap();
     commit_all(&root, "As written before items were open");
 
+    git(&root, &["switch", "-qc", "backlog/plan"]);
     for id in [ID, "demo-r3dy"] {
         let before = read(&root, &item_path(id));
         // A `set` to what it says already changes nothing.
@@ -979,16 +972,17 @@ fn the_printed_commit_works_from_a_subdirectory_and_with_paths_a_shell_would_spl
     // From a subdirectory, the Then line names the checkout's root.
     let scratch = Scratch::new(&[]);
     let root = scratch.root();
+    git(&root, &["switch", "-qc", "backlog/plan"]);
     let sub = root.join("src");
     fs::create_dir_all(&sub).unwrap();
     let new = atelier(&sub, "p1", &["new", "Say hello"]);
     assert_eq!(new.code, 0, "{}", new.stderr);
-    let line = then(&new.stdout);
+    let line = printed_git(&new.stdout);
     assert!(
         line.starts_with(&format!("git -C {} add -- ", root.display())),
         "{line}"
     );
-    shell(&sub, &line);
+    shell(&sub, line);
     assert_eq!(git(&root, &["status", "--porcelain", "-uall"]), "");
 
     // A backlog branch checked out at a path with a space, with an
@@ -2637,4 +2631,113 @@ fn leading_a_legacy_mission_with_inner_trailing_spaces_needs_no_plan_review() {
         !read(&root, &path).contains("trailing space.   "),
         "normalized mission should drop trailing spaces"
     );
+}
+
+#[test]
+fn new_and_set_need_a_branch_that_can_carry_the_change() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    for branch in ["topic", "backlog/nested/bad", "demo-empty", MISSION] {
+        git(&root, &["switch", "-qc", branch, "main"]);
+        if branch == MISSION {
+            write_mission(&root, MISSION, "dropped");
+            commit_all(&root, "Stop the proposed plan");
+        }
+        for args in [&["new", "Follow up"][..], &["set", ID, "--labels", "cli"]] {
+            let run = atelier(&root, "p1", args);
+            assert_eq!(run.code, 1);
+            assert!(
+                run.stderr.contains(branch)
+                    && run.stderr.contains("atelier start --backlog")
+                    && run.stderr.ends_with(SKIP),
+                "{}",
+                run.stderr
+            );
+        }
+        assert!(git(&root, &["status", "--porcelain"]).is_empty());
+    }
+}
+
+#[test]
+fn set_needs_a_checkout_copy_and_names_the_owner_of_a_branch_only_item() {
+    let scratch = Scratch::new(&[]);
+    let root = scratch.root();
+    git(&root, &["switch", "-qc", "backlog/updates"]);
+    let planner = scratch.worktree("planner");
+    write_item(&planner, ID, "open", &[], &[], "");
+    on_base(&planner, "File work");
+    let stale = atelier(&root, "p1", &["set", ID, "--priority", "low"]);
+    assert_eq!(stale.code, 1);
+    assert!(
+        stale.stderr.contains("Sync") && stale.stderr.contains("main"),
+        "{}",
+        stale.stderr
+    );
+    let new = atelier(&planner, "t1", &["start", "--new", "Fresh item"]);
+    assert_eq!(new.code, 0, "{}", new.stderr);
+    let branch = git(&planner, &["branch", "--show-current"]);
+    let foreign = atelier(&root, "p1", &["set", &branch, "--priority", "low"]);
+    assert_eq!(foreign.code, 1);
+    assert!(
+        foreign
+            .stderr
+            .contains(&format!("only on its owner branch {branch}")),
+        "{}",
+        foreign.stderr
+    );
+    assert!(git(&root, &["status", "--porcelain"]).is_empty());
+}
+
+#[test]
+fn set_on_an_item_branch_allows_only_agreed_mission_moves() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    write_mission(&root, MISSION, "open");
+    let draft = "demo-draf";
+    write_mission(&root, draft, "draft");
+    on_base(&root, "Seed the agreed and draft plans");
+    assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
+    for mission in [MISSION, ""] {
+        let result = atelier(&root, "t1", &["set", ID, "--mission", mission]);
+        assert_eq!(result.code, 0, "{}", result.stderr);
+        assert_eq!(
+            front(&read(&root, &item_path(ID)), "mission"),
+            if mission.is_empty() { "null" } else { mission }
+        );
+    }
+    for mission in [draft, ""] {
+        if mission.is_empty() {
+            join_mission(&root, ID, draft);
+        }
+        let before = read(&root, &item_path(ID));
+        let result = atelier(&root, "t1", &["set", ID, "--mission", mission]);
+        assert_eq!(result.code, 1);
+        assert!(
+            result.stderr.contains(&format!("mission branch {draft}"))
+                && result.stderr.ends_with(SKIP),
+            "{}",
+            result.stderr
+        );
+        assert_eq!(read(&root, &item_path(ID)), before);
+    }
+}
+
+#[test]
+fn set_preserves_ongoing_work_at_each_started_status() {
+    let scratch = Scratch::new(&[(ID, "open")]);
+    let root = scratch.root();
+    assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
+    let path = item_path(ID);
+    let building = read(&root, &path);
+    for status in ["building", "in_review", "changes_requested", "approved"] {
+        let dirty = building.replace("status: building", &format!("status: {status}"))
+            + "An uncommitted report edit.\n";
+        fs::write(root.join(&path), &dirty).unwrap();
+        let set = atelier(&root, "t1", &["set", ID, "--priority", "low"]);
+        assert_eq!(set.code, 0, "{}", set.stderr);
+        assert_eq!(
+            read(&root, &path),
+            dirty.replace("priority: high", "priority: low")
+        );
+    }
 }
