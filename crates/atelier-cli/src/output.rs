@@ -663,6 +663,14 @@ pub fn start_finished(id: &str, branch: &str, base: &str, remote: &str, status: 
     )
 }
 
+/// `id` became `status` on the base while `start` waited for a merge.
+pub fn start_ended(id: &str, base: &str, status: Status) -> String {
+    format!(
+        "`atelier start {id}` refused; nothing changed.\n{id} became {} on {base} while this command waited for a merge to finish.\n",
+        status_name(status)
+    )
+}
+
 /// `id` became `status` on the base while it was taken over; `here` is
 /// the branch this checkout was switched to for it.
 pub fn take_over_finished(

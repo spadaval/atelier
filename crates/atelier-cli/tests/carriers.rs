@@ -571,3 +571,90 @@ fn two_branches_settling_one_finding_conflict_at_the_second_merge() {
     assert_eq!(git(&b, &["rev-parse", "main"]), landed);
     assert!(shown(&b, "main", REVIEW).contains("Dropped by p1: Rewritten"));
 }
+
+fn wait_for(path: &Path) {
+    let start = std::time::Instant::now();
+    while !path.exists() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "waiting for {}",
+            path.display()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// A backlog branch in `scratch` that closes `CLOSE`, committed, and its
+/// `merge` held once it has read what it checks.
+fn closing_merge_held(scratch: &Scratch) -> (std::process::Child, std::path::PathBuf) {
+    let root = scratch.root();
+    ok(&atelier(&root, "p1", &["start", "--backlog", "close"]));
+    ok(&atelier(&root, "p1", &["close", CLOSE, "Nothing to build"]));
+    commit_records(&root, "Close it");
+    let release = root.parent().unwrap().join("release");
+    let merge = atelier_command(&root, "p1", &["merge"])
+        .env("ATELIER_TEST_HOLD_AFTER_READ", &release)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for(&release.with_extension("held"));
+    (merge, release)
+}
+
+#[test]
+fn a_start_during_a_closing_merge_waits_for_it_and_then_sees_the_item_done() {
+    let scratch = Scratch::new(&[(ID, "open"), (CLOSE, "open")]);
+    let (merge, release) = closing_merge_held(&scratch);
+    let other = scratch.worktree("other");
+    let start = atelier_command(&other, "t5", &["start", CLOSE])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    // It waits for the merge's lock rather than claim the item now.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!branch_exists(&other, CLOSE));
+    fs::write(&release, "").unwrap();
+    let merged = merge.wait_with_output().unwrap();
+    assert!(
+        merged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&merged.stderr)
+    );
+    let started = start.wait_with_output().unwrap();
+    let stderr = String::from_utf8(started.stderr).unwrap();
+    assert_eq!(started.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "{CLOSE} became done on main while this command waited for a merge to finish."
+        )),
+        "{stderr}"
+    );
+    assert!(!branch_exists(&other, CLOSE));
+    assert_eq!(field_of(&other, "main", CLOSE), "done");
+}
+
+#[test]
+fn a_claim_made_while_a_closing_merge_runs_its_checks_stops_that_merge() {
+    let scratch = Scratch::new(&[(ID, "open"), (CLOSE, "open")]);
+    let (merge, release) = closing_merge_held(&scratch);
+    // A claim that took no lock here, as one pushed from another clone and
+    // fetched: the item's branch, with its record started.
+    let other = scratch.worktree("other");
+    write_item(&other, CLOSE, "building", &["t5"], &[], "");
+    git(&other, &["commit", "-qam", "Start demo-c10s"]);
+    git(&other, &["branch", CLOSE, "HEAD"]);
+    let before = git(&other, &["rev-parse", "main"]);
+    fs::write(&release, "").unwrap();
+    let merged = merge.wait_with_output().unwrap();
+    let stderr = String::from_utf8(merged.stderr).unwrap();
+    assert_eq!(merged.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains(&format!(
+            "closes {CLOSE}, which has started since on branch {CLOSE}"
+        )) && stderr.ends_with(SKIP),
+        "{stderr}"
+    );
+    assert_eq!(git(&other, &["rev-parse", "main"]), before);
+}

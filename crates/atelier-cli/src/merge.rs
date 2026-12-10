@@ -510,6 +510,18 @@ fn finish(
     if let Some(moved) = moved(repo, (id, records), read, base_read)? {
         return Ok(Outcome::Refused(output::moved(&moved, id, &base)));
     }
+    // `start` does not wait for this lock in another clone, so an item this
+    // branch closes may have been claimed while the checks ran; the owner
+    // branches are read again, as the forge has them, just before landing.
+    if let Some(refused) = started_since_read(
+        repo,
+        &branch,
+        (base_tip, head),
+        (!records).then_some(id),
+        config.forge.as_ref(),
+    )? {
+        return Ok(refused);
+    }
     // A check a skip passed failed, and its skip's line says so, as does
     // the last line.
     let mut said = match records {
@@ -986,6 +998,7 @@ fn started(
     own: Option<&str>,
 ) -> Result<Option<Outcome>> {
     let base = repo.base_tip.clone();
+    let closing = foreign_closes(repo, (fork, head), changed, own)?;
     let mut foreign_started = Vec::new();
     for id in changed
         .iter()
@@ -1000,8 +1013,7 @@ fn started(
             foreign_started.push((id.to_string(), status));
             continue;
         }
-        let closes = status == Status::Done
-            && (repo.item_at(fork, id)?).is_some_and(|then| then.item.status == Status::Open);
+        let closes = closing.iter().any(|closed| closed == id);
         if status != Status::Open && !closes {
             continue;
         }
@@ -1047,6 +1059,50 @@ fn started(
         .skip
         .refuse([output::rule_records_started(branch)], text)
         .map(Outcome::from))
+}
+
+/// [`started`] once more, after the merge checks ran: an item the branch at
+/// `head` closes may have started since [`read`], so its owner branch is
+/// fetched from the `forge`, where there is one, and read again.
+fn started_since_read(
+    repo: &mut Repo,
+    branch: &str,
+    (base_tip, head): (&str, &str),
+    own: Option<&str>,
+    forge: Option<&Forge>,
+) -> Result<Option<Outcome>> {
+    let root = repo.root.clone();
+    let fork = git::run(&root, &["merge-base", base_tip, head])?;
+    let changed = git::changed_from_base(&root, base_tip, head)?;
+    if let Some(forge) = forge {
+        for id in foreign_closes(repo, (&fork, head), &changed, own)? {
+            // A branch the forge does not have is no claim.
+            let _ = git::fetch_branch(&root, &forge.remote, &repo.branch_of(&id));
+        }
+    }
+    started(repo, branch, (&fork, head), &changed, own)
+}
+
+/// The items other than `own` that the branch at `head`, forked at `fork`,
+/// closes: open at the fork and done at its head.
+fn foreign_closes(
+    repo: &mut Repo,
+    (fork, head): (&str, &str),
+    changed: &[String],
+    own: Option<&str>,
+) -> Result<Vec<String>> {
+    let mut closes = Vec::new();
+    for id in changed
+        .iter()
+        .filter_map(|path| item_of_record(path))
+        .filter(|id| Some(*id) != own)
+    {
+        let done = (repo.item_at(head, id)?).is_some_and(|dir| dir.item.status == Status::Done);
+        if done && (repo.item_at(fork, id)?).is_some_and(|then| then.item.status == Status::Open) {
+            closes.push(id.to_string());
+        }
+    }
+    Ok(closes)
 }
 
 /// The missions whose plan a branch changes, from `fork`, where it forked
