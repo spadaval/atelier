@@ -1170,10 +1170,12 @@ pub fn no_go_ahead() -> String {
     "`atelier ready` refused; nothing changed.\nItems need no go-ahead, and nor does a mission: `atelier start <id>` takes any open item that is on the base and whose blockers are done, and a mission is agreed when its plan merges.\n".into()
 }
 
-pub fn set_started(id: &str, status: Status) -> String {
+pub fn set_foreign(id: &str, branch: &str, holder: Option<&Thread>) -> String {
+    let holder = holder.map_or("unknown", |thread| thread.0.as_str());
     format!(
-        "`atelier set {id}` refused; nothing changed.\n{id} is {}: it is started, and its record now changes only on branch {id}, by its implementer.\n",
-        status_name(status)
+        "Changed the open copy of {id}. Its owner branch is {branch}, held by {holder}.\n\
+         `atelier show` and `atelier list` read the owner's copy until it syncs or merges. A needs-human label here does not list the started item as waiting on a human.\n\
+         Edits to --title, --mission or --blocked-by can conflict with the owner's edits. Changes to --labels, --priority or --caused-by usually merge cleanly.\n"
     )
 }
 

@@ -9,7 +9,9 @@ use crate::conditional::{self, Answer, Term};
 use crate::model::{
     Config, FindingName, MissionStatus, Named, ReviewName, Status, Thread, Verdict,
 };
-use crate::records::{allocate_id, parse_config, CommitReader, ItemDir, MissionDir, Store};
+use crate::records::{
+    allocate_id, parse_config, CommitReader, ItemDir, MissionDir, ReviewFile, Store,
+};
 use crate::view::Record;
 use crate::{git, say, Branch, Located, Skip};
 use anyhow::{bail, Context, Result};
@@ -695,6 +697,13 @@ impl<'s> Repo<'s> {
         self.all(ids)
     }
 
+    /// A mission's effective base and owner-branch copies.
+    pub fn locate_mission(&mut self, id: &str) -> Result<Located<MissionDir>> {
+        let refs = self.refs()?;
+        let base = self.reader.mission(&self.base_tip, id)?;
+        self.located(&refs, id, base, Vec::new())
+    }
+
     /// The mission `id` wherever it is, as `show` reads it.
     pub fn find_mission(&mut self, id: &str) -> Result<Located<MissionDir>> {
         let refs = self.refs()?;
@@ -817,10 +826,22 @@ impl<'s> Repo<'s> {
         let Some(review) = approval(head) else {
             return Ok(Vec::new());
         };
-        let reviewed = self.reader.item(&review.review.commit, &head.item.id)?;
-        let mut unmet = requirements(head, review, reviewed.as_ref());
+        let mut unmet = self.reviewed_requirements(head, review)?;
         unmet.extend(self.unfixed(head, &review.name, at)?);
         Ok(unmet)
+    }
+
+    /// Compare the candidate record, at the head or in the merged tree,
+    /// with the requirements the branch's approving review saw.
+    pub fn reviewed_requirements(
+        &mut self,
+        candidate: &ItemDir,
+        review: &ReviewFile,
+    ) -> Result<Vec<Condition>> {
+        let reviewed = self
+            .reader
+            .item(&review.review.commit, &candidate.item.id)?;
+        Ok(requirements(candidate, review, reviewed.as_ref()))
     }
 
     /// The conditions of `head`'s approval in review `name` not met at

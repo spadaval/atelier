@@ -253,7 +253,7 @@ enum Command {
 
 #[derive(Subcommand, serde::Serialize, serde::Deserialize)]
 enum RecordCommand {
-    /// Change the front-matter fields of an open item or mission.
+    /// Change the front-matter fields of an item or an open mission.
     #[command(group(ArgGroup::new("fields").required(true).multiple(true)))]
     Set {
         id: String,
@@ -308,7 +308,27 @@ impl RecordCommand {
     }
 
     fn apply_cli(self, repo: &mut Repo) -> anyhow::Result<Outcome> {
-        let publishable = self.one_shot();
+        let set_item = match &self {
+            Self::Set { id, .. } if !atelier_core::plan::is_mission(repo, id) => Some(id),
+            _ => None,
+        };
+        let on_base = match set_item {
+            Some(id) => {
+                atelier_core::records::validate_id(id).is_ok()
+                    && repo.item_at(&repo.base_tip.clone(), id)?.is_some()
+            }
+            None => true,
+        };
+        let publishable = self.one_shot() && on_base;
+        let foreign_item =
+            set_item.is_some_and(|id| repo.branch.as_deref() != Some(&repo.branch_of(id)));
+        let publish = || {
+            let args: Vec<_> = std::env::args()
+                .skip(1)
+                .map(|arg| atelier_core::say::quoted(&arg))
+                .collect();
+            format!("atelier publish {}", args.join(" "))
+        };
         let mut outcome = self.apply(repo)?;
         if let Outcome::Rule(ref mut refused) = outcome {
             if publishable
@@ -316,14 +336,12 @@ impl RecordCommand {
                     .rules
                     .contains(&atelier_core::say::rule_on_base(&repo.base))
             {
-                let args: Vec<_> = std::env::args()
-                    .skip(1)
-                    .map(|arg| atelier_core::say::quoted(&arg))
-                    .collect();
-                refused.next = Some(format!(
-                    "Publish this change with `atelier publish {}`.",
-                    args.join(" ")
-                ));
+                refused.next = Some(format!("Publish this change with `{}`.", publish()));
+            }
+        } else if let Outcome::Written(done) = &mut outcome {
+            if foreign_item && on_base {
+                let hint = format!("To publish these fields separately, run `{}`.\n", publish());
+                done.text.insert_str(done.summary.len(), &hint);
             }
         }
         Ok(outcome)

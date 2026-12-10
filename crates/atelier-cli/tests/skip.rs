@@ -138,15 +138,29 @@ fn a_skipped_rule_is_printed_and_trailed_in_the_commit_of_start_submit_verdict_a
 }
 
 #[test]
-fn set_with_a_skip_changes_a_started_items_base_record() {
+fn set_of_a_started_items_open_copy_needs_no_skip() {
     let scratch = Scratch::new(&[(ID, "open")]);
     let root = scratch.root();
     assert_eq!(atelier(&root, "t1", &["start", ID]).code, 0);
-    off_base(&root);
+    git(&root, &["switch", "-qc", "backlog/priority", "main"]);
     let run = skipping(&root, "p1", REASON, &["set", ID, "--priority", "low"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
-    let rule = format!("{ID} is open (it is building)");
-    assert!(run.stdout.starts_with(&skipped(&[&rule])), "{}", run.stdout);
+    assert!(!run.stdout.contains("Skipped"), "{}", run.stdout);
+    for expected in [
+        "held by t1",
+        ID,
+        "atelier show",
+        "atelier list",
+        "needs-human",
+        "--title",
+        "--mission",
+        "--blocked-by",
+        "--labels",
+        "--priority",
+        "--caused-by",
+    ] {
+        assert!(run.stdout.contains(expected), "{}", run.stdout);
+    }
     // The base's record, not the branch's: it is still open there.
     let text = read(&root, &item_path(ID));
     assert_eq!(

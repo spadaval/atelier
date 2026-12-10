@@ -64,7 +64,7 @@ pub fn new(
     }
     let belongs = match from {
         Some(_) => Belongs::Settle,
-        None => Belongs::New,
+        None => Belongs::ItemUpdate,
     };
     let command = match from {
         Some(_) => "new --from",
@@ -145,51 +145,65 @@ fn optional(text: &str) -> Option<String> {
 }
 
 pub fn set(repo: &mut Repo, id: &str, fields: Fields) -> Result<Outcome> {
-    if let Some(refused) = misplaced(repo, "set", Belongs::Backlog)? {
+    validate_id(id).map_err(|message| anyhow!(message))?;
+    let mission = is_mission(repo, id);
+    let placement = if mission {
+        Belongs::Backlog
+    } else {
+        Belongs::ItemUpdate
+    };
+    if let Some(refused) = misplaced(repo, "set", placement)? {
         return Ok(refused.into());
     }
-    validate_id(id).map_err(|message| anyhow!(message))?;
-    if repo.root.join(mission_path(id)).exists() {
-        let item_only = fields.item_only();
-        if !item_only.is_empty() {
-            return Ok(Outcome::Refused(output::item_only(id, &item_only)));
-        }
-        let mut mission = repo.store().mission(id)?.mission;
-        let status = mission.status;
-        if !UNFINISHED.contains(&status) {
-            let text = output::not_planned(id, status.name());
-            let rule = output::rule_mission_from(id, UNFINISHED, status);
-            if let Some(refused) = repo.skip.refuse([rule], text) {
-                return Ok(refused.into());
-            }
-        }
-        if let Some(title) = fields.title {
-            mission.title = title;
-        }
-        if let Some(labels) = &fields.labels {
-            mission.labels = list(labels);
-        }
-        let said = format!("Set the fields of mission {id}.\n");
-        let message = format!("Set fields of {id}");
-        return Ok(save(repo, "set", Vec::new(), vec![mission], &said, &message)?.into());
+    if mission {
+        return set_mission(repo, id, fields);
     }
-    let located = repo.locate_planned(id)?;
-    let Some(record) = located.record() else {
-        return Ok(Outcome::Refused(output::set_unknown(id)));
-    };
-    let status = record.item.status;
-    if status != Status::Open {
-        let text = match STARTED.contains(&status) {
-            true => output::set_started(id, status),
-            false => output::not_planned(id, output::status_name(status)),
-        };
+    let located = repo.locate(id)?;
+    let owner = repo.branch_of(id);
+    let own = repo.branch.as_deref() == Some(&owner);
+    let source = located.source();
+    if let Some(remote) = source.filter(|branch| own && branch.remote) {
+        return Ok(Outcome::Refused(output::behind(
+            id,
+            &owner,
+            repo.remote()
+                .expect("a remote branch has a configured remote"),
+            &remote.tip,
+        )));
+    }
+    let foreign = source
+        .and_then(|branch| branch.record.as_ref())
+        .filter(|record| !own && STARTED.contains(&record.item.status));
+    if foreign.is_some() && located.base.is_none() {
+        return Ok(Outcome::Refused(format!(
+            "`atelier set {id}` refused. {id} exists only on its owner branch {owner}. Run this command there.\n"
+        )));
+    }
+    let local = repo
+        .checkout_item(id)?
+        .map(|record| if own { record } else { on_base(record) });
+    let terminal = [located.status(), local.as_ref().map(|dir| dir.item.status)]
+        .into_iter()
+        .flatten()
+        .find(|s| matches!(s, Status::Dropped | Status::Done));
+    if let Some(status) = terminal {
         let rule = output::rule_from(id, &[Status::Open], status);
-        if let Some(refused) = repo.skip.refuse([rule], text) {
+        if let Some(refused) = repo
+            .skip
+            .refuse([rule], output::not_planned(id, output::status_name(status)))
+        {
             return Ok(refused.into());
         }
     }
-    // Planning is the base's record, whatever a branch holds.
-    let mut item = located.base.as_ref().unwrap_or(record).item.clone();
+    let Some(local) = local else {
+        let text = if located.base.is_some() {
+            format!("Item {id} exists on the base but is missing from this checkout. Sync this branch with {} and retry.\n", repo.base)
+        } else {
+            output::set_unknown(id)
+        };
+        return Ok(Outcome::Refused(text));
+    };
+    let mut item = local.item;
     let Fields {
         title,
         priority,
@@ -204,7 +218,13 @@ pub fn set(repo: &mut Repo, id: &str, fields: Fields) -> Result<Outcome> {
         item.labels = list(&labels);
     }
     if let Some(mission) = mission {
-        item.mission = optional(&mission);
+        let next = optional(&mission);
+        if item.mission != next && repo.current()?.is_some() {
+            if let Some(refused) = proposed_membership(repo, item.mission.iter().chain(&next))? {
+                return Ok(refused.into());
+            }
+        }
+        item.mission = next;
     }
     if let Some(blocked_by) = blocked_by {
         item.blocked_by = list(&blocked_by);
@@ -212,9 +232,75 @@ pub fn set(repo: &mut Repo, id: &str, fields: Fields) -> Result<Outcome> {
     if let Some(caused_by) = caused_by {
         item.caused_by = optional(&caused_by);
     }
-    let said = format!("Set the fields of item {id}.\n");
+    let mut said = format!("Set the fields of item {id}.\n");
+    if let Some(record) = foreign {
+        said += &output::set_foreign(id, &owner, record.item.implementers.holder());
+    }
+    if !own && repo.current()?.is_none() {
+        if let Some(branch) = &repo.branch {
+            said += &format!("This change reaches the base when {branch} merges.\n");
+        }
+    }
     let message = format!("Set fields of {id}");
     Ok(save(repo, "set", vec![item], Vec::new(), &said, &message)?.into())
+}
+
+fn set_mission(repo: &mut Repo, id: &str, fields: Fields) -> Result<Outcome> {
+    let item_only = fields.item_only();
+    if !item_only.is_empty() {
+        return Ok(Outcome::Refused(output::item_only(id, &item_only)));
+    }
+    let mut mission = repo.store().mission(id)?.mission;
+    let status = mission.status;
+    if !UNFINISHED.contains(&status) {
+        let text = output::not_planned(id, status.name());
+        let rule = output::rule_mission_from(id, UNFINISHED, status);
+        if let Some(refused) = repo.skip.refuse([rule], text) {
+            return Ok(refused.into());
+        }
+    }
+    if let Some(title) = fields.title {
+        mission.title = title;
+    }
+    if let Some(labels) = &fields.labels {
+        mission.labels = list(labels);
+    }
+    let said = format!("Set the fields of mission {id}.\n");
+    let message = format!("Set fields of {id}");
+    Ok(save(repo, "set", Vec::new(), vec![mission], &said, &message)?.into())
+}
+
+/// Item merges judge mission membership by the plans agreed at the fork.
+fn proposed_membership<'a>(
+    repo: &mut Repo,
+    memberships: impl Iterator<Item = &'a String>,
+) -> Result<Option<Refused>> {
+    let fork = atelier_core::git::run(&repo.root, &["merge-base", &repo.base_tip, "HEAD"])?;
+    for mission in memberships {
+        if validate_id(mission).is_err() {
+            continue; // Record validation reports invalid membership IDs.
+        }
+        if repo
+            .mission_at(&fork, mission)?
+            .is_none_or(|dir| dir.mission.status == MissionStatus::Draft)
+            && (is_mission(repo, mission) || repo.locate_mission(mission)?.record().is_some())
+        {
+            let rule =
+                format!("An item branch cannot change proposed mission {mission}'s membership");
+            let text = if agreed(repo, mission)? {
+                format!("Mission {mission} was agreed after this branch forked. Sync with {} and retry.\n", repo.base)
+            } else {
+                format!(
+                    "{rule}. Make this change on its mission branch {}.\n",
+                    repo.branch_of(mission)
+                )
+            };
+            if let Some(refused) = repo.skip.refuse([rule], text) {
+                return Ok(Some(refused));
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// `drop`: ends an item or a mission that will not be done, with the
