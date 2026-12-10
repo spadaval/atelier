@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-djql
 title: Allow drop, item close, and finding settlement on any merging branch with PR cleanup and drop recovery
-status: in_review
+status: changes_requested
 mission: atelier-kdnh
 labels: []
 priority: high
