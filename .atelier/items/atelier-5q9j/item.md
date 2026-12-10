@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-5q9j
 title: Refuse new on the branch of a plan dropped there, which never merges
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -35,3 +35,7 @@ with `start --mission`, `drop`, a commit, then `new`, which exited 0.
 ## Scope
 
 `new` and `drop` of a proposed mission.
+
+## Report
+
+Delivered by atelier-ga71 and atelier-djql under mission atelier-kdnh: writes on a dropped plan's branch are refused naming atelier start --backlog, and dropping a proposed plan names each non-plan item, modified existing item, and settled finding left behind with safe recovery commands (proven by crates/atelier-cli/tests/carriers.rs::a_dropped_plan_names_what_else_its_branch_changed_and_refuses_more).

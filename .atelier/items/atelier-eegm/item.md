@@ -24,14 +24,14 @@ Complete the `Done when` → `Ready for review` rename across the CLI writer, re
 ## Done when
 
 - [ ] `crates/atelier-cli/src/plan.rs::ITEM_BODY` writes `## Ready for review`; `review::brief()` renders the item's checklist section under the canonical `## Ready for review` heading (even for legacy `## Done when` items); `plan::dropped_copy()` and `publish::unfinished_item()` use `atelier-core`'s shared checklist accessor.
-- [ ] All user-facing CLI output, help text, and error messages (`say.rs`, `output.rs`, `view_output.rs`, `main.rs`) use `Ready for review` (with unambiguous unmet phrasing `Not ticked under Ready for review: <line>`), and `crates/atelier-cli/tests/status_size.rs` and all Rust tests pass.
+- [ ] All user-facing CLI output, help text, and error messages (`actions.rs` `ChangedRequirements` reporting `Ready for review`, `say.rs`, `output.rs`, `view_output.rs`, `main.rs`) use `Ready for review` (with unambiguous unmet phrasing `Not ticked under Ready for review: <line>`), and `crates/atelier-cli/tests/status_size.rs` and all Rust tests pass.
 - [ ] Desk web UI (`desk/src/pages/{Item,MissionControl,ThisThread}.tsx` and e2e specs) and T3 extension UI (`t3-extension/src/thread/ThisThread.tsx`, `t3-extension/src/references/HoverCard.tsx` replacing `"completion checks"`, fixtures, and `test-thread.mjs`) display `Ready for review` with unambiguous tally wording while keeping `ItemPage.done_when` unchanged on the JSON wire.
-- [ ] `AGENTS.md`, `docs/product.md`, and `docs/design.md` document both branch-agnostic item updates and `Ready for review` (including a Decisions table entry in `docs/design.md`).
+- [ ] `AGENTS.md`, `docs/product.md` (including updating the old placement rows for `new --from` and `drop`), and `docs/design.md` (including updating the old placement descriptions and adding a Decisions table entry) document both branch-agnostic item updates and `Ready for review`.
 - [ ] `skills/agent-factory/` is left untouched in this item (deferred to `atelier-pm0z` after `atelier-en75` installs `0.12.0`, so live symlinked skill files across all repositories stay in sync with the installed `0.10.0` binary until upgrade).
 - [ ] `evals/agent-factory/` keeps historical replay scenarios and legacy graders intact as legacy-read coverage, adds deterministic coverage for `## Ready for review` and branch-agnostic item updates, and `evals/agent-factory/test.sh target/debug/atelier` passes.
 - [ ] Full checks pass: `cargo fmt -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo nextest run --workspace`, `target/debug/atelier check`, `desk` (`pnpm typecheck && pnpm test && pnpm build && pnpm e2e`), and `t3-extension` (`pnpm typecheck && pnpm build && node t3-extension/run-tests.mjs`).
 
 ## Scope
 
-In: `crates/atelier-cli/`, `crates/atelier-core/src/say.rs`, `desk/`, `t3-extension/`, `AGENTS.md`, `docs/{product.md,design.md}`, `evals/agent-factory/`.
+In: `crates/atelier-cli/`, `crates/atelier-core/src/{actions.rs,say.rs}`, `desk/`, `t3-extension/`, `AGENTS.md`, `docs/{product.md,design.md}`, `evals/agent-factory/`.
 Out: Renaming `ItemPage.done_when` on the JSON wire; `skills/agent-factory/` (`atelier-pm0z`); version bump and `CHANGELOG.md` (`atelier-zc46`); installing binaries (`atelier-en75`); migrating open items in `.atelier/items/` (`atelier-jz1b`).
