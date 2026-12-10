@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-eegm
 title: Switch CLI, Desk UI, T3 extension UI, docs, and evals from Done when to Ready for review
-status: open
+status: building
 mission: atelier-kdnh
 labels: []
 priority: high
 blocked_by:
 - atelier-hv2c
 - atelier-djql
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ac7049b0c-059d-4d28-a47f-ebb602c184d5%3Adelegate-task%3Abfba8767-93c6-4977-9327-5c62ddb3a6e3
 ready: null
 trivial: null
 caused_by: null
