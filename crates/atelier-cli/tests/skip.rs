@@ -257,11 +257,13 @@ fn what_is_not_a_rule_is_refused_with_the_variable_set_and_says_so() {
         1,
         "No item demo-zz99 is on the base branch",
     );
+    git(&root, &["switch", "-qc", "backlog/settle"]);
     refused(
         &["drop", &format!("{ID}/1-aaaa.9"), "--reason", "x"],
         1,
         "has a finding 1-aaaa.9 (none does)",
     );
+    git(&root, &["switch", "-q", SCRATCH]);
     refused(&["start"], 2, "the following required arguments");
     refused(&["start", "Not An Id"], 2, "atelier: ");
     refused(&["drop", ID], 1, "`atelier drop` needs a reason");

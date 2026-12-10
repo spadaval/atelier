@@ -860,7 +860,7 @@ fn read(repo: &mut Repo, trivial: bool) -> Result<Result<Judged, Outcome>> {
             }
         }
         let branch = repo.branch_of(&id);
-        if let Some(refused) = started(repo, &branch, &head, &changed, Some(&id))? {
+        if let Some(refused) = started(repo, &branch, (&fork, &head), &changed, Some(&id))? {
             return Ok(Err(refused));
         }
     }
@@ -931,7 +931,7 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
             }
         }
     }
-    if let Some(refused) = started(repo, &branch, &head, &changed, None)? {
+    if let Some(refused) = started(repo, &branch, (&fork, &head), &changed, None)? {
         return Ok(Err(refused));
     }
     let mut summary = String::new();
@@ -975,11 +975,13 @@ fn read_records(repo: &mut Repo, head: String, branch: String) -> Result<Result<
 }
 
 /// Only an item's own merge may bring it to the base started. A foreign
-/// edit of its open record must also arrive before the item finishes.
+/// edit of its open record must also arrive before the item finishes, and
+/// a foreign close, which the branch forked from `fork` makes, before it
+/// starts.
 fn started(
     repo: &mut Repo,
     branch: &str,
-    head: &str,
+    (fork, head): (&str, &str),
     changed: &[String],
     own: Option<&str>,
 ) -> Result<Option<Outcome>> {
@@ -993,21 +995,48 @@ fn started(
         let Some(dir) = repo.item_at(head, id)? else {
             continue;
         };
-        if STARTED.contains(&dir.item.status) {
-            foreign_started.push((id.to_string(), dir.item.status));
-        } else if dir.item.status == Status::Open {
-            if let Some(finished) = repo
-                .item_at(&base, id)?
-                .map(on_base)
-                .filter(Located::terminal)
-            {
-                let status = output::status_name(finished.item.status);
-                let rule = format!("Item {id} is still open on the base (it is {status})");
-                let text = format!("Branch {branch} edits the open copy of {id}, which is already {status} on {}. Sync and remove the stale edit before merging.\n", repo.base);
-                if let Some(refused) = repo.skip.refuse([rule], text) {
-                    return Ok(Some(refused.into()));
-                }
-            }
+        let status = dir.item.status;
+        if STARTED.contains(&status) {
+            foreign_started.push((id.to_string(), status));
+            continue;
+        }
+        let closes = status == Status::Done
+            && (repo.item_at(fork, id)?).is_some_and(|then| then.item.status == Status::Open);
+        if status != Status::Open && !closes {
+            continue;
+        }
+        let finished = (repo.item_at(&base, id)?)
+            .map(on_base)
+            .filter(Located::terminal)
+            .map(|dir| output::status_name(dir.item.status));
+        let (rule, text) = if let Some(now) = finished {
+            let edit = match closes {
+                true => "closes",
+                false => "edits the open copy of",
+            };
+            (
+                format!("Item {id} is still open on the base (it is {now})"),
+                format!("Branch {branch} {edit} {id}, which is already {now} on {}. Sync and remove the stale edit before merging.\n", repo.base),
+            )
+        } else if closes {
+            let located = repo.locate(id)?;
+            let Some(live) = (located.branch.as_ref())
+                .filter(|live| !live.merged)
+                .filter(|live| {
+                    (live.record.as_ref()).is_some_and(|r| STARTED.contains(&r.item.status))
+                })
+            else {
+                continue;
+            };
+            (
+                format!("Item {id} is not started"),
+                format!("Branch {branch} closes {id}, which has started since on branch {}. Sync, and remove the close or drop the item instead, before merging.\n", live.name),
+            )
+        } else {
+            continue;
+        };
+        if let Some(refused) = repo.skip.refuse([rule], text) {
+            return Ok(Some(refused.into()));
         }
     }
     if foreign_started.is_empty() {

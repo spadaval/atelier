@@ -214,7 +214,7 @@ fn a_drop_names_each_item_the_branch_added_and_the_command_that_brings_it() {
             git(&a, &["push", "-q", "origin", ID]);
         }
     }
-    // A change to an item the base holds is no item it adds.
+    // A change to an item the base holds is named apart from what it adds.
     append(&a, &item_path("demo-kn0w"), "More.\n");
     git(&a, &["commit", "-qam", "Say more"]);
 
@@ -244,8 +244,14 @@ fn a_drop_names_each_item_the_branch_added_and_the_command_that_brings_it() {
         let line = format!("    git checkout {ID} -- .atelier/items/{id}\n");
         assert!(on_branch.stdout.contains(&line), "{}", on_branch.stdout);
     }
+    let changed = format!(
+        "Branch {ID} also changes items that main holds, and dropping {ID} leaves those changes behind. For each still wanted, apply it on a backlog branch, which keeps what main changed since, and commit it:\n  demo-kn0w: Say hello (its record)\n    git diff --full-index "
+    );
+    assert!(on_branch.stdout.contains(&changed), "{}", on_branch.stdout);
     assert!(
-        !on_branch.stdout.contains("demo-kn0w:"),
+        on_branch.stdout.contains(&format!(
+            " {ID} -- .atelier/items/demo-kn0w | git apply --3way\n"
+        )),
         "{}",
         on_branch.stdout
     );

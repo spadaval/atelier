@@ -2012,10 +2012,10 @@ pub fn dropped_started(id: &str, branch: &str, reason: &str, remote: Option<&str
     )
 }
 
-/// `drop` of started item `id` written on a backlog branch. `branch` is
-/// the item's, whose pull request `merge` closes where there is a
-/// `remote`.
-pub fn dropped_on_backlog(id: &str, branch: &str, reason: &str, remote: Option<&str>) -> String {
+/// `drop` of started item `id` written on another branch that will merge.
+/// `branch` is the item's, whose pull request `merge` closes where there
+/// is a `remote`.
+pub fn dropped_on_carrier(id: &str, branch: &str, reason: &str, remote: Option<&str>) -> String {
     let closes = match remote {
         Some(_) => " That merge closes its pull request, if one is open.",
         None => "",
@@ -2025,7 +2025,8 @@ pub fn dropped_on_backlog(id: &str, branch: &str, reason: &str, remote: Option<&
     )
 }
 
-/// An item that a dropped item's branch filed and the base does not hold.
+/// A change that a dropped branch made to an item, which that branch then
+/// does not bring to the base.
 pub struct LeftBehind {
     pub id: String,
     pub title: String,
@@ -2033,26 +2034,66 @@ pub struct LeftBehind {
     pub on: String,
     /// The command that commits it there, where no commit has it as it is.
     pub commit_first: Option<String>,
+    /// For an item the base holds, what the branch changed in it; `None`
+    /// for one the branch added.
+    pub changed: Option<Changed>,
 }
 
-/// The items `added`, which the branch of dropped `id` filed and the base
-/// does not hold, each with what brings it over.
-pub fn dropped_adds(id: &str, branch: &str, base: &str, added: &[LeftBehind]) -> String {
-    if added.is_empty() {
-        return String::new();
-    }
-    let mut text = format!(
-        "Branch {branch} also adds items that are not on {base}, and dropping {id} leaves them behind. For each still wanted, run its command on a backlog branch and commit it:\n"
-    );
-    for item in added {
-        let dir = atelier_core::repo::item_dir(&item.id);
-        text += &format!("  {}: {}\n", item.id, item.title);
+/// What a dropped branch changed in an item the base holds.
+pub struct Changed {
+    /// Where the branch forked from the base.
+    pub fork: String,
+    /// What it changed, such as "its record".
+    pub what: Vec<String>,
+}
+
+/// The changes `left`, which the branch of dropped `id` made and the base
+/// does not hold, each with what brings it over. An item the branch added
+/// is checked out whole, since the base has no copy of it; a change to one
+/// the base holds is applied as a three-way patch, which keeps what the
+/// base has changed since.
+pub fn dropped_adds(id: &str, branch: &str, base: &str, left: &[LeftBehind]) -> String {
+    let commit_first = |text: &mut String, item: &LeftBehind| {
         if let Some(commit) = &item.commit_first {
-            text += &format!(
+            *text += &format!(
                 "    It is not committed as it stands. Before its checkout leaves {branch}, commit it there:\n    {commit}\n    Then, on the backlog branch:\n"
             );
         }
-        text += &format!("    git checkout {} -- {dir}\n", item.on);
+    };
+    let (added, changed): (Vec<_>, Vec<_>) = left.iter().partition(|item| item.changed.is_none());
+    let mut text = String::new();
+    if !added.is_empty() {
+        text += &format!(
+            "Branch {branch} also adds items that are not on {base}, and dropping {id} leaves them behind. For each still wanted, run its command on a backlog branch and commit it:\n"
+        );
+        for item in added {
+            let dir = atelier_core::repo::item_dir(&item.id);
+            text += &format!("  {}: {}\n", item.id, item.title);
+            commit_first(&mut text, item);
+            text += &format!("    git checkout {} -- {dir}\n", item.on);
+        }
+    }
+    if !changed.is_empty() {
+        text += &format!(
+            "Branch {branch} also changes items that {base} holds, and dropping {id} leaves those changes behind. For each still wanted, apply it on a backlog branch, which keeps what {base} changed since, and commit it:\n"
+        );
+        for item in changed {
+            let dir = atelier_core::repo::item_dir(&item.id);
+            let Some(change) = &item.changed else {
+                continue;
+            };
+            text += &format!(
+                "  {}: {} ({})\n",
+                item.id,
+                item.title,
+                change.what.join(", ")
+            );
+            commit_first(&mut text, item);
+            text += &format!(
+                "    git diff --full-index {} {} -- {dir} | git apply --3way\n",
+                change.fork, item.on
+            );
+        }
     }
     text
 }
