@@ -932,3 +932,59 @@ fn start_of_an_open_or_started_item_does_not_switch_away_from_a_loose_commit() {
         assert!(!branch_exists(&b, id));
     }
 }
+
+#[test]
+fn an_item_branch_that_drops_a_started_item_closes_its_pull_request_when_it_merges() {
+    let hub = Hub::new(&[(ID, "open"), (OTHER, "open")]);
+    let a = hub.clone("a");
+    let work = working(&hub, &a);
+
+    // Another item's implementer drops it on that item's branch.
+    let b = hub.clone("b");
+    git(&b, &["fetch", "-q", "origin"]);
+    ok(hub.atelier(&b, "t3", &["start", OTHER]));
+    let run = hub.atelier(&b, "t3", &["drop", ID, "--reason", "Not needed"]);
+    ok(run.clone());
+    assert!(
+        run.stdout
+            .contains("That merge closes its pull request, if one is open."),
+        "{}",
+        run.stdout
+    );
+    run_then(&b, &run.stdout);
+    fs::write(b.join("other.txt"), "other\n").unwrap();
+    git(&b, &["add", "other.txt"]);
+    git(&b, &["commit", "-qm", "Do the other thing"]);
+    let path = b.join(item_path(OTHER));
+    let ticked = fs::read_to_string(&path).unwrap().replace("- [ ]", "- [x]");
+    fs::write(&path, ticked + "It does the other thing.\n").unwrap();
+    ok(hub.atelier(&b, "t3", &["submit"]));
+    ok(hub.atelier(&b, "r1", &["review", OTHER]));
+    let run = hub.atelier(&b, "r1", &["verdict", "approve"]);
+    ok(run.clone());
+    run_then(&b, &run.stdout);
+
+    fs::create_dir_all(hub.gh.join("open")).unwrap();
+    fs::write(
+        hub.gh.join("open").join(ID),
+        r#"[{"number":9,"html_url":"https://github.com/owner/repo/pull/9"}]"#,
+    )
+    .unwrap();
+    let run = hub.atelier(&b, "t3", &["merge"]);
+    ok(run.clone());
+    assert!(
+        run.stdout
+            .contains(&format!("Closed pull request #9 of dropped {ID}.\n")),
+        "{}",
+        run.stdout
+    );
+    let closed = fs::read_to_string(hub.gh.join("closed")).unwrap();
+    assert_eq!(
+        closed,
+        format!(
+            "pr close 9 --repo github.com/owner/repo --comment {ID} is dropped on main, by the merge of {OTHER}.\n"
+        )
+    );
+    assert_eq!(hub.field("main", "status"), "dropped");
+    assert_eq!(hub.tip(ID), Some(work));
+}
