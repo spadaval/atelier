@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-hv2c
 title: Support Ready for review alongside legacy Done when in core and Desk
-status: open
+status: building
 mission: atelier-kdnh
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A160182d3-661b-4e6b-a015-7a56daacd4f4%3Adelegate-task%3A42474cf1-0b31-4277-93dd-12412ac0eb81
 ready: null
 trivial: null
 caused_by: null
