@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-eegm
 title: Switch CLI, Desk UI, T3 extension UI, docs, and evals from Done when to Ready for review
-status: in_review
+status: approved
 mission: atelier-kdnh
 labels: []
 priority: high
