@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ga71
 title: Allow atelier set on any merging branch, including started items and open base copies
-status: open
+status: building
 mission: atelier-kdnh
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A160182d3-661b-4e6b-a015-7a56daacd4f4%3Adelegate-task%3Add0d35fb-edc3-4486-a9e4-8e1795b8e5f0
 ready: null
 trivial: null
 caused_by: null
