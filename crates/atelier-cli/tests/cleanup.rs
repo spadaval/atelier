@@ -988,3 +988,67 @@ fn an_item_branch_that_drops_a_started_item_closes_its_pull_request_when_it_merg
     assert_eq!(hub.field("main", "status"), "dropped");
     assert_eq!(hub.tip(ID), Some(work));
 }
+
+fn wait_for(path: &Path) {
+    let start = std::time::Instant::now();
+    while !path.exists() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "waiting for {}",
+            path.display()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_closing_merge_refuses_a_claim_pushed_meanwhile_that_it_cannot_fetch() {
+    // Whether the closing clone can fetch the claim, or no claim is made.
+    for case in ["unreadable", "readable", "none"] {
+        let hub = Hub::new(&[(ID, "open")]);
+        let a = hub.clone("a");
+        ok(hub.atelier(&a, "p1", &["start", "--backlog", "close"]));
+        let run = hub.atelier(&a, "p1", &["close", ID, "Nothing to build"]);
+        ok(run.clone());
+        run_then(&a, &run.stdout);
+        ok(hub.atelier(&a, "p1", &["submit"]));
+        let release = hub.dir.path().join(format!("release-{case}"));
+        let merge = hub
+            .command(&a, "p1", &["merge"])
+            .env("ATELIER_TEST_HOLD_AFTER_READ", &release)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_for(&release.with_extension("held"));
+        if case != "none" {
+            let b = hub.clone("b");
+            ok(hub.atelier(&b, "t5", &["start", ID]));
+        }
+        if case == "unreadable" {
+            git(&a, &["config", "remote.origin.uploadpack", "false"]);
+        }
+        fs::write(&release, "").unwrap();
+        let merged = merge.wait_with_output().unwrap();
+        let stderr = String::from_utf8(merged.stderr).unwrap();
+        let stdout = String::from_utf8(merged.stdout).unwrap();
+        match case {
+            "none" => {
+                assert_eq!(merged.status.code(), Some(0), "{stdout}{stderr}");
+                assert_eq!(hub.field("main", "status"), "done");
+            }
+            _ => {
+                assert_eq!(merged.status.code(), Some(1), "{case}: {stdout}{stderr}");
+                let says = match case {
+                    "unreadable" => format!("its owner branch {ID} could not be read from origin"),
+                    _ => format!("which has started since on branch origin/{ID}"),
+                };
+                assert!(
+                    stderr.contains(&says) && stderr.ends_with(SKIP),
+                    "{case}: {stderr}"
+                );
+                assert_eq!(hub.field("main", "status"), "open", "{case}");
+            }
+        }
+    }
+}

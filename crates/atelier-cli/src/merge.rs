@@ -1075,9 +1075,24 @@ fn started_since_read(
     let fork = git::run(&root, &["merge-base", base_tip, head])?;
     let changed = git::changed_from_base(&root, base_tip, head)?;
     if let Some(forge) = forge {
+        let remote = &forge.remote;
         for id in foreign_closes(repo, (&fork, head), &changed, own)? {
-            // A branch the forge does not have is no claim.
-            let _ = git::fetch_branch(&root, &forge.remote, &repo.branch_of(&id));
+            let owner = repo.branch_of(&id);
+            let Err(error) = git::fetch_branch(&root, remote, &owner) else {
+                continue;
+            };
+            // Only a branch the forge says it lacks is no claim; one it has,
+            // or cannot say, may hold the item started.
+            if let Ok(None) = git::remote_tip(&root, remote, &owner) {
+                continue;
+            }
+            let rule = format!("Owner branch {owner} of {id} is read from {remote}");
+            let text = format!(
+                "Branch {branch} closes {id}, and its owner branch {owner} could not be read from {remote}, so this merge cannot tell whether {id} has started since: {error:#}\nFetch {owner} from {remote} and run `atelier merge` again.\n"
+            );
+            if let Some(refused) = repo.skip.refuse([rule], text) {
+                return Ok(Some(refused.into()));
+            }
         }
     }
     started(repo, branch, (&fork, head), &changed, own)
