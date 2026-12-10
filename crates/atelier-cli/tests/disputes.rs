@@ -263,6 +263,7 @@ fn an_item_decided_before_escalate_and_decide_were_removed_reads_as_it_did() {
         )),
         "{deferred}"
     );
+    git(&root, &["switch", "-qc", "backlog/settle"]);
     let run = atelier(
         &root,
         "t9",

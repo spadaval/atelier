@@ -285,10 +285,21 @@ pub fn verdict(at: &Path, thread: &str, args: &[&str]) -> Run {
 /// commit it printed, with the base moved to it, as the merge of a
 /// backlog branch would move it. `at` is on [`SCRATCH`].
 pub fn planned(at: &Path, thread: &str, args: &[&str]) -> Run {
+    // Records are written on a branch that will merge; a backlog branch at
+    // the fixture's branch stands in for one.
+    let stand_in = git(at, &["branch", "--show-current"]) == SCRATCH;
+    if stand_in {
+        git(at, &["switch", "-qC", "backlog/stand-in"]);
+    }
     let run = atelier(at, thread, args);
-    if run.code == 0 && run.stdout.contains("\nThen: git ") {
+    let commits = ["\nThen: git ", "\nTo commit these files separately: git "];
+    if run.code == 0 && commits.iter().any(|line| run.stdout.contains(line)) {
         run_then(at, &run.stdout);
         git(at, &["branch", "-f", "main", "HEAD"]);
+    }
+    if stand_in {
+        git(at, &["switch", "-qC", SCRATCH]);
+        git(at, &["branch", "-qD", "backlog/stand-in"]);
     }
     run
 }

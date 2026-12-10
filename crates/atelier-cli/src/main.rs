@@ -161,7 +161,7 @@ enum Command {
         /// Refused: a mission is made on its own branch by `atelier start --mission "<title>"`.
         #[arg(long)]
         mission: bool,
-        /// Make the item from a deferred finding of a done item, named as `atelier list --deferred` prints it, and mark the finding taken; on a backlog branch, or on the branch of an item you implement.
+        /// Make the item from a deferred finding of a done item, named as `atelier list --deferred` prints it, and mark the finding taken, on any branch that will merge: a backlog branch, a started item's branch or a mission's branch.
         #[arg(long, value_name = "FINDING", conflicts_with = "mission")]
         from: Option<String>,
     },
@@ -275,7 +275,7 @@ enum RecordCommand {
         #[arg(long, group = "fields", value_name = "CAUSE")]
         caused_by: Option<String>,
     },
-    /// End an item or mission that will not be done. An item, started or not, or an agreed mission is dropped on a backlog branch, and the drop counts once that merges; a started item may instead be dropped in a checkout of its own branch, and its base copy then on a backlog branch. Either names each item filed on the dropped item's branch that is not on the base, with how to carry it over. An item already merged is refused. Given a deferred finding of a done item, named as `atelier list --deferred` prints it, mark it dropped, on a backlog branch or the branch of an item you implement.
+    /// End an item or mission that will not be done. An item, started or not, is dropped on any branch that will merge (a backlog branch, a started item's branch or a mission's branch), and the drop counts once that merges; a started item may instead be dropped in a checkout of its own branch, and its base copy then on a branch that will merge. An agreed mission is dropped on a backlog branch, and a proposed plan on its own branch. A drop of a started item or a proposed plan names each item its branch adds, changes or settles a finding of, with how to carry that over. An item already merged is refused. Given a deferred finding of a done item, named as `atelier list --deferred` prints it, mark it dropped, on any branch that will merge.
     Drop {
         /// An item, a mission, or a finding.
         id: String,
@@ -283,7 +283,7 @@ enum RecordCommand {
         #[arg(long)]
         reason: Option<String>,
     },
-    /// End an agreed mission whose items are done or dropped and whose Result is written, or an open item that will not be built, with its result.
+    /// End an agreed mission whose items are done or dropped and whose Result is written, on a backlog branch, or an open item that will not be built, with its result, on any branch that will merge.
     Close {
         id: String,
         /// The item's result, written into its Report. A mission's is written in its file.
@@ -307,21 +307,37 @@ impl RecordCommand {
         !matches!(self, Self::Close { result: None, .. })
     }
 
-    fn apply_cli(self, repo: &mut Repo) -> anyhow::Result<Outcome> {
-        let set_item = match &self {
-            Self::Set { id, .. } if !atelier_core::plan::is_mission(repo, id) => Some(id),
-            _ => None,
+    /// The item this command changes, where `publish` can make the same
+    /// change: not a mission, and not a finding, which `publish` does not
+    /// settle.
+    fn item(&self, repo: &Repo) -> Option<&str> {
+        let id = match self {
+            Self::Set { id, .. } | Self::Drop { id, .. } | Self::Close { id, .. } => id,
+            Self::Lead { .. } => return None,
         };
-        let on_base = match set_item {
+        (!id.contains('/') && !atelier_core::plan::is_mission(repo, id)).then_some(id)
+    }
+
+    fn apply_cli(self, repo: &mut Repo) -> anyhow::Result<Outcome> {
+        let finding = matches!(&self, Self::Drop { id, .. } if id.contains('/'));
+        let item = self.item(repo).map(str::to_string);
+        // `publish` works in a fresh checkout of the base, which has only
+        // what the base has.
+        let on_base = match &item {
             Some(id) => {
                 atelier_core::records::validate_id(id).is_ok()
                     && repo.item_at(&repo.base_tip.clone(), id)?.is_some()
             }
-            None => true,
+            None => !finding,
         };
         let publishable = self.one_shot() && on_base;
-        let foreign_item =
-            set_item.is_some_and(|id| repo.branch.as_deref() != Some(&repo.branch_of(id)));
+        let foreign_item = item
+            .as_deref()
+            .is_some_and(|id| repo.branch.as_deref() != Some(&repo.branch_of(id)));
+        let what = match &self {
+            Self::Set { .. } => "these fields",
+            _ => "this change",
+        };
         let publish = || {
             let args: Vec<_> = std::env::args()
                 .skip(1)
@@ -339,8 +355,8 @@ impl RecordCommand {
                 refused.next = Some(format!("Publish this change with `{}`.", publish()));
             }
         } else if let Outcome::Written(done) = &mut outcome {
-            if foreign_item && on_base {
-                let hint = format!("To publish these fields separately, run `{}`.\n", publish());
+            if foreign_item && publishable {
+                let hint = format!("To publish {what} separately, run `{}`.\n", publish());
                 done.text.insert_str(done.summary.len(), &hint);
             }
         }

@@ -11,14 +11,15 @@ use atelier_core::actions::{
     check, settle_refusals, Action, MissionFacts, Refusal, STARTED, UNFINISHED,
 };
 use atelier_core::model::{
-    Finding, FindingName, Item, ItemSchema, Mission, MissionSchema, MissionStatus, Named, Priority,
+    Finding, FindingName, Item, ItemSchema, Mission, MissionSchema, MissionStatus, Priority,
     SchemaVersion, Settlement, Status, Thread, Threads,
 };
 use atelier_core::plan::{
-    agreed, drop_mission, is_mission, misplaced, planned_facts, save, save_new, save_with, Belongs,
+    agreed, drop_mission_noting, is_mission, misplaced, planned_facts, save, save_new, save_with,
+    Belongs,
 };
-use atelier_core::records::{put_first, validate_id, ReviewFile};
-use atelier_core::repo::{item_dir, item_of_record, item_path, mission_path, on_base};
+use atelier_core::records::{put_first, validate_id, ItemDir, ReviewFile};
+use atelier_core::repo::{item_dir, item_path, mission_path, on_base};
 use atelier_core::{refused as refused_action, Located, Refused, Repo};
 use std::collections::BTreeMap;
 
@@ -62,15 +63,11 @@ pub fn new(
     if mission {
         return Ok(Outcome::Refused(output::new_mission(title)));
     }
-    let belongs = match from {
-        Some(_) => Belongs::Settle,
-        None => Belongs::ItemUpdate,
-    };
     let command = match from {
         Some(_) => "new --from",
         None => "new",
     };
-    if let Some(refused) = misplaced(repo, command, belongs)? {
+    if let Some(refused) = misplaced(repo, command, Belongs::ItemUpdate)? {
         return Ok(refused.into());
     }
     let id = repo.new_id()?;
@@ -304,10 +301,11 @@ fn proposed_membership<'a>(
 }
 
 /// `drop`: ends an item or a mission that will not be done, with the
-/// reason as the first line of its Report or Result, in this checkout. A
-/// started item is dropped on a backlog branch, which is all it takes, or
-/// on its own branch, with the base's copy of it then on a backlog branch;
-/// an item not started or a mission, on a backlog branch.
+/// reason as the first line of its Report or Result, in this checkout. An
+/// item, started or not, is dropped on any branch that will merge, which is
+/// all it takes; a started one also on its own branch, with the base's copy
+/// of it then on a branch that will merge. A mission is dropped on a
+/// backlog branch, or a proposed plan on its own branch.
 pub fn drop(repo: &mut Repo, id: &str, reason: Option<&str>) -> Result<Outcome> {
     let finding = id.contains('/');
     let Some(reason) = reason
@@ -317,14 +315,19 @@ pub fn drop(repo: &mut Repo, id: &str, reason: Option<&str>) -> Result<Outcome> 
         return Ok(Outcome::Refused(output::no_drop_reason(id)));
     };
     if finding {
-        if let Some(refused) = misplaced(repo, "drop", Belongs::Settle)? {
+        if let Some(refused) = misplaced(repo, "drop", Belongs::ItemUpdate)? {
             return Ok(refused.into());
         }
         return settle(repo, "drop", id, Settle::Drop(reason));
     }
     let line = format!("Dropped: {reason}");
     if is_mission(repo, id) {
-        return Ok(drop_mission(repo, id, reason)?.into());
+        // A proposed plan's branch never merges.
+        let left = match agreed(repo, id)? {
+            true => String::new(),
+            false => left_behind(repo, Dropping::Plan(id))?,
+        };
+        return Ok(drop_mission_noting(repo, id, reason, &left)?.into());
     }
     validate_id(id).map_err(|message| anyhow!(message))?;
     let located = repo.locate_planned(id)?;
@@ -353,12 +356,17 @@ pub fn drop(repo: &mut Repo, id: &str, reason: Option<&str>) -> Result<Outcome> 
         // Dropped on its branch: what is left is the base's copy, which
         // this checkout holds unless the item is only on its branch.
         Some(Status::Dropped) => carry_drop(repo, id, &located, reason),
-        Some(status) if STARTED.contains(&status) => match repo.named() {
-            Some(Named::Backlog(_)) => drop_on_backlog(repo, id, &located, reason),
-            _ => drop_started(repo, id, &located, &line, reason),
-        },
+        Some(status) if STARTED.contains(&status) => {
+            if let Some(refused) = misplaced(repo, "drop", Belongs::Item(id))? {
+                return Ok(refused.into());
+            }
+            match repo.branch.as_deref() == Some(&repo.branch_of(id)) {
+                true => drop_started(repo, id, &located, &line, reason),
+                false => drop_on_carrier(repo, id, &located, reason),
+            }
+        }
         _ => {
-            if let Some(refused) = misplaced(repo, "drop", Belongs::Backlog)? {
+            if let Some(refused) = misplaced(repo, "drop", Belongs::ItemUpdate)? {
                 return Ok(refused.into());
             }
             let facts = planned_facts(repo, &located, record);
@@ -384,9 +392,6 @@ fn drop_started(
     line: &str,
     reason: &str,
 ) -> Result<Outcome> {
-    if let Some(refused) = misplaced(repo, "drop", Belongs::Item(id))? {
-        return Ok(refused.into());
-    }
     let record = located.record().expect("a started item has a record");
     let facts = planned_facts(repo, located, record);
     if let Some(refused) = repo.skip.refusal(Action::Drop, &facts)? {
@@ -397,31 +402,32 @@ fn drop_started(
     item.body = put_first(&item.body, "Report", line);
     let message = format!("Drop {id}");
     let said = output::dropped_started(id, &repo.branch_of(id), reason, repo.remote())
-        + &added_there(repo, id)?;
+        + &left_behind(repo, Dropping::Item(id))?;
     Ok(save(repo, "drop", vec![item], Vec::new(), &said, &message)?.into())
 }
 
-/// `drop` of a started item on a backlog branch: the base's copy is
-/// dropped, and once that merges the base's record wins over the item's
-/// branch, which is left as it is.
-fn drop_on_backlog(repo: &mut Repo, id: &str, located: &Located, reason: &str) -> Result<Outcome> {
+/// `drop` of a started item on another branch that will merge: a backlog
+/// branch, another item's or a mission's. The base's copy is dropped, and
+/// once that merges the base's record wins over the item's branch, which
+/// is left as it is, and its pull request is closed.
+fn drop_on_carrier(repo: &mut Repo, id: &str, located: &Located, reason: &str) -> Result<Outcome> {
     let record = located.record().expect("a started item has a record");
     let facts = planned_facts(repo, located, record);
     if let Some(refused) = repo.skip.refusal(Action::Drop, &facts)? {
         return Ok(refused.into());
     }
     let item = dropped_copy(located, reason);
-    let said = output::dropped_on_backlog(id, &repo.branch_of(id), reason, repo.remote())
-        + &added_there(repo, id)?;
+    let said = output::dropped_on_carrier(id, &repo.branch_of(id), reason, repo.remote())
+        + &left_behind(repo, Dropping::Item(id))?;
     let message = format!("Drop {id}");
     Ok(save(repo, "drop", vec![item], Vec::new(), &said, &message)?.into())
 }
 
 /// `drop` of an item dropped on its branch: writes the base's copy, as
-/// this checkout holds it, dropped, for a backlog branch to carry to the
-/// base.
+/// this checkout holds it, dropped, for the branch it runs on to carry to
+/// the base.
 fn carry_drop(repo: &mut Repo, id: &str, located: &Located, reason: &str) -> Result<Outcome> {
-    if let Some(refused) = misplaced(repo, "drop", Belongs::Backlog)? {
+    if let Some(refused) = misplaced(repo, "drop", Belongs::ItemUpdate)? {
         return Ok(refused.into());
     }
     let branch = located.record().expect("a dropped item has a record");
@@ -430,7 +436,7 @@ fn carry_drop(repo: &mut Repo, id: &str, located: &Located, reason: &str) -> Res
     }
     let why = branch.dropped().unwrap_or(reason).to_string();
     let item = dropped_copy(located, &why);
-    let said = output::dropped(id, "item", &why) + &added_there(repo, id)?;
+    let said = output::dropped(id, "item", &why) + &left_behind(repo, Dropping::Item(id))?;
     let message = format!("Drop {id}");
     Ok(save(repo, "drop", vec![item], Vec::new(), &said, &message)?.into())
 }
@@ -460,14 +466,47 @@ fn dropped_copy(located: &Located, why: &str) -> Item {
     item
 }
 
-/// Names each other item that the branch of `id`, here or on the remote as
-/// fetched, added and the base does not hold, since dropping `id` leaves
-/// them on that branch, with one the branch's checkout holds and has not
-/// committed. One on both is named from the copy the reader
-/// reads: the remote's where it is strictly ahead, else the local one.
-fn added_there(repo: &mut Repo, id: &str) -> Result<String> {
+/// What a drop ends, whose branch will then never merge.
+#[derive(Clone, Copy)]
+enum Dropping<'a> {
+    /// A started item.
+    Item(&'a str),
+    /// A proposed mission's plan, on its own branch.
+    Plan(&'a str),
+}
+
+impl Dropping<'_> {
+    fn id(&self) -> &str {
+        match self {
+            Self::Item(id) | Self::Plan(id) => id,
+        }
+    }
+
+    /// Whether `other`, as `dir` holds it, is part of what is dropped.
+    fn owns(&self, other: &str, dir: Option<&ItemDir>) -> bool {
+        match self {
+            Self::Item(id) => other == *id,
+            Self::Plan(id) => dir.is_some_and(|d| d.item.mission.as_deref() == Some(*id)),
+        }
+    }
+}
+
+/// The item whose directory `path`, from the root, is in.
+fn item_in(path: &str) -> Option<&str> {
+    let id = path.strip_prefix(".atelier/items/")?.split('/').next()?;
+    (!id.is_empty()).then_some(id)
+}
+
+/// Names each other item that the branch of what `dropping` ends, here or
+/// on the remote as fetched, adds or changes, since that branch will not
+/// merge: an item the base lacks, a change to the record of one it holds,
+/// and a finding settled in one's review. The branch's checkout counts
+/// with what it has not committed. One on both refs is named from the copy
+/// the reader reads: the remote's where it is strictly ahead, else the
+/// local one.
+fn left_behind(repo: &mut Repo, dropping: Dropping) -> Result<String> {
     let (root, base_tip) = (repo.root.clone(), repo.base_tip.clone());
-    let branch = repo.branch_of(id);
+    let branch = repo.branch_of(dropping.id());
     let mut tips = Vec::new();
     if let Some(tip) = crate::git::branch_tip(&root, &branch)? {
         tips.push((branch.clone(), tip));
@@ -482,71 +521,142 @@ fn added_there(repo: &mut Repo, id: &str) -> Result<String> {
             tips.insert(at, (format!("{remote}/{branch}"), tip));
         }
     }
-    let mut added = BTreeMap::new();
+    // An item whose base copy does not read is taken as held.
+    let held = |repo: &mut Repo, other: &str| !matches!(repo.item_at(&base_tip, other), Ok(None));
+    let mut found: BTreeMap<String, output::LeftBehind> = BTreeMap::new();
     for (name, tip) in &tips {
+        let fork = atelier_core::git::run(&root, &["merge-base", &base_tip, tip])?;
+        let mut paths: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for path in atelier_core::git::changed_records(&root, &base_tip, tip)? {
-            let Some(other) = item_of_record(&path).filter(|other| *other != id) else {
-                continue;
-            };
-            if !matches!(repo.item_at(&base_tip, other), Ok(None)) {
+            if let Some(other) = item_in(&path) {
+                let other = other.to_string();
+                paths.entry(other).or_default().push(path);
+            }
+        }
+        for (other, paths) in paths {
+            if found.contains_key(&other) {
                 continue;
             }
             // One that does not read is still named.
-            let title = match repo.item_at(tip, other) {
+            let (title, dir) = match repo.item_at(tip, &other) {
                 Ok(None) => continue,
-                Ok(Some(dir)) => dir.item.title,
-                Err(_) => "its record does not read".to_string(),
+                Ok(Some(dir)) => (dir.item.title.clone(), Some(dir)),
+                Err(_) => ("its record does not read".to_string(), None),
             };
-            added
-                .entry(other.to_string())
-                .or_insert(output::LeftBehind {
-                    id: other.to_string(),
-                    title,
-                    on: name.clone(),
-                    commit_first: None,
-                });
-        }
-    }
-    // `new` commits nothing, so the branch's checkout can hold one more,
-    // or a newer copy of one it committed.
-    if let Some(at) = crate::git::checkout_of(&root, &branch)?.filter(|at| at.exists()) {
-        for path in atelier_core::repo::planning(&at)? {
-            let Some(other) = item_of_record(&path).filter(|other| *other != id) else {
-                continue;
-            };
-            if !at.join(item_path(other)).exists()
-                || !matches!(repo.item_at(&base_tip, other), Ok(None))
-            {
+            if dropping.owns(&other, dir.as_ref()) {
                 continue;
             }
-            let store = atelier_core::records::Store::new(at.join(".atelier"));
-            let title = match store.item(other) {
-                Ok(dir) => dir.item.title,
-                Err(_) => "its record does not read".to_string(),
+            let changed = held(repo, &other).then(|| output::Changed {
+                fork: short(&root, &fork),
+                what: changes(&other, &paths),
+            });
+            let left = output::LeftBehind {
+                id: other.clone(),
+                title,
+                on: name.clone(),
+                commit_first: None,
+                changed,
             };
-            let commit =
-                output::commit_line(Some(&at), std::slice::from_ref(&path), &filing(other), &[]);
-            let found = output::LeftBehind {
-                id: other.to_string(),
+            found.insert(other, left);
+        }
+    }
+    // `new`, `set`, `drop` and `new --from` commit nothing, so the
+    // branch's checkout can hold one more change, or a newer one.
+    if let Some(at) = crate::git::checkout_of(&root, &branch)?.filter(|at| at.exists()) {
+        let mut paths: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for path in atelier_core::repo::planning(&at)? {
+            if let Some(other) = item_in(&path) {
+                let other = other.to_string();
+                paths.entry(other).or_default().push(path);
+            }
+        }
+        let store = atelier_core::records::Store::new(at.join(".atelier"));
+        let fork = atelier_core::git::run(&at, &["merge-base", &base_tip, "HEAD"])?;
+        for (other, paths) in paths {
+            if !at.join(item_path(&other)).exists() {
+                continue;
+            }
+            let (title, dir) = match store.item(&other) {
+                Ok(dir) => (dir.item.title.clone(), Some(dir)),
+                Err(_) => ("its record does not read".to_string(), None),
+            };
+            if dropping.owns(&other, dir.as_ref()) {
+                continue;
+            }
+            let held = held(repo, &other);
+            let message = match held {
+                true => format!("Change {other}"),
+                false => filing(&other),
+            };
+            let commit = output::commit_line(Some(&at), &paths, &message, &[]);
+            let mut what = changes(&other, &paths);
+            if let Some(Some(changed)) = found.get(&other).map(|left| left.changed.as_ref()) {
+                what.extend(changed.what.iter().cloned());
+                what.sort();
+                what.dedup();
+            }
+            let left = output::LeftBehind {
+                id: other.clone(),
                 title,
                 on: branch.clone(),
                 commit_first: Some(commit),
+                changed: held.then(|| output::Changed {
+                    fork: short(&root, &fork),
+                    what,
+                }),
             };
-            added.insert(other.to_string(), found);
+            found.insert(other, left);
         }
     }
-    let added: Vec<_> = added.into_values().collect();
-    Ok(output::dropped_adds(id, &branch, &repo.base, &added))
+    let found: Vec<_> = found.into_values().collect();
+    Ok(output::dropped_adds(
+        dropping.id(),
+        &branch,
+        &repo.base,
+        &found,
+    ))
+}
+
+/// What `paths`, in item `id`'s directory, are, as a drop names them.
+fn changes(id: &str, paths: &[String]) -> Vec<String> {
+    let dir = format!("{}/", item_dir(id));
+    let mut what: Vec<String> = (paths.iter())
+        .map(|path| {
+            let rest = path.strip_prefix(&dir).unwrap_or(path);
+            match rest
+                .strip_prefix("reviews/")
+                .and_then(|r| r.strip_suffix(".md"))
+            {
+                _ if rest == "item.md" => "its record".to_string(),
+                Some(review) => format!("findings settled in review {review}"),
+                None => rest.to_string(),
+            }
+        })
+        .collect();
+    what.sort();
+    what.dedup();
+    what
+}
+
+/// `commit`, abbreviated as Git abbreviates it here.
+fn short(root: &std::path::Path, commit: &str) -> String {
+    atelier_core::git::run(root, &["rev-parse", "--short=12", commit])
+        .unwrap_or_else(|_| commit.to_string())
 }
 
 /// `close`: ends an agreed mission whose items are all done or dropped and
-/// whose Result is written, or, with its result, an open item that
-/// has no branch.
+/// whose Result is written, on a backlog branch, or, with its result, an
+/// open item that has no branch, on any branch that will merge.
 pub fn close(repo: &mut Repo, id: &str, result: Option<&str>) -> Result<Outcome> {
-    if let Some(refused) = misplaced(repo, "close", Belongs::Backlog)? {
+    let mission = is_mission(repo, id);
+    let belongs = match mission {
+        true => Belongs::Backlog,
+        false => Belongs::ItemUpdate,
+    };
+    if let Some(refused) = misplaced(repo, "close", belongs)? {
         return Ok(refused.into());
     }
-    if is_mission(repo, id) {
+    if mission {
         if result.is_some() {
             return Ok(Outcome::Refused(output::close_mission_text(id)));
         }

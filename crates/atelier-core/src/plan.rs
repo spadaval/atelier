@@ -134,6 +134,18 @@ pub fn agreed(repo: &mut Repo, id: &str) -> Result<bool> {
 /// pushed and its pull request closed. The `atelier drop` command and the
 /// Desk's stop both write a stop through this.
 pub fn drop_mission(repo: &mut Repo, id: &str, reason: &str) -> Result<Result<Done, Refused>> {
+    drop_mission_noting(repo, id, reason, "")
+}
+
+/// [`drop_mission`], saying `left` after what it wrote: what the dropped
+/// plan's branch holds that is not the plan's, which that branch then
+/// never brings to the base.
+pub fn drop_mission_noting(
+    repo: &mut Repo,
+    id: &str,
+    reason: &str,
+    left: &str,
+) -> Result<Result<Done, Refused>> {
     if let Some(refused) = misplaced(repo, "drop", Belongs::Backlog)? {
         return Ok(Err(refused));
     }
@@ -153,10 +165,10 @@ pub fn drop_mission(repo: &mut Repo, id: &str, reason: &str) -> Result<Result<Do
     let branch = repo.branch.clone().unwrap_or_default();
     let message = format!("Drop {id}");
     if agreed(repo, id)? {
-        let said = say::dropped_mission(id, &branch, reason);
+        let said = say::dropped_mission(id, &branch, reason) + left;
         return save(repo, "drop", Vec::new(), vec![mission], &said, &message);
     }
-    let said = say::dropped_plan(id, &branch, reason, repo.remote());
+    let said = say::dropped_plan(id, &branch, reason, repo.remote()) + left;
     save_own(repo, "drop", vec![mission], &said, &message)
 }
 
@@ -170,12 +182,11 @@ pub fn is_mission(repo: &Repo, id: &str) -> bool {
 pub enum Belongs<'a> {
     /// A backlog branch, or a mission's branch for its plan.
     Backlog,
-    /// An item record that will reach the base with this branch.
+    /// An item record that will reach the base with this branch: a
+    /// backlog branch, a started item's branch, or a mission's branch
+    /// unless that mission is dropped.
     ItemUpdate,
-    /// Settling a finding: as `Backlog`, or the branch of a started item
-    /// the caller implements.
-    Settle,
-    /// The branch of this started item.
+    /// The drop of this started item: its own branch, or as `ItemUpdate`.
     Item(&'a str),
     /// A review's checkout: as `Backlog`, or detached at the commit it
     /// reviews.
@@ -200,38 +211,42 @@ pub fn misplaced(repo: &mut Repo, command: &str, belongs: Belongs) -> Result<Opt
             return Ok(refused);
         }
     }
+    let branch = repo.branch.clone().unwrap_or_default();
     if let Belongs::Item(id) = belongs {
-        let branch = repo.branch_of(id);
-        if repo.branch.as_deref() == Some(branch.as_str()) {
+        let own = repo.branch_of(id);
+        if branch == own {
             return Ok(None);
         }
-        let checkout = git::checkout_of(&repo.root, &branch)?;
-        let text = say::drop_off_branch(id, &branch, repo.branch.as_deref(), checkout.as_deref());
+        let Some(reason) = unmerging(repo, &branch)? else {
+            return Ok(None);
+        };
+        let checkout = git::checkout_of(&repo.root, &own)?;
+        let text = say::drop_off_branch(id, &own, &reason, checkout.as_deref());
         return Ok(repo
             .skip
-            .refuse([say::rule_drop_off_branch(id, &branch)], text));
+            .refuse([say::rule_files_on_unmerging(command, &branch)], text));
     }
-    let branch = repo.branch.clone().unwrap_or_default();
     if belongs == Belongs::ItemUpdate {
-        return item_update_branch(repo, command, &branch);
+        let Some(reason) = unmerging(repo, &branch)? else {
+            return Ok(None);
+        };
+        let text = say::unmerging_branch(command, &reason);
+        return Ok(repo
+            .skip
+            .refuse([say::rule_files_on_unmerging(command, &branch)], text));
     }
     let Some(current) = repo.current()? else {
         return Ok(None);
     };
-    let record = current.record().expect("the current item has a record");
-    let held = STARTED.contains(&record.item.status)
-        && record.item.implementers.holder() == Some(&repo.caller);
-    if belongs == Belongs::Settle && held {
-        return Ok(None);
-    }
     let text = say::belongs_on_backlog(command, &current.id, &branch);
     Ok(repo
         .skip
         .refuse([say::rule_belongs_on_backlog(command, &branch)], text))
 }
 
-/// A record written here needs a branch that Atelier can merge.
-fn item_update_branch(repo: &mut Repo, command: &str, branch: &str) -> Result<Option<Refused>> {
+/// Why the checked-out `branch` will not merge, so that a record written
+/// on it would not reach the base; `None` for a branch that will.
+fn unmerging(repo: &mut Repo, branch: &str) -> Result<Option<String>> {
     let reason = match repo.named() {
         Some(Named::Backlog(_)) => return Ok(None),
         Some(Named::Record(id)) => {
@@ -257,10 +272,7 @@ fn item_update_branch(repo: &mut Repo, command: &str, branch: &str) -> Result<Op
         }
         None => format!("Atelier cannot merge branch {branch}."),
     };
-    let text = say::unmerging_branch(command, &reason);
-    Ok(repo
-        .skip
-        .refuse([say::rule_files_on_unmerging(command, branch)], text))
+    Ok(Some(reason))
 }
 
 /// Writes `items` and `missions` into the checkout, once each validates

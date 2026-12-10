@@ -942,6 +942,7 @@ fn a_record_write_says_how_its_change_reaches_the_base_for_its_branch() {
     );
 
     // A started item's drop, on its branch, names its own next steps only.
+    git(&root, &["restore", "--", "."]);
     off_base(&root);
     assert_eq!(atelier(&root, "t1", &["start", "demo-c10s"]).code, 0);
     let run = atelier(

@@ -235,11 +235,11 @@ fn planning_commands_refuse_the_base_and_reserve_mission_changes_for_planning_br
         assert_eq!(git(&base, &["status", "--porcelain", "-uall"]), "");
     }
     // On an item's branch, a change that is not the item's is refused,
-    // except for filing or updating an item.
+    // except for filing, updating, dropping or closing an item.
     assert_eq!(atelier(&root, "t1", &["start", "demo-b2b2"]).code, 0);
     for args in commands
         .iter()
-        .filter(|args| !matches!(args[0], "new" | "set"))
+        .filter(|args| !matches!(args[0], "new" | "set" | "drop" | "close"))
     {
         let run = atelier(&root, "p1", args);
         assert_eq!(run.code, 1, "{args:?}");
@@ -1042,13 +1042,22 @@ fn created(run: &Run) -> String {
 }
 
 /// Runs a planning command as `p1`, and commits what it wrote with the
-/// line it printed; on the fixture's branch the base moves to that commit,
-/// as a backlog branch's merge would move it.
+/// line it printed; on the fixture's branch it runs on a backlog branch
+/// there, and the base and the fixture's branch move to that commit, as
+/// that branch's merge would move them.
 fn plan(root: &Path, args: &[&str]) -> Run {
+    let stand_in = git(root, &["branch", "--show-current"]) == SCRATCH;
+    if stand_in {
+        git(root, &["switch", "-qC", "backlog/stand-in"]);
+    }
     let run = atelier(root, "p1", args);
     assert_eq!(run.code, 0, "{args:?}: {}", run.stderr);
     shell(root, printed_git(&run.stdout));
-    if stands_in(root) {
+    if stand_in {
+        git(root, &["branch", "-f", "main", "HEAD"]);
+        git(root, &["switch", "-qC", SCRATCH]);
+        git(root, &["branch", "-qD", "backlog/stand-in"]);
+    } else if stands_in(root) {
         git(root, &["branch", "-f", "main", "HEAD"]);
     }
     run
@@ -1122,9 +1131,13 @@ fn drop_puts_its_reason_first_in_the_report_and_needs_a_reason_and_a_record_not_
     }
 
     let run = plan(&root, &["drop", ID, "--reason", "The site greets instead"]);
-    assert!(run.stdout.starts_with(&format!(
-        "Dropped item {ID}: The site greets instead\nWrote, and did not commit:\n"
-    )));
+    assert!(
+        run.stdout.starts_with(&format!(
+            "Dropped item {ID}: The site greets instead\nTo publish this change separately, run `atelier publish drop {ID} --reason 'The site greets instead'`.\nWrote, and did not commit:\n"
+        )),
+        "{}",
+        run.stdout
+    );
     let text = read(&root, &item_path(ID));
     assert_eq!(front(&text, "status"), "dropped");
     // Saved only once it validated against the review its Responses name.
@@ -1138,6 +1151,7 @@ fn drop_puts_its_reason_first_in_the_report_and_needs_a_reason_and_a_record_not_
     );
 
     // Dropped or done, it is refused, and nothing is written.
+    git(&root, &["switch", "-qc", "backlog/again"]);
     for (id, status) in [(ID, "dropped"), ("demo-d0ne", "done")] {
         let before = read(&root, &item_path(id));
         let run = planned(&root, "p1", &["drop", id, "--reason", "again"]);
@@ -1221,13 +1235,14 @@ fn a_started_item_is_dropped_on_its_branch_and_then_refused_everywhere_with_its_
     assert_eq!(atelier(&work, "t2", &["review", ID]).code, 0);
     assert_eq!(verdict(&work, "t2", &["verdict", "approve"]).code, 0);
 
-    // On neither a backlog branch nor its own, the drop is refused.
+    // On neither its own branch nor one that will merge, the drop is
+    // refused.
     let reason = "The site greets instead";
     let run = atelier(&root, "p1", &["drop", ID, "--reason", reason]);
     assert_eq!(run.code, 1);
     assert!(
         run.stderr.starts_with(&format!(
-            "`atelier drop {ID}` refused; nothing written.\n{ID} is started, so it is dropped on a backlog branch or on its own branch {ID}; this checkout is on branch {SCRATCH}.\nRun it on a backlog branch, made with `atelier start --backlog drop-{ID}`, or in {}, which has {ID} checked out.\n",
+            "`atelier drop {ID}` refused; nothing written.\n{ID} is started, so it is dropped on its own branch {ID} or on a branch that will merge. Atelier cannot merge branch {SCRATCH}.\nRun it on a backlog branch, made with `atelier start --backlog drop-{ID}`, or in {}, which has {ID} checked out.\n",
             work.display()
         )),
         "{}",
@@ -1510,6 +1525,7 @@ fn close_ends_an_item_with_no_branch_with_its_result_and_names_merge_for_a_start
     );
     let before = read(&root, &item_path(ID));
 
+    git(&root, &["switch", "-qc", "backlog/close"]);
     let run = planned(&root, "p1", &["close", ID]);
     assert_eq!(run.code, 1);
     assert_eq!(
@@ -1536,6 +1552,7 @@ fn close_ends_an_item_with_no_branch_with_its_result_and_names_merge_for_a_start
         "demo-d0ne is done, and `atelier close` runs on an item that is open. Nothing changed.\n"
     ));
     assert_eq!(read(&root, &item_path(ID)), before);
+    git(&root, &["switch", "-q", SCRATCH]);
 
     // An item with no files to change is done on the base, with its result.
     let result = "Nothing to change: the greeting is already printed.";

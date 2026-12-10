@@ -1,26 +1,25 @@
 //! What `merge` does once a branch has merged (docs/design.md, After the
-//! merge): it closes the pull request of each item a backlog branch
-//! dropped, and deletes the branch, on the forge's remote and here. None of
+//! merge): it closes the pull request of each item the branch dropped, and deletes the branch, on the forge's remote and here. None of
 //! it can fail a merge that is made: what cannot be done is said.
 
 use crate::{git, merge, output};
 use anyhow::Result;
 use atelier_core::forge::Github;
 use atelier_core::model::{Forge, Named, Status};
+use atelier_core::repo::item_of_record;
 use atelier_core::Repo;
 
-/// The items the checked-out backlog branch at `head` drops, which the base
-/// at `base_tip` does not hold dropped; none on a branch of another kind.
+/// The items the checked-out branch at `head` drops, which the base at
+/// `base_tip` does not hold dropped: on a backlog, mission or item branch,
+/// though never an item branch's own item, which a drop stops merging.
 pub fn dropped_here(repo: &mut Repo, base_tip: &str, head: &str) -> Result<Vec<String>> {
-    if !matches!(repo.named(), Some(Named::Backlog(_))) {
-        return Ok(Vec::new());
-    }
+    let own = match repo.named() {
+        Some(Named::Record(id)) => Some(id),
+        _ => None,
+    };
     let mut dropped = Vec::new();
     for path in git::changed_from_base(&repo.root, base_tip, head)? {
-        let Some(id) = path
-            .strip_prefix(".atelier/items/")
-            .and_then(|rest| rest.strip_suffix("/item.md"))
-        else {
+        let Some(id) = item_of_record(&path).filter(|id| own.as_deref() != Some(*id)) else {
             continue;
         };
         // A base copy that does not read is not dropped, and must not stop

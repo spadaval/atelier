@@ -47,14 +47,8 @@ fn with_done(items: &[(&str, &str)]) -> Scratch {
     write_item(&root, DONE, "done", &["t1"], &[], DECIDED);
     write_review(&root, REVIEW, "approve", FINDINGS);
     on_base(&root, "Merge demo-d0ne");
+    git(&root, &["switch", "-qc", "backlog/settle"]);
     scratch
-}
-
-/// The last line of `output`, without its `Then: ` prefix.
-fn then(output: &str) -> &str {
-    let last = output.lines().last().unwrap();
-    last.strip_prefix("Then: ")
-        .unwrap_or_else(|| panic!("{output}"))
 }
 
 fn shell(root: &Path, line: &str) {
@@ -177,7 +171,7 @@ fn each_deferred_finding_of_a_done_item_is_listed_until_taken_or_dropped_once() 
 
     // Committed with the line `new --from` printed, which names the review
     // file too, they stay off the list.
-    shell(&root, then(&taken));
+    shell(&root, printed_git(&taken));
     assert_eq!(changes(&root), "");
     // And once it is committed.
     let run = atelier(&root, "t9", &["show", DONE]);
@@ -348,21 +342,11 @@ fn a_settlement_on_an_approved_items_branch_reaches_the_base_with_its_merge() {
     let run = verdict(&root, "t2", &["verdict", "approve"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
 
-    // Only the item's implementer settles a finding on its branch.
+    // Any thread settles a finding on a branch that will merge, here the
+    // branch of an item it does not implement.
     let run = atelier(
         &root,
         "t3",
-        &["drop", "demo-d0ne/1-aaaa.2", "--reason", "x"],
-    );
-    assert_eq!(run.code, 1);
-    assert!(run.stderr.starts_with(
-        "`atelier drop` refused; nothing written.\nThis checkout is on demo-ab12, the branch of item demo-ab12, and this change is not demo-ab12's: "
-    ), "{}", run.stderr);
-    assert_eq!(changes(&root), "");
-
-    let run = atelier(
-        &root,
-        "t1",
         &[
             "drop",
             "demo-d0ne/1-aaaa.2",
@@ -379,11 +363,11 @@ fn a_settlement_on_an_approved_items_branch_reaches_the_base_with_its_merge() {
     );
     assert_eq!(listed(&root), ["demo-d0ne/1-aaaa.1", "demo-d0ne/1-aaaa.4"]);
     checked(&root);
-    shell(&root, then(&run.stdout));
+    shell(&root, printed_git(&run.stdout));
     assert_eq!(changes(&root), "");
     let run = atelier(&root, "t1", &["show", DONE]);
     assert!(run.stdout.contains(
-        "    1-aaaa.2 (defer, dropped by t1: The help was rewritten.): Old wording in the help\n"
+        "    1-aaaa.2 (defer, dropped by t3: The help was rewritten.): Old wording in the help\n"
     ), "{}", run.stdout);
 
     // An item done on the base after the branch was made is not in this

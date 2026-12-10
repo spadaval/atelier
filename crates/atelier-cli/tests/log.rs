@@ -808,9 +808,7 @@ fn a_proposed_plans_lead_and_merge_and_a_set_of_a_done_item_each_show_their_pass
 
     // Changing a done item's priority still records the skipped rule.
     off_base(&root);
-    let closed = atelier(&root, "p1", &["close", ID, "Already delivered"]);
-    run_then(&root, &closed.stdout);
-    git(&root, &["branch", "-f", "main", "HEAD"]);
+    ok(planned(&root, "p1", &["close", ID, "Already delivered"]));
     ok(atelier(&root, "p1", &["start", "--backlog", "tidy"]));
     let lower = "Ada lowered it";
     let run = skipping(&root, "p1", lower, &["set", ID, "--priority", "low"]);

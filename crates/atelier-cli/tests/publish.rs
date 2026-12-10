@@ -434,3 +434,44 @@ fn resume_accepts_the_authors_resolution_of_a_conflicting_base_merge() {
     assert!(fs::read_to_string(file).unwrap().contains("New title"));
     assert!(!private.exists());
 }
+
+#[test]
+fn a_drop_or_close_on_an_item_branch_names_the_publish_that_lands_the_same_record() {
+    for (args, status) in [
+        (
+            &["drop", "demo-bbbb", "--reason", "Superseded"][..],
+            "dropped",
+        ),
+        (&["close", "demo-bbbb", "Already shipped"], "done"),
+    ] {
+        let hub = Hub::new(&[(ID, "open"), ("demo-bbbb", "open")]);
+        let a = hub.clone("a");
+        ok(hub.atelier(&a, "t1", &["start", ID]));
+        let run = hub.atelier(&a, "t1", args);
+        ok(run.clone());
+        let quoted: Vec<_> = args.iter().map(|a| atelier_core::say::quoted(a)).collect();
+        let publish = format!("atelier publish {}", quoted.join(" "));
+        assert!(
+            run.stdout.contains(&format!(
+                "To publish this change separately, run `{publish}`.\n"
+            )),
+            "{}",
+            run.stdout
+        );
+        let carried = fs::read_to_string(a.join(item_path("demo-bbbb"))).unwrap();
+
+        // Run from another clone's base, it lands the record the branch
+        // carries, so that branch's merge changes nothing more of it.
+        let base = hub.clone("base");
+        git(&base, &["switch", "main"]);
+        let mut published = vec!["publish"];
+        published.extend(args);
+        ok(hub.atelier(&base, "p", &published));
+        let landed = git(
+            &hub.remote,
+            &["show", &format!("main:{}", item_path("demo-bbbb"))],
+        );
+        assert_eq!(landed, carried.trim_end(), "{status}");
+        assert_eq!(front(&landed, "status"), status);
+    }
+}

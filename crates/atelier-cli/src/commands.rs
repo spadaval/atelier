@@ -653,7 +653,24 @@ fn begin(repo: &mut Repo, claim: Claim, said: String) -> Result<Outcome> {
         None => repo.base_tip.clone(),
     };
     hold("ATELIER_TEST_HOLD_BEFORE_BRANCH");
-    if !git::create_branch(&root, branch, &commit)? {
+    // A merge in this clone that ends the item holds this lock from its
+    // last read to its landing, so the claim waits for it and then sees
+    // it; one that merges later reads the branch made under the lock.
+    let merging = match claim.item.filter(|_| claim.existing) {
+        Some(id) => {
+            let lock = merge::lock(&root)?;
+            if let Some(status) = ended_locally(repo, id)? {
+                return Ok(Outcome::Refused(output::start_ended(
+                    id, &repo.base, status,
+                )));
+            }
+            Some(lock)
+        }
+        None => None,
+    };
+    let created = git::create_branch(&root, branch, &commit)?;
+    drop(merging);
+    if !created {
         let holder = match claim.item {
             Some(id) => repo
                 .locate(id)?
@@ -706,6 +723,16 @@ fn fetch_base(repo: &mut Repo) -> Result<()> {
     };
     git::fetch_branch(&repo.root, &remote, &repo.base)?;
     repo.reread_base()
+}
+
+/// The status that ends item `id` on this clone's own base branch, which a
+/// merge here may have moved since this command read it, if one does.
+fn ended_locally(repo: &mut Repo, id: &str) -> Result<Option<Status>> {
+    let Some(tip) = git::branch_tip(&repo.root, &repo.base)? else {
+        return Ok(None);
+    };
+    let found = repo.item_at(&tip, id)?.map(|dir| on_base(dir).item.status);
+    Ok(found.filter(|status| matches!(status, Status::Done | Status::Dropped)))
 }
 
 /// The status that ends item `id` on the base, if one does.

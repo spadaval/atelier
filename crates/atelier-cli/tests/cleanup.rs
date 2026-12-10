@@ -214,7 +214,7 @@ fn a_drop_names_each_item_the_branch_added_and_the_command_that_brings_it() {
             git(&a, &["push", "-q", "origin", ID]);
         }
     }
-    // A change to an item the base holds is no item it adds.
+    // A change to an item the base holds is named apart from what it adds.
     append(&a, &item_path("demo-kn0w"), "More.\n");
     git(&a, &["commit", "-qam", "Say more"]);
 
@@ -244,8 +244,14 @@ fn a_drop_names_each_item_the_branch_added_and_the_command_that_brings_it() {
         let line = format!("    git checkout {ID} -- .atelier/items/{id}\n");
         assert!(on_branch.stdout.contains(&line), "{}", on_branch.stdout);
     }
+    let changed = format!(
+        "Branch {ID} also changes items that main holds, and dropping {ID} leaves those changes behind. For each still wanted, apply it on a backlog branch, which keeps what main changed since, and commit it:\n  demo-kn0w: Say hello (its record)\n    git diff --full-index "
+    );
+    assert!(on_branch.stdout.contains(&changed), "{}", on_branch.stdout);
     assert!(
-        !on_branch.stdout.contains("demo-kn0w:"),
+        on_branch.stdout.contains(&format!(
+            " {ID} -- .atelier/items/demo-kn0w | git apply --3way\n"
+        )),
         "{}",
         on_branch.stdout
     );
@@ -924,5 +930,125 @@ fn start_of_an_open_or_started_item_does_not_switch_away_from_a_loose_commit() {
         );
         assert_eq!(head(&b), loose);
         assert!(!branch_exists(&b, id));
+    }
+}
+
+#[test]
+fn an_item_branch_that_drops_a_started_item_closes_its_pull_request_when_it_merges() {
+    let hub = Hub::new(&[(ID, "open"), (OTHER, "open")]);
+    let a = hub.clone("a");
+    let work = working(&hub, &a);
+
+    // Another item's implementer drops it on that item's branch.
+    let b = hub.clone("b");
+    git(&b, &["fetch", "-q", "origin"]);
+    ok(hub.atelier(&b, "t3", &["start", OTHER]));
+    let run = hub.atelier(&b, "t3", &["drop", ID, "--reason", "Not needed"]);
+    ok(run.clone());
+    assert!(
+        run.stdout
+            .contains("That merge closes its pull request, if one is open."),
+        "{}",
+        run.stdout
+    );
+    run_then(&b, &run.stdout);
+    fs::write(b.join("other.txt"), "other\n").unwrap();
+    git(&b, &["add", "other.txt"]);
+    git(&b, &["commit", "-qm", "Do the other thing"]);
+    let path = b.join(item_path(OTHER));
+    let ticked = fs::read_to_string(&path).unwrap().replace("- [ ]", "- [x]");
+    fs::write(&path, ticked + "It does the other thing.\n").unwrap();
+    ok(hub.atelier(&b, "t3", &["submit"]));
+    ok(hub.atelier(&b, "r1", &["review", OTHER]));
+    let run = hub.atelier(&b, "r1", &["verdict", "approve"]);
+    ok(run.clone());
+    run_then(&b, &run.stdout);
+
+    fs::create_dir_all(hub.gh.join("open")).unwrap();
+    fs::write(
+        hub.gh.join("open").join(ID),
+        r#"[{"number":9,"html_url":"https://github.com/owner/repo/pull/9"}]"#,
+    )
+    .unwrap();
+    let run = hub.atelier(&b, "t3", &["merge"]);
+    ok(run.clone());
+    assert!(
+        run.stdout
+            .contains(&format!("Closed pull request #9 of dropped {ID}.\n")),
+        "{}",
+        run.stdout
+    );
+    let closed = fs::read_to_string(hub.gh.join("closed")).unwrap();
+    assert_eq!(
+        closed,
+        format!(
+            "pr close 9 --repo github.com/owner/repo --comment {ID} is dropped on main, by the merge of {OTHER}.\n"
+        )
+    );
+    assert_eq!(hub.field("main", "status"), "dropped");
+    assert_eq!(hub.tip(ID), Some(work));
+}
+
+fn wait_for(path: &Path) {
+    let start = std::time::Instant::now();
+    while !path.exists() {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "waiting for {}",
+            path.display()
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_closing_merge_refuses_a_claim_pushed_meanwhile_that_it_cannot_fetch() {
+    // Whether the closing clone can fetch the claim, or no claim is made.
+    for case in ["unreadable", "readable", "none"] {
+        let hub = Hub::new(&[(ID, "open")]);
+        let a = hub.clone("a");
+        ok(hub.atelier(&a, "p1", &["start", "--backlog", "close"]));
+        let run = hub.atelier(&a, "p1", &["close", ID, "Nothing to build"]);
+        ok(run.clone());
+        run_then(&a, &run.stdout);
+        ok(hub.atelier(&a, "p1", &["submit"]));
+        let release = hub.dir.path().join(format!("release-{case}"));
+        let merge = hub
+            .command(&a, "p1", &["merge"])
+            .env("ATELIER_TEST_HOLD_AFTER_READ", &release)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        wait_for(&release.with_extension("held"));
+        if case != "none" {
+            let b = hub.clone("b");
+            ok(hub.atelier(&b, "t5", &["start", ID]));
+        }
+        if case == "unreadable" {
+            git(&a, &["config", "remote.origin.uploadpack", "false"]);
+        }
+        fs::write(&release, "").unwrap();
+        let merged = merge.wait_with_output().unwrap();
+        let stderr = String::from_utf8(merged.stderr).unwrap();
+        let stdout = String::from_utf8(merged.stdout).unwrap();
+        match case {
+            "none" => {
+                assert_eq!(merged.status.code(), Some(0), "{stdout}{stderr}");
+                assert_eq!(hub.field("main", "status"), "done");
+            }
+            _ => {
+                assert_eq!(merged.status.code(), Some(1), "{case}: {stdout}{stderr}");
+                let says = match case {
+                    "unreadable" => format!("its owner branch {ID} could not be read from origin"),
+                    _ => format!("which has started since on branch origin/{ID}"),
+                };
+                assert!(
+                    stderr.contains(&says) && stderr.ends_with(SKIP),
+                    "{case}: {stderr}"
+                );
+                assert_eq!(hub.field("main", "status"), "open", "{case}");
+            }
+        }
     }
 }

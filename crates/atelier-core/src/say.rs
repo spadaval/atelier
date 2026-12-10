@@ -733,29 +733,20 @@ pub fn rule_files_on_unmerging(command: &str, branch: &str) -> String {
     format!("`atelier {command}` writes on a branch that will merge, and {branch} will not")
 }
 
-/// A drop of started item `id`, run on neither a backlog branch nor its
-/// branch `branch`, which `checkout`, if any, has out.
-pub fn drop_off_branch(
-    id: &str,
-    branch: &str,
-    here: Option<&str>,
-    checkout: Option<&Path>,
-) -> Refused {
+/// A drop of started item `id`, run off its branch `branch`, which
+/// `checkout`, if any, has out, on a branch that will not merge, for
+/// `reason`.
+pub fn drop_off_branch(id: &str, branch: &str, reason: &str, checkout: Option<&Path>) -> Refused {
     let there = match checkout {
         Some(path) => format!("in {}, which has {branch} checked out", path.display()),
         None => format!("in a checkout of {branch}"),
     };
     Refused::then(
         format!(
-            "`atelier drop {id}` refused; nothing written.\n{id} is started, so it is dropped on a backlog branch or on its own branch {branch}; this checkout is on {}.\n",
-            place(here)
+            "`atelier drop {id}` refused; nothing written.\n{id} is started, so it is dropped on its own branch {branch} or on a branch that will merge. {reason}\n"
         ),
         format!("Run it on a backlog branch, made with `atelier start --backlog drop-{id}`, or {there}."),
     )
-}
-
-pub fn rule_drop_off_branch(id: &str, branch: &str) -> String {
-    format!("A started item {id} is dropped on a backlog branch or its own branch {branch}")
 }
 
 /// How a finding was settled, after "it was".
