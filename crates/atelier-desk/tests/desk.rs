@@ -307,6 +307,38 @@ async fn a_new_commit_on_the_base_changes_the_response_without_a_restart() {
     );
 }
 
+/// The checklist reaches the Desk's JSON as `done_when` whichever heading
+/// the record uses, so older T3 extension builds keep reading it.
+#[tokio::test]
+async fn an_items_checklist_serializes_alike_under_either_heading() {
+    let served = serve();
+    let checklist = "\n- [x] One\n  wrapped.\n- [ ] Two.\n";
+    let legacy = item("demo-d001", "open", "null", "[]", checklist);
+    let current = item("demo-d002", "open", "null", "[]", checklist);
+    let current = (
+        current.0,
+        current.1.replace("## Done when\n", "## Ready for review\n"),
+    );
+    assert!(current.1.contains("## Ready for review\n") && !current.1.contains("Done when"));
+    put(&served.root, legacy);
+    put(&served.root, current);
+    git(&served.root, &["add", "-A"]);
+    git(&served.root, &["commit", "-qm", "File two items"]);
+
+    let legacy = ok(&served.app, "/api/repos/demo/items/demo-d001").await;
+    let current = ok(&served.app, "/api/repos/demo/items/demo-d002").await;
+    assert_eq!(
+        legacy["done_when"],
+        serde_json::json!([
+            {"ticked": false, "text": "It is done."},
+            {"ticked": true, "text": "One wrapped."},
+            {"ticked": false, "text": "Two."},
+        ])
+    );
+    assert_eq!(current["done_when"], legacy["done_when"]);
+    assert!(current.get("ready_for_review").is_none());
+}
+
 #[tokio::test]
 async fn the_item_and_document_routes() {
     let served = serve();
