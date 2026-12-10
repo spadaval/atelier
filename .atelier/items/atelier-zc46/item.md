@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-zc46
 title: 'Prepare Atelier 0.12.0 release: version bump and CHANGELOG.md rollout notes'
-status: in_review
+status: approved
 mission: atelier-kdnh
 labels: []
 priority: high
