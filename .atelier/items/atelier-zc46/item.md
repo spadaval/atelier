@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-zc46
 title: 'Prepare Atelier 0.12.0 release: version bump and CHANGELOG.md rollout notes'
-status: open
+status: building
 mission: atelier-kdnh
 labels: []
 priority: high
 blocked_by:
 - atelier-eegm
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ac7049b0c-059d-4d28-a47f-ebb602c184d5%3Adelegate-task%3Ae4e28156-695c-4971-b6d8-44050aecf7b1
 ready: null
 trivial: null
 caused_by: null
