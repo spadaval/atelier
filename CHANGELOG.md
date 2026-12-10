@@ -4,6 +4,142 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.12.0] - 2026-12-10
+
+An agent can now update any item from the branch it is already on. `set`,
+`drop`, `close` on an open item, `new --from` and settling a finding work
+on a backlog branch, on a started item's branch and on a mission's branch
+that is not dropped. Before, an implementer who found an item to relabel,
+drop or close had to open a separate backlog branch. New items name their
+checklist `## Ready for review`, which says what the section gates:
+`submit` refuses until every box is ticked, so review approval and merge
+steps do not belong in it.
+
+0.12.0 changes the item format that older readers accept. It reads both
+`## Ready for review` and the legacy `## Done when`, and always will. It
+writes `## Ready for review` in every new item, which 0.10.0 and 0.11.0
+refuse:
+
+- `atelier check` exits 1 with "Done when: the item has no `## Done when`
+  section".
+- The pre-commit hook refuses any commit that stages such an item.
+- `atelier merge` refuses any branch whose merged tree holds one. Once one
+  such item is on the base, that is every merge in the repository.
+- `status`, `list` and `show` still run, and a Desk built before 0.12.0
+  shows the item with an empty checklist.
+
+So every reader of a repository must run 0.12.0 before any agent files an
+item there with it. The readers are each host's CLI, the Desk server, and
+each CI pin of an older Atelier. Existing records, configuration and
+hooks need no change, and no `atelier setup` is needed.
+
+### Updating a host
+
+Upgrade every reader first, and switch the records and the skill last.
+Steps 1 to 4 are `atelier-en75`. Do not file an item with 0.12.0 in a
+repository until steps 1 to 3 are done for every reader of it. If a
+0.12.0 item reaches a base that an older reader still uses, upgrade that
+reader. In order:
+
+1. Install the CLI on every host in one sitting. Pull the released
+   `master` and run `cargo install --path crates/atelier-cli --locked`.
+   `atelier --version` then says 0.12.0. The skill that `master` holds
+   still says `Done when`, so pulling it into the checkout that supplies
+   the symlinked `skills/agent-factory/` is safe at this step.
+2. In the same item, rebuild the Desk server and app with
+   `desk/service/install.sh` from a clean 0.12.0 checkout.
+3. In the same item, move each CI pin to the 0.12.0 commit before its
+   repository files an item. astromech's `ATELIER_REV` is tracked in
+   `atelier-pv58`. Its pin must reach the 0.12.0 commit, not only
+   3f97eaae8, which that item names. This repository's CI builds the
+   binary from the head and needs nothing.
+4. Optionally, rebuild the T3 Code extension in `t3-extension/` with
+   `pnpm install && pnpm build`, then `python3 install.py`. It labels the
+   checklist "Ready for review". The Desk's JSON still names the field
+   `done_when`, so an old extension and a new Desk work together in any
+   order.
+5. Close `atelier-en75`. Then `atelier-jz1b` renames the heading of this
+   repository's open items to `## Ready for review`, and `atelier-pm0z`
+   switches the live `skills/agent-factory/` to the new name. Both wait
+   on `atelier-en75`: an older reader refuses a migrated item, and the
+   new skill wording leads agents to write the heading by hand.
+
+### For agents using `atelier`
+
+- An item update can travel on any branch that will merge: a backlog
+  branch, a started item's branch, or a mission's branch that is not
+  dropped. It is refused on the base's checkout, on a detached HEAD, on a
+  branch Atelier did not make, which `merge` cannot land (the refusal
+  points to `atelier start --backlog`), and on a branch that will not
+  merge: a done or dropped item's, or a dropped plan's. An item's branch
+  cannot edit a mission's plan, move an item into or out of a proposed
+  mission, or land another item in a started status.
+- `atelier set` changes an open item, including one filed on this branch,
+  and this branch's own item in any started status, keeping body edits
+  and approvals. On another thread's started item it changes the base's
+  open copy, names the owner branch and its holder, and warns that
+  `--title`, `--mission` and `--blocked-by` can conflict with the owner's
+  edits. It never copies a started status, and it refuses an item that
+  exists only on another branch made by `start --new`. Off the base it
+  says the change reaches the base when this branch merges.
+- `drop` of an open or started item, `close <item> '<result>'` of an open
+  item, `new --from <finding>` and `drop <finding>` follow the same rule.
+  Mission `drop`, `close`, `set` and `lead` stay on backlog branches.
+- A write is followed by `atelier publish <command>` only when the target
+  item is already on the base. It is never suggested for a finding, a
+  mission, or an item filed on the branch.
+- `merge` refuses three stale writes. It refuses an approved item whose
+  Goal, Ready for review or Scope in the merged tree differs from what
+  was approved, because the base changed them meanwhile. It refuses
+  `merge --trivial` when the base added an unticked box. It refuses a
+  branch whose edit or `close` of another item was overtaken: that item
+  has since started on an unmerged branch, or is done or dropped on the
+  base.
+- `start` and a closing `merge` take the same lock in one clone, so a
+  start cannot slip in while a merge that closes its item runs checks.
+  Before landing, `merge` fetches the closed items' owner branches again.
+  Between clones a small window remains, since the forge offers no atomic
+  check.
+- Merging any branch that drops a started item closes that item's pull
+  request.
+- Dropping a started item or a proposed plan names what its branch leaves
+  behind: items the base lacks, edits to items the base holds, and
+  settled findings, committed or not. Each comes with a command that
+  carries it over without clobbering what the base changed since: `git
+  checkout <ref> -- <dir>` for a new item and `git diff --full-index
+  <fork> <ref> -- <dir> | git apply --3way` for the rest. A plan's own
+  items are left out.
+- `new`, `start --new` and `new --from` write `## Ready for review`.
+  `review` briefs, `show`, `status`, help text and refusals use that name,
+  even for a legacy item. A drop that copies a branch-only item keeps
+  its heading as written.
+- An item holds exactly one checklist heading. One with neither, or with
+  both, is refused and told to keep `## Ready for review`. A heading
+  inside a code fence does not count.
+- Renaming the heading alone keeps an approval, also with whitespace-only
+  differences. Changing a box or adding prose under it, under either
+  name, makes `merge` refuse with changed requirements and `submit` run
+  again for a fresh review.
+
+### The skill
+
+- Unchanged in this release. `skills/agent-factory/` still says `Done
+  when` until `atelier-pm0z` switches it after every host runs 0.12.0.
+
+### The Desk
+
+- The Desk reads either heading into the same checklist. Its JSON keeps
+  the field name `done_when`. The Desk's app and the T3 Code extension
+  label the checklist "Ready for review" and count its ticked boxes.
+
+### Changed
+
+- `docs/product.md`, `docs/design.md` and `AGENTS.md` describe updates on
+  any merging branch and use the new heading.
+- A deterministic Agent Factory scenario reprioritizes an item from a
+  second thread on a started item's branch. The historical replays keep
+  their `## Done when` records as legacy-read coverage.
+
 ## [0.11.0] - 2026-12-09
 
 A repository with several parts can now give each part its own merge
