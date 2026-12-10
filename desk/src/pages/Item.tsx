@@ -49,13 +49,13 @@ function ItemDetail({ repo, page }: { repo: string; page: ItemPage }) {
         ) : null}
         <section className="prose-sect">
           <h2>
-            Done when{" "}
+            Ready for review:{" "}
             <span className="tally">
-              {ticked} of {page.done_when.length}
+              {ticked} of {page.done_when.length} ticked
             </span>
           </h2>
           {page.done_when.length === 0 ? (
-            <p className="muted">No Done when lines are written.</p>
+            <p className="muted">No checklist lines are written.</p>
           ) : (
             <ul className="done-when">
               {page.done_when.map((d, at) => (

@@ -490,7 +490,7 @@ export const items: Record<string, ItemPage> = {
       { ticked: true, text: "`docs/architecture/desk.md` has the route table." },
       { ticked: true, text: "Every field names the function that gives it." },
     ],
-    report: "All Done when lines hold. The document maps every field to the core.\n\n### Validation\n\nRead against master.",
+    report: "All Ready for review lines hold. The document maps every field to the core.\n\n### Validation\n\nRead against master.",
     reviews: [
       {
         name: "r1",

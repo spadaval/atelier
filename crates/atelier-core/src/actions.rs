@@ -1185,14 +1185,7 @@ pub(crate) fn requirements(
     let changed: Vec<_> = REQUIREMENTS
         .into_iter()
         .filter(|name| reviewed.and_then(|item| requirement(item, name)) != requirement(head, name))
-        .map(|name| {
-            // The checklist is named as the head's record has it, so an
-            // author reads the heading their file holds.
-            let heading = (name == CHECKLIST_HEADING)
-                .then(|| head.checklist_section().map(|(heading, _)| heading))
-                .flatten();
-            heading.unwrap_or(name).to_owned()
-        })
+        .map(str::to_owned)
         .collect();
     if !changed.is_empty() {
         unmet.push(Condition::ChangedRequirements {

@@ -16,6 +16,8 @@ export EVAL_ATELIER=$(realpath "$bin") ATELIER_NO_UPDATE_CHECK=1
 unset ATELIER_SKIP T3CODE_THREAD_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID CODEX_THREAD_ID
 
 failed=()
+echo "== item updates on a started branch"
+bash "$here/harness/test_item_updates.sh" || failed+=(item-updates)
 echo "== harness"
 (cd "$here/harness" && python3 -m unittest test_run test_confine) || failed+=(harness)
 for dir in "$here"/scenarios/*/; do

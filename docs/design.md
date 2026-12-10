@@ -168,8 +168,12 @@ legacy records are left alone, and normalized comparisons keep whitespace
 alone from invalidating approved requirements.
 
 The item lives in a directory named for its `id`. Sections are `##`
-headings: Goal, Done when, Scope, Report; Goal and Done when are
-required. Report has `### Validation` and `### Responses` subsections when
+headings: Goal, Ready for review, Scope, Report; Goal and Ready for review are
+required. Older items use `## Done when` for the same checklist. Exactly one
+checklist heading can appear. Writers preserve the heading on existing records,
+and review briefs display either under `## Ready for review`. Renaming only the
+heading preserves approval. The Desk serves both as `ItemPage.done_when`.
+Report has `### Validation` and `### Responses` subsections when
 they apply. `atelier respond <finding>` writes the answer on the item's
 branch. It validates the finding and the cited commit before changing the
 file. `--fixed` defaults to HEAD and a condition's fix must follow the
@@ -383,12 +387,8 @@ fence, so it is read whatever else the finding holds. Across items a
 finding is named `<item>/<finding>`, as in `atelier-06jc/2-m2bn.1`: `list
 --deferred` prints that name, and `new --from` and `drop` take it. Only a
 finding of a done item can be settled, and a settled one is refused. The
-line is written in
-the checkout the command runs in, like any record write: on a backlog
-branch, where it merges as a record-only change, or on the branch of a
-gardener's run, where it is a change outside the run's own item that
-reaches the base in the run's merge, and `merge` and `show` list it among
-the run's changes since approval. Two branches that settle one finding differently conflict
+settlement is written in the checkout on any merging Atelier branch and reaches
+the base with its merge. Two branches that settle one finding differently conflict
 when the second merges, and Git reports it. These are the only writes to a
 review after its verdict, and the only writes to a done item.
 
@@ -462,7 +462,7 @@ will check.
 | `start --new` | Implementer | none | `building` | none; the item is created on its new branch |
 | `start --mission` | Planner | none | `open` | none; the mission is created on its new branch, which `start` pushes where a remote is configured; atelier-2vdq adds the caller to `planners` |
 | `start --backlog` | Any | none | none | no branch `backlog/<slug>` exists, local or on the remote; the remote can be reached |
-| `submit` | Implementer | `building`, `changes_requested`, `approved` | `in_review` | where a remote is configured, the base fetched then has the item neither done nor dropped; Done when ticked; Report written; each open fix-now finding has a line in Responses, and no line there is malformed. After its commit, where a forge is configured, it pushes the branch and opens its pull request; a failure of either is a warning, and `merge` does it |
+| `submit` | Implementer | `building`, `changes_requested`, `approved` | `in_review` | where a remote is configured, the base fetched then has the item neither done nor dropped; Ready for review ticked; Report written; each open fix-now finding has a line in Responses, and no line there is malformed. After its commit, where a forge is configured, it pushes the branch and opens its pull request; a failure of either is a warning, and `merge` does it |
 | `submit` (mission) | Planner | proposed | unchanged | in a checkout on the mission's branch; no record the branch changes is uncommitted; then it pushes the branch and opens its pull request where a forge is configured. From atelier-2vdq: the mission is not dropped, and a caller not in `planners` is added to it, in a commit of `mission.md` alone, and takes the plan over |
 | `submit` (backlog) | Any | none | none | in a checkout on the backlog branch; no record the branch changes is uncommitted; then it pushes the branch and opens its pull request where a forge is configured. Not an implementer's action on an item. From atelier-2vdq: where the branch changes an agreed mission's plan, a caller not in that mission's `planners` is added to it the same way, and opens the next plan round |
 | `review` | Reviewer | `in_review` | unchanged | the caller is not in the item's `implementers` |
@@ -472,14 +472,14 @@ will check.
 | `review` of a plan | Reviewer | proposed, or `open` with its plan changed on the backlog branch the checkout is on | unchanged | the caller is not in the mission's `planners` |
 | `verdict changes` on a plan review | Reviewer | as `review` of a plan | unchanged | the file validates; it has an open fix-now finding; no finding has a `Decided:` line |
 | `verdict approve` on a plan review | Reviewer | as `review` of a plan | unchanged | the file validates; no fix-now finding is open among the file's own and those of earlier rounds; no finding has a `Decided:` line |
-| `merge` | Implementer (or mission lead) | `approved` | `done`, read from the merge | a review of the latest round approves it, with `approve` or `conditional`; the Goal, Done when and Scope are as at the commit it reviewed, and every Done when line is ticked; each condition of a conditional approval is fixed in a later commit, and none is rebutted or waits on the lead; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
-| `merge --trivial` | Implementer | `building` | `done`, read from the merge | Done when ticked; Report written; no review file; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
+| `merge` | Implementer (or mission lead) | `approved` | `done`, read from the merge | a review of the latest round approves it, with `approve` or `conditional`; the Goal, Ready for review and Scope are as at the commit it reviewed, and every Ready for review line is ticked; each condition of a conditional approval is fixed in a later commit, and none is rebutted or waits on the lead; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
+| `merge --trivial` | Implementer | `building` | `done`, read from the merge | Ready for review ticked; Report written; no review file; no line in Responses is malformed; nothing uncommitted in tracked files, the item's directory or a newly filed item's record; the item and its mission are not dropped |
 | `merge` (mission) | Planner | proposed | agreed | Two distinct non-planners have completed round 1 with `approve` or `changes`, and every round-1 fix-now finding has a committed answer. The mission is still open, only records changed and the checkout is clean. |
 | `merge` (backlog) | Any | none | none | A clean records branch passes `atelier check` on the merged tree. Each new mission needs the proposal gate. Each amendment needs one independent verdict reviewing the amendment and answers to its fix-now findings. Deleting `mission.md` is refused. |
 | `close` (item) | Any | `open` | `done` | a result text; no branch `<id>` exists |
 | `close` (mission) | Lead or planner | `open`, on the base | `done` | every item done or dropped; Result written |
-| `drop` | Planner | an item's `open` and started statuses; a mission's `open`, or the old `draft` | `dropped` | a reason, on one line; for a started item, a checkout on a backlog branch or on the item's branch; not an item already merged |
-| `new --from`, `drop` on a finding | Planner on a backlog branch, or an implementer on its branch | `done`, the finding's item | unchanged | a review of the item has the finding; it is deferred; it is not settled |
+| `drop` | Planner | an item's `open` and started statuses; a mission's `open`, or the old `draft` | `dropped` | a reason, on one line; for an item, a merging Atelier branch including its own started branch; not an item already merged |
+| `new --from`, `drop` on a finding | Any thread on a merging Atelier branch | `done`, the finding's item | unchanged | a review of the item has the finding; it is deferred; it is not settled |
 | `lead` | Lead | an `open` mission, on the base | unchanged | none |
 
 `ready` is no action, on an item or a mission. The command is hidden from
@@ -496,8 +496,7 @@ writers leave the agent to make the commit.
 | `start`, `start --new`, a take-over | The item's branch, which `start` makes or switches to | The command: one commit holding the item's record, which is the claim, then a push where a remote is configured |
 | `start --mission` | The mission's branch, which it makes | The command, then a push where a remote is configured |
 | `start --backlog` | The backlog branch, which it makes | Nothing to commit; the command pushes the branch where a remote is configured |
-| `new` | Any branch `start` made that will merge: a started item's, whoever runs it, a mission's, or a backlog branch. A thread with no branch makes a backlog branch | The agent |
-| `set` (item) | A backlog branch; or the mission's branch while its plan is proposed and the item is one of the plan's | The agent |
+| `new`, `new --from`, `set` (item), `close` (open item), `drop` (item or finding) | Any merging Atelier branch. This includes a started item's branch, a non-dropped mission's branch and a backlog branch. Any thread may write there | The agent |
 | `submit` | The item's branch | The command: the item's directory, with `in_review` |
 | `respond` | The item's branch for its own finding, the mission's or a backlog branch for a plan finding | The agent, or `submit` with the item's directory |
 | `publish` | A private backlog branch for a one-shot command, or the existing backlog branch for a batch | The command commits the records and calls the normal merge path |
@@ -506,11 +505,8 @@ writers leave the agent to make the commit.
 | `review`, `verdict` (plan) | The mission's branch, or the backlog branch that amends an agreed plan | The agent: the reviewer commits the review file and pushes it to that branch |
 | `merge`, `merge --trivial` | Merges the item's branch into the base | The forge's merge of the pull request, or, without a forge, the command's merge commit. `--trivial` first commits `trivial` on the branch |
 | `merge` (mission, backlog) | Merges the branch into the base | As for an item |
-| `close` (item, mission) | A backlog branch | The agent |
-| `drop` of a started item | A backlog branch, which is enough; or the item's branch, with the base's copy following on a backlog branch | The agent |
-| `drop` of an item not started, or of an agreed mission | A backlog branch | The agent |
+| `close`, `drop`, `set` (agreed mission) | A backlog branch | The agent |
 | `drop` of a proposed mission | The mission's branch | The agent, who pushes it and closes its pull request |
-| `new --from`, `drop` on a finding | A backlog branch, or a gardener's item branch | The agent |
 | `lead` | A backlog branch | The agent |
 
 Which branch a change belongs on is the command's to check, not the
@@ -574,7 +570,7 @@ How the table is built:
 - `actions::next` names the action the caller would run next: `start` on an open
   item; as its holder, `submit` from building or changes requested, `merge`
   from approved, or `submit` again when a condition was rebutted, the
-  approved requirements changed or a Done when line is unticked, and nothing
+  approved requirements changed or a Ready for review line is unticked, and nothing
   while it is in review; as its mission's lead,
   `merge` from approved; as the round's
   reviewer, `verdict changes` while its file holds an open fix-now finding,
@@ -593,17 +589,18 @@ How the table is built:
   status, found the same way, is `done`; a blocker that names no item is
   unmet. The mission's condition is met unless its record, found the same
   way, says `dropped`; a mission no record names is unmet.
-- Done when is ticked when every checklist line under `## Done when` (`- [ ]`
-  or `- [x]`, outside fenced code) is ticked. The Report is written when
+- The checklist is complete when every box under the current or legacy heading
+  is ticked. Fenced code is ignored. The Report is written when
   `## Report` holds a line that is neither blank nor a heading; a fenced
   transcript counts.
 
 Two facts are checked live and never stored:
 
-- **The approval's requirements hold.** The item's Goal, Done when and
+- **The approval's requirements hold.** The item's Goal, Ready for review and
   Scope at the committed head match those at the commit the approving round
-  reviewed, and every Done when line is ticked; a skip at `submit` does not
-  carry to `merge`. Code, `config.toml`, the item's Report and Responses,
+  reviewed, and every Ready for review line is ticked; a skip at `submit` does not
+  carry to `merge`. The merged tree must also meet the approved requirements.
+  A trivial merge checks the boxes there too. Code, `config.toml`, the item's Report and Responses,
   another item's record and a merge of the base may all change after the
   approval without a new review, since CI and the merge checks judge the
   head and `merge` and `show` list what changed (below). Where the approval
@@ -702,10 +699,10 @@ wrong without it, and is otherwise recorded as `defer`. The whole change's
 diff is always given, so nothing in the change is kept from a later
 reviewer. Since atelier-qut2 a later round does not review the whole change
 again: it reads the commits since the last round and runs what proves
-them, and leaves the change's size, and the Done when lines and Report
+them, and leaves the change's size, and the Ready for review lines and Report
 claims those commits did not touch, as the earlier rounds judged them.
 Every round's brief, for an item of a mission, prints that mission's
-Outcome and says a Done when line asking for more than it needs is a
+Outcome and says a Ready for review line asking for more than it needs is a
 `Shrink:` finding against the item; from round 2 on, a line the new
 commits add or change.
 
@@ -857,7 +854,7 @@ was dropped and why, as does the refusal of any action on it, and it
 speaks to the round's reviewer as reviewer, naming its file, tells
 the implementer of an item in review which thread holds the round's review,
 or that none does yet, and tells the implementer of a building item whose
-Goal or Done when lines are empty, as after `start --new`, to write them
+Goal or Ready for review lines are empty, as after `start --new`, to write them
 first. That line is orientation, not a condition of `submit`. An open
 finding whose rebuttal a reviewer kept says that a rebuttal has had its one
 try, so the exits left are a fix or the mission's lead. At the round cap it
@@ -1021,30 +1018,31 @@ reads a commit. A commit made there is on no branch.
   command that commits those paths alone. Run on a branch of a kind the action
   table does not give for its change, such as `lead` on an item's branch, it
   says which kind the change belongs on; that is a rule, and `ATELIER_SKIP`
-  passes it. `new --from` and `drop` on a finding, on the branch of a
-  started item whose last implementer is the caller, say that the write
-  reaches the base in that item's merge. `new` there says the same of the
-  item it filed. Neither needs a new review of the item.
+  passes it. Item updates land with that branch. When a started item has
+  an open copy on the base, other branches may edit that copy. A stale
+  update to an item since closed or dropped on the base is refused at merge,
+  as is a close if another thread has since started the item.
 - **`new`** picks an ID that no record has in the checkout, at the base's tip
   or on any branch the reader reads, and that no branch is named for, and
   writes an open item with its section headings and nothing under them; an
   item's priority starts as `medium`. It makes items only; `start
   --mission` makes a mission. The item joins no mission unless `--in`
-  names one, and has no implementer. It runs on any branch `start` made
-  (`Belongs::New`): on an item's, for any thread while the item is started,
-  and refused once it is done or dropped, since that branch will not merge.
-  The refusal is a rule.
+  names one, and has no implementer. It uses the same placement rule as other item
+  updates (`Belongs::ItemUpdate`). Base, detached and unrecognized
+  checkouts, finished item branches and dropped plan branches are refused.
 - **`set`'s flags.** `set <id>` takes `--title`, `--priority`,
   `--labels a,b`, `--mission <id>`, `--blocked-by a,b` and
   `--caused-by <item or commit>`, at least one. A list flag replaces the
   list, and an empty value clears a list or an optional field. A mission
   takes only `--title` and `--labels`; an item's other flags on a mission are
-  refused. It changes an open item and is refused for a started
-  item, naming its branch, and for a done or dropped one.
+  refused. For a started item, it patches the working record on its own branch,
+  or its open copy on another branch. A branch-only item must be edited
+  on the branch that holds it. Done and dropped items are refused. Moving
+  an item into or out of a proposed mission belongs on the plan's branch.
 - **`drop`.** It writes `dropped` and `Dropped: <reason>` into the record in
-  the checkout. An item, started or not, and an agreed mission are dropped
-  on a backlog branch, and the drop counts once that merges. For a started
-  item that one branch is enough: the base's `dropped` wins over the item's
+  the checkout. An item, started or open, can be dropped on any merging branch.
+  An agreed mission is dropped on a backlog branch. A started item
+  can be dropped from another merging branch in one step: the base's `dropped` wins over the item's
   unmerged branch (rule 1 above), which is left as it is, and the merge
   closes its pull request. From then its `submit`, `merge` and take-over
   are refused with its reason in every clone that has fetched. In a stale
@@ -1055,14 +1053,15 @@ reads a commit. A commit made there is on no branch.
   that commit is pushed the reader finds it (rule 2 above), with the same
   refusals in every clone that has fetched, and a push from a clone that
   has not is refused by the forge, since that branch is behind; `drop` then
-  prints the commands that carry the base's copy on a backlog branch.
+  prints how to carry the base's copy on another merging branch.
   Either way `drop` carries none of the items filed on the branch to the
   base: it names them, since which are still wanted is the dropping
-  thread's to judge. It names each other item record the branch added that
-  the base does not hold, local or as fetched, and each the branch's
+  thread's to judge. Existing items with edits or settled findings get
+  path-specific recovery instructions. It names each other item record the
+  branch added that the base does not hold, local or as fetched, and each the branch's
   checkout holds uncommitted, with the `git checkout` that brings it over,
   after the commit it needs first where it has none. An item that is only on its branch, as after `start
-  --new`, gets its branch's front matter and its Goal, Done when and Scope
+  --new`, gets its branch's front matter and its Goal, Ready for review and Scope
   written there, under which its Report holds the reason; its reviews, the
   rest of its Report and any Decisions stay on the branch, so nothing on
   the base names a review it lacks. `status` and `list` say a drop has not
@@ -1408,9 +1407,9 @@ base, and where the base is not protected nothing waits for it.
 Nothing here can fail a merge that is made: what cannot be done is a
 warning.
 
-- **A dropped item's pull request.** With a forge, the merge of a backlog
-  branch that sets items to `dropped` asks the forge for an open pull
-  request from each one's branch and closes it. It asks whatever this clone
+- **A dropped item's pull request.** When any branch lands a drop of another item,
+  Atelier asks the forge for an open pull request from the dropped item's
+  branch and closes it. It asks whatever this clone
   has of that branch, since the item may have been started in another.
 - **The merged branch goes**, for an item, a mission and a backlog branch
   alike, once this clone's base tip, and with a forge the remote-tracking
@@ -1929,10 +1928,8 @@ rule names.
   reason names the check (step 7 of `merge`); CI that failed, and CI whose run
   has not finished, which a skip passes without waiting (the "not yet" at
   the bound is no refusal and offers no skip); a record-writing command run
-  on a kind of branch the action table does not give for its change, and
-  settling a finding off a backlog branch and off an item the caller
-  implements; `set` on an item that is not open or a mission that is done
-  or dropped; `lead` on a mission that is not agreed; a
+  on a kind of branch the action table does not give for its change;
+  `set` on a done or dropped item or mission; `lead` on a mission that is not agreed; a
   record that reads and does not validate, in what a writing command
   writes, in `check` and in the pre-commit hook; a status changed as no action
   on that kind of record (an item or a mission, `actions::changes`) changes
@@ -2289,6 +2286,7 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | Only a merge writes the base (2026-11-13, atelier-to83) | A protected branch refuses anything else, and most repositories protect theirs; requiring the opposite would be backwards. Content (the plan, findings, the Report) is written, reviewed and tied to code at a commit; coordination state (who holds what, what is in flight) is derived from the base and the named branches, not committed to the base, which is what made `.atelier/` behave like a database |
 | Branch names are `<item-id>`, `<mission-id>` and `backlog/<slug>`, with one optional prefix in `config.toml` that applies to all three (2026-11-13) | The names are the index where there is no forge, the claim, and the line between published work and scratch. One prefix covers a host's own naming rule; a free pattern could not be read back into an ID |
 | Four workflow commands act on Git (2026-12-03, revising “Three commands act on Git” of 2026-11-13) | Publishing a routine `lead`, `set`, `drop` or `close` took 7–8 commands. Explicit `publish` commits records on a backlog branch and uses the same protected-base merge path. Ordinary record writers still stop at the file. Of 45 merged local branches in the audit, 33 belonged to T3. Cleanup requires positive Atelier landing evidence. [Mission decisions](../.atelier/missions/atelier-wrwr/decisions.md) |
+| Item updates land with any merging Atelier branch. New checklists use `## Ready for review` (2026-12-10, mission atelier-kdnh) | A separate backlog branch interrupted item updates during implementation. The earlier `## Done when` heading led authors to require review and merge before they could submit. The checklist now names the point when its conditions must hold. Existing records keep their heading. [Mission decisions](../.atelier/missions/atelier-kdnh/decisions.md) |
 | A branch merges on what it contains (2026-11-13) | Code needs an independent review; a proposal needs two verdicts and answered findings, an amendment one verdict and its answers; records alone need `atelier check`. A records branch may change only paths under `.atelier/` other than `.atelier/config.toml`. A plan is compared by section of `mission.md`, not by file, and until it has merged its items are part of it |
 | The trunk, not an integration branch (2026-11-13) | Each item merges to the base on its own and leaves it working, so a mission half done on the base is an accurate picture |
 | A mission's stored status is `open`, `done` or `dropped` (2026-11-13) | Proposed is never stored: it is `open` read from a branch that has not merged. A mission dropped on its branch is dropped, and `merge` refuses it. An open mission on the base is agreed and may be led and closed. An old record's `ready` reads as `open`, and an old `draft` reads as proposed until the rollout moves it to a branch or its plan merges |

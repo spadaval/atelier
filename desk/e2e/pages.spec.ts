@@ -94,7 +94,7 @@ test("the Work tab groups items by status in lifecycle order, and a done item sh
   ]);
   await page.getByRole("button", { name: "Report and fixes" }).click();
   const report = page.locator(".report");
-  await expect(report).toContainText("All Done when lines hold.");
+  await expect(report).toContainText("All Ready for review lines hold.");
   await expect(report).toContainText("The inbox route omits draft missions");
   await expect(report).not.toContainText("The history route has no owner");
   await expect(report).not.toContainText("The thread join splits identities on slashes");
@@ -166,13 +166,14 @@ test("a repository opens on the mission with work in progress, and on a phone on
   }
 });
 
-test("the item page shows its goal, Done when ticks, report, reviews and blockers", async ({ page }) => {
+test("the item page shows its goal, Ready for review ticks, report, reviews and blockers", async ({ page }) => {
   await load(page, "/r/atelier/item/atelier-1ie1");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Write the Desk's API as a document first");
   await expect(page.getByTestId("status")).toHaveText("Done");
+  await expect(page.getByRole("heading", { name: "Ready for review: 2 of 2 ticked" })).toBeVisible();
   await expect(page.locator(".done-when li[data-ticked=true]")).toHaveCount(2);
   await expect(page.getByText("Read from the base")).toBeVisible();
-  await expect(page.locator(".issue-main")).toContainText("All Done when lines hold.");
+  await expect(page.locator(".issue-main")).toContainText("All Ready for review lines hold.");
   await expect(page.locator(".issue-main")).toContainText("Round 1: changes asked");
   await expect(page.locator(".issue-main")).toContainText("Deferred, taken as atelier-e05n");
   const finding = (title: string) => page.locator(".findings > li").filter({ hasText: title });

@@ -209,7 +209,7 @@ enum Command {
     },
     /// Submit an item for review or share a committed backlog or mission branch. Only the first review round is required for a new plan. An amendment to an agreed plan needs one independent verdict.
     ///
-    /// For an item, tick its Done when lines and write its Report first. If the item is
+    /// For an item, tick its Ready for review lines and write its Report first. If the item is
     /// done or dropped on the fetched base, submission stops. Otherwise `submit` commits
     /// the item's directory. With a forge, it pushes the branch and opens its pull request.
     Submit,

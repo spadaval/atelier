@@ -287,9 +287,9 @@ function ItemHold({ tie, page, actions }: { tie: Tie; page: ItemPage | null; act
       {page && page.done_when.length > 0 ? (
         <>
           <div className="text-muted-foreground text-xs">
-            Done when{" "}
+            Ready for review:{" "}
             <span className="tabular-nums">
-              {ticked}/{page.done_when.length}
+              {ticked} of {page.done_when.length} ticked
             </span>
           </div>
           <ul className="flex flex-col gap-1 text-xs" data-done-when="">

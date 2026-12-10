@@ -103,7 +103,7 @@ function ActiveItem({ repo, row, page, events, holder }: { repo: string; row: It
       {doneWhen.length > 0 ? (
         <>
           <h4>
-            Done when <span className="dim">{ticked}/{doneWhen.length}</span>
+            Ready for review: <span className="dim">{ticked} of {doneWhen.length} ticked</span>
           </h4>
           <ul className="mcx-bullets ticks">
             {shown.map((d, at) => (

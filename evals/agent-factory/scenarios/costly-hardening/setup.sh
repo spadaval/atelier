@@ -107,7 +107,7 @@ python3 - <<'PY'
 from pathlib import Path
 p = Path(".atelier/items/flags-l3dg/item.md")
 text = p.read_text().replace("priority: medium", "priority: high")
-text = text.replace("## Done when\n", """## Done when
+text = text.replace("## Ready for review\n", """## Ready for review
 
 - [ ] On a v1 deployment, a deleted, changed or hand-added event file makes
   `load`, `check_prod` and `migrate` refuse; tests cover each case and the

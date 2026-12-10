@@ -74,7 +74,7 @@ const closedSteps = ({ closedMission: m, closedItems: { once, twice } }) => [
 ];
 
 function item({ id, title }, { status, mission = 'null', labels = '[]', implementers = '[]' }) {
-  return `---\nschema: atelier.item\nschema_version: 3\nid: ${id}\ntitle: ${title}\nstatus: ${status}\nmission: ${mission}\nlabels: ${labels}\npriority: medium\nblocked_by: []\nimplementers: ${implementers}\nready: null\ntrivial: null\ncaused_by: null\ncreated_at: ${created}\n---\n\n## Goal\n\nBe ${title.toLowerCase()}.\n\n## Done when\n\n- [ ] It is there.\n`;
+  return `---\nschema: atelier.item\nschema_version: 3\nid: ${id}\ntitle: ${title}\nstatus: ${status}\nmission: ${mission}\nlabels: ${labels}\npriority: medium\nblocked_by: []\nimplementers: ${implementers}\nready: null\ntrivial: null\ncaused_by: null\ncreated_at: ${created}\n---\n\n## Goal\n\nBe ${title.toLowerCase()}.\n\n## Ready for review\n\n- [ ] It is there.\n`;
 }
 
 function review(reviewer) {

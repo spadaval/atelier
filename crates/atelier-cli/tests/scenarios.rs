@@ -62,8 +62,8 @@ fn start_commits_building_then_creates_the_branch_and_status_says_what_is_next()
         status.stdout,
         format!(
             "{NO_HOOKS}You are the implementer of {ID} (thread t1).\nItem: {}\nTitle: Say hello\n\
-             Status: building\nTo submit it for review:\n  [ ] Done when: `hello` prints hello.\n\
-             \x20 [ ] Done when: A test covers it.\n  [ ] Report: written under `## Report`\n\
+             Status: building\nTo submit it for review:\n  [ ] Not ticked under Ready for review: `hello` prints hello.\n\
+             \x20 [ ] Not ticked under Ready for review: A test covers it.\n  [ ] Report: written under `## Report`\n\
              `atelier submit` commits only the item's directory, so commit your change first.\n\
              Then: atelier submit\n",
             item_path(ID)
@@ -90,7 +90,7 @@ fn status_shows_a_done_when_line_wrapped_over_several_lines_whole() {
     let status = atelier(&root, "t1", &["status"]).stdout;
     assert!(
         status.contains(
-            "  [ ] Done when: `hello` prints hello.\n  [ ] Done when: A test covers it, and CI runs \
+            "  [ ] Not ticked under Ready for review: `hello` prints hello.\n  [ ] Not ticked under Ready for review: A test covers it, and CI runs \
              #12 for it.\n  [ ] Report"
         ),
         "{status}"
@@ -166,7 +166,9 @@ fn submit_refuses_with_the_status_list_and_then_commits_the_report_in_review() {
     assert!(refused
         .stderr
         .contains("  [ ] Report: written under `## Report`\n"));
-    assert!(!refused.stderr.contains("Done when:"));
+    assert!(!refused
+        .stderr
+        .contains("Not ticked under Ready for review:"));
     assert_eq!(git(&root, &["rev-parse", "HEAD"]), head);
     assert_eq!(fs::read_to_string(&path).unwrap(), ticked);
 
@@ -603,7 +605,7 @@ fn a_refusal_lists_the_conditions_of_the_action_refused() {
     assert_eq!(
         run.stderr,
         "`atelier submit` refused; nothing changed.\nTo submit it for review:\n  \
-         [ ] Done when: `hello` prints hello.\n  [ ] Done when: A test covers it.\n  \
+         [ ] Not ticked under Ready for review: `hello` prints hello.\n  [ ] Not ticked under Ready for review: A test covers it.\n  \
          [ ] Report: written under `## Report`\n`atelier submit` commits only the item's \
          directory, so commit your change first.\nThen: atelier submit\n"
             .to_string()
@@ -652,7 +654,7 @@ fn review_opens_the_rounds_file_and_prints_the_brief_and_run_again_only_the_brie
     );
     for part in [
         "## Goal\n\nPrint hello.\n",
-        "## Done when\n\n- [x] `hello` prints hello.\n- [x] A test covers it.\n",
+        "## Ready for review\n\n- [x] `hello` prints hello.\n- [x] A test covers it.\n",
         "## Scope\n\nOnly hello.\n",
         "## Report\n\nIt prints hello.\n",
         &format!("  git diff main...{head}\n"),
@@ -662,7 +664,7 @@ fn review_opens_the_rounds_file_and_prints_the_brief_and_run_again_only_the_brie
         "  atelier verdict approve --model <your model>",
         // An item's brief says when `conditional` is the verdict.
         "Use `conditional` only when every open fix-now finding has one specified outcome you would accept without reading it, which the diff alone, or a check `merge` runs that you name in the finding, shows was reached.",
-        "A `Critical:` finding, and any finding whose fix needs the item's Goal, Done when or Scope edited, takes `changes`.\n",
+        "A `Critical:` finding, and any finding whose fix needs the item's Goal, Ready for review or Scope edited, takes `changes`.\n",
     ] {
         assert!(brief.contains(part), "no `{part}` in:\n{brief}");
     }
@@ -910,7 +912,7 @@ fn a_later_rounds_brief_says_what_the_round_is_for_and_puts_the_new_diff_first()
     let root = scratch.root();
     let item = item_path(ID);
     let whole_rule = "Review the change on branch the-id as someone who did not write it: \
-                      check that it meets each Done when line, that it is correct, and that the \
+                      check that it meets each Ready for review line, that it is correct, and that the \
                       Report's claims hold.";
     let whole_rule = whole_rule.replace("the-id", ID);
     let new_finding = "A new finding in code that did not change since the last round's review \
@@ -920,7 +922,7 @@ fn a_later_rounds_brief_says_what_the_round_is_for_and_puts_the_new_diff_first()
                    again. It checks the earlier findings and what changed since the last round's \
                    review: judge each open finding below, read the commits since then, run what \
                    proves them, and write down each problem you find. Leave the change's size, \
-                   and each Done when line and Report claim those commits did not touch, as the \
+                   and each Ready for review line and Report claim those commits did not touch, as the \
                    earlier rounds judged them. The author's reasoning is left out on purpose; \
                    judge what is there.";
 

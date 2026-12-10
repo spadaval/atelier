@@ -34,7 +34,7 @@ function detailLines(record: ResolvedRecord, details: RecordDetails): { status: 
   const { page } = details;
   const row = page.row;
   const status = [record.kind, record.status, row.priority, row.holder && `Held by ${row.holder}`].filter(Boolean).join(" · ");
-  if (page.done_when.length) lines.push({ text: `${page.done_when.filter((line) => line.ticked).length}/${page.done_when.length} completion checks`, muted: true });
+  if (page.done_when.length) lines.push({ text: `Ready for review: ${page.done_when.filter((line) => line.ticked).length} of ${page.done_when.length} ticked`, muted: true });
   if (row.waiting_on.length || page.blocked_by.length) lines.push({ text: `Blocked by ${(row.waiting_on.length ? row.waiting_on : page.blocked_by).join(", ")}`, muted: false });
   if (page.goal) lines.push({ text: page.goal.slice(0, 240), muted: true });
   lines.push({ text: `Read from ${page.read_from ?? "Desk"} · cached up to 30 seconds`, muted: true });

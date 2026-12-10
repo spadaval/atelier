@@ -212,7 +212,7 @@ fn a_changed_fully_ticked_checklist_sends_the_approved_item_back_to_submit() {
             };
             assert_eq!(
                 (*round, changed.as_slice()),
-                (1, [to.to_string()].as_slice())
+                (1, [CURRENT.to_string()].as_slice())
             );
             assert_eq!(judged.next, Some(Action::Submit), "{case}");
             assert_eq!(ran(&judged.submit), Some(Status::InReview), "{case}");

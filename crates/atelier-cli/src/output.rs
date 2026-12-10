@@ -115,9 +115,9 @@ pub fn item(
         Some(unwritten) => format!(
             "Write its {} in {} first{}: they say what the change must do, and the reviewer judges it against them.\n",
             match unwritten {
-                (true, true) => "Goal and its Done when lines",
+                (true, true) => "Goal and its Ready for review lines",
                 (true, false) => "Goal",
-                (false, _) => "Done when lines",
+                (false, _) => "Ready for review lines",
             },
             atelier_core::repo::item_path(id),
             match unwritten {
@@ -732,7 +732,9 @@ pub fn rule_start_strands() -> String {
 }
 
 pub fn created_item(id: &str) -> String {
-    format!("Created open item {id}, with empty Goal, Done when and Scope sections to write.\n")
+    format!(
+        "Created open item {id}, with empty Goal, Ready for review and Scope sections to write.\n"
+    )
 }
 
 /// `name`, given to `new --from` or `drop`, is no finding's name.
@@ -766,7 +768,7 @@ pub fn settle_refused(command: &str, name: &str, id: &str, refusals: &[Refusal])
 
 pub fn finding_taken(name: &str, id: &str) -> String {
     format!(
-        "Created open item {id} from finding {name}: its Goal quotes the finding, and its Done when and Scope are empty to write.\nMarked finding {name} taken into {id}.\n"
+        "Created open item {id} from finding {name}: its Goal quotes the finding, and its Ready for review and Scope are empty to write.\nMarked finding {name} taken into {id}.\n"
     )
 }
 
@@ -1404,7 +1406,7 @@ pub struct Brief<'a> {
     pub title: &'a str,
     pub caller: &'a Thread,
     pub round: u32,
-    /// Goal, Done when, Scope and Report, those the item has.
+    /// Goal, Ready for review, Scope and Report, those the item has.
     pub sections: Vec<(&'a str, &'a str)>,
     /// The item's mission and its Outcome, where it has both.
     pub outcome: Option<(&'a str, &'a str)>,
@@ -1490,9 +1492,9 @@ pub fn brief(brief: &Brief) -> String {
         // A later round judges only the lines its commits add or change;
         // the earlier rounds judged the rest.
         let lines = match brief.previous {
-            None | Some(Previous::Lost(_)) => "A Done when line",
+            None | Some(Previous::Lost(_)) => "A Ready for review line",
             Some(_) => {
-                "A Done when line that the commits since the last round's review add or change, and"
+                "A Ready for review line that the commits since the last round's review add or change, and"
             }
         };
         text += &format!(
@@ -1632,7 +1634,7 @@ pub(crate) fn show_at(at: Option<&Path>, commit: &str, path: &str) -> String {
 
 /// What an item's reviewer may write beside its review file, in the
 /// implementer's checkout.
-const ITEM_REVIEWER_WRITES: &str = "Change no other file, except to file a problem outside this item, which you may do here before or after your verdict: run `atelier new \"<title>\"`, write the Goal and Done when in the file it names, then run the Git command it prints. The new item reaches the base in this item's merge.";
+const ITEM_REVIEWER_WRITES: &str = "Change no other file, except to file a problem outside this item, which you may do here before or after your verdict: run `atelier new \"<title>\"`, write the Goal and Ready for review in the file it names, then run the Git command it prints. The new item reaches the base in this item's merge.";
 
 /// What a plan's reviewer may write beside its review file.
 const PLAN_REVIEWER_WRITES: &str = "Change no other file until your review is pushed.";
@@ -1650,7 +1652,7 @@ const LOOK: &str = "Read the code, run what proves it, and write down each probl
 
 /// What a reviewer of the whole change on item `id`'s branch is told.
 fn whole_change(id: &str) -> String {
-    format!("Review the change on branch {id} as someone who did not write it: check that it meets each Done when line, that it is correct, and that the Report's claims hold. {LOOK}")
+    format!("Review the change on branch {id} as someone who did not write it: check that it meets each Ready for review line, that it is correct, and that the Report's claims hold. {LOOK}")
 }
 
 /// What a reviewer in `round`, after the first, is told the round is for:
@@ -1663,7 +1665,7 @@ fn later_round(round: u32) -> String {
         n => format!("{n} rounds have"),
     };
     format!(
-        "{earlier} reviewed the whole change before this one, so this round does not review it again. It checks the earlier findings and what changed since the last round's review: judge each open finding below, read the commits since then, run what proves them, and write down each problem you find. Leave the change's size, and each Done when line and Report claim those commits did not touch, as the earlier rounds judged them. The author's reasoning is left out on purpose; judge what is there.\n\
+        "{earlier} reviewed the whole change before this one, so this round does not review it again. It checks the earlier findings and what changed since the last round's review: judge each open finding below, read the commits since then, run what proves them, and write down each problem you find. Leave the change's size, and each Ready for review line and Report claim those commits did not touch, as the earlier rounds judged them. The author's reasoning is left out on purpose; judge what is there.\n\
          A new finding in code that did not change since the last round's review blocks only if the work would come out wrong without it: record that one as `fix now`, and any other as `defer`, for later work.\n\n"
     )
 }
@@ -1714,7 +1716,7 @@ fn carried_findings(carried: &[Carried], reviewer: bool, item: bool) -> String {
 const ITEM_VERDICTS: &str = "\x20 atelier verdict changes --model <your model>       if the file holds an open fix-now finding\n\
      \x20 atelier verdict conditional --model <your model>   if it does, and each one passes the test below\n\
      \x20 atelier verdict approve --model <your model>       if it holds none\n\
-     Use `conditional` only when every open fix-now finding has one specified outcome you would accept without reading it, which the diff alone, or a check `merge` runs that you name in the finding, shows was reached. The implementer then makes each fix in a commit after your verdict, answers the finding `fixed in <commit>`, and merges with no second round of review. A `Critical:` finding, and any finding whose fix needs the item's Goal, Done when or Scope edited, takes `changes`.\n";
+     Use `conditional` only when every open fix-now finding has one specified outcome you would accept without reading it, which the diff alone, or a check `merge` runs that you name in the finding, shows was reached. The implementer then makes each fix in a commit after your verdict, answers the finding `fixed in <commit>`, and merges with no second round of review. A `Critical:` finding, and any finding whose fix needs the item's Goal, Ready for review or Scope edited, takes `changes`.\n";
 
 /// The verdicts a plan's reviewer chooses from.
 const PLAN_VERDICTS: &str = "\x20 atelier verdict changes --model <your model>   if the file holds an open fix-now finding\n\

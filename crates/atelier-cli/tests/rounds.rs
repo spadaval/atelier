@@ -848,7 +848,7 @@ fn round_3_asking_for_changes_takes_the_item_to_the_missions_lead() {
     let reached =
         format!("Automated review of {ID} reached its 3-round cap: round 3 asked for changes.\n");
     let rulings = format!(
-        "The lead rules one of: merge it as it stands with `ATELIER_SKIP=\"<ruling>\" atelier merge` on its branch; adjust its Scope or Done when; drop it with `atelier drop {ID} --reason \"<why>\"`; or fix it. Once the lead rules to fix it, the implementer fixes and commits, and `atelier submit` opens round 4.\n"
+        "The lead rules one of: merge it as it stands with `ATELIER_SKIP=\"<ruling>\" atelier merge` on its branch; adjust its Scope or Ready for review; drop it with `atelier drop {ID} --reason \"<why>\"`; or fix it. Once the lead rules to fix it, the implementer fixes and commits, and `atelier submit` opens round 4.\n"
     );
     let waits = format!(
         "{reached}Take it to your mission's lead, or with no mission to the thread that started you, and wait for the ruling.\n{rulings}"

@@ -296,7 +296,11 @@ fn normalizing_legacy_requirements_after_approval_still_merges() {
 fn changing_an_approved_requirement_sends_the_holder_back_to_review() {
     for (from, to, heading) in [
         ("Print hello.", "Print hello twice.", "Goal"),
-        ("A test covers it.", "Two tests cover it.", "Done when"),
+        (
+            "A test covers it.",
+            "Two tests cover it.",
+            "Ready for review",
+        ),
         ("Only hello.", "Hello and goodbye.", "Scope"),
     ] {
         let scratch = approved();
@@ -339,14 +343,20 @@ fn a_box_approved_unticked_still_blocks_merge() {
     assert_eq!(refused.code, 1, "{}", refused.stdout);
     let status = atelier(&root, "t1", &["status"]).stdout;
     for text in [&refused.stderr, &status] {
-        assert!(text.contains("[ ] Done when: A test covers it."), "{text}");
+        assert!(
+            text.contains("[ ] Not ticked under Ready for review: A test covers it."),
+            "{text}"
+        );
         assert!(text.contains("Then: atelier submit\n"), "{text}");
     }
     assert_eq!(state(&root), before);
     let skipped = merge_skipping(&root);
     assert_eq!(skipped.code, 0, "{}", skipped.stderr);
-    assert!(git(&root, &["log", "-1", "--format=%B", "main"])
-        .contains(&trailer("Done when: A test covers it.")));
+    assert!(
+        git(&root, &["log", "-1", "--format=%B", "main"]).contains(&trailer(
+            "Not ticked under Ready for review: A test covers it."
+        ))
+    );
 }
 
 /// A review of round 1 with no verdict.
@@ -847,7 +857,8 @@ fn a_trivial_merge_needs_no_review_and_stores_its_reason() {
     let run = merge(&root, "t1", &["--trivial", "a typo"]);
     assert_eq!(run.code, 1);
     assert!(
-        run.stderr.contains("  [ ] Done when: A test covers it.\n")
+        run.stderr
+            .contains("  [ ] Not ticked under Ready for review: A test covers it.\n")
             && run
                 .stderr
                 .contains("  [ ] Report: written under `## Report`\n")
@@ -1019,7 +1030,7 @@ impl Forge {
         git(at, &["commit", "-qm", "Work"]);
     }
 
-    /// Ticks `id`'s Done when lines, writes its Report and submits it.
+    /// Ticks `id`'s Ready for review lines, writes its Report and submits it.
     fn submit(&self, at: &Path, id: &str) -> Run {
         let path = at.join(item_path(id));
         let text = fs::read_to_string(&path).unwrap().replace("- [ ]", "- [x]");

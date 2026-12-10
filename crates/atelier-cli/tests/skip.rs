@@ -78,8 +78,8 @@ fn a_skipped_rule_is_printed_and_trailed_in_the_commit_of_start_submit_verdict_a
     git(&root, &["add", "hello.txt"]);
     git(&root, &["commit", "-qm", "Say hello"]);
     let unmet = [
-        "Done when: `hello` prints hello.",
-        "Done when: A test covers it.",
+        "Not ticked under Ready for review: `hello` prints hello.",
+        "Not ticked under Ready for review: A test covers it.",
         "Report: written under `## Report`",
     ];
     let run = skipping(&root, "t1", REASON, &["submit"]);

@@ -23,7 +23,7 @@ use atelier_core::repo::{item_dir, item_path, mission_path, on_base};
 use atelier_core::{refused as refused_action, Located, Refused, Repo};
 use std::collections::BTreeMap;
 
-const ITEM_BODY: &str = "\n## Goal\n\n## Done when\n\n## Scope\n";
+const ITEM_BODY: &str = "\n## Goal\n\n## Ready for review\n\n## Scope\n";
 const MISSION_BODY: &str =
     "\n## Why\n\n## Outcome\n\n## Success criteria\n\n## Scope\n\n## Authority\n\n## Result\n";
 
@@ -32,7 +32,7 @@ fn filing(id: &str) -> String {
     format!("Plan {id}")
 }
 
-/// A new open item with empty Goal, Done when and Scope sections.
+/// A new open item with empty Goal, Ready for review and Scope sections.
 pub fn open_item(id: &str, title: &str, mission: Option<String>) -> Item {
     Item {
         schema: ItemSchema::Item,
@@ -443,7 +443,7 @@ fn carry_drop(repo: &mut Repo, id: &str, located: &Located, reason: &str) -> Res
 
 /// The base's copy of a started item, as this checkout holds it, dropped
 /// for `why`. An item only on its branch, as after `start --new`, gets its
-/// branch's front matter and its Goal, Done when and Scope; its Report,
+/// branch's front matter and its Goal, Ready for review and Scope; its Report,
 /// any Decisions and its reviews stay on the branch, so nothing on the
 /// base names a review the base lacks.
 fn dropped_copy(located: &Located, why: &str) -> Item {
@@ -452,12 +452,18 @@ fn dropped_copy(located: &Located, why: &str) -> Item {
         None => {
             let branch = located.record().expect("a started item has a record");
             let mut item = branch.item.clone();
-            let definition = ["Goal", "Done when", "Scope"].into_iter();
-            let section = |h| match branch.section(h)?.trim() {
-                "" => Some(format!("\n## {h}\n")),
-                text => Some(format!("\n## {h}\n\n{text}\n")),
-            };
-            item.body = definition.filter_map(section).collect();
+            item.body = [
+                branch.section("Goal").map(|text| ("Goal", text)),
+                branch.checklist_section(),
+                branch.section("Scope").map(|text| ("Scope", text)),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|(heading, text)| match text.trim() {
+                "" => format!("\n## {heading}\n"),
+                text => format!("\n## {heading}\n\n{text}\n"),
+            })
+            .collect();
             item
         }
     };
