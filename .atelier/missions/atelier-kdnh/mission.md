@@ -5,7 +5,7 @@ id: atelier-kdnh
 title: Item updates on any merging branch and Done when to Ready for review rename
 status: open
 labels: []
-lead: null
+lead: mcp:launch:30e678ba6f775c5ad7691360119e0d7681e016e7e821163d1c0bfdd7a4da4e99
 planners:
 - 4fa73c59-d37a-457c-a899-33ec49e284d7
 created_at: 2026-12-10T21:23:25.737238402Z
