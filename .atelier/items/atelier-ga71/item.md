@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ga71
 title: Allow atelier set on any merging branch, including started items and open base copies
-status: in_review
+status: approved
 mission: atelier-kdnh
 labels: []
 priority: high
