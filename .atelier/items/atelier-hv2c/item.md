@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-hv2c
 title: Support Ready for review alongside legacy Done when in core and Desk
-status: building
+status: in_review
 mission: atelier-kdnh
 labels: []
 priority: high
