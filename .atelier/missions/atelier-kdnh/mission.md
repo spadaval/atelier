@@ -63,4 +63,15 @@ Post-rollout follow-ups tracked outside the mission (so `atelier-kdnh` can close
 - **Human-only limits:** Do not rename `ItemPage.done_when` on the Desk JSON wire; do not run the open-item heading migration (`atelier-jz1b`) or switch the live symlinked `skills/agent-factory/` (`atelier-pm0z`) before `atelier-en75` confirms `0.12.0` is installed on the host; do not install host binaries, push release tags, or edit unrelated repositories; do not add unproved review-guidance passages to `skills/agent-factory/roles/reviewer.md` (`docs/product/agent-factory.md`).
 - **Lead authority:** May refine later items' checklists as earlier items land (`roles/lead.md`), settle review disputes within `decisions.md` and `architecture.md`, close `atelier-5q9j` once both of its criteria are proven by `atelier-ga71` and `atelier-djql`, update `atelier-fuzq` to reflect what remains (if anything), and file follow-up items for discoveries outside scope. Any reversal of the human's decisions in `decisions.md` returns to the human.
 
+## Plan responses
+
+- 1-gr9p.1: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
+- 1-gr9p.2: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
+- 1-gr9p.3: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
+- 1-gr9p.4: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
+- 1-gr9p.5: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
+- 1-urnq.1: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
+- 1-urnq.2: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
+- 1-urnq.3: fixed in 23954885a0e82a3e206f37927ae217bfa284c008
+
 ## Result
