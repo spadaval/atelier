@@ -1,0 +1,32 @@
+---
+schema: atelier.item
+schema_version: 3
+id: atelier-pm0z
+title: Update skills/agent-factory from Done when to Ready for review after 0.12.0 host install
+status: open
+mission: null
+labels: []
+priority: medium
+blocked_by:
+- atelier-en75
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-10T21:41:21.839597783Z
+---
+
+## Goal
+
+Swap `Done when` → `Ready for review` across the live symlinked `skills/agent-factory/` once `atelier-en75` confirms `atelier 0.12.0` is installed on the host, so agents across all repositories switch terminology in lockstep with the CLI (`decisions.md` Fork 2, `docs/product/agent-factory.md`).
+
+## Done when
+
+- [ ] Installed `atelier --version` on the host is `>= 0.12.0`.
+- [ ] `skills/agent-factory/` (`roles/{planner,implementer,reviewer,lead}.md`, `procedures/{backlog,garden}.md`) replaces `Done when` with `Ready for review` (and notes where helpful that legacy records may still hold `Done when`), adding no unproved review-guidance passages to `roles/reviewer.md` (`docs/product/agent-factory.md`).
+- [ ] `evals/agent-factory/test.sh target/debug/atelier` and `atelier check` pass.
+
+## Scope
+
+In: `skills/agent-factory/`.
+Out: CLI/Desk/extension code (`atelier-eegm`), open-item record migration (`atelier-jz1b`), or new unproved review-guidance passages in `roles/reviewer.md`.
