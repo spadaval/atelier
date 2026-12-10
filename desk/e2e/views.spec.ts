@@ -55,7 +55,7 @@ test("mission control shows the active item, the items, the log and the threads"
   const active = page.locator(".mcx-pane.active");
   await expect(active.locator(".ptitle")).toHaveText("Active Item atelier-uwxy");
   await expect(active.getByText("Serve the Desk's reading routes from commits: the atelier-desk crate")).toBeVisible();
-  await expect(active.getByText("Done when 1/2")).toBeVisible();
+  await expect(active.getByText("Ready for review: 1 of 2 ticked")).toBeVisible();
   await expect(active.getByRole("link", { name: "#131 open" })).toHaveAttribute("href", "https://github.com/spadaval/atelier/pull/131");
   await expect(active.getByText("· CI passing (2 passed, 1 skipped)")).toBeVisible();
   await expect(page.locator(".mcx-pane.items .ptitle")).toHaveText("Items 1/9");

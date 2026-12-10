@@ -79,11 +79,11 @@ try {
   const noFrame = async () => assert.equal(await page.evaluate(`document.querySelector('#thread').shadowRoot.querySelector('iframe')`), null, 'This thread drew an iframe');
 
   await open('implements-item');
-  await check('a thread that implements an item: its card under Holds, with Done when, the pull request, and what each opens', async () => {
+  await check('a thread that implements an item: its card under Holds, with Ready for review, the pull request, and what each opens', async () => {
     assert.equal(await read('p.dataset.thisThread'), 'holds');
     assert.equal(await read(`text(p.querySelector('h1'))`), 'Implement atelier-ti01');
     assert.deepEqual(await sections(), ['holds']);
-    assert.match(await read(`text(p.querySelector('[data-card="item:atelier-ti01"]'))`), /^atelier-ti01 Draw This thread in T3's panelBuildingThis thread implements this item\.Done when 1\/3The panel shows This thread with no iframe\.A read that fails is named\.Screenshots in light and dark\.#301 openOpen item$/);
+    assert.match(await read(`text(p.querySelector('[data-card="item:atelier-ti01"]'))`), /^atelier-ti01 Draw This thread in T3's panelBuildingThis thread implements this item\.Ready for review: 1 of 3 tickedThe panel shows This thread with no iframe\.A read that fails is named\.Screenshots in light and dark\.#301 openOpen item$/);
     assert.equal(await read(`p.querySelectorAll('[data-card="item:atelier-ti01"] [data-ticked]').length`), 1);
     // It holds something now, so what it did before is not said.
     assert.doesNotMatch(await read('text(p)'), /Earlier it/);

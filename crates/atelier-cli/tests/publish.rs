@@ -57,6 +57,24 @@ fn bare_publish_lands_authored_records_and_refuses_unrelated_staged_files() {
         .unwrap()
         .replace("Only hello.", "Only hello.  ")
         + "\n\n";
+    let empty_checklist =
+        text.replace("- [ ] `hello` prints hello.\n- [ ] A test covers it.\n", "");
+    for heading in ["Done when", "Ready for review"] {
+        fs::write(
+            &file,
+            empty_checklist.replace("## Done when", &format!("## {heading}")),
+        )
+        .unwrap();
+        let unfinished = atelier(&root, "p", &["publish"]);
+        assert_eq!(unfinished.code, 1);
+        assert!(
+            unfinished
+                .stderr
+                .contains("Write the Ready for review section"),
+            "{}",
+            unfinished.stderr
+        );
+    }
     fs::write(&file, text.replace("Only hello.  ", "")).unwrap();
     let unfinished = atelier(&root, "p", &["publish"]);
     assert_eq!(unfinished.code, 1);

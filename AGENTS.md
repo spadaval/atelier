@@ -24,11 +24,11 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   records, `<mission-id>` for a new mission's plan, items and reviews, and
   `backlog/<slug>` for record changes tied to neither, such as changing
   or dropping an item, leading or closing a mission, or a lead's notes.
-- File a new item on the branch you are on: `atelier new "<title>"`, write
-  it, and commit it with the command `new` prints. It reaches `master` with
-  that branch's merge, and on an item's branch, as implementer or reviewer,
-  it needs no new review. A thread with no branch, or a plan reviewer
-  once its verdict is pushed, files on a backlog branch.
+- File or update an item on any Atelier branch that will merge. This includes
+  `new --from`, `set`, `drop`, closing an open item and settling a deferred
+  finding of a done item. Commit the paths the command prints. They land
+  with the branch. Use `start --backlog <slug>` if you need a branch.
+  A plan reviewer files separately after pushing the verdict.
 - Four workflow commands act on Git. `start` claims a branch, `submit`
   sends it to review, `merge` lands it, and `publish` lands backlog records.
   From any checkout, `atelier publish` accepts `lead`, `set`, `drop` or
@@ -48,7 +48,8 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   Once all round-1 fix-now findings have answers the plan can merge. Later
   rounds are optional, including after plan edits or split verdicts.
 - An item, in order: `atelier start <id>` (a branch named `<id>`),
-  implement, tick every Done when line and write the `## Report`, `atelier
+  implement, tick every box under `## Ready for review` (legacy `## Done when`)
+  and write the `## Report`, `atelier
   submit`. A reviewer, in a thread that did not write the change, runs
   `atelier review <id>` and `atelier verdict approve`, `conditional` or
   `changes`. After `changes` the implementer fixes and submits again. After
@@ -68,7 +69,7 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
 - Nothing is committed on `master` directly. A branch merges on what it
   holds. Only an item's branch may change code. It needs independent
   approval and passing CI on its latest code. Code edits and base merges
-  after approval need no new review. Changing the Goal, Done when or Scope
+  after approval need no new review. Changing the Goal, Ready for review checklist or Scope
   does. A backlog amendment to an agreed plan needs one independent
   verdict on the amendment and answers to its fix-now findings. Deleting
   `mission.md` is refused. Each new mission still needs both round-1 reviews.

@@ -284,7 +284,7 @@ fn lead_takes_an_open_mission_and_hands_each_item_that_can_start_to_another_thre
                  demo-b2bb (medium, blocked by demo-a1aa, which is open): Say goodbye\n    \
                  demo-c3cc (medium, can start now): Say hi\n  \
                  Building:\n    demo-d4dd (medium, held by t1): Wave\n      \
-                 [ ] Done when: It is done.\n      [ ] Report: written under `## Report`\n";
+                 [ ] Not ticked under Ready for review: It is done.\n      [ ] Report: written under `## Report`\n";
     let start_each = START_ONE
         .replace("start one yourself", "start one for each task yourself")
         .replace("give it this task", "give it its task");
@@ -314,7 +314,7 @@ fn lead_takes_an_open_mission_and_hands_each_item_that_can_start_to_another_thre
     // items. A question an item holds from before `escalate` was removed
     // waits on nothing.
     let status = stdout(&root, "lead1", &["status"]);
-    let mission = "Each item's holder, blockers and Done when lines: atelier show <item>.\n\
+    let mission = "Holder, blockers, Ready for review: atelier show <item>.\n\
                    You lead mission demo-m1ss: Greet everyone\n  \
                    Review pace: no round has a verdict yet.\n  \
                    demo-a1aa (open, high, can start now): Say hello\n  \

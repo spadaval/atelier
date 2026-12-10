@@ -20,7 +20,7 @@ fn holder(n: usize) -> String {
 }
 
 /// One item of a fixture: its ID, mission, status, holder, blockers,
-/// number of Done when lines and title.
+/// number of Ready for review lines and title.
 struct Spec<'a> {
     id: &'a str,
     mission: Option<&'a str>,
@@ -70,7 +70,7 @@ fn item_text(spec: &Spec, status: &str) -> String {
     let mut done_when = String::new();
     for n in 0..spec.done_when {
         done_when += &format!(
-            "- [ ] Done when: Line {n} of what the change must do, written out in full as a \
+            "- [ ] Criterion {n} of what the change must do, written out in full as a \
              plan writes it, naming the routes, the commands, the files and the tests that \
              prove each part of it, so a reviewer can judge it line by line.\n"
         );
@@ -79,7 +79,7 @@ fn item_text(spec: &Spec, status: &str) -> String {
         "---\nschema: atelier.item\nschema_version: 3\nid: {}\ntitle: {}\nstatus: {status}\n\
          mission: {}\nlabels:{}\npriority: medium\nblocked_by:{}\nimplementers:{}\nready: null\n\
          trivial: null\ncaused_by: null\ncreated_at: 2026-11-20T09:00:00Z\n---\n\n## Goal\n\n\
-         Do it.\n\n## Done when\n\n{done_when}\n## Scope\n\nOnly it.\n\n## Report\n\n",
+         Do it.\n\n## Ready for review\n\n{done_when}\n## Scope\n\nOnly it.\n\n## Report\n\n",
         spec.id,
         quoted(spec.title),
         spec.mission.unwrap_or("null"),
@@ -342,7 +342,7 @@ fn a_leads_status_of_a_twelve_item_mission_is_under_2_kb_with_what_waits_on_it_f
     );
     assert!(waits < mission && mission < backlog, "{shown}");
     assert!(at(&shown, "  demo-x001 (medium): ") > backlog, "{shown}");
-    // One line an item not done, with neither its holder nor its Done when
+    // One line an item not done, with neither its holder nor its Ready for review
     // lines, and the done ones counted.
     for id in [
         "demo-b001",
@@ -353,7 +353,7 @@ fn a_leads_status_of_a_twelve_item_mission_is_under_2_kb_with_what_waits_on_it_f
     ] {
         assert_eq!(shown.matches(&format!("  {id} (")).count(), 1, "{shown}");
     }
-    assert!(!shown.contains("Done when: Line"), "{shown}");
+    assert!(!shown.contains("Criterion "), "{shown}");
     assert!(!shown.contains("%3Adelegate-task"), "{shown}");
     assert!(shown.contains("  And 2 done.\n"), "{shown}");
     assert!(
@@ -384,16 +384,16 @@ fn a_leads_status_names_the_commands_that_show_what_it_leaves_out() {
     let shown = status(&base, LEAD);
     assert!(
         shown.contains(
-            "Each item's holder, blockers and Done when lines: atelier show <item>.\n\
+            "Holder, blockers, Ready for review: atelier show <item>.\n\
              You lead mission demo-m1ss: "
         ),
         "{shown}"
     );
     // It has what `status` leaves out: the holder, each blocker with its
-    // status, and the Done when lines.
+    // status, and the Ready for review lines.
     let item = atelier(&base, LEAD, &["show", "demo-b001"]).stdout;
     assert!(item.contains(&holder(1)), "{item}");
-    assert!(item.contains("Done when: Line 6 of what"), "{item}");
+    assert!(item.contains("Criterion 6 of what"), "{item}");
     let item = atelier(&base, LEAD, &["show", "demo-o003"]).stdout;
     assert!(
         item.contains("demo-b002") && item.contains("building"),
@@ -459,8 +459,8 @@ fn a_lead_with_items_that_can_start_is_handed_them_before_its_missions() {
 }
 
 /// The Hub's state behind its lead's `status` of 17,870 bytes: three
-/// missions led, eight items held by other threads, each with its Done
-/// when lines, and blockers chained across the missions.
+/// missions led, eight items held by other threads, each with its
+/// checklist, and blockers chained across the missions.
 fn hub() -> (Scratch, PathBuf) {
     let scratch = Scratch::new(&[]);
     let (a, b, c) = (
@@ -518,8 +518,8 @@ fn a_leads_status_of_the_hubs_largest_state_is_under_4_kb_in_the_same_order() {
     assert!(shown.len() < 4096, "{} bytes:\n{shown}", shown.len());
     assert!(shown.starts_with(&format!(
         "{NO_HOOKS}You are thread mcp:0571dde4-9f4f-4810-bbdd-fccef1c2604b, on a detached HEAD.\n\
-         Nothing in the missions you lead waits on you now.\nEach item's holder, blockers and \
-         Done when lines: atelier show <item>.\nYou lead mission hub-v2-ljxh: "
+         Nothing in the missions you lead waits on you now.\nHolder, blockers, \
+         Ready for review: atelier show <item>.\nYou lead mission hub-v2-ljxh: "
     )));
     let missions: Vec<usize> = ["hub-v2-ljxh", "hub-v2-n8no", "hub-v2-rqpi"]
         .iter()

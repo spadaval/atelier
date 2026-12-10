@@ -12,7 +12,7 @@ use atelier_core::model::{
     Forge, Review, ReviewName, ReviewSchema, SchemaVersion, Thread, Threads, Verdict,
 };
 use atelier_core::plan::{agreed, misplaced, plan_changed, plan_delta, Belongs, PlanChange};
-use atelier_core::records::{create_review, validate_id, ReviewFile};
+use atelier_core::records::{create_review, validate_id, ReviewFile, CHECKLIST_HEADING};
 use atelier_core::repo::{facts, item_dir, item_path, mission_dir, mission_path};
 use atelier_core::{carried, carried_plan, refused, Repo};
 
@@ -451,12 +451,18 @@ fn brief(
         .max_by(|a, b| a.name.cmp(&b.name))
         .map(|review| previous(repo, &review.review.commit, &commit))
         .transpose()?;
-    let sections = ["Goal", "Done when", "Scope", "Report"]
-        .into_iter()
-        .filter_map(|heading| Some((heading, item.section(heading)?)))
-        .collect();
+    let sections = [
+        item.section("Goal").map(|text| ("Goal", text)),
+        item.checklist_section()
+            .map(|(_, text)| (CHECKLIST_HEADING, text)),
+        item.section("Scope").map(|text| ("Scope", text)),
+        item.section("Report").map(|text| ("Report", text)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     // The mission's Outcome as this checkout holds it, against which a
-    // reviewer weighs the item's Done when.
+    // reviewer weighs the item's checklist.
     let mission = item
         .item
         .mission

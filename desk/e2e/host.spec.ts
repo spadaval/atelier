@@ -180,7 +180,7 @@ test("the host's thread opens This thread, which shows what the thread holds", a
   const holds = frame.locator(".glance-block", { has: frame.getByRole("heading", { name: "Holds" }) });
   await expect(holds.locator(".hold-role")).toHaveText("This thread implements this item.");
   await expect(holds.getByRole("link", { name: /atelier-uwxy/ }).first()).toHaveAttribute("href", "/embed/r/atelier/item/atelier-uwxy");
-  await expect(holds.getByText("1/2")).toBeVisible();
+  await expect(holds.getByText("Ready for review: 1 of 2 ticked")).toBeVisible();
   await expect(holds.getByRole("link", { name: /#131 open/ })).toHaveAttribute("href", "https://github.com/spadaval/atelier/pull/131");
 
   // A lead's thread shows its mission, and the work under it with its threads.

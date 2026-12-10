@@ -39,7 +39,7 @@ const record = (kind: RecordName["kind"], id: string, title: string, status: Rec
 
 export type Scenario = { thread: string; children: string[]; mentioned: string[]; answers: Record<string, unknown> };
 
-// Implements an item in building with three Done when lines, one ticked, and an open pull request.
+// Implements an item in building with three Ready for review lines, one ticked, and an open pull request.
 const implemented = item("atelier-ti01", "Draw This thread in T3's panel", "building", { branch: { merged: false, name: "atelier-ti01" }, holder: "thread:impl" });
 // Leads a running mission with three items, two with threads on them.
 const ledItems = [

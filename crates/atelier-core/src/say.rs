@@ -117,7 +117,7 @@ pub fn condition_text(id: &str, condition: &Condition) -> String {
             "No branch {id} exists yet (one does; if nothing on it is needed, delete it with `git branch -D {id}`)"
         ),
         Condition::NoBranch => format!("Branch {id} exists"),
-        Condition::Unticked(line) => format!("Done when: {line}"),
+        Condition::Unticked(line) => format!("Not ticked under Ready for review: {line}"),
         Condition::NoReport => "Report: written under `## Report`".into(),
         Condition::NoResponse { finding, title, rebutted: false } => {
             format!("Finding {finding} (fix now): {title}")
@@ -330,7 +330,7 @@ fn cap_reached(id: &str, round: u32) -> String {
 /// How item `id`, at the cap since round `round`, is settled.
 fn cap_rulings(id: &str, round: u32) -> String {
     format!(
-        "The lead rules one of: merge it as it stands with `ATELIER_SKIP=\"<ruling>\" atelier merge` on its branch; adjust its Scope or Done when; drop it with `{}`; or fix it. Once the lead rules to fix it, the implementer fixes and commits, and `atelier submit` opens round {}.\n",
+        "The lead rules one of: merge it as it stands with `ATELIER_SKIP=\"<ruling>\" atelier merge` on its branch; adjust its Scope or Ready for review; drop it with `{}`; or fix it. Once the lead rules to fix it, the implementer fixes and commits, and `atelier submit` opens round {}.\n",
         command(Action::Drop, id),
         round + 1
     )

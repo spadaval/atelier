@@ -485,6 +485,7 @@ T3Custom.start = api => { globalThis.fixtureApi = api; return startExtension(api
   await evaluate('globalThis.originalTextNode=document.querySelector("#reference-prose").firstChild;document.querySelector("#t3-custom-root").shadowRoot.querySelector("[data-atelier-id]").focus()');
   await until(() => evaluate('document.querySelector("#t3-custom-root").shadowRoot.querySelector("#atelier-hovercard h3")?.textContent'), 'Hovercard backend response');
   assert.equal(await evaluate('document.querySelector("#t3-custom-root").shadowRoot.querySelector("#atelier-hovercard h3").textContent'), record.title);
+  await until(() => evaluate('document.querySelector("#t3-custom-root").shadowRoot.querySelector("#atelier-hovercard")?.textContent.includes("Ready for review: 0 of 1 ticked")'), 'Hovercard checklist tally');
   assert.equal(await evaluate('document.querySelector("#reference-prose").textContent'), prose);
   assert(await evaluate('document.querySelector("#reference-prose").firstChild === globalThis.originalTextNode'));
   await evaluate(`document.querySelector('#stream').append(document.createTextNode('Streaming ${referenceId}'));`);

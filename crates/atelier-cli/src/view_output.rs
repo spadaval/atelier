@@ -887,8 +887,7 @@ pub fn led(led: &[(MissionDir, Vec<Entry>, Disputes)], paces: &[Pace]) -> String
         return String::new();
     }
     // The pi extension reads the mission from the first `You lead mission`.
-    let mut text =
-        "Each item's holder, blockers and Done when lines: atelier show <item>.\n".to_string();
+    let mut text = "Holder, blockers, Ready for review: atelier show <item>.\n".to_string();
     for (index, (dir, items, disputed)) in led.iter().enumerate() {
         text += &format!(
             "You lead mission {}: {}\n",

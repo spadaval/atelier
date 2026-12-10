@@ -121,7 +121,7 @@ fn each_deferred_finding_of_a_done_item_is_listed_until_taken_or_dropped_once() 
         "\n## Goal\n\nTaken from deferred finding demo-d0ne/1-aaaa.1, in .atelier/items/demo-d0ne/reviews/1-aaaa.md:\n\n\
          > Finding 1: The greeting ignores the locale\n> Recommendation: defer\n\
          > Greeting is English only.\n>\n> ```\n> Taken: in a fence, as text\n> ```\n\n\
-         ## Done when\n\n## Scope\n"
+         ## Ready for review\n\n## Scope\n"
     ));
     assert!(read(&root, REVIEW).contains(&format!(
         "## Finding 1: The greeting ignores the locale\nRecommendation: defer\nTaken: {created} by t9\nGreeting is English only.\n"

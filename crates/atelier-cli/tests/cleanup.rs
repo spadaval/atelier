@@ -51,7 +51,7 @@ fn working(hub: &Hub, at: &Path) -> String {
     head(at)
 }
 
-/// Ticks `ID`'s Done when lines and writes its Report in `at`.
+/// Ticks `ID`'s Ready for review lines and writes its Report in `at`.
 fn finished(at: &Path) {
     let path = at.join(item_path(ID));
     let ticked = fs::read_to_string(&path).unwrap().replace("- [ ]", "- [x]");
@@ -309,7 +309,10 @@ fn an_item_only_on_its_branch_is_dropped_on_a_backlog_branch_with_its_definition
     let path = item_path(&id);
     let text = read(&work, &path)
         .replace("## Goal\n", "## Goal\n\nSneeze.\n")
-        .replace("## Done when\n", "## Done when\n\n- [x] It sneezes.\n")
+        .replace(
+            "## Ready for review\n",
+            "## Ready for review\n\n- [x] It sneezes.\n",
+        )
         .replace("## Scope\n", "## Scope\n\nOne sneeze.\n");
     // A malformed response on its branch does not stop the drop either.
     let report = "\n## Report\n\nIt sneezes.\n\n### Responses\n\n- not a response\n";
@@ -326,7 +329,7 @@ fn an_item_only_on_its_branch_is_dropped_on_a_backlog_branch_with_its_definition
     assert_eq!(front(&text, "implementers"), "t1");
     assert!(
         text.ends_with(
-            "\n## Goal\n\nSneeze.\n\n## Done when\n\n- [x] It sneezes.\n\n\
+            "\n## Goal\n\nSneeze.\n\n## Ready for review\n\n- [x] It sneezes.\n\n\
              ## Scope\n\nOne sneeze.\n\n## Report\n\nDropped: Nobody asked\n"
         ),
         "{text}"

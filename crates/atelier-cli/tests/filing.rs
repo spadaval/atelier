@@ -71,7 +71,7 @@ fn submit(hub: &Hub, at: &Path) {
     hand_in(hub, at);
 }
 
-/// t1's item with its Done when lines ticked and its Report written,
+/// t1's item with its Ready for review lines ticked and its Report written,
 /// submitted.
 fn hand_in(hub: &Hub, at: &Path) {
     let path = at.join(item_path(ID));
@@ -146,7 +146,7 @@ fn an_item_filed_on_an_items_branch_is_proposed_until_that_merges_and_then_open(
     assert_eq!(
         said,
         format!(
-            "Created open item {found}, with empty Goal, Done when and Scope sections to write.\n\
+            "Created open item {found}, with empty Goal, Ready for review and Scope sections to write.\n\
              Wrote, and did not commit:\n  {path}\n\
              Write it, then commit it: it reaches the base when {ID} merges.\n\
              Then: git add -- {path} && git commit -m \"Plan {found}\" -- {path}\n"

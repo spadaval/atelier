@@ -152,9 +152,9 @@ fn new_writes_an_open_item_commits_nothing_and_says_how_to_commit() {
     let text = read(&root, &path);
     assert_eq!(front(&text, "status"), "open");
     assert_eq!(front(&text, "mission"), mission_id);
-    assert!(text.ends_with("---\n\n## Goal\n\n## Done when\n\n## Scope\n"));
+    assert!(text.ends_with("---\n\n## Goal\n\n## Ready for review\n\n## Scope\n"));
     assert!(item.stdout.starts_with(&format!(
-        "Created open item {id}, with empty Goal, Done when and Scope sections to write.\n"
+        "Created open item {id}, with empty Goal, Ready for review and Scope sections to write.\n"
     )));
 
     assert!(
@@ -789,7 +789,7 @@ fn status_names_the_ten_most_urgent_that_can_start_and_a_leads_own_items_whole()
     // and in its mission, and the backlog does not repeat them.
     assert_eq!(planned(&root, "lead1", &["lead", MISSION]).code, 0);
     let status = atelier(&root, "lead1", &["status"]).stdout;
-    let (waits, led) = status.split_once("Each item's holder, blockers").unwrap();
+    let (waits, led) = status.split_once("Holder, blockers").unwrap();
     assert_eq!(
         waits.matches("  Run atelier start ").count(),
         12,
@@ -891,7 +891,7 @@ fn start_new_creates_an_item_building_on_its_own_branch_in_one_commit() {
     // condition of `submit`.
     let path = item_path(&id);
     let write_first = format!(
-        "Status: building\nWrite its Goal and its Done when lines in {path} first: they say \
+        "Status: building\nWrite its Goal and its Ready for review lines in {path} first: they say \
          what the change must do, and the reviewer judges it against them.\nTo submit it for \
          review:\n  [ ] Report: written under `## Report`\n"
     );
@@ -902,7 +902,7 @@ fn start_new_creates_an_item_building_on_its_own_branch_in_one_commit() {
     let submitted = atelier(&root, "t1", &["submit"]);
     assert_eq!(submitted.code, 0, "{}", submitted.stderr);
 
-    // With its Goal written and its Done when in prose, as many records
+    // With its Goal written and its Ready for review in prose, as many records
     // converted from the old layout are, the line asks only for the
     // lines, in the form they take.
     let scratch = Scratch::new(&[]);
@@ -912,19 +912,22 @@ fn start_new_creates_an_item_building_on_its_own_branch_in_one_commit() {
     let text = read(&root, &path).replace("## Goal\n", "## Goal\n\nFix it.\n");
     fs::write(
         root.join(&path),
-        text.replace("## Done when\n", "## Done when\n\nIt is fixed.\n"),
+        text.replace(
+            "## Ready for review\n",
+            "## Ready for review\n\nIt is fixed.\n",
+        ),
     )
     .unwrap();
     let status = atelier(&root, "t1", &["status"]).stdout;
     assert!(
         status.contains(&format!(
-            "Status: building\nWrite its Done when lines in {path} first, each as `- [ ] <result>`: \
+            "Status: building\nWrite its Ready for review lines in {path} first, each as `- [ ] <result>`: \
              they say what the change must do, and the reviewer judges it against them.\n"
         )),
         "{status}"
     );
 
-    // Once a Done when line is written, the line goes.
+    // Once a Ready for review line is written, the line goes.
     let text = read(&root, &path).replace("It is fixed.\n", "- [ ] Fixed.\n");
     fs::write(root.join(&path), text).unwrap();
     let status = atelier(&root, "t1", &["status"]).stdout;
@@ -1454,9 +1457,13 @@ fn an_item_only_on_its_branch_is_dropped_with_its_definition_and_not_its_reviews
     assert_eq!(started.code, 0, "{}", started.stderr);
     let id = git(&work, &["branch", "--show-current"]);
     let path = item_path(&id);
+    // A legacy definition keeps its heading when the drop copies it to the base.
     let text = read(&work, &path)
         .replace("## Goal\n", "## Goal\n\nSneeze.\n")
-        .replace("## Done when\n", "## Done when\n\n- [x] It sneezes.\n");
+        .replace(
+            "## Ready for review\n",
+            "## Done when\n\n- [x] It sneezes.\n",
+        );
     fs::write(work.join(&path), text + "\n## Report\n\nIt sneezes.\n").unwrap();
     git(&work, &["commit", "-qam", "Sneeze"]);
     assert_eq!(atelier(&work, "t1", &["submit"]).code, 0);
@@ -1636,8 +1643,8 @@ fn a_mission_goes_from_its_branch_through_two_plan_reviews_and_its_items_to_clos
     let defined = text
         .replace("## Goal\n", "## Goal\n\nSay hello.\n")
         .replace(
-            "## Done when\n",
-            "## Done when\n\n- [ ] `hello.txt` says hello.\n",
+            "## Ready for review\n",
+            "## Ready for review\n\n- [ ] `hello.txt` says hello.\n",
         );
     fs::write(&path, defined).unwrap();
     let why = root.join(mission_path(&mission));
@@ -1769,13 +1776,13 @@ fn a_mission_goes_from_its_branch_through_two_plan_reviews_and_its_items_to_clos
     git(&work, &["add", "-A"]);
     git(&work, &["commit", "-qm", "Say hello"]);
     assert_eq!(atelier(&work, "t1", &["submit"]).code, 0);
-    // Its reviewer weighs its Done when against the mission's Outcome.
+    // Its reviewer weighs its Ready for review against the mission's Outcome.
     let review = atelier(&work, "t2", &["review", &a]);
     assert_eq!(review.code, 0, "{}", review.stderr);
     assert!(
         review.stdout.contains(&format!(
             "\nThe Outcome of mission {mission}, which this item serves:\nEveryone is greeted.\n\
-             A Done when line that asks for more than that Outcome needs is not a box to tick: \
+             A Ready for review line that asks for more than that Outcome needs is not a box to tick: \
              record a `Shrink:` finding against the item that names the line.\n"
         )),
         "{}",
@@ -2579,7 +2586,7 @@ fn an_items_reviewer_weighs_its_done_when_against_the_missions_outcome_in_every_
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(
         run.stdout
-            .contains(&format!("{outcome}A Done when line {tail}")),
+            .contains(&format!("{outcome}A Ready for review line {tail}")),
         "{}",
         run.stdout
     );
@@ -2611,7 +2618,7 @@ fn an_items_reviewer_weighs_its_done_when_against_the_missions_outcome_in_every_
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(
         run.stdout.contains(&format!(
-            "{outcome}A Done when line that the commits since the last round's review add or \
+            "{outcome}A Ready for review line that the commits since the last round's review add or \
              change, and {tail}"
         )),
         "{}",

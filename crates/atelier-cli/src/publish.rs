@@ -5,7 +5,7 @@ use crate::{commands::Outcome, git, merge, prune, submission, RecordCommand};
 use anyhow::{bail, ensure, Context, Result};
 use atelier_core::git::{listing, names};
 use atelier_core::model::{Config, Named};
-use atelier_core::records::{allocate_id, normalize_markdown};
+use atelier_core::records::{allocate_id, normalize_markdown, CHECKLIST_HEADING};
 use atelier_core::{say::quoted, Repo};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -427,11 +427,14 @@ fn unfinished_item(repo: &mut Repo, dirty: &[String]) -> Result<Option<String>> 
             continue;
         }
         let item = repo.store().item(id)?;
-        for section in ["Done when", "Scope"] {
-            if item
-                .section(section)
-                .is_none_or(|text| text.trim().is_empty())
-            {
+        for (section, content) in [
+            (
+                CHECKLIST_HEADING,
+                item.checklist_section().map(|(_, text)| text),
+            ),
+            ("Scope", item.section("Scope")),
+        ] {
+            if content.is_none_or(|text| text.trim().is_empty()) {
                 return Ok(Some(format!(
                     "Write the {section} section in {path} before publishing the new item.\n"
                 )));

@@ -65,7 +65,7 @@ function ItemHold({ tie, page }: { tie: Tie; page: ItemPage | null }) {
       {page && page.done_when.length > 0 ? (
         <>
           <div className="hold-sub">
-            Done when <span className="tally">{ticked}/{page.done_when.length}</span>
+            Ready for review: <span className="tally">{ticked} of {page.done_when.length} ticked</span>
           </div>
           <ul className="ticks">
             {page.done_when.map((d, at) => (
