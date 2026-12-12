@@ -32,6 +32,18 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["reopening the session when refs move", "src/server.ts", "opened && opened.key === key ? opened.repo", "opened ? opened.repo"],
   ["an unknown configuration key", "src/config.ts", '  unknownKeys(raw, TOP, "the configuration", file)', ""],
   ["an embedding origin", "src/config.ts", "    if (!isOrigin(origin)) throw", "    if (false) throw"],
+  ["the read token for polling and projects", "src/threads.ts", "new Client(config.command, config.url, READ)", 'new Client(config.command, config.url, "orchestration:operate")'],
+  ["an operating token for a launch", "src/sessions.ts", "new Client(t3.command, t3.url, OPERATE, OPERATE_TTL)", 'new Client(t3.command, t3.url, "orchestration:read", OPERATE_TTL)'],
+  ["revoking the operating token", "src/sessions.ts", "    await client.close()\n", ""],
+  ["no operating token without the project", "src/sessions.ts", "  if (!project)\n    return refused(", "  if (false)\n    return refused("],
+  ["replacing a refused token once", "src/t3.ts", 'if ("refused" in posted) posted = await this.attempt(params)', ""],
+  ["revoking a refused token", "src/t3.ts", "      if (token) await this.revoke(token)\n      return { refused: `T3 Code refused", "      return { refused: `T3 Code refused"],
+  ["reopening a session T3 Code forgot", "src/t3.ts", "if (session !== null && (status === 400 || status === 404))", "if (false)"],
+  ["the token kept out of an issue error", "src/t3.ts", "auth session issue printed no token as JSON`", "auth session issue printed ${ran.stdout}`"],
+  ["revoking the token on stop", "src/main.ts", "  await desk.threads.close().catch(() => undefined)\n", ""],
+  ["a first look tells nothing", "src/news.ts", "const events = was ? this.compare(repo, was, missions) : []", "const events = this.compare(repo, was ?? { proposed: [], agreed: [] }, missions)"],
+  ["news kept across a restart", "src/news.ts", "this.state = loaded(path)", "this.state = loaded(null)"],
+  ["no news from a repository with an unread record", "src/server.ts", "const seen = await this.whole(name)\n        .then(() => this.read(", "const seen = await Promise.resolve()\n        .then(() => this.read("],
 ]
 
 const missed: string[] = []

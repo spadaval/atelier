@@ -252,9 +252,8 @@ describe("refusals", () => {
     const action = await post("/api/action", { [APP_HEADER]: "1", origin: "http://localhost:5173" })
     expect(action.status).toBe(501)
     expect(action.body.error).toContain("atelier-c63p")
-    const session = await post("/api/sessions", { [APP_HEADER]: "1" })
-    expect(session.status).toBe(501)
-    expect(session.body.error).toContain("atelier-78a5")
+    // A session with the header reaches the route, which needs a body naming the mission (t3.test.ts covers the rest).
+    expect((await post("/api/sessions", { [APP_HEADER]: "1" })).status).toBe(422)
     expect((await get(d, "/api/action", { headers: { [APP_HEADER]: "1" } })).status).toBe(405)
   })
 
@@ -299,7 +298,7 @@ describe("refusals", () => {
       const r = await get(configured, path)
       expect(r.status).toBe(200)
       expect(r.body.t3).toMatchObject({ reachable: false })
-      expect(r.body.t3.error).toContain("atelier-78a5")
+      expect(r.body.t3.error).toBe("T3 Code has not been polled yet.")
     }
   })
 })

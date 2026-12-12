@@ -621,9 +621,10 @@ round, and for each path or component an item to inspect and one to compare.
 `@atelier/core`, beside the Rust `atelier-desk`, which stays the installed
 service until atelier-k2if. It serves every `GET` route of
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
-`desk/src/api/`, which its code type-checks against. It does not act yet:
-`POST /api/action` (the stop) is atelier-c63p's and atelier-femt's, and
-`POST /api/sessions`, T3 Code's threads and the news are atelier-78a5's.
+`desk/src/api/`, which its code type-checks against, with T3 Code's threads
+joined to them, and starts planning sessions (`POST /api/sessions`). It
+does not act on records yet: `POST /api/action` (the stop) is atelier-c63p's
+and atelier-femt's.
 
 Build it and run it with the Rust service's configuration file:
 
@@ -637,11 +638,24 @@ dist/atelier-desk-next --config ~/.config/atelier-desk/config.toml
 the Rust service runs, give this one a copy of the file with another
 `listen` address. It serves until SIGINT or SIGTERM.
 
-It reads `caller`, `repos`, `roots`, `fetch_seconds`, `gh`, `listen`,
-`hosts`, `app` and `embed_origins` as the Rust service does. It accepts
-`state`, `url`, `[t3]` and `[notify]` so the same file loads, and ignores
-them for now: nothing here writes a stop's clone, sends a link or calls T3
-Code. A key neither service knows is refused.
+It reads every key the Rust service reads, as it does. Of `state` it uses
+only `news.json`, which it shares the Rust service's format for; nothing
+here writes a stop's clone yet. A key neither service knows is refused.
+
+T3 Code (`[t3]`) is read as the Rust service reads it
+(`docs/architecture/desk.md`, `GET /api/threads` and `POST /api/sessions`):
+`src/t3.ts` is the MCP client, `src/threads.ts` polls the live threads
+every 10 seconds and joins them to the records' identities, whole, and
+`src/sessions.ts` starts a planning thread. The token that only reads polls
+and finds the project; a token that may operate is issued for one launch,
+after the project is found, and revoked whether or not it worked. A token
+lives in a private field that printing and JSON leave out, and no error,
+log line or response quotes what the `t3` command printed. Stopping the
+service revokes the token it holds. `src/news.ts` keeps the news of plans
+proposed and merged in `<state>/news.json` and runs `[notify] command` for
+each piece, after each round of fetches; a repository with a record that
+does not read is not looked at in that round, so the record reading again
+is not news.
 
 It acts as the configured `caller`, never as a value from a request, and
 has no sign-in, as the Rust service has none: anyone who reaches its
@@ -667,9 +681,9 @@ Where it differs from the Rust service on purpose:
   core decides (atelier-vl73), so the launch and motion pages do not offer
   it as ready. A condition's and a need's wording is core's.
 - Times end in `Z`, not `+00:00`.
-- T3 Code reads as unavailable. With no `[t3]` table, `t3.error` is the
-  Rust service's; with one, it names atelier-78a5. The thread lists are
-  empty, `GET /api/thread` answers 404 and `news` is empty.
+- A news event's `at` ends in `Z` too, and a planning thread's
+  `clientRequestId` uses a high-resolution clock rather than nanoseconds
+  since the epoch.
 - `can_stop` is always false; `stop_commands` still say how to stop a
   mission by hand.
 - An item's `ready` is null, and an item review's post-approval comparison
@@ -683,7 +697,11 @@ Where it differs from the Rust service on purpose:
   pages still read, where the Rust service failed them too.
 
 Its tests (`packages/desk/test/`) run on Git repositories built from
-scratch, with a forge answered from memory. `bun test/controls.ts`, from
+scratch, with a forge answered from memory and a stand-in for T3 Code
+(`test/t3-stand-in.ts`: an MCP server on a loopback port and a `t3` command
+that records what it issues and revokes). No test calls the real T3 Code.
+Every response and console line of `test/t3.test.ts`, and the service's
+own output run as a process, is checked for the token. `bun test/controls.ts`, from
 `packages/desk`, removes each guard in turn and fails unless a test fails
 without it; CI's `ts` job runs both. CI's `extension` job runs the T3
 extension's tests against this service (`ATELIER_DESK`) after its run

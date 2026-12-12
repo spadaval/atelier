@@ -6,6 +6,7 @@
 import { ConfigProblem, loadConfig } from "./config.ts"
 import { GitHubForge } from "./forge.ts"
 import { Desk, keepFetching } from "./server.ts"
+import { keepPolling } from "./threads.ts"
 
 declare const ATELIER_DESK_BUILT_FROM: string | undefined
 
@@ -42,9 +43,13 @@ for (const s of servers) {
   console.error(`atelier-desk-next: built from ${desk.options.builtFrom}, serving on http://${host}:${s.port}`)
 }
 const stopFetching = keepFetching(desk)
-const stop = () => {
+const stopPolling = keepPolling(desk.threads)
+const stop = async () => {
   stopFetching()
+  stopPolling()
   for (const s of servers) s.stop(true)
+  // Stopping revokes the T3 Code session the Desk holds.
+  await desk.threads.close().catch(() => undefined)
   process.exit(0)
 }
 process.on("SIGINT", stop)

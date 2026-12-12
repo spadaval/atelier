@@ -31,9 +31,9 @@ export interface Config {
   readonly hosts: readonly string[]
   readonly app: string | null
   readonly embedOrigins: readonly string[]
-  /** Read and kept, so a Rust configuration loads; this service does not call T3 Code yet (atelier-78a5). */
+  /** How to reach T3 Code; without it the Desk makes no call to T3 Code. */
   readonly t3: T3Config | null
-  /** Read and kept; news and notification are atelier-78a5's. */
+  /** How the human is told of news; without it the inbox lists the news and nothing is sent. */
   readonly notify: { readonly command: readonly string[] } | null
 }
 
