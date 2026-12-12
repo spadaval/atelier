@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-g9pl
 title: Refuse a record operation while the checkout is in the middle of a merge, rebase or cherry-pick
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -35,7 +35,7 @@ A record operation now refuses, before it builds anything, when a checkout has i
 
 The guard is `refuseUnfinished` in `ts/packages/core/src/commit.ts`, called from `commitChange`, which every operation that commits goes through. It fails with `WriteRefused` reason `unfinished`. The message names the checkout, the branch, the operation and the commands that finish or abort it. For a merge it reads: `<checkout> has backlog/x in the middle of a merge, so nothing was written; finish it with git commit or abort it with git merge --abort, then repeat the command`, with each command in backticks. A bisect is told to end with `git bisect reset`.
 
-A rebase and a bisect detach HEAD, so `git worktree list` does not show the branch for them. The guard reads the branch from Git's own state instead: `rebase-merge/head-name` or `rebase-apply/head-name` for a rebase, `BISECT_START` for a bisect. A cherry-pick or revert of several commits, or one made with `--no-commit`, can leave no `CHERRY_PICK_HEAD` or `REVERT_HEAD`, so the guard also reads `sequencer/todo` (added in round 2 for finding 1-zr0w.1). Operations can nest, as a cherry-pick on the detached HEAD of a bisect, so the guard lists every unfinished operation in a checkout and refuses if any of them holds the branch, naming the innermost that does (round 3, finding 2-5jl4.2). Only checkouts that have the branch out or are detached are inspected, one `git rev-parse --absolute-git-dir` each.
+A rebase and a bisect detach HEAD, so `git worktree list` does not show the branch for them. The guard reads the branch from Git's own state instead: `rebase-merge/head-name` or `rebase-apply/head-name` for a rebase, `BISECT_START` for a bisect. A cherry-pick or revert of several commits, or one made with `--no-commit`, can leave no `CHERRY_PICK_HEAD` or `REVERT_HEAD`, so the guard also reads `sequencer/todo` (added in round 2 for finding 1-zr0w.1). Operations can nest, as a cherry-pick on the detached HEAD of a bisect, so the guard lists every unfinished operation in a checkout and refuses if any of them holds the branch, naming the innermost that does (for round 2's finding 2-5jl4.2). Only checkouts that have the branch out or are detached are inspected, one `git rev-parse --absolute-git-dir` each.
 
 Evidence:
 
