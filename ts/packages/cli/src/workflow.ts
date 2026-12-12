@@ -2,7 +2,7 @@
 // `brief` and `validate` can run project code, and only an extension the
 // base's policy names and this clone trusts.
 import { Effect } from "effect"
-import type { Session } from "@atelier/core"
+import type { OrientationGuidance, Session } from "@atelier/core"
 import {
   type Contribution,
   type ExtensionState,
@@ -163,27 +163,41 @@ export interface Pointer {
 const SEAT_WORDS: Record<Seat, string> = { implementer: "implementer", reviewer: "reviewer", lead: "lead", planner: "planner", unassigned: "with no record yet" }
 
 /**
- * Where each seat's guidance is, under the base's workflow: lines for the
- * text that `status` and the lifecycle commands print after they act. They
- * read the policy's Markdown only and never import an extension. A policy
- * that cannot be read is said, not hidden, and never fails the command.
+ * Where each seat's guidance is, under the base's workflow, as commands to run
+ * as printed, keeping a workflow the caller chose. `status --json` carries
+ * this value and `pointerLines` words it. It reads the policy's Markdown only
+ * and never imports an extension. A policy that cannot be read is an `error`,
+ * said, not hidden, and never fails the command.
  */
-export function pointerLines(s: Session, wanted: readonly Pointer[], flag?: string): Effect.Effect<string[]> {
+export function guidancePointers(s: Session, wanted: readonly Pointer[], flag?: string): Effect.Effect<OrientationGuidance | null> {
   return Effect.gen(function* () {
-    if (!wanted.length) return []
+    if (!wanted.length) return null
     const base = s.view.base
-    if (!base) return []
+    if (!base) return null
     const policy = yield* readPolicy(s.git, base.tip)
     const { workflow, from } = yield* selected(policy, flag)
-    // Each line is a whole command to run as printed, keeping a workflow the caller chose.
     const chosen = flag === undefined ? "" : ` --workflow ${workflow}`
-    const lines = wanted.flatMap((p) => {
+    const seats = wanted.flatMap((p) => {
       const at = pointers(policy, workflow, p.seat)
       if (!at.length) return []
-      const who = p.seat === "unassigned" ? "To take a role with no record yet (atelier-next guide lists every one)" : `As ${SEAT_WORDS[p.seat]}${p.id ? ` of ${p.id}` : ""}`
       const brief = p.seat === "reviewer" && p.id ? [`atelier-next brief ${p.id}${chosen}`] : []
-      return [`  ${who}:`, ...[...brief, ...at.map((a) => `atelier-next guide ${a}${chosen}`)].map((c) => `    ${c}`)]
+      return [{ seat: p.seat, id: p.id ?? null, commands: [...brief, ...at.map((a) => `atelier-next guide ${a}${chosen}`)] }]
     })
-    return lines.length ? [`Guidance, from the ${workflow} workflow (${from}):`, ...lines] : []
-  }).pipe(Effect.catch((e: unknown) => Effect.succeed([`Guidance could not be read: ${e instanceof Error ? e.message : String(e)}`])))
+    return { workflow, from, seats } satisfies OrientationGuidance
+  }).pipe(Effect.catch((e: unknown) => Effect.succeed({ error: e instanceof Error ? e.message : String(e) } satisfies OrientationGuidance)))
+}
+
+/** The text that `status` and the lifecycle commands print after they act: `guidancePointers` in words. */
+export function pointerLines(s: Session, wanted: readonly Pointer[], flag?: string): Effect.Effect<string[]> {
+  return guidancePointers(s, wanted, flag).pipe(Effect.map(renderGuidance))
+}
+
+export function renderGuidance(g: OrientationGuidance | null): string[] {
+  if (!g) return []
+  if ("error" in g) return [`Guidance could not be read: ${g.error}`]
+  const lines = g.seats.flatMap((p) => {
+    const who = p.seat === "unassigned" ? "To take a role with no record yet (atelier-next guide lists every one)" : `As ${SEAT_WORDS[p.seat as Seat]}${p.id ? ` of ${p.id}` : ""}`
+    return [`  ${who}:`, ...p.commands.map((c) => `    ${c}`)]
+  })
+  return lines.length ? [`Guidance, from the ${g.workflow} workflow (${g.from}):`, ...lines] : []
 }

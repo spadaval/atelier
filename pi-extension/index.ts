@@ -11,12 +11,12 @@ import {
   HANDOFF_TOOL,
   groundTruth,
   guardEvent,
-  ledMissionFromStatus,
   readVerdict,
-  roleFromStatus,
   run,
   sessionName,
-  type Role,
+  standingFromOrientation,
+  standingFromText,
+  type Standing,
 } from "./lib.ts";
 import { itemStatus, logFile, size, write } from "./log.ts";
 
@@ -37,23 +37,39 @@ const text = (value: string) => ({ content: [{ type: "text" as const, text: valu
 
 export default function (pi: ExtensionAPI) {
   let status = "";
-  let role: Role = null;
+  let standing: Standing | null = null;
+  // The branch the checkout had when `standing` was read: the role depends on it.
+  let readOn: string | null = null;
+
+  const currentBranch = async (ctx: ExtensionContext) =>
+    (await run("git", ["branch", "--show-current"], { cwd: ctx.cwd, timeoutMs: 5000 })).stdout.trim();
   let greeted = false;
   let turns = 0;
 
   const tracked = (ctx: ExtensionContext) => existsSync(join(ctx.cwd, ".atelier"));
 
+  // Who the thread is, its role and its checkout's record come from `status --json`.
+  // The text is what the model is shown. A tracker with no `--json` (the Rust
+  // `atelier` until cutover) refuses it, and the facts are read from the text.
   async function readStatus(ctx: ExtensionContext) {
+    const branch = await currentBranch(ctx);
+    readOn = branch;
+    const json = await run("atelier", ["status", "--json"], { cwd: ctx.cwd });
+    const structured = json.code === 0 ? standingFromOrientation(json.stdout) : null;
     const result = await run("atelier", ["status"], { cwd: ctx.cwd });
     status = result.code === 0 ? result.stdout.trim() : "";
-    role = roleFromStatus(status);
+    if (structured) {
+      standing = structured;
+      return;
+    }
+    standing = standingFromText(status, branch, process.env.T3CODE_THREAD_ID);
   }
 
   async function truth(ctx: ExtensionContext): Promise<string> {
-    const branch = (await run("git", ["branch", "--show-current"], { cwd: ctx.cwd })).stdout.trim();
-    const led = ledMissionFromStatus(status, process.env.T3CODE_THREAD_ID);
+    if (!standing) return "";
+    const led = standing.ledMission;
     const shown = led ? (await run("atelier", ["show", led], { cwd: ctx.cwd })).stdout : "";
-    return groundTruth(ctx.cwd, branch, led, shown);
+    return groundTruth(ctx.cwd, standing, led, shown);
   }
 
   async function remind(ctx: ExtensionContext, why: string) {
@@ -78,7 +94,7 @@ export default function (pi: ExtensionAPI) {
   const started = new Map<string, { at: number; argBytes: number }>();
   const log = (ctx: ExtensionContext, event: string, fields: Record<string, unknown>) => {
     try {
-      write(logFile(ctx.sessionManager?.getSessionFile?.()), event, { thread: process.env.T3CODE_THREAD_ID, ...fields });
+      write(logFile(ctx.sessionManager?.getSessionFile?.()), event, { thread: standing?.caller ?? process.env.T3CODE_THREAD_ID, ...fields });
     } catch {
       // Logging never disturbs the run.
     }
@@ -145,9 +161,12 @@ export default function (pi: ExtensionAPI) {
     log(ctx, "settled", {
       aborted: (event as { aborted?: boolean }).aborted === true,
       branch,
-      role,
-      itemStatus: itemStatus(ctx.cwd, branch),
-      ledMission: ledMissionFromStatus(status, process.env.T3CODE_THREAD_ID),
+      // As the last status read them; null before the first.
+      statusSource: standing?.source ?? null,
+      role: standing?.role ?? null,
+      item: standing?.item ?? null,
+      itemStatus: itemStatus(ctx.cwd, standing?.item ?? null),
+      ledMission: standing?.ledMission ?? null,
       pendingMessages: ctx.hasPendingMessages?.() ?? null,
       context: ctx.getContextUsage?.() ?? null,
     });
@@ -174,7 +193,10 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
-    if (tracked(ctx) && role === "reviewer" && FILE_CHANGE_TOOLS.has(event.toolName)) {
+    // A checkout switched by any means since status was read may belong to another
+    // record, where the thread has another role: read status again first.
+    if (tracked(ctx) && FILE_CHANGE_TOOLS.has(event.toolName) && (await currentBranch(ctx)) !== readOn) await readStatus(ctx);
+    if (tracked(ctx) && standing?.role === "reviewer" && FILE_CHANGE_TOOLS.has(event.toolName)) {
       return {
         block: true,
         reason:

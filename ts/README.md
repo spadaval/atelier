@@ -87,8 +87,9 @@ A command exits 0 when it acted, 1 when it was refused (nothing changed; with
 `--json`, `{refused, conditions}`), and 2 on a usage error. `submit` prints the
 reviewer's task as `Task: <line>`: give that line, and nothing else, to a
 thread that did not write the change. `status` names each role in the words
-the session hooks and Pi's extension read (`You are the implementer of <id>`,
-`You are the reviewer of <id>`, `You lead mission <id>: <title>`).
+the session hooks read (`You are the implementer of <id>`, `You are the
+reviewer of <id>`, `You lead mission <id>: <title>`). Pi's extension reads
+`status --json` instead, and those words only from the Rust tracker.
 
 Comparisons, read-only. Each source repository is mirrored into a temporary
 directory first:
@@ -135,10 +136,15 @@ interpret records themselves.
   base copy wins, then the copy on its own unmerged branch, then the base,
   then the first branch that adds it (proposed). A started record on the base
   reads as done.
-- `work.orient(caller)` returns an `Orientation`
-  (`schema: "atelier.orientation"`, `version: 1`): what the caller holds,
+- `work.orient(caller, checkout?)` returns an `Orientation`
+  (`schema: "atelier.orientation"`, `version` as below): what the caller holds,
   reviews and leads, what can start, what cannot and why, what waits on a
-  human, what other threads hold, what is proposed, and problems.
+  human, what other threads hold, what is proposed, and problems. Given the
+  caller's checkout, `checkout` is its branch and the record that branch
+  belongs to (`work.ofBranch`); otherwise null. `guidance` is null from the
+  model; `atelier-next status --json` fills it with the commands its text
+  prints under `Guidance`, per role: `{ workflow, from, seats: [{ seat, id,
+  commands }] }`, or `{ error }` when the policy cannot be read.
 - `work.entry(id, caller)` is one item as an `Entry`. `readiness` says whether
   an open item can start (`startable`, `needs human`, `blocked`,
   `mission inactive`, `proposed`, `branch exists`). `next` is the caller's
@@ -205,8 +211,11 @@ round in review and its reviewer, also `Entry.round` and `Entry.reviewer`),
 | CLI `finished`, `heldReview` (`cli/src/main.ts`) | `isFinished`, `work.reviewsHeld` (done here) |
 | branch-to-record lookups (`branchItem`, `validate`'s, Desk's `endsWith(row.id)`) | `work.ofBranch` |
 
-Bump `ORIENTATION_VERSION` for any change a client could notice. It is 5:
-version 5 added `waitsOnHuman` and `ended` to each `Entry`, `begun` to each
+Bump `ORIENTATION_VERSION` for any change a client could notice. It is 6:
+version 6 added `checkout` (the caller's branch and its record, by the
+configured prefix) and `guidance` (the guidance pointers as runnable
+commands), so a client reads identity, role and the checkout's record without
+parsing text or branch names (atelier-3dnm). Version 5 added `waitsOnHuman` and `ended` to each `Entry`, `begun` to each
 `MissionSummary` and `agreed` to the `mission not open` condition; `next` is
 null for an item waiting on a person, `start` lists a proposal as unmet, a
 needs-human decision is listed while the item is unfinished, and a branch-only
