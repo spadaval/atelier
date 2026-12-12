@@ -94,3 +94,12 @@ For atelier-k2if, in addition to the earlier "For atelier-k2if" lines in this fi
 - `setup` is not in the end-to-end test (`ts/packages/cli/test/e2e.test.ts`); the rehearsal must cover it.
 - Known limits to list in the upgrade notes: merge on Linux and macOS only; an untracked file under `.atelier/` or one the merge would overwrite is refused; a hand-written item from a finding without the "Taken from deferred finding" line is not tied to it; a claim pushed between the merge's reread and the forge's merge call is not seen; the Desk page has no retry button for a pending stop; an answer on a backlog branch gets no pull request; any local process can act as the human (atelier-kmb9, a human decision).
 - One intermittent delivery test failure seen during atelier-65c9 was never identified and did not recur in 11 runs. The `extension` job timed out once (`thread-b scanned`) and passed on rerun. Report either if it comes back.
+
+## 2026-12-12, the cutover split
+
+atelier-k2if's implementer split it: atelier-43ls (build, install command, release workflow without tagging), atelier-dmqp (client fallbacks), atelier-b5ms (port or drop each remaining Rust behaviour, evals, controls), atelier-nuag (the Cargo merge checks, done), atelier-zsqd (remove the Rust workspace), atelier-wlkl (reconcile Rust-era backlog items). atelier-k2if keeps the rehearsal, evidence, upgrade notes and the comparison with atelier-vl73's cases, and waits on atelier-zsqd.
+
+Rulings:
+
+- atelier-zmho (rewrite the Agent Factory skill and the workflow parts of `AGENTS.md` for the Bun commands) leaves the mission and waits on atelier-en75. The skill is linked from this repository into every project on the host, and the hosts run 0.10.0 until a human installs the new tool, which this mission may not do. Until then the skill and `AGENTS.md` keep the commands 0.10.0 accepts. The mission's Result lists this as not done.
+- Where the Bun tool's commands differ from the forms the current skill names (`start --mission`, `start --backlog`, `new` printing the commit command), atelier-43ls accepts the old form when it means the same thing and otherwise refuses it naming the replacement. No silent difference.
