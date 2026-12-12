@@ -123,6 +123,7 @@ export type Reason =
   | "conflict"
   | "moved"
   | "invalid records"
+  | "unfinished"
   | "validator"
 
 export function refusal(reason: Reason, resolver: Resolver, message: string, decision = false): Condition {

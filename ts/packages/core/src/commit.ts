@@ -194,7 +194,7 @@ function refuseDirty(path: string, parent: string, files: readonly FileChange[])
  * a rebase or bisect would reset the branch over it when it finished. A rebase and a bisect detach HEAD, so
  * their branch is read from Git's state for them, not from the worktree list.
  */
-function refuseUnfinished(trees: readonly { path: string; branch: string | null }[], branch: string) {
+export function refuseUnfinished(trees: readonly { path: string; branch: string | null }[], branch: string) {
   return Effect.gen(function* () {
     for (const t of trees) {
       if (t.branch !== null && t.branch !== branch) continue

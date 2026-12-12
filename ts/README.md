@@ -520,14 +520,19 @@ it when a merge ends, killed or not:
    that checkout's `index.lock` so no Git command there switches branches
    meanwhile. A file that would be overwritten refuses before the base moves.
    A journal in the common Git directory records the move until the checkout
-   has the files. The merged branch is
-   deleted unless a checkout holds work on it. A clean checkout of it is left
+   has the files. A checkout that has the base or the branch in the middle of
+   a merge, rebase, cherry-pick, revert or bisect holds the merge, and no
+   override passes it. The merged branch is deleted unless a checkout holds
+   work on it. A clean checkout of it is left
    detached at the merged head.
 
 A refusal writes nothing. Run again after an interruption, `merge` removes a
-merge checkout that a dead process left, brings the base's checkout to the
-files of a move the journal records (keeping work done since, or refusing
-while work is in the way), and finishes the cleanup of an Atelier branch that already landed; it never
+merge checkout that a dead process left, and judges what the base's checkout
+holds after a move the journal records. Nothing staged against HEAD means
+there is nothing to finish. The index exactly as the kill left it, before
+the new index was being installed, is brought to the merged files. Anything
+else refuses untouched and names the `git restore` that settles it. Then it
+finishes the cleanup of an Atelier branch that already landed; it never
 deletes any other branch. Exit status is 0 when it merged or had nothing
 left to do, 1 for a refusal, and 3 when another live merge holds the lock.
 
