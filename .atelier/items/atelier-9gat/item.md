@@ -18,16 +18,15 @@ created_at: 2026-12-12T03:52:38.268091834Z
 
 ## Goal
 
-Keep the human view of decisions and progress working on the same model as the CLI.
+Keep the human view of decisions and progress working on the same model as the CLI. This item is the first slice: a read-only Desk service in TypeScript and Effect on `@atelier/core`, which the existing Desk app and T3 extension use unchanged. The other slices are atelier-78a5 (T3 Code threads, sessions and news), atelier-c63p (human actions, record half), atelier-femt (the stop's forge half) and atelier-uzmq (client corrections). Pi and the `status --json` pointers are a separate item, filed by the lead.
 
 ## Done when
 
-- [ ] Replace the Rust Desk service with TypeScript and Effect using the common model. Verify project, mission, item, review and decision views against real Git fixtures, including invalid and changing data.
-- [ ] Preserve supported human actions, T3 integration and the existing clients. Test authority and failure cases and exercise the Desk and extension on the new backend.
-- [ ] Document how to run the replacement. Account for existing service configuration, privacy and session handling.
-- [ ] Test a stop request through to record and forge state, human questions and unresolved decisions. Preserve the pages needed by installed clients until atelier-yy4j is resolved.
-- [ ] Desk, the T3 extension and Pi take plan standing, next actions, how an item ended, proposals and branch ownership from the shared model (atelier-vl73) instead of deriving them. Desk no longer says a plan proceeds without the human's go-ahead, T3 says merged only where a merge is established, a proposal on a backlog branch shows its reason, and Pi reads identity and role from structured output.
+- [ ] A TypeScript and Effect Desk service (`ts/packages/desk`, built as `ts/dist/atelier-desk-next`) reads the Rust service's configuration file and serves every GET route the Desk app and the T3 extension call, in the shapes of `desk/src/api/`, from `@atelier/core`. It keeps the Host check, the app's files and the embedded mode, so the pages installed clients need are still served until atelier-yy4j is resolved. It reports T3 Code as unavailable, and refuses `POST /api/action` and `POST /api/sessions` with a message naming atelier-c63p and atelier-78a5.
+- [ ] Contract tests on real Git fixtures cover the project, mission, item, review and decision views: proposed records on branches, a record that does not read, a repository that does not open, and refs that move between two requests, with the response rebuilt and no restart.
+- [ ] The T3 extension's test suite passes against the new service in CI (`ATELIER_DESK`), beside its run against the Rust service. The Desk app's tests still pass.
+- [ ] `ts/README.md` and `docs/architecture/desk.md` say how to run the replacement, which configuration keys it reads and which it ignores for now, how it keeps a request's values off command lines, and that it acts as the configured caller with no sign-in, as the Rust service does.
 
 ## Scope
 
-Keep a working client while switching servers. Coordinate client contracts with the lead.
+Reading only. The Rust service stays installed and in CI until atelier-k2if. No change to the Desk app or the extension. Coordinate shared files (core's exports, `ts/package.json`, `bun.lock`, CI) with atelier-2463 by keeping edits small and additive.
