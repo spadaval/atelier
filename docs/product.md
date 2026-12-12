@@ -368,7 +368,7 @@ on a backlog branch. Item updates can travel on any merging Atelier branch.
 | `drop <id> --reason` | Drops an open or started item, or settles a done item's deferred finding, on any merging Atelier branch. Drop an agreed mission on a backlog branch and a proposed mission on its own branch. |
 | `close <id>` | Ends an agreed mission whose items are all done or dropped and whose Result is written. With a result text, ends an open item that has no files to change. |
 | `publish [<command>]` | From any checkout, run `lead`, `set`, `drop` or `close <item> '<result>'` in a private backlog worktree and land through `merge`. On a backlog branch, bare `publish` commits and lands authored records, including batches, `new`, `new --from` and `close <mission>` after writing Result. Follow the printed `publish --resume <branch>` after an interrupted landing. |
-| `submit` and `merge` on a mission's or a backlog branch | As for an item: `submit` pushes the branch and opens its pull request, and `merge` merges it once it has what it needs, then deletes it. A merge that drops a started item also closes that item's pull request. |
+| `submit` and `merge` on a mission's or a backlog branch | As for an item: `submit` pushes the branch and opens its pull request, and `merge` merges it once it has what it needs, then deletes it. A merge that drops a started item also closes that item's pull request. The Bun build refuses `submit` here: push a mission's branch and have two independent threads run `review <mission>`; on a backlog branch use `publish`. |
 
 Agents edit the Markdown body of a record directly. They never hand-edit front
 matter; `set` and the status commands write it.

@@ -14,7 +14,7 @@ it.
 
 - **Live in CI: nothing.** CI builds no Rust, so no test there calls a Rust
   `atelier`.
-- **Replayed in CI on every change:** the fixture comparison below, against
+- **Replayed whenever CI's `ts` job runs:** the fixture comparison below, against
   Rust's answers recorded in `fixture-baseline.json`.
 - **Live by hand:** `scripts/compare.ts` on a mirror of a real repository,
   and any test file run with `ATELIER_BASELINE` set, against a Rust binary
@@ -62,7 +62,7 @@ reviewer while in review (`review held by`, `no reviewer yet`), the time
 since it was approved and the branch it is on. The comparison has never
 read them.
 
-## The fixture comparison, still run on every change
+## The fixture comparison, replayed whenever CI's `ts` job runs
 
 `packages/core/test/baseline.test.ts` builds one synthetic repository that
 holds every case the reader distinguishes and compares, item by item, what
@@ -90,8 +90,8 @@ item is shown only by the control test, which also shows a blocker
 difference and a label difference reported.
 
 The record's answers are Rust's output verbatim, except that each
-fixture's temporary directory reads `<fixture>`; the comparison reads only
-IDs and statuses from them. A fixture change that asks Rust something the
+fixture's temporary directory reads `<fixture>`; the comparison reads the fields
+listed under What a comparison compares above. A fixture change that asks Rust something the
 record does not hold fails the test with a message saying so. Two control
 tests in the same file show that a disagreeing baseline and an unsound
 next action are reported.
@@ -168,7 +168,7 @@ bun scripts/compare.ts --baseline "$(command -v atelier)" <a checkout>
 `scripts/history.ts` (every historical revision reads) and
 `scripts/replay.ts` (every recorded verdict replays through the rule
 `verdict` uses, and each deliberate mutation is refused) read Git alone, and
-`packages/core/test/lifecycle.test.ts` runs `replay` on every change. The
+`packages/core/test/lifecycle.test.ts` runs `replay` whenever CI's `ts` job runs. The
 Agent Factory evals' replay cases build their fixtures from this
 repository's history with `git archive`, so CI's `evals` job checks out the
 full history.

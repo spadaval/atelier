@@ -215,7 +215,7 @@ drop`.
 
 `atelier merge` merges an approved item. An approval survives code edits and
 merges of the base made after it, since CI and the merge checks still run on
-the head, and `merge` and `atelier show` list what changed since the
+the head; `git diff <reviewed commit> <branch>` shows what changed since the
 approval for a later look. What it does hold is a change to the item's Goal,
 Done when or Scope since the approval, an unticked Done when line, and a
 condition of a conditional approval with no later commit that fixes it. It
@@ -243,12 +243,14 @@ specification](docs/product.md#components) has the rules. This repository
 carries descriptors for its own six parts and turns them on with
 `atelier-oz72`.
 
-### Rules are nudges, and every one can be skipped on purpose
+### Rules are nudges, and a lead or the human can skip some on purpose
 
 Git hooks guard the rules where the action happens: pre-commit validates
-each record a commit changes, pre-push keeps the base to merges, and
-post-checkout prints `status` for the branch just switched to. Any rule a hook or a command applies can be passed
-with a reason, which is printed and recorded:
+each record a commit changes, and pre-push keeps the base to merges. A
+mission's lead or the human can pass some rules with a reason, which is
+printed and recorded. Some cannot be passed this way, such as the human's
+go-ahead for a plan; [the lead's override](ts/README.md#the-leads-override)
+says which. For example:
 
 ```console
 $ ATELIER_SKIP="the reviewer is down and the human said to merge" atelier merge
