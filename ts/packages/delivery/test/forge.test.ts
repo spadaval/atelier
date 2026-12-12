@@ -9,7 +9,7 @@ import { Effect } from "effect"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ForgeError, Git, GitHubForge, claim, close, drop, takeFinding, file, githubRepository, itemPath, openReview, submit, verdict } from "@atelier/core"
-import { type Merged, catchUp, fetchBranches, judgeCi, merge, pullRequestText, share } from "../src/index.ts"
+import { type Merged, catchUp, fetchBranches, judgeCi, merge, prune, pullRequestText, share } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody } from "../../core/test/harness.ts"
 import { FakeGitHub } from "./fake-forge.ts"
@@ -414,6 +414,31 @@ describe("reading the forge again", () => {
 })
 
 describe("after the merge, and while it waits", () => {
+  test("the forge's merge, first and when run again, ends by deleting every other landed local branch, after the base caught up (atelier-65c9)", async () => {
+    const { f, gh } = forged()
+    const b = await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
+    gh.run("t-b", b, "completed", "success")
+    await landed(f, gh, IMPL, "t-b")
+    // A local copy of the landed branch, as another clone's fetch or an older tool leaves it.
+    f.git("branch", "t-b", b)
+    const a = await approved(f, "t-a", { "ok.txt": "ok\n", "a.txt": "A\n" })
+    gh.run("t-a", a, "completed", "success")
+    const m = await landed(f, gh, IMPL, "t-a")
+    expect(m.cleanup).toContain("Deleted landed local branch t-b.")
+    expect(m.cleanup.at(-1)).toBe("Deleted landed local branch t-b.")
+    expect(m.cleanup.indexOf("Brought master up to origin/master at " + gh.tip("master")!.slice(0, 12) + ".")).toBeGreaterThanOrEqual(0)
+    expect(f.git("branch", "--list", "t-b")).toBe("")
+    // Run again after the forge merged, the merge only cleans up, and that cleanup ends the same way.
+    f.git("branch", "t-b", b)
+    f.git("branch", "t-a", a)
+    const r = await attempt(f, gh, IMPL, "t-a")
+    if (!r.ok) throw new Error(r.message)
+    expect(r.value.said).toBe("t-a has already merged into master.")
+    expect(r.value.cleanup.at(-1)).toBe("Deleted landed local branch t-b.")
+    expect(f.git("branch", "--list", "t-b")).toBe("")
+    expect(f.git("rev-parse", "master")).toBe(gh.tip("master")!)
+  })
+
   test("a branch that landed only in this clone is not deleted on the forge, and a local base with its own commits is never moved back", async () => {
     const { f, gh } = forged()
     const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
@@ -499,6 +524,33 @@ describe("round 1's findings", () => {
     f.remove("private.txt")
     const again = await attempt(f, gh, IMPL, "t-a")
     expect(again.ok && f.git("rev-parse", "master")).toBe(gh.tip("master")!)
+  })
+
+  test("a branch the forge merged stays while the catch-up leaves the local base behind, so the rerun can finish; prune keeps it and a checkout of it too (atelier-65c9)", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n", "private.txt": "new tracked content\n" })
+    gh.run("t-a", head, "completed", "success")
+    writeFile(f.dir, ".git/info/exclude", "private.txt\n")
+    writeFile(f.dir, "private.txt", "existing local data\n")
+    const m = await attempt(f, gh, IMPL, "t-a")
+    if (!m.ok) throw new Error(m.message)
+    expect(m.value.cleanup.join("\n")).toContain("its checkout holds private.txt")
+    expect(m.value.cleanup).not.toContain("Deleted landed local branch t-a.")
+    expect(f.git("rev-parse", "t-a")).toBe(head)
+    // The forge's base holds it, so the base every command reads does, but the local base does not yet.
+    const wt = `${f.dir}-wt-at-head`
+    f.git("worktree", "add", "-q", "--detach", wt, head)
+    const p = await Effect.runPromise(prune(f.dir, { apply: true, home: `${f.dir}-home` }))
+    expect(p.branches.find((b) => b.branch === "t-a")?.kept).toBe("no evidence of a landed Atelier branch")
+    expect(p.worktrees.find((w) => w.path.endsWith("-wt-at-head"))?.kept).toBe("HEAD is outside the base history")
+    expect(f.git("rev-parse", "t-a")).toBe(head)
+    // Moved aside, the rerun catches up, and then the branch goes.
+    f.remove("private.txt")
+    const again = await attempt(f, gh, IMPL, "t-a")
+    if (!again.ok) throw new Error(again.message)
+    expect(f.git("rev-parse", "master")).toBe(gh.tip("master")!)
+    expect(f.git("branch", "--list", "t-a")).toBe("")
+    f.git("worktree", "remove", wt)
   })
 
   test("a merge without a forge never overwrites an ignored file either; moved aside, it lands (1-2jte.1)", async () => {
