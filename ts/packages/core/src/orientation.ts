@@ -6,11 +6,12 @@ import { ItemFacts, MissionFacts, type ItemDir, type MissionDir } from "./findin
 import * as md from "./markdown.ts"
 import { type ItemStatus, type MissionStatus, type Priority, PRIORITY_ORDER, type Problem, findingKey, reviewKey } from "./records.ts"
 import { type Located, type RepositoryView, counted, countedMission, itemProposed, missionProposed } from "./repository.ts"
+import { type GoAheadCheck, type PlanStanding, proposalStanding } from "./standing.ts"
 
 export const NEEDS_HUMAN = "needs-human"
 export const ORIENTATION_SCHEMA = "atelier.orientation"
 /** Bumped on any change a client could notice. */
-export const ORIENTATION_VERSION = 3
+export const ORIENTATION_VERSION = 4
 
 /** Why an open item can or cannot start, in the order they are checked. */
 export type Readiness = "startable" | "needs human" | "blocked" | "mission inactive" | "proposed" | "branch exists"
@@ -54,6 +55,8 @@ export interface Entry {
   readonly decisions: readonly OpenDecision[]
   /** Lines of Responses that do not read. */
   readonly malformed: readonly string[]
+  /** For a done item: its deferred findings nobody has taken into an item or dropped, named `<item>/<finding>`. */
+  readonly deferred: readonly { readonly finding: string; readonly title: string }[]
 }
 
 export interface MissionSummary {
@@ -100,7 +103,7 @@ export interface PlanReviewHeld {
 
 export interface Planned {
   readonly mission: MissionSummary
-  /** Round 1 verdicts given, of the two a plan needs. */
+  /** Independent round 1 verdicts given, of the two a plan needs. */
   readonly firstRoundVerdicts: number
   /** Plan reviews opened and not finished, with their holders. */
   readonly pending: readonly { review: string; reviewer: string | null }[]
@@ -108,6 +111,8 @@ export interface Planned {
   readonly unanswered: readonly { finding: string; title: string }[]
   /** What the plan waits on next, as a command where there is one. */
   readonly next: { readonly message: string; readonly command: string | null }
+  /** The plan's standing, as `authorizePlan` reads it; its go-ahead is `unchecked` where the Work was read without Git checks. */
+  readonly standing: PlanStanding
 }
 
 export interface Orientation {
@@ -135,6 +140,8 @@ export interface Orientation {
   readonly started: readonly Entry[]
   readonly proposed: { readonly items: readonly Entry[]; readonly missions: readonly MissionSummary[] }
   readonly missionsInProgress: readonly MissionSummary[]
+  /** Deferred findings of done items nobody has taken into an item or dropped, named `<item>/<finding>` (`new --from`, `drop`). */
+  readonly deferred: readonly { readonly item: string; readonly finding: string; readonly title: string }[]
   /** Items dropped on the base while their branch is still there: nothing is left to do on them. */
   readonly droppedWhileStarted: readonly { id: string; title: string; reason: string | null }[]
   /** Items dropped on their unmerged branch that the base still has open. */
@@ -161,6 +168,8 @@ export class Work {
   constructor(
     readonly view: RepositoryView,
     readonly head: ReadonlyMap<string, readonly Condition[]> = new Map(),
+    /** For a proposed plan, its go-ahead lines read against Git (`checkGoAhead`), where they were. */
+    readonly goAheads: ReadonlyMap<string, GoAheadCheck> = new Map(),
   ) {
     this.problems = [...view.problems]
     const all = view.items.flatMap((located) => {
@@ -250,6 +259,7 @@ export class Work {
       fixes,
       decisions: decisions(i.facts, f, asked),
       malformed: STARTED.includes(item.status) ? i.facts.malformedResponses() : [],
+      deferred: i.facts.unsettled().map((x) => ({ finding: `${item.id}/${findingKey(x.name)}`, title: x.title })),
     }
   }
 
@@ -314,19 +324,24 @@ export class Work {
 
   private planned(id: string): Planned {
     const m = this.mission(id)!
-    const reviews = m.dir.reviews
-    const firstRoundVerdicts = reviews.filter((r) => r.name.round === 1 && r.review.verdict !== null).length
-    const pending = reviews.filter((r) => r.review.verdict === null).map((r) => ({ review: reviewKey(r.name), reviewer: r.review.reviewers.at(-1) ?? null }))
-    const unanswered = m.facts.unanswered().map((f) => ({ finding: findingKey(f.name), title: f.title }))
-    const wanted = 2 - firstRoundVerdicts - reviews.filter((r) => r.name.round === 1 && r.review.verdict === null).length
+    const standing = proposalStanding(m.dir, m.source === "base" ? null : m.source, this.goAheads.get(id) ?? null)
+    const firstRoundVerdicts = standing.independent
+    const pending = standing.pending
+    const unanswered = standing.findings.filter((f) => f.answer === null).map((f) => ({ finding: f.finding, title: f.title }))
+    const wanted = standing.required - firstRoundVerdicts - m.dir.reviews.filter((r) => r.name.round === 1 && r.review.verdict === null).length
+    const human = standing.requirements.find((c) => c.resolver === "human")
     const next = unanswered.length
       ? { message: `answer each fix-now plan finding: ${unanswered.map((u) => u.finding).join(", ")}`, command: `${CLI} respond <finding> --fixed [COMMIT] | --declined '<reason>'` }
       : wanted > 0
         ? { message: `round 1 needs ${wanted === 1 ? "one more independent reviewer" : "two independent reviewers"}: start a thread that did not plan it for each, with this task and nothing else`, command: `In ${this.view.root}, run ${CLI} review ${id} and follow what it prints.` }
         : pending.length
           ? { message: `waiting on its plan review${pending.length > 1 ? "s" : ""} by ${pending.map((p) => p.reviewer ?? "?").join(", ")}`, command: null }
-          : { message: "its reviews are in: authorization shows whether the human's go-ahead covers the plan as it stands", command: `${CLI} authorize ${id}` }
-    return { mission: this.summary(id)!, firstRoundVerdicts, pending, unanswered, next }
+          : human
+            ? { message: `waiting on the human: ${human.message}`, command: null }
+            : standing.ready
+              ? { message: "its reviews are in and the human's go-ahead covers it: it is agreed once its branch merges", command: null }
+              : { message: "its reviews are in: authorization shows whether the human's go-ahead covers the plan as it stands", command: `${CLI} authorize ${id}` }
+    return { mission: this.summary(id)!, firstRoundVerdicts, pending, unanswered, next, standing }
   }
 
   missionView(id: string, caller: string): MissionView | undefined {
@@ -392,6 +407,7 @@ export class Work {
       started: base.filter((e) => STARTED.includes(e.status) && !e.holds).sort((a, b) => cmp(a.id, b.id)),
       proposed: { items: entries.filter((e) => e.proposed), missions: summaries.filter((m) => m.state === "proposed") },
       missionsInProgress: summaries.filter((m) => m.state === "in progress"),
+      deferred: this.items.flatMap((i) => i.facts.unsettled().map((x) => ({ item: i.dir.item.id, finding: `${i.dir.item.id}/${findingKey(x.name)}`, title: x.title }))),
       droppedWhileStarted: this.items
         .filter((i) => i.dir.item.status === "dropped" && i.located.branch !== undefined)
         .map((i) => ({ id: i.dir.item.id, title: i.dir.item.title, reason: i.facts.dropped() ?? null })),
