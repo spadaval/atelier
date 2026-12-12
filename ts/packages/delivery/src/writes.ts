@@ -42,6 +42,9 @@ export interface ForgeWrites {
 
 const short = (commit: string) => commit.slice(0, 12)
 
+/** A push with no one to answer it: no terminal prompt, and SSH in batch mode unless the environment names its own SSH command. */
+export const unattended = (): Record<string, string> => ({ GIT_TERMINAL_PROMPT: "0", GIT_SSH_COMMAND: process.env.GIT_SSH_COMMAND ?? "ssh -o BatchMode=yes" })
+
 /** Runs `effect`; a failure of any kind rejects with `fail` of its message, unless it is already `kind`. */
 async function settle<A>(effect: Effect.Effect<A, unknown>, kind: typeof PushRefused | typeof CloseFailed): Promise<A> {
   const r = await Effect.runPromise(Effect.result(effect))
@@ -79,7 +82,7 @@ export function forgeWrites(forge?: Forge): ForgeWrites {
         Effect.gen(function* () {
           // A lease alone would let a non-fast-forward through; the Desk only ever adds a commit.
           if (from && !(yield* git.isAncestor(from, commit))) return yield* Effect.fail(new PushRefused(`${short(commit)} does not descend from ${short(from)}, where ${branch} was read, so the Desk does not push it`))
-          const r = yield* git.exec(["push", "--porcelain", `--force-with-lease=refs/heads/${branch}:${from ?? ""}`, "--end-of-options", remote, `${commit}:refs/heads/${branch}`])
+          const r = yield* git.exec(["push", "--porcelain", `--force-with-lease=refs/heads/${branch}:${from ?? ""}`, "--end-of-options", remote, `${commit}:refs/heads/${branch}`], undefined, unattended())
           if (r.code !== 0) return yield* Effect.fail(new PushRefused(pushRefusal(branch, remote, from, new TextDecoder().decode(r.stdout) + r.stderr)))
           // The clone's tracking ref follows, as a push from a checkout's does.
           yield* git.exec(["update-ref", `refs/remotes/${remote}/${branch}`, commit])

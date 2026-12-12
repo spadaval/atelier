@@ -1299,7 +1299,7 @@ rewrites, so it reaches the remote the same way.
 
 The Desk keeps no record of what a stop meant to do. A stop that pushed the
 drop and could not close the pull request answers `done`, naming the error
-and the command that finishes it, `gh pr close <branch> --comment "<comment>"`,
+and the command that finishes it, `gh pr close '<branch>' --comment '<comment>'`, each quoted as one literal shell argument,
 and the page shows `stop_pending`. Sent again, a stop of a plan the served
 repository reads as dropped on its own branch reads the forge again: when
 the forge's copy of the branch holds the drop and the plan is not on the

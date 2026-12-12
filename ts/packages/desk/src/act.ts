@@ -247,8 +247,14 @@ async function finish(at: Acting, id: string, reason: string, remote: string): P
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** The command that closes `branch`'s pull request from a checkout. */
-const closeCommand = (branch: string, comment: string) => `In a checkout of the repository: gh pr close ${branch} --comment ${JSON.stringify(comment)}. Or send the stop again.`
+/** `text` as one literal POSIX shell argument. */
+const shellWord = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
+
+/** The shell command that closes `branch`'s pull request with `comment`, from a checkout. */
+export const ghCloseCommand = (branch: string, comment: string) => `gh pr close ${shellWord(branch)} --comment ${shellWord(comment)}`
+
+/** What finishes a stop whose pull request is still open. */
+const closeCommand = (branch: string, comment: string) => `In a checkout of the repository: ${ghCloseCommand(branch, comment)}. Or send the stop again.`
 
 /** Whether `commit`, a plan's tip as the clone read it, is on the forge's base now: the plan merged since. */
 async function mergedSince(clone: string, remote: string, base: string, commit: string): Promise<boolean> {

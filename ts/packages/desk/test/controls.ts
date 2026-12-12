@@ -35,6 +35,8 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["the forge named by the configured URL", "src/act.ts", '["config", "--get", `remote.${remote}.url`]', '["remote", "get-url", "--end-of-options", remote]'],
   ["the served repository's URL rewrites in the clone", "src/act.ts", '    if (nl > 0) await git(clone, ["config", "--local", "--add"', '    if (false) await git(clone, ["config", "--local", "--add"'],
   ["the gh failure names the command", "src/act.ts", "The stop is published once it is closed. ${closeCommand(written.branch, close)}", "The stop is published once it is closed."],
+  ["a push with no one to answer it", "../delivery/src/writes.ts", "`${commit}:refs/heads/${branch}`], undefined, unattended())", "`${commit}:refs/heads/${branch}`])"],
+  ["the finishing command's literal comment", "src/act.ts", "`'${text.replaceAll(\"'\", `'\\\\''`)}'`", "JSON.stringify(text)"],
   ["a go-ahead's words on one line", "src/act.ts", "if (!oneLine(direction)) return refused(", "if (false) return refused("],
   ["a go-ahead's commit", "src/act.ts", "if (!/^[0-9a-f]{40}$/.test(commit)) return refused(", "if (false) return refused("],
   ["a go-ahead for an unknown plan", "src/act.ts", "if (!m || at.session.work.item(id)) return refused(`No plan", "if (false) return refused(`No plan"],

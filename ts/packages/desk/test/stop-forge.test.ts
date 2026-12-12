@@ -7,7 +7,7 @@
 // are as they were.
 import { afterEach, describe, expect, test } from "bun:test"
 import type { GhTransport } from "@atelier/core"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
@@ -15,6 +15,7 @@ import { FakeGitHub } from "../../delivery/test/fake-forge.ts"
 import { parseConfig } from "../src/config.ts"
 import { type Forge, GitHubForge, PushRefused, forgeWrites } from "../src/forge.ts"
 import { APP_HEADER, Desk } from "../src/server.ts"
+import { ghCloseCommand } from "../src/act.ts"
 
 // Every GitHub URL a Git command here might reach goes nowhere, unless a
 // repository's own longer `insteadOf` sends it to its bare remote.
@@ -147,7 +148,7 @@ describe("a stop reaches the forge", () => {
     expect(r.status).toBe(200)
     expect(r.body.result).toBe("done")
     expect(r.body.text).toContain("its pull request was not closed: could not close pull request #1: HTTP 502: Bad Gateway")
-    expect(r.body.text).toContain(`gh pr close t-p9 --comment ${JSON.stringify(COMMENT)}`)
+    expect(r.body.text).toContain(ghCloseCommand("t-p9", COMMENT))
     const tip = sh(bare, "rev-parse", "t-p9")
     expect(missionOn(bare, "t-p9", "t-p9")).toContain("status: dropped")
     expect(gh.pulls[0]!.state).toBe("OPEN")
@@ -187,7 +188,7 @@ describe("a stop reaches the forge", () => {
     const again = await stop(d, repo, "t-p9", "Not now.")
     expect(again.body.result).toBe("refused")
     expect(again.body.text).toContain("its pull request was not closed")
-    expect(again.body.next).toContain("gh pr close t-p9")
+    expect(again.body.next).toContain(ghCloseCommand("t-p9", COMMENT))
     expect(snapshot(f, gh)).toBe(before)
   })
 
@@ -302,5 +303,51 @@ describe("delivery's forge writes", () => {
     expect(refused).toBeInstanceOf(PushRefused)
     expect(String(refused.message)).toContain("does not descend from")
     expect(snapshot(f, gh)).toBe(before)
+  })
+
+  test("the push runs unattended: no terminal prompt, SSH in batch mode unless the environment names its own", async () => {
+    const { bare, plan } = served()
+    const clone = elsewhere(bare)
+    const dumped = join(temp("stop-env-"), "env")
+    const helper = join(temp("stop-helper-"), "remote")
+    // A remote whose transport is this script: it records the push's environment and refuses.
+    writeFileSync(helper, `#!/bin/sh\nenv > '${dumped}'\nexit 1\n`, { mode: 0o755 })
+    sh(clone, "config", "protocol.ext.allow", "always")
+    sh(clone, "remote", "add", "recorded", `ext::${helper}`)
+    const w = forgeWrites(new GitHubForge(async () => ({ code: 1, stdout: "", stderr: "unused" })))
+    const own = process.env.GIT_SSH_COMMAND
+    try {
+      for (const given of [undefined, "ssh -i key"]) {
+        if (given === undefined) delete process.env.GIT_SSH_COMMAND
+        else process.env.GIT_SSH_COMMAND = given
+        expect(await w.push(clone, "recorded", "t-p9", null, plan).then(() => null, (e) => e)).toBeInstanceOf(PushRefused)
+        const env = readFileSync(dumped, "utf8").split("\n")
+        expect(env).toContain("GIT_TERMINAL_PROMPT=0")
+        expect(env).toContain(`GIT_SSH_COMMAND=${given ?? "ssh -o BatchMode=yes"}`)
+      }
+    } finally {
+      if (own === undefined) delete process.env.GIT_SSH_COMMAND
+      else process.env.GIT_SSH_COMMAND = own
+    }
+  })
+})
+
+describe("the command that finishes a stop", () => {
+  test("passes the comment through a shell literally: dollars, quotes, backslashes and a tab", async () => {
+    const { f, gh, repo } = served()
+    const reason = `Keep $HOME and $(echo no) "double" 'single' back\\slash\ttab.`
+    const comment = `Stopped from the Desk by ada: ${reason}`
+    const d = desk(f.dir, gh, { transport: breakable(gh.transport, { close: true }) })
+    const r = await stop(d, repo, "t-p9", reason)
+    expect(r.body.result).toBe("done")
+    const command = ghCloseCommand("t-p9", comment)
+    expect(r.body.text).toContain(command)
+    // Run as a shell would, with a `gh` that records its arguments.
+    const bin = temp("stop-gh-")
+    const args = join(bin, "args")
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\nprintf '%s\\0' "$@" > '${args}'\n`, { mode: 0o755 })
+    const p = Bun.spawnSync(["sh", "-c", command], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: "/expanded" } })
+    expect(p.exitCode).toBe(0)
+    expect(readFileSync(args, "utf8").split("\0").slice(0, -1)).toEqual(["pr", "close", "t-p9", "--comment", comment])
   })
 })
