@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-k2if
 title: Validate the cutover, ship the Bun CLI and retire the Rust implementation
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
