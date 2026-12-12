@@ -16,6 +16,14 @@ The reader only reads. It does not yet check that an approved Goal, checklist an
 
 The existing scenario fixtures, history and disposable Git repositories are sources of evidence. Include known failures as controls. A test of a valid review alone says little about independent review. The delivery test must show a rejected attempt leaves the base unchanged and that a subsequent valid attempt lands the reviewed work.
 
+## Lifecycle operations
+
+`@atelier/core` owns every record write (atelier-8ich). An operation takes a session (repository, view, caller, checkout) and returns a `Done` or fails with `Refused`, whose conditions name who resolves each, or `WriteRefused`. It builds one commit in a private index from the branch tip it read and moves the branch with `git update-ref <new> <old>`, so concurrent writers cannot both win. A checkout with the branch out gets the changed files unless they hold someone's uncommitted edit. Every record is read back by the strict reader before the commit. Operations commit and never push. Delivery (atelier-2463) pushes `Done.written.commit` and merges after `mergeGate`. The CLI and every other client are thin callers.
+
+A plan is authorized when two independent round-1 verdicts exist, each fix-now finding is answered, and the human's go-ahead covers the plan as it stands. The go-ahead is a line under `## Authorization` in `mission.md` naming who gave it, the plan commit, the relaying thread if any, and the time. An edit to Why, Outcome, Success criteria, Scope or Authority after that commit needs a new one. A mission merged before this rule reads as authorized under the earlier rule. `lead` checks only that the mission is agreed. The go-ahead is enforced where a mission becomes agreed: atelier-2463 refuses to merge a mission branch until `authorizePlan` passes.
+
+atelier-gz5j ports the operations atelier-8ich left: `set`, `drop`, plan amendments, deferred findings, the lead's recorded override and the round cap.
+
 ## Cross the build boundary in order
 
 The installed tracker runs the base configuration's merge checks on the merged tree. At mission start these run Cargo formatting and metadata. Removing the workspace in the same merge that changes those checks would break that merge. First land working Bun checks on a tree where the Cargo checks still pass. Have the delivery item own that change or split out a prerequisite. Verify those checks in a clean merged tree without relying on a developer's node_modules. Keep CI testing Rust until its removal. Then switch packaging, tests, documentation and active clients together and retire the old implementation.
