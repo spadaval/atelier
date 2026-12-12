@@ -90,10 +90,10 @@ Commands run here:
 ### Responses
 
 - 1-zcwu.1: fixed in b15193ca3e36e38dad42d30617a07fb0c9dd046d
+- 2-w54o.2: fixed in 176c7ce6bec791ec115bf133246118721802c3d3
 
 ### After the conditional approval (round 2)
 
 - 2-w54o.2: the Desk chose the answer's branch from the served repository's last fetch. An item claimed on the forge since then got its answer on `backlog/answer-<id>`, and its active branch still waited. Now, after opening the freshly fetched clone and before `answerQuestion`, the Desk works out the branch again with `answerBranch` from that clone's item. When the branch differs, the answer is refused, changing nothing, with "Read the page again and repeat it." Core's explicit `onto` behavior is unchanged.
 - Regression in `act.test.ts`: "an item claimed on the forge since the Desk last fetched is refused, changing nothing, and answered on its branch once fetched". It uses HTTP, with the served copy open and the forge's copy building. The first answer is refused and the forge's refs and the served refs and checkout are unchanged. After a fetch, the answer is pushed on `t-h1`, no backlog branch exists, the page reads `needs_human: false`, and the Rust check passes on `origin/t-h1`.
 - Negative control: "an answer's branch as the forge has the item now" in `test/controls.ts` is caught. Round 2 had also made one guard's text stale ("an answer on its backlog branch as the forge has it"), which CI's controls run would have reported. It is updated, and every one of the 71 guard texts now matches exactly once.
-
