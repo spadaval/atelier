@@ -274,9 +274,9 @@ to run them.
 `atelier-desk-next` (`ts/packages/desk`, atelier-9gat) is the replacement
 for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
-in the same shapes, type-checked against `desk/src/api/`. Until
-atelier-c63p and atelier-78a5 land it refuses `POST /api/action` and
-`POST /api/sessions` with 501, and reports T3 Code as unavailable.
+in the same shapes, type-checked against `desk/src/api/`, reads T3 Code's
+threads and the news as this server does, and starts planning sessions.
+Until atelier-c63p lands it refuses `POST /api/action` with 501.
 [The Desk service](../../ts/README.md#the-desk-service) says how to build and
 run it, which configuration keys it reads and which it ignores for now,
 how it keeps a request's values off command lines, and where its answers

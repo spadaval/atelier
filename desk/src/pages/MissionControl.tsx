@@ -19,12 +19,11 @@ import { Crumbs } from "../components/Crumbs";
 import { since, sinceAgo as ago, who } from "../components/Glance";
 import { api, to, useAll, useData, useThreads } from "../lib/api";
 import { openThread } from "../lib/host";
-import { cannotStartUntil, logEntries, span, stage, stageAt } from "../lib/mission";
+import { cannotStartUntil, isStarted, logEntries, span, stage, stageAt } from "../lib/mission";
 import { roleWords } from "../lib/words";
 
 const STALE_MS = 30 * 60 * 1000;
 /** Stages that should move on their own; sitting in one is worth a look. */
-const MOVING = new Set(["building", "in_review", "changes_requested", "approved"]);
 const LIVE = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 function Pane({ title, right, className, children, bodyRef }: { title: ReactNode; right?: ReactNode; className?: string; children: ReactNode; bodyRef?: React.Ref<HTMLDivElement> }) {
@@ -211,7 +210,7 @@ export function MissionControlPage() {
   const liveAgents = finishedMission ? [] : agents.filter((a) => a.thread && LIVE.has(a.thread.status));
   const infos = useThreads(agents.map((a) => a.identity));
 
-  const live = items.filter((i) => MOVING.has(i.status));
+  const live = items.filter((i) => isStarted(i));
   const merged = (i: ItemRow) => events.find((e) => e.id === i.id && e.kind === "merged")?.at ?? "";
   const fallback =
     live[0] ??
@@ -360,8 +359,8 @@ export function MissionControlPage() {
             <div className="mcx-items" role="listbox" aria-label="Items">
               {items.map((row) => {
                 const at = stageAt(row.id, events, pages.get(row.id));
-                const stuck = MOVING.has(row.status) && at !== null && now - Date.parse(at) > STALE_MS;
-                const mark = row.status === "done" ? "✓" : row.status === "dropped" ? "×" : MOVING.has(row.status) ? "●" : "○";
+                const stuck = isStarted(row) && at !== null && now - Date.parse(at) > STALE_MS;
+                const mark = row.status === "done" ? "✓" : row.status === "dropped" ? "×" : isStarted(row) ? "●" : "○";
                 return (
                   <button
                     key={row.id}

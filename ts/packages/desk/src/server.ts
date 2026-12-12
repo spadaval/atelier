@@ -14,7 +14,10 @@ import { type Config, repositories, repository } from "./config.ts"
 import { Fetches, originIdentity, remoteOf } from "./fetch.ts"
 import { checksState, type Forge } from "./forge.ts"
 import { readHistory, secondsSince, within } from "./history.ts"
+import { News } from "./news.ts"
 import * as read from "./read.ts"
+import { startSession } from "./sessions.ts"
+import { Threads } from "./threads.ts"
 
 /** The header the Desk's app sends with an action or a session, with the value `1`. */
 export const APP_HEADER = "x-atelier-desk"
@@ -85,6 +88,10 @@ export interface DeskOptions {
 
 export class Desk {
   readonly fetches: Fetches
+  /** T3 Code's live threads, as last polled. */
+  readonly threads: Threads
+  /** Plans proposed and merged, as the Desk saw them. */
+  readonly news: News
   /** How many responses were built rather than taken from the cache. */
   built = 0
   private readonly cache = new Map<string, Kept>()
@@ -93,12 +100,18 @@ export class Desk {
   /** Each repository's remote and whether its forge is GitHub's, as last read. */
   private readonly remotes = new Map<string, { remote: string | null; github: boolean }>()
   private readonly checks = new Map<string, { at: number; value: Api.ChecksResponse }>()
+  /** Session requests not yet answered, from the moment each arrives: any of them may still issue and revoke an operating token. */
+  private readonly sessions = new Set<Promise<Response>>()
+  /** Set by `close`, after which no session request is accepted. */
+  private closing = false
 
   constructor(
     readonly config: Config,
     readonly options: DeskOptions,
   ) {
     this.fetches = new Fetches(config.fetchSeconds, options.forge)
+    this.threads = new Threads(config.t3)
+    this.news = new News(join(config.state, "news.json"), config.url, config.notify?.command ?? null)
   }
 
   answersTo(name: string): boolean {
@@ -177,9 +190,16 @@ export class Desk {
     return structuredClone(value)
   }
 
-  /** T3 Code's state as every response gives it: unconfigured, or configured and not read yet. */
-  t3(): Api.T3State {
-    return this.config.t3 ? read.T3_OFF : read.T3_UNCONFIGURED
+  /** What each identity holds in the records of repository `name`; nothing where it does not read, which `/api/repos` says. */
+  private async repoHolds(name: string, dir: string): Promise<[string, Api.Hold][]> {
+    return this.read(name, dir, "holds", async (r) => read.holds(r)).catch(() => [])
+  }
+
+  /** What each identity holds in the records of every repository served. */
+  private async holds(): Promise<[string, Api.Hold][]> {
+    const out: [string, Api.Hold][] = []
+    for (const { name, dir, error } of repositories(this.config)) if (!error) out.push(...(await this.repoHolds(name, dir)))
+    return out
   }
 
   remote(name: string) {
@@ -208,13 +228,18 @@ export class Desk {
     read.settleState(row, this.fetches.prState(name, branch, tip))
   }
 
-  /** Fetches every repository served once. */
+  /** Fetches every repository served once, then looks for news. */
   async fetchAll() {
     for (const { name, dir, error } of repositories(this.config)) {
       if (error) continue
       if (!this.remotes.has(name)) await this.read(name, dir, "remote", async () => null).catch(() => null)
       const { remote, github } = this.remote(name)
       if (this.config.fetchSeconds > 0) await this.fetches.fetch(name, dir, remote, github)
+      // A repository with a record that does not read is not looked at: a mission missing from one look would be news when it reads again.
+      const seen = await this.whole(name)
+        .then(() => this.read(name, dir, "plans", async (r) => read.plans(r)))
+        .catch(() => null)
+      if (seen) await this.news.observe(name, seen)
     }
   }
 
@@ -290,17 +315,57 @@ export class Desk {
   /**
    * `POST /api/action` and `POST /api/sessions`: only from the Desk's own
    * app (its header, and an Origin, when there is one, this Desk answers
-   * to), and then refused: this service does not act yet.
+   * to). The action is refused: this service does not act on records yet.
    */
-  private acting(request: Request, path: string): Response {
+  private async acting(request: Request, path: string): Promise<Response> {
     const marked = request.headers.get(APP_HEADER) === "1"
     const origin = request.headers.get("origin")
     const originOk = origin === null || ((h) => h !== null && this.answersTo(h))(originHost(origin))
     if (!marked || !originOk)
       return json(403, { error: `Only the Desk's own app may act: a request needs the header ${APP_HEADER}: 1, and an Origin, when it has one, that this Desk answers to.` })
     if (request.method !== "POST") return json(405, { error: "Method Not Allowed." }, { allow: "POST" })
-    const which = path === "/api/action" ? "Stopping a plan from the Desk on this service is atelier-c63p's" : "Starting a planning session from the Desk on this service is atelier-78a5's"
-    return json(501, { error: `${which}, which has not landed: nothing changed. The Rust atelier-desk still does it.` })
+    if (path === "/api/sessions") {
+      // Tracked before its first await, so `close` waits for every request it may have to revoke a token for.
+      if (this.closing) return json(503, { error: "The Desk is stopping: nothing was started." })
+      const answered = this.answerSession(request)
+      this.sessions.add(answered)
+      try {
+        return await answered
+      } finally {
+        this.sessions.delete(answered)
+      }
+    }
+    return json(501, { error: "Stopping a plan from the Desk on this service is atelier-c63p's, which has not landed: nothing changed. The Rust atelier-desk still does it." })
+  }
+
+  private async answerSession(request: Request): Promise<Response> {
+    try {
+      return json(200, await this.session(await request.json().catch(() => null)))
+    } catch (e) {
+      if (e instanceof Failure) return json(e.status, { error: e.message })
+      return json(500, { error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
+  /** `POST /api/sessions`: a planning session for a mission, as a new T3 Code thread in the repository's T3 project. */
+  private async session(body: unknown): Promise<Api.SessionResponse> {
+    const b = body as Partial<Api.SessionRequest> | null
+    if (typeof b?.repo !== "string" || typeof b.mission !== "string") throw new Failure(422, "A session request is {repo, mission}, both strings.")
+    checkId(b.mission)
+    const page = await this.mission(b.repo, b.mission)
+    return startSession(this.config.t3, this.threads, this.served(b.repo), b.repo, b.mission, page.mission.title)
+  }
+
+  /**
+   * Revokes every T3 Code token the Desk holds. It refuses new session
+   * requests, waits until every one already accepted has answered (each
+   * revokes its own operating token in a `finally`), then revokes the read
+   * token. Each request is bounded by the client's time limits, so this ends.
+   */
+  async close(): Promise<void> {
+    this.closing = true
+    while (this.sessions.size) await Promise.allSettled([...this.sessions])
+    await this.threads.close()
   }
 
   private route(path: string, url: URL, probe: boolean): (() => Promise<unknown>) | null {
@@ -326,8 +391,8 @@ export class Desk {
     if (n === 2 && a === "inbox") return handler(() => this.inbox())
     if (n === 3 && a === "records") return handler(() => this.record(b!))
     if (n === 2 && a === "ties") return handler(() => this.ties(q("thread")))
-    if (n === 2 && a === "threads") return handler(async () => ({ t3: this.t3(), threads: [] }) satisfies Api.ThreadsResponse)
-    if (n === 2 && a === "thread") return handler(() => this.thread(q("id")))
+    if (n === 2 && a === "threads") return handler(() => this.liveThreads())
+    if (n === 2 && a === "thread") return handler(() => this.thread(q("id"), q("full") !== null))
     if (n === 2 && a === "sidebar") return handler(() => this.sidebar())
     if (n === 2 && a === "launch") return handler(() => this.launch(required(q("repo"), "repo")))
     if (n === 2 && a === "history") return handler(() => this.historyRoute(required(q("repo"), "repo"), q("days"), q("ids")))
@@ -372,7 +437,9 @@ export class Desk {
     const branch = p.mission.branch ?? (p.mission.state !== "proposed" ? page.own : null)
     p.pull_request = branch ? this.pullRequest(name, branch) : null
     this.settle(name, dir, p.mission)
-    p.t3 = this.t3()
+    const snapshot = this.threads.snapshot()
+    snapshot.join(p.threads)
+    p.t3 = snapshot.state
     p.fetched = await this.fetched(name, dir)
     return p
   }
@@ -403,7 +470,9 @@ export class Desk {
     if (found.unread) throw new Failure(500, found.unread)
     if (!found.page) throw missing(`No item ${id} is on the base or on a branch.`)
     const p = found.page
-    p.t3 = this.t3()
+    const snapshot = this.threads.snapshot()
+    snapshot.join(p.threads)
+    p.t3 = snapshot.state
     p.fetched = await this.fetched(name, dir)
     const ended = p.row.status === "done" || p.row.status === "dropped"
     const branch = p.row.branch?.name ?? (ended ? found.own : null)
@@ -412,16 +481,24 @@ export class Desk {
   }
 
   private async inbox(): Promise<Api.InboxResponse> {
+    const snapshot = this.threads.snapshot()
     const repos = await this.every<Api.InboxRepo>(
       "inbox",
       (r) => read.inbox(r),
       (repo, error) => ({ repo, commit: null, error, needs_human: [], proposed: [], fetched: read.NO_FETCH, threads: [] }),
       async (name, dir, one) => {
         for (const row of one.proposed) this.settle(name, dir, row)
+        one.threads = snapshot.live(await this.repoHolds(name, dir)).filter((t) => t.status === "waiting" && t.holds.length > 0)
         one.fetched = await this.fetched(name, dir)
       },
     )
-    return { repos, t3: this.t3(), news: [] }
+    return { repos, t3: snapshot.state, news: this.news.recent() }
+  }
+
+  /** T3 Code's live threads as last polled, with what each holds in every repository's records. */
+  private async liveThreads(): Promise<Api.ThreadsResponse> {
+    const snapshot = this.threads.snapshot()
+    return { threads: snapshot.live(await this.holds()), t3: snapshot.state }
   }
 
   private async record(id: string): Promise<Api.RecordName> {
@@ -439,11 +516,13 @@ export class Desk {
     return { thread, ties }
   }
 
-  private async thread(id: string | null): Promise<Api.ThreadInfo> {
+  private async thread(id: string | null, full: boolean): Promise<Api.ThreadInfo> {
     // eslint-disable-next-line no-control-regex
     if (!id || id.length > IDENTITY_LENGTH || /[\u0000-\u001f\u007f-\u009f]/.test(id))
       throw bad(`A thread identity is 1 to ${IDENTITY_LENGTH} characters with no control character.`)
-    throw missing(`T3 Code knows no thread ${id}: this Desk service does not read T3 Code yet (atelier-78a5).`)
+    const found = full ? await this.threads.infoFull(id) : await this.threads.info(id)
+    if (!found) throw missing(`T3 Code knows no thread ${id}.`)
+    return found
   }
 
   private async sidebar(): Promise<Api.SidebarResponse> {
@@ -452,6 +531,12 @@ export class Desk {
       async (r) => read.sideRepo(r, await read.missions(r, false).then((m) => m.missions)),
       (repo, error) => ({ repo, missions: [], error }),
     )
+    // A thread at work on a mission that waits on a person counts against the mission.
+    const waiting = new Set(this.threads.snapshot().threads.filter((t) => t.status === "waiting").map((t) => t.threadId))
+    for (const m of repos.flatMap((r) => r.missions)) {
+      const on = new Set([...m.threads, ...m.items.flatMap((i) => i.threads)].map((t) => t.identity))
+      m.waiting += [...on].filter((identity) => waiting.has(identity)).length
+    }
     return { repos }
   }
 
@@ -460,13 +545,19 @@ export class Desk {
     const motion = await this.read(name, dir, "motion", (r) => read.motion(r))
     const inbox = await this.read(name, dir, "inbox", (r) => read.inbox(r))
     for (const row of inbox.proposed) this.settle(name, dir, row)
+    const snapshot = this.threads.snapshot()
+    snapshot.join(motion.items.flatMap((item) => [item.holder, item.reviewer]))
+    const threads_waiting = snapshot
+      .live(await this.repoHolds(name, dir))
+      .filter((t) => t.status === "waiting" && t.holds.length > 0)
+      .map((t) => ({ identity: t.id, title: t.title }))
     const proposedRows = inbox.proposed.filter((x) => x.state === "proposed")
     const now = Date.now()
     const recent = (await this.history(name, dir).catch(() => [])).filter((e) => within(e.at, LAUNCH_DAYS, now))
     const times = await this.branchTimes(name, dir)
     const rank = (p: Api.Priority) => ["critical", "high", "medium", "low"].indexOf(p)
     const needing = inbox.needs_human.flatMap((g) => g.items).sort((a, b) => rank(a.priority) - rank(b.priority))
-    const in_motion: Api.InMotion[] = motion.items.map((item) => {
+    const in_motion: Api.InMotion[] = await Promise.all(motion.items.map(async (item) => {
       const submits = recent.filter((e) => e.id === item.id && e.kind === "submitted").length
       const stage =
         item.status === "in_review"
@@ -482,20 +573,22 @@ export class Desk {
       const last = recent.find((e) => e.id === item.id)?.at ?? null
       const at = last ?? changed
       const holder = item.status === "in_review" ? (item.reviewer ?? item.holder) : item.holder
+      const title = holder ? (holder.thread?.title ?? (await this.threads.info(holder.identity))?.title ?? null) : null
       return {
         id: item.id,
         title: item.title,
         stage,
         age_seconds: (at === null ? null : secondsSince(at, now)) as unknown as bigint | null,
-        holder: holder ? { identity: holder.identity, title: null } : null,
-        live: false,
+        holder: holder ? { identity: holder.identity, title } : null,
+        live: holder?.thread != null,
       }
-    })
-    in_motion.sort((a, b) => Number(a.age_seconds ?? Number.MAX_SAFE_INTEGER) - Number(b.age_seconds ?? Number.MAX_SAFE_INTEGER))
+    }))
+    // Live first, then the most recently moved.
+    in_motion.sort((a, b) => Number(b.live) - Number(a.live) || Number(a.age_seconds ?? Number.MAX_SAFE_INTEGER) - Number(b.age_seconds ?? Number.MAX_SAFE_INTEGER))
     return {
       ready: motion.ready.filter((x) => !x.needs_human).map((x) => ({ id: x.id, title: x.title, priority: x.priority })),
-      waiting: needing.length + proposedRows.length,
-      threads_waiting: [],
+      waiting: needing.length + proposedRows.length + threads_waiting.length,
+      threads_waiting,
       waiting_items: [...proposedRows.map((m) => ({ id: m.id, title: m.title })), ...needing.map((i) => ({ id: i.id, title: i.title }))].slice(0, 3),
       in_motion,
     }
@@ -563,6 +656,7 @@ export class Desk {
   }
 
   private async motion(): Promise<Api.MotionResponse> {
+    const snapshot = this.threads.snapshot()
     const repos = await this.every<Api.MotionRepo>(
       "motion",
       (r) => read.motion(r),
@@ -570,11 +664,13 @@ export class Desk {
       async (name, dir, one) => {
         const times = await this.branchTimes(name, dir)
         for (const item of one.items) item.changed_at = item.branch ? (times[item.branch] ?? null) : null
+        snapshot.join(one.items.flatMap((item) => [item.holder, item.reviewer]))
+        snapshot.join(one.missions.map((m) => m.lead))
         for (const m of one.missions) this.settle(name, dir, m.mission)
         one.fetched = await this.fetched(name, dir)
       },
     )
-    return { repos, t3: this.t3() }
+    return { repos, t3: snapshot.state }
   }
 
   private async disputed(): Promise<Api.DisputedResponse> {
@@ -584,9 +680,20 @@ export class Desk {
       (repo, error) => ({ repo, commit: null, error, fetched: read.NO_FETCH, rebuttals: [], plans: [], declined: [] }),
       async (name, dir, one) => {
         one.fetched = await this.fetched(name, dir)
+        const describe = (s: Api.Side | null) => this.threads.describe(s)
+        for (const x of one.rebuttals) {
+          describe(x.implementer)
+          describe(x.raised_by)
+          for (const j of x.judged) describe(j.reviewer)
+        }
+        for (const p of one.plans) for (const x of p.reviews) describe(x.reviewer)
+        for (const x of one.declined) {
+          describe(x.raised_by)
+          describe(x.planner)
+        }
       },
     )
-    return { repos, t3: this.t3() }
+    return { repos, t3: this.threads.snapshot().state }
   }
 
   /** A file of the built app, or its index.html for a path that names none; 404 without an app. */
