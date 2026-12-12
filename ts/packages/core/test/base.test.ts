@@ -120,6 +120,20 @@ describe("a branch cannot change what the session selects", () => {
     expect(await refusal(f)).toContain("name different default branches")
   })
 
+  test("a symbolic HEAD under a name that is neither saved nor the forge does not name the base", async () => {
+    const f = fixture(PLAIN + FORGE)
+    f.git("branch", "release")
+    f.git("remote", "add", "origin", bare(f))
+    f.git("push", "-q", "origin", "master", "release")
+    f.git("fetch", "-q", "origin")
+    f.git("remote", "set-head", "origin", "master")
+    f.git("update-ref", "refs/remotes/up/release", "release")
+    f.git("symbolic-ref", "refs/remotes/up/HEAD", "refs/remotes/up/release")
+    const b = await base(f)
+    expect(b.branch).toBe("master")
+    expect(b.namedBy).toBe("forge")
+  })
+
   test("a base whose own configuration names another base is refused", async () => {
     const f = fixture()
     f.git("config", "--local", "atelier.base", "release")
@@ -146,18 +160,13 @@ describe("the fetched base counts", () => {
     expect(b.forge).toBe("team/origin")
   })
 
-  test.each(["saved", "fetched into without saving"])("a remote whose name holds a slash names the base through its HEAD (%s)", async (how) => {
+  test("a saved remote whose name holds a slash names the base through its HEAD", async () => {
     const f = fixture(PLAIN + FORGE.replace('"origin"', '"team/origin"'))
     const path = bare(f, "team-origin")
     Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: f.dir })
-    if (how === "saved") {
-      f.git("remote", "add", "team/origin", path)
-      f.git("fetch", "-q", "team/origin")
-      f.git("remote", "set-head", "team/origin", "master")
-    } else {
-      f.git("fetch", "-q", path, "refs/heads/master:refs/remotes/team/origin/master")
-      f.git("symbolic-ref", "refs/remotes/team/origin/HEAD", "refs/remotes/team/origin/master")
-    }
+    f.git("remote", "add", "team/origin", path)
+    f.git("fetch", "-q", "team/origin")
+    f.git("remote", "set-head", "team/origin", "master")
     f.git("checkout", "-q", "-b", "t-a1")
     const b = await base(f)
     expect(b.branch).toBe("master")
@@ -181,7 +190,7 @@ describe("the fetched base counts", () => {
     expect(b.forge).toBe("origin")
   })
 
-  test.each(["saved as origin", "saved as origin, its feature/HEAD symbolic", "fetched into up without saving, with its default"])("a remote's ordinary branches named HEAD and the base's name invent no remote and leave the base as it is (%s)", async (how) => {
+  test.each(["saved as origin", "saved as origin, its feature/HEAD symbolic", "fetched into up, a name that is neither saved nor the forge, with symbolic defaults"])("refs under a remote that name HEAD and the base's name invent no remote and leave the base as it is (%s)", async (how) => {
     const remote = how.startsWith("saved") ? "origin" : "up"
     const f = fixture()
     f.git("config", "--local", "atelier.base", "master")
@@ -205,6 +214,9 @@ describe("the fetched base counts", () => {
     } else {
       f.git("fetch", "-q", path, "+refs/heads/*:refs/remotes/up/*")
       f.git("symbolic-ref", "refs/remotes/up/HEAD", "refs/remotes/up/master")
+      // Round 3's case (3-nfi6.2): a symbolic default nested under it named a remote up/feature.
+      f.git("update-ref", "-d", "refs/remotes/up/feature/HEAD")
+      f.git("symbolic-ref", "refs/remotes/up/feature/HEAD", "refs/remotes/up/feature/master")
     }
     expect(f.git("for-each-ref", "--format=%(refname)", `refs/remotes/${remote}/feature/`)).toContain(`refs/remotes/${remote}/feature/HEAD`)
     const v = await open(f)
@@ -212,6 +224,22 @@ describe("the fetched base counts", () => {
     expect(v.config.slug).toBe("t")
     expect(v.base?.forge).toBeNull()
     expect(v.items.some((i) => i.id === "t-z9" && i.base)).toBe(false)
+  })
+
+  test("a newer base fetched into a name that is neither saved nor the forge is ignored, as the contract states", async () => {
+    const f = fixture(PLAIN + FORGE)
+    f.git("config", "--local", "atelier.base", "master")
+    const path = bare(f)
+    const local = f.git("rev-parse", "master")
+    f.item("t-b2")
+    const tip = f.commit("Newer elsewhere")
+    Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: f.dir })
+    f.git("reset", "-q", "--hard", local)
+    f.git("fetch", "-q", path, "refs/heads/master:refs/remotes/mirror/master")
+    expect(f.git("rev-parse", "refs/remotes/mirror/master")).toBe(tip)
+    const b = await base(f)
+    expect(b.tip).toBe(local)
+    expect(b.forge).toBeNull()
   })
 
   test("a local base from before the forge was adopted cannot hide the forge's tip", async () => {

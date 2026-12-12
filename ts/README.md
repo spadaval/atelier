@@ -109,9 +109,12 @@ interpret records themselves.
   `view.base`. The branch is `atelier.base` in the clone's local config, else
   the default branch the clone's remotes agree on (`refs/remotes/<remote>/HEAD`),
   else the one the checkout's configuration names, which is then
-  `anchored: false` and must not be trusted for policy. Every copy of that
-  branch is read directly from its ref, local and remote-tracking, whether
-  or not the remote is saved. The forge is the remote whose copy names it as
+  `anchored: false` and must not be trusted for policy. Its copies are read
+  directly from their refs: the local branch, and the tracking refs of the
+  remotes that count, which are named, never guessed from ref names: those
+  `git remote` lists and the forge the local copy names (`origin` when it
+  names none), saved or not. Any other name under `refs/remotes/` is
+  ignored. The forge is the remote whose copy names it as
   the forge, or the one the local copy names, and the tip is the forge's copy
   unless the local one is strictly ahead. `view.config` is the configuration
   at that tip (slug, branch prefix, forge), never the checkout's. A ref whose
