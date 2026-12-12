@@ -20,6 +20,19 @@ export interface FileChange {
   readonly drafted?: string
 }
 
+/**
+ * A ref that names something only one thread may do, such as settling one
+ * finding: it moves with the branch in one atomic update, from `expected` (or
+ * from nothing), so of two threads that read the same state on different
+ * branches, the second is refused as the second claim of a branch is.
+ */
+export interface Claim {
+  readonly ref: string
+  readonly expected: string | null
+  /** What the refusal says when another thread moved the ref first. */
+  readonly taken: string
+}
+
 export interface Change {
   readonly branch: string
   /** The tip the change was planned on; null to create the branch at `from`. */
@@ -28,6 +41,7 @@ export interface Change {
   readonly from?: string
   readonly files: readonly FileChange[]
   readonly message: string
+  readonly claims?: readonly Claim[]
 }
 
 export interface Written {
@@ -40,7 +54,7 @@ export interface Written {
 
 /** Why a write was refused; nothing was changed. */
 export class WriteRefused extends Data.TaggedError("WriteRefused")<{
-  readonly reason: "moved" | "exists" | "dirty" | "invalid"
+  readonly reason: "moved" | "exists" | "dirty" | "invalid" | "claimed"
   readonly message: string
 }> {}
 
@@ -108,8 +122,12 @@ export function commitChange(git: Git, change: Change): Effect.Effect<Written, G
       }),
       Effect.sync(() => rmSync(scratch, { recursive: true, force: true })),
     )
-    const moved = yield* git.exec(["update-ref", "-m", change.message.split("\n")[0]!, ref, commit, change.expected ?? ZERO])
+    // The branch and its claims move together or not at all.
+    const updates = [{ ref, expected: change.expected }, ...(change.claims ?? [])].map((u) => `update ${u.ref} ${commit} ${u.expected ?? ZERO}\n`).join("")
+    const moved = yield* git.exec(["update-ref", "-m", change.message.split("\n")[0]!, "--stdin"], updates)
     if (moved.code !== 0) {
+      for (const c of change.claims ?? [])
+        if (((yield* git.commit(c.ref)) ?? null) !== c.expected) return yield* new WriteRefused({ reason: "claimed", message: c.taken })
       const at = yield* git.commit(ref)
       return yield* change.expected === null
         ? new WriteRefused({ reason: "exists", message: `branch ${change.branch} was made by another thread first, at ${at?.slice(0, 12) ?? "?"}` })

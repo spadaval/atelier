@@ -446,6 +446,13 @@ describe("round 1 review findings", () => {
     ])
   })
 
+  test("a conditional plan review makes its mission a problem, as Rust's check finds it", async () => {
+    const f = fixture()
+    f.mission("t-m", { lead: "a" }).planReview("t-m", "1-cond", { round: 1, reviewer: "r", verdict: "conditional" }).commit()
+    const w = await work(f)
+    expect(w.problems.map((p) => [p.file, p.field])).toEqual([[".atelier/missions/t-m/reviews/1-cond.md", "verdict"]])
+  })
+
   test("an item with no mission key reads as in no mission (1-pw2x.5)", async () => {
     const f = fixture()
     f.write(".atelier/items/t-a/item.md", itemText("t-a").replace("mission: null\n", "")).commit()
