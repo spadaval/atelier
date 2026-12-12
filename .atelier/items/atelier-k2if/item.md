@@ -8,11 +8,12 @@ mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
-- atelier-c63p
 - atelier-femt
-- atelier-00p7
 - atelier-65c9
 - atelier-2k5x
+- atelier-r56m
+- atelier-kv6l
+- atelier-tjyv
 implementers: []
 ready: null
 trivial: null
