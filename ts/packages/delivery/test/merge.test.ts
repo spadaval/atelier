@@ -216,6 +216,16 @@ describe("merging an item", () => {
     })
     expect(new Set(r.ok ? [] : r.reasons)).toEqual(new Set(["refused:moved"]))
     await landed(f, IMPL, "t-b")
+
+    // With no checkout of the base, its ref alone moves.
+    await approved(f, "t-c", { "ok.txt": "ok\n", "c.txt": "C\n" })
+    f.git("switch", "-q", "--detach")
+    const before = f.git("rev-parse", "master")
+    const elsewhere = f.git("commit-tree", `${before}^{tree}`, "-p", before, "-m", "Elsewhere")
+    const c = await attempt(f, IMPL, "t-c", { afterChecks: () => void f.git("update-ref", "refs/heads/master", elsewhere, before) })
+    expect(c.ok ? [] : c.reasons).toEqual(["refused:moved"])
+    expect(f.git("rev-parse", "master")).toBe(elsewhere)
+    await landed(f, IMPL, "t-c")
   })
 
   test("uncommitted work in the branch's checkout holds it", async () => {
@@ -224,7 +234,10 @@ describe("merging an item", () => {
     const wt = `${f.dir}-wt-impl`
     f.git("worktree", "add", "-q", wt, "t-a")
     writeFileSync(join(wt, "ok.txt"), "changed\n")
-    expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toEqual(["refused:dirty"])
+    let checked = false
+    expect((await refusedLeaving(f, IMPL, "t-a", { afterChecks: () => void (checked = true) })).reasons).toEqual(["refused:dirty"])
+    // Refused before any check ran.
+    expect(checked).toBe(false)
     Bun.spawnSync(["git", "checkout", "--", "ok.txt"], { cwd: wt })
     await landed(f, IMPL, "t-a", {}, wt)
     // Merged from its own checkout, which is left detached at the merged head.
@@ -235,8 +248,15 @@ describe("merging an item", () => {
     const f = fixture()
     const mp = ".atelier/missions/t-m/mission.md"
     await approved(f, "t-a", { "ok.txt": "ok\n", [mp]: (f.git("show", `master:${mp}`) + "\n").replace("Because.", "Because, and more.") })
-    expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toEqual(["refused:plan change"])
+    const amends = await refusedLeaving(f, IMPL, "t-a")
+    expect(amends.reasons).toEqual(["refused:branch"])
+    expect(amends.message).toContain("an amendment goes on a backlog branch")
     expect((await refusedLeaving(f, REVIEWER, "t-a")).reasons).toContain("refused:not holder")
+    // Nor does it propose a plan.
+    await approved(f, "t-b", { "ok.txt": "ok\n", ".atelier/missions/t-n/mission.md": f.git("show", `master:${mp}`).replace("id: t-m", "id: t-n").replace("status: open", "status: draft") + "\n" })
+    const proposes = await refusedLeaving(f, IMPL, "t-b")
+    expect(proposes.reasons).toEqual(["refused:plan change"])
+    expect(proposes.message).toContain("an item's branch changes no plan")
   })
 
   test("a file name that is not UTF-8 merges with an item, and is named when it refuses (atelier-cpfn)", async () => {
@@ -299,7 +319,7 @@ describe("records branches", () => {
     const mp = ".atelier/missions/t-m/mission.md"
     f.git("branch", "backlog/amend")
     commitOn(f, "backlog/amend", { [mp]: (f.git("show", `master:${mp}`) + "\n").replace("Because.", "Because, and more.") })
-    expect((await refusedLeaving(f, LEAD, "backlog/amend")).reasons).toEqual(["refused:plan change"])
+    expect((await refusedLeaving(f, LEAD, "backlog/amend")).reasons).toEqual(["refused:too few plan reviews", "refused:no go-ahead"])
     f.git("branch", "backlog/propose")
     commitOn(f, "backlog/propose", { ".atelier/missions/t-n/mission.md": f.git("show", `master:${mp}`).replace("id: t-m", "id: t-n").replace("status: open", "status: draft") + "\n" })
     expect((await refusedLeaving(f, LEAD, "backlog/propose")).reasons).toEqual(["refused:branch"])
@@ -319,6 +339,26 @@ describe("records branches", () => {
     expect((await refusedLeaving(f, LEAD, "backlog/fine")).reasons).toEqual(["refused:branch"])
     f.git("rm", "-q", "--cached", "scratch.txt")
     await landed(f, LEAD, "backlog/fine")
+  })
+
+  test("an amendment of an agreed plan lands once planGate passes: one independent verdict and the human's go-ahead", async () => {
+    const f = fixture("")
+    const mp = ".atelier/missions/t-m/mission.md"
+    const B = "backlog/amend-why"
+    f.git("branch", B)
+    commitOn(f, B, { [mp]: (f.git("show", `master:${mp}`) + "\n").replace("Because.", "Because, and more.") })
+    expect((await refusedLeaving(f, LEAD, B)).reasons).toEqual(["refused:too few plan reviews", "refused:no go-ahead"])
+    const wt = detached(f, B)
+    const opened = await ok(wt, REVIEWER, (s) => openReview(s, "t-m", B))
+    const r = f.git("show", "--name-only", "--format=", opened.written!.commit).split("\n").find((x) => x.includes("/reviews/"))!
+    writeFile(wt, r, withBody(f, B, r, summary))
+    await ok(wt, REVIEWER, (s) => verdict(s, "t-m", "approve", undefined, B))
+    expect((await refusedLeaving(f, LEAD, B)).reasons).toEqual(["refused:no go-ahead"])
+    // The go-ahead is the human's: the lead's override cannot stand in for it.
+    expect((await refusedLeaving(f, LEAD, B, { skip: "I approve" })).reasons).toContain("refused:no go-ahead")
+    await ok(f.dir, LEAD, (s) => recordGoAhead(s, { mission: "t-m", from: "human", direction: "Say more.", branch: B }))
+    await landed(f, LEAD, B)
+    expect(f.git("show", `master:${mp}`)).toContain("Because, and more.")
   })
 
   test("a branch cannot close an item claimed since, or one claimed while its checks ran", async () => {
@@ -389,9 +429,14 @@ describe("interruptions and the base", () => {
   test("a base nothing outside the branches names, or one merged through a forge, refuses", async () => {
     const f = fixture()
     await approved(f, "t-a", { "ok.txt": "ok\n" })
+    f.git("branch", "backlog/file")
+    await ok(f.dir, LEAD, (s) => file(s, { title: "More", mission: "t-m", branch: "backlog/file" }))
     f.git("config", "--unset", "atelier.base")
-    expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("atelier.base")
+    const unanchored = await refusedLeaving(f, LEAD, "backlog/file")
+    expect(unanchored.reasons).toEqual(["refused:branch"])
+    expect(unanchored.message).toContain("git config atelier.base")
     f.git("config", "atelier.base", "master")
+    await landed(f, LEAD, "backlog/file")
     const cfg = f.git("show", "master:.atelier/config.toml") + "\n"
     f.write(".atelier/config.toml", cfg + '\n[forge]\nprovider = "github"\nremote = "origin"\n').commit("Adopt a forge")
     expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("forge")

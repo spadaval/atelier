@@ -219,14 +219,16 @@ export function branchChanges(git: Git, view: RepositoryView, branch: string, he
  * The rules a merge applies to what a branch changes, whatever its kind:
  *
  * - Code merges only from an item's branch (no rule: an override cannot pass it).
- * - An item's branch changes no plan: a plan goes through its own review.
- * - A proposed plan merges only from its own mission's branch, and `mission.md` is never removed.
+ * - An item's branch changes no proposed plan, a proposed plan merges only
+ *   from its own mission's branch, and `mission.md` is never removed. An
+ *   agreed plan's changes are `planGate`'s (atelier-xzg8).
  * - No branch brings another item to the base in a started status, which reads as done there.
  * - No branch closes an item a branch has claimed since, or edits the open copy of one the base has finished.
  *
  * Filing, closing an open item nobody claimed, dropping, and editing other
  * records stay allowed. A mission branch's own plan standing
- * (`authorizePlan`) and an item's approval (`mergeGate`) are the caller's.
+ * (`authorizePlan`), an amendment's (`planGate`) and an item's approval
+ * (`mergeGate`) are the caller's.
  */
 export function changeConditions(c: BranchChanges, baseBranch: string): Condition[] {
   const out: Condition[] = []
@@ -243,20 +245,14 @@ export function changeConditions(c: BranchChanges, baseBranch: string): Conditio
       out.push(refusal("branch", "planner", `${c.branch} removes .atelier/missions/${p.mission}/mission.md, and a mission is ended by close or drop, never deleted`))
       continue
     }
+    // An agreed plan's changes are `planGate`'s: an amendment on a backlog branch, with its own review.
+    if (p.agreed) continue
     if (c.kind === "item") {
-      out.push(refusal("plan change", "planner", `${c.branch} changes mission ${p.mission}'s plan (${p.what.join(", ")}), and an item's branch changes no plan: a plan change goes through its own plan review`))
+      out.push(refusal("plan change", "planner", `${c.branch} changes the proposed plan of ${p.mission} (${p.what.join(", ")}), and an item's branch changes no plan: a plan goes through its own plan review`))
       continue
     }
-    if (!p.agreed && !(c.kind === "mission" && c.id === p.mission))
+    if (!(c.kind === "mission" && c.id === p.mission))
       out.push(refusal("branch", "planner", `${c.branch} changes the proposed plan of ${p.mission} (${p.what.join(", ")}), which merges only from its own branch, ${p.mission}`))
-    if (p.agreed)
-      out.push(
-        refusal(
-          "plan change",
-          "planner",
-          `${c.branch} amends the agreed plan of ${p.mission} (${p.what.join(", ")}): an amendment needs an independent verdict, which this merge cannot judge yet (atelier-xzg8)`,
-        ),
-      )
   }
   for (const r of c.records) {
     if (r.kind !== "item" || r.owner.kind === "this branch") continue

@@ -89,6 +89,9 @@ export function override(scope: OverrideScope, conditions: readonly Condition[])
           : `this work has no mission, so only the human may pass a rule with ${SKIP_VARIABLE}`,
       ),
     )
+  // A decision that is the human's, such as the go-ahead for a plan, is passed by the human alone: the lead's authority does not stand in for it.
+  const human = scope.caller === HUMAN ? [] : conditions.filter((c) => c.resolver === "human" && c.decision)
+  if (human.length) out.push(refusal("not lead", "human", `only the human may pass ${human.map((c) => `"${oneLine(c.message)}"`).join(", ")}, which waits on the human's decision`, true))
   const fixed = conditions.filter((c) => !isRule(c))
   if (fixed.length) out.push(refusal("not a rule", "lead", `${SKIP_VARIABLE} passes only a rule, and ${fixed.map((c) => `"${oneLine(c.message)}"`).join(", ")} is not one`))
   if (out.length > conditions.length) return { refused: out }

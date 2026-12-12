@@ -7,8 +7,9 @@
 // 1. Read the session; the base and its configuration come from core's one
 //    base (`resolveBase`), which must be anchored outside the branches.
 // 2. Describe what the branch changes (`branchChanges`) and gather every
-//    condition: the change rules, the item's approval (`mergeGate`) or the
-//    plan's standing (`authorizePlan`), and checkouts with uncommitted work.
+//    condition: the change rules, the item's approval (`mergeGate`), a
+//    proposed plan's standing (`authorizePlan`), an amendment's
+//    (`planGate`), and checkouts with uncommitted work.
 //    The lead's or the human's override passes rules only.
 // 3. Build the merged tree with `git merge-tree`; a conflict refuses.
 // 4. Read every record of the merged tree with the strict reader.
@@ -45,6 +46,7 @@ import {
   openSession,
   override,
   passChecks,
+  planGate,
   readAt,
   refusal,
 } from "@atelier/core"
@@ -151,6 +153,14 @@ function gate(s: Session, c: BranchChanges) {
         conditions.push(refusal("not holder", "planner", `${c.branch} is mission ${id}'s branch: one of its planners${lead ? `, its lead` : ""} or the human merges it`))
       const a = yield* authorizePlan(s, id)
       for (const x of a.conditions) conditions.push(x)
+    }
+    // An agreed plan changes only by an amendment on a backlog branch, which needs its own review and, for a covered section, the human's go-ahead.
+    const amended = yield* planGate(s, c.branch)
+    if (amended.tip !== c.head) conditions.push(refusal("moved", "planner", `${c.branch} moved while its plan changes were read`))
+    for (const x of amended.conditions) if (!conditions.some((y) => y.message === x.message)) conditions.push(x)
+    if (lead === null && amended.amendments.length === 1) {
+      mission = amended.amendments[0]!.mission
+      lead = s.work.mission(mission)?.dir.mission.lead ?? null
     }
     for (const w of yield* checkoutsOf(s.git, c.branch)) {
       const d = yield* dirt(w.path)
