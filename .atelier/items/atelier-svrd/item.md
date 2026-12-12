@@ -72,6 +72,21 @@ The first reviewer's run stopped before it recorded a verdict. Before it stopped
 
 Negative controls for these guards, each removed in turn: validate skips the base check (1 fails), the CLI skips the misnamed-base check (2), the anchor accepts a mismatch (2), any commit is accepted as the base's tip (1), no anchor is accepted (1), an extension loads without an anchor (1), and JSON shows details (1). `bun test` now gives 97 pass, 0 fail.
 
+### Round 1
+
+Each of the eight fix-now findings has a regression test, in the `round 1 review of atelier-svrd` block of `workflow.test.ts` (finding 3's two cases are in the broken-extension table). Run against the code before the fix, the 12 new tests fail and the other 32 pass. With the fix, `bun test` gives 108 pass, 0 fail, and the type check passes.
+
+1. The base is resolved from the clone, by `effectiveBase`, not from the checkout's config. `atelier.base` names it first, then the default branch the remotes agree on. Its tip follows the forge remote named in the base's own config. `validate` refuses a policy that is not that tip. A stale policy is refused by the library, and an old checkout without the forge gets the fetched rule.
+2. `readFile` separates a missing file from an unreadable one. A policy blob deleted from the object store refuses `validate` and `guide`.
+3. The default export and every handler result must be plain objects: a Promise export and an Error result are refused. `ran` lists the extension only when its validate handler ran.
+4. An approved item is validated by `ItemFacts.approval()`, the review `mergeGate` names. An item in review is validated by the round's pending review: the caller's if it holds one, the only one if there is one, and refused otherwise. A brief's round comes from core's `round`.
+5. A recorded verdict stands: a different `--verdict` is refused.
+6. `trust --revoke` fails on a failed write (exit 5, an absent key, is still fine). `trust` reports what the config holds afterwards.
+7. An item with no unmerged branch is refused, as is any status other than in review or approved.
+8. Bare `validate` strips the branch prefix.
+
+Further controls on the new guards: accepting any commit as the base's tip fails 2 tests, ignoring the forge's tip 1, and skipping the CLI's base-mismatch check 2. Findings 9 and 10 are deferred, as recommended: 9 to atelier-7wah's wiring of `review`, 10 to the owner of the `ts` CI route.
+
 ### Limitations and departures
 
 - CI gap, not fixed here: `scripts/ci-jobs.sh` skips the `ts` job for a change that touches only Markdown outside `crates/`. That includes `skills/agent-factory/*.md`, which the build now embeds, and `ts/packages/workflow/guidance/`. Renaming or deleting one of those files alone would break `bun run build` without CI noticing. Content edits are harmless. Fixing it means a new `ci-jobs.test.sh` case plus the matching row in the Rust dogfood test. The `ts` route is atelier-2463's or atelier-k2if's to settle, so it is left to them.
@@ -79,3 +94,14 @@ Negative controls for these guards, each removed in turn: validate skips the bas
 - `validate` reads the latest review as committed on the item's branch. A reviewer's uncommitted draft is not read. Nothing calls `validate` automatically: atelier-2463 wires it into the merge, and `verdict` does not call it yet.
 - `status` does not yet point at a role's guidance. Wiring the commands that know the task to their guidance is atelier-7wah's. Only `review` prints `Brief: atelier-next brief <id>`.
 - Trust is per clone and keyed by the repository's slug, as the lead ruled. A worktree shares its clone's config. The base anchor relies on the forge remote's default branch or the clone's `atelier.base`. A repository whose checkout config names a different forge remote has no anchor, so it is refused rather than trusted.
+
+### Responses
+
+- 1-1hnl.1: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
+- 1-1hnl.2: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
+- 1-1hnl.3: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
+- 1-1hnl.4: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
+- 1-1hnl.5: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
+- 1-1hnl.6: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
+- 1-1hnl.7: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
+- 1-1hnl.8: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
