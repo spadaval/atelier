@@ -68,6 +68,44 @@ export class Git {
     )
   }
 
+  /**
+   * The commit the ref `name` (spelled in full) points at, or undefined when
+   * there is no such ref. A ref whose target Git cannot read as a commit is
+   * an error, never absent: a corrupt or missing object must not pass for a
+   * branch that does not exist.
+   */
+  ref(name: string): Effect.Effect<string | undefined, GitError> {
+    const git = this
+    return Effect.gen(function* () {
+      const listed = (yield* git.text(["for-each-ref", "--format=%(refname)%00%(objectname)", name])).split("\n").map((l) => l.split("\0"))
+      const target = listed.find(([n]) => n === name)?.[1]
+      if (!target) return undefined
+      const r = yield* git.exec(["cat-file", "-e", `${target}^{commit}`])
+      if (r.code !== 0) return yield* Effect.fail(new GitError({ args: ["cat-file", "-e", target], message: `${name} points at ${target}, which this clone cannot read as a commit` }))
+      return target
+    })
+  }
+
+  /** Full names of the refs matching `pattern`, such as `refs/remotes/*\/HEAD`. */
+  refNames(pattern: string): Effect.Effect<string[], GitError> {
+    return this.text(["for-each-ref", "--format=%(refname)", pattern]).pipe(Effect.map((t) => t.split("\n").filter(Boolean)))
+  }
+
+  /**
+   * The text of `path` at `commit`, or undefined only when the commit's tree
+   * has no such file. A listed file Git cannot read is an error.
+   */
+  file(commit: string, path: string): Effect.Effect<string | undefined, GitError> {
+    const git = this
+    return Effect.gen(function* () {
+      const listed = yield* git.text(["ls-tree", "-z", "--name-only", commit, "--", path])
+      if (!listed.split("\0").includes(path)) return undefined
+      const r = yield* git.exec(["cat-file", "blob", `${commit}:${path}`])
+      if (r.code !== 0) return yield* Effect.fail(new GitError({ args: ["cat-file", "blob", `${commit}:${path}`], message: `${path} at ${commit.slice(0, 12)} cannot be read: ${r.stderr.trim() || `git cat-file exited ${r.code}`}` }))
+      return decoder.decode(r.stdout)
+    })
+  }
+
   isAncestor(ancestor: string, of: string): Effect.Effect<boolean, GitError> {
     return this.exec(["merge-base", "--is-ancestor", ancestor, of]).pipe(
       Effect.flatMap(({ code, stderr }) =>
