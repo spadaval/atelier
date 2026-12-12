@@ -4,6 +4,7 @@
 import { type ItemFacts, waitsOnLead, answer, chain, isOpen } from "./findings.ts"
 import { type Decision, type Finding, type FindingName, type ItemStatus, type MissionStatus, type Response, findingKey, sameFinding, sameReview } from "./records.ts"
 import type { ReviewFile } from "./findings.ts"
+import { rulingOn } from "./override.ts"
 
 export type Action =
   | "start"
@@ -60,6 +61,7 @@ export type Condition = { readonly resolver: Resolver; readonly decision: boolea
   | { readonly kind: "requirements changed"; readonly sections: readonly string[]; readonly reviewed: string }
   | { readonly kind: "fix before verdict"; readonly finding: string; readonly commit: string; readonly verdict: string | null }
   | { readonly kind: "refused"; readonly reason: Reason }
+  | { readonly kind: "round cap"; readonly round: number }
 )
 
 /**
@@ -89,6 +91,9 @@ export type Reason =
   | "no go-ahead"
   | "stale go-ahead"
   | "branch"
+  | "not a rule"
+  | "check failed"
+  | "not reshaped"
 
 export function refusal(reason: Reason, resolver: Resolver, message: string, decision = false): Condition {
   return { kind: "refused", reason, resolver, decision, message }
@@ -162,6 +167,27 @@ export interface Facts {
 export const holder = (f: Facts) => f.item.item.implementers.at(-1) ?? null
 export const holds = (f: Facts) => holder(f) === f.caller
 const isLead = (f: Facts) => f.lead !== null && f.lead === f.caller
+
+/** The round that asked for changes, when the item is at or past the cap: the round the lead rules on. */
+export function cappedRound(f: Facts): number | null {
+  const rounds = f.item.dir.reviews.map((r) => r.name.round)
+  if (f.item.item.status !== "changes_requested" || !rounds.length) return null
+  const asked = Math.max(...rounds)
+  return asked >= ROUND_CAP ? asked : null
+}
+
+/** At the cap with no ruling on the round: the condition the next submit waits on. */
+export function roundCap(f: Facts): Condition | null {
+  const asked = cappedRound(f)
+  if (asked === null || rulingOn(f.item.item.body, asked)) return null
+  return {
+    kind: "round cap",
+    round: asked,
+    resolver: f.mission ? "lead" : "human",
+    decision: true,
+    message: `review reached its ${ROUND_CAP}-round cap: round ${asked} asked for changes, so ${f.mission ? `${f.mission.id}'s lead` : "the human"} rules before another round: fix it or reshape it (atelier-next rule ${f.item.item.id} fix|reshape --reason "<why>"), merge past it with ATELIER_SKIP, or drop it`,
+  }
+}
 
 /** The round an item is in, and its review file while no verdict ended it. */
 export function round(f: Facts): { number: number; review: ReviewFile | undefined } {
@@ -293,6 +319,8 @@ export function unmet(action: Action, f: Facts): Condition[] {
         if (!check.ticked) out.push({ kind: "unticked", text: check.text, resolver: "implementer", decision: false, message: `unticked: ${check.text}` })
       if (!item.reportWritten()) out.push({ kind: "no report", resolver: "implementer", decision: false, message: "the Report is not written" })
       out.push(...malformed(f))
+      const capped = roundCap(f)
+      if (capped) out.push(capped)
       const rebutted = (name: FindingName) => item.responses.some((r) => r.kind === "rebutted" && sameFinding(r.finding, name))
       for (const finding of item.openFindings()) {
         if (answer(finding.name, item.findings, item.responses)) continue

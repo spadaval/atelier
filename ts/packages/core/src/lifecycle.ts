@@ -47,6 +47,7 @@ import {
   sameFinding,
   sameReview,
 } from "./records.ts"
+import { type Overridden, RULINGS_HEADING, override, withTrailers } from "./override.ts"
 import { ConfigError, type RepositoryView, named, openRepository, recordBranch, statusOnBase } from "./repository.ts"
 
 // ------------------------------------------------------------ sessions
@@ -73,6 +74,8 @@ export interface Done {
   readonly task?: string
   /** What a dropped branch holds of other items, which its drop leaves off the base (`drop`). */
   readonly leftBehind?: readonly LeftBehind[]
+  /** The rules the lead's override passed, which the commit's `Atelier-Skip` trailers record. */
+  readonly overridden?: Overridden
 }
 
 /** An item a dropped branch adds or changes, which will not reach the base with it. */
@@ -97,11 +100,14 @@ export interface Session {
   readonly checkout: { readonly root: string; readonly branch: string | null }
   readonly now: () => string
   readonly suffix: () => string
+  /** The reason the caller gave to pass the rules it meets (`ATELIER_SKIP`), if any: see `override.ts`. */
+  readonly skip?: string | undefined
 }
 
 export interface SessionOptions {
   readonly now?: () => string
   readonly suffix?: () => string
+  readonly skip?: string | undefined
 }
 
 /** Reads the repository at `dir` for `caller`, with what each started item's branch head adds to its approval. */
@@ -123,18 +129,33 @@ export function openSession(dir: string, caller: string, options: SessionOptions
       checkout: { root, branch },
       now: options.now ?? (() => new Date().toISOString()),
       suffix: options.suffix ?? randomSuffix,
+      skip: options.skip,
     }
   })
 }
 
 export const refuse = (action: string, ...conditions: Condition[]) => Effect.fail(new Refused(action, conditions))
 
+/**
+ * `conditions` passed by the caller's override, on work in `mission` led
+ * by `lead`: what the commit's trailers record, or null when nothing was in
+ * the way. Refused when the session has no reason, or the override may not
+ * pass them (`override` in override.ts).
+ */
+export function overridden(s: Session, action: string, mission: string | null, lead: string | null, conditions: readonly Condition[]) {
+  const r = override({ caller: s.caller, mission, lead, reason: s.skip }, conditions)
+  return "refused" in r ? refuse(action, ...r.refused) : Effect.succeed(r.passed)
+}
+
+const passedWith = (passed: Overridden | null) => (passed ? { overridden: passed } : {})
+
 // ----------------------------------------------- approval and the head
 
 /** The approved requirements: what a change to them needs a new review for. */
 export const REQUIREMENTS = ["Goal", md.CHECKLIST_HEADING, "Scope"] as const
 
-function requirement(body: string, name: string): string | undefined {
+/** One approved requirement of an item body, normalized for comparison. */
+export function requirement(body: string, name: string): string | undefined {
   const content = name === md.CHECKLIST_HEADING ? md.checklistSection(body)?.content : md.section(body, 2, name)
   return content === undefined ? undefined : md.normalizeMarkdown(content)
 }
@@ -225,7 +246,7 @@ function headConditions(git: Git, view: RepositoryView): Effect.Effect<Map<strin
  * the gate `atelier merge` asks before it pushes, waits for CI and merges.
  * It reads the item's branch as this clone has it.
  */
-export function mergeGate(s: Session, id: string): { readonly ok: boolean; readonly branch: string; readonly tip: string | null; readonly approval: string | null; readonly conditions: readonly Condition[] } {
+export function mergeGate(s: Session, id: string): { readonly ok: boolean; readonly branch: string; readonly tip: string | null; readonly approval: string | null; readonly conditions: readonly Condition[]; readonly overridden?: Overridden } {
   const branch = recordBranch(s.view.config, id)
   const i = s.work.item(id)
   const f = s.work.facts(id, s.caller)
@@ -237,7 +258,15 @@ export function mergeGate(s: Session, id: string): { readonly ok: boolean; reado
   if (!i.located.branch || i.located.branch.merged) conditions.push(refusal("branch", "implementer", `no unmerged branch ${branch} holds ${id}`))
   for (const x of unmet("merge", f)) if (!conditions.some((y) => y.message === x.message)) conditions.push(x)
   const approval = i.facts.approval()
-  return { ok: conditions.length === 0, branch, tip: i.located.branch?.tip ?? null, approval: approval ? reviewKey(approval.name) : null, conditions }
+  const gate = { branch, tip: i.located.branch?.tip ?? null, approval: approval ? reviewKey(approval.name) : null }
+  // The lead merges past what holds it, such as a round at the cap, only on
+  // the record: the merge commit carries `overridden` as its trailers.
+  if (conditions.length && s.skip !== undefined) {
+    const r = override({ caller: s.caller, mission: i.dir.item.mission, lead: f.lead, reason: s.skip }, conditions)
+    if ("passed" in r && r.passed) return { ok: true, ...gate, conditions: [], overridden: r.passed }
+    if ("refused" in r) return { ok: false, ...gate, conditions: r.refused }
+  }
+  return { ok: conditions.length === 0, ...gate, conditions }
 }
 
 // ------------------------------------------------------- where to write
@@ -728,23 +757,22 @@ export function claim(s: Session, id: string): Effect.Effect<Done, OperationErro
       if (mission && unagreed(mission))
         return yield* refuse("start", { kind: "mission not open", id: mission.dir.mission.id, status: "draft", resolver: "planner", decision: false, message: `its mission ${mission.dir.mission.id} is not agreed: its plan merges before its items start` })
       const blocking = unmet("start", f)
-      if (blocking.length) {
-        if (blocking.some((x) => x.kind === "branch exists")) {
-          const h = i.located.branch?.record?.item.implementers.at(-1)
-          return yield* refuse("start", refusal("branch", "implementer", `${id}'s branch already exists${h ? `, held by ${h}` : ""}: another thread claimed it first`))
-        }
-        return yield* refuse("start", ...blocking)
+      if (blocking.some((x) => x.kind === "branch exists")) {
+        const h = i.located.branch?.record?.item.implementers.at(-1)
+        return yield* refuse("start", refusal("branch", "implementer", `${id}'s branch already exists${h ? `, held by ${h}` : ""}: another thread claimed it first`))
       }
+      // A blocker not done is a rule: the mission's lead may start past it on the record.
+      const passed = yield* overridden(s, "start", i.dir.item.mission, f.lead, blocking)
       const text = yield* readAt(s, "start", s.view.baseTip, itemPath(id))
       const updated = edit.setFront(text, { status: "building", implementers: [...i.dir.item.implementers, s.caller] })
       const branch = recordBranch(s.view.config, id)
-      const written = yield* write(s, { branch, expected: null, tip: s.view.baseTip }, [{ path: itemPath(id), text: updated }], `Start ${id}`).pipe(
+      const written = yield* write(s, { branch, expected: null, tip: s.view.baseTip }, [{ path: itemPath(id), text: updated }], withTrailers(`Start ${id}`, passed)).pipe(
         Effect.catchIf(
           (e): e is WriteRefused => e instanceof WriteRefused && e.reason === "exists",
           () => refuse("start", refusal("branch", "implementer", `${id}'s branch ${branch} was made by another thread first: it holds ${id}`)),
         ),
       )
-      return { action: "start", id, written, said: `Started ${id} on branch ${branch}.` }
+      return { action: "start", id, written, said: `Started ${id} on branch ${branch}.`, ...passedWith(passed) }
     }
     if (!STARTED.includes(status)) return yield* refuse("start", refusal("wrong status", "planner", `${id} is ${status}`))
     // Take over.
@@ -819,6 +847,9 @@ export function submit(s: Session, id?: string): Effect.Effect<Done, OperationEr
     const kept = controlledChanges(was, dir.item)
     if (kept.length)
       return yield* refuse(action, refusal("invalid input", "implementer", `the uncommitted ${itemPath(target)} changes ${kept.join(", ")}, which only Atelier's commands set: restore ${kept.length > 1 ? "them" : "it"} and submit again`))
+    // The lead's rulings are the lead's record: a draft cannot write one.
+    if (md.normalizeMarkdown(md.section(was.body, 2, RULINGS_HEADING) ?? "") !== md.normalizeMarkdown(md.section(dir.item.body, 2, RULINGS_HEADING) ?? ""))
+      return yield* refuse(action, refusal("invalid input", "implementer", `the uncommitted ${itemPath(target)} changes its ## ${RULINGS_HEADING}, which only the lead's \`atelier-next rule\` writes: restore it and submit again`))
     const f: Facts = { ...s.work.facts(target, s.caller)!, item: new ItemFacts(dir) }
     // A checklist with no line claims nothing a reviewer can check.
     const blocking = [
@@ -1286,9 +1317,9 @@ export function close(s: Session, id: string, result?: string, onto?: string): E
         if (x.status !== "done" && x.status !== "dropped")
           out.push(refusal("item open", "lead", `${item} is ${x.status.replace("_", " ")}${x.where ? `, proposed on ${x.where}` : ""}`))
       if (!md.written(edit.bodyOf(text), "Result")) out.push(refusal("no result", "lead", `${id}'s ## Result is not written on ${on.branch}: say what the assembled result shows against each success criterion`))
-      if (out.length) return yield* refuse(action, ...out)
-      const written = yield* write(s, on, [{ path: missionPath(id), text: edit.setFront(text, { status: "done" }) }], `Close ${id}`)
-      return { action, id, written, said: `Closed mission ${id} on ${on.branch}: it is done once that lands.` }
+      const passed = yield* overridden(s, action, id, m.dir.mission.lead, out)
+      const written = yield* write(s, on, [{ path: missionPath(id), text: edit.setFront(text, { status: "done" }) }], withTrailers(`Close ${id}`, passed))
+      return { action, id, written, said: `Closed mission ${id} on ${on.branch}: it is done once that lands.`, ...passedWith(passed) }
     }
     const i = s.work.item(id)
     if (!i) return yield* refuse(action, refusal("not found", "planner", `no item or mission ${id}`))
