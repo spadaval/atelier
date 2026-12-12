@@ -114,6 +114,17 @@ export type Reason =
   | "not a rule"
   | "check failed"
   | "not reshaped"
+  // Delivery (atelier-2463): what a merge refuses.
+  | "code"
+  | "plan change"
+  | "started elsewhere"
+  | "finished on base"
+  | "dirty"
+  | "conflict"
+  | "moved"
+  | "invalid records"
+  | "unfinished"
+  | "validator"
 
 export function refusal(reason: Reason, resolver: Resolver, message: string, decision = false): Condition {
   return { kind: "refused", reason, resolver, decision, message }
