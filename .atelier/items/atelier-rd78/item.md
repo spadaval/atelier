@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-rd78
 title: 'Close the gaps the final verification found: stale doc claims and what the parity comparison covers'
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A165c8fdf-d2bd-4a42-9b05-2fb3f608f7d6%3Adelegate-task%3Afbfc86e8-fa54-41c4-a2a9-710204a94dab
 ready: null
 trivial: null
 caused_by: null
