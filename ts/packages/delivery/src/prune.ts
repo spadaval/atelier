@@ -92,6 +92,8 @@ function landed(view: RepositoryView, parents: Set<string>, branch: string, tip:
 interface Evidence {
   readonly view: RepositoryView
   readonly git: Git
+  /** Whether the local base branch holds a commit, true when it has none or is the base read. */
+  readonly held: (commit: string) => Effect.Effect<boolean, GitError>
   readonly common: string
   /** Each local branch with its tip and whether it landed. */
   readonly branches: Map<string, { tip: string; landed: boolean }>
@@ -108,15 +110,21 @@ function readEvidence(dir: string, cwd: string, home: string | undefined, paths:
     const git = new Git(dir)
     const common = yield* commonDir(git)
     const parents = yield* mergeParents(git, view.baseTip)
+    // The base is read as every command reads it: the forge's copy when the local branch lags it. A
+    // merge whose catch-up left the local base behind keeps its branch for the rerun that finishes
+    // it, so work counts as landed only once the local base holds it too (atelier-00p7's catch-up).
+    const local = yield* git.ref(`refs/heads/${view.config.baseBranch}`)
+    const held = (commit: string) => (local && local !== view.baseTip ? git.isAncestor(commit, local) : Effect.succeed(true))
     const branches = new Map<string, { tip: string; landed: boolean }>()
     for (const r of yield* git.refs(null, view.baseTip)) {
       const branch = r.name.slice("refs/heads/".length)
-      branches.set(branch, { tip: r.tip, landed: landed(view, parents, branch, r.tip, r.merged) })
+      branches.set(branch, { tip: r.tip, landed: landed(view, parents, branch, r.tip, r.merged && (yield* held(r.tip))) })
     }
     const top = yield* git.text(["rev-parse", "--show-toplevel"]).pipe(Effect.orElseSucceed(() => ""))
     return {
       view,
       git,
+      held,
       common,
       branches,
       root: real(top.trim()),
@@ -159,7 +167,7 @@ function judge(e: Evidence, w: Checkout, main: boolean, using: Map<string, numbe
     if (w.branch !== null) {
       const b = e.branches.get(w.branch)
       if (!b?.landed || b.tip !== w.head) return { kept: `branch ${w.branch} has no landing evidence` }
-    } else if (!w.detached || !w.head || !(yield* e.git.isAncestor(w.head, e.view.baseTip))) return { kept: "HEAD is outside the base history" }
+    } else if (!w.detached || !w.head || !(yield* e.git.isAncestor(w.head, e.view.baseTip)) || !(yield* e.held(w.head))) return { kept: "HEAD is outside the base history" }
     if (!using) return { kept: "this host cannot tell whether a process is using it" }
     const pids = using.get(w.path)
     if (pids?.length) return { kept: `in use by process ${pids.slice(0, 3).join(", ")}${pids.length > 3 ? " and others" : ""}` }

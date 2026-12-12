@@ -3,6 +3,7 @@
 // when removed; the script exits non-zero naming any that does not.
 //
 //   bun test/controls.ts        (from ts/packages/delivery)
+//   bun test/controls.ts --texts   only checks each guard's text is in its file once, in seconds
 //
 // With ATELIER_BASELINE set, setup's tests also compare with the Rust tool.
 import { readFileSync, writeFileSync } from "node:fs"
@@ -10,9 +11,10 @@ import { join } from "node:path"
 
 const here = join(import.meta.dir, "..")
 const TESTS = ["test/prune.test.ts", "test/interrupted.test.ts", "test/setup.test.ts"]
+const FORGE_TEST = ["test/forge.test.ts", "-t", "atelier-65c9"]
 
 /** A guard: its file, the text that guards, and that text with the guard removed. */
-const guards: readonly (readonly [name: string, file: string, guarded: string, removed: string])[] = [
+const guards: readonly (readonly [name: string, file: string, guarded: string, removed: string, tests?: readonly string[]])[] = [
   // Which branches landed.
   ["a branch the base does not hold", "src/prune.ts", "if (!merged || branch === view.config.baseBranch", "if (branch === view.config.baseBranch"],
   ["the base, whatever its name", "src/prune.ts", ' || branch === view.config.baseBranch || branch.startsWith("t3/")) return false', ' || branch.startsWith("t3/")) return false'],
@@ -31,7 +33,7 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a moved checkout", "src/prune.ts", 'if (real(w.path) !== w.path) return { kept: "worktree path has moved" }', ""],
   ["a registration that does not match", "src/prune.ts", 'if (top.code !== 0 || real(new TextDecoder().decode(top.stdout).trim()) !== w.path || real(itsCommon) !== real(e.common)) return', "if (false) return"],
   ["a branch with no landing evidence", "src/prune.ts", "if (!b?.landed || b.tip !== w.head) return", "if (false) return"],
-  ["a detached HEAD outside the base", "src/prune.ts", '} else if (!w.detached || !w.head || !(yield* e.git.isAncestor(w.head, e.view.baseTip))) return { kept: "HEAD is outside the base history" }', "}"],
+  ["a detached HEAD outside the base", "src/prune.ts", '} else if (!w.detached || !w.head || !(yield* e.git.isAncestor(w.head, e.view.baseTip)) || !(yield* e.held(w.head))) return { kept: "HEAD is outside the base history" }', "}"],
   ["a process working there", "src/prune.ts", "    if (pids?.length) return { kept: `in use", "    if (false) return { kept: `in use"],
   ["a Git operation under way", "src/prune.ts", "    if (op) return { kept: `Git operation in progress", "    if (false) return { kept: `Git operation in progress"],
   ["unsaved work", "src/prune.ts", "    if (d.unsaved.length) return { kept: d.unsaved.join", "    if (false) return { kept: d.unsaved.join"],
@@ -44,7 +46,13 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a branch a rebase reserved", "src/prune.ts", "    const held = reservedBranches(e.common)\n\n", "    const held = new Set<string>()\n\n"],
   ["a branch checked out meanwhile", "src/prune.ts", '.some((w) => w.branch === branch) || reservedBranches(e.common).has(branch)) kept = "checked out"', ".some(() => false)) kept = \"checked out\""],
   ["a branch moved meanwhile", "src/prune.ts", '`refs/heads/${branch}`, tip])', "`refs/heads/${branch}`])"],
-  ["the cleanup after a merge", "src/merge.ts", "    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]\n    const notRun", "    const done = yield* cleanup(g, branch, head, baseRef)\n    const notRun"],
+  // The forge's merge (atelier-00p7) ends with the same cleanup, after its catch-up, first and when run again.
+  ["the cleanup after the forge's merge", "src/merge.ts", "return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir))] } satisfies Merged", "return m", FORGE_TEST],
+  ["the cleanup when the forge already merged", "src/merge.ts", "      const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]\n      return {", "      const done = yield* cleanup(g, branch, head, baseRef)\n      return {", FORGE_TEST],
+  // A local base the catch-up left behind (atelier-00p7) holds nothing new yet.
+  ["a branch the local base lacks", "src/prune.ts", "r.merged && (yield* held(r.tip))", "r.merged", FORGE_TEST],
+  ["a detached checkout the local base lacks", "src/prune.ts", " || !(yield* e.held(w.head))) return", ") return", FORGE_TEST],
+  ["the cleanup after a merge", "src/merge.ts", "    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]\n    return {", "    const done = yield* cleanup(g, branch, head, baseRef)\n    return {"],
   // The lock and the base.
   ["an anchored base for --apply", "src/prune.ts", "if (apply && !e.view.base?.anchored)", "if (false)"],
   ["the merge lock for --apply", "src/prune.ts", "return withLock(new Git(dir), inventory(dir, options, true), options.lockWait)", "return inventory(dir, options, true)"],
@@ -91,7 +99,8 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
 ]
 
 const missed: string[] = []
-for (const [name, rel, guarded, removed] of guards) {
+const textsOnly = process.argv.includes("--texts")
+for (const [name, rel, guarded, removed, tests = TESTS] of guards) {
   const file = join(here, rel)
   const text = readFileSync(file, "utf8")
   const count = text.split(guarded).length - 1
@@ -100,10 +109,11 @@ for (const [name, rel, guarded, removed] of guards) {
     console.log(`TEXT: ${name}`)
     continue
   }
+  if (textsOnly) continue
   writeFileSync(file, text.replace(guarded, removed))
   let failed: boolean
   try {
-    failed = Bun.spawnSync(["bun", "test", ...TESTS], { cwd: here, stdout: "ignore", stderr: "ignore" }).exitCode !== 0
+    failed = Bun.spawnSync(["bun", "test", ...tests], { cwd: here, stdout: "ignore", stderr: "ignore" }).exitCode !== 0
   } finally {
     writeFileSync(file, text)
   }
@@ -114,4 +124,4 @@ if (missed.length) {
   console.error(`\n${missed.length} guard(s) not covered:\n${missed.map((m) => `- ${m}`).join("\n")}`)
   process.exit(1)
 }
-console.log(`\nEvery one of the ${guards.length} guards is caught by a test.`)
+console.log(textsOnly ? `Every one of the ${guards.length} guards' texts is in its file once.` : `\nEvery one of the ${guards.length} guards is caught by a test.`)
