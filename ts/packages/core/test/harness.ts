@@ -74,3 +74,15 @@ export function detached(f: Fixture, at: string): string {
   f.git("worktree", "add", "-q", "--detach", wt, at)
   return wt
 }
+
+/** Where ATELIER_BASELINE names a Rust `atelier`, its `check` accepts every record written here. */
+export async function rustCheck(f: Fixture, branches: string[]) {
+  const baseline = process.env.ATELIER_BASELINE
+  if (!baseline) return
+  for (const b of branches) {
+    const wt = detached(f, b)
+    const p = Bun.spawnSync([baseline, "check"], { cwd: wt, stdout: "pipe", stderr: "pipe", env: { ...process.env, T3CODE_THREAD_ID: "checker" } })
+    if (p.exitCode) console.log(p.stdout.toString(), p.stderr.toString())
+    expect(`${b}: ${p.exitCode}\n${p.stdout.toString()}${p.stderr.toString()}`).toBe(`${b}: 0\n${p.stdout.toString()}${p.stderr.toString()}`)
+  }
+}

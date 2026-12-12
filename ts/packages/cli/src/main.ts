@@ -22,6 +22,7 @@ import {
   claim,
   claimNew,
   close,
+  drop,
   file,
   identity,
   lead,
@@ -33,6 +34,7 @@ import {
   readable,
   recordGoAhead,
   respond,
+  set,
   submit,
   verdict,
 } from "@atelier/core"
@@ -65,6 +67,10 @@ Changing (each commits to one branch and pushes nothing):
                                  answer one finding
   close <ID> ["<result>"] [--branch B]
                                  close an agreed mission, or an open item with its result
+  set <ID> [--title T] [--priority P] [--labels A,B] [--mission M] [--blocked-by IDS] [--caused-by C] [--branch B]
+                                 change an item's or mission's fields; "" clears a list or an optional field
+  drop <ID> --reason "<why>" [--branch B]
+                                 end an item or mission that will not be done
 
 Options:
   --repo DIR       a checkout of the repository (default: the current directory)
@@ -79,7 +85,7 @@ only. Nothing here fetches or pushes.`
 
 export class UsageError extends Error {}
 
-const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close"]
+const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop"]
 const READS = ["status", "show", "list", "check", "gate", "authorize"]
 
 /** `--fixed` with no commit after it means HEAD. */
@@ -116,6 +122,11 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             "not-built": { type: "string" },
             declined: { type: "string" },
             on: { type: "string" },
+            title: { type: "string" },
+            labels: { type: "string" },
+            mission: { type: "string" },
+            "caused-by": { type: "string" },
+            reason: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
@@ -218,6 +229,29 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       case "close":
         yield* usage(1, 2)
         op = close(s, args[0]!, args[1], values.branch)
+        break
+      case "set": {
+        yield* usage(1)
+        const list = (x: string) => x.split(",").map((y) => y.trim()).filter(Boolean)
+        op = set(
+          s,
+          args[0]!,
+          {
+            ...(values.title !== undefined ? { title: values.title } : {}),
+            ...(values.priority !== undefined ? { priority: values.priority } : {}),
+            ...(values.labels !== undefined ? { labels: list(values.labels) } : {}),
+            ...(values.mission !== undefined ? { mission: values.mission.trim() || null } : {}),
+            ...(values["blocked-by"] !== undefined ? { blockedBy: list(values["blocked-by"]) } : {}),
+            ...(values["caused-by"] !== undefined ? { causedBy: values["caused-by"].trim() || null } : {}),
+          },
+          values.branch,
+        )
+        break
+      }
+      case "drop":
+        yield* usage(1)
+        if (values.reason === undefined) return yield* Effect.fail(new UsageError("drop gives its reason with --reason \"<why>\", on one line"))
+        op = drop(s, args[0]!, values.reason, values.branch)
         break
       default:
         return yield* Effect.fail(new UsageError(HELP))

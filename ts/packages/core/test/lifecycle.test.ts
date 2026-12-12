@@ -21,7 +21,7 @@ import {
 } from "../src/index.ts"
 import { replay } from "../../../scripts/replay.ts"
 import { Fixture } from "./fixture.ts"
-import { commitOn, detached, ok, refused, run, withBody, work, writeFile } from "./harness.ts"
+import { commitOn, detached, ok, refused, run, rustCheck, withBody, work, writeFile } from "./harness.ts"
 
 const fixtures: Fixture[] = []
 afterEach(() => {
@@ -267,18 +267,6 @@ describe("a mission from plan to close", () => {
 
 function mergeGateOf(g: { conditions: readonly { kind: string; reason?: string }[] }) {
   return g.conditions.map((c) => (c.kind === "refused" ? `refused:${c.reason}` : c.kind))
-}
-
-/** Where ATELIER_BASELINE names a Rust `atelier`, its `check` accepts every record written here. */
-async function rustCheck(f: Fixture, branches: string[]) {
-  const baseline = process.env.ATELIER_BASELINE
-  if (!baseline) return
-  for (const b of branches) {
-    const wt = detached(f, b)
-    const p = Bun.spawnSync([baseline, "check"], { cwd: wt, stdout: "pipe", stderr: "pipe", env: { ...process.env, T3CODE_THREAD_ID: "checker" } })
-    if (p.exitCode) console.log(p.stdout.toString(), p.stderr.toString())
-    expect(`${b}: ${p.exitCode}\n${p.stdout.toString()}${p.stderr.toString()}`).toBe(`${b}: 0\n${p.stdout.toString()}${p.stderr.toString()}`)
-  }
 }
 
 describe("a standalone item", () => {
