@@ -30,6 +30,14 @@ export interface PlanTask {
   readonly criteria: string
   /** The mission's items, as `<id>: <title>`. */
   readonly items: readonly string[]
+  /** The plan review round now open: round 1 until two verdicts count. */
+  readonly round: number
+  /**
+   * In round 1, the other reviews of the plan committed on its branch, each
+   * as `<path> (verdict given | no verdict yet)`: a reviewer can read them,
+   * so the brief says how to stay independent of them.
+   */
+  readonly peers: readonly string[]
 }
 
 /** A verdict to check before it counts: the latest review of an item, with what its branch changes. */

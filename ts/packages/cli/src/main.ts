@@ -44,7 +44,7 @@ import {
   verdict,
 } from "@atelier/core"
 import { render } from "./render.ts"
-import { WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, runWorkflow } from "./workflow.ts"
+import { type Pointer, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, pointerLines, runWorkflow } from "./workflow.ts"
 
 const HELP = `atelier-next: Atelier's work from Git, and the commands that change it.
 
@@ -102,6 +102,8 @@ export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
 const READS = ["status", "show", "list", "check", "gate", "authorize", "log"]
+/** Every command `atelier-next` has: guidance that names another is stale. */
+export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS]
 
 /** `--fixed` with no commit after it means HEAD. */
 function normalize(argv: readonly string[]): string[] {
@@ -182,7 +184,13 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         const a = yield* authorizePlan(s, args[0]!)
         return { out: print(a, () => render.authorization(a)), code: a.authorized ? 0 : 1 }
       }
-      return yield* read(command, args, s.work, caller, values.done, print, usage)
+      const r = yield* read(command, args, s.work, caller, values.done, print, usage)
+      // Beside each role status names, where its guidance is.
+      if (command === "status" && !values.json) {
+        const more = yield* pointerLines(s, seats(s.work.orient(caller)), values.workflow)
+        return more.length ? { ...r, out: `${r.out}\n${more.join("\n")}` } : r
+      }
+      return r
     }
 
     const answer = (): Answer | undefined =>
@@ -294,13 +302,42 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     const r = yield* Effect.result(op)
     if (r._tag === "Success") {
       const d = r.success
-      return { out: print(d, () => [d.said, d.overridden ? `Passed by ${d.overridden.by}'s override, which the commit records:\n${skipped(d.overridden)}` : "", d.written ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.` : "", d.task ? `Task: ${d.task}` : "", command === "review" ? `Brief: atelier-next brief ${d.id}` : ""].filter(Boolean).join("\n")), code: 0 }
+      // What the caller reads next: a reviewer gets the workflow's brief
+      // itself, every other seat where its guidance is.
+      const brief = command === "review" && !values.json ? (yield* runWorkflow("brief", [d.id], { workflow: values.workflow }, s, env, (_, text) => text())).out : ""
+      const seat: Pointer | undefined = ({ plan: { seat: "planner" as const, id: d.id }, lead: { seat: "lead" as const, id: d.id }, start: { seat: "implementer" as const, id: d.id }, review: { seat: "reviewer" as const, id: d.id } } as Record<string, Pointer>)[command]
+      const guidance = seat && !values.json ? (yield* pointerLines(s, [seat], values.workflow)).join("\n") : ""
+      const text = () =>
+        [
+          d.said,
+          d.overridden ? `Passed by ${d.overridden.by}'s override, which the commit records:\n${skipped(d.overridden)}` : "",
+          d.written ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.` : "",
+          d.task ? `Task: ${d.task}` : "",
+          command === "submit" ? `Its reviewer's brief: atelier-next brief ${d.id}` : "",
+          brief ? `\n${brief}` : "",
+          guidance,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      return { out: print(d, text), code: 0 }
     }
     const e = r.failure
     if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
     if (e instanceof WriteRefused) return { out: print({ refused: command, write: e.reason, message: e.message }, () => `\`${command}\` refused; nothing changed.\n- ${e.message}`), code: 1 }
     return yield* Effect.fail(e)
   })
+}
+
+/** The seats `status` names for the caller, each with its record; `unassigned` when it holds none. */
+function seats(o: Orientation): Pointer[] {
+  const out: Pointer[] = [
+    ...o.held.map((e) => ({ seat: "implementer" as const, id: e.id })),
+    ...o.reviewing.map((e) => ({ seat: "reviewer" as const, id: e.id })),
+    ...o.reviewingPlans.map((r) => ({ seat: "reviewer" as const, id: r.mission.id })),
+    ...o.planning.map((p) => ({ seat: "planner" as const, id: p.mission.id })),
+    ...o.led.map((v) => ({ seat: "lead" as const, id: v.mission.id })),
+  ]
+  return out.length ? out : [{ seat: "unassigned" }]
 }
 
 /** The one item or mission whose open review the caller holds. */

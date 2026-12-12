@@ -8,6 +8,7 @@ import {
   type ExtensionState,
   type Guide,
   type Policy,
+  type Seat,
   type Validation,
   type WorkflowName,
   ExtensionError,
@@ -21,6 +22,7 @@ import {
   guide,
   guides,
   planTask,
+  pointers,
   readPolicy,
   reviewTask,
   setTrust,
@@ -98,6 +100,8 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
     const notAnchored = unanchored(base)
     const { workflow, from } = yield* selected(policy, values.workflow)
     const baseNote = notAnchored ? ` Only this checkout named the base ${base.branch}, so its guidance is not trusted policy: ${notAnchored}.` : ""
+    // The same distinction for JSON readers: whether the clone or its remotes named the base, and why not.
+    const baseJson = { branch: base.branch, tip: base.tip, anchored: !notAnchored, ...(notAnchored ? { reason: notAnchored } : {}) }
     switch (command) {
       case "guide": {
         yield* usage(0, 1)
@@ -106,11 +110,11 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         if (args.length === 0) {
           const all = guides(policy, workflow)
           const text = () => [head, "", ...all.map((g) => `${g.address.padEnd(36)} ${g.parts.map((p) => p.source).join("; ")}`), "", "Read one with `atelier-next guide <address>`."].join("\n")
-          return { out: print({ workflow, from, extension, ignored: policy.ignored, guides: all.map((g) => ({ address: g.address, sources: g.parts.map((p) => ({ source: p.source, file: p.file })) })) }, text), code: 0 }
+          return { out: print({ workflow, from, base: baseJson, extension, ignored: policy.ignored, guides: all.map((g) => ({ address: g.address, sources: g.parts.map((p) => ({ source: p.source, file: p.file })) })) }, text), code: 0 }
         }
         const g = guide(policy, workflow, args[0]!)
         if (!g) return yield* Effect.fail(new WorkflowUsage(`no guidance at ${args[0]}; \`atelier-next guide\` lists them`))
-        return { out: print({ workflow, from, extension, guide: g }, () => `${renderGuide(g)}\n\n<!-- ${head} -->`), code: 0 }
+        return { out: print({ workflow, from, base: baseJson, extension, guide: g }, () => `${renderGuide(g)}\n\n<!-- ${head} -->`), code: 0 }
       }
       case "brief": {
         yield* usage(1)
@@ -122,7 +126,7 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         const shown = values.details
           ? { task, contributions: cs }
           : { task: task.kind === "review" ? { ...task, checklist: undefined, report: undefined } : { ...task, criteria: undefined, items: undefined }, contributions: cs.map((c) => ({ ...c, details: [], held: c.details.length })) }
-        return { out: print({ workflow, from, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`), code: 0 }
+        return { out: print({ workflow, from, base: baseJson, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`), code: 0 }
       }
       case "validate": {
         yield* usage(0, 1)
@@ -147,4 +151,36 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
       (e) => Effect.succeed({ out: print({ refused: command, error: e._tag, message: e.message }, () => `\`${command}\` refused:\n- ${e.message}`), code: 1 }),
     ),
   )
+}
+
+/** A seat a caller holds, and the record it holds it on, if any. */
+export interface Pointer {
+  readonly seat: Seat
+  readonly id?: string
+}
+
+const SEAT_WORDS: Record<Seat, string> = { implementer: "implementer", reviewer: "reviewer", lead: "lead", planner: "planner", unassigned: "with no record yet" }
+
+/**
+ * Where each seat's guidance is, under the base's workflow: lines for the
+ * text that `status` and the lifecycle commands print after they act. They
+ * read the policy's Markdown only and never import an extension. A policy
+ * that cannot be read is said, not hidden, and never fails the command.
+ */
+export function pointerLines(s: Session, wanted: readonly Pointer[], flag?: string): Effect.Effect<string[]> {
+  return Effect.gen(function* () {
+    if (!wanted.length) return []
+    const base = s.view.base
+    if (!base) return []
+    const policy = yield* readPolicy(s.git, base.tip)
+    const { workflow, from } = yield* selected(policy, flag)
+    const lines = wanted.flatMap((p) => {
+      const at = pointers(policy, workflow, p.seat)
+      if (!at.length) return []
+      const brief = p.seat === "reviewer" && p.id ? `atelier-next brief ${p.id}; ` : ""
+      const who = p.seat === "unassigned" ? "To take a role with no record yet (atelier-next guide lists every one)" : `As ${SEAT_WORDS[p.seat]}${p.id ? ` of ${p.id}` : ""}`
+      return [`  ${who}: ${brief}atelier-next guide ${at.join(", ")}`]
+    })
+    return lines.length ? [`Guidance, from the ${workflow} workflow (${from}):`, ...lines] : []
+  }).pipe(Effect.catch((e: unknown) => Effect.succeed([`Guidance could not be read: ${e instanceof Error ? e.message : String(e)}`])))
 }
