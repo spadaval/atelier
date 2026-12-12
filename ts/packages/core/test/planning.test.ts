@@ -5,8 +5,8 @@
 // ATELIER_BASELINE names one.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { type Session, claim, claimNew, close, drop, file, mergeGate, parseItem, parseMission, plan, set, submit } from "../src/index.ts"
-import { Fixture } from "./fixture.ts"
+import { type Session, claim, claimNew, close, drop, file, mergeGate, openReview, parseItem, parseMission, plan, set, submit } from "../src/index.ts"
+import { Fixture, missionText } from "./fixture.ts"
 import { commitOn, ok, refused, run, rustCheck, withBody, work } from "./harness.ts"
 
 const fixtures: Fixture[] = []
@@ -277,5 +277,55 @@ describe("stale tips", () => {
     f.git("fetch", "-q", "origin")
     f.git("branch", "-f", "t-a", claimed)
     expect(await refused(f.dir, IMPL, (s) => drop(s, "t-a", "stale", "t-a"))).toEqual(["refused:behind"])
+  })
+})
+
+describe("round 1 review of atelier-gz5j", () => {
+  test("once a carried drop lands, the dropped item's branch takes no more records", async () => {
+    const f = setup()
+    f.item("t-d").commit("Another")
+    await ok(f.dir, IMPL, (s) => claim(s, "t-a"))
+    const d = await ok(f.dir, LEAD, (s) => drop(s, "t-a", "Stopped"))
+    f.merge(d.written!.branch)
+    const before = f.git("for-each-ref")
+    expect(await refused(f.dir, IMPL, (s) => set(s, "t-b", { priority: "low" }, "t-a"))).toEqual(["refused:branch"])
+    expect(await refused(f.dir, IMPL, (s) => drop(s, "t-c", "no", "t-a"))).toEqual(["refused:branch"])
+    expect(await refused(f.dir, IMPL, (s) => close(s, "t-d", "done", "t-a"))).toEqual(["refused:branch"])
+    expect(await refused(f.dir, IMPL, (s) => file(s, { title: "Lost", branch: "t-a" }))).toEqual(["refused:branch"])
+    expect(f.git("for-each-ref")).toBe(before)
+  })
+
+  test("a drop names an item from the forge's copy of the branch where it is ahead of the local one", async () => {
+    const f = setup(Fixture.withOrigin())
+    f.git("push", "-q", "origin", "master")
+    await ok(f.dir, IMPL, (s) => claim(s, "t-a"))
+    const filed = (await ok(f.dir, IMPL, (s) => file(s, { title: "Old title", branch: "t-a" }))).id
+    const older = f.git("rev-parse", "t-a")
+    await ok(f.dir, IMPL, (s) => set(s, filed, { title: "New fetched title" }, "t-a"))
+    f.git("push", "-q", "origin", "t-a")
+    f.git("fetch", "-q", "origin")
+    f.git("branch", "-f", "t-a", older)
+    const d = await ok(f.dir, LEAD, (s) => drop(s, "t-a", "Stopped"))
+    expect(d.leftBehind!.map((l) => [l.id, l.title, l.on])).toEqual([[filed, "New fetched title", "origin/t-a"]])
+    expect(d.said).toContain(`git checkout origin/t-a -- .atelier/items/${filed}/`)
+    // Following the printed command brings the newer copy.
+    expect(f.git("show", `origin/t-a:.atelier/items/${filed}/item.md`)).toContain("New fetched title")
+  })
+
+  test("a legacy draft mission on the base is unagreed: its changes go on its own branch", async () => {
+    const f = setup()
+    f.mission("t-old", { status: "draft", planners: [PLANNER], body: PLAN })
+    f.item("t-d", { mission: "t-old" })
+    f.commit("An old draft")
+    f.onBranch("t-old", (x) => x.write(".atelier/missions/t-old/mission.md", missionText("t-old", { status: "draft", planners: [PLANNER], body: PLAN.replace("It works.", "It works well.") })))
+    expect(await refused(f.dir, PLANNER, (s) => set(s, "t-old", { title: "Old" }, "backlog/edit-old"))).toEqual(["refused:branch"])
+    expect((await ok(f.dir, PLANNER, (s) => set(s, "t-old", { title: "Old" }))).written!.branch).toBe("t-old")
+    expect(await refused(f.dir, PLANNER, (s) => set(s, "t-d", { mission: null }, "backlog/move-old"))).toEqual(["refused:proposed"])
+    await ok(f.dir, PLANNER, (s) => set(s, "t-d", { mission: null }, "t-old"))
+    expect(await refused(f.dir, PLANNER, (s) => set(s, "t-b", { mission: "t-old" }, "backlog/move-old"))).toEqual(["refused:proposed"])
+    // Its plan is reviewed as a plan, not refused as agreed.
+    await ok(f.dir, OTHER, (s) => openReview(s, "t-old"))
+    expect(await refused(f.dir, PLANNER, (s) => drop(s, "t-old", "no", "backlog/drop-old"))).toEqual(["refused:branch"])
+    expect((await ok(f.dir, PLANNER, (s) => drop(s, "t-old", "Superseded"))).written!.branch).toBe("t-old")
   })
 })

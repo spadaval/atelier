@@ -279,6 +279,13 @@ export function backlogBranch(s: Session, action: string, name: string) {
   })
 }
 
+/**
+ * Whether a mission's plan is not yet agreed: proposed on a branch, or an
+ * old `draft` on the base, which the Rust reader also counts as unagreed.
+ * Its changes belong on its own branch, and its review is a plan review.
+ */
+export const unagreed = (m: { readonly proposed: boolean; readonly dir: MissionDir }) => m.proposed || m.dir.mission.status === "draft"
+
 /** Where a branch is: what an Atelier branch name says it is for. */
 export type BranchKind = "backlog" | "item" | "mission"
 
@@ -311,10 +318,16 @@ export function merging(s: Session, action: string, branch: string) {
     if (itemText !== undefined) {
       const status = yield* Effect.try({ try: () => parseItem(itemPath(n.id), itemText).status, catch: () => new Refused(action, [refusal("branch", "planner", `${n.id}'s record on ${branch} does not read, so it is not known to merge`)]) })
       if (!STARTED.includes(status)) return yield* refuse(action, refusal("branch", "planner", `${branch} holds ${n.id}, which is ${status.replace("_", " ")} there, so that branch will not merge: write on another`))
+      // A final copy on the base wins over the branch: once a drop carried
+      // elsewhere lands, this branch never merges, whatever it holds.
+      const counted = s.work.item(n.id)?.dir.item.status ?? (s.work.withdrawn.includes(n.id) ? "dropped" : status)
+      if (!STARTED.includes(counted)) return yield* refuse(action, refusal("branch", "planner", `${n.id} is ${counted.replace("_", " ")}, so its branch ${branch} will not merge: write on another`))
       kind = "item"
     } else if (missionText !== undefined) {
       const status = yield* Effect.try({ try: () => parseMission(missionPath(n.id), missionText).status, catch: () => new Refused(action, [refusal("branch", "planner", `${n.id}'s record on ${branch} does not read, so it is not known to merge`)]) })
       if (status === "dropped") return yield* refuse(action, refusal("branch", "planner", `mission ${n.id} is dropped on ${branch}, so that branch will not merge: write on another`))
+      const counted = s.work.mission(n.id)?.dir.mission.status
+      if (counted === "dropped" || counted === "done") return yield* refuse(action, refusal("branch", "planner", `mission ${n.id} is ${counted}, so its branch ${branch} will not merge: write on another`))
       kind = "mission"
     } else return yield* refuse(action, refusal("branch", "planner", `${branch} holds no item or mission ${n.id}`))
     return { branch, expected: local, tip: local, kind, id: n.id as string | null }
@@ -646,7 +659,7 @@ export function recordGoAhead(s: Session, o: GoAheadInput): Effect.Effect<Done, 
     const action = "authorize"
     const m = s.work.mission(o.mission)
     if (!m) return yield* refuse(action, refusal("not found", "planner", `no mission ${o.mission} on the base or any branch this clone has`))
-    if (!m.proposed) return yield* refuse(action, refusal("agreed", "planner", `mission ${o.mission} is already agreed on the base; a change to it is an amendment`))
+    if (!unagreed(m)) return yield* refuse(action, refusal("agreed", "planner", `mission ${o.mission} is already agreed on the base; a change to it is an amendment`))
     if (m.dir.mission.status === "dropped") return yield* refuse(action, refusal("wrong status", "planner", `mission ${o.mission} is dropped`))
     const from = o.from.trim()
     const direction = o.direction.trim()
@@ -980,7 +993,7 @@ function openPlanReview(s: Session, id: string): Effect.Effect<Done, OperationEr
     const m = s.work.mission(id)!
     if (m.dir.mission.planners.includes(s.caller))
       return yield* refuse(action, refusal("planner reviews", "reviewer", `you planned ${id}, so you cannot review its plan: two threads that did not plan it do`))
-    if (!m.proposed) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is already agreed; its plan is reviewed before it merges`))
+    if (!unagreed(m)) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is already agreed; its plan is reviewed before it merges`))
     const on = yield* ownBranch(s, action, id, m.located, true)
     const n = planRound(m.dir)
     const mine = m.dir.reviews.find((r) => r.name.round === n && r.review.verdict === null && r.review.reviewers.at(-1) === s.caller)
@@ -1202,7 +1215,7 @@ function respondPlan(s: Session, id: string, name: FindingName, answer: Answer):
   return Effect.gen(function* () {
     const action = "respond"
     const m = s.work.mission(id)!
-    if (!m.proposed) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is agreed; answer its plan findings on a backlog branch with the Rust tool until amendments are ported`))
+    if (!unagreed(m)) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is agreed; answer its plan findings on a backlog branch with the Rust tool until amendments are ported`))
     if (!m.dir.mission.planners.includes(s.caller) && m.dir.mission.lead !== s.caller)
       return yield* refuse(action, refusal("not holder", "planner", `only a planner of ${id} or its lead answers its plan findings`))
     if (answer.kind === "rebutted" || answer.kind === "not built") return yield* refuse(action, refusal("invalid input", "planner", "a plan finding is answered fixed or declined"))

@@ -178,14 +178,16 @@ The rules each operation checks:
 - Where a record change may go (`merging`): a backlog branch, a started
   item's branch or a mission's branch that is not dropped. Never the base, a
   branch already landed, an item's branch once the item is done or dropped
-  there, or a local branch the forge's copy is ahead of.
+  there or once a drop of it reaches the base, or a local branch the forge's
+  copy is ahead of.
 - `set`: an item that is not done or dropped, or an open mission. Anyone
   changes an open item; a started one, its holder, its mission's lead or
   planners, or the human (`--thread human`); a mission, its lead, a planner
   or the human. On a started item's own branch it edits the working copy,
   elsewhere the base's copy; an item only on its branch is changed there.
   Moving an item into or out of a proposed mission is done on that plan's
-  branch. A mission takes only `--title` and `--labels`. An empty value
+  branch. A legacy `draft` mission on the base counts as proposed here, as in
+  plan review, the go-ahead and plan responses (`unagreed`). A mission takes only `--title` and `--labels`. An empty value
   clears a list or an optional field.
 - `drop`: the same actors, and a reason on one line, written as
   `Dropped: <reason>` first in the Report or Result. An open item on any
@@ -197,7 +199,8 @@ The rules each operation checks:
   lands `submit`, `start` and `merge` refuse the item. An agreed mission on
   a backlog branch, a proposed plan on its own. A started item's or a
   plan's drop returns `leftBehind`: each other item its branch adds or
-  changes, local or as fetched, with the command that carries it over.
+  changes, local or as fetched (the forge's copy first where it is ahead),
+  with the command that carries it over.
 - `lead`: an agreed, open mission. `close`: a mission by its lead or a planner,
   every item of it done or dropped, those proposed on any branch included,
   where the closing branch adds or changes one, with the status and mission

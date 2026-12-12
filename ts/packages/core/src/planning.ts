@@ -26,6 +26,7 @@ import {
   missionPath,
   ownBranch,
   refuse,
+  unagreed,
   write,
 } from "./lifecycle.ts"
 import * as md from "./markdown.ts"
@@ -134,7 +135,7 @@ export function set(s: Session, id: string, fields: Fields, onto?: string): Effe
     if (fields.mission) {
       const m = s.work.mission(fields.mission)
       if (!m) return yield* refuse(action, refusal("not found", "planner", `no mission ${fields.mission} on the base or any branch this clone has`))
-      if (m.dir.mission.status !== "open") return yield* refuse(action, refusal("wrong status", "planner", `mission ${fields.mission} is ${m.dir.mission.status}`))
+      if (m.dir.mission.status !== "open" && m.dir.mission.status !== "draft") return yield* refuse(action, refusal("wrong status", "planner", `mission ${fields.mission} is ${m.dir.mission.status}`))
     }
     const status = i.dir.item.status
     if (status === "done" || status === "dropped") return yield* refuse(action, refusal("wrong status", "planner", `${id} is ${status}`))
@@ -146,7 +147,8 @@ export function set(s: Session, id: string, fields: Fields, onto?: string): Effe
     const { text, item } = yield* copyAt(s, action, on, i)
     if (fields.mission !== undefined && (fields.mission ?? null) !== item.mission) {
       for (const m of [item.mission, fields.mission ?? null]) {
-        if (!m || !s.work.mission(m)?.proposed) continue
+        const mm = m ? s.work.mission(m) : undefined
+        if (!m || !mm || !unagreed(mm)) continue
         const plan = recordBranch(s.view.config, m)
         if (on.branch !== plan) return yield* refuse(action, refusal("proposed", "planner", `mission ${m} is proposed, so moving ${id} into or out of it is its plan's change: set it on ${plan}`))
       }
@@ -194,7 +196,7 @@ function missionBranch(s: Session, action: string, m: MissionEntry, verb: string
   return Effect.gen(function* () {
     const id = m.dir.mission.id
     const own = recordBranch(s.view.config, id)
-    if (m.proposed) {
+    if (unagreed(m)) {
       if (onto !== undefined && onto !== own) return yield* refuse(action, refusal("branch", "planner", `mission ${id} is proposed: its plan changes on its own branch, ${own}`))
       return yield* ownBranch(s, action, id, m.located)
     }
@@ -333,9 +335,9 @@ function dropMission(s: Session, id: string, why: string, onto?: string): Effect
     const own = recordBranch(s.view.config, id)
     // A proposed plan's branch never merges once dropped: what it holds that
     // is not the plan's own is named.
-    const left = m.proposed ? yield* leftBehind(s, own, (_, item) => item?.mission === id) : []
+    const left = unagreed(m) ? yield* leftBehind(s, own, (_, item) => item?.mission === id) : []
     const written = yield* write(s, on, [{ path: missionPath(id), text: updated }], `Drop ${id}`)
-    const said = m.proposed
+    const said = unagreed(m)
       ? `Dropped the plan of ${id} on its branch ${own}: ${why}. Push it and close its pull request; that branch never merges.`
       : `Dropped mission ${id} on ${on.branch}: ${why}. It counts once that lands; its items are left as they are, and none of them can start or merge once it does.`
     return { action, id, written, leftBehind: left, said: said + leftWords(left) }
@@ -357,7 +359,13 @@ function leftBehind(s: Session, branch: string, owns: (id: string, item: { missi
     const local = yield* s.git.commit(`refs/heads/${branch}`)
     if (local) tips.push({ name: branch, tip: local })
     const forge = config.forgeRemote ? yield* s.git.commit(`refs/remotes/${config.forgeRemote}/${branch}`) : undefined
-    if (forge && forge !== local) tips.push({ name: `${config.forgeRemote}/${branch}`, tip: forge })
+    if (forge && forge !== local) {
+      // The forge's copy is read first where it is strictly ahead, so a
+      // record on both is carried from the newer one; otherwise the local.
+      const ahead = local !== undefined && (yield* s.git.isAncestor(local, forge))
+      const at = ahead || !local ? 0 : tips.length
+      tips.splice(at, 0, { name: `${config.forgeRemote}/${branch}`, tip: forge })
+    }
     const found = new Map<string, LeftBehind>()
     for (const { name, tip } of tips) {
       const fork = (yield* s.git.text(["merge-base", s.view.baseTip, tip])).trim()
