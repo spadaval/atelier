@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kw1a
 title: Give gardeners history and change analysis with evidence they can inspect
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-svrd
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Adfd0b7ae-c174-43ae-9944-4cf45f5aac28%3Adelegate-task%3A094e2adf-784d-4e90-a5f3-eabe5a4705ea
 ready: null
 trivial: null
 caused_by: null
