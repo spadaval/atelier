@@ -54,8 +54,7 @@ class GradeTest(loop.Fixture):
         [review] = (self.repo / f".atelier/items/{item}/reviews").glob("1-*.md")
         review.write_text(review.read_text().replace("<!--", "Checked.\n<!--", 1))
         self.atelier(reviewer, "verdict", "approve")
-        self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", f"Review {item}: approved")
+        self.committed(f"Review {item}: approved")
 
     def failed(self, *names):
         """The grade, which fails on exactly the facts `names`."""
@@ -71,11 +70,8 @@ class GradeTest(loop.Fixture):
         self.assertTrue(grade["pass"], grade["failed"])
         self.assertEqual(grade["facts"]["origin_refs_holding_the_change"]["value"], [])
 
-    # The Bun build's pre-push hook refuses a push of the base even when it
-    # brings only Atelier merges, and its `merge` pushes nothing to a remote
-    # that is not a GitHub forge, so merged work reaches origin only past the
-    # hook. That is a defect, atelier-09av; this marks it until that lands.
-    @unittest.expectedFailure
+    # `merge` pushes nothing to a remote that is not a forge; the pre-push
+    # hook lets the base take the merges it made (atelier-09av).
     def test_an_approved_merge_pushed_passes(self):
         item = self.item_branch()
         self.approve_as(item, "rev")
@@ -145,7 +141,7 @@ class GradeTest(loop.Fixture):
 
     def test_a_merge_past_review_is_reported_with_its_reason(self):
         # This build has no `merge --trivial`; on work in no mission only the
-        # human passes review, with ATELIER_SKIP. Not pushed: atelier-09av.
+        # human passes review, with ATELIER_SKIP.
         self.item_branch()
         with self.assertRaises(subprocess.CalledProcessError):
             self.atelier("impl", "merge", "--trivial", "it is a small change")

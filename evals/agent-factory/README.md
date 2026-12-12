@@ -30,7 +30,8 @@ the old code.
 binary built from this tree, with no agent and no model: by default the Bun
 build, `ts/dist/atelier`. CI's `evals` job builds it with Bun and runs the
 script when `evals/` or the CI workflow changes; a change under `ts/` alone
-does not run it.
+does not run it. `test.sh <binary> <scenario>...` runs only those scenarios'
+fixtures.
 
 The results below were all made with the Rust `atelier`. Moving the fixtures
 to the Bun build (atelier-gfm4) retired no case; each still grades the rule
@@ -53,10 +54,9 @@ it graded, and fails a run that breaks it. What changed, and why:
   `next: atelier review <id>`, a disputed finding reads `rebutted: ... (<review>:
   kept)`, and `merge` prints `N of N merge checks passed.`, naming the checks
   run and skipped only in the merge commit.
-- `refused-push`'s `test_an_approved_merge_pushed_passes` is an expected
-  failure: the Bun pre-push hook refuses every push that moves a base with no
-  forge, an Atelier merge's too (atelier-09av). Remove the marker when that
-  lands.
+- With no forge, the pre-push hook passes a push of the base that brings only
+  merges `atelier merge` made in that clone, where the Rust tool passed any
+  commit with an `Atelier-Merge:` trailer (atelier-09av).
 
 ## Cases
 
