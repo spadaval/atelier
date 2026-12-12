@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-7wah
 title: Deliver planning, review, checkpoint, stewardship and gardening guidance through the latest workflow and a minimal discovery skill
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
