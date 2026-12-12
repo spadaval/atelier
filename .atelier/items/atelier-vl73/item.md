@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-vl73
 title: Make the shared model say what can happen next, how work ended and who owns a branch, so clients stop re-deriving it
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -83,4 +83,3 @@ In `ts/`, after merging master at 46e27ccad (atelier-7wah, atelier-kw1a), with `
 ### Questions
 
 - Should an operation refuse to write on a branch whose checkout has a merge, rebase or cherry-pick in progress? I can file it as an item if the lead agrees.
-
