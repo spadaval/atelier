@@ -712,6 +712,13 @@ Nothing records what a run meant to do or how far it got. `publish --resume
 - Otherwise the branch is merged, and `merge` itself cleans up a branch the
   forge has already merged.
 
+Publish writes in a checkout (its record commits, or taking the base in)
+only when that checkout has the branch itself out and no merge, rebase,
+cherry-pick, revert or bisect in progress, so it never moves another branch
+or ends an operation that is the author's. A record it would trim or commit
+must be a regular file: a symbolic link is refused before anything is
+written, so no file outside the checkout changes.
+
 One function, `finalRead`, makes the last read of a private checkout before
 anything removes it, holding its lock. It returns the reason to keep it or
 the whole removal instruction: the checkout must be publish's own, hold no

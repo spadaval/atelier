@@ -22,7 +22,7 @@
 // One function, `finalRead`, makes the last read of a private checkout before
 // anything removes it.
 import { Effect } from "effect"
-import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs"
 import { closeSync } from "node:fs"
 import { join } from "node:path"
 import {
@@ -171,6 +171,46 @@ function landedAt(git: Git, head: string, baseTip: string) {
   return git.text(["rev-list", "--merges", "--parents", `${head}..${baseTip}`]).pipe(Effect.map((out) => out.split("\n").some((l) => l.split(" ").slice(2).includes(head))))
 }
 
+/** Git's markers of an operation in progress, in a checkout's administration directory. */
+const OPERATIONS = ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply", "sequencer"]
+
+/** The first operation in progress in the checkout whose administration directory is `admin`, if any. */
+const operationIn = (admin: string) => OPERATIONS.find((m) => existsSync(join(admin, m)))
+
+/**
+ * Why publish may not write in the checkout at `path` on `branch`: it must
+ * have `branch` itself out, and no merge, rebase, cherry-pick, revert or
+ * bisect in progress, whose ending would otherwise be publish's. Read before
+ * every commit or merge publish makes in a checkout.
+ */
+function unwritable(path: string, branch: string) {
+  return Effect.gen(function* () {
+    const g = new Git(path)
+    const head = yield* g.exec(["symbolic-ref", "-q", "HEAD"])
+    const out = head.code === 0 ? new TextDecoder().decode(head.stdout).trim() : ""
+    if (out !== `refs/heads/${branch}`)
+      return [refusal("moved", "implementer", `${path} has ${out ? out.slice("refs/heads/".length) : "a detached HEAD"} out, not ${branch}, so publish wrote nothing there: switch it back to ${branch}, then publish again`)]
+    const op = operationIn(yield* adminOf(path))
+    if (op) return [refusal("unfinished", "implementer", `${path} is in the middle of a Git operation (${op}), so publish wrote nothing there: finish it or abort it yourself, then publish again`)]
+    return [] as Condition[]
+  })
+}
+
+/** Each of `paths` in the checkout at `path` that exists and is not a regular file, such as a symbolic link, which publish never reads or writes through. */
+function irregular(path: string, paths: readonly string[]): Condition[] {
+  const out: Condition[] = []
+  for (const p of paths) {
+    let st
+    try {
+      st = lstatSync(join(path, p))
+    } catch {
+      continue
+    }
+    if (!st.isFile()) out.push(refusal("invalid records", "planner", `${p} is not a regular file (${st.isSymbolicLink() ? "a symbolic link" : "not a file"}): a record is a plain file, so publish wrote nothing`))
+  }
+  return out
+}
+
 type Final = { keep: string } | { remove: { path: string; branch: string | null; head: string } }
 
 /**
@@ -190,8 +230,8 @@ export function finalRead(git: Git, path: string, branch: string, baseTip: strin
     if (!w || !w.head) return { keep: `${path} has no commit out` }
     const dirt = yield* changes(path)
     if (dirt.length) return { keep: `${path} holds uncommitted ${dirt.map((r) => r.slice(3)).join(", ")}` }
-    for (const marker of ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply"])
-      if (existsSync(join(own.admin, marker))) return { keep: `${path} is in the middle of a Git operation (${marker})` }
+    const op = operationIn(own.admin)
+    if (op) return { keep: `${path} is in the middle of a Git operation (${op})` }
     if (w.branch !== null && w.branch !== branch) return { keep: `${path} has ${w.branch} out, not ${branch}` }
     if (!(yield* git.isAncestor(w.head, baseTip))) return { keep: `${path} holds ${w.head.slice(0, 12)}, which the base does not` }
     const landed = w.head !== baseTip && (yield* landedAt(git, w.head, baseTip))
@@ -331,6 +371,9 @@ function land(dir: string, caller: string, branch: string, path: string, done: D
       const said = yield* remove(git, f.remove)
       return { action, branch, written: done, merged: null, cleanup: [said], said: `${branch} has already landed on ${s.view.config.baseBranch}.` } satisfies Published
     }
+    // On another branch: nothing is written there, whatever it holds.
+    if (w.branch !== branch)
+      return yield* keep(new Refused(action, [refusal("moved", "implementer", `the private checkout ${path} has ${w.branch} out, not ${branch}, so publish wrote nothing: switch it back to ${branch}, then resume`)]))
     // Nothing beyond the base and no merge of it: the command it was made for never wrote.
     if ((yield* git.isAncestor(tip, baseTip)) && !(yield* landedAt(git, tip, baseTip))) {
       const f = yield* finalRead(git, path, branch, baseTip)
@@ -340,6 +383,8 @@ function land(dir: string, caller: string, branch: string, path: string, done: D
     }
     // Behind the base, as the forge's base moved while it waited: take the base in, in the private checkout.
     if (!(yield* git.isAncestor(tip, baseTip)) && !(yield* git.isAncestor(baseTip, tip))) {
+      const held = yield* unwritable(path, branch)
+      if (held.length) return yield* keep(new Refused(action, held))
       const dirt = yield* changes(path)
       if (dirt.length) return yield* keep(new Refused(action, [refusal("dirty", "implementer", `the private checkout ${path} holds ${dirt.map((r) => r.slice(3)).join(", ")}: finish or abort what is there, commit, then resume`)]))
       const m = yield* new Git(path).exec(["-c", "core.hooksPath=/dev/null", "merge", "--quiet", "--no-edit", "--no-overwrite-ignore", baseTip])
@@ -421,7 +466,7 @@ function commitTrimmed(path: string, paths: readonly string[], message: string) 
   return Effect.gen(function* () {
     const g = new Git(path)
     for (const p of paths) {
-      if (!p.endsWith(".md") || !existsSync(join(path, p))) continue
+      if (!p.endsWith(".md") || !existsSync(join(path, p)) || !lstatSync(join(path, p)).isFile()) continue
       const text = readFileSync(join(path, p), "utf8")
       const trimmed = normalizeMarkdown(text)
       if (trimmed !== text) writeFileSync(join(path, p), trimmed)
@@ -465,14 +510,19 @@ function batch(dir: string, caller: string, options: PublishOptions) {
     if (w) fd = yield* lockAdmin(yield* adminOf(w.path))
     return yield* Effect.gen(function* () {
       if (w) {
+        // Nothing is written in a checkout on another branch or in the middle of a Git operation: its ending is the author's.
+        const held = yield* unwritable(w.path, branch)
+        if (held.length) return yield* keep(new Refused(action, held), null)
         const { paths, problems } = yield* batchPaths(w.path)
         if (problems.length) return yield* keep(new Refused(action, problems), null)
         const fork = (yield* s.git.text(["merge-base", tip, s.view.baseTip])).trim()
+        // Records the branch changed before are trimmed too, as submit trims an item's.
+        const committed = (yield* new Git(w.path).text(["diff", "--name-only", "--no-renames", "-z", fork, "HEAD"])).split("\0").filter((p) => p && planning(p) && p.endsWith(".md"))
+        const odd = irregular(w.path, [...new Set([...paths, ...committed])])
+        if (odd.length) return yield* keep(new Refused(action, odd), null)
         const unfinished = yield* unfinishedItems(w.path, fork, paths)
         if (unfinished.length) return yield* keep(new Refused(action, unfinished), null)
         yield* commitTrimmed(w.path, paths, `Publish records on ${branch}`)
-        // Records the branch changed before are trimmed too, as submit trims an item's.
-        const committed = (yield* new Git(w.path).text(["diff", "--name-only", "--no-renames", "-z", fork, "HEAD"])).split("\0").filter((p) => p && planning(p) && p.endsWith(".md"))
         yield* commitTrimmed(w.path, committed, "Trim published records")
       }
       const head = (yield* s.git.ref(`refs/heads/${branch}`))!

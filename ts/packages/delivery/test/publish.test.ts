@@ -4,7 +4,7 @@
 // bare publish commits a backlog checkout's records, trimmed, and merges.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Git, GitHubForge } from "@atelier/core"
 import { OWNERSHIP_FILE, PUBLISH_LOCK, type Published, type PublishOptions, merge, publish, tryLock } from "../src/index.ts"
@@ -297,6 +297,91 @@ describe("publish --resume reads Git and the forge again", () => {
     if (!again.ok) return
     expect(again.value.cleanup.join("\n")).toContain(`Kept the private checkout ${r.checkout}: ${r.checkout} holds uncommitted scratch.txt`)
     expect(readFileSync(join(r.checkout!, "scratch.txt"), "utf8")).toBe("mine\n")
+  })
+})
+
+describe("round 1's findings: publish writes only on its own branch, through no link, and ends no one else's operation", () => {
+  test("1-ssdo.1: a private checkout switched to another branch is refused on resume, and neither branch moves", async () => {
+    const { f, gh } = forged()
+    gh.holdup = { mergeStateStatus: "BEHIND" }
+    const r = await attempt(f.dir, LEAD, { command: { kind: "set", id: "t-a", fields: { priority: "high" } } }, gh)
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    gh.holdup = null
+    const sh = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: r.checkout!, stdout: "pipe" }).stdout.toString().trim()
+    sh("switch", "-q", "-c", "personal-work")
+    const personal = sh("rev-parse", "HEAD")
+    const own = f.git("rev-parse", r.branch!)
+    // The base advances on the forge, so the resume would take it in.
+    f.write("other.txt", "x\n").commit("Other")
+    f.git("push", "-q", "origin", "master")
+    const again = await attempt(f.dir, LEAD, { resume: r.branch! }, gh)
+    expect(again.ok).toBe(false)
+    if (again.ok) return
+    expect(again.message).toContain(`has personal-work out, not ${r.branch}`)
+    expect([f.git("rev-parse", "personal-work"), f.git("rev-parse", r.branch!), sh("symbolic-ref", "HEAD")]).toEqual([personal, own, "refs/heads/personal-work"])
+    expect(existsSync(r.checkout!)).toBe(true)
+  })
+
+  test("1-ssdo.1: with the base unmoved too, a resume does not merge a branch whose private checkout has another branch out", async () => {
+    const { f, gh } = forged()
+    gh.holdup = { mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED" }
+    const r = await attempt(f.dir, LEAD, { command: { kind: "set", id: "t-a", fields: { priority: "high" } } }, gh)
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    gh.holdup = null
+    Bun.spawnSync(["git", "switch", "-q", "-c", "personal-work"], { cwd: r.checkout! })
+    const base = gh.tip("master")
+    const again = await attempt(f.dir, LEAD, { resume: r.branch! }, gh)
+    expect(again.ok ? "" : again.message).toContain(`has personal-work out, not ${r.branch}`)
+    expect(gh.tip("master")).toBe(base)
+    expect(gh.pulls[0]!.state).toBe("OPEN")
+  })
+
+  test("1-ssdo.2: a record that is a symbolic link to a file outside is refused, and the file, the index and the branch are unchanged", async () => {
+    const f = local()
+    const wt = `${f.dir}-wt-link`
+    f.git("worktree", "add", "-q", "-b", "backlog/link", wt, "master")
+    const outside = `${f.dir}-wt-outside.md`
+    const text = f.git("show", "master:.atelier/items/t-a/item.md") + "\n   \n\n\n"
+    writeFileSync(outside, text)
+    const p = join(wt, ".atelier/items/t-a/item.md")
+    Bun.spawnSync(["rm", p])
+    symlinkSync(outside, p)
+    const before = f.git("rev-parse", "backlog/link")
+    const r = await attempt(wt, LEAD, {})
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.message).toContain(".atelier/items/t-a/item.md is not a regular file (a symbolic link)")
+    expect(readFileSync(outside, "utf8")).toBe(text)
+    expect(f.git("rev-parse", "backlog/link")).toBe(before)
+    expect(Bun.spawnSync(["git", "diff", "--cached", "--name-only"], { cwd: wt, stdout: "pipe" }).stdout.toString()).toBe("")
+  })
+
+  test("1-ssdo.3: a backlog checkout in the middle of a merge is refused, and the merge is left for its author", async () => {
+    const f = local()
+    const wt = `${f.dir}-wt-merging`
+    f.git("worktree", "add", "-q", "-b", "backlog/batch", wt, "master")
+    const g = (...args: string[]) => {
+      const x = Bun.spawnSync(["git", ...args], { cwd: wt, stdout: "pipe", stderr: "pipe" })
+      if (!x.success) throw new Error(x.stderr.toString())
+      return x.stdout.toString().trim()
+    }
+    f.git("branch", "backlog/other", "master")
+    f.git("worktree", "add", "-q", `${f.dir}-wt-other`, "backlog/other")
+    Bun.spawnSync(["sh", "-c", "sed -i 's/priority: medium/priority: low/' .atelier/items/t-a/item.md && git commit -qam Other"], { cwd: `${f.dir}-wt-other` })
+    Bun.spawnSync(["sh", "-c", "sed -i 's/title: \"Item t-a\"/title: \"A, renamed\"/' .atelier/items/t-a/item.md && git commit -qam Rename"], { cwd: wt })
+    g("merge", "--no-commit", "--no-ff", "backlog/other")
+    const head = g("rev-parse", "HEAD")
+    const admin = g("rev-parse", "--absolute-git-dir")
+    expect(existsSync(join(admin, "MERGE_HEAD"))).toBe(true)
+    const r = await attempt(wt, LEAD, {})
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.message).toContain("in the middle of a Git operation (MERGE_HEAD)")
+    expect([g("rev-parse", "HEAD"), existsSync(join(admin, "MERGE_HEAD"))]).toEqual([head, true])
+    expect(g("diff", "--cached", "--name-only")).toBe(".atelier/items/t-a/item.md")
+    expect(f.git("show", "master:.atelier/items/t-a/item.md")).toContain("priority: medium")
   })
 })
 
