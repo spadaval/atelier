@@ -54,3 +54,8 @@ Limitations:
 - Scope: the review brief's component standards (`touch.rs`) and `show`/`log --component` are not ported. None of them judges a merge, so the cutover does not need them to keep its guarantees. atelier-k2if decides whether to port or drop each.
 
 Question for the lead: the brief said validation in `check` reads committed revisions, while this item's checklist asks for the checkout as it stands, untracked files included, as Rust's `in_checkout` does. I followed the checklist. `check --at REV` reads a committed revision. If you meant plain `check` to read only commits, the change is small: `checkDescriptors` takes a `Where`.
+
+### Responses
+
+- 1-9rjb.2: fixed in 147303a4538c303845d5d2d51bba103219c7b6b4
+- 1-9rjb.1: rebutted: Git 2.53 resolves a relative GIT_INDEX_FILE from the checkout root, not the caller directory: run from api/, GIT_INDEX_FILE=../.git/index git ls-files lists nothing and GIT_INDEX_FILE=.git/index lists api/atelier-component.toml. check --staged therefore reads the index Git reads in both invocations, before and after 147303a45, which now lists from the caller directory so Git alone resolves the path. The CLI test "check --staged reads the index a relative GIT_INDEX_FILE names as Git itself resolves it" pins that its verdict follows what git ls-files lists with the same environment, from the root and from api/.
