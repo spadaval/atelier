@@ -2,6 +2,7 @@
 // (unknown fields refused), and the parts of the Markdown body that carry
 // workflow facts: findings, responses, legacy decisions and the checklist.
 import { Result, Schema as S } from "effect"
+import { parse as parseYaml } from "yaml"
 import * as md from "./markdown.ts"
 
 /** A record or rule that does not read, with where and why. */
@@ -45,7 +46,8 @@ const ItemFront = S.Struct({
   title: S.String,
   // `draft` and `ready` are how records from before 2026-11-22 spell `open`.
   status: S.Literals(["open", "draft", "ready", "building", "in_review", "changes_requested", "approved", "done", "dropped"]),
-  mission: S.NullOr(Id),
+  // Optional in Rust's model: an omitted key reads as no mission.
+  mission: S.optionalKey(S.NullOr(Id)),
   labels: S.Array(S.String),
   priority: Priority,
   blocked_by: S.Array(Id),
@@ -182,8 +184,10 @@ const strict = { onExcessProperty: "error" } as const
 function decode<A>(schema: S.Decoder<A>, path: string, front: string): A {
   let raw: unknown
   try {
-    // serde_yaml never reads `---` documents inside front matter; neither do we.
-    raw = plain(Bun.YAML.parse(front))
+    // YAML 1.2, refusing a duplicate key as serde_yaml does: a parser that
+    // keeps the last of two `status:` lines would report work that the
+    // Rust reader refuses.
+    raw = plain(parseYaml(front, { uniqueKeys: true, prettyErrors: false }))
   } catch (e) {
     throw new RecordProblem({ file: path, field: "front matter", message: errorText(e) })
   }
@@ -218,7 +222,7 @@ export function parseItem(path: string, text: string): Item {
     title: f.title,
     status,
     writtenStatus: f.status,
-    mission: f.mission,
+    mission: f.mission ?? null,
     labels: f.labels,
     priority: f.priority,
     blockedBy: f.blocked_by,

@@ -1,7 +1,7 @@
 // What a thread would do next on an item and what stands in its way. Ported
 // from crates/atelier-core/src/actions.rs (`next`, `unmet`) and conditional.rs,
 // for reading: the record alone, with no checkout.
-import { type ItemFacts, waitsOnLead, answer, chain } from "./findings.ts"
+import { type ItemFacts, waitsOnLead, answer, chain, isOpen } from "./findings.ts"
 import { type Finding, type FindingName, type ItemStatus, type MissionStatus, findingKey, sameFinding, sameReview } from "./records.ts"
 import type { ReviewFile } from "./findings.ts"
 
@@ -141,8 +141,13 @@ export function reviewed(f: Facts): ReviewFile | undefined {
   return mine.sort((a, b) => a.name.round - b.name.round).at(-1)
 }
 
-function blocksVerdict(f: Facts, finding: Finding): boolean {
-  return f.item.isOpen(finding) && waitsOnLead(finding.name, f.item.findings, f.item.responses) === undefined
+/**
+ * Whether `finding` is open and the reviewer's to judge, among `findings`:
+ * the findings that reviewer can see. A sibling review of the same round is
+ * another reviewer's, working blind, so what it carries closes nothing here.
+ */
+function blocksVerdict(f: Facts, finding: Finding, findings: readonly Finding[] = f.item.findings): boolean {
+  return isOpen(finding, findings, f.item.decisions) && waitsOnLead(finding.name, findings, f.item.responses) === undefined
 }
 
 /** What an approved item still needs from its record: each open condition of a conditional approval. */
@@ -267,7 +272,7 @@ export function unmet(action: Action, f: Facts): Condition[] {
         if (x.decided !== null || (x.was && settled(x.was)))
           out.push({ kind: "decided", finding: findingKey(x.name), resolver: "reviewer", decision: false, message: `finding ${findingKey(x.name)} carries a legacy decision` })
       }
-      const open = seen.filter((x) => blocksVerdict(f, x))
+      const open = seen.filter((x) => blocksVerdict(f, x, seen))
       if (action === "verdict changes") {
         if (!open.some((x) => sameReview(x.name.review, file.name)))
           out.push({ kind: "no open finding", resolver: "reviewer", decision: false, message: "your review has no open fix-now finding" })

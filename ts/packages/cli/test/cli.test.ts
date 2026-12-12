@@ -22,7 +22,7 @@ test("status --json is the versioned orientation for the caller", async () => {
 test("status text names what the caller holds and its next command", async () => {
   const { out } = await cli("status", "--thread", "me")
   expect(out).toContain("You hold:\n  t-b (building")
-  expect(out).toContain("next: atelier submit t-b, once:")
+  expect(out).toContain("next: atelier submit, once:")
   expect(out).toContain("Records that do not read (1)")
 })
 

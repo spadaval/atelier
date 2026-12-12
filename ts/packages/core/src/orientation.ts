@@ -3,6 +3,7 @@
 // are unresolved. Every client renders this; none reinterprets the records.
 import { type Action, COMMAND, type Condition, type Facts, ROUND_CAP, STARTED, holder, holds, needs, next, reviewing, round, unmet } from "./actions.ts"
 import { ItemFacts, MissionFacts, type ItemDir, type MissionDir } from "./findings.ts"
+import * as md from "./markdown.ts"
 import { type ItemStatus, type MissionStatus, type Priority, PRIORITY_ORDER, type Problem, findingKey, reviewKey } from "./records.ts"
 import { type Located, type RepositoryView, counted, countedMission, itemProposed, missionProposed } from "./repository.ts"
 
@@ -119,13 +120,16 @@ export interface Orientation {
 
 /** The repository's items and missions, as counted, with their facts read once. */
 export class Work {
-  readonly items: readonly { located: Located<ItemDir>; dir: ItemDir; facts: ItemFacts; source: string; proposed: boolean }[]
+  readonly items!: readonly { located: Located<ItemDir>; dir: ItemDir; facts: ItemFacts; source: string; proposed: boolean }[]
   readonly missions: readonly { located: Located<MissionDir>; dir: MissionDir; facts: MissionFacts; source: string; proposed: boolean }[]
   readonly problems: Problem[]
+  /** Items proposed by a plan that was dropped on its branch: shown nowhere. */
+  readonly withdrawn: readonly string[]
+  private readonly statuses: ReadonlyMap<string, ItemStatus>
 
   constructor(readonly view: RepositoryView) {
     this.problems = [...view.problems]
-    this.items = view.items.flatMap((located) => {
+    const all = view.items.flatMap((located) => {
       const c = counted(located)
       if (!c) return []
       try {
@@ -145,6 +149,13 @@ export class Work {
         return []
       }
     })
+    // A plan dropped on its branch proposes nothing, its items included, as
+    // the Rust `list` reads it. Their statuses still answer a blocker lookup.
+    const stopped = (i: (typeof all)[number]) =>
+      i.proposed && i.dir.item.mission !== null && this.mission(i.dir.item.mission)?.dir.mission.status === "dropped"
+    this.items = all.filter((i) => !stopped(i))
+    this.withdrawn = all.filter(stopped).map((i) => i.dir.item.id)
+    this.statuses = new Map(all.map((i) => [i.dir.item.id, i.dir.item.status]))
   }
 
   item(id: string) {
@@ -163,7 +174,7 @@ export class Work {
     return {
       item: i.facts,
       branch: i.located.branch !== undefined,
-      blockers: item.blockedBy.map((b) => ({ id: b, status: this.item(b)?.dir.item.status ?? null })),
+      blockers: item.blockedBy.map((b) => ({ id: b, status: this.statuses.get(b) ?? null })),
       // As `mission_of` reads it: the mission's record that counts, or null when none is found.
       mission: item.mission ? { id: item.mission, status: mission?.dir.mission.status ?? null } : null,
       lead: mission?.dir.mission.lead ?? null,
@@ -199,7 +210,7 @@ export class Work {
       readiness: item.status === "open" ? readiness(i.proposed, item.labels, action ? unmet(action, f) : []) : null,
       round: item.status === "in_review" ? round(f).number : asked,
       reviewer: item.status === "in_review" ? (round(f).review?.review.reviewers.at(-1) ?? null) : null,
-      next: action ? { action, command: `atelier ${COMMAND[action]} ${action === "verdict approve" || action === "verdict changes" ? "" : id}`.trimEnd(), unmet: unmet(action, f) } : null,
+      next: action ? { action, command: command(action, id), unmet: unmet(action, f) } : null,
       needs: needs(f),
       fixes,
       decisions: decisions(i.facts, f, asked),
@@ -320,11 +331,18 @@ export class Work {
       droppedOnBranch: this.view.items.flatMap((l) => {
         const b = l.branch
         if (!b || b.merged || !b.record || b.record.item.status !== "dropped" || l.base?.item.status === "dropped") return []
-        return [{ id: l.id, title: b.record.item.title, reason: new ItemFacts(b.record).dropped() ?? null }]
+        // Only its Report is read: its reviews may not parse, and a record
+        // that does not read is a problem, never a failed orientation.
+        return [{ id: l.id, title: b.record.item.title, reason: md.dropped(b.record.item.body, "Report") ?? null }]
       }),
       problems: this.problems,
     }
   }
+}
+
+/** The command for `action`: `start` and `review` name the item; the others act on the checkout's branch. */
+export function command(action: Action, id: string): string {
+  return action === "start" || action === "take over" || action === "review" ? `atelier ${COMMAND[action]} ${id}` : `atelier ${COMMAND[action]}`
 }
 
 function problem(e: unknown, file: string): Problem {

@@ -4,7 +4,7 @@
 // baseline, 1870d1114). Without it the test is skipped.
 import { afterAll, expect, test } from "bun:test"
 import { parity } from "../../../scripts/parity.ts"
-import { Fixture } from "./fixture.ts"
+import { Fixture, itemText } from "./fixture.ts"
 
 const baseline = process.env.ATELIER_BASELINE
 const IMPL = "impl-thread"
@@ -47,6 +47,11 @@ test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixt
   )
   f.onBranch("backlog/ideas", (x) => x.item("t-new", { blocked_by: ["t-open"] }))
   f.onBranch("t-plan", (x) => x.mission("t-plan").item("t-planned", { mission: "t-plan" }))
+  // A plan dropped on its branch proposes none of its items (review 1-pw2x.6).
+  f.onBranch("t-stopplan", (x) => x.mission("t-stopplan", { status: "dropped" }).item("t-phantom", { mission: "t-stopplan" }))
+  // An item with no mission key is in no mission (review 1-pw2x.5).
+  f.write(".atelier/items/t-nokey/item.md", itemText("t-nokey").replace("mission: null\n", "")).commit("No mission key")
+  f.git("push", "-q", "origin", "master")
   f.onBranch("t-remote", (x) => x.item("t-remote", { status: "building", implementers: ["other-clone"] }))
   f.git("push", "-q", "origin", "t-remote")
   f.git("branch", "-q", "-D", "t-remote")
@@ -55,7 +60,7 @@ test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixt
   const report = await parity(f.dir, baseline!)
   console.log(JSON.stringify({ baseline: report.baseline, items: report.items, statuses: report.statusesCompared }))
   expect(report.differences).toEqual([])
-  expect(report.items).toBe(16)
+  expect(report.items).toBe(17)
   expect(report.statusesCompared).toBeGreaterThanOrEqual(3)
 })
 

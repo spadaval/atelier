@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { Work, openRepository, identity, checklist, parseItem, unfencedLines } from "../src/index.ts"
-import { Fixture } from "./fixture.ts"
+import { Fixture, itemText, missionText } from "./fixture.ts"
 
 const fixtures: Fixture[] = []
 afterEach(() => {
@@ -384,3 +384,86 @@ describe("regressions", () => {
     expect((await entry(f, "t-a", IMPL)).status).toBe("building")
   })
 })
+
+describe("round 1 review findings", () => {
+  test("a sibling reviewer's draft of the same round closes nothing for this reviewer (1-pw2x.1)", async () => {
+    const f = fixture()
+    f.item("t-a").commit()
+    f.onBranch("t-a", (x) =>
+      x
+        .item("t-a", { status: "in_review", implementers: [IMPL], body: ticked })
+        .review("t-a", "1-aaaa", { round: 1, reviewer: "r1", verdict: "changes", body: "## Finding 1: Broken\n\nRecommendation: fix now\n\nx\n" })
+        .review("t-a", "2-bbbb", { round: 2, reviewer: "mine" })
+        .review("t-a", "2-cccc", { round: 2, reviewer: "sibling", body: "## Finding 1: Broken\n\nRecommendation: fix now\nWas: 1-aaaa.1\nNow: fixed\n" }),
+    )
+    const w = await work(f)
+    const mine = w.entry("t-a", "mine")!
+    expect(mine.next?.action).toBe("verdict approve")
+    expect(mine.next?.unmet.map((c) => [c.kind, "finding" in c ? c.finding : ""])).toEqual([["open finding", "1-aaaa.1"]])
+    // The sibling that carried it as fixed sees it closed.
+    expect(w.entry("t-a", "sibling")!.next?.unmet).toEqual([])
+  })
+
+  test("a dropped item whose review does not read is a problem, not a failed orientation (1-pw2x.2)", async () => {
+    const f = fixture()
+    f.item("t-a").item("t-good").commit()
+    f.onBranch("t-a", (x) =>
+      x
+        .item("t-a", { status: "dropped", implementers: [IMPL], body: "## Report\n\nDropped: not needed\n" })
+        .review("t-a", "1-abcd", { round: 1, reviewer: REVIEWER, body: "## Finding one: Broken\n\nRecommendation: fix now\n" }),
+    )
+    const o = (await work(f)).orient("someone")
+    expect(o.startable.map((e) => e.id)).toEqual(["t-good"])
+    expect(o.problems.map((p) => p.field)).toEqual(["## Finding one: Broken"])
+  })
+
+  test("submit and merge are printed without an ID; start and review with one (1-pw2x.3)", async () => {
+    const f = fixture()
+    f.item("t-open").item("t-a").item("t-b").item("t-c").commit()
+    f.onBranch("t-a", (x) => x.item("t-a", { status: "building", implementers: [IMPL] }))
+    f.onBranch("t-b", (x) =>
+      x.item("t-b", { status: "approved", implementers: [IMPL], body: ticked }).review("t-b", "1-abcd", { round: 1, reviewer: REVIEWER, verdict: "approve" }),
+    )
+    f.onBranch("t-c", (x) => x.item("t-c", { status: "in_review", implementers: [IMPL], body: ticked }))
+    const w = await work(f)
+    expect(w.entry("t-open", IMPL)!.next?.command).toBe("atelier start t-open")
+    expect(w.entry("t-a", IMPL)!.next?.command).toBe("atelier submit")
+    expect(w.entry("t-b", IMPL)!.next?.command).toBe("atelier merge")
+    expect(w.entry("t-c", "fresh")!.next?.command).toBe("atelier review t-c")
+  })
+
+  test("a duplicate front matter key makes the record a problem (1-pw2x.4)", async () => {
+    const f = fixture()
+    f.item("t-good").item("t-status", { extra: "status: dropped" }).item("t-title", { extra: 'title: "Again"' }).commit()
+    f.mission("t-m", { lead: "a" }).write(".atelier/missions/t-m/mission.md", missionDup()).commit()
+    const w = await work(f)
+    expect(w.items.map((i) => i.dir.item.id)).toEqual(["t-good"])
+    expect(w.problems.map((p) => p.file).sort()).toEqual([
+      ".atelier/items/t-status/item.md",
+      ".atelier/items/t-title/item.md",
+      ".atelier/missions/t-m/mission.md",
+    ])
+  })
+
+  test("an item with no mission key reads as in no mission (1-pw2x.5)", async () => {
+    const f = fixture()
+    f.write(".atelier/items/t-a/item.md", itemText("t-a").replace("mission: null\n", "")).commit()
+    const e = await entry(f, "t-a")
+    expect([e.mission, e.readiness]).toEqual([null, "startable"])
+  })
+
+  test("a plan dropped on its branch proposes none of its items (1-pw2x.6)", async () => {
+    const f = fixture()
+    f.item("t-base").commit()
+    f.onBranch("t-m", (x) => x.mission("t-m", { status: "dropped" }).item("t-a", { mission: "t-m" }))
+    const w = await work(f)
+    const o = w.orient("x")
+    expect(o.proposed).toEqual({ items: [], missions: [] })
+    expect(w.withdrawn).toEqual(["t-a"])
+    expect(w.item("t-a")).toBeUndefined()
+  })
+})
+
+function missionDup() {
+  return missionText("t-m").replace("labels: []\n", "labels: []\nlabels: []\n")
+}
