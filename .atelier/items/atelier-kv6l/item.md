@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kv6l
 title: Settlement claim refs and owner branches travel through the forge, so two clones cannot settle one finding twice
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -70,7 +70,7 @@ Run in `ts/` after merging master: `bun run typecheck` passes, and `bun test` gi
 - Two settlements written identically (the same thread dropping with the same reason) merge cleanly into one line. That is one settlement, not two.
 - A landed settlement can no longer be changed by any merge, a typo fix included, and no override passes that. The refusal is absolute because the other merged-tree refusals are.
 - A claim pushed after the reread fetch and before the forge merges is not seen. The window is the forge's merge call alone.
-- A taken item is recognised by the Goal line `takeFinding` writes. An item written by hand from a finding without that line is not tied to it.
+- A taken item is recognised by the first line of its Goal, as `takeFinding` writes it. An item written by hand from a finding without that line is not tied to it.
 - `refs/atelier/settlements/*` still guards only threads that share one repository's refs (worktrees), as atelier-xzg8 built it.
 
 ### Questions
@@ -87,8 +87,19 @@ All three findings held, and each of the reviewer's probes merged before the fix
 
 Negative controls were run again over 17 guards: the 11 earlier ones, both copies of a diverged owner, the started copy winning, the unread mark and its refusal, and finding and checking a taken item. Every removal fails a test. `bun test` gives 447 pass, 3 skip, 0 fail.
 
+### Round 2
+
+Findings 2 and 3 were judged fixed. Both open findings held, and the reviewer's probes now refuse or land as they should.
+
+- 2-ezac.1 (1-gexo.1 kept): the round 1 fix read the other copy only when the copy the view chose was unmerged. A clone whose own `t-b` was the base itself, so merged, therefore hid the forge's unmerged claim. `branchChanges` now collects every unmerged copy of the owner branch, the chosen one if unmerged and the diverged other one if the base does not hold it. A started copy decides, and a merged copy neither owns nor hides. The test runs this case twice: with the claim on the forge before the merge, refused before the close is pushed, and with it pushed while the checks run.
+- 2-ezac.4: the taken-from line was matched anywhere in the item. It is now read only as the first non-empty line of the Goal (`takenFrom` in `deferred.ts`, beside `takeFinding`, which writes it). The test lands an ordinary item that quotes the line in a code example and one that quotes it after the Goal's first line. I first skipped fenced lines as the review suggested. A negative control showed that adds nothing, since a fence's opening line never matches, and skipping fences would let a marker placed after a fence count as a take. So it reads the first line plainly.
+
+Negative controls ran over 20 guards, the 17 earlier ones and the three new ones, and every removal fails a test. After merging master, `bun test` gives 482 pass, 3 skip, 0 fail.
+
 ### Responses
 
 - 1-gexo.1: fixed in db7f52191ae535aa5cc21a4dc314af52e6f80eae
 - 1-gexo.2: fixed in db7f52191ae535aa5cc21a4dc314af52e6f80eae
 - 1-gexo.3: fixed in db7f52191ae535aa5cc21a4dc314af52e6f80eae
+- 2-ezac.1: fixed in cca9e30f754272a52db26b63fe8b8ac21fa0b5c0
+- 2-ezac.4: fixed in cca9e30f754272a52db26b63fe8b8ac21fa0b5c0
