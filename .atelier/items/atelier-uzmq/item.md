@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-uzmq
 title: Desk and T3 show plan standing, how an item ended and a proposal's reason from the served model
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -111,3 +111,7 @@ Removing the `otherRequirements` filter or the served `reason` fails a test.
 ### Questions
 
 - I read "a proposal's reason" as why an item proposed on another branch cannot start yet, which is core's `proposed` condition. If it should mean why the branch proposes the item, that needs a new model fact.
+
+### Responses
+
+- 1-g4ic.1: fixed in 628abb252bdcccfdcb7520bdf34a16c57ddb90bb
