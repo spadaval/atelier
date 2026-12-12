@@ -20,7 +20,8 @@ created_at: 2026-11-18T01:07:36.095109540Z
 A thread stopped on an approval needs the human, and neither the Desk's
 Inbox nor the sidebar's count of missions waiting on a person shows it. Both
 test `status == "waiting"` on the polled thread list
-(`crates/atelier-desk/src/server.rs:672`, `server/views.rs:108` and `:162`),
+(in the Bun Desk service, `t.status === "waiting"` in
+`ts/packages/desk/src/server.ts`, three places),
 and T3 reports such a thread as `running` with a pending-request count that
 its thread list leaves out. The mission page already shows it, from each
 thread's full read (atelier-9f7b).

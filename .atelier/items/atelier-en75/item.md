@@ -33,3 +33,7 @@ Because `atelier 0.10.0` and `0.11.0` strictly require `## Done when` in `valida
 ## Scope
 
 Human host rollout and release-tagging step; no code edits in this repository. Close with `atelier publish close atelier-en75 "<result>"` once installed.
+
+## After the cutover (2026-12-12)
+
+Facts for whoever decides this; nothing here is decided. `0.12.0` is the Rust tool, and since atelier-zsqd `master` no longer holds its source: the last commit with `crates/` is 694df136d, which a host builds `0.12.0` (or later Rust) from. A build of `master` now gives the Bun CLI (`ts/packages/cli`, version `0.13.0`) and the Bun Desk service, installed with `bun scripts/install.ts --prefix <dir>` from `ts/` (`ts/README.md`). The first Done when line names `master`, which no longer gives `0.12.0`.

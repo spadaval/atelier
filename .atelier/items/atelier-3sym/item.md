@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-3sym
 title: Print the merge line of the first item merged in a repository in atelier log
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -49,3 +49,7 @@ called. `git log --full-history --parents --format='%h %p' main -- .atelier/item
 
 `crates/atelier-core/src/log.rs`, its tests, and `docs/design.md` where it
 describes the walk.
+
+## Report
+
+Dropped: Obsolete in the Bun tool: atelier log (history in ts/packages/core/src/rulings.ts) lists the commits that changed records with --full-history and has no walker and no per-item merge lines.

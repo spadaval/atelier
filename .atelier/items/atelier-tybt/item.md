@@ -33,4 +33,7 @@ Desk was outside its Scope.
 
 ## Scope
 
-`crates/atelier-desk` and the Desk's app under `desk/`.
+The Bun Desk service, `ts/packages/desk` (`disputed()` in `src/read.ts`
+lists rebuttals, split plan rounds and declined plan findings, and no
+`not built` answer), the Desk's API types under `desk/src/api/`, and the
+Desk's app under `desk/`.

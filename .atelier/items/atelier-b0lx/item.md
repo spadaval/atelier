@@ -45,6 +45,13 @@ Taken from deferred finding atelier-v958/8-h9fb.2, in .atelier/items/atelier-v95
 > this affects an alternate configuration and does not block the required
 > host behavior or the carried fix.
 
+The Bun Desk service has the same fault: `ts/packages/desk/src/config.ts`
+resolves `notify.command[0]` only when it starts with `~/`, and
+`ts/packages/desk/src/news.ts` passes it to `Bun.spawn` with no working
+directory. The Rust files the finding names left with `crates/`; the fix
+and its test go in `ts/packages/desk/src/config.ts` and
+`ts/packages/desk/test/config.test.ts`.
+
 ## Done when
 
 ## Scope

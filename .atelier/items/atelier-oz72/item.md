@@ -38,3 +38,7 @@ What mission `atelier-8sic` learned for this step (its Result has the full upgra
 
 In: `.atelier/config.toml` (and host rollout verification).
 Out: Replacing `scripts/ci-jobs.sh` in `.github/workflows/ci.yml` unless explicitly decided separately.
+
+## After the cutover (2026-12-12)
+
+Facts for whoever decides this; nothing here is decided. The Rust crates and their descriptors left with atelier-zsqd (the last commit with `crates/` is 694df136d), and atelier-nuag removed the two Cargo root checks. The root `[[merge_check]]` entries are now `cd ts && test -f bun.lock && bun install --frozen-lockfile` and `cd ts && bun install --frozen-lockfile && bun run typecheck`. The four descriptors left (`ts/`, `desk/`, `t3-extension/`, `evals/agent-factory/`) carry no merge checks, so the advice above to delete both root checks in the flip commit no longer holds: doing that now would leave this repository with no merge check at all. The Bun tool selects component checks the same way (`ts/packages/delivery/src/components.ts`).

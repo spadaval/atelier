@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-fgsm
 title: Run the TypeScript check when the shared Desk action types change
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -39,3 +39,7 @@ item's Report acknowledges this gap; review 1-bdex.3 defers it here.
 CI routing, its tests and the matching dependency metadata. Keep the
 handwritten TypeScript action types compatible with the Rust service's
 generated API files; no runtime migration is needed.
+
+## Report
+
+Dropped: Obsolete in the Bun tool: ts/packages/desk imports only desk/src/api/, not desk/src/lib/goAhead.ts, and scripts/ci-jobs.sh sends any change to desk/src/api/ to the ts job; the rust route it fell on is gone.

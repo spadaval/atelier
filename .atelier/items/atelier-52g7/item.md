@@ -34,7 +34,7 @@ What the runs found:
 
 ## Scope
 
-In: `scripts/cutover/` and its README. Out: fixing any repository's files, which the gardener runs did on this host; any change under `crates/`.
+In: `scripts/cutover/` and its README. Out: fixing any repository's files, which the gardener runs did on this host; any change to the tool itself under `ts/`. The kit still builds and installs the Rust tool, so it runs from a checkout of 694df136d, the last commit with `crates/` (`scripts/cutover/README.md`).
 
 ## Context
 

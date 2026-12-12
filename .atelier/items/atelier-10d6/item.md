@@ -29,8 +29,8 @@ how. Found by `atelier-7637`'s implementer.
 
 - [ ] The refusal names how to work on the existing branch: the checkout that holds it if one does, or else the `git switch` that takes it, and bringing the base in.
 - [ ] It no longer offers another slug first, or `garden.md` no longer has to warn against following it.
-- [ ] `crates/atelier-cli/tests/branches.rs` covers the new wording.
+- [ ] A test in `ts/packages/core/test/` or `ts/packages/cli/test/` covers the new wording.
 
 ## Scope
 
-In: `crates/atelier-cli/src/output.rs`, `crates/atelier-cli/src/plan.rs` if the checkout must be looked up, and their tests.
+In: the Bun tool's refusal, `start --backlog` in `ts/packages/core/src/lifecycle.ts` ("branch ... exists ...: pick another slug, or work on that branch"), the lookup of the checkout that holds a branch if it is needed, and their tests. The Rust wording this was filed against is gone with `crates/`; the Bun wording has the same fault.

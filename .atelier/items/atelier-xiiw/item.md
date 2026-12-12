@@ -24,7 +24,10 @@ hook then said that atelier-aq82 and atelier-z8rg changed status "as no
 action does" and told me to put their statuses back. Doing that would have
 been wrong: those records came from the base unchanged. The real cause,
 that the merge no longer comes from the base's tip (`verified_base_import`
-in `crates/atelier-cli/src/check.rs`), was nowhere in the message.
+in the Rust tool), was nowhere in the message. The Bun tool's pre-commit
+hook does the same: `caughtUpTo` in `ts/packages/cli/src/hooks.ts` gives
+no base when `MERGE_HEAD` is not the base's tip, and the refusal then says
+"Put back the status HEAD has".
 
 ## Done when
 
@@ -34,10 +37,10 @@ in `crates/atelier-cli/src/check.rs`), was nowhere in the message.
   and the base's tip now, and says to abort and merge the base again
   (`git merge --abort`, fetch, `git merge <base>`). It does not tell the
   author to put those records' statuses back.
-- [ ] A test in `crates/atelier-cli/tests/base_imports.rs` moves the base
+- [ ] A test in `ts/packages/cli/test/hooks.test.ts` moves the base
   after the merge starts and checks the message.
 
 ## Scope
 
-The pre-commit refusal's wording in `crates/atelier-cli/src/check.rs`, and
+The pre-commit refusal's wording in `ts/packages/cli/src/hooks.ts`, and
 its test. The rule itself stays as atelier-t83m made it.

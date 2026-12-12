@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-itqc
 title: A backlog merge past a rule prints merge for every record it changed
-status: draft
+status: dropped
 mission: null
 labels:
 - bug
@@ -35,3 +35,7 @@ counts as a merged item. `atelier-js4a` gave a plan's merge its own name,
 ## Scope
 
 In: `crates/atelier-core/src/log.rs`, `crates/atelier-cli/src/history.rs`, `docs/design.md`, and `skills/agent-factory/procedures/garden.md` only if its counter must change.
+
+## Report
+
+Dropped: Obsolete in the Bun tool: atelier log (ts/packages/core/src/rulings.ts) prints one line per commit with no per-record action, and the Bun garden procedure counts merged items with atelier patterns, not log lines.

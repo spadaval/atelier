@@ -32,7 +32,7 @@ Let Sumeet see a gardener's run where he sees everything else. On 2026-11-13 two
 
 ## Scope
 
-In: `desk/`, `crates/atelier-desk`, a read in the core if the Report's sections are not given already, and the Desk's two documents.
+In: `desk/`, the Bun Desk service `ts/packages/desk`, a read in the core if the Report's sections are not given already, and the Desk's two documents.
 
 Out: trends across runs, the daily feed and the host's database, which are the Desk's health work; any change to the gardener's procedure or its Report's format; starting a run from the Desk.
 
