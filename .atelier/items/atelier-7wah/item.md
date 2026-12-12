@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-7wah
 title: Deliver planning, review, checkpoint, stewardship and gardening guidance through the latest workflow and a minimal discovery skill
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -68,4 +68,3 @@ Run in `ts/`: `bun run typecheck` passes; `bun test` gives 184 pass, 0 fail. `AT
 - The checkpoint assessment's place, `.atelier/missions/<id>/checkpoints/<date>.md`, is a convention the guidance sets; no reader treats it specially.
 - `review` under the default workflow prints the same sections as before, now through the workflow's brief, with its source line.
 - atelier-egxc was closed with `atelier-next close --branch atelier-7wah`, because the installed 0.10.0 refuses to close another item on an item branch.
-
