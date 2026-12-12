@@ -625,9 +625,11 @@ describe.if(!!process.env.ATELIER_BASELINE)("parity with the Rust tool", () => {
       put(repo, path, "x\n")
       const head = commit(repo, path)
       const ts = await chosen(repo, config, base, head)
-      expect([path, selectedIds(ts), [...ts.touched]]).toEqual([path, affected(repo, base, head).runs, affected(repo, base, head).touched])
+      const rust = affected(repo, base, head)
+      expect([path, selectedIds(ts), [...ts.touched]]).toEqual([path, rust.runs, rust.touched])
     }
-  })
+    // 22 commits, selections and Rust runs: past bun's 5-second default on CI's runners.
+  }, 120_000)
 
   test("moves, renames, deletions, setup and the configuration select what Rust selects", async () => {
     const { repo, base } = repository()
@@ -648,5 +650,5 @@ describe.if(!!process.env.ATELIER_BASELINE)("parity with the Rust tool", () => {
       const rust = affected(repo, base, head)
       expect([what, selectedIds(ts), [...ts.touched]]).toEqual([what, rust.runs, rust.touched])
     }
-  })
+  }, 60_000)
 })
