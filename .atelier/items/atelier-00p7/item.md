@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-00p7
 title: 'Merge through the forge: pull requests, CI on the head, the forge''s merge and publish'
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
