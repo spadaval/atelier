@@ -2,7 +2,8 @@ schema_version = 3
 name = "atelier-ts"
 description = "The TypeScript replacement for atelier and the Desk's server (mission atelier-lbf7): the shared model, the CLI, delivery, workflows and the Desk service"
 lifecycle = "production"
-# Its typecheck reads the Desk's API types in desk/src/api/, and its build
+# Its typecheck reads the Desk's API types in desk/src/api/ and the fields
+# only its Desk service sends in desk/src/served.ts, and its build
 # embeds the skill in skills/agent-factory/. Its CI job runs Pi's extension's
 # tests against the `status --json` it builds, and its parity test compares
 # it with the Rust atelier built from crates/. A test runs the merge checks
@@ -15,6 +16,7 @@ lifecycle = "production"
 watch = [
     "skills/agent-factory/**",
     "desk/src/api/**",
+    "desk/src/served.ts",
     "pi-extension/**",
     "crates/**",
     "Cargo.toml",

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { HistoryEvent } from "../api/HistoryEvent";
 import type { ItemPage } from "../api/ItemPage";
 import type { ItemRow } from "../api/ItemRow";
-import { begun, cannotStartUntil, logEntries, span, stage, stageAt } from "./mission";
+import type { ServedItemRow } from "../served";
+import { begun, cannotStartUntil, isStarted, logEntries, span, stage, stageAt } from "./mission";
 
 const row = (id: string, status: ItemRow["status"], needs_human = false) => ({ id, status, needs_human }) as ItemRow;
 const event = (at: string, kind: HistoryEvent["kind"], id: string, more: Partial<HistoryEvent> = {}): HistoryEvent => ({
@@ -109,5 +110,50 @@ describe("a mission under way", () => {
     expect(begun({ in_progress: true, counts: counts(["open", 2]) })).toBe(true);
     expect(begun({ in_progress: false, counts: counts(["open", 2], ["done", 1]) })).toBe(true);
     expect(begun({ in_progress: false, counts: counts(["open", 3], ["dropped", 1]) })).toBe(false);
+  });
+});
+
+// The TypeScript service serves these facts from core's model (desk/src/served.ts);
+// the Rust service sends none, and each function falls back to its own reading (atelier-uzmq).
+describe("served model fields", () => {
+  const served = (more: Partial<ServedItemRow>) => ({ ...row("a-0001", "open"), cannot_start: [], branch: null, startable: false, ...more }) as ServedItemRow;
+  const merged = [event("2026-11-16T07:00:00Z", "merged", "a-0001")];
+
+  it("says merged only where the service establishes the merge, and done otherwise", () => {
+    const done = (ended: ServedItemRow["ended"]) => served({ status: "done", ended });
+    expect(stage(done({ how: "merged", commit: "c", branch: "a-0001" }), [])).toBe("merged");
+    // A commit subject says merged, but the item was closed or carried by another branch: it is done.
+    expect(stage(done({ how: "closed", commit: "c" }), merged)).toBe("done");
+    expect(stage(done({ how: "carried", commit: "c", branch: "backlog/x" }), merged)).toBe("done");
+    expect(stage(done({ how: "unknown" }), merged)).toBe("done");
+    // Without `ended`, as from the Rust service, the subjects still say.
+    expect(stage(row("a-0001", "done"), merged)).toBe("merged");
+  });
+
+  it("shows why a proposal on a backlog branch named for its item cannot start", () => {
+    const branch = { name: "backlog/file-a-0001", merged: false };
+    const reason = "a-0001 is proposed on backlog/file-a-0001: it starts once that branch merges";
+    // The fallback guesses the branch is the item's own from its name, and says nothing.
+    expect(cannotStartUntil(served({ branch }))).toEqual([]);
+    const proposed = served({ branch, proposal: { branch: branch.name, reason }, decisions: [], next: { action: "start", command: "atelier start a-0001", unmet: [{ kind: "refused", resolver: "planner", decision: false, message: reason }] } });
+    expect(cannotStartUntil(proposed)).toEqual([reason]);
+  });
+
+  it("names the human's decision and what start lacks, once each, and no guessed branch", () => {
+    const decision = { by: "human" as const, kind: "needs-human label", message: "labelled needs-human: it waits on a human's answer" };
+    const blocked = { kind: "blocked", resolver: "blocker" as const, decision: false, message: "a-0002 is not done (it is building)" };
+    const row = served({ branch: { name: "backlog/ideas", merged: false }, decisions: [decision], next: null, cannot_start: ["ignored"] });
+    expect(cannotStartUntil(row)).toEqual([decision.message]);
+    expect(cannotStartUntil(served({ decisions: [], next: { action: "start", command: "", unmet: [blocked, blocked] } }))).toEqual([blocked.message]);
+  });
+
+  it("reads whether an item is started and a mission has begun from the service, else from statuses", () => {
+    expect(isStarted(served({ status: "building", started: false }))).toBe(false);
+    expect(isStarted(row("a-0001", "building"))).toBe(true);
+    expect(isStarted(row("a-0001", "done"))).toBe(false);
+    // Its only started item is proposed on another branch: the service says it has not begun.
+    const counts = [{ status: "building" as const, count: 1 }];
+    expect(begun({ in_progress: false, counts, begun: false })).toBe(false);
+    expect(begun({ in_progress: false, counts })).toBe(true);
   });
 });

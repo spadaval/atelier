@@ -791,6 +791,17 @@ A response is kept while the repository's `HEAD` and the tips of its local
 and remote-tracking branches are unchanged, with the session that read it;
 a commit or a fetch between two requests builds it again, with no restart.
 
+It adds the shared model's facts to three response types, each field
+optional (`desk/src/served.ts`, atelier-uzmq): an item's row carries
+`started`, `waits_on_human`, `ended`, `next` with its `unmet` conditions,
+`decisions` and a proposal's `branch` and `reason`; a mission's row carries
+`begun`; a plan change's standing carries the human's `go_ahead` (its state,
+the sections it covers and the line that covers them) and the
+`requirements` still owed. The Desk app and the T3 extension read these
+instead of their own copies of the stage predicates, and fall back to those
+copies when a field is absent, as from the Rust service. atelier-k2if folds
+the fields into the response types and removes the fallbacks.
+
 Where it differs from the Rust service on purpose:
 
 - A needs-human item reads as not startable, with a `cannot_start` line, as

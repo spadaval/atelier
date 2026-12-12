@@ -13,7 +13,10 @@ its own.
 It is React with Vite and react-router, Markdown through react-markdown,
 lucide icons and one plain stylesheet with tokens, carried over from the
 mission-control spike. The API's types in `src/api/` are generated from
-`crates/atelier-desk/src/api.rs`; do not edit them by hand.
+`crates/atelier-desk/src/api.rs`; do not edit them by hand. `src/served.ts`
+holds the optional fields only the TypeScript service sends, such as how a
+done item ended and a plan's go-ahead; the app falls back to its own reading
+where they are absent, until the cutover (atelier-k2if).
 
 ## Work on the app
 

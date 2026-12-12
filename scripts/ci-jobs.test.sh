@@ -67,6 +67,7 @@ expect true false false false true skill skills/agent-factory/SKILL.md skills/ag
 expect true false true false true markdown-and-code README.md Cargo.toml
 expect false true true false false desk-app desk/src/pages/Mission.tsx desk/package.json
 expect true true true false true desk-api-types desk/src/api/MissionPage.ts
+expect false true true false true desk-served-types desk/src/served.ts
 expect false true true false false desk-readme desk/README.md
 expect false true true false false desk-fixtures desk/e2e/fixtures.ts
 expect true true true false true rust-and-desk crates/a/src/lib.rs desk/src/App.tsx
