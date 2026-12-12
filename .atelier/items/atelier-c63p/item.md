@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-c63p
 title: 'Desk human actions on the TypeScript service: stop and plan go-ahead, record half'
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -80,4 +80,3 @@ Left to CI: `pnpm e2e`, the extension's Chrome run and the Rust jobs.
 - The agreed mission's backlog branch gets no pull request. Landing it is delivery's.
 - `desk/src/lib/goAhead.ts` holds the types both the app and the service use. CI's `ts` job shares the Rust path rule, so a change to that one file alone would not run the service's typecheck. I did not change `scripts/ci-jobs.sh`, because that also moves the component descriptors.
 - `ForgeWrites.push` maps directly onto delivery's `pushBranch` (`ts/packages/delivery/src/push.ts`), for atelier-femt.
-
