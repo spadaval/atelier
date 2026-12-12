@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-09av
 title: Let a base with a plain Git remote and no forge publish its Atelier merges
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -66,3 +66,4 @@ Limitations:
 ### Responses
 
 - 1-vmvf.1: fixed in 86fdd89c46718783dad6a4f5fb84efc08c1723dc
+- 2-929u.2: fixed in bf5c08fd3a4ba8d7ad63f9961c1974ffdf78c77b
