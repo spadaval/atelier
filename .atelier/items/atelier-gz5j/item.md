@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gz5j
 title: Let leads, planners and implementers change and end work with set, drop and close in the new CLI
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -68,3 +68,17 @@ Run in `ts/` with `ATELIER_BASELINE` set to a Rust 0.11.0 build: `bun run typech
 ### Questions
 
 - Is the actor rule for started items and missions the one the lead wants? See the first departure above.
+
+### Round 1
+
+Each finding was fixed at its cause, and the "round 1 review of atelier-gz5j" tests in `planning.test.ts` fail on the reviewed commit and pass now. `bun test` gives 81 pass, 0 fail with the Rust 0.11.0 baseline.
+
+- 1-m4k1.1: `merging` now also reads the item's counted status, so an item whose drop reached the base refuses writes on its branch, including through `new` and `close`.
+- 1-m4k1.2: `leftBehind` reads the forge's copy first when it is strictly ahead, as Rust does.
+- 1-m4k1.3: one rule, `unagreed`, treats a legacy `draft` mission on the base as unagreed. It now decides where `set` and `drop` go, and the membership check. The same gap affected the go-ahead, plan review and plan responses, so they use it too.
+
+### Responses
+
+- 1-m4k1.1: fixed in e3b939d975b7c4f6f740594cd4f4aba968c335d3
+- 1-m4k1.2: fixed in e3b939d975b7c4f6f740594cd4f4aba968c335d3
+- 1-m4k1.3: fixed in e3b939d975b7c4f6f740594cd4f4aba968c335d3
