@@ -1,0 +1,108 @@
+// The pre-commit hook's record rules, ported from the Rust tool's
+// (crates/atelier-cli/src/check.rs): staged records read, a status changes
+// only as an action changes it, and no commit on the base changes a record.
+import { afterAll, expect, test } from "bun:test"
+import { Effect } from "effect"
+import { Fixture } from "../../core/test/fixture.ts"
+import { run } from "../src/main.ts"
+
+const f = new Fixture()
+afterAll(() => f.dispose())
+f.item("t-a").item("t-b").commit()
+
+const hook = async (env: Record<string, string> = {}) => {
+  const r = await Effect.runPromise(Effect.result(run(["check", "--hook", "pre-commit", "--repo", f.dir], { T3CODE_THREAD_ID: "me", ...env })))
+  if (r._tag === "Failure") throw r.failure
+  return r.success
+}
+const stage = (id: string, status: string) => {
+  f.item(id, { status, implementers: status === "open" ? [] : ["me"] })
+  f.git("add", "-A")
+}
+const reset = () => f.git("reset", "-q", "--hard")
+
+test("a status changed as an action changes it passes, and one changed as none does is refused unless passed on purpose", async () => {
+  f.git("switch", "-q", "-c", "t-a")
+  try {
+    stage("t-a", "building")
+    expect(await hook()).toEqual({ out: "", code: 0 })
+    f.git("commit", "-qm", "Start t-a")
+    stage("t-a", "in_review")
+    expect(await hook()).toEqual({ out: "", code: 0 })
+    reset()
+
+    stage("t-a", "approved")
+    const r = await hook()
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("Rule: a status changes only as an action of the lifecycle changes it.")
+    expect(r.out).toContain(".atelier/items/t-a/item.md: status: building to approved.")
+    expect(r.out).toContain('ATELIER_SKIP="<reason>"')
+    expect(await hook({ ATELIER_SKIP: "fixing a hand edit" })).toEqual({ out: "", code: 0 })
+    reset()
+  } finally {
+    f.git("switch", "-q", "master")
+  }
+})
+
+test("a staged record that does not read is refused, whatever the reason given", async () => {
+  f.git("switch", "-q", "-c", "unread")
+  try {
+    f.item("t-b", { priority: "urgent" })
+    f.git("add", "-A")
+    for (const env of [{}, { ATELIER_SKIP: "on purpose" }]) {
+      const r = await hook(env)
+      expect(r.code).toBe(1)
+      expect(r.out).toContain("These staged records do not read:")
+      expect(r.out).toContain(".atelier/items/t-b/item.md")
+    }
+    reset()
+    // A configuration that does not read is refused too.
+    f.write(".atelier/config.toml", 'schema_version = 3.0\nslug = "t"\nbase_branch = "master"\n')
+    f.git("add", "-A")
+    expect((await hook()).out).toContain("schema version 3.0 is not 3")
+    reset()
+  } finally {
+    f.git("switch", "-q", "master")
+  }
+})
+
+test("a commit on the base that changes a record is refused, and passes on purpose", async () => {
+  stage("t-b", "dropped")
+  const r = await hook()
+  expect(r.code).toBe(1)
+  expect(r.out).toContain("Rule: only a merge writes the base branch master, so no record changes in a commit on it. This commit changes:\n  .atelier/items/t-b/item.md")
+  expect(await hook({ ATELIER_SKIP: "repairing the base" })).toEqual({ out: "", code: 0 })
+  reset()
+  // A commit on the base that changes no record is not Atelier's to judge.
+  f.write("README.md", "hello\n")
+  f.git("add", "-A")
+  expect(await hook()).toEqual({ out: "", code: 0 })
+  reset()
+  f.git("clean", "-qfd")
+})
+
+test("taking the base in may bring a record as the base has it, and nothing else", async () => {
+  f.git("switch", "-q", "-c", "catch-up")
+  f.write("notes.txt", "mine\n")
+  f.commit("Work on the branch")
+  f.git("switch", "-q", "master")
+  // The base finished t-b since: its record reads approved there.
+  f.item("t-b", { status: "approved", implementers: ["them"] })
+  f.commit("Merge t-b")
+  f.git("switch", "-q", "catch-up")
+  try {
+    f.git("merge", "-q", "--no-commit", "--no-ff", "master")
+    expect(await hook()).toEqual({ out: "", code: 0 })
+    // The same status, but not as the base has it, is the branch's own change.
+    f.item("t-b", { status: "approved", implementers: ["them"], title: "Changed here" })
+    f.git("add", "-A")
+    expect((await hook()).out).toContain(".atelier/items/t-b/item.md: status: open to approved.")
+    f.git("merge", "--abort")
+    // Without a merge of the base under way, the change is refused.
+    f.git("checkout", "-q", "master", "--", ".atelier/items/t-b/item.md")
+    expect((await hook()).out).toContain(".atelier/items/t-b/item.md: status: open to approved.")
+    reset()
+  } finally {
+    f.git("switch", "-q", "master")
+  }
+})

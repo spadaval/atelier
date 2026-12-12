@@ -90,7 +90,7 @@ const ReviewFront = S.Struct({
 })
 
 const Config = S.Struct({
-  schema_version: S.optionalKey(S.Literal(3)),
+  schema_version: S.Literal(3),
   slug: S.String,
   base_branch: S.String,
   branch_prefix: S.optionalKey(S.String),
@@ -198,7 +198,12 @@ function parseFront(front: string): unknown {
   visit(doc, {
     Pair(_, pair) {
       const key = isScalar(pair.key) ? pair.key.value : undefined
-      if (typeof key === "string" && NUMBERS.has(key)) return visit.SKIP
+      if (typeof key === "string" && NUMBERS.has(key)) {
+        // serde reads these as unsigned integers, so `3.0` or `3e0` is not one: keep the text, which the schema refuses.
+        const v = pair.value
+        if (isScalar(v) && typeof v.value === "number" && !(v.type === "PLAIN" && v.source !== undefined && /^[0-9]+$/.test(v.source))) v.value = v.source ?? String(v.value)
+        return visit.SKIP
+      }
       return undefined
     },
     Scalar(_, node) {
@@ -301,6 +306,10 @@ export function parseConfig(path: string, text: string): Config {
   } catch (e) {
     throw new RecordProblem({ file: path, field: "toml", message: errorText(e) })
   }
+  // Bun's TOML reads `3.0` as the number 3; the Rust tool reads the version as an integer and refuses a float.
+  const version = /^[ \t]*schema_version[ \t]*=[ \t]*([^\s#]+)/m.exec(text)?.[1]
+  if (version !== undefined && !/^\+?[0-9_]+$/.test(version))
+    throw new RecordProblem({ file: path, field: "schema_version", message: `schema version ${version} is not 3, the only one this tool reads: write schema_version = 3` })
   const result = S.decodeUnknownResult(Config, strict)(raw)
   if (Result.isFailure(result)) throw new RecordProblem({ file: path, field: "config", message: result.failure.message })
   const c = result.success
