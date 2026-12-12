@@ -50,7 +50,7 @@ Let `atelier-next merge` land work in a repository whose base merges through its
 
 ### Evidence
 
-Run in `ts/`: `bun run typecheck` passes, and `bun test` gives 322 pass, 1 skip, 0 fail after merging master. The forge tests are `packages/delivery/test/forge.test.ts` (22 tests). They run against `packages/delivery/test/fake-forge.ts`, a `gh` transport over a local bare repository reached as `https://github.com/t/t.git` through `insteadOf`. Nothing calls GitHub.
+Run in `ts/`: `bun run typecheck` passes, and `bun test` gives 357 pass, 1 skip, 0 fail after merging master. The forge tests are `packages/delivery/test/forge.test.ts` (28 tests). They run against `packages/delivery/test/fake-forge.ts`, a `gh` transport over a local bare repository reached as `https://github.com/t/t.git` through `insteadOf`. Nothing calls GitHub.
 
 1. The forge adapter and the forge's merge (checklist line 1):
    - "an approved item is pushed, gets a pull request…": the pull request is opened with the item's title. `gh pr merge` gets `--match-head-commit` with the judged head, and the forge's merge commit has the base and head as parents and ends with `Atelier-Merge: t-a`. The local base and checkout catch up, and the branch is deleted on the forge, from the tracking refs and here.
