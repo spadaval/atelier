@@ -40,6 +40,17 @@
         "effect": "4.2.1",
       },
     },
+    "packages/desk": {
+      "name": "@atelier/desk",
+      "version": "0.0.0",
+      "bin": {
+        "atelier-desk-next": "./src/main.ts",
+      },
+      "dependencies": {
+        "@atelier/core": "workspace:*",
+        "effect": "4.2.1",
+      },
+    },
     "packages/workflow": {
       "name": "@atelier/workflow",
       "version": "0.0.0",
@@ -55,6 +66,8 @@
     "@atelier/core": ["@atelier/core@workspace:packages/core"],
 
     "@atelier/delivery": ["@atelier/delivery@workspace:packages/delivery"],
+
+    "@atelier/desk": ["@atelier/desk@workspace:packages/desk"],
 
     "@atelier/workflow": ["@atelier/workflow@workspace:packages/workflow"],
 

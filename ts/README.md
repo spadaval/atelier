@@ -35,6 +35,10 @@ landing through a forge is atelier-00p7.
   validators from the workflow package. See [Delivery](#delivery).
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
   core decided (`src/render.ts`).
+- `packages/desk` (`@atelier/desk`): `atelier-desk-next`, the Desk's HTTP
+  service on the shared model (atelier-9gat). It serves the Rust
+  `atelier-desk`'s reading routes in the shapes of `desk/src/api/`. See
+  [The Desk service](#the-desk-service).
 - `scripts/`: `compare.ts` and `parity.ts` compare the reader with a Rust
   `atelier` binary; `history.ts` reads every revision of a repository's base;
   `replay.ts` replays every recorded item verdict through the verdict rule,
@@ -712,6 +716,80 @@ round, and for each path or component an item to inspect and one to compare.
 - A count of rounds says how a review went, not why. Nothing here judges a
   model or a reviewer.
 
+## The Desk service
+
+`atelier-desk-next` serves the Desk's app and the T3 Code extension from
+`@atelier/core`, beside the Rust `atelier-desk`, which stays the installed
+service until atelier-k2if. It serves every `GET` route of
+[the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
+`desk/src/api/`, which its code type-checks against. It does not act yet:
+`POST /api/action` (the stop) is atelier-c63p's and atelier-femt's, and
+`POST /api/sessions`, T3 Code's threads and the news are atelier-78a5's.
+
+Build it and run it with the Rust service's configuration file:
+
+```sh
+bun run --cwd packages/desk build     # writes dist/atelier-desk-next
+dist/atelier-desk-next --config ~/.config/atelier-desk/config.toml
+# atelier-desk-next: built from <commit>, serving on http://127.0.0.1:3780
+```
+
+`bun packages/desk/src/main.ts --config <file>` runs it from source. While
+the Rust service runs, give this one a copy of the file with another
+`listen` address. It serves until SIGINT or SIGTERM.
+
+It reads `caller`, `repos`, `roots`, `fetch_seconds`, `gh`, `listen`,
+`hosts`, `app` and `embed_origins` as the Rust service does. It accepts
+`state`, `url`, `[t3]` and `[notify]` so the same file loads, and ignores
+them for now: nothing here writes a stop's clone, sends a link or calls T3
+Code. A key neither service knows is refused.
+
+It acts as the configured `caller`, never as a value from a request, and
+has no sign-in, as the Rust service has none: anyone who reaches its
+address and passes the Host check reads every repository it serves, so
+keep it on loopback. A request names a repository only among those served,
+and a name with a slash, `.` or `..` is none. An ID must read
+`<slug>-<suffix>`, a pull request is a number of up to nine digits, a
+document's path is resolved inside the repository and must name a `.md`
+file, and a commit is 40 hexadecimal digits. Only values that pass reach a
+command line: Git is given refs after `--end-of-options`, and `gh` runs
+from an argument list with no shell, no prompt and a time limit. `POST`
+routes answer only the Desk's own app (the `x-atelier-desk: 1` header, and
+an Origin, when there is one, that the Desk answers to), and are refused
+for now with 501.
+
+A response is kept while the repository's `HEAD` and the tips of its local
+and remote-tracking branches are unchanged, with the session that read it;
+a commit or a fetch between two requests builds it again, with no restart.
+
+Where it differs from the Rust service on purpose:
+
+- A needs-human item reads as not startable, with a `cannot_start` line, as
+  core decides (atelier-vl73), so the launch and motion pages do not offer
+  it as ready. A condition's and a need's wording is core's.
+- Times end in `Z`, not `+00:00`.
+- T3 Code reads as unavailable. With no `[t3]` table, `t3.error` is the
+  Rust service's; with one, it names atelier-78a5. The thread lists are
+  empty, `GET /api/thread` answers 404 and `news` is empty.
+- `can_stop` is always false; `stop_commands` still say how to stop a
+  mission by hand.
+- An item's `ready` is null, and an item review's post-approval comparison
+  (`changed_since`, `comparison_conflicts`, `comparison_error`) is not
+  made, since core has no such comparison yet.
+- A mission history's `action` is its commit subject's first word, and
+  `passed_over` is empty: core's history skips a version that does not
+  read without naming it.
+- A record that does not read is the repository's error in every list and
+  its page's error, as in the Rust service, but the repository's other
+  pages still read, where the Rust service failed them too.
+
+Its tests (`packages/desk/test/`) run on Git repositories built from
+scratch, with a forge answered from memory. `bun test/controls.ts`, from
+`packages/desk`, removes each guard in turn and fails unless a test fails
+without it; CI's `ts` job runs both. CI's `extension` job runs the T3
+extension's tests against this service (`ATELIER_DESK`) after its run
+against the Rust one.
+
 ## Not yet here
 
 The forge's merge, pull requests, CI and fetching belong to atelier-00p7;
@@ -727,4 +805,5 @@ the procedure says to count by hand.
 A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a
-blind checkout. Desk's API and workflows belong to later items.
+blind checkout. The Desk service's actions, T3 Code threads and news
+belong to atelier-c63p, atelier-femt and atelier-78a5.

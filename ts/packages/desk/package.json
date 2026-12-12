@@ -1,0 +1,11 @@
+{
+  "name": "@atelier/desk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": { "atelier-desk-next": "./src/main.ts" },
+  "scripts": {
+    "build": "bun src/build.ts"
+  },
+  "dependencies": { "@atelier/core": "workspace:*", "effect": "4.2.1" }
+}
