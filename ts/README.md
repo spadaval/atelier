@@ -612,6 +612,10 @@ section is the contract. `select(git, policy, baseTip, merged, changed)` in
   `setup`, distinct identities) is a refusal no override passes: the merged
   tree's for the implementer, the base's for the human. Git failing is an
   error. Neither is ever read as no components.
+- Bun's TOML reader gives `3.0` and `3` as one number, so `toml.ts` reads
+  how the top-level `schema_version` is spelled from the document's tokens
+  (quoted and escaped keys, multi-line strings, arrays and inline tables
+  skipped whole), and a float is refused as Rust refuses it.
 - Two identities that read the same on one line, across the root checks,
   component checks and setups, refuse before any check runs.
 - On one checkout of the merge commit, the root checks run in the config's

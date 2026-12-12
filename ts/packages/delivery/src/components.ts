@@ -23,6 +23,7 @@
 import { Effect } from "effect"
 import { CONFIG_PATH, type ChangedPath, type Git, GitError, oneLine, pathNames } from "@atelier/core"
 import { Globs, resolve } from "./globs.ts"
+import { TomlTokens, isTomlInteger, topLevelSpelling } from "./toml.ts"
 import type { MergeCheck } from "./checks.ts"
 
 /** The name of a component's descriptor, in its directory. */
@@ -117,18 +118,6 @@ const texts = (field: string, v: unknown): string[] => {
   return v as string[]
 }
 
-const TOML_INTEGER = /^[+-]?(?:0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*|[0-9](?:_?[0-9])*)$/
-
-/** How the top-level `schema_version` is written in `source`, before any table header, without a comment; undefined where no line sets it plainly. */
-function schemaVersionText(source: string): string | undefined {
-  for (const line of source.split(/\r?\n/)) {
-    if (/^\s*\[/.test(line)) return undefined
-    const m = /^\s*(?:schema_version|"schema_version"|'schema_version')\s*=\s*([^#]*?)\s*(?:#.*)?$/.exec(line)
-    if (m) return m[1]
-  }
-  return undefined
-}
-
 /** The descriptor `source` holds, as TOML alone says: each field known, of its type, and the schema version this tool reads. */
 export function parseDescriptor(path: string, source: string): Descriptor | Problem {
   let raw: unknown
@@ -141,10 +130,17 @@ export function parseDescriptor(path: string, source: string): Descriptor | Prob
     if (!table(raw)) throw new Unparsed("", "invalid type: expected a table")
     known("", raw, FIELDS)
     if (raw.schema_version === undefined) throw new Unparsed("", "missing field `schema_version`")
-    // Bun's TOML reader turns `3.0` into the number 3, so the value's own spelling says whether it is an integer, as Rust's reader requires.
-    const spelled = schemaVersionText(source)
-    if (typeof raw.schema_version !== "number" || !Number.isInteger(raw.schema_version) || (spelled !== undefined && !TOML_INTEGER.test(spelled)))
-      throw new Unparsed("schema_version", `invalid type: ${spelled ?? String(raw.schema_version)} is not an integer`)
+    // Bun's TOML reader turns `3.0` into the number 3, so the value's own tokens say whether it is an integer, as Rust's reader requires.
+    let spelled: string | undefined
+    try {
+      spelled = topLevelSpelling(source, "schema_version")
+    } catch (e) {
+      if (!(e instanceof TomlTokens)) throw e
+      throw new Unparsed("schema_version", `how it is written cannot be read (${e.message}), so whether it is an integer cannot be told`)
+    }
+    if (spelled === undefined) throw new Unparsed("schema_version", "it is set where this reader cannot find its spelling, so whether it is an integer cannot be told")
+    if (typeof raw.schema_version !== "number" || !Number.isInteger(raw.schema_version) || !isTomlInteger(spelled))
+      throw new Unparsed("schema_version", `invalid type: ${spelled} is not an integer`)
     if (raw.schema_version !== 3) throw new Unparsed("schema_version", `schema version ${raw.schema_version} is not 3`)
     const name = text("name", raw.name, true)!
     const lifecycle = text("lifecycle", raw.lifecycle)

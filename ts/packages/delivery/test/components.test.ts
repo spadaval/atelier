@@ -24,6 +24,7 @@ import {
   selectedIds,
 } from "../src/index.ts"
 import { Globs, resolve } from "../src/globs.ts"
+import { TomlTokens, isTomlInteger, topLevelSpelling } from "../src/toml.ts"
 
 const enc = new TextEncoder()
 
@@ -115,6 +116,32 @@ describe("descriptors", () => {
   test("a schema version written as a floating-point number is refused, as Rust's reader refuses it", () => {
     for (const v of ["3.0", "3e0", "3.0 # three"]) expect(problems([], [["ui/atelier-component.toml", `schema_version = ${v}\nname = "ui"\n`]])[0]).toContain("is not an integer")
     for (const v of ["3", "+3", "0x3", "3 # three"]) valid([], [["ui/atelier-component.toml", `schema_version = ${v}\nname = "ui"\n`]])
+  })
+
+  // Round 2 of atelier-wee0: the spelling is read from TOML's tokens, not from lines that look like the key.
+  test("a schema version's spelling is read from the document's tokens: escaped keys, multi-line strings, arrays and tables", () => {
+    const refused = (text: string) => expect(problems([], [["ui/atelier-component.toml", text]]).join("\n")).toContain("is not an integer")
+    const accepted = (text: string) => valid([], [["ui/atelier-component.toml", text]])
+    refused('"\\u0073chema_version" = 3.0\nname = "ui"\n')
+    accepted('"\\u0073chema_version" = 3\nname = "ui"\n')
+    refused("'schema_version' = 3.0\nname = \"ui\"\n")
+    accepted('description = """\nschema_version = 3.0\n"""\nschema_version = 3\nname = "ui"\n')
+    refused('description = """\nschema_version = 3\n"""\nschema_version = 3.0\nname = "ui"\n')
+    accepted("description = '''\nschema_version = 3.0\n'''\nschema_version = 3\nname = \"ui\"\n")
+    accepted('description = """a \\"\\"\\" b\\\n  schema_version = 3.0 """\nschema_version = 3\nname = "ui"\n')
+    accepted('description = """ends with two quotes"""""\nschema_version = 3\nname = "ui"\n')
+    accepted('watch = [\n  "a]", # schema_version = 3.0\n  \'b,\',\n]\nsetup = ["x"]\nschema_version = 3 # = 3.0\nname = "ui"\n')
+    refused('setup = [\n"schema_version = 3",\n]\nschema_version = 3e0\nname = "ui"\n')
+    accepted('schema_version = 3\nname = "ui"\n[review]\nguidance = """\nschema_version = 3.0"""\n')
+  })
+
+  test("the token reader finds a top-level key's spelling and skips every value whole", () => {
+    expect(topLevelSpelling('a = { b = "}", c = [1, { d = 2 }] }\nx = 1979-05-27 07:32:00Z\n"k" . "v" = 1\nschema_version = 0x3 # c\n', "schema_version")).toBe("0x3")
+    expect(topLevelSpelling("[t]\nschema_version = 3\n", "schema_version")).toBeUndefined()
+    expect(topLevelSpelling('"schema\\u005fversion" = 3.0\n', "schema_version")).toBe("3.0")
+    expect(topLevelSpelling("a.schema_version = 3\n", "schema_version")).toBeUndefined()
+    expect(() => topLevelSpelling('a = "open\n', "schema_version")).toThrow(TomlTokens)
+    for (const [t, i] of [["3", true], ["+3", true], ["1_000", true], ["0b11", true], ["3.0", false], ["3e0", false], ["inf", false], ['"3"', false]] as const) expect([t, isTomlInteger(t)]).toEqual([t, i])
   })
 
   test("a descriptor at the root is refused", () => {
@@ -537,6 +564,10 @@ describe("selection in a repository", () => {
     put(repo, "web/atelier-component.toml", 'schema_version = 3.0\nname = "web"\n')
     const floating = commit(repo, "web")
     expect(((await selection(repo, CONFIG, base, floating)) as Invalid).problems.map(problemLine)).toEqual(["web/atelier-component.toml: schema_version: invalid type: 3.0 is not an integer"])
+    sh(repo, "switch", "-q", "--detach", base)
+    put(repo, "web/atelier-component.toml", '"\\u0073chema_version" = 3.0\nname = "web"\n')
+    const escaped = commit(repo, "web")
+    expect(((await selection(repo, CONFIG, base, escaped)) as Invalid).problems.map(problemLine)).toEqual(["web/atelier-component.toml: schema_version: invalid type: 3.0 is not an integer"])
     sh(repo, "switch", "-q", "--detach", base)
     put(repo, "\uFEFFweb/atelier-component.toml", 'schema_version = 3\nname = "web"\n[[merge_check]]\nname = "t"\nrun = "true"\n')
     const added = commit(repo, "web")
