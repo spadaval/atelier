@@ -68,3 +68,9 @@ Run in `ts/`: `bun run typecheck` passes; `bun test` gives 184 pass, 0 fail. `AT
 - The checkpoint assessment's place, `.atelier/missions/<id>/checkpoints/<date>.md`, is a convention the guidance sets; no reader treats it specially.
 - `review` under the default workflow prints the same sections as before, now through the workflow's brief, with its source line.
 - atelier-egxc was closed with `atelier-next close --branch atelier-7wah`, because the installed 0.10.0 refuses to close another item on an item branch.
+
+### Responses
+
+- 1-uibu.1: fixed in fd60bf358620edec1b985e69d98d6ac008a08824
+- 1-uibu.2: fixed in fd60bf358620edec1b985e69d98d6ac008a08824
+- 1-uibu.3: fixed in fd60bf358620edec1b985e69d98d6ac008a08824
