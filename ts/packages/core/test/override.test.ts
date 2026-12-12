@@ -120,6 +120,14 @@ describe("the lead's override", () => {
     expect(message(f, closed.written!.branch)).toBe(
       `Close t-m1\n\nAtelier-Skip: t-a is open: covered elsewhere\nAtelier-Skip: t-b is open: covered elsewhere\nAtelier-Skip-By: ${LEAD}`,
     )
+    // The human closes it past the open items too (review 1-52eg.1), and not without a reason.
+    const g2 = setup()
+    expect(await refusedWith(g2.dir, HUMAN, (s) => close(s, "t-m1"))).toEqual(["refused:item open", "refused:item open"])
+    expect(await refusedWith(g2.dir, HUMAN, (s) => close(s, "t-m1"), { skip: " " })).toEqual(["refused:item open", "refused:item open", "refused:invalid input"])
+    const byHuman = await ok(g2.dir, HUMAN, (s) => close(s, "t-m1"), { skip: "The open items are superseded" })
+    expect(message(g2, byHuman.written!.branch)).toBe(
+      `Close t-m1\n\nAtelier-Skip: t-a is open: The open items are superseded\nAtelier-Skip: t-b is open: The open items are superseded\nAtelier-Skip-By: ${HUMAN}`,
+    )
     // The merge gate of an item with no branch: no branch is not a rule, so nothing passes it.
     const g = await ok(f.dir, LEAD, (s) => Effect.succeed(mergeGate(s, "t-b")), { skip: "merge it" })
     expect([g.ok, gateKinds(g)]).toEqual([false, ["refused:wrong status", "refused:branch", "no approval", "refused:not a rule"]])

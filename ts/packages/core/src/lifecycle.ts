@@ -47,7 +47,7 @@ import {
   sameFinding,
   sameReview,
 } from "./records.ts"
-import { type Overridden, RULINGS_HEADING, override, withTrailers } from "./override.ts"
+import { HUMAN, type Overridden, RULINGS_HEADING, override, withTrailers } from "./override.ts"
 import { ConfigError, type RepositoryView, named, openRepository, recordBranch, statusOnBase } from "./repository.ts"
 
 // ------------------------------------------------------------ sessions
@@ -1295,8 +1295,8 @@ export function close(s: Session, id: string, result?: string, onto?: string): E
       if (result !== undefined) return yield* refuse(action, refusal("invalid input", "lead", `a mission's result is its ## Result section, not an argument`))
       if (m.proposed) return yield* refuse(action, refusal("proposed", "planner", `mission ${id} is proposed, not agreed`))
       if (m.dir.mission.status !== "open") return yield* refuse(action, refusal("wrong status", "lead", `mission ${id} is ${m.dir.mission.status}`))
-      if (m.dir.mission.lead !== s.caller && !m.dir.mission.planners.includes(s.caller))
-        return yield* refuse(action, refusal("not lead", "lead", `only ${id}'s lead${m.dir.mission.lead ? `, ${m.dir.mission.lead},` : ""} or a planner closes it`))
+      if (m.dir.mission.lead !== s.caller && !m.dir.mission.planners.includes(s.caller) && s.caller !== HUMAN)
+        return yield* refuse(action, refusal("not lead", "lead", `only ${id}'s lead${m.dir.mission.lead ? `, ${m.dir.mission.lead},` : ""} a planner or the human closes it`))
       const on = yield* backlogBranch(s, action, branch)
       const text = yield* readAt(s, action, on.tip, missionPath(id))
       const out: Condition[] = []
