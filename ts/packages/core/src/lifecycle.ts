@@ -1022,10 +1022,8 @@ function brief(s: Session, dir: ItemDir, file: ReviewFile, path: string, commit:
     `You review ${item.id}, round ${file.name.round}: ${item.title}`,
     `The change is ${s.view.config.baseBranch}...${(commit || file.review.commit).slice(0, 12)}: read it with git diff ${s.view.config.baseBranch}...${file.review.commit}.`,
   ]
-  for (const h of ["Goal", md.CHECKLIST_HEADING, "Scope", "Report"]) {
-    const content = h === md.CHECKLIST_HEADING ? md.checklistSection(item.body)?.content : md.section(item.body, 2, h)
-    if (content?.trim()) parts.push(`## ${h}\n${content.trim()}`)
-  }
+  // What to read about the item, and in what order, is the workflow's brief
+  // (`@atelier/workflow`), which the CLI prints after this.
   parts.push(
     `Write your review in ${path}: a Summary of what you checked and how, and a \`## Finding <n>: <title>\` with \`Recommendation: fix now | defer | no action\` for each problem. Then run atelier-next verdict approve|conditional|changes ${item.id}. It commits the file and the item's status together.`,
   )

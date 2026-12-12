@@ -11,7 +11,17 @@ import garden from "../../../../skills/agent-factory/procedures/garden.md" with 
 import checkpoint from "../../../../skills/agent-factory/procedures/checkpoint.md" with { type: "text" }
 import backlog from "../../../../skills/agent-factory/procedures/backlog.md" with { type: "text" }
 import readiness from "../../../../skills/agent-factory/procedures/readiness.md" with { type: "text" }
+import latestLead from "../guidance/latest/roles/lead.md" with { type: "text" }
+import latestPlanner from "../guidance/latest/roles/planner.md" with { type: "text" }
+import productManager from "../guidance/latest/roles/product-manager.md" with { type: "text" }
+import gardener from "../guidance/latest/roles/gardener.md" with { type: "text" }
+import planning from "../guidance/latest/procedures/planning.md" with { type: "text" }
 import designFirst from "../guidance/latest/procedures/design-first-review.md" with { type: "text" }
+import latestCheckpoint from "../guidance/latest/procedures/checkpoint.md" with { type: "text" }
+import latestGarden from "../guidance/latest/procedures/garden.md" with { type: "text" }
+import latestBacklog from "../guidance/latest/procedures/backlog.md" with { type: "text" }
+import planStandard from "../guidance/latest/standards/plan.md" with { type: "text" }
+import writing from "../guidance/latest/standards/writing.md" with { type: "text" }
 
 export type WorkflowName = "default" | "latest"
 export const WORKFLOWS: readonly WorkflowName[] = ["default", "latest"]
@@ -38,9 +48,46 @@ const DEFAULT_DOCUMENTS: readonly Document[] = [
   skill("procedure", "procedures", "readiness", readiness),
 ]
 
+const own = (kind: Kind, name: string, text: string) => doc(kind, name, text, `ts/packages/workflow/guidance/latest/${kind}s/${name}.md`)
+
+/** `latest`'s own documents. One at the address of a default document replaces it. */
 const LATEST_DOCUMENTS: readonly Document[] = [
-  doc("procedure", "design-first-review", designFirst, "ts/packages/workflow/guidance/latest/procedures/design-first-review.md"),
+  own("role", "lead", latestLead),
+  own("role", "planner", latestPlanner),
+  own("role", "product-manager", productManager),
+  own("role", "gardener", gardener),
+  own("procedure", "planning", planning),
+  own("procedure", "design-first-review", designFirst),
+  own("procedure", "checkpoint", latestCheckpoint),
+  own("procedure", "garden", latestGarden),
+  own("procedure", "backlog", latestBacklog),
+  own("standard", "plan", planStandard),
+  own("standard", "writing", writing),
 ]
+
+/**
+ * Where a caller's work points it, by the seat it holds: the documents a
+ * command names after it acts, and `status` beside each role. `unassigned`
+ * is a thread holding nothing, which can still ask for a role.
+ */
+export type Seat = "implementer" | "reviewer" | "lead" | "planner" | "unassigned"
+
+export const SEATS: Readonly<Record<WorkflowName, Readonly<Record<Seat, readonly string[]>>>> = {
+  default: {
+    implementer: ["role/implementer"],
+    reviewer: ["role/reviewer"],
+    lead: ["role/lead", "procedure/checkpoint"],
+    planner: ["role/planner"],
+    unassigned: ["role/planner", "procedure/backlog", "procedure/garden"],
+  },
+  latest: {
+    implementer: ["role/implementer"],
+    reviewer: ["role/reviewer", "procedure/design-first-review"],
+    lead: ["role/lead", "procedure/checkpoint"],
+    planner: ["role/planner", "procedure/planning", "standard/plan"],
+    unassigned: ["role/planner", "role/product-manager", "role/gardener"],
+  },
+}
 
 /** The documents a workflow serves: `latest` is `default` with its own additions and replacements. */
 export function documents(workflow: WorkflowName): readonly Document[] {
@@ -56,8 +103,19 @@ const basic: Extension = {
     guidance: nonEmpty([t.outcome, t.goal, t.scope, "Check the change against the goal. Reproduce a claim that could fail.", t.checklist, t.report]),
   }),
   plan: (t: PlanTask): Brief => ({
-    guidance: nonEmpty([t.why, t.outcome, "Agree on what success would look like before dividing up the work.", t.criteria, ...t.items]),
+    guidance: nonEmpty([t.why, t.outcome, "Agree on what success would look like before dividing up the work.", ...peers(t), t.criteria, ...t.items]),
   }),
+}
+
+/**
+ * Round-1 plan reviewers share the mission's branch, so each can read the
+ * other's committed review. Nothing stops it; the brief says how to stay
+ * independent and to disclose it.
+ */
+function peers(t: PlanTask): string[] {
+  if (t.round !== 1) return []
+  const where = t.peers.length ? `The other round-1 review is on this branch: ${t.peers.join(", ")}.` : "The other round-1 reviewer's file will be on this branch too."
+  return [`${where} Write your own assessment before you open it, and say in your Summary whether you read it before your verdict.`]
 }
 
 const latest: Extension = {
@@ -74,10 +132,11 @@ const latest: Extension = {
     guidance: nonEmpty([
       t.why,
       t.outcome,
-      "Ask one agent to challenge the problem using current behavior, and another to find an alternative that removes work.",
-      "Bring the human the first choice that changes the outcome, the evidence on both sides, and a recommendation.",
+      "Before you read the proposed system, write down what would have to be true for this outcome and the cheapest way to show it. (procedure/design-first-review)",
+      ...peers(t),
+      `An agent's approval cannot stand in for the human's go-ahead, and the go-ahead cannot stand in for your review: check that the plan says what the human must authorize (atelier-next authorize ${t.id}).`,
     ]),
-    details: nonEmpty(["Use the existing criteria to check your framing.", t.criteria, "Only then compare the proposed system with the assignments.", ...t.items]),
+    details: nonEmpty(["Check your framing against the plan's own criteria.", t.criteria, "Then check whether the proposed system and its items can show them.", ...t.items]),
   }),
 }
 

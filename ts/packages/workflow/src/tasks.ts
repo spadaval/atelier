@@ -1,6 +1,6 @@
 // The tasks a workflow answers, built from the records a session reads.
 import { Effect } from "effect"
-import { type GitError, type ReviewFile, type Session, checklistSection, recordBranch, round, section } from "@atelier/core"
+import { type GitError, type ReviewFile, type Session, checklistSection, planRound, recordBranch, round, section } from "@atelier/core"
 import type { PlanTask, ReviewTask, ValidateTask } from "./api.ts"
 
 export class TaskError extends Error {
@@ -47,6 +47,7 @@ export function planTask(s: Session, id: string): Effect.Effect<PlanTask, TaskEr
   const m = s.work.mission(id)
   if (!m) return Effect.fail(new TaskError(`no mission ${id} on the base or any branch this clone has`))
   const body = m.dir.mission.body
+  const round = planRound(m.dir)
   return Effect.succeed({
     kind: "plan" as const,
     id,
@@ -55,6 +56,8 @@ export function planTask(s: Session, id: string): Effect.Effect<PlanTask, TaskEr
     outcome: part(body, "Outcome"),
     criteria: part(body, "Success criteria"),
     items: s.work.items.filter((i) => i.dir.item.mission === id).map((i) => `${i.dir.item.id}: ${i.dir.item.title}`),
+    round,
+    peers: round === 1 ? m.dir.reviews.filter((r) => r.name.round === 1 && r.review.reviewers.at(-1) !== s.caller).map((r) => `${r.path} (${r.review.verdict ? "verdict given" : "no verdict yet"})`) : [],
   })
 }
 

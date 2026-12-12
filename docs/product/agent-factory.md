@@ -10,6 +10,14 @@ correct, well-built, and able to be continued by someone else. Every procedure
 is a means to that end. A procedure followed where it cannot change the outcome
 is waste, not rigor.
 
+Its guidance reaches agents two ways during the transition to the TypeScript
+replacement (mission atelier-lbf7). The installed tracker's agents load the
+skill in `skills/agent-factory/`. `atelier-next` serves the same documents as
+its `default` workflow, and its `latest` workflow adds and replaces some, from
+`ts/packages/workflow/guidance/latest/`. An agent using `atelier-next` loads
+only the discovery skill in `skills/atelier/`, and the commands point it at
+the role, procedure or standard that fits the moment (`atelier-next guide`).
+
 ---
 
 ## 1. Truth
@@ -46,11 +54,16 @@ whose owner reviews after merge, independent agent review, merge checks, and CI
 are the gate. Trivial changes, whose correctness is evident from the diff,
 are exempt.
 
-A proposed mission needs two blind first-round verdicts from distinct
-non-planners. The planner commits answers to every fix-now finding with
+A proposed mission needs two first-round verdicts from distinct non-planners.
+The two reviewers share the mission's branch and can read each other's
+committed review, so each brief tells them to write their own assessment
+first and to say whether they read the other before their verdict. The planner commits answers to every fix-now finding with
 `atelier respond`, fixing the plan or recording a reason to decline. Those
 answers belong under `## Plan responses` so the mission's Result stays
-available for closure. Later plan reviews are advisory. Amending an agreed
+available for closure. Under `atelier-next` the plan also needs the human's
+recorded go-ahead for the plan as it stands (`atelier-next authorize`). The
+reviews say the plan holds up; the go-ahead says the human committed to it.
+Neither stands in for the other. Later plan reviews are advisory. Amending an agreed
 plan needs one independent verdict on the amendment and answers to its
 fix-now findings. The mission record must survive an amendment. Living
 documents (`architecture.md`, `decisions.md`, `notes.md`) evolve on
@@ -183,6 +196,36 @@ Humans own the product direction, risk tolerance, and anything irreversible or
 destructive that repository policy does not already authorize. When a
 decision depends on one of these and no durable source settles it, ask.
 
+The human authorizes commitments; independent agent review judges work. An
+agent's approval cannot confer the human's authority, and the human's
+approval cannot substantiate a technical claim. Bring the human the
+consequential forks while the options are open, each with the strongest case
+for every branch and a recommendation, and settle the reversible ones.
+
+### The lead owns the technical outcome
+
+A mission's lead owns the route to the agreed outcome: it keeps first-hand
+knowledge of the system, changes the plan as evidence arrives, and rules when
+review stalls. At the round cap the useful ruling is usually to fix a
+repeated defect at its cause once rather than order another symptom fix. A
+checkpoint gives the lead an independent view from a fresh architect, who
+forms its judgment from the intent and the running system before it reads
+the history. The lead answers it and stays responsible.
+
+`done` records the result of the work. It is not acceptance and not
+continuing fitness. A check of real outcomes after release is an ordinary
+follow-up item.
+
+### Ownership outlasts a mission
+
+Product management and gardening are continuing responsibilities. A product
+manager makes an independent case for what the team should build, change or
+retire, from evidence of real use. A gardener protects the team's ability to
+do that work. Each plans with the shared procedures, carries changes through
+ordinary reviewed items under the standing authority the human grants, and
+files follow-ups to check whether a change helped. Neither needs a lifecycle
+of its own, and changing a guideline cannot widen its authority.
+
 ### Strategy changes deliberately
 
 A mission's strategy (its outcome, target shape, boundaries, and governing
@@ -207,10 +250,13 @@ requirement is wrong or missing. A change earns its place by improving agent
 behavior, ideally shown by comparing runs with and without it. Removing
 ceremony that does not change outcomes is an improvement.
 
-### Judgment in the skill, procedure in the tool
+### Judgment in guidance, procedure in the tool
 
-`atelier` owns lifecycle state, validation, and what command comes next; the
-skill owns judgment. Do not duplicate command syntax, `atelier status` output,
+`atelier` owns lifecycle state, validation, and what command comes next;
+guidance owns judgment. Under `atelier-next` the tool also delivers that
+guidance: a command that already knows the task points at the document that
+fits it, so an agent reads it when it is useful instead of loading it up
+front. Do not duplicate command syntax, `atelier status` output,
 or rules the binary already enforces. Do not add skill instructions unless a
 comparison shows they improve behavior over what agents already do from the
 CLI and existing skill (in `atelier-8phx`, `house` implementers filed a
@@ -218,12 +264,17 @@ planted `outside-problem` bug in 5 of 5 runs both with and without an added
 filing section, so the section was removed). If a rule exists only to patch
 another rule's edge case, simplify or remove the first rule.
 
-### Roles vs. procedures
+### Roles, procedures and standards
 
-`skills/agent-factory/roles/` maps 1:1 to CLI lifecycle ownership (`planner`,
-`lead`, `implementer`, `reviewer`). Workflows without their own CLI boundary or
-status transitions (`backlog`, `garden`, `readiness`, `checkpoint`) belong in
-`skills/agent-factory/procedures/` so other roles pay zero context for them.
+A role is a responsibility an agent carries, a procedure is how to approach
+one kind of problem, and a standard says what good work of one kind looks
+like. A lead, a gardener and a product manager can all use the same planning
+procedure, so a procedure belongs to no role. In the skill,
+`skills/agent-factory/roles/` holds the roles with a CLI lifecycle
+(`planner`, `lead`, `implementer`, `reviewer`) and `procedures/` the rest. The
+`latest` workflow adds two roles without a lifecycle (`product-manager`,
+`gardener`) and standards (`plan`, `writing`). Using a procedure never needs a
+new tracker status.
 
 ### Each role reads only what it needs
 
@@ -266,4 +317,6 @@ therefore hold what that role needs to do its work, and nothing more.
 
 `skills/agent-factory/` installs globally across repositories. Never hardcode
 Atelier-specific item IDs, repository paths, or internal scripts inside the
-skill.
+skill. A project's own facts and practices go beside its work, in
+`.atelier/guidance/{roles,procedures,standards}/`, which `atelier-next` prints
+after the bundled document at the same address.
