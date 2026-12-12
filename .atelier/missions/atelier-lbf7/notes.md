@@ -74,3 +74,23 @@ For atelier-k2if: merge runs on Linux and macOS only, since its lock is a kernel
 - atelier-00p7 was split: it keeps the forge merge and CI on the head; atelier-kv6l takes the settlement refs and atelier-tjyv takes `publish` and the end-to-end test. atelier-szn3 was split: atelier-wee0 took the component-check port, and atelier-2k5x (descriptor validation in `check` and the pre-commit hook, the forecast in `status`) follows it. atelier-c63p was split: atelier-r56m takes answers to needs-human questions.
 - Parallel work in the Desk service and in CI routing cost three refused merges (atelier-kw1a, atelier-uzmq twice, atelier-c63p). Each was resolved by its implementer on top of what had landed. The remaining items touch fewer shared files.
 - For atelier-k2if, from atelier-wee0: the review brief's component standards, the post-approval notice and `show`/`log --component` are not ported; decide there whether each is ported or dropped. Core's config reader may accept `schema_version = 3.0`; check it.
+
+## 2026-12-12, the last slices landed; what the cutover inherits
+
+All 26 items before atelier-k2if are merged. Rulings since the last entry:
+
+- atelier-kv6l did not push claim refs through the forge. The gap was that merge never validated review findings on the merged tree, and it fixed that. No override lets a merge change a settlement that has landed, not even a typo. I accept both.
+- atelier-tjyv kept `publish` and the end-to-end test in one item. `merge` and `publish` get no option for the CI wait, as in the Rust tool.
+- The Desk guard controls (`ts/packages/desk/test/controls.ts`) reran the whole suite per guard and took the `ts` CI job past its 20-minute limit. I ruled against raising the limit. Each guard now names its covering test files and reads Bun's JUnit report; the job takes about 8 minutes. Six reviews of that runner each found a way a non-test failure counted as a catch. The sixth (an error from a timer a `beforeAll` sets, thrown while a test runs, is attributed to that test) I accept as documented in the file's header: a named test still fails when the guard is removed.
+- I resolved atelier-femt's one-line export conflict in `ts/packages/delivery/src/index.ts` myself and merged it after CI passed, without a new review. Items merged on a conditional approval carried their condition fixes without a further round, as `atelier status` counts.
+
+For atelier-k2if, in addition to the earlier "For atelier-k2if" lines in this file:
+
+- Removal order, proved by atelier-szn3: first a merge that only deletes the two Cargo merge checks from `.atelier/config.toml`, then the merge that removes the Rust workspace. The old tool must be able to land both.
+- Decide, for each, port or drop, and list the result: the pre-commit hook and its record rules (only the descriptor rule is ported, as `check --staged`); the review brief's component standards; the post-approval notice; component lines in `show` and `log --component`.
+- Remove the client fallbacks that tolerate both backends (listed in atelier-uzmq's Report and `pi-extension/README.md`). Pi calls `atelier`, not `atelier-next`, until this item.
+- The `ts` CI job builds the Rust baseline for parity tests. Keep the recorded parity evidence readable after the Rust build is gone.
+- Guard-removal controls for delivery cleanup (atelier-65c9, about 9 minutes) and for `publish` (atelier-tjyv, a script that was never committed) are not in CI. Commit and run them, or list them as not rerun.
+- `setup` is not in the end-to-end test (`ts/packages/cli/test/e2e.test.ts`); the rehearsal must cover it.
+- Known limits to list in the upgrade notes: merge on Linux and macOS only; an untracked file under `.atelier/` or one the merge would overwrite is refused; a hand-written item from a finding without the "Taken from deferred finding" line is not tied to it; a claim pushed between the merge's reread and the forge's merge call is not seen; the Desk page has no retry button for a pending stop; an answer on a backlog branch gets no pull request; any local process can act as the human (atelier-kmb9, a human decision).
+- One intermittent delivery test failure seen during atelier-65c9 was never identified and did not recur in 11 runs. The `extension` job timed out once (`thread-b scanned`) and passed on rerun. Report either if it comes back.
