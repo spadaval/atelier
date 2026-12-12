@@ -17,7 +17,7 @@ import {
   isFinished,
   isStarted,
   missionBegun,
-  mergedBranch,
+  mergeBranchOf,
   openRepository,
   openSession,
   storedStatus,
@@ -185,13 +185,11 @@ describe("how a done item ended", () => {
     expect((await work(f.dir)).entry("t-own", "reader")!.ended).toEqual({ how: "unknown" })
   })
 
-  test("the merge subjects Git and the forge write name the branch, and a merge that names none is unknown", async () => {
-    expect(mergedBranch("", "Merge branch 't-a'")).toBe("t-a")
-    expect(mergedBranch("", "Merge remote-tracking branch 'origin/x/t-a'")).toBe("x/t-a")
-    expect(mergedBranch("", "Merge pull request #12 from owner/t-a")).toBe("t-a")
-    expect(mergedBranch("", "Merge t-a: Do it")).toBe("t-a")
-    expect(mergedBranch("t-b", "Merge t-a: Do it")).toBe("t-b")
-    expect(mergedBranch("", "Integrate reviewed work")).toBeUndefined()
+  test("the trailer, or the merge subjects Git and the forge write, name the branch, and a merge that names none is unknown", async () => {
+    expect(mergeBranchOf("t-b", "Merge t-a: Do it")).toBe("t-b")
+    expect(mergeBranchOf("", "Merge t-a: Do it")).toBe("t-a")
+    expect(mergeBranchOf("", "Merge pull request #12 from owner/t-a")).toBe("t-a")
+    expect(mergeBranchOf("", "Integrate reviewed work")).toBeUndefined()
     expect(storedStatus("---\nid: x\nstatus: approved\n---\n\nstatus: done\n")).toBe("approved")
     const f = setup()
     f.item("t-a").commit()

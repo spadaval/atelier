@@ -51,7 +51,7 @@ bun packages/cli/src/main.ts status --repo ..
 ```
 
 Reading, which writes nothing: `atelier-next status | show <id> | list [--done]
-| check | gate <item>|<branch> | authorize <mission> | log [<id>]`. Each takes `--json`, `--repo DIR`
+| check | gate <item>|<branch> | authorize <mission> | log [<id>] | patterns`. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
 harness variables, as the Rust CLI reads it); the first four also take `--at
 REV` (one revision, as the base, without branches).
@@ -558,6 +558,45 @@ policy from `readPolicy(git, session.view.base.tip)` and the task from
 the anchored base's tip (`refused: "base"`), an untrusted extension
 (`refused: "untrusted"`) or one that cannot be imported, throws or answers in
 the wrong shape (`refused: "broken"`) never passes.
+
+## Patterns in delivered work
+
+`atelier-next patterns [--top N] [--at REV]` is the gardener's history and
+change analysis (atelier-kw1a). It reports which paths and components merged
+items changed most often, how many of those items needed more than one review
+round, and for each path or component an item to inspect and one to compare.
+`patterns(git, view, { top })` in `@atelier/core` returns the same account
+(`atelier.patterns`, version 1). It only reads.
+
+- An item's changes are what the one merge of its own branch on the base's
+  first-parent history brought in, against that merge's first parent, with
+  records left out. A done item with no such merge (closed with a result,
+  carried on another branch, or delivered before merges named branches), with
+  more than one, or whose merge also made another item done or changed an item
+  record that does not read there, is listed as unattributed with its reason
+  and counts nowhere. Statuses are read with the record reader. An item record
+  that does not read at the base tip is listed under `unread`, and the text
+  leads with "Incomplete" while any is.
+- Review rounds are those recorded at the item's merge. An item with none is
+  counted in no share. The baseline is the share of attributed items with
+  reviews that needed more than one round. A row is marked above baseline
+  only when at least two of its items have reviews and its share is larger.
+  A frequently changed path at or below the baseline is not marked.
+- The item to inspect has the most rounds among the row's items. The item to
+  compare is the one-round item that shares the most changed paths with it,
+  then the nearest merge in time. Each names its merge and the merge's first
+  parent. Components are the directories of the `atelier-component.toml`
+  descriptors at the base tip.
+- Every run prints the command that reads the same base again (`--at <tip>`),
+  which reproduces every count, item and commit. Each row has an evidence
+  paragraph and the open items whose title or body names the path or
+  component (`bearsOn`). Each names where it was read (`from`, `base` or an
+  unmerged branch) and the `commit`. A branch suggestion is live, so the
+  re-run does not reproduce it. Follow-up uses
+  existing items: add the evidence to one of those, or file one with
+  `atelier new` and put the evidence under its Goal.
+- A count of rounds says how a review went, not why. Nothing here judges a
+  model or a reviewer.
 
 ## Not yet here
 

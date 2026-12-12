@@ -7,6 +7,7 @@ import { Effect } from "effect"
 import type { ItemDir } from "./findings.ts"
 import { Git, GitError } from "./git.ts"
 import type { Config } from "./records.ts"
+import { mergedBranch } from "./patterns.ts"
 import { type Located, recordBranch } from "./repository.ts"
 
 export type Ending =
@@ -32,19 +33,10 @@ export function storedStatus(text: string): string | undefined {
 
 /**
  * The branch a merge commit says it merged: its `Atelier-Merge` trailer, else
- * the subject Git (`Merge branch '<b>'`, `Merge remote-tracking branch
- * '<remote>/<b>'`), the forge (`Merge pull request #N from <owner>/<b>`) or
- * Atelier (`Merge <b>` or `Merge <b>: <title>`) writes.
+ * the branch its subject names (`mergedBranch` in patterns.ts).
  */
-export function mergedBranch(trailer: string, subject: string): string | undefined {
-  const t = trailer.split("\x1f").map((x) => x.trim()).find(Boolean)
-  if (t) return t
-  const m =
-    /^Merge branch '([^']+)'/.exec(subject) ??
-    /^Merge remote-tracking branch '[^/']+\/([^']+)'/.exec(subject) ??
-    /^Merge pull request #\d+ from [^/\s]+\/(\S+)/.exec(subject) ??
-    /^Merge ([^\s:']+)(?::|$)/.exec(subject)
-  return m?.[1]
+export function mergeBranchOf(trailer: string, subject: string): string | undefined {
+  return trailer.split("\x1f").map((x) => x.trim()).find(Boolean) ?? mergedBranch(subject)
 }
 
 interface Change {
@@ -91,7 +83,7 @@ export function endings(git: Git, config: Config, baseTip: string, items: readon
       const end = chunk.indexOf("\0")
       const [commit = "", parents = "", trailer = "", subject = ""] = (end === -1 ? chunk : chunk.slice(0, end)).split("\x02")
       const parentCount = parents.split(" ").filter(Boolean).length
-      const branch = parentCount > 1 ? mergedBranch(trailer, subject) : undefined
+      const branch = parentCount > 1 ? mergeBranchOf(trailer, subject) : undefined
       const fields = end === -1 ? [] : chunk.slice(end + 1).split("\0")
       for (let k = 0; k + 1 < fields.length; k += 2) {
         const meta = fields[k]!.trim()

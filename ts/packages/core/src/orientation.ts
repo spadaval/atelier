@@ -22,7 +22,7 @@ import {
   unmet,
   waitsOnHuman,
 } from "./actions.ts"
-import { type Ending, UNKNOWN_ENDING } from "./endings.ts"
+import type { Ending } from "./endings.ts"
 import { ItemFacts, MissionFacts, type ItemDir, type MissionDir } from "./findings.ts"
 import * as md from "./markdown.ts"
 import { type ItemStatus, type MissionStatus, type Priority, PRIORITY_ORDER, type Problem, findingKey, reviewKey } from "./records.ts"
@@ -331,7 +331,7 @@ export class Work {
       malformed: STARTED.includes(item.status) ? i.facts.malformedResponses() : [],
       deferred: i.facts.unsettled().map((x) => ({ finding: `${item.id}/${findingKey(x.name)}`, title: x.title })),
       waitsOnHuman: waitsOnHuman(item),
-      ended: item.status === "done" ? (this.endings.get(id) ?? UNKNOWN_ENDING) : null,
+      ended: item.status === "done" ? (this.endings.get(id) ?? { how: "unknown" }) : null,
     }
   }
 
