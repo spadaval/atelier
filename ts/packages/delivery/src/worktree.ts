@@ -52,6 +52,9 @@ function together(scanned: Catalog | Problem[], unnamed: readonly Problem[]): Ca
 // relative `GIT_INDEX_FILE` names the index it named for the caller; the
 // `:/` pathspec and `--full-name` list the whole checkout from its root.
 const WHOLE = ["--full-name", "--", ":/"]
+// The caller's pathspec modes never reach these listings: under GIT_LITERAL_PATHSPECS=1, which
+// `git --literal-pathspecs commit` passes to its hooks, `:/` would name a file and list nothing.
+const PATHSPECS = { GIT_LITERAL_PATHSPECS: "0", GIT_GLOB_PATHSPECS: "0", GIT_NOGLOB_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0" }
 
 /** The root of the checkout `git` runs in, where `ls-files --full-name` names paths from. */
 function toplevel(git: Git): Effect.Effect<string, GitError> {
@@ -68,8 +71,8 @@ export function catalogInCheckout(git: Git): Effect.Effect<Catalog | Problem[], 
   return Effect.gen(function* () {
     const root = yield* toplevel(git)
     // Tracked and deleted is subtracted by its bytes, before any name is decoded or escaped.
-    const deleted = new Set(rawEntries(yield* git.run(["ls-files", "-z", "--deleted", ...WHOLE])).map(key))
-    const present = rawEntries(yield* git.run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", ...WHOLE])).filter((n) => !deleted.has(key(n)))
+    const deleted = new Set(rawEntries(yield* git.run(["ls-files", "-z", "--deleted", ...WHOLE], undefined, PATHSPECS)).map(key))
+    const present = rawEntries(yield* git.run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", ...WHOLE], undefined, PATHSPECS)).filter((n) => !deleted.has(key(n)))
     const { files, unnamed } = listed(present)
     const read = (path: string): Read => {
       const full = join(root, path)
@@ -94,7 +97,7 @@ export function catalogInCheckout(git: Git): Effect.Effect<Catalog | Problem[], 
  */
 export function catalogInIndex(git: Git): Effect.Effect<Catalog | Problem[], GitError> {
   return Effect.gen(function* () {
-    const listing = yield* git.run(["ls-files", "-z", "--cached", "--stage", ...WHOLE])
+    const listing = yield* git.run(["ls-files", "-z", "--cached", "--stage", ...WHOLE], undefined, PATHSPECS)
     // Each entry is `<mode> <object> <stage>\t<path>`; an unmerged path has an entry for each stage.
     const entries = new Map<string, { mode: string; oid: string; stage: string }[]>()
     const unnamed: Problem[] = []

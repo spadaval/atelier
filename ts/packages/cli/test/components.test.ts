@@ -170,6 +170,25 @@ describe("check reads the checkout's descriptors, check --staged the index's, ch
     expect(c.out).toContain("bad-\\xff/atelier-component.toml: the descriptor's path is not UTF-8, so no component can be read from it: rename its directory")
   })
 
+  test("the caller's literal pathspec mode hides no descriptor from check or check --staged (2-wafc.3)", async () => {
+    const f = base()
+    f.write("api/atelier-component.toml", descriptor("Bad"))
+    f.git("add", "api")
+    const saved = process.env.GIT_LITERAL_PATHSPECS
+    process.env.GIT_LITERAL_PATHSPECS = "1"
+    try {
+      for (const dir of [f.dir, join(f.dir, "api")])
+        for (const args of [["check"], ["check", "--staged"]]) {
+          const c = await cliIn(dir, ...args)
+          expect([dir, ...args, c.code]).toEqual([dir, ...args, 1])
+          expect(c.out).toContain("api/atelier-component.toml: name:")
+        }
+    } finally {
+      if (saved === undefined) delete process.env.GIT_LITERAL_PATHSPECS
+      else process.env.GIT_LITERAL_PATHSPECS = saved
+    }
+  })
+
   test("check --staged refuses --at, since it reads the index", async () => {
     const f = base()
     const r = await Effect.runPromise(Effect.result(run(["check", "--staged", "--at", "master", "--repo", f.dir], { T3CODE_THREAD_ID: IMPL })))
