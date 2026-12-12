@@ -21,8 +21,9 @@
 //    checkouts must be what was judged, and the change rules hold again.
 // 7. Move the base with one Git push into this repository, leased on the
 //    commit judged, which Git applies to a clean checkout of the base itself
-//    (`move`). Delete the merged branch where nothing would be stranded. Only
-//    an Atelier branch is ever deleted.
+//    (`move`). Delete the merged branch where nothing would be stranded, and
+//    every other landed Atelier branch no checkout has out (`afterMerge`).
+//    Only an Atelier branch is ever deleted.
 //
 // A refusal writes nothing, so the base is as it was and a later attempt
 // starts from scratch. Run again after an interruption, it reads only where
@@ -61,8 +62,10 @@ import {
 } from "@atelier/core"
 import { Git, GitError, type PullRequest, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
-import { type CheckOutcome, ChecksUnreadable, parsePolicy, runSelection, sweep, commonDir } from "./checks.ts"
+import { type CheckOutcome, ChecksUnreadable, parsePolicy, runSelection, commonDir } from "./checks.ts"
 import { type Gone, problemLine, select } from "./components.ts"
+import { afterMerge } from "./prune.ts"
+import { sweep } from "./worktrees.ts"
 import { Locked, withLock } from "./lock.ts"
 import { type ForgeOptions, type Forged, LOCKED_ANSWER, NotYet, ask, catchUp, ciNow, ciStops, closeDropped, deleteRemoteBranch, droppedAtLanding, fetchBranch, fetchBranches, forgeMerge, forgeOf, pullRequest, pullRequestText, until, waitForCi } from "./forge.ts"
 import { pushBranch } from "./push.ts"
@@ -570,7 +573,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
         after.push(...(yield* afterLanding(g, f, base, config.branchPrefix, branch, head, kind.kind === "item" ? kind.id : null, options.lockedAnswer ?? LOCKED_ANSWER)))
         after.push(yield* deleteRemoteBranch(g, f.remote, base, branch, head))
       }
-      const done = yield* cleanup(g, branch, head, baseRef)
+      const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]
       return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], gone: [], cleanup: [...after, ...done], said: `${branch} has already merged into ${base}.` } satisfies Merged
     }
     // The forge merges onto its own base, so that is the base judged: a local one ahead of it would be judged with commits the forge's merge lacks.
@@ -690,11 +693,13 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
         if (ci.stop !== null) return yield* Effect.fail(ci.stop)
         if (ci.passed) passed = { rules: [...(passed?.rules ?? []), ...ci.passed.rules], reason: ci.passed.reason, by: ci.passed.by }
       }
-      return yield* throughForge(g, base, config.branchPrefix, f, pre.pull, changes, message(changes, judged.title, base, outcomes, skipped, gone, passed), outcomes, skipped, gone, passed, `${ran}${left}`, options)
+      const m = yield* throughForge(g, base, config.branchPrefix, f, pre.pull, changes, message(changes, judged.title, base, outcomes, skipped, gone, passed), outcomes, skipped, gone, passed, `${ran}${left}`, options)
+      // After the catch-up, so the base the landed branches are judged against holds this merge where Git could bring it in.
+      return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir))] } satisfies Merged
     }
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, gone, passed))).trim()
     yield* move(g, base, s.view.baseTip, commit, options.beforeMove)
-    const done = yield* cleanup(g, branch, head, baseRef)
+    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]
     return {
       action,
       branch,

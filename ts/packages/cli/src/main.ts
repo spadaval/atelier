@@ -50,7 +50,7 @@ import {
   verdict,
 } from "@atelier/core"
 import type { Forge } from "@atelier/core"
-import { NotYet, type PublishCommand, Unfinished, merge, publish, pullRequestText, share } from "@atelier/delivery"
+import { NotYet, PruneRefused, type PublishCommand, Unfinished, merge, prune, publish, pullRequestText, setupHarness, setupHooks, share } from "@atelier/delivery"
 import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts } from "./components.ts"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
@@ -108,6 +108,10 @@ Delivering:
                                  and merge it as merge does
   publish [--resume <BRANCH>]    commit the records a backlog branch's checkout holds and merge it; or finish a
                                  publish that stopped, reading again where its branch is
+  setup [claude|codex]           install the Git hooks that run the installed atelier's checks, or the harness's
+                                 session hooks, as the installed \`atelier setup\` writes them
+  prune [--apply]                list the checkouts and local branches of landed work that could go, and why the
+                                 rest stay; --apply removes them
 
 ${WORKFLOW_HELP}
 
@@ -131,7 +135,7 @@ export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
 const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns", "affected"]
-const DELIVERY = ["merge", "publish"]
+const DELIVERY = ["merge", "publish", "setup", "prune"]
 /** Every command `atelier-next` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY]
 
@@ -186,6 +190,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             "caused-by": { type: "string" },
             reason: { type: "string" },
             top: { type: "string" },
+            apply: { type: "boolean", default: false },
             resume: { type: "string" },
             staged: { type: "boolean", default: false },
           },
@@ -215,6 +220,22 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       // A revision's descriptors are read from its commit.
       const descriptors = command === "check" ? yield* checkDescriptors(new Git(values.repo), { kind: "revision", rev: view.configCommit }) : undefined
       return yield* read(command, args, new Work(view), caller, values.done, print, usage, descriptors)
+    }
+    if (command === "setup") {
+      yield* usage(0, 1)
+      const harness = args[0]
+      if (harness !== undefined && harness !== "claude" && harness !== "codex") return yield* Effect.fail(new UsageError(`setup takes claude, codex or nothing\n\n${HELP}`))
+      const r = yield* harness ? setupHarness(values.repo, harness) : setupHooks(values.repo)
+      return { out: print(r, () => r.said), code: r.done ? 0 : 1 }
+    }
+    if (command === "prune") {
+      yield* usage(0)
+      const r = yield* Effect.result(prune(values.repo, { apply: values.apply }))
+      if (r._tag === "Success") return { out: print(r.success, () => r.success.said), code: 0 }
+      const e = r.failure
+      if (e instanceof PruneRefused) return { out: print({ refused: "prune", message: e.message }, () => e.message), code: 1 }
+      if (e instanceof Error && (e as { _tag?: string })._tag === "Locked") return { out: print({ refused: "prune", locked: e.message }, () => `\`prune --apply\` refused; nothing changed.\n- ${e.message}`), code: 3 }
+      return yield* Effect.fail(e)
     }
     if (command === "merge") {
       yield* usage(0, 1)

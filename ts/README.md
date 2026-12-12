@@ -34,7 +34,9 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   (`components.ts`, with globset's globs in `globs.ts`; atelier-wee0), a
   checkout's and an index's descriptors (`worktree.ts`) and the forecast of
   a merge's checks (`forecast.ts`; atelier-2k5x), the merge lock
-  (`lock.ts`) and pushing a branch (`push.ts`). It reads `branchChanges` and the gates from core and the
+  (`lock.ts`) and pushing a branch (`push.ts`); a clone's hooks (`setup.ts`),
+  its checkouts (`worktrees.ts`) and pruning landed work (`prune.ts`,
+  atelier-65c9). It reads `branchChanges` and the gates from core and the
   validators from the workflow package. See [Delivery](#delivery).
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
   core decided (`src/render.ts`).
@@ -684,8 +686,7 @@ Differences from the Rust `atelier merge` through a forge:
   checkout.
 - The pull request's title and body are Atelier's own wording, not Rust's.
 
-Not yet here: settlement claim refs (atelier-kv6l); `setup` and `prune`
-(atelier-65c9). `--trivial` is not ported.
+Not yet here: `--trivial` is not ported.
 
 ### Publish (atelier-tjyv)
 
@@ -962,6 +963,95 @@ Differences from the Rust tool:
 - A refusal of `affected` is printed on standard output with exit status 1,
   as every `atelier-next` refusal is, where Rust writes it to standard
   error.
+
+### Setting up a clone and pruning landed work (atelier-65c9)
+
+`atelier-next setup` writes the three Git hooks (`pre-commit`, `pre-push`,
+`post-checkout`) into the hooks directory every worktree shares, and
+`setup claude` and `setup codex` merge the harness's session hooks into
+`.claude/settings.json` and `.codex/hooks.json`. Each writes the same bytes
+the Rust `atelier setup` writes, keys of a settings file sorted as that tool
+writes them, so either tool's `setup` finds the other's work its own and
+changes nothing. Until the cutover the hooks run the installed `atelier`
+(`TRACKER` in `setup.ts`): its `check --hook` holds the rules. A hook the
+clone already has moves to `<name>.local`; where that name is taken, or
+`core.hooksPath` points outside the shared Git directory, or a settings file
+does not read (a `null` where hooks belong included) or is a link,
+nothing changes and the refusal says what to do. The test compares both tools byte for byte when `ATELIER_BASELINE` is
+set.
+
+`atelier-next prune` lists what it would remove and why it keeps the rest;
+`--apply` removes it, under the merge lock, and only once something outside
+the branches names the base. It removes the clean checkouts of landed Atelier
+branches, clean detached checkouts at commits the base holds, the checkouts
+killed merges left, and the landed local branches those removals free. A
+branch landed when the base holds its tip and the base's record of its item
+or mission is done or dropped (a started item there reads as done), or, for
+a backlog branch, when its tip was a merge's second parent. The base's own
+branch never lands, whatever its name. It keeps the
+main and current checkouts; locked ones; those under `~/.t3/worktrees` and
+`~/.cache`; a private checkout of another command in the Git directory; a
+checkout that is gone, reached through a moved path, or no longer linked to
+the repository; one a process on this host is using (its working directory
+or an open file, from `/proc` or `lsof`); one with a Git operation under
+way; and one holding work no commit has: a changed or new file, an ignored
+local file such as `.env`, or a file Git skips checking. Ignored build output
+(`target/`, `node_modules/`, `dist/` and the like) goes with its checkout. A
+tracked file that is only missing is not unsaved, since its commit holds it.
+Just before each removal one function reads the checkout a last time (its
+registration, commit and branch, lock, processes, Git operation and files)
+and returns either the reason to keep it or the whole instruction to remove
+it, force flag included. The removal uses nothing else, and nothing decides
+from an earlier read. Git's removal is forced only when tracked files are
+missing and nothing is untracked or modified; any untracked or modified file
+keeps the checkout. Between that read and Git's own removal there is still a
+window of a few milliseconds in which a process can write into the checkout. A branch goes only while no checkout has it out or a rebase or
+bisect holds it, and only at the tip judged.
+
+After a merge, with or without a forge, `merge` deletes every other landed
+Atelier branch that no checkout has out, and touches no checkout. With a
+forge this comes last, after the catch-up of the local base. It never moves
+the base or deletes a branch on the forge's remote. Here and in `prune`, work
+counts as landed only once the local base branch holds it too, so when the
+catch-up left the local base behind, the merged branch and checkouts of it
+stay for the rerun that finishes the catch-up.
+
+Nothing records what a command meant to do. A checkout a killed command left
+is recognised from what Git shows of it now: a merge's checkout of the merged
+tree by its name in the Git directory (`atelier-next-merge-<pid>`, or the Rust
+tool's `atelier-merge-<pid>`), found under the merge lock so no live merge
+owns it, with Git's `initializing` lock when `worktree add` never finished;
+a removal killed part way by its missing tracked files. Each is removed only
+when nothing in it is unsaved, and otherwise kept with the reason. In a
+merge's checkout that includes any commit its HEAD or HEAD's reflog reaches
+that no branch, remote-tracking branch or tag holds, other than its trial
+merge unchanged (two parents whose clean merge Git rebuilds into the same
+tree). A merge's checkout holding the command's own directory or repository
+is kept, and a directory with a merge checkout's name that Git has not
+registered is kept, since nothing says what in it is saved. Only these
+registrations are dropped when their directory is gone: a user's checkout on
+a disk that is not mounted stays registered. `bun test/controls.ts`, from
+`packages/delivery`, removes each guard of `setup` and `prune` in turn and
+fails unless a test fails without it; `--texts` only checks, in seconds,
+that each guard's text is still in its file once. It takes about nine minutes, so CI does
+not run it: run it by hand after changing `setup.ts`, `worktrees.ts` or
+`prune.ts`, with `ATELIER_BASELINE` set to an installed Rust `atelier` for the
+parity tests.
+
+Four choices differ from the Rust tool on purpose, each the more cautious:
+
+- A checkout whose only change is missing tracked files counts as holding
+  nothing unsaved, since its commit holds them, so a removal killed part way
+  can be finished. Any untracked or modified file still keeps it.
+- A checkout a process on this host is using is kept.
+- `prune --apply` refuses when the base is not anchored, that is, when only
+  the checkout's own configuration names it.
+- In a killed merge's checkout, a commit that only HEAD's reflog reaches keeps
+  the checkout. In a user's checkout it does not, as in the Rust tool.
+
+The sweep of killed merges' checkouts also no longer runs a repository-wide
+`git worktree prune` or forces a removal by default, and `prune` keeps the
+private checkouts other commands make in the Git directory.
 
 ## Guidance and extensions
 

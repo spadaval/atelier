@@ -6,8 +6,8 @@
 // (`run_named`, `run_check`, `MergedCheckout`). Which component checks a
 // merge selects is `components.ts`; they run here, after the root checks.
 import { Effect } from "effect"
-import { existsSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs"
-import { join, relative, sep } from "node:path"
+import { realpathSync, statSync } from "node:fs"
+import { join, relative } from "node:path"
 import { CONFIG_PATH, type ChangedPath, type Git, GitError } from "@atelier/core"
 import { type CheckSpec, type Policy, type Selection, checkProblems, setupId } from "./components.ts"
 import { Globs, resolve } from "./globs.ts"
@@ -99,45 +99,12 @@ export interface CheckOutcome {
   readonly tail?: string
 }
 
-const MERGE_DIR = "atelier-next-merge-"
-
-/** Whether the process `pid` is alive on this host. */
-export function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM"
-  }
-}
+/** The name of a merge's checkout of the merged tree in the common Git directory, before its process ID. */
+export const MERGE_DIR = "atelier-next-merge-"
 
 /** The repository's common Git directory, which every worktree shares. */
 export function commonDir(git: Git): Effect.Effect<string, GitError> {
   return git.text(["rev-parse", "--path-format=absolute", "--git-common-dir"]).pipe(Effect.map((s) => s.trim()))
-}
-
-/**
- * Removes the merge checkouts that merges killed during their checks left,
- * each named for a process that is gone. Run under the merge lock.
- */
-export function sweep(git: Git, common: string): Effect.Effect<string[], GitError> {
-  return Effect.gen(function* () {
-    const removed: string[] = []
-    for (const w of yield* git.worktrees()) {
-      const name = w.path.slice(common.length + 1)
-      if (!w.path.startsWith(common + sep) || !name.startsWith(MERGE_DIR) || w.branch !== null) continue
-      const pid = Number(name.slice(MERGE_DIR.length))
-      if (!Number.isInteger(pid) || alive(pid)) continue
-      yield* git.run(["worktree", "remove", "--force", "--", w.path])
-      removed.push(w.path)
-    }
-    yield* git.run(["worktree", "prune"])
-    // A directory a killed `worktree add` left without registering it.
-    if (existsSync(common))
-      for (const name of readdirSync(common))
-        if (name.startsWith(MERGE_DIR) && !alive(Number(name.slice(MERGE_DIR.length)))) rmSync(join(common, name), { recursive: true, force: true })
-    return removed
-  })
 }
 
 /** Runs `run` with `sh -c` in `dir`; its exit status and the end of its output. */
