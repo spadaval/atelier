@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wlkl
 title: Reconcile the backlog's Rust-era items against the Bun tool
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-zsqd
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A17f15309-f232-46d5-b344-eaf49b03b1c6%3Adelegate-task%3Ac119c7ee-d990-4d18-91c4-696ba754fa58
 ready: null
 trivial: null
 caused_by: null
