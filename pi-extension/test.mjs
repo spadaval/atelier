@@ -15,6 +15,8 @@ import {
   roleFromStatus,
   section,
   sessionName,
+  standingFromOrientation,
+  standingFromText,
   unticked,
 } from "./lib.ts";
 
@@ -81,6 +83,34 @@ function fakeBin({ status, guard }) {
   return bin;
 }
 
+/**
+ * An `atelier` that answers `status --json` with `orientation` (or, as the
+ * Rust tracker does, refuses the flag when it is null) and prints `text` otherwise.
+ */
+function trackerBin({ orientation, text }) {
+  const bin = mkdtempSync(join(tmpdir(), "pi-ext-bin-"));
+  writeFileSync(join(bin, "status.txt"), `${text}\n`);
+  if (orientation) writeFileSync(join(bin, "status.json"), JSON.stringify(orientation));
+  const json = orientation ? `cat "${bin}/status.json"` : `echo "error: unexpected argument '--json' found" >&2; exit 2`;
+  writeFileSync(join(bin, "atelier"), `#!/bin/sh\ncase " $* " in *" --json "*) ${json} ;; *) cat "${bin}/status.txt" ;; esac\n`);
+  chmodSync(join(bin, "atelier"), 0o755);
+  return bin;
+}
+
+/** An orientation as `atelier-next status --json` prints it, version 6, with only the fields the extension reads. */
+function orientation({ caller = "t1", branch, record, held = [], reviewing = [], reviewingPlans = [], led = [], version = 6 }) {
+  return {
+    schema: "atelier.orientation",
+    version,
+    caller,
+    checkout: { branch, record },
+    held: held.map((id) => ({ id })),
+    reviewing: reviewing.map((id) => ({ id })),
+    reviewingPlans: reviewingPlans.map((id) => ({ mission: { id } })),
+    led: led.map((id) => ({ mission: { id } })),
+  };
+}
+
 /** Load the extension into a stand-in for Pi and return its handlers and what it sent. */
 async function load() {
   const handlers = {};
@@ -139,6 +169,46 @@ test("role and led mission are read from atelier status as it prints them", () =
   assert.equal(ledMissionFromStatus("You lead mission demo-m: Lead test\nNothing is started.", undefined), "demo-m");
 });
 
+test("structured status gives identity, role and the checkout's record; anything else is not read as one", () => {
+  const item = { kind: "item", id: "demo-1" };
+  // The role is the caller's on the checkout's record, whatever order the text would name roles in.
+  assert.deepEqual(standingFromOrientation(JSON.stringify(orientation({ branch: "x/demo-1", record: item, held: ["demo-2"], reviewing: ["demo-1"] }))), {
+    source: "orientation",
+    caller: "t1",
+    role: "reviewer",
+    item: "demo-1",
+    mission: null,
+    ledMission: null,
+  });
+  const of = (o) => standingFromOrientation(JSON.stringify(orientation(o)));
+  assert.equal(of({ branch: "demo-2", record: { kind: "item", id: "demo-2" }, held: ["demo-2"], reviewing: ["demo-1"] }).role, "implementer");
+  // Off its records' branches, a thread that only reviews is a reviewer, of an item or a plan, and one that holds an item implements.
+  assert.equal(of({ branch: "master", record: null, reviewing: ["demo-1"] }).role, "reviewer");
+  assert.equal(of({ branch: null, record: null, reviewingPlans: ["demo-m"] }).role, "reviewer");
+  assert.equal(of({ branch: "master", record: null, held: ["demo-2"], reviewing: ["demo-1"] }).role, "implementer");
+  assert.equal(of({ branch: "master", record: null }).role, null);
+  const lead = of({ branch: "x/backlog/notes", record: { kind: "backlog", slug: "notes" }, led: ["demo-m"], caller: "t9" });
+  assert.deepEqual([lead.caller, lead.item, lead.mission, lead.ledMission], ["t9", null, null, "demo-m"]);
+  assert.equal(of({ branch: "x/demo-m", record: { kind: "mission", id: "demo-m" } }).mission, "demo-m");
+  // Text, another schema, or an orientation from before `checkout` is read from the text instead.
+  assert.equal(standingFromOrientation("You are the implementer of demo-1 (thread t1)."), null);
+  assert.equal(standingFromOrientation('{"schema":"other","version":6,"checkout":null}'), null);
+  assert.equal(of({ branch: "demo-1", record: item, version: 5 }), null);
+});
+
+test("the text fallback reads the first role word, the whole branch as the item and the harness's identity", () => {
+  const text = "You are the implementer of demo-2 (thread t1).\nYou are the reviewer of demo-1 (thread t1), round 1.";
+  assert.deepEqual(standingFromText(text, "demo-1", "t1"), {
+    source: "text",
+    caller: "t1",
+    role: "implementer",
+    item: "demo-1",
+    mission: "demo-1",
+    ledMission: null,
+  });
+  assert.deepEqual([standingFromText("", "", undefined).item, standingFromText("", "", undefined).caller], [null, null]);
+});
+
 test("a record's section ends at the next heading, and only unticked lines are left", () => {
   assert.equal(section(ITEM, "Goal"), "Show the merge line of the first item.");
   assert.equal(section(ITEM, "Missing"), "");
@@ -150,16 +220,18 @@ test("a record's section ends at the next heading, and only unticked lines are l
 
 test("ground truth is the branch's item, or the led mission, or nothing", () => {
   const dir = checkout("demo-1");
-  const item = groundTruth(dir, "demo-1", null);
+  const item = groundTruth(dir, { item: "demo-1", mission: null }, null);
   assert.match(item, /You hold item demo-1: Print the merge line/);
   assert.match(item, /first item\./);
   assert.doesNotMatch(item, /later item/);
-  const mission = groundTruth(dir, "backlog/x", "demo-m", "demo-1 building");
+  const mission = groundTruth(dir, { item: null, mission: null }, "demo-m", "demo-1 building");
   assert.match(mission, /You lead mission demo-m: Edit home from the web/);
   assert.match(mission, /round-trip/);
   assert.match(mission, /demo-1 building/);
   assert.doesNotMatch(mission, /Not this/);
-  assert.equal(groundTruth(dir, "backlog/x", null), "");
+  assert.equal(groundTruth(dir, { item: "backlog/x", mission: "backlog/x" }, null), "");
+  // On its mission's branch, a planner is shown the mission.
+  assert.match(groundTruth(dir, { item: null, mission: "demo-m" }, null), /Outcome:\nHome is edited/);
 });
 
 test("background jobs are named per checkout", () => {
@@ -257,6 +329,8 @@ test("the session log records tools, context, compaction, diagnostics and stops,
   const returned = [];
   const fire = async (name, event) => returned.push(await pi.fire(name, event, ctx));
   await fire("session_start", { reason: "startup" });
+  // The first run reads status; what it read is what a stop is logged with.
+  await pi.fire("before_agent_start", {}, ctx);
   await fire("tool_execution_start", { toolCallId: "a", toolName: "bash", args: { command: "ls" } });
   await fire("tool_execution_end", { toolCallId: "a", toolName: "bash", result: { content: [] }, isError: false, durationMs: 7 });
   await fire("tool_execution_start", { toolCallId: "b", toolName: "read", args: { path: "x" }, parentToolCallId: "a" });
@@ -277,8 +351,8 @@ test("the session log records tools, context, compaction, diagnostics and stops,
   assert.equal(rows[3].context.tokens, 1234);
   assert.equal(rows[4].diagnostics[0].details.reason, "prefix_mismatch");
   assert.deepEqual(
-    { branch: rows[6].branch, itemStatus: rows[6].itemStatus, role: rows[6].role, pendingMessages: rows[6].pendingMessages },
-    { branch: "demo-1", itemStatus: "building", role: null, pendingMessages: false },
+    { branch: rows[6].branch, item: rows[6].item, itemStatus: rows[6].itemStatus, role: rows[6].role, statusSource: rows[6].statusSource, pendingMessages: rows[6].pendingMessages },
+    { branch: "demo-1", item: "demo-1", itemStatus: "building", role: "implementer", statusSource: "text", pendingMessages: false },
   );
   // The logging handlers return nothing and send nothing: a log cannot steer the run.
   assert.ok(returned.every((value) => value === undefined));
@@ -312,6 +386,42 @@ test("the session log records tools, context, compaction, diagnostics and stops,
   } finally {
     process.env.ATELIER_PI_LOG_DIR = SCRATCH_LOGS;
   }
+});
+
+test("with structured status, a prefixed branch finds its item and the reviewer's restriction follows the checkout's record", async () => {
+  const dir = checkout("x/demo-1");
+  // The text names the implementer role first: the first role word would wrongly allow edits.
+  const text = "You are the implementer of demo-2 (thread t1).\nYou are the reviewer of demo-1 (thread t1), round 1.";
+  const bin = trackerBin({ orientation: orientation({ branch: "x/demo-1", record: { kind: "item", id: "demo-1" }, held: ["demo-2"], reviewing: ["demo-1"] }), text });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  const pi = await load();
+  const ctx = { cwd: dir };
+  await pi.fire("session_start", { reason: "startup" }, ctx);
+  const first = await pi.fire("before_agent_start", {}, ctx);
+  // The model is shown the text, and the item the prefixed branch belongs to, from the checkout's own file.
+  assert.match(first.message.content, /You are the implementer of demo-2/);
+  assert.match(first.message.content, /You hold item demo-1: Print the merge line/);
+  assert.match(first.message.content, /A test covers a repository with one merge/);
+  const blocked = await pi.fire("tool_call", { toolName: "edit", input: {} }, ctx);
+  assert.equal(blocked?.block, true);
+  // A local draft that ticks a line is what the reminder shows: the checklist is read from the checkout.
+  writeFileSync(join(dir, ".atelier/items/demo-1/item.md"), ITEM.replace("- [ ] A test covers", "- [x] A test covers"));
+  await pi.fire("session_compact", { reason: "threshold" }, ctx);
+  assert.doesNotMatch(pi.sent.at(-1).message.content, /A test covers/);
+  assert.match(pi.sent.at(-1).message.content, /The line prints for the first item/);
+});
+
+test("against the Rust tracker, which has no status --json, the text is read as before", async () => {
+  const dir = checkout("demo-1");
+  const bin = trackerBin({ orientation: null, text: "You are the reviewer of demo-1 (thread t1), round 1." });
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  const pi = await load();
+  const ctx = { cwd: dir };
+  await pi.fire("session_start", { reason: "startup" }, ctx);
+  const first = await pi.fire("before_agent_start", {}, ctx);
+  assert.match(first.message.content, /You are the reviewer of demo-1/);
+  assert.match(first.message.content, /You hold item demo-1/);
+  assert.equal((await pi.fire("tool_call", { toolName: "write", input: {} }, ctx))?.block, true);
 });
 
 test("a background command can be started, read and stopped", async () => {
