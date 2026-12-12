@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-vl73
 title: Make the shared model say what can happen next, how work ended and who owns a branch, so clients stop re-deriving it
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
