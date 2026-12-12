@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-65c9
 title: Set up clones, manage worktrees and prune landed branches with the new CLI
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-2463
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A631779df-f873-40c3-bce2-bea7b8419eb5%3Adelegate-task%3A3cd87af4-4371-4b1c-8e76-dda87574ff32
 ready: null
 trivial: null
 caused_by: null
