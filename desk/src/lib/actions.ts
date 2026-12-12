@@ -3,16 +3,14 @@ import type { ActionResponse } from "../api/ActionResponse";
 import type { ApiError } from "../api/ApiError";
 import type { SessionRequest } from "../api/SessionRequest";
 import type { SessionResponse } from "../api/SessionResponse";
-import type { AnswerAction } from "../served";
-import type { AuthorizeAction } from "./goAhead";
 
-/** What `POST /api/action` takes: the stop both services know, and the go-ahead and the answer only the TypeScript service takes. */
-export type DeskAction = ActionRequest | ({ action: "authorize" } & AuthorizeAction) | ({ action: "answer" } & AnswerAction);
+/** What `POST /api/action` takes: a stop, a go-ahead or an answer. */
+export type DeskAction = ActionRequest;
 
 /** The header the server requires on an action or a session; a page of another site cannot send it. */
 export const APP_HEADER = "x-atelier-desk";
 
-export function stopRequest(repo: string, mission: string, reason: string): ActionRequest {
+export function stopRequest(repo: string, mission: string, reason: string): DeskAction {
   return { action: "stop", repo, id: mission, reason };
 }
 

@@ -60,7 +60,7 @@ describe("each result's state", () => {
   });
 
   it("keeps a refusal's rules, text and next step as given, and does not count it as succeeded", async () => {
-    const refused = { result: "refused", rules: [], text: "Mission atelier-z4cr is agreed.", next: "Run the commands its page gives." };
+    const refused = { result: "refused", rules: [], conditions: [], text: "Mission atelier-z4cr is agreed.", next: "Run the commands its page gives." };
     const sent = await action(stopRequest("atelier", "atelier-z4cr", "Not now."), server(200, refused).fetcher);
     expect(sent).toEqual({ state: "answered", response: refused });
     expect(succeeded(sent)).toBe(false);

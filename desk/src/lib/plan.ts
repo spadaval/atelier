@@ -7,8 +7,7 @@
  * advises, and holds nothing.
  */
 import type { MissionPage } from "../api/MissionPage";
-import type { ProposedRepo } from "../api/ProposedRepo";
-import type { ServedPlanStanding as PlanStanding } from "../served";
+import type { PlanStanding } from "../api/PlanStanding";
 import { plural, shortDate } from "./words";
 
 /**
@@ -20,13 +19,9 @@ import { plural, shortDate } from "./words";
 export function proposalWords(page: MissionPage): string {
   const standing: PlanStanding | undefined = page.plan_changes.find((s) => s.branch === page.mission.branch) ?? page.plan_changes.find((s) => !s.amendment);
   if (standing?.refused) return standing.refused;
-  // The TypeScript service serves the go-ahead; without it, as from the Rust service, the merge needs none (fallback until atelier-k2if).
-  if (standing?.go_ahead) {
-    if (standing.ready) return "Its reviews, its planner's answers and your go-ahead are complete, so it can merge now, and its items start after that.";
-    return `It merges once two reviewers have given a verdict on its first round, its planner has answered each finding they asked to fix, and you have given your go-ahead on the plan as it stands, and its items start after that. ${goAheadWords(standing)}`;
-  }
-  if (standing?.ready) return "Its reviews and its planner's answers are complete, so it can merge now, and its items start after that.";
-  return "It merges once two reviewers have given a verdict on its first round and its planner has answered each finding they asked to fix, and its items start after that.";
+  if (standing?.ready) return "Its reviews, its planner's answers and your go-ahead are complete, so it can merge now, and its items start after that.";
+  const rule = "It merges once two reviewers have given a verdict on its first round, its planner has answered each finding they asked to fix, and you have given your go-ahead on the plan as it stands, and its items start after that.";
+  return standing ? `${rule} ${goAheadWords(standing)}` : rule;
 }
 
 /** `Why, Outcome and Scope`. */
@@ -36,12 +31,10 @@ function andList(parts: string[]): string {
 
 /**
  * Where the human's go-ahead on a plan change stands, and what it covers, as
- * a sentence; null where the standing carries none, as from the Rust
- * service.
+ * a sentence.
  */
-export function goAheadWords(s: PlanStanding): string | null {
+export function goAheadWords(s: PlanStanding): string {
   const g = s.go_ahead;
-  if (!g) return null;
   const covers = andList(g.covers);
   switch (g.state) {
     case "covered":
@@ -65,16 +58,15 @@ const SUMMARISED = new Set(["too few plan reviews", "plan finding unanswered", "
 /**
  * Each requirement still owed that the counts, answers and go-ahead do not
  * already say, in core's words: an unreadable go-ahead line, a planner's own
- * review. None where the standing carries no requirements, as from the Rust
- * service.
+ * review.
  */
 export function otherRequirements(s: PlanStanding): string[] {
-  return (s.requirements ?? []).filter((c) => !SUMMARISED.has(c.reason ?? "")).map((c) => c.message);
+  return s.requirements.filter((c) => !SUMMARISED.has(c.reason ?? "")).map((c) => c.message);
 }
 
-/** Whether the merge waits on the human's go-ahead: a requirement the human resolves. Never, where the standing carries no requirements. */
+/** Whether the merge waits on the human's go-ahead: a requirement the human resolves. */
 export function waitsForGoAhead(s: PlanStanding): boolean {
-  return (s.requirements ?? []).some((c) => c.resolver === "human");
+  return s.requirements.some((c) => c.resolver === "human");
 }
 
 /**
@@ -107,16 +99,6 @@ export function standingCounts(s: PlanStanding): string {
   return `${verdicts}, ${all === 1 ? "its finding" : `its ${all} findings`}: ${findings.join(", ")}`;
 }
 
-/**
- * What a plan change needs to merge, for the Proposed page. Where the
- * service reads the human's go-ahead (the TypeScript service's `go_ahead`),
- * that is part of it; the Rust service sends none, and its merge needs none
- * (fallback until atelier-k2if).
- */
-export function mergeRule(repos: ProposedRepo[]): string {
-  const served = (s: PlanStanding | null) => s;
-  const goAhead = repos.some((r) => r.plans.some((p) => served(p.standing)?.go_ahead !== undefined));
-  if (goAhead)
-    return "A plan merges once two reviewers have given a verdict on its first round, its planner has answered each finding they asked to fix, and you have given your go-ahead on the plan as it stands; an amendment of an agreed plan needs one review, and your go-ahead when it changes what a go-ahead covers.";
-  return "A plan merges once two reviewers have given a verdict on its first round and its planner has answered each finding they asked to fix; an amendment of an agreed plan needs one review.";
-}
+/** What a plan change needs to merge, for the Proposed page. */
+export const MERGE_RULE =
+  "A plan merges once two reviewers have given a verdict on its first round, its planner has answered each finding they asked to fix, and you have given your go-ahead on the plan as it stands; an amendment of an agreed plan needs one review, and your go-ahead when it changes what a go-ahead covers.";

@@ -8,7 +8,6 @@ import type { ItemRow } from "../../../desk/src/api/ItemRow";
 import type { MissionPage } from "../../../desk/src/api/MissionPage";
 import type { Role } from "../../../desk/src/api/Role";
 import type { ThreadInfo } from "../../../desk/src/api/ThreadInfo";
-import type { ServedItemRow, ServedMissionRow, ServedPlanStanding } from "../../../desk/src/served";
 
 /**
  * `2h 14m`, `36m`, `48s`: a duration, short. The Desk's own `span` (desk/src/lib/mission.ts),
@@ -45,31 +44,24 @@ export type PageState = "running" | "agreed" | "done" | "dropped";
 export function pageState(page: MissionPage): PageState {
   if (page.mission.status === "done") return "done";
   if (page.mission.status === "dropped") return "dropped";
-  const begun = (page.mission as ServedMissionRow).begun ?? (page.mission.in_progress || page.items.some((i) => i.status !== "open" && i.status !== "dropped"));
-  return begun ? "running" : "agreed";
+  return page.mission.begun ? "running" : "agreed";
 }
 
-// The Desk's TypeScript service serves these facts from the shared model (desk/src/served.ts). The
-// Rust service sends none, so each falls back to the reading this page made before, until
-// atelier-k2if removes it.
+// The Desk serves these facts from the shared model (desk/src/api/ItemRow.ts).
 
-/** Whether a person's decision is open on an item: served as `waits_on_human`, else labelled needs-human and not finished. */
-export const waitsOnYou = (i: ServedItemRow) => i.waits_on_human ?? (i.needs_human && i.status !== "done" && i.status !== "dropped");
-/** The decisions the human owes on an item besides its needs-human label, as served; none from the Rust service. */
-const otherDecisions = (i: ServedItemRow) => (i.decisions ?? []).filter((d) => d.by === "human" && d.kind !== "needs-human label");
+/** Whether a person's decision is open on an item (`waits_on_human`). */
+export const waitsOnYou = (i: ItemRow) => i.waits_on_human;
+/** The decisions the human owes on an item besides its needs-human label. */
+const otherDecisions = (i: ItemRow) => i.decisions.filter((d) => d.by === "human" && d.kind !== "needs-human label");
 /** Whether an item is under *Needs you*. */
-const asksYou = (i: ServedItemRow) => waitsOnYou(i) || otherDecisions(i).length > 0;
+const asksYou = (i: ItemRow) => waitsOnYou(i) || otherDecisions(i).length > 0;
 
-/** Whether the Desk says how done items ended (`ended`). Without it every done item is called merged. */
-export const endingsServed = (page: MissionPage) => page.items.some((i: ServedItemRow) => i.ended !== undefined);
-/** What the page calls a finished item: `merged`, only while the Desk does not say how each ended; else `done`. */
-export const doneWord = (page: MissionPage) => (endingsServed(page) ? "done" : "merged");
-
-/** A done item's note: merged and when, only where its merge is established; closed, carried, or plain done otherwise. */
-export function endNote(row: ServedItemRow, events: HistoryEvent[], now: number): string {
-  const at = mergedAt(events, row.id);
-  const merged = at ? `merged ${ago(at, now)}` : "merged";
-  if (row.ended === undefined || row.ended?.how === "merged") return merged;
+/** A done item's note: merged and when, only where its own merge is established; closed, carried, or plain done otherwise. */
+export function endNote(row: ItemRow, events: HistoryEvent[], now: number): string {
+  if (row.ended?.how === "merged") {
+    const at = mergedAt(events, row.id);
+    return at ? `merged ${ago(at, now)}` : "merged";
+  }
   if (row.ended?.how === "closed") return "closed";
   if (row.ended?.how === "carried") return `carried by ${row.ended.branch}`;
   return "done";
@@ -233,18 +225,17 @@ export function summary(page: MissionPage, workers: Worker[]): { work: string; w
  * as `atelier merge` does (`plan_changes`): two verdicts that count on a proposal's first round, one
  * on an amendment, and the planner's answer to each fix-now finding of that round; and never from a
  * branch `merge` refuses it on, such as an item's (`refused`). The words are
- * the Desk's own (desk/src/lib/plan.ts), restated as `span` is. The extension updates apart from
- * the Desk, and a Desk from before `plan_changes` sends none.
+ * the Desk's own (desk/src/lib/plan.ts), restated as `span` is.
  */
 export function planNotes(page: MissionPage): string[] {
-  return (page.plan_changes ?? []).map((s: ServedPlanStanding) => {
+  return page.plan_changes.map((s) => {
     const waits: string[] = [];
     if (s.required > s.counted) waits.push(count(s.required - s.counted, "more review", "more reviews"));
     if (s.unanswered.length) waits.push(count(s.unanswered.length, "answer from its planner", "answers from its planner"));
-    // The human's go-ahead, where the Desk serves what is owed (`requirements`); the Rust service's merge needs none.
-    if ((s.requirements ?? []).some((c) => c.resolver === "human")) waits.push("your go-ahead");
+    // The human's go-ahead, a requirement the human resolves.
+    if (s.requirements.some((c) => c.resolver === "human")) waits.push("your go-ahead");
     // Each other requirement still owed, in the model's words: an unreadable go-ahead line, a planner's own review.
-    const others = (s.requirements ?? []).filter((c) => !["too few plan reviews", "plan finding unanswered", "no go-ahead", "stale go-ahead"].includes(c.reason ?? "")).map((c) => c.message);
+    const others = s.requirements.filter((c) => !["too few plan reviews", "plan finding unanswered", "no go-ahead", "stale go-ahead"].includes(c.reason ?? "")).map((c) => c.message);
     if (others.length) waits.push(count(others.length, "other requirement", "other requirements"));
     // Where `merge` refuses it whatever its reviews, as on an item's branch, it waits for none.
     const stands = s.refused ? "cannot merge from that branch" : s.ready ? "is ready to merge" : waits.length ? `waits for ${list(waits)}` : "is not ready to merge";
@@ -263,22 +254,15 @@ export function running(w: Worker, now: number): string | null {
 
 /**
  * An unstarted item's note: that it can start, or what it waits on, which is its blockers and, for
- * one the base does not hold yet, the branch that adds it (an unmerged branch not named for it).
- * Held by neither, it names the condition of `start` that does not hold.
+ * one the base does not hold yet, the branch that proposes it (`proposal`). Held by neither, it
+ * names the human's decisions and the conditions of `start` that do not hold, in core's words.
  */
-export function startNote(row: ServedItemRow): string {
+export function startNote(row: ItemRow): string {
   if (row.startable) return "can start";
-  // Served: the branch that proposes it (`proposal`), and what `start` lacks and the human's decisions (`next`, `decisions`).
-  if (row.next !== undefined && row.decisions !== undefined) {
-    const on = [...row.waiting_on, ...(row.proposal ? [`${row.proposal.branch} to merge`] : [])];
-    if (on.length) return `waits on ${on.join(", ")}`;
-    const until = [...row.decisions.filter((d) => d.by === "human").map((d) => d.message), ...(row.next?.unmet ?? []).map((c) => c.message)];
-    return `cannot start until ${[...new Set(until)].join("; ")}`;
-  }
-  // Fallback for the Rust service: a branch that adds it, guessed from its name, and its conditions.
-  const added = row.branch && !row.branch.merged && !row.branch.name.endsWith(row.id) ? [`${row.branch.name} to merge`] : [];
-  const on = [...row.waiting_on, ...added];
-  return on.length ? `waits on ${on.join(", ")}` : `cannot start until ${row.cannot_start.join("; ")}`;
+  const on = [...row.waiting_on, ...(row.proposal ? [`${row.proposal.branch} to merge`] : [])];
+  if (on.length) return `waits on ${on.join(", ")}`;
+  const until = [...row.decisions.filter((d) => d.by === "human").map((d) => d.message), ...(row.next?.unmet ?? []).map((c) => c.message)];
+  return `cannot start until ${[...new Set(until)].join("; ")}`;
 }
 
 /** *Not started*: its open items, those that can start and those that wait. */

@@ -59,25 +59,24 @@ expect true false false false true config .atelier/config.toml
 expect true false false false true config-and-records .atelier/config.toml .atelier/items/a/item.md
 expect true false false false true markdown-under-crates crates/a/tests/fixtures/new.md
 expect true false false false true rust-source crates/a/src/lib.rs
-expect true false true false true lockfile Cargo.lock
+expect true false false false true lockfile Cargo.lock
 expect true false false false false workflow-policy .atelier/workflow.yaml
 expect true false true true true github-workflow .github/workflows/ci.yml
 expect true false false false false script scripts/x.sh
 expect true false false false true skill skills/agent-factory/SKILL.md skills/agent-factory/evals.json
-expect true false true false true markdown-and-code README.md Cargo.toml
+expect true false false false true markdown-and-code README.md Cargo.toml
 expect false true true false false desk-app desk/src/pages/Mission.tsx desk/package.json
-expect true true true false true desk-api-types desk/src/api/MissionPage.ts
-expect false true true false true desk-served-types desk/src/served.ts
+expect false true true false true desk-api-types desk/src/api/MissionPage.ts
 expect false true true false false desk-readme desk/README.md
 expect false true true false false desk-fixtures desk/e2e/fixtures.ts
 expect true true true false true rust-and-desk crates/a/src/lib.rs desk/src/App.tsx
-expect true false true false true toolchain rust-toolchain.toml
+expect true false false false true toolchain rust-toolchain.toml
 expect false false true false false t3-extension t3-extension/custom.js t3-extension/install.py t3-extension/README.md
-expect true true true false true t3-extension-and-desk-api t3-extension/custom.js desk/src/api/MissionPage.ts
-expect true false true false true desk-server crates/atelier-desk/src/api.rs
+expect false true true false true t3-extension-and-desk-api t3-extension/custom.js desk/src/api/MissionPage.ts
+expect true false false false true desk-server crates/atelier-desk/src/api.rs
 expect true false false false true core-alone crates/atelier-core/src/repo.rs
 expect true false false false true nested-cargo-toml crates/a/Cargo.toml
-expect true false true false true workspace-cargo-toml Cargo.toml
+expect true false false false true workspace-cargo-toml Cargo.toml
 expect true false true true true ci-jobs-script scripts/ci-jobs.sh
 expect true false false false false ci-jobs-test scripts/ci-jobs.test.sh
 expect true false false false false other-workflow .github/workflows/v-release.yml

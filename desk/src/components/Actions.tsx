@@ -4,7 +4,7 @@ import type { ActionResponse } from "../api/ActionResponse";
 import type { MissionPage } from "../api/MissionPage";
 import type { SessionResponse } from "../api/SessionResponse";
 import { action, answerRequest, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
-import { goAheadView, offersGoAhead, planStanding, type GoAheadForm, type GoAheadPage } from "../lib/goAhead";
+import { goAheadView, offersGoAhead, planStanding, type GoAheadForm } from "../lib/goAhead";
 import { reloadAll } from "../lib/api";
 import { proposalWords } from "../lib/plan";
 import { shortCommit } from "../lib/words";
@@ -81,7 +81,7 @@ function Confirm({ label, children, yes, onYes, onNo }: { label: string; childre
  * drop with their reason, commits it, pushes the plan's branch and closes its
  * pull request, and every page is read again. An open mission's stop is
  * published by a record-only branch that merges: where the server can
- * publish it (`can_stop`, the TypeScript service) the Desk writes the drop on
+ * publish it (`can_stop`) the Desk writes the drop on
  * that branch and pushes it, and otherwise the page gives the commands; a
  * stop someone has written shows as pending until that branch merges.
  */
@@ -220,10 +220,9 @@ function StopForm({ repo, page, agreed, form }: { repo: string; page: MissionPag
  * plan's review on the page); this offers the go-ahead where the service can
  * record one (`can_authorize`) and the merge waits on it. The go-ahead covers
  * the plan commit the page read (`head`); the server refuses it if the plan
- * moved since. A page from the Rust service serves neither, and shows nothing
- * here.
+ * moved since.
  */
-export function GoAheadControl({ repo, page }: { repo: string; page: GoAheadPage }) {
+export function GoAheadControl({ repo, page }: { repo: string; page: MissionPage }) {
   const [form, setForm] = useState<GoAheadForm>({ state: "idle" });
   const [words, setWords] = useState("");
   const id = useId();
@@ -293,11 +292,10 @@ export function GoAheadControl({ repo, page }: { repo: string; page: GoAheadPage
 
 /**
  * The human's answer to an item labelled needs-human. Where the service can
- * record one (`can_answer`, the TypeScript service only), the Desk writes it
+ * record one (`can_answer`), the Desk writes it
  * into the item's Decisions with the human's name, removes the label on a
  * backlog branch and pushes that branch; the item stops waiting on them once
- * it merges. A page from the Rust service serves no `can_answer`, and shows
- * nothing here.
+ * it merges.
  */
 export function AnswerControl({ repo, item, canAnswer }: { repo: string; item: string; canAnswer: boolean }) {
   const [sent, setSent] = useState<Sent<ActionResponse>>({ state: "idle" });

@@ -7,7 +7,6 @@ import type { Agent } from "../../../desk/src/api/Agent";
 import type { HistoryEvent } from "../../../desk/src/api/HistoryEvent";
 import type { ItemRow } from "../../../desk/src/api/ItemRow";
 import type { MissionRow } from "../../../desk/src/api/MissionRow";
-import type { ServedItemRow, ServedMissionRow } from "../../../desk/src/served";
 import type { Status } from "../../../desk/src/api/Status";
 
 const seg = encodeURIComponent;
@@ -19,18 +18,6 @@ export const paths = {
   mission: (repo: string, id: string) => `/api/repos/${seg(repo)}/missions/${seg(id)}`,
 };
 
-/** Statuses of an item someone has started and not finished. */
-const STARTED = new Set<Status>(["building", "in_review", "changes_requested", "approved"]);
-
-/**
- * Whether an agreed mission has begun: as the Desk serves it (`begun`, the TypeScript service), else,
- * from the Rust service until atelier-k2if, work in progress or any item past open that was not
- * dropped (desk/src/lib/mission.ts, begun).
- */
-export function begun(m: Pick<ServedMissionRow, "in_progress" | "counts" | "begun">): boolean {
-  if (m.begun !== undefined) return m.begun;
-  return m.in_progress || m.counts.some((c) => c.status !== "open" && c.status !== "dropped" && c.count > 0);
-}
 
 export type LaneName = "now" | "next" | "later";
 export type Lane = { name: LaneName; title: string; hint: string; missions: MissionRow[]; loose: ItemRow[]; count: number };
@@ -50,8 +37,8 @@ export function lanes(missions: MissionRow[], loose: ItemRow[]): Lane[] {
   const open = missions.filter((m) => m.state === "open");
   const lane = (name: LaneName, title: string, hint: string, ms: MissionRow[], items: ItemRow[]): Lane => ({ name, title, hint, missions: ms, loose: items, count: ms.length + items.length });
   return [
-    lane("now", "Now", "missions in progress, and started work in no mission", open.filter(begun), loose.filter(started)),
-    lane("next", "Next", "agreed, nothing started, and open work", open.filter((m) => !begun(m)), openByPriority(loose)),
+    lane("now", "Now", "missions in progress, and started work in no mission", open.filter((m) => m.begun), loose.filter((i) => i.started)),
+    lane("next", "Next", "agreed, nothing started, and open work", open.filter((m) => !m.begun), openByPriority(loose)),
     lane("later", "Later", "proposed plans", missions.filter((m) => m.state === "proposed"), []),
   ];
 }
@@ -96,8 +83,6 @@ export function blockedLine(row: ItemRow): string | null {
   return `blocked by ${open.map((b) => `${b.id} (${b.status ? statusWord(b.status) : "not found"})`).join(", ")}`;
 }
 
-/** Whether an item has been started, so its loose row names its stage: as the Desk serves it (`started`), else from its status (fallback until atelier-k2if). */
-export const started = (row: ServedItemRow) => row.started ?? STARTED.has(row.status);
 
 export type WeekTone = "run" | "ok";
 export type WeekEntry = { id: string; title: string; words: string[]; tone: WeekTone; record: "item" | "mission" };

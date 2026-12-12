@@ -2,7 +2,7 @@
 // `atelier drop` leaves, and publishes it, as one command.
 //
 //   pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>]
-//       [--desk <atelier-desk binary>] [--app <built app>] [--next] [--differ] [--keep]
+//       [--desk <atelier-desk binary>] [--app <built app>] [--differ] [--keep]
 //
 // It works only on copies under a new scratch directory, which it removes
 // at the end (unless --keep). It makes a bare copy of <repository>'s base
@@ -11,7 +11,8 @@
 // atelier-desk and the built app, on a loopback port of its own, with no T3
 // Code and with a `gh` stand-in, and stops the plan from the mission's page
 // in a headless browser; in the second it runs `atelier drop <mission>
-// --reason <reason>` on the plan's branch and commits it. It checks that
+// --reason <reason>` on the plan's branch as the human, the caller the Desk
+// acts as, and `drop` commits it. It checks that
 // the Desk pushed exactly one commit to the plan's branch and closed its
 // pull request, compares that commit with the CLI's by message, changed
 // paths and files, and checks that the page, loaded again, shows the plan
@@ -19,16 +20,15 @@
 //
 // <repository> must name a forge in its `.atelier/config.toml`, since a
 // plan's stop is published by a push. --by names who stops it (default
-// ada): the Desk's caller, and the CLI's thread. --differ gives the
+// ada): the Desk's caller, named in the pull request's close comment. --differ gives the
 // CLI's drop another reason, so the two must differ and the command must
 // fail: it shows the comparison can fail. The binaries default to this
-// checkout's builds (target/debug/atelier, target/release/atelier-desk or
-// else debug) and the app to desk/dist.
+// checkout's Bun builds (ts/dist/atelier and ts/dist/atelier-desk, from `bun
+// run build` in ts/) and the app to desk/dist.
 //
-// --next runs the TypeScript service instead (default ts/dist/atelier-desk),
-// which names the repository on GitHub from the remote's URL: the served
-// clone's remote is https://github.com/scratch/<slug>.git, sent to the bare
-// copy by the clone's own `insteadOf`, every other GitHub URL is sent
+// The Desk service names the repository on GitHub from the remote's URL: the
+// served clone's remote is https://github.com/scratch/<slug>.git, sent to the
+// bare copy by the clone's own `insteadOf`, every other GitHub URL is sent
 // nowhere, and the `gh` stand-in answers the pull request lookup and the
 // close by number that the service makes.
 
@@ -39,7 +39,7 @@ import os from "node:os";
 import path from "node:path";
 
 const usage =
-  "usage: pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>] [--desk <atelier-desk binary>] [--app <built app>] [--next] [--differ] [--keep]";
+  "usage: pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>] [--desk <atelier-desk binary>] [--app <built app>] [--differ] [--keep]";
 const REASON = "Stopped by action-is-a-record, in a scratch copy";
 const IDENTITIES = ["T3CODE_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "GROK_SESSION_ID"];
 
@@ -54,23 +54,18 @@ function parseArgs(argv: string[]) {
   const o = {
     clone: "",
     by: "ada",
-    atelier: built("target/debug/atelier"),
-    desk: built("target/release/atelier-desk", "target/debug/atelier-desk"),
+    atelier: built("ts/dist/atelier"),
+    desk: built("ts/dist/atelier-desk"),
     app: path.join(top, "desk/dist"),
     differ: false,
     keep: false,
-    next: false,
-    deskGiven: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => argv[++i] ?? fail(usage);
     if (a === "--by") o.by = value();
     else if (a === "--atelier") o.atelier = value();
-    else if (a === "--desk") {
-      o.desk = value();
-      o.deskGiven = true;
-    } else if (a === "--next") o.next = true;
+    else if (a === "--desk") o.desk = value();
     else if (a === "--app") o.app = value();
     else if (a === "--differ") o.differ = true;
     else if (a === "--keep") o.keep = true;
@@ -78,7 +73,6 @@ function parseArgs(argv: string[]) {
     else fail(usage);
   }
   if (!o.clone) fail(usage);
-  if (o.next && !o.deskGiven) o.desk = built("ts/dist/atelier-desk");
   if (!o.atelier || !existsSync(o.atelier)) fail("No new atelier binary: build it, or give --atelier <binary>");
   if (!o.desk || !existsSync(o.desk)) fail("No atelier-desk binary: build it, or give --desk <binary>");
   if (!existsSync(path.join(o.app, "index.html"))) fail(`No built app at ${o.app}: run pnpm build, or give --app <dir>`);
@@ -198,10 +192,8 @@ async function main() {
     execFileSync("git", ["clone", "-q", origin, served], { stdio: "ignore" });
     execFileSync("git", ["clone", "-q", origin, byCli], { stdio: "ignore" });
     const github = `https://github.com/scratch/${slug}.git`;
-    if (o.next) {
-      git(served, "remote", "set-url", "origin", github);
-      git(served, "config", `url.${origin}.insteadOf`, github);
-    }
+    git(served, "remote", "set-url", "origin", github);
+    git(served, "config", `url.${origin}.insteadOf`, github);
     for (const at of [served, byCli]) {
       git(at, "config", "user.name", "action-is-a-record");
       git(at, "config", "user.email", "action@localhost.invalid");
@@ -233,12 +225,12 @@ async function main() {
     await done.waitFor({ timeout: 60_000 });
     console.log(`Stopped from ${url}: ${(await done.innerText()).split("\n")[0]}`);
 
-    // The same action from the CLI, on the plan's branch.
+    // The same action from the CLI, on the plan's branch, as the human the
+    // Desk acts as. `drop` commits it.
     git(byCli, "switch", "-q", id);
     const reason = o.differ ? `${REASON}, differently` : REASON;
-    const said = run(byCli, o.atelier, ["drop", id, "--reason", reason], o.by);
+    const said = run(byCli, o.atelier, ["drop", id, "--reason", reason], "human");
     console.log(`Ran atelier drop ${id}: ${said.split("\n")[0]}`);
-    git(byCli, "commit", "-qm", `Drop ${id}`, "--", record);
 
     // One new commit each, with the same message, paths and records.
     const pushed = git(origin, "rev-parse", `refs/heads/${id}`);
@@ -261,8 +253,7 @@ async function main() {
       };
       compare(file, read(origin, pushed), read(byCli, "HEAD"));
     }
-    const closedAs = o.next ? `pr close 1 --repo github.com/scratch/${slug}` : `pr close ${id}`;
-    compare("pull requests closed", readFileSync(log, "utf8").trim(), `${closedAs} --comment Stopped from the Desk by ${o.by}: ${REASON}`);
+    compare("pull requests closed", readFileSync(log, "utf8").trim(), `pr close 1 --repo github.com/scratch/${slug} --comment Stopped from the Desk by ${o.by}: ${REASON}`);
 
     // The page, loaded again, shows the plan stopped.
     await page.reload();

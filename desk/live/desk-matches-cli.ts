@@ -12,7 +12,7 @@
 // `atelier show <mission>` prints in that repository. For every repository it
 // compares the inbox's needs-human items with `atelier list --needs-human`
 // there. It prints one line per mission and per inbox and exits 1 on any
-// difference. The binary defaults to target/debug/atelier in this checkout.
+// difference. The binary defaults to ts/dist/atelier in this checkout.
 //
 // It reads only: the Desk's pages, and `list` and `show` in the
 // repositories, which fetch nothing.
@@ -40,7 +40,7 @@ function parseArgs(argv: string[]) {
   }
   if (positional.length < 2) fail(usage);
   const top = path.resolve(import.meta.dirname, "../..");
-  atelier ??= [path.join(top, "target/debug/atelier")].find(existsSync);
+  atelier ??= [path.join(top, "ts/dist/atelier")].find(existsSync);
   if (!atelier || !existsSync(atelier)) fail(`No new atelier binary${atelier ? ` at ${atelier}` : ""}: build it, or give --atelier <binary>`);
   return { address: positional[0].replace(/\/+$/, ""), repos: positional.slice(1).map((r) => path.resolve(r)), atelier: path.resolve(atelier) };
 }

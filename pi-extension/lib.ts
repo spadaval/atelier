@@ -70,12 +70,10 @@ export type Role = "reviewer" | "implementer" | null;
 
 /**
  * What the extension needs to know about this thread: who it is, its role,
- * the item its checkout's branch belongs to and the mission it leads.
- * `source` says where it was read: the structured orientation, or the text
- * of a tracker that has no `status --json` (the Rust `atelier` until cutover).
+ * the item its checkout's branch belongs to and the mission it leads, as
+ * `atelier status --json` gives them.
  */
 export interface Standing {
-  source: "orientation" | "text";
   caller: string | null;
   role: Role;
   /** The item whose record the checkout's branch belongs to. */
@@ -101,7 +99,7 @@ interface Orientation {
 
 /**
  * The standing `atelier status --json` gives, or null when the output is not
- * an orientation that names the checkout, as from a tracker without `--json`.
+ * an orientation that names the checkout.
  *
  * The role is the caller's on the checkout's record. Elsewhere a thread that
  * reviews and holds nothing is a reviewer, and one that holds an item is its
@@ -131,50 +129,12 @@ export function standingFromOrientation(stdout: string): Standing | null {
             ? "implementer"
             : null;
   return {
-    source: "orientation",
     caller: o.caller,
     role,
     item: record?.kind === "item" ? at : null,
     mission: record?.kind === "mission" ? at : null,
     ledMission: o.led[0]?.mission.id ?? null,
   };
-}
-
-/**
- * The standing read from `atelier status` text, for a tracker with no
- * `status --json`. Fallback until cutover (atelier-k2if removes it): the role
- * is the first role word the text prints, the item is the record named as
- * the whole branch (a branch prefix breaks it), and the identity is the
- * harness's thread variable.
- */
-export function standingFromText(status: string, branch: string, threadId: string | undefined): Standing {
-  return {
-    source: "text",
-    caller: threadId ?? null,
-    role: roleFromStatus(status),
-    item: branch || null,
-    mission: branch || null,
-    ledMission: ledMissionFromStatus(status, threadId),
-  };
-}
-
-/** The role `atelier status` says this thread holds on an item, if it says one. Fallback until cutover. */
-export function roleFromStatus(status: string): Role {
-  const match = /^You are the (reviewer|implementer) of \S+/m.exec(status);
-  return match ? (match[1] as Role) : null;
-}
-
-/** The mission `atelier status` says this thread leads, if any. Fallback until cutover. */
-export function ledMissionFromStatus(status: string, threadId: string | undefined): string | null {
-  // What status says to the lead itself. It prints this whether or not an item of the mission is started.
-  const own = /^You lead mission (\S+?):/m.exec(status);
-  if (own) return own[1];
-  if (!threadId) return null;
-  for (const line of status.split("\n")) {
-    const match = /^\s*(?:Mission\s+)?(\S+) \([^)]*\bled by ([^)\s]+)\)/.exec(line);
-    if (match && match[2] === threadId) return match[1];
-  }
-  return null;
 }
 
 /** The body of one `## Heading` section of a Markdown record, without the heading. */

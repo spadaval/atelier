@@ -15,7 +15,6 @@ import {
   run,
   sessionName,
   standingFromOrientation,
-  standingFromText,
   type Standing,
 } from "./lib.ts";
 import { itemStatus, logFile, size, write } from "./log.ts";
@@ -49,20 +48,15 @@ export default function (pi: ExtensionAPI) {
   const tracked = (ctx: ExtensionContext) => existsSync(join(ctx.cwd, ".atelier"));
 
   // Who the thread is, its role and its checkout's record come from `status --json`.
-  // The text is what the model is shown. A tracker with no `--json` (the Rust
-  // `atelier` until cutover) refuses it, and the facts are read from the text.
+  // The text is what the model is shown. Where `--json` gives no orientation, as
+  // from an `atelier` older than the Bun build, the thread has no standing: the
+  // text is still shown, and no record is repeated or edit blocked.
   async function readStatus(ctx: ExtensionContext) {
-    const branch = await currentBranch(ctx);
-    readOn = branch;
+    readOn = await currentBranch(ctx);
     const json = await run("atelier", ["status", "--json"], { cwd: ctx.cwd });
-    const structured = json.code === 0 ? standingFromOrientation(json.stdout) : null;
+    standing = json.code === 0 ? standingFromOrientation(json.stdout) : null;
     const result = await run("atelier", ["status"], { cwd: ctx.cwd });
     status = result.code === 0 ? result.stdout.trim() : "";
-    if (structured) {
-      standing = structured;
-      return;
-    }
-    standing = standingFromText(status, branch, process.env.T3CODE_THREAD_ID);
   }
 
   async function truth(ctx: ExtensionContext): Promise<string> {
@@ -161,8 +155,7 @@ export default function (pi: ExtensionAPI) {
     log(ctx, "settled", {
       aborted: (event as { aborted?: boolean }).aborted === true,
       branch,
-      // As the last status read them; null before the first.
-      statusSource: standing?.source ?? null,
+      // As the last status read them; null before the first, or where `--json` gave no orientation.
       role: standing?.role ?? null,
       item: standing?.item ?? null,
       itemStatus: itemStatus(ctx.cwd, standing?.item ?? null),

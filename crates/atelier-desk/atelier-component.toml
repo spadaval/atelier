@@ -2,13 +2,13 @@ schema_version = 3
 name = "atelier-desk"
 description = "The Desk's server, one per host, outside the atelier release"
 lifecycle = "production"
-# It is built on atelier-core. Its tests compare the API types it generates
-# with the copy the app commits in desk/src/api/, and check that atelier-cli's
-# manifest takes in none of the server's crates.
+# It is built on atelier-core. Its tests check that atelier-cli's manifest
+# takes in none of the server's crates. The app's response types in
+# desk/src/api/ are the Bun Desk service's (ts/packages/desk) since
+# atelier-dmqp, so no test here reads them; atelier-zsqd removes this crate.
 watch = [
     "crates/atelier-core/**",
     "crates/atelier-cli/Cargo.toml",
-    "desk/src/api/**",
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
@@ -16,9 +16,9 @@ watch = [
 
 [review]
 guidance = """
-The Desk acts only through atelier-core and never writes a record or reads command output itself. \
-Its API types are the app's and the T3 Code extension's contract: a change to one changes \
-desk/src/api/ in the same commit."""
+The Rust Desk is replaced by the Bun Desk service in ts/packages/desk, which owns the app's and \
+the T3 Code extension's response types in desk/src/api/. Change this crate only to keep it building \
+until atelier-zsqd removes it."""
 docs = ["../../docs/architecture/desk.md"]
 
 [[merge_check]]
