@@ -3,12 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-78a5
 title: Serve T3 Code threads, planning sessions and news from the TypeScript Desk
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
-blocked_by: [atelier-9gat]
-implementers: []
+blocked_by:
+- atelier-9gat
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad19d7450-0ff9-4fb4-9851-f9d60f8195f3%3Adelegate-task%3A63c30736-c64b-47c2-bd5d-f60d4284c522
 ready: null
 trivial: null
 caused_by: null
