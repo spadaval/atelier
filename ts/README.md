@@ -327,7 +327,7 @@ cap asked for changes, until its ruling) and the reasons `not a rule`,
 mission is the human's. Before that,
 version 2 added the `verdict conditional` action, the condition kinds
 `uncarried`, `requirements changed`, `fix before verdict` and `refused` (with a
-`reason`), and the CLI's own name as the command name in `next` (`atelier`
+`reason`), and the CLI's own name as the command name in `next` (`atelier-next`
 until atelier-43ls, `atelier` since), and `reviewingPlans` and
 `planning`: the plan reviews the caller holds, and the proposed missions it
 planned with what each waits on.
