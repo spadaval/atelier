@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-2463
 title: Land reviewed work safely with Git, scoped checks and forge integration
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -51,9 +51,9 @@ An agent can now land an item's, a mission's or a backlog branch with `atelier-n
   - One override, by the lead of the work's mission or the human, covers the rules.
   - `git merge-tree` builds the merged tree, and a conflict refuses. Records that do not read in the merged tree refuse.
   - An item's branch runs the root `[[merge_check]]`s read from the base tip's own `config.toml`. A check is selected by `paths`, or always when the configuration changes. It runs in a detached checkout of the merge commit in the Git directory, and `passChecks` handles failures. The workflow package's `validate` then runs on the approval.
-  - Under the lock, everything is read again on fresh refs. Then the base ref moves by `update-ref` compare-and-swap against the base commit the checks judged. A checkout of the base then takes the new files with `git read-tree -m -u`, only while it still has the base out. A file that move would overwrite refuses it before the ref moves.
+  - Under the lock, everything is read again on fresh refs. Then the base ref moves by `update-ref` compare-and-swap against the base commit the checks judged. A checkout of the base then takes the new files with `git read-tree -m -u`, only while it still has the base out, and holding that checkout's `index.lock`, so no Git command there can switch it midway. A file that move would overwrite refuses it before the ref moves. A journal records the move until the checkout has the files, and the next merge finishes it if this one was killed.
   - The merged branch is deleted unless a checkout holds work on it.
-  - The lock file appears whole, because the owner's process ID is written to a file of its own and then linked into place. A lock with no live owner (a dead process, or an empty or garbled file) is cleared, along with a dead process's merge checkout. A live lock is waited for, then refused with exit 3.
+  - The merge lock is an exclusive `flock` on `atelier-merge.lock`, the Rust tool's own lock file, so the two tools never merge in one clone at once. The system releases it when its holder ends, so nothing judges or removes a stale lock. A live lock is waited for, then refused with exit 3. A dead process's merge checkout is cleared.
   - A branch that already landed is cleaned up, but only an Atelier branch: any other branch is refused before cleanup.
 - `atelier-next merge [<branch>]`. `submit` pushes the item's branch to the forge's remote without forcing; a failed push leaves the submit standing.
 - New items in atelier-lbf7, each blocked by this one:
@@ -63,7 +63,7 @@ An agent can now land an item's, a mission's or a backlog branch with `atelier-n
 
 ### Evidence
 
-Run in `ts/`: `bun run typecheck` passes. `bun test` gives 263 pass, 1 skip, 0 fail across 16 files after merging master, without `ATELIER_BASELINE`; CI runs it with the baseline. The delivery tests are `packages/delivery/test/merge.test.ts`, 23 tests on disposable repositories, and the CLI test is the last one in `packages/cli/test/cli.test.ts`.
+Run in `ts/`: `bun run typecheck` passes. `bun test` gives 266 pass, 1 skip, 0 fail across 16 files after merging master, without `ATELIER_BASELINE`; CI runs it with the baseline. The delivery tests are `packages/delivery/test/merge.test.ts`, 26 tests on disposable repositories, and the CLI test is the last one in `packages/cli/test/cli.test.ts`.
 
 1. One typed value for every kind of branch.
    - The backlog test files, closes and drops on one branch and lands.
@@ -77,7 +77,9 @@ Run in `ts/`: `bun run typecheck` passes. `bun test` gives 263 pass, 1 skip, 0 f
    - A conflict refuses, and the branch lands after merging the base in.
    - A head moved during the checks refuses, and the next attempt lands. So does a base moved, with and without a checkout of it.
    - Uncommitted work in the branch's checkout refuses before any check runs.
-   - A dead process's lock and merge checkout are cleared, and so are an empty and a garbled lock file. A live lock refuses after its wait. A branch landed by hand is only cleaned up.
+   - A live holder keeps a merge out whether the lock file is empty, garbled or names a dead process. A child process killed with SIGKILL while holding the lock holds nothing, and the merge lands. Three concurrent `withLock` bodies never overlap. A dead process's merge checkout is cleared. A branch landed by hand is only cleaned up.
+   - A merge interrupted after the base ref moved leaves the base's checkout with `D  ok.txt` staged and the journal behind. The retry refuses while an untracked `ok.txt` is in the way, and keeps the journal. Once that file is gone, the retry finishes the checkout, keeps an unrelated edit to `notes.md` made since, deletes the branch and drops the journal.
+   - `git switch notes` in the base's checkout fails with `index.lock` while the checkout takes the files, and the checkout ends on the base, clean. A checkout switched to `notes` after the ref moved but before it was locked keeps its branch, index and files.
    - The base advanced after the final reread, just before the move, refuses with the concurrent commit still on the base. The next attempt lands on top of it.
    - A base checkout switched to `notes` just before the move leaves `notes` and that checkout untouched while the base moves. A checkout that keeps the base out takes the new files and stays clean.
    - An untracked file the move would overwrite in the base's checkout refuses, and the file is kept.
@@ -91,8 +93,8 @@ Run in `ts/`: `bun run typecheck` passes. `bun test` gives 263 pass, 1 skip, 0 f
    - The base's validator refuses an approval even though the branch deleted the policy. An untrusted extension refuses. Once the base's validator is fixed, the branch lands.
    - Changed requirements refuse, and the branch lands once restored. An unfixed condition refuses.
 4. atelier-cpfn: an item's branch with `api/bad-\xff-name` lands, and `branchChanges` lists the path escaped. A backlog branch with `odd-\xfe` is refused, and the refusal names the path. A conflict in `bad-\xff` names the path escaped.
-5. Negative controls. A script removed each of 40 guards in turn and ran the delivery tests and `packages/cli/test/cli.test.ts`. Every removal failed at least one test.
-   - The guards: each change rule; handing agreed plans to `planGate`; `planGate`; the human-decision rule in `override`; `mergeGate`; `authorizePlan` and the mission merger; both dirty checkouts; the anchored base; the forge refusal; the override refusal; conflicts; merged records; reading the checks and the policy at the base tip; unreadable checks; failed checks; records branches running no checks; path selection and the configuration rule; the validator; head, base and fresh-rule rereads; the live lock, the dead-process lock and the ownerless lock; the compare-and-swap against the judged base; moving a base checkout's files only while it has the base out; the overwrite check before the move; checking the branch's kind before cleanup; and escaping non-UTF-8 names in changes and in conflicts.
+5. Negative controls. A script removed each of 43 guards in turn and ran the delivery tests and `packages/cli/test/cli.test.ts`. Every removal failed at least one test.
+   - The guards: each change rule; handing agreed plans to `planGate`; `planGate`; the human-decision rule in `override`; `mergeGate`; `authorizePlan` and the mission merger; both dirty checkouts; the anchored base; the forge refusal; the override refusal; conflicts; merged records; reading the checks and the policy at the base tip; unreadable checks; failed checks; records branches running no checks; path selection and the configuration rule; the validator; head, base and fresh-rule rereads; the exclusive `flock`; the compare-and-swap against the judged base; the checkout's `index.lock`, its HEAD check and the index replacement; the journal, its recovery and the recovery's refusal; the overwrite check before the move; checking the branch's kind before cleanup; and escaping non-UTF-8 names in changes and in conflicts.
    - After round 1, the base-moved reread was caught only by the new compare-and-swap, so its test now also checks the reread's own message.
    - The first run found four guards that no test isolated: the item-branch plan rule, the early dirty check, the anchored base and the moved base. Each test now isolates its guard.
 
@@ -102,7 +104,7 @@ Run in `ts/`: `bun run typecheck` passes. `bun test` gives 263 pass, 1 skip, 0 f
 - Rust refuses uncommitted changes in the checkout `merge` runs in. Here the merge reads refs, so it refuses uncommitted work only in a checkout that has the merged branch out, or, since the merge moves it, one that has the base out.
 - A plan amendment uses `planGate`. The Rust merge's plan summary in the merge message is not ported.
 - `--trivial` is not ported.
-- The merge lock is a file holding the owner's process ID, not `flock`.
+- The merge lock is the Rust tool's `flock`, taken through `bun:ffi` from the C library, so it runs on Linux and macOS only.
 - Rust fast-forwards the base's checkout with `git merge --ff-only`, which moves whatever branch that checkout has out. Here the base ref moves first by compare-and-swap, and the checkout's files follow.
 - Merging with a forge configured is refused, where Rust merges through the forge.
 - `submit` pushes but opens no pull request.
@@ -110,7 +112,7 @@ Run in `ts/`: `bun run typecheck` passes. `bun test` gives 263 pass, 1 skip, 0 f
 ### Limitations
 
 - The reread after the checks catches a claim made in this clone. A claim made in another clone is caught only once fetched; atelier-00p7 fetches the owner branches before the gate.
-- Between confirming that the base's checkout still has the base out and updating its files, there is a window of a few milliseconds. If that checkout switches branches inside the window, its index takes the merge's files as staged changes. No ref moves wrongly and nothing is overwritten, since `read-tree -m -u` refuses to clobber work. Git gives no way to tie a checkout's HEAD to a ref update in one transaction (`symref-verify HEAD` with an update of its referent is refused).
+- A merge killed while it holds the base checkout's `index.lock` (the few milliseconds of `read-tree`) leaves that file behind. Git then refuses commands in that checkout and names the file to remove, and the next merge refuses until it is gone and then finishes the move.
 - A record directory named with bytes that are not UTF-8 is not read as a record: such a path is listed, and counts as code only outside `.atelier/`.
 - `branchChanges` reads every record at the fork, head and base, one directory at a time. That is fine at this repository's size, not tuned for large backlogs.
 
@@ -119,6 +121,12 @@ Run in `ts/`: `bun run typecheck` passes. `bun test` gives 263 pass, 1 skip, 0 f
 - 1-p99z.2 asked for a refusal when the base's checkout switches branches just before the move. The fix moves the base ref itself by compare-and-swap, so `notes` and the switched checkout are never touched. The base still lands, because it is exactly the commit that was judged. Only the checkout's files are left alone, and the cleanup says so. A refusal would protect nothing more.
 - Removing the base-moved reread no longer failed any test, because the new compare-and-swap catches the same move. I kept the reread, since it refuses before a merge commit is made, and its test now checks the reread's own message.
 
+### Round 2
+
+- 2-fo5y.2: the checkout's HEAD check and its file update now run under the checkout's own `index.lock`, which `git switch` also takes, so a switch cannot land between them. The window the round 1 Report named is gone.
+- 2-fo5y.6: a journal is written before the base ref moves and dropped once the checkout has the files. A later merge finishes a journaled move first, before it takes the already-merged path.
+- 2-fo5y.7: the lock is the kernel's `flock`, the same one the Rust tool takes, so no lock is ever judged stale or removed. The stale-cleanup path that let a third merge in no longer exists.
+
 ### Responses
 
 - 1-p99z.1: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
@@ -126,3 +134,6 @@ Run in `ts/`: `bun run typecheck` passes. `bun test` gives 263 pass, 1 skip, 0 f
 - 1-p99z.3: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
 - 1-p99z.4: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
 - 1-p99z.5: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
+- 2-fo5y.2: fixed in a590713bca4143a6d1a4a1ed4171965cd6517d09
+- 2-fo5y.6: fixed in a590713bca4143a6d1a4a1ed4171965cd6517d09
+- 2-fo5y.7: fixed in a590713bca4143a6d1a4a1ed4171965cd6517d09
