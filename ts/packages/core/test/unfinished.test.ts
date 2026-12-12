@@ -56,8 +56,10 @@ async function setup() {
   f.git("worktree", "add", "-q", wt, BRANCH)
   const mine = commitOn(f, BRANCH, { "conflict.txt": "branch\n" }, "Branch side")
   commitOn(f, BRANCH, { "conflict.txt": "branch, again\n" }, "Branch side again")
+  const extra = commitOn(f, BRANCH, { "extra.txt": "extra\n" }, "Extra on the branch")
+  const theirs2 = f.write("other.txt", "other\n").commit("Base side again")
   const g = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: wt, stdout: "pipe", stderr: "pipe" })
-  return { f, id, wt, theirs, mine, g }
+  return { f, id, wt, theirs, theirs2, mine, extra, g }
 }
 
 async function closeRefused(dir: string, id: string) {
@@ -67,11 +69,36 @@ async function closeRefused(dir: string, id: string) {
 }
 
 describe("an unfinished Git operation in the checkout of the branch", () => {
-  const cases: { what: string; start: (s: Awaited<ReturnType<typeof setup>>) => void; finish: string; abort: string }[] = [
+  const cases: { what: string; start: (s: Awaited<ReturnType<typeof setup>>) => void; finish: string; abort: string; held?: string }[] = [
     { what: "a merge", start: ({ g }) => g("merge", "master"), finish: "git commit", abort: "git merge --abort" },
     { what: "a rebase", start: ({ g }) => g("rebase", "master"), finish: "git rebase --continue", abort: "git rebase --abort" },
     { what: "a cherry-pick", start: ({ g, theirs }) => g("cherry-pick", theirs), finish: "git cherry-pick --continue", abort: "git cherry-pick --abort" },
     { what: "a revert", start: ({ g, mine }) => g("revert", "--no-edit", mine), finish: "git revert --continue", abort: "git revert --abort" },
+    // Held only in sequencer/: neither CHERRY_PICK_HEAD nor REVERT_HEAD exists.
+    {
+      what: "a cherry-pick",
+      held: " sequence held only in sequencer/",
+      start: ({ g, theirs, theirs2 }) => {
+        g("cherry-pick", "--no-commit", theirs, theirs2)
+        expect(g("rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD").success).toBe(false)
+      },
+      finish: "git cherry-pick --continue",
+      abort: "git cherry-pick --abort",
+    },
+    {
+      what: "a revert",
+      held: " sequence held only in sequencer/",
+      start: ({ g, wt, mine, extra }) => {
+        g("revert", "--no-edit", mine, extra)
+        writeFileSync(`${wt}/conflict.txt`, "resolved\n")
+        g("add", "conflict.txt")
+        expect(g("commit", "--no-edit").success).toBe(true)
+        expect(g("rev-parse", "-q", "--verify", "REVERT_HEAD").success).toBe(false)
+        expect(g("status", "--porcelain").stdout.toString()).toBe("")
+      },
+      finish: "git revert --continue",
+      abort: "git revert --abort",
+    },
     {
       what: "a `git am`",
       start: ({ f, g, wt, theirs }) => {
@@ -85,16 +112,18 @@ describe("an unfinished Git operation in the checkout of the branch", () => {
   ]
 
   for (const c of cases)
-    test(`refuses before writing while the checkout is in the middle of ${c.what}, and writes once it is aborted`, async () => {
+    test(`refuses before writing while the checkout is in the middle of ${c.what}${c.held ?? ""}, and writes once it is aborted`, async () => {
       const s = await setup()
       const { f, id, wt, g } = s
       c.start(s)
       const before = f.git("rev-parse", BRANCH)
+      const status = g("status", "--porcelain").stdout.toString()
       const e = await closeRefused(f.dir, id)
       expect(e._tag).toBe("WriteRefused")
       expect(e.reason).toBe("unfinished")
       expect(e.message).toBe(`${wt} has ${BRANCH} in the middle of ${c.what}, so nothing was written; finish it with \`${c.finish}\` or abort it with \`${c.abort}\`, then repeat the command`)
       expect(f.git("rev-parse", BRANCH)).toBe(before)
+      expect(g("status", "--porcelain").stdout.toString()).toBe(status)
       expect(g(...c.abort.split(" ").slice(1)).success).toBe(true)
       await ok(f.dir, PLANNER, (s) => close(s, id, "No work required.", BRANCH))
       expect(f.git("rev-parse", BRANCH)).not.toBe(before)

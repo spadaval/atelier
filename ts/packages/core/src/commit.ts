@@ -188,10 +188,10 @@ function refuseDirty(path: string, parent: string, files: readonly FileChange[])
 
 /**
  * Refuses when a checkout has the branch in the middle of a merge, rebase,
- * `git am`, cherry-pick, revert or bisect. Moving the branch then would put
- * the record commit under the operation: a merge would be concluded on top of
- * it with a tree that may not hold it, and a rebase or bisect would reset the
- * branch over it when it finished. A rebase and a bisect detach HEAD, so
+ * `git am`, cherry-pick or revert (of one commit or a sequence), or bisect.
+ * Moving the branch then would put the record commit under the operation: a
+ * merge would be concluded on top of it with a tree that may not hold it, and
+ * a rebase or bisect would reset the branch over it when it finished. A rebase and a bisect detach HEAD, so
  * their branch is read from Git's state for them, not from the worktree list.
  */
 function refuseUnfinished(trees: readonly { path: string; branch: string | null }[], branch: string) {
@@ -223,6 +223,14 @@ function unfinishedIn(dir: string, head: string | null): { what: string; branch:
   if (has("MERGE_HEAD")) return { what: "a merge", branch: head, finish: "git commit", abort: "git merge --abort" }
   if (has("CHERRY_PICK_HEAD")) return { what: "a cherry-pick", branch: head, finish: "git cherry-pick --continue", abort: "git cherry-pick --abort" }
   if (has("REVERT_HEAD")) return { what: "a revert", branch: head, finish: "git revert --continue", abort: "git revert --abort" }
+  // A cherry-pick or revert of several commits, or one with --no-commit,
+  // may be held only in the sequencer's to-do list.
+  if (has("sequencer/todo")) {
+    const first = read("sequencer/todo").split("\n").find((l) => l.trim() && !l.startsWith("#")) ?? ""
+    return /^(revert|r)\s/.test(first)
+      ? { what: "a revert", branch: head, finish: "git revert --continue", abort: "git revert --abort" }
+      : { what: "a cherry-pick", branch: head, finish: "git cherry-pick --continue", abort: "git cherry-pick --abort" }
+  }
   if (has("BISECT_START")) {
     const start = read("BISECT_START")
     return { what: "a bisect", branch: named(start) ?? (start || null), finish: "git bisect reset", abort: "git bisect reset" }
