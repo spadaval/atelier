@@ -13,16 +13,23 @@
 //   the reason, where the Rust tool passed one that parsed but did not
 //   validate; it checks each staged record alone, as an operation and a
 //   merge do, where the Rust tool also read it against the index's others.
-// - pre-push refuses a push that moves the base, which only `merge` moves.
-//   The Rust tool lets a base with no forge receive its own merge commits;
-//   this one refuses those too, since its `merge` moves the base without a
-//   hook. `ATELIER_SKIP="<reason>"` passes it.
+// - pre-push refuses a push that moves the base, which only `merge` moves,
+//   when the configuration names a forge, since the forge makes the merges.
+//   With no forge, `merge` moves only the local base, so the push that
+//   publishes it passes when each commit it adds to the base's first-parent
+//   line is a merge this clone's `merge` recorded making (landed.ts in
+//   @atelier/delivery), and it drops none of the remote's; a shallow clone,
+//   a remote tip it does not hold, or a grafts file, is refused, and
+//   replacement refs are ignored, since each hides part of what the push
+//   sends. The Rust tool
+//   passed any two-parent commit with an `Atelier-Merge:` trailer, which a
+//   merge made by hand can carry. `ATELIER_SKIP="<reason>"` passes either.
 // - post-checkout prints nothing and never fails; the Rust tool prints
 //   `status` on a branch switch (dropped: ts/README.md says why).
 import { Effect } from "effect"
 import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readConfig, readForValidation, resolveBase, validate, validateRecord } from "@atelier/core"
-import { readFileSync } from "node:fs"
-import { HOOKS, hooksDir, runs } from "@atelier/delivery"
+import { existsSync, readFileSync } from "node:fs"
+import { HOOKS, hooksDir, landedMerges, runs } from "@atelier/delivery"
 import { join } from "node:path"
 import { checkDescriptors, descriptorText } from "./components.ts"
 
@@ -31,6 +38,8 @@ export type HookName = (typeof HOOKS)[number]
 export const isHook = (name: string): name is HookName => (HOOKS as readonly string[]).includes(name)
 
 const ZERO = /^0+$/
+/** Reads objects as stored, without replacement refs, as `git push` sends them. */
+const STORED = ["--no-replace-objects"]
 
 /** Runs the hook `name` in `repo` with Git's arguments and, for pre-push, its input. */
 export function runHook(name: HookName, repo: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>, input: () => Promise<string>) {
@@ -52,18 +61,66 @@ export function runHook(name: HookName, repo: string, args: readonly string[], e
       const moves = stdin
         .split("\n")
         .filter(Boolean)
-        .some((line) => {
-          const [, local = "", remoteRef = "", remote = ""] = line.split(" ")
-          return remoteRef === target && !ZERO.test(local) && local !== remote
-        })
-      if (moves && !env[SKIP_VARIABLE])
-        return {
-          out: `The push is refused by Atelier's pre-push hook: it moves ${config.baseBranch}, which only \`atelier merge\` moves. Push your own branch instead; to pass this on purpose, put ATELIER_SKIP="<reason>" in front of the push.`,
-          code: 1,
-        }
+        .map((line) => line.split(" "))
+        .filter(([, local = "", remoteRef = "", remote = ""]) => remoteRef === target && !ZERO.test(local) && local !== remote)
+        .map(([, local = "", , remote = ""]) => ({ local, remote }))
+      if (moves.length && !env[SKIP_VARIABLE]) {
+        const pass = `Push your own branch instead; to pass this on purpose, put ${SKIP_VARIABLE}="<reason>" in front of the push.`
+        if (config.forgeRemote !== null)
+          return {
+            out: `The push is refused by Atelier's pre-push hook: it moves ${config.baseBranch}, which only \`atelier merge\` moves, through the forge. ${pass}`,
+            code: 1,
+          }
+        const outside = yield* notMerged(git, moves)
+        if (outside.length)
+          return {
+            out: [
+              `The push is refused by Atelier's pre-push hook: ${config.baseBranch} takes only the merges \`atelier merge\` made in this clone, and this push brings more:`,
+              ...outside.map((o) => `  ${o}`),
+              `Put ${config.baseBranch} back where the remote has it, and land the work through a branch of its own. ${pass}`,
+            ].join("\n"),
+            code: 1,
+          }
+      }
     }
     const failed = yield* kept(git, name, args, stdin)
     return failed ? { out: `The clone's own ${name} hook, kept as ${name}.local, refused: ${failed}.`, code: 1 } : { out: "", code: 0 }
+  })
+}
+
+/**
+ * What each push of the base in `moves` brings that is not a merge this
+ * clone's `merge` made: each commit on the pushed commit's first-parent line
+ * the remote's tip does not hold, unless recorded, and a remote tip the
+ * pushed commit does not hold, which the push would drop. Commits the remote
+ * already has are its own. A shallow clone, or a remote tip this clone does
+ * not hold, is refused, since either hides part of what the push changes.
+ */
+function notMerged(git: Git, moves: readonly { local: string; remote: string }[]) {
+  return Effect.gen(function* () {
+    // A shallow clone's history stops at its boundary, so neither what a push adds nor what it drops can be read whole.
+    if ((yield* git.text(["rev-parse", "--is-shallow-repository"])).trim() === "true")
+      return ["this clone is shallow, so the commits the push brings cannot all be read: run git fetch --unshallow, then push again"]
+    // Git pushes the objects as stored, so history is read as stored: replacement refs are ignored, and a grafts file, which nothing turns off, refuses.
+    const grafts = (yield* git.text(["rev-parse", "--path-format=absolute", "--git-path", "info/grafts"])).trim()
+    if (existsSync(grafts)) return [`this clone has ${grafts}, which changes how its history reads, so the commits the push brings cannot be read as Git sends them: remove it, or convert it with git replace --convert-graft-file, then push again`]
+    const landed = yield* landedMerges(git)
+    const out: string[] = []
+    for (const { local, remote } of moves) {
+      const fresh = ZERO.test(remote)
+      // A remote tip this clone does not hold may be work the push would drop, which cannot be told.
+      if (!fresh && (yield* git.exec([...STORED, "cat-file", "-e", `${remote}^{commit}`])).code !== 0) {
+        out.push(`the remote's branch is at ${remote.slice(0, 12)}, which this clone does not hold, so what the push would drop cannot be told: fetch it, bring it in through a merge, and push again`)
+        continue
+      }
+      if (!fresh && (yield* git.exec([...STORED, "merge-base", "--is-ancestor", remote, local])).code !== 0) out.push(`it drops ${remote.slice(0, 12)}, which the remote's branch holds and ${local.slice(0, 12)} does not`)
+      const line = yield* git.text([...STORED, "log", "--first-parent", "--format=%H %s", local, ...(fresh ? [] : [`^${remote}`]), "--"])
+      for (const entry of line.split("\n").filter(Boolean)) {
+        const [commit = "", subject = ""] = entry.split(/ (.*)/s)
+        if (!landed.has(commit)) out.push(`${commit.slice(0, 12)} ${subject}, which is no merge \`atelier merge\` made here`)
+      }
+    }
+    return out
   })
 }
 

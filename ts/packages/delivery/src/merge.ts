@@ -67,6 +67,7 @@ import { type Gone, problemLine, select } from "./components.ts"
 import { afterMerge } from "./prune.ts"
 import { sweep } from "./worktrees.ts"
 import { Locked, withLock } from "./lock.ts"
+import { forgetLanded, recordLanded } from "./landed.ts"
 import { type ForgeOptions, type Forged, LOCKED_ANSWER, NotYet, ask, catchUp, ciNow, ciStops, closeDropped, deleteRemoteBranch, droppedAtLanding, fetchBranch, fetchBranches, forgeMerge, forgeOf, pullRequest, pullRequestText, until, waitForCi } from "./forge.ts"
 import { pushBranch } from "./push.ts"
 import { inTheWay } from "./checkout.ts"
@@ -706,7 +707,13 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir))] } satisfies Merged
     }
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, gone, passed))).trim()
-    yield* move(g, base, s.view.baseTip, commit, options.beforeMove)
+    // Recorded before the base moves, so a merge that lands is always one the pre-push hook lets a base with no forge publish; one that does not land is taken back.
+    yield* recordLanded(g, commit)
+    const landing = yield* Effect.result(move(g, base, s.view.baseTip, commit, options.beforeMove))
+    if (landing._tag === "Failure") {
+      yield* forgetLanded(g, commit).pipe(Effect.ignore)
+      return yield* Effect.fail(landing.failure)
+    }
     const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]
     return {
       action,
