@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-femt
 title: 'Desk stop reaches the forge: push the drop and close the pull request'
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -71,4 +71,3 @@ Commands run here: `bun run typecheck` and `bun test` in `ts/` gave 449 pass, 3 
 - The finishing stop's comment names the caller and reason of the request that finishes it, not the reason recorded by an earlier drop.
 - A plan that merges on the forge after the push and before the close, with its branch kept, leaves the drop on that branch. It then reads as an agreed mission's pending stop, and the answer is 500 saying so.
 - Before this change the Desk's clone took `remote get-url`, which had already applied `insteadOf`. It now takes the configured URL plus the served repository's local rewrites. Global rewrites apply as before, since the service runs as the same user.
-
