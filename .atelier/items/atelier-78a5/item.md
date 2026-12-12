@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-78a5
 title: Serve T3 Code threads, planning sessions and news from the TypeScript Desk
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -39,7 +39,7 @@ Evidence, line by line:
 3. News. `src/news.ts` ports `news.rs`: `<state>/news.json` in the Rust format (sorted IDs, newest events first, written through `.json.partial`), `[notify] command` run with a title, a line of text and the link, and a logged failure. `test/news.test.ts` ports the Rust test and runs the Desk over real repositories. The first look tells nothing, a proposal and its merge are each told once, and a restart tells nothing twice. A repository with a record that does not read is skipped that round, so the record reading again is not news (my addition; without it a broken mission record would come back as "merged").
 4. Extension. I ran a T3 test instance (`t3-instance.mjs`, T3 Nightly v0.1.11-nightly.20261117.4851, its own root under /var/tmp) with `ATELIER_DESK` pointing at this service from source. Its Desk reported `built_from` 086a79f8c and `t3.reachable: true`. The instance's waiting-for-approval thread held `atelier-fi01` on `/api/threads`, `/api/ties` and the mission page, and `/api/launch` showed it live. `/api/thread?id=<ended thread>&full=1` gave `last_line: "ready"`. `POST /api/sessions` was refused, correctly, because no instance project is rooted at the fixture repository; this also showed T3's real `t3_project_list` reads under the read token. `node test-contract.mjs` exited 0 with 35 ok lines and none failing. The extension drew the fixture mission (1/3) with both threads and their roles. To get there I patched `t3-instance.mjs` locally for one run and did not commit the patch. Its default model is gone, so I used `--model opencode/big-pickle`. Its wait for "Worked for" never matches on this T3 build, so I loosened that wait. Both are filed as atelier-u914.
 
-Checks: `bun run typecheck` and the `ts` tests pass. `bun test/controls.ts` catches all 36 guards, 14 of them new: the read scope for polling, the operate scope for a launch, revoking the operate token, no operate token without the project, the one retry, revoking a refused token, reopening a forgotten session, the token kept out of an issue error, revoking on stop, the first look, news across a restart, skipping a repository whose records do not read, waiting on stop for a launch still holding its operating token (1-tdw2.1), and keeping news by repository name with no inherited keys (1-tdw2.2).
+Checks: `bun run typecheck` and the `ts` tests pass. `bun test/controls.ts` catches all 37 guards, 15 of them new: the read scope for polling, the operate scope for a launch, revoking the operate token, no operate token without the project, the one retry, revoking a refused token, reopening a forgotten session, the token kept out of an issue error, revoking on stop, the first look, news across a restart, skipping a repository whose records do not read, waiting on stop for every session request accepted, from its arrival, and refusing new ones with 503 once stopping (1-tdw2.1, 2-6ydz.1), and keeping news by repository name with no inherited keys (1-tdw2.2).
 
 Limitations and differences:
 
@@ -52,6 +52,7 @@ Limitations and differences:
 
 - 1-tdw2.1: fixed in 58650f3edf5a876145ede0a0e30a1aff0bc3dd94
 - 1-tdw2.2: fixed in 58650f3edf5a876145ede0a0e30a1aff0bc3dd94
+- 2-6ydz.1: fixed in 768728c056c941050a898d4c4d36536ea165fcca
 
 ## Scope
 
