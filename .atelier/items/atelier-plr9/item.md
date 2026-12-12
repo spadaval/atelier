@@ -36,7 +36,7 @@ An MCP App card and T3's Browser panel were weighed and turned down in the same 
 
 ## Scope
 
-In: `desk/`, `crates/atelier-desk`, the Desk's two documents, and the planner's and lead's files in `skills/agent-factory`.
+In: `desk/`, the Bun Desk service `ts/packages/desk`, the Desk's two documents, and the planner's and lead's files in `skills/agent-factory`.
 
 Out: any change to T3 Code; an MCP endpoint on `atelier-desk`; acts from a snapshot; the `atelier` binary, which the Desk's app stays out of; a snapshot of the inbox, the repositories or the agents page.
 

@@ -32,7 +32,7 @@ Give the Desk one place to find anything. Sumeet asked for it on 2026-11-12, whe
 
 In: the Desk's app under `desk/`, and whatever read of the records the finder needs through the existing API.
 
-Out: searching record bodies, reviews or transcripts; running commands or acts from the finder; anything under `crates/` beyond a read the API lacks.
+Out: searching record bodies, reviews or transcripts; running commands or acts from the finder; anything in the Desk service `ts/packages/desk` or the tool beyond a read the API lacks.
 
 ## Context
 

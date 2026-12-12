@@ -26,8 +26,8 @@ Taken from deferred finding atelier-zc9b/1-4861.1, in .atelier/items/atelier-zc9
 ## Done when
 
 - [ ] An item's page on the Desk shows a malformed line under `### Responses` in "Responses to findings", marked as not read, with the syntax expected, and its tally does not hide it.
-- [ ] A Rust test in `crates/atelier-desk/tests/` and a test in `desk/` cover an item with one valid and one malformed line.
+- [ ] A test in `ts/packages/desk/test/` and a test in `desk/` cover an item with one valid and one malformed line.
 
 ## Scope
 
-In: `crates/atelier-desk/src/{read.rs,api.rs}`, `desk/src/api/`, `desk/src/pages/Item.tsx`, and tests.
+In: the Bun Desk service's item read (`responses` in `ts/packages/desk/src/read.ts`, built from core's parsed `facts.responses`; core already lists the rest with `malformedResponses()` in `ts/packages/core/src/findings.ts`), `desk/src/api/`, `desk/src/pages/Item.tsx`, and tests. The Rust read the finding names left with `crates/`; the Bun read has the same gap.

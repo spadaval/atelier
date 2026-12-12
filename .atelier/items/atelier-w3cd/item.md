@@ -47,3 +47,7 @@ The lead of `atelier-8sic` recommends option 1 for repositories like this one an
 
 In: the decision, its row in `docs/design.md`, and a follow-up item if one is needed.
 Out: implementing a changed rule, which the follow-up item would hold.
+
+## After the cutover (2026-12-12)
+
+Facts for whoever decides this; the decision stays open. The Bun tool keeps the rule as shipped: `merging` in `ts/packages/delivery/src/components.ts` runs the base tip's descriptor for a component kept by name and directory, and a base component the merged tree no longer holds by name is `gone`, its checks not run; `merge`, its commit message and `affected` say so (`ts/packages/delivery/src/merge.ts`, `ts/packages/cli/src/components.ts`), and the review brief still flags an edit to a descriptor or its review documents. This repository has `components` off, its four descriptors carry no merge checks, and its two root checks are Bun commands in `.atelier/config.toml`, so today the gap guards nothing here. The Rust code the text above cites left with `crates/` (last at 694df136d).

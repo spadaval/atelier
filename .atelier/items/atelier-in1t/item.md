@@ -29,8 +29,8 @@ changes, and the reviewer reads work that is not the item's. The delta diff
 ## Done when
 
 - [ ] The brief's whole-change diff names the base the tool judges by: the remote-tracking base where a remote is configured.
-- [ ] A test in `crates/atelier-cli/tests/` makes a clone with a stale local base and proves the brief's diff holds only the branch's changes.
+- [ ] A test in `ts/packages/core/test/` or `ts/packages/cli/test/` makes a clone with a stale local base and proves the brief's diff holds only the branch's changes.
 
 ## Scope
 
-In: `crates/atelier-cli/src/review.rs`, `crates/atelier-cli/src/output.rs`, and tests.
+In: the Bun tool's review brief, which still names the local base (`git diff ${baseBranch}...<commit>` in `ts/packages/core/src/lifecycle.ts`), and tests. The Rust files this was filed against left with `crates/`.

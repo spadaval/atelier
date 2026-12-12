@@ -190,3 +190,7 @@ The help text says only "Parent issue ID" (`crates/atelier-cli/src/main.rs:559`)
 **Size.** About 5 to 15 lines. Low complexity, medium value (fewer reruns while missions are being planned), low risk, though widening "not code" needs care.
 
 **Alternatives.** Leave it: the refusal says exactly what to do, at the cost of a CI run. Or batch planning commits so they land less often.
+
+## After the cutover (2026-12-12)
+
+The Rust files several recommendations above cite (`crates/...`) left `master` with atelier-zsqd; they are at 694df136d, the last commit with `crates/`. A recommendation that is taken applies to the Bun tool under `ts/`.

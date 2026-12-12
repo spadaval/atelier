@@ -32,7 +32,7 @@ Make a proposed plan quicker to judge. The mission page groups items by status, 
 
 ## Scope
 
-In: `desk/`, `crates/atelier-desk`, the core function, and `docs/architecture/desk.md`.
+In: `desk/`, the Bun Desk service `ts/packages/desk`, the core function, and `docs/architecture/desk.md`.
 
 Out: a drawn dependency graph; predicting when a wave finishes; changing the order `status` or `list` print.
 
