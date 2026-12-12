@@ -26,7 +26,7 @@ Three items port the operations atelier-8ich left: atelier-gz5j (`set`, `drop`, 
 
 ## One base
 
-The base is resolved once, in `@atelier/core` (atelier-lg09). Its name and the repository's slug come from the base tip's own configuration, never from the branch being read. Refs are read directly, so a tracking ref with no saved remote counts, and the newer of the local and fetched base is used. A missing ref is distinct from an unreadable one, and an unreadable base tip or configuration is a refusal, never a fallback to the checkout. The session, the workflow package's policy, guidance and validators, and delivery all take the base from this one function. Trusted policy and extension code are read at that tip.
+The base is resolved once, in `@atelier/core` (atelier-lg09). Its name and the repository's slug come from the base tip's own configuration, never from the branch being read. Refs are read directly, and the newer of the local and fetched base is used. The remotes that count are named, never discovered from ref names: the remotes `git remote` lists, and the forge remote the local base's configuration names (`origin` by default), whose tracking refs are read even when the remote is not saved. A ref under any other namespace in `refs/remotes/` is not a remote and cannot become the base. A missing ref is distinct from an unreadable one, and an unreadable base tip or configuration is a refusal, never a fallback to the checkout. The session, the workflow package's policy, guidance and validators, and delivery all take the base from this one function. Trusted policy and extension code are read at that tip.
 
 ## Choices, not laws
 
