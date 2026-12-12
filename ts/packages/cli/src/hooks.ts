@@ -19,14 +19,16 @@
 //   publishes it passes when each commit it adds to the base's first-parent
 //   line is a merge this clone's `merge` recorded making (landed.ts in
 //   @atelier/delivery), and it drops none of the remote's; a shallow clone,
-//   or a remote tip it does not hold, is refused. The Rust tool
+//   a remote tip it does not hold, or a grafts file, is refused, and
+//   replacement refs are ignored, since each hides part of what the push
+//   sends. The Rust tool
 //   passed any two-parent commit with an `Atelier-Merge:` trailer, which a
 //   merge made by hand can carry. `ATELIER_SKIP="<reason>"` passes either.
 // - post-checkout prints nothing and never fails; the Rust tool prints
 //   `status` on a branch switch (dropped: ts/README.md says why).
 import { Effect } from "effect"
 import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readConfig, readForValidation, resolveBase, validate, validateRecord } from "@atelier/core"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { HOOKS, hooksDir, landedMerges, runs } from "@atelier/delivery"
 import { join } from "node:path"
 import { checkDescriptors, descriptorText } from "./components.ts"
@@ -36,6 +38,8 @@ export type HookName = (typeof HOOKS)[number]
 export const isHook = (name: string): name is HookName => (HOOKS as readonly string[]).includes(name)
 
 const ZERO = /^0+$/
+/** Reads objects as stored, without replacement refs, as `git push` sends them. */
+const STORED = ["--no-replace-objects"]
 
 /** Runs the hook `name` in `repo` with Git's arguments and, for pre-push, its input. */
 export function runHook(name: HookName, repo: string, args: readonly string[], env: Readonly<Record<string, string | undefined>>, input: () => Promise<string>) {
@@ -97,17 +101,20 @@ function notMerged(git: Git, moves: readonly { local: string; remote: string }[]
     // A shallow clone's history stops at its boundary, so neither what a push adds nor what it drops can be read whole.
     if ((yield* git.text(["rev-parse", "--is-shallow-repository"])).trim() === "true")
       return ["this clone is shallow, so the commits the push brings cannot all be read: run git fetch --unshallow, then push again"]
+    // Git pushes the objects as stored, so history is read as stored: replacement refs are ignored, and a grafts file, which nothing turns off, refuses.
+    const grafts = (yield* git.text(["rev-parse", "--path-format=absolute", "--git-path", "info/grafts"])).trim()
+    if (existsSync(grafts)) return [`this clone has ${grafts}, which changes how its history reads, so the commits the push brings cannot be read as Git sends them: remove it, or convert it with git replace --convert-graft-file, then push again`]
     const landed = yield* landedMerges(git)
     const out: string[] = []
     for (const { local, remote } of moves) {
       const fresh = ZERO.test(remote)
       // A remote tip this clone does not hold may be work the push would drop, which cannot be told.
-      if (!fresh && (yield* git.exec(["cat-file", "-e", `${remote}^{commit}`])).code !== 0) {
+      if (!fresh && (yield* git.exec([...STORED, "cat-file", "-e", `${remote}^{commit}`])).code !== 0) {
         out.push(`the remote's branch is at ${remote.slice(0, 12)}, which this clone does not hold, so what the push would drop cannot be told: fetch it, bring it in through a merge, and push again`)
         continue
       }
-      if (!fresh && (yield* git.exec(["merge-base", "--is-ancestor", remote, local])).code !== 0) out.push(`it drops ${remote.slice(0, 12)}, which the remote's branch holds and ${local.slice(0, 12)} does not`)
-      const line = yield* git.text(["log", "--first-parent", "--format=%H %s", local, ...(fresh ? [] : [`^${remote}`]), "--"])
+      if (!fresh && (yield* git.exec([...STORED, "merge-base", "--is-ancestor", remote, local])).code !== 0) out.push(`it drops ${remote.slice(0, 12)}, which the remote's branch holds and ${local.slice(0, 12)} does not`)
+      const line = yield* git.text([...STORED, "log", "--first-parent", "--format=%H %s", local, ...(fresh ? [] : [`^${remote}`]), "--"])
       for (const entry of line.split("\n").filter(Boolean)) {
         const [commit = "", subject = ""] = entry.split(/ (.*)/s)
         if (!landed.has(commit)) out.push(`${commit.slice(0, 12)} ${subject}, which is no merge \`atelier merge\` made here`)

@@ -216,6 +216,30 @@ test("a push over a remote tip this clone does not hold is refused, forced or no
   Bun.spawnSync(["rm", "-rf", other])
 })
 
+test("a replacement ref or a grafts file that hides a commit outside a merge does not pass it", async () => {
+  // From the round-2 review: a hand commit H under a recorded merge M, hidden by grafting M onto the published base.
+  const { f, bare } = await plain()
+  await built(f, "t-a", { "a.txt": "A\n" })
+  published(f, bare)
+  const before = tip(bare)
+  f.write("h.txt", "by hand\n")
+  f.commit("Change it by hand")
+  const m = await merged(f, "t-a")
+  expect(push(f, ["master"]).code).toBe(1)
+  f.git("replace", "--graft", m, before, `${m}^2`)
+  const replaced = push(f, ["master"])
+  expect(replaced.code).toBe(1)
+  expect(replaced.out).toContain("Change it by hand")
+  expect(tip(bare)).toBe(before)
+  f.git("replace", "-d", m)
+  const grafts = join(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "grafts")
+  writeFileSync(grafts, `${m} ${before} ${f.git("rev-parse", `${m}^2`)}\n`)
+  const grafted = push(f, ["master"])
+  expect(grafted.code).toBe(1)
+  expect(grafted.out).toContain("which changes how its history reads")
+  expect(tip(bare)).toBe(before)
+})
+
 test("a merge that does not land leaves no record of its commit", async () => {
   const { f } = await plain()
   await built(f, "t-a", { "a.txt": "A\n" })

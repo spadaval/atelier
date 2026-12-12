@@ -24,9 +24,11 @@ const guards: readonly Guard[] = [
   { name: "validate's blocked_by check", file: "../core/src/validate.ts", guarded: "for (const blocker of item.blockedBy) if (!items.has(blocker))", removed: "for (const blocker of item.blockedBy) if (false)", tests: [HOOKS] },
   { name: "the schema version read from its decoded TOML key", file: "../core/src/records.ts", guarded: "const version = topLevelSource(text, \"schema_version\")", removed: "const version = /^[ \\t]*schema_version[ \\t]*=[ \\t]*([^\\s#]+)/m.exec(text)?.[1]", tests: [READER] },
   { name: "pre-push passes only the merges merge recorded", file: "src/hooks.ts", guarded: "if (!landed.has(commit)) out.push(", removed: "if (false) out.push(", tests: [PRE_PUSH] },
-  { name: "pre-push refuses a push that drops the remote's commits", file: "src/hooks.ts", guarded: "if (!fresh && (yield* git.exec([\"merge-base\", \"--is-ancestor\", remote, local])).code !== 0) out.push(", removed: "if (false) out.push(", tests: [PRE_PUSH] },
+  { name: "pre-push refuses a push that drops the remote's commits", file: "src/hooks.ts", guarded: "if (!fresh && (yield* git.exec([...STORED, \"merge-base\", \"--is-ancestor\", remote, local])).code !== 0) out.push(", removed: "if (false) out.push(", tests: [PRE_PUSH] },
   { name: "pre-push refuses a shallow clone", file: "src/hooks.ts", guarded: "if ((yield* git.text([\"rev-parse\", \"--is-shallow-repository\"])).trim() === \"true\")", removed: "if (false)", tests: [PRE_PUSH] },
-  { name: "pre-push refuses a remote tip this clone does not hold", file: "src/hooks.ts", guarded: "if (!fresh && (yield* git.exec([\"cat-file\", \"-e\", `${remote}^{commit}`])).code !== 0) {", removed: "if (false) {", tests: [PRE_PUSH] },
+  { name: "pre-push refuses a remote tip this clone does not hold", file: "src/hooks.ts", guarded: "if (!fresh && (yield* git.exec([...STORED, \"cat-file\", \"-e\", `${remote}^{commit}`])).code !== 0) {", removed: "if (false) {", tests: [PRE_PUSH] },
+  { name: "pre-push reads history without replacement refs", file: "src/hooks.ts", guarded: 'const STORED = ["--no-replace-objects"]', removed: "const STORED: string[] = []", tests: [PRE_PUSH] },
+  { name: "pre-push refuses a grafts file", file: "src/hooks.ts", guarded: "if (existsSync(grafts)) return [", removed: "if (false) return [", tests: [PRE_PUSH] },
   { name: "pre-push refuses every base move with a forge named", file: "src/hooks.ts", guarded: "if (config.forgeRemote !== null)\n          return {", removed: "if (false)\n          return {", tests: [PRE_PUSH] },
   { name: "merge takes back the record of a merge that did not land", file: "../delivery/src/merge.ts", guarded: "yield* forgetLanded(g, commit).pipe(Effect.ignore)", removed: "void forgetLanded", tests: [PRE_PUSH] },
 ]
