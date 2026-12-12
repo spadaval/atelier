@@ -147,8 +147,9 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   from the same commit, and its release script's test), `evals` and `ts`
   (the TypeScript replacement and Pi's extension); each runs only for the
   paths that script names for it.
-- The root merge checks in `.atelier/config.toml` run `cargo` and `bun` on
-  the merged tree of every item's merge, so the host that merges needs both.
+- The root merge checks in `.atelier/config.toml` run `bun` on the merged
+  tree of every item's merge, so the host that merges needs Bun. Formatting
+  of the Rust workspace is checked by CI's Rust job, not at merge.
 - Each of the seven subsystems has an `atelier-component.toml`: what its tests
   read beyond its directory (`watch`), its fast merge checks, and how a
   reviewer should weigh a change to it. This repository has not set
