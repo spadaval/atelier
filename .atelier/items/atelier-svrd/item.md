@@ -98,13 +98,25 @@ Round 2 found that the fix for 1-1hnl.1 still trusted the local base's configura
 
 Against the round-2 code the four new tests fail. With the fix, `bun test` gives 112 pass, 0 fail. Controls: taking the forge from the local copy only fails 1 test, and skipping the session check fails 2. Two controls survive because a later guard is equivalent. Reading an unreadable local config as "no forge" is still caught when the tip's configuration is read. A write of `atelier.base` on a problem is unreachable after the refusal before it.
 
+### Round 3
+
+Round 3 found four more ways that the session and the policy could disagree about the base: a base fetched without a saved remote (3-wh06.1), an item branch that changes the slug (3-wh06.3), a fetched tip whose commit cannot be read (3-wh06.5), and guidance that falls back to the item's own policy when the base cannot be resolved (3-wh06.6). Each patch had made `effectiveBase` and `sessionProblem` agree with core in one more case, and core read the base differently again. The lead ruled to fix the cause: atelier-lg09 moved base resolution into `@atelier/core` as `resolveBase`, and this branch now takes the base from it.
+
+- `effectiveBase` and `sessionProblem` are deleted. The session's `view.base` is the policy's base, so the base, its slug, its forge and the item copies all come from one resolution. `validateTask(session, id, verdict?)` no longer takes a separate base.
+- 3-wh06.1 and 3-wh06.5: core reads every tracking ref directly, a direct fetch included, and refuses a ref whose commit it cannot read.
+- 3-wh06.3: the item's branches are chosen by the base's configuration, so a branch that changes the slug no longer changes which copy is validated. `changedPaths` reuses core's `Git.changedSince`, and bare `validate` names the item with core's `named`.
+- 3-wh06.6: `guide` and `brief` refuse when the base cannot be resolved, as `validate` and `trust` do. When only the checkout names the base, they still print the guidance but say that it is not trusted policy and give the trust command.
+- 3-wh06.7 (deferred): first-time `trust` now records only a base that core resolved, so a base whose own configuration does not parse is refused before anything is written.
+
+Tests: the five tests in the `round 3 review of atelier-svrd` block all fail at the round-3 commit (60d4f5ade). With the fix, and merged with atelier-lg09's round-2 commit, `bun test` gives 158 pass, 0 fail, and the type check passes. Controls: accepting a policy at any commit fails 3 tests, trusting an unanchored base fails 2, and letting `trust` replace an anchored base fails 1. Two controls do not trip because an earlier guard already refuses. The CLI's own refusal of an unanchored `validate` is behind `validate()`'s refusal. `changedPaths` for a merged branch is behind `validateTask`'s status check.
+
 ### Limitations and departures
 
 - CI gap, not fixed here: `scripts/ci-jobs.sh` skips the `ts` job for a change that touches only Markdown outside `crates/`. That includes `skills/agent-factory/*.md`, which the build now embeds, and `ts/packages/workflow/guidance/`. Renaming or deleting one of those files alone would break `bun run build` without CI noticing. Content edits are harmless. Fixing it means a new `ci-jobs.test.sh` case plus the matching row in the Rust dogfood test. The `ts` route is atelier-2463's or atelier-k2if's to settle, so it is left to them.
 - An extension is one module. Relative and package imports fail, by design: only the base's named file is copied out. It runs in-process with full privileges. The loader checks its answers' shape and isolates nothing.
 - `validate` reads the latest review as committed on the item's branch. A reviewer's uncommitted draft is not read. Nothing calls `validate` automatically: atelier-2463 wires it into the merge, and `verdict` does not call it yet.
 - `status` does not yet point at a role's guidance. Wiring the commands that know the task to their guidance is atelier-7wah's. Only `review` prints `Brief: atelier-next brief <id>`.
-- Trust is per clone and keyed by the repository's slug, as the lead ruled. A worktree shares its clone's config. The base anchor relies on the forge remote's default branch or the clone's `atelier.base`. `validate` must run from a checkout whose configuration matches the base's: an item branch from before a config change is refused until it is brought up to date.
+- Trust is per clone and keyed by the repository's slug, as the lead ruled. A worktree shares its clone's config. The base anchor relies on the forge remote's default branch or the clone's `atelier.base`. The base, its configuration and its item copies come from core's `resolveBase`, whatever the checkout has out.
 
 ### Responses
 
@@ -120,3 +132,7 @@ Against the round-2 code the four new tests fail. With the fix, `bun test` gives
 - 2-s788.9: fixed in e2ea9a19600db3b83e6725421463ec397aeb1255
 - 2-s788.10: fixed in e2ea9a19600db3b83e6725421463ec397aeb1255
 - 2-s788.11: fixed in e2ea9a19600db3b83e6725421463ec397aeb1255
+- 3-wh06.1: fixed in 8ac3e2af4e0b3ea0ea863a9e43f3f42fe4837065
+- 3-wh06.3: fixed in 8ac3e2af4e0b3ea0ea863a9e43f3f42fe4837065
+- 3-wh06.5: fixed in 8ac3e2af4e0b3ea0ea863a9e43f3f42fe4837065
+- 3-wh06.6: fixed in 8ac3e2af4e0b3ea0ea863a9e43f3f42fe4837065
