@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lg09
 title: Resolve the base once in the shared model so a branch cannot choose the policy that judges it
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -65,4 +65,3 @@ Run in `ts/`: `bun run typecheck` passes. `ATELIER_BASELINE=<Rust 0.11.0 debug b
 - When nothing outside the branches names the base (no `atelier.base`, no remote default branch), the checkout's configuration still names it, as before, and `Base.anchored` is false. Readers that need trusted policy must refuse then; atelier-svrd does. Requiring an anchor for every read would break `status` in a fresh `git init` repository.
 - A ref whose commit cannot be read fails with a `GitError` that names it, not a `ConfigError`. Both refuse the open.
 - `scripts/history.ts` and `scripts/replay.ts` still read configuration per historical revision, which is right for replaying history.
-
