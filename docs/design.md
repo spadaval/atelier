@@ -12,6 +12,16 @@ before any code changed, so that each of the mission's items is built
 against reviewed text. Until an item has merged, the parts of this page it
 covers describe what it will build, not what the binary does.
 
+A second exception stands until the hosts install the Bun build
+(atelier-en75). The tool in this tree is now the Bun build in `ts/`
+(mission atelier-lbf7), and the Rust workspace this record describes was
+removed (see [Workspace and crates](#workspace-and-crates)). Outside that
+section, the commands, merge and log described here are those of the Rust
+0.10.0 tool the hosts run, so some name forms the Bun build refuses, such
+as `merge --trivial` and `log --component`. [`rust-differences.md`](rust-differences.md)
+lists every difference and is right where the two disagree;
+`ts/README.md` is the Bun build's reference.
+
 ## How the tool was rewritten
 
 The aim was better code, not more code. The tool was rewritten in full, in a

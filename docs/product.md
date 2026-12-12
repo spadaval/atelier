@@ -18,8 +18,11 @@ replacement in TypeScript, built from `ts/` as `atelier` and `atelier-desk`
 (installed beside, not over, the Rust tracker until the cutover), with
 guidance served by the tool. The product
 thinking below ("Why", "Principles", "Words") states the decisions of that
-direction. Where the installed tracker still behaves differently, the page
-says so; `ts/README.md` is the replacement's reference.
+direction. The command, merge and component sections were written for the
+Rust tracker the hosts still run (0.10.0). Where the Bun build behaves
+differently, [`rust-differences.md`](rust-differences.md) lists it and is
+right, and `ts/README.md` is the replacement's reference. Commands the Bun
+build refuses are marked here.
 
 ## Why
 
@@ -365,7 +368,7 @@ on a backlog branch. Item updates can travel on any merging Atelier branch.
 | `drop <id> --reason` | Drops an open or started item, or settles a done item's deferred finding, on any merging Atelier branch. Drop an agreed mission on a backlog branch and a proposed mission on its own branch. |
 | `close <id>` | Ends an agreed mission whose items are all done or dropped and whose Result is written. With a result text, ends an open item that has no files to change. |
 | `publish [<command>]` | From any checkout, run `lead`, `set`, `drop` or `close <item> '<result>'` in a private backlog worktree and land through `merge`. On a backlog branch, bare `publish` commits and lands authored records, including batches, `new`, `new --from` and `close <mission>` after writing Result. Follow the printed `publish --resume <branch>` after an interrupted landing. |
-| `submit` and `merge` on a mission's or a backlog branch | As for an item: `submit` pushes the branch and opens its pull request, and `merge` merges it once it has what it needs, then deletes it. A merge that drops a started item also closes that item's pull request. |
+| `submit` and `merge` on a mission's or a backlog branch | As for an item: `submit` pushes the branch and opens its pull request, and `merge` merges it once it has what it needs, then deletes it. A merge that drops a started item also closes that item's pull request. The Bun build refuses `submit` here: push a mission's branch and have two independent threads run `review <mission>`; on a backlog branch use `publish`. |
 
 Agents edit the Markdown body of a record directly. They never hand-edit front
 matter; `set` and the status commands write it.
@@ -376,7 +379,7 @@ matter; `set` and the status commands write it.
 | --- | --- |
 | `start <id>` | On an open item on the base whose blockers are done: creates branch `<id>` from the base, sets `building`, binds this thread as implementer, and pushes the branch where a remote is configured, which is the claim. On a started item: switches to its branch and takes it over. For either, where a remote is configured, it first fetches the base and refuses an item done or dropped there, and after its push looks again. `start --new "<title>"` creates an item on a new branch already `building`, for work the human asked for directly. In the checkout that has the base out, `start` makes the branch without switching and prints the Git command that adds a worktree for it. |
 | `submit` | Where a remote is configured, fetches the base and refuses an item done or dropped there. Checks every Ready for review line is ticked, the Report is written, and each open fix-now finding has a response; sets `in_review` and commits the item's directory; opens a new round; prints the reviewer's handoff line. On a branch that proposes or changes a plan, it prints the handoff for the outstanding reviewer or the optional next round. Where a forge is configured it then pushes the branch and opens its pull request, so CI runs while the review does; a push or pull request that fails is a warning, and `merge` does it later. |
-| `merge` | Runs the checks below and merges the branch. On an approved item of a mission, the mission's lead may also run `merge` without holding the item or passing `ATELIER_SKIP`; `--trivial` and `submit` remain implementer-only. With a forge, the forge merges the pull request, as a merge commit; without one, `merge` makes the merge commit and moves the base locally. If CI has not finished it waits for it, up to 9 minutes, then says "not yet" and is run again later. Once merged, it deletes the branch, on the forge's remote and here. On an item it lists the paths changed since the approving review, as `show` does; that holds nothing. Its only flag is `--trivial "<why>"`, which skips review for a change whose correctness is evident from the diff and records the claim. |
+| `merge` | Runs the checks below and merges the branch. On an approved item of a mission, the mission's lead may also run `merge` without holding the item or passing `ATELIER_SKIP`; `submit` remains implementer-only. With a forge, the forge merges the pull request, as a merge commit; without one, `merge` makes the merge commit and moves the base locally. If CI has not finished it waits for it, up to 9 minutes, then says "not yet" and is run again later. Once merged, it deletes the branch, on the forge's remote and here. On an item it lists the paths changed since the approving review, as `show` does; that holds nothing. The Rust tool's `--trivial "<why>"`, which skipped review for a change whose correctness is evident from the diff, is refused by the Bun build: have the change reviewed, or, as the mission's lead or the human, pass the rules with `ATELIER_SKIP`. |
 
 ### Reviewer
 
@@ -704,8 +707,9 @@ mission or backlog branch needs a passing merged-tree `atelier check` and
 the review evidence for each plan change, and a mission dropped on its branch
 is refused. On an
 item's branch, `merge` runs only on an approved item (by its implementer, or
-by its mission's lead without taking it over or using `ATELIER_SKIP`), or
-with `--trivial` (by its implementer only).
+by its mission's lead without taking it over or using `ATELIER_SKIP`). The
+Rust tool also merged a building item with `--trivial`, which the Bun build
+refuses.
 It checks:
 
 1. A review of the latest round approves the item, with `approve` or
@@ -1064,7 +1068,9 @@ Whose standards those are:
   today's components, so changes to a directory before it joined the
   component count, and changes to a component's old directory before a move
   do not. It refuses a name that is no component, listing the names, and a
-  base that has not opted in.
+  base that has not opted in. The Bun build refuses `log --component` and
+  shows no `Components:` line; `atelier affected` and `patterns` say which
+  components a change touches.
 
 `show` and `log --component` find no change for an item merged before
 merges carried the `Atelier-Merge:` trailer (2026-11-11), so it shows no
@@ -1095,7 +1101,7 @@ merges.
 - A changed path that is not UTF-8 is decoded lossily before globs are
   matched, so a `?` over such a byte can miss. The component's directory
   still matches.
-- `log --component` reads one diff per item, with no cache: 1.7 seconds for
+- The Rust tool's `log --component` reads one diff per item, with no cache: 1.7 seconds for
   this repository's 316 items.
 - `status` does not list `setup` commands; a failing one names
   `<component>:setup`.
