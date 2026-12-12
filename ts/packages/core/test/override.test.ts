@@ -89,6 +89,13 @@ describe("the lead's override", () => {
     expect(plain.overridden).toBeUndefined()
     expect(message(f, "t-b")).toBe("Start t-b")
     await rustCheck(f, ["t-a", "t-b"])
+    // A merge is listed when it records an override, as atelier-2463's merge past the gate will.
+    f.git("merge", "-q", "--no-ff", "-m", `Merge t-a\n\nAtelier-Skip: no approval: ruled to merge\nAtelier-Skip-By: ${LEAD}`, "t-a")
+    f.merge("t-b")
+    const all = await ok(f.dir, OTHER, (s) => history(s))
+    // The plain merge of t-b only brings in its start, which is listed where it was made.
+    expect(all.map((l) => l.subject).sort()).toEqual(["Merge t-a", "Plan", "Set up Atelier", "Start t-a", "Start t-b"])
+    expect(all.find((l) => l.subject === "Merge t-a")!.skips).toEqual(["no approval: ruled to merge"])
     // The current tool's history view reads the same trailers.
     const baseline = process.env.ATELIER_BASELINE
     if (baseline) {

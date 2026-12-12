@@ -80,6 +80,8 @@ export interface Logged {
 /**
  * Every commit on the base, local branches and the forge's branches that
  * changed the records of `id` (every record without one), newest first.
+ * A merge is listed only when it records an override: otherwise it only
+ * brings in changes listed where they were made.
  */
 export function history(s: Session, id?: string): Effect.Effect<Logged[], GitError> {
   return Effect.gen(function* () {
@@ -91,7 +93,7 @@ export function history(s: Session, id?: string): Effect.Effect<Logged[], GitErr
       "--full-history",
       "--topo-order",
       "--no-color",
-      `--format=%x01%H%x02%cI%x02%s%x02${trailer(SKIP_TRAILER)}%x02${trailer(SKIP_BY_TRAILER)}`,
+      `--format=%x01%H%x02%P%x02%cI%x02%s%x02${trailer(SKIP_TRAILER)}%x02${trailer(SKIP_BY_TRAILER)}`,
       config.baseBranch,
       "--branches",
       ...(config.forgeRemote ? [`--remotes=${config.forgeRemote}`] : []),
@@ -101,15 +103,16 @@ export function history(s: Session, id?: string): Effect.Effect<Logged[], GitErr
     return out
       .split("\x01")
       .filter((x) => x.trim())
-      .map((entry) => {
-        const [commit = "", time = "", subject = "", skips = "", by = ""] = entry.replace(/\n+$/, "").split("\x02")
-        return {
+      .flatMap((entry) => {
+        const [commit = "", parents = "", time = "", subject = "", skips = "", by = ""] = entry.replace(/\n+$/, "").split("\x02")
+        const logged = {
           commit,
           time,
           subject,
           skips: skips.split("\x1f").map((x) => x.trim()).filter(Boolean),
           by: by.split("\x1f").map((x) => x.trim()).filter(Boolean)[0] ?? null,
         }
+        return parents.trim().includes(" ") && !logged.skips.length ? [] : [logged]
       })
   })
 }
