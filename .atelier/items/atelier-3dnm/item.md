@@ -75,3 +75,11 @@ All of these are in `pi-extension/`, and are listed in its README under "Until t
 - A thread that reviews one item and implements another, in a checkout of neither, counts as an implementer and may edit. The text path did the same, since implementer lines print first.
 - The edit block is still a nudge: `bash` can write files.
 - Nothing installed was changed. The global Pi extension still points at whatever checkout it was installed from.
+
+### Round 1
+
+Review 1-fgtk asked for one fix. The role now depends on the checkout's record, but Pi re-read status only after `atelier` commands, so a plain `git switch` left the edit block on the previous item. Pi now remembers the branch it read status on. Before an `edit` or `write` check, it re-reads status when the live branch differs. The new test "a checkout switched outside any atelier command moves the reviewer's restriction with it" keeps one extension instance and a dual-role thread. It switches the real checkout with `git switch`, with no bash event, from the implementer's branch to the reviewer's and back. `edit` and `write` are blocked only on the reviewer's branch, and nothing is sent. With the refresh removed, that test fails (17 pass, 1 fail).
+
+### Responses
+
+- 1-fgtk.1: fixed in 1484999b762c6cb4bf574a8212e11a7d66e404ad
