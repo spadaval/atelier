@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-78a5
 title: Serve T3 Code threads, planning sessions and news from the TypeScript Desk
-status: in_review
+status: changes_requested
 mission: atelier-lbf7
 labels: []
 priority: medium
