@@ -4,8 +4,9 @@ The replacement for the Rust tracker (mission atelier-lbf7) is built here, besid
 the current CLI, until the cutover. It reads Atelier's v3 records from Git and
 tells a thread what it holds and what to do next, from one typed model that
 every client reads (atelier-9i5w). Its lifecycle operations plan, authorize,
-lead, claim, submit, review, give verdicts, answer findings and close, each
-committing one record change to the right branch (atelier-8ich). It pushes
+lead, claim, submit, review, give verdicts, answer findings and close
+(atelier-8ich), and set fields and drop work (atelier-gz5j), each committing
+one record change to the right branch. It pushes
 nothing and merges nothing: that is the delivery item, atelier-2463.
 
 ## Layout
@@ -16,7 +17,7 @@ nothing and merges nothing: that is the delivery item, atelier-2463.
   does next (`actions.ts`), and the orientation every client renders
   (`orientation.ts`). The write side: record editing (`edit.ts`), new IDs
   (`ids.ts`), the compare-and-swap commit (`commit.ts`) and the operations
-  (`lifecycle.ts`). Its entry point is `src/index.ts`.
+  (`lifecycle.ts`, with `set` and `drop` in `planning.ts`). Its entry point is `src/index.ts`.
 - `packages/workflow` (`@atelier/workflow`): guidance, briefs and validators
   from the bundled workflows and a project's trusted extension (atelier-svrd).
   See [Guidance and extensions](#guidance-and-extensions).
@@ -62,7 +63,9 @@ Changing, each committing to one branch and pushing nothing:
 | `review <id>` | `openReview` | the item's or mission's branch |
 | `verdict approve\|conditional\|changes [<id>] [--model M]` | `verdict` | the item's or mission's branch |
 | `respond <finding> --fixed [COMMIT] \| --rebutted F \| --not-built R \| --declined R [--on ID]` | `respond` | the item's or mission's branch |
-| `close <id> ["<result>"] [--branch B]` | `close` | `backlog/close-<id>` or `--branch` |
+| `close <id> ["<result>"] [--branch B]` | `close` | `backlog/close-<id>` or `--branch`: a backlog branch for a mission, any branch that will merge for an open item |
+| `set <id> [--title T] [--priority P] [--labels A,B] [--mission M] [--blocked-by IDS] [--caused-by C] [--branch B]` | `set` | an item: `--branch`, else the checkout's Atelier branch, else `backlog/set-<id>`; an agreed mission a backlog branch, a proposed one its own |
+| `drop <id> --reason "<why>" [--branch B]` | `drop` | as `set`; a started item's own branch drops its working copy, any other its base copy |
 
 A command exits 0 when it acted, 1 when it was refused (nothing changed; with
 `--json`, `{refused, conditions}`), and 2 on a usage error. `submit` prints the
@@ -175,12 +178,38 @@ The rules each operation checks:
   the branch since it left the base, and a condition's fix a commit after its
   conditional verdict. A plan finding is answered `fixed` or `declined` by a
   planner or the lead.
+- Where a record change may go (`merging`): a backlog branch, a started
+  item's branch or a mission's branch that is not dropped. Never the base, a
+  branch already landed, an item's branch once the item is done or dropped
+  there or once a drop of it reaches the base, or a local branch the forge's
+  copy is ahead of.
+- `set`: an item that is not done or dropped, or an open mission. Anyone
+  changes an open item; a started one, its holder, its mission's lead or
+  planners, or the human (`--thread human`); a mission, its lead, a planner
+  or the human. On a started item's own branch it edits the working copy,
+  elsewhere the base's copy; an item only on its branch is changed there.
+  Moving an item into or out of a proposed mission is done on that plan's
+  branch. A legacy `draft` mission on the base counts as proposed here, as in
+  plan review, the go-ahead and plan responses (`unagreed`). A mission takes only `--title` and `--labels`. An empty value
+  clears a list or an optional field.
+- `drop`: the same actors, and a reason on one line, written as
+  `Dropped: <reason>` first in the Report or Result. An open item on any
+  branch that will merge. A started item on its own branch, or carried on
+  another: there its base copy is dropped (an item only on its branch gets
+  its front matter, Goal, checklist and Scope), which wins over its branch
+  once it lands. An item dropped on its branch is carried by anyone, with
+  the branch's reason. A done or merged item is refused, and once a drop
+  lands `submit`, `start` and `merge` refuse the item. An agreed mission on
+  a backlog branch, a proposed plan on its own. A started item's or a
+  plan's drop returns `leftBehind`: each other item its branch adds or
+  changes, local or as fetched (the forge's copy first where it is ahead),
+  with the command that carries it over.
 - `lead`: an agreed, open mission. `close`: a mission by its lead or a planner,
   every item of it done or dropped, those proposed on any branch included,
   where the closing branch adds or changes one, with the status and mission
   its merge would leave (a field the branch did not change keeps the base's),
-  and its Result written; or an open item, with its
-  result.
+  and its Result written; or an open item with no branch, with its result,
+  on any branch that will merge.
 
 For the delivery item:
 
@@ -317,7 +346,10 @@ the wrong shape (`refused: "broken"`) never passes.
 
 Pushing, pull requests, merge checks, the merge itself and fetching belong to
 atelier-2463; `next` still prints `atelier merge`, the installed tracker's.
-Drops, `set`, deferred-finding settlement, amendments to an agreed plan,
-`ATELIER_SKIP` and the brief's components section are not ported. A plan
+Deferred-finding settlement (including `drop <item>/<finding>`) and
+amendments to an agreed plan are atelier-xzg8's; `ATELIER_SKIP` and the
+round cap are atelier-6tem's. The brief's components section is not ported.
+A drop's `leftBehind` reads committed changes only, not a checkout's
+uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a
 blind checkout. Desk's API and workflows belong to later items.
