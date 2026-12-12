@@ -5,8 +5,9 @@ the current CLI, until the cutover. It reads Atelier's v3 records from Git and
 tells a thread what it holds and what to do next, from one typed model that
 every client reads (atelier-9i5w). Its lifecycle operations plan, authorize,
 lead, claim, submit, review, give verdicts, answer findings and close
-(atelier-8ich), and set fields and drop work (atelier-gz5j), each committing
-one record change to the right branch. It pushes
+(atelier-8ich), set fields and drop work (atelier-gz5j), and record a lead's
+override and ruling at the round cap (atelier-6tem), each committing one
+record change to the right branch. It pushes
 nothing and merges nothing: that is the delivery item, atelier-2463.
 
 ## Layout
@@ -17,7 +18,9 @@ nothing and merges nothing: that is the delivery item, atelier-2463.
   does next (`actions.ts`), and the orientation every client renders
   (`orientation.ts`). The write side: record editing (`edit.ts`), new IDs
   (`ids.ts`), the compare-and-swap commit (`commit.ts`) and the operations
-  (`lifecycle.ts`, with `set` and `drop` in `planning.ts`). Its entry point is `src/index.ts`.
+  (`lifecycle.ts`, with `set` and `drop` in `planning.ts`). The lead's override,
+check naming and rulings (`override.ts`), and `rule` and the history view
+(`rulings.ts`). Its entry point is `src/index.ts`.
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
   core decided (`src/render.ts`).
 - `scripts/`: `compare.ts` and `parity.ts` compare the reader with a Rust
@@ -42,7 +45,7 @@ bun packages/cli/src/main.ts status --repo ..
 ```
 
 Reading, which writes nothing: `atelier-next status | show <id> | list [--done]
-| check | gate <item> | authorize <mission>`. Each takes `--json`, `--repo DIR`
+| check | gate <item> | authorize <mission> | log [<id>]`. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
 harness variables, as the Rust CLI reads it); the first four also take `--at
 REV` (one revision, as the base, without branches).
@@ -63,6 +66,10 @@ Changing, each committing to one branch and pushing nothing:
 | `close <id> ["<result>"] [--branch B]` | `close` | `backlog/close-<id>` or `--branch`: a backlog branch for a mission, any branch that will merge for an open item |
 | `set <id> [--title T] [--priority P] [--labels A,B] [--mission M] [--blocked-by IDS] [--caused-by C] [--branch B]` | `set` | an item: `--branch`, else the checkout's Atelier branch, else `backlog/set-<id>`; an agreed mission a backlog branch, a proposed one its own |
 | `drop <id> --reason "<why>" [--branch B]` | `drop` | as `set`; a started item's own branch drops its working copy, any other its base copy |
+| `rule <id> fix\|reshape --reason "<why>"` | `rule` | the item's branch |
+
+`ATELIER_SKIP="<reason>"` in front of `start`, `close` or `gate` is the lead's
+override of the rules in the way (see The lead's override below).
 
 A command exits 0 when it acted, 1 when it was refused (nothing changed; with
 `--json`, `{refused, conditions}`), and 2 on a usage error. `submit` prints the
@@ -127,7 +134,11 @@ interpret records themselves.
 - `work.missionView(id, caller)` is a mission with its items, plan reviews,
   unanswered plan findings, disputes and whether it can close.
 
-Bump `ORIENTATION_VERSION` for any change a client could notice. It is 2:
+Bump `ORIENTATION_VERSION` for any change a client could notice. It is 3:
+version 3 added the condition kind `round cap` (an item whose round at the
+cap asked for changes, until its ruling) and the reasons `not a rule`,
+`check failed` and `not reshaped`; a round-cap decision on an item with no
+mission is the human's. Before that,
 version 2 added the `verdict conditional` action, the condition kinds
 `uncarried`, `requirements changed`, `fix before verdict` and `refused` (with a
 `reason`), and `atelier-next` as the command name in `next`, and `reviewingPlans` and
@@ -251,13 +262,65 @@ commit. `relayed by` names the thread that recorded it on the human's explicit
 direction, and is absent when the human ran the command. A thread cannot name
 itself as `<whom>`, and a thread that reviewed the plan cannot record one.
 
+### The lead's override
+
+The lead of the work's mission, or the human (`--thread human`), passes the
+rules an operation meets by giving a reason in `ATELIER_SKIP`, as the current
+tool reads it. On work with no mission only the human can. Each rule passed is
+a trailer of the commit the operation makes, then the thread that passed it:
+
+```
+Atelier-Skip: <rule>: <reason>
+Atelier-Skip-By: <thread>
+```
+
+The Rust `atelier log` and `atelier-next log [<id>]` print each one as `skip
+<rule>: <reason> (by <thread>)`. An empty reason, a caller who does not lead
+the mission, and a refusal that is no rule (a record not found, proposed or
+unreadable, bad input, a branch to write on, a stale or unwritten review) are
+refused, each beside the conditions it would have passed. `start` (a blocker
+not done), a mission's `close` (an item open, no Result) and `mergeGate` take
+it; `Done.overridden` and the gate's `overridden` say what was passed.
+
+`passChecks(scope, identities, failed)` is the rule for atelier-2463's merge
+checks: a failed check passes only when the lead's reason names its command,
+as `<command>: <why>` at the reason's start or after a space, quote or
+backtick (`namedChecks`, ported from skip.rs with its tests). A reason given
+for another rule never carries a merge past a failed check.
+
+### The round cap
+
+From round 3 (`ROUND_CAP`), a round asking for changes waits on the lead's
+ruling. `roundCap(facts)` is the one condition: `unmet("submit")`, and so
+`next`, `needs` and the operation, read it, so the model recommends `submit`
+with the cap unmet exactly when `submit` refuses it. The lead rules one of:
+
+- `rule <id> fix`: the holder fixes it and submits the next round.
+- `rule <id> reshape`: refused until the Goal, checklist or Scope on the
+  branch differs from what the capped round reviewed. The lead commits the new
+  shape there first, then rules, and the holder submits.
+- merge past it: `ATELIER_SKIP` on the merge gate.
+- drop it: `drop`.
+
+A ruling is a line under `## Rulings` in the item's record, on its branch:
+
+```
+- Round <n>: fix|reshape, by <thread>, <time>: <reason>
+```
+
+It covers that round only; a later round asking for changes waits again. Only
+the lead or the human rules, once per round. A submit whose uncommitted draft
+changes `## Rulings` is refused.
+
 ## Not yet here
 
 Pushing, pull requests, merge checks, the merge itself and fetching belong to
 atelier-2463; `next` still prints `atelier merge`, the installed tracker's.
 Deferred-finding settlement (including `drop <item>/<finding>`) and
-amendments to an agreed plan are atelier-xzg8's; `ATELIER_SKIP` and the
-round cap are atelier-6tem's. The brief's components section is not ported.
+amendments to an agreed plan are atelier-xzg8's. `ATELIER_SKIP` reaches only
+`start`, a mission's `close` and the merge gate; the other operations refuse
+as before. `log` lists record commits with their subjects, not the Rust log's
+derived actions, summary or filters. The brief's components section is not ported.
 A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a
