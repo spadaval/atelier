@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-femt
 title: 'Desk stop reaches the forge: push the drop and close the pull request'
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-c63p
 - atelier-00p7
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Afd209648-f0eb-4e82-bb45-9c6039ffed64%3Adelegate-task%3Aa3fac6a2-eb41-4f55-ab45-8382251388eb
 ready: null
 trivial: null
 caused_by: null
