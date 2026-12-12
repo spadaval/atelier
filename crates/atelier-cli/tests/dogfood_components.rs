@@ -21,11 +21,12 @@ use std::path::{Path, PathBuf};
 
 /// The component each CI job of `scripts/ci-jobs.sh` tests. The `rust` job
 /// tests all three crates.
-const JOBS: [(&str, &[&str]); 4] = [
+const JOBS: [(&str, &[&str]); 5] = [
     ("rust", &["atelier-cli", "atelier-core", "atelier-desk"]),
     ("desk", &["desk"]),
     ("extension", &["t3-extension"]),
     ("evals", &["agent-factory-evals"]),
+    ("ts", &["atelier-ts"]),
 ];
 
 /// What each case of `scripts/ci-jobs.test.sh` touches and runs: the
@@ -39,51 +40,55 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
     ("mission-markdown", &[], &[]),
     ("mission-artifacts", &[], &[]),
     ("markdown-and-records", &[], &[]),
-    ("config", &[], ALL_CHECKS),
-    ("config-and-records", &[], ALL_CHECKS),
-    ("markdown-under-crates", &[], &[]),
-    ("rust-source", &[], &[]),
-    ("lockfile", &[CLI, CORE, DESK_SERVER, EXTENSION], LOCKFILE),
+    ("config", &[TS], ALL_CHECKS),
+    ("config-and-records", &[TS], ALL_CHECKS),
+    ("markdown-under-crates", &[TS], &[]),
+    ("rust-source", &[TS], &[]),
+    (
+        "lockfile",
+        &[CLI, CORE, DESK_SERVER, TS, EXTENSION],
+        LOCKFILE,
+    ),
     ("workflow-policy", &[], &[]),
     ("github-workflow", &[], &[]),
     ("script", &[], &[]),
-    ("skill", &[EVALS], &[]),
+    ("skill", &[EVALS, TS], &[]),
     (
         "markdown-and-code",
-        &[CLI, CORE, DESK_SERVER, EXTENSION],
+        &[CLI, CORE, DESK_SERVER, TS, EXTENSION],
         ALL_CHECKS,
     ),
     ("desk-app", &[DESK, EXTENSION], &[]),
-    ("desk-api-types", &[DESK_SERVER, DESK, EXTENSION], &[]),
-    ("desk-served-types", &[DESK, EXTENSION], &[]),
+    ("desk-api-types", &[DESK_SERVER, TS, DESK, EXTENSION], &[]),
+    ("desk-served-types", &[TS, DESK, EXTENSION], &[]),
     ("desk-readme", &[DESK, EXTENSION], &[]),
     ("desk-fixtures", &[DESK, EXTENSION], &[]),
-    ("rust-and-desk", &[DESK, EXTENSION], &[]),
+    ("rust-and-desk", &[TS, DESK, EXTENSION], &[]),
     (
         "toolchain",
-        &[CLI, CORE, DESK_SERVER, EXTENSION],
+        &[CLI, CORE, DESK_SERVER, TS, EXTENSION],
         ALL_CHECKS,
     ),
     ("t3-extension", &[EXTENSION], &[]),
     (
         "t3-extension-and-desk-api",
-        &[DESK_SERVER, DESK, EXTENSION],
+        &[DESK_SERVER, TS, DESK, EXTENSION],
         &[],
     ),
     (
         "desk-server",
-        &[DESK_SERVER, EXTENSION],
+        &[DESK_SERVER, TS, EXTENSION],
         &["atelier-desk:fmt"],
     ),
     (
         "core-alone",
-        &[CLI, CORE, DESK_SERVER],
+        &[CLI, CORE, DESK_SERVER, TS],
         &["atelier-core:fmt"],
     ),
-    ("nested-cargo-toml", &[], &[]),
+    ("nested-cargo-toml", &[TS], &[]),
     (
         "workspace-cargo-toml",
-        &[CLI, CORE, DESK_SERVER, EXTENSION],
+        &[CLI, CORE, DESK_SERVER, TS, EXTENSION],
         ALL_CHECKS,
     ),
     ("ci-jobs-script", &[], &[]),
@@ -92,13 +97,17 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
     ("t3-extension-release-script", &[EXTENSION], &[]),
     ("t3-extension-release-test", &[EXTENSION], &[]),
     ("t3-extension-test", &[EXTENSION], &[]),
-    ("cli", &[CLI], &["atelier-cli:fmt"]),
-    ("ts-desk", &[EXTENSION], &[]),
-    ("ts-core", &[EXTENSION], &[]),
-    ("ts-lockfile", &[EXTENSION], &[]),
-    ("ts-cli", &[], &[]),
+    ("cli", &[CLI, TS], &["atelier-cli:fmt"]),
+    ("ts-desk", &[TS, EXTENSION], &[]),
+    ("ts-core", &[TS, EXTENSION], &[]),
+    ("ts-lockfile", &[TS, EXTENSION], &[]),
+    ("ts-cli", &[TS], &[]),
+    ("ts-readme", &[TS], &[]),
+    ("pi-extension", &[TS], &[]),
+    ("ts-descriptor", &[CLI, TS], &[]),
+    ("desk-descriptor", &[CLI, DESK, EXTENSION], &[]),
     ("eval-scenario", &[EVALS], &[]),
-    ("skill-reference", &[EVALS], &[]),
+    ("skill-reference", &[EVALS, TS], &[]),
 ];
 
 const CORE: &str = "atelier-core";
@@ -107,6 +116,7 @@ const DESK_SERVER: &str = "atelier-desk";
 const DESK: &str = "desk";
 const EXTENSION: &str = "t3-extension";
 const EVALS: &str = "agent-factory-evals";
+const TS: &str = "atelier-ts";
 
 const LOCKFILE: &[&str] = &[
     "atelier-cli:lockfile",
@@ -143,15 +153,12 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("github-workflow", "rust", CI_ITSELF),
     ("github-workflow", "extension", CI_ITSELF),
     ("github-workflow", "evals", CI_ITSELF),
+    ("github-workflow", "ts", CI_ITSELF),
     ("ci-jobs-script", "rust", CI_ITSELF),
     ("ci-jobs-script", "extension", CI_ITSELF),
     ("ci-jobs-script", "evals", CI_ITSELF),
+    ("ci-jobs-script", "ts", CI_ITSELF),
     ("other-workflow", "rust", CI_ITSELF),
-    ("ts-desk", "rust", TS_RIDES_RUST),
-    ("ts-core", "rust", TS_RIDES_RUST),
-    ("ts-lockfile", "rust", TS_RIDES_RUST),
-    ("ts-cli", "rust", TS_RIDES_RUST),
-    ("desk-served-types", "rust", TS_RIDES_RUST),
 ];
 
 const UNDESCRIBED_CRATE: &str =
@@ -159,8 +166,6 @@ const UNDESCRIBED_CRATE: &str =
 const NO_RUST_READS_IT: &str = "no Rust code or test reads this path";
 const EVALS_STAGE_THE_SKILL: &str =
     "the evals' harness tests stage the skill from this repository, and CI runs them only when evals/ changes";
-const TS_RIDES_RUST: &str =
-    "CI's ts job rides the rust route until ts/ has a descriptor of its own; no Rust component reads ts/";
 const CI_ITSELF: &str =
     "CI runs every job when its own workflow or routing changes; that is CI's rule, not a component's";
 
@@ -209,12 +214,14 @@ fn ci_cases() -> Vec<(String, BTreeSet<String>, Vec<String>)> {
     let script = fs::read_to_string(this_repository().join("scripts/ci-jobs.test.sh")).unwrap();
     let cases = script.lines().filter_map(|line| {
         let words: Vec<&str> = line.strip_prefix("expect ")?.split_whitespace().collect();
-        let jobs = (JOBS.iter().zip(&words[..4]))
+        let jobs = (JOBS.iter().zip(&words[..JOBS.len()]))
             .filter(|(_, value)| **value == "true")
             .map(|((job, _), _)| job.to_string())
             .collect();
-        let paths = words[5..].iter().map(|path| path.to_string()).collect();
-        Some((words[4].to_string(), jobs, paths))
+        let paths = (words[JOBS.len() + 1..].iter())
+            .map(|path| path.to_string())
+            .collect();
+        Some((words[JOBS.len()].to_string(), jobs, paths))
     });
     cases.collect()
 }
@@ -252,7 +259,7 @@ fn affected(root: &Path, case: &str, paths: &[String]) -> (Vec<String>, Vec<Stri
 }
 
 #[test]
-fn this_repository_describes_its_six_subsystems() {
+fn this_repository_describes_its_seven_subsystems() {
     let found: Vec<(String, String)> = (components().iter())
         .map(|c| (c.name().to_string(), c.dir.clone()))
         .collect();
@@ -261,6 +268,7 @@ fn this_repository_describes_its_six_subsystems() {
         (CLI, "crates/atelier-cli"),
         (CORE, "crates/atelier-core"),
         (DESK_SERVER, "crates/atelier-desk"),
+        (TS, "ts"),
         (DESK, "desk"),
         (EXTENSION, "t3-extension"),
     ];
@@ -340,7 +348,8 @@ fn a_file_moved_out_of_a_crate_still_touches_that_crate() {
     let run = atelier(&root, "t1", &["affected", "main", "HEAD"]);
     assert_eq!(run.code, 0, "{}", run.stderr);
     assert!(
-        (run.stdout).contains("\nComponents: atelier-cli, atelier-core, atelier-desk\n"),
+        (run.stdout)
+            .contains("\nComponents: atelier-cli, atelier-core, atelier-desk, atelier-ts\n"),
         "{}",
         run.stdout
     );
@@ -388,7 +397,7 @@ fn the_brief_gives_each_touched_subsystems_own_guidance_and_documents() {
             "crates/atelier-core/src/repo.rs",
         ],
     );
-    let names = [CLI, CORE, DESK_SERVER, DESK, EXTENSION];
+    let names = [CLI, CORE, DESK_SERVER, TS, DESK, EXTENSION];
     assert_eq!(listed(&brief), names, "{brief}");
     let base = git(&root, &["rev-parse", "main"]);
     for component in components().iter().filter(|c| names.contains(&c.name())) {

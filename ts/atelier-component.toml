@@ -1,0 +1,35 @@
+schema_version = 3
+name = "atelier-ts"
+description = "The TypeScript replacement for atelier and the Desk's server (mission atelier-lbf7): the shared model, the CLI, delivery, workflows and the Desk service"
+lifecycle = "production"
+# Its typecheck reads the Desk's API types in desk/src/api/ and the fields
+# only its Desk service sends in desk/src/served.ts, and its build
+# embeds the skill in skills/agent-factory/. Its CI job runs Pi's extension's
+# tests against the `status --json` it builds, and its parity test compares
+# it with the Rust atelier built from crates/. A test runs the merge checks
+# of .atelier/config.toml. scripts/ci-jobs.sh routes the ts job by the same
+# paths.
+#
+# No merge check of its own: the root checks of .atelier/config.toml install
+# ts/ from its lockfile and typecheck it on every item's merge, and while the
+# installed atelier reads only `run` there they cannot be scoped to ts/.
+watch = [
+    "skills/agent-factory/**",
+    "desk/src/api/**",
+    "desk/src/served.ts",
+    "pi-extension/**",
+    "crates/**",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    ".atelier/config.toml",
+]
+
+[review]
+guidance = """
+It replaces the installed atelier and atelier-desk at cutover (atelier-k2if), and every record \
+write and merge will then go through it. Weigh a guard that passes what it should refuse, a record \
+read or written wrong, and a refusal that names the wrong resolver over wording. Records are written \
+only by @atelier/core; clients read its values and never interpret records themselves. A change \
+in behavior from the Rust tool is either tested and listed in README.md or a defect."""
+docs = ["README.md"]

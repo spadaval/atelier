@@ -28,6 +28,7 @@ jobs:
       desk: ${{ steps.jobs.outputs.desk }}
       extension: ${{ steps.jobs.outputs.extension }}
       evals: ${{ steps.jobs.outputs.evals }}
+      ts: ${{ steps.jobs.outputs.ts }}
     env:
       BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
@@ -69,14 +70,11 @@ jobs:
   # The TypeScript reader in ts/ (mission atelier-lbf7): a frozen Bun
   # install, the type check, its tests and the compiled executable, from a
   # fresh checkout. Its parity test compares the reader with the Rust
-  # `atelier` built from this commit on synthetic repositories.
-  # Stopgap: it rides the `rust` route of scripts/ci-jobs.sh, which already
-  # fires for every non-Markdown change under ts/ and for every crate change
-  # the parity test depends on. ts/ has no component descriptor or route of
-  # its own yet, so a ts/-only change also runs the Rust job.
+  # `atelier` built from this commit on synthetic repositories, so a change
+  # to the crates runs it too; scripts/ci-jobs.sh names its paths.
   ts:
     needs: changes
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
