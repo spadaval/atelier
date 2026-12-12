@@ -227,11 +227,11 @@ install followed by `bun run typecheck`. They run on the merged tree, which has
 no `node_modules`, so each installs from the lockfile itself.
 `packages/delivery/test/repository-checks.test.ts` runs them on a copy of this
 checkout and on a mismatched manifest, a missing lockfile and type errors. The
-Cargo checks that stood beside them fail in a tree without `Cargo.toml`, so
+Cargo checks that stood beside them failed in a tree without `Cargo.toml`, so
 atelier-nuag dropped them from `config.toml` in a merge of its own while the
-workspace was still there; atelier-zsqd then removes the workspace in a later
-merge, which the base's Bun checks alone judge. Until then CI's Rust job runs
-`cargo fmt -- --check`.
+Rust workspace was still there, and atelier-zsqd then removed the workspace
+and CI's Rust job in a later merge, which the base's Bun checks alone
+judged.
 
 ## The shared contract
 
