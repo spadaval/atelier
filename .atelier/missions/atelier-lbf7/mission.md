@@ -38,4 +38,9 @@ The lead can simplify or remove tracker mechanics, reorganize packages and revis
 
 No autonomous agent launcher, generic workflow language or new item taxonomy is required. Do not deploy, tag a release, replace installed host tools, migrate other repositories or publish private conversations. Ordinary reviewed Atelier branches and pull requests in this project are in scope.
 
+## Plan responses
+
+- 1-ir6t.1: fixed in b015c6221f715d86aac32596bde7906302ce67c7
+- 1-ir6t.2: fixed in b015c6221f715d86aac32596bde7906302ce67c7
+
 ## Result
