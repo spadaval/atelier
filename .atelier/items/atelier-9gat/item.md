@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9gat
 title: Run Desk on the shared TypeScript model and preserve T3 integration
-status: in_review
+status: changes_requested
 mission: atelier-lbf7
 labels: []
 priority: medium
