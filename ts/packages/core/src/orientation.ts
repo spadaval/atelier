@@ -31,7 +31,7 @@ import { type GoAheadCheck, type PlanStanding, proposalStanding } from "./standi
 
 export const ORIENTATION_SCHEMA = "atelier.orientation"
 /** Bumped on any change a client could notice. */
-export const ORIENTATION_VERSION = 5
+export const ORIENTATION_VERSION = 6
 
 /** Why an open item can or cannot start, in the order they are checked. */
 export type Readiness = "startable" | "needs human" | "blocked" | "mission inactive" | "proposed" | "branch exists"
@@ -148,11 +148,30 @@ export interface Planned {
   readonly standing: PlanStanding
 }
 
+/**
+ * Where the guidance for each role the caller holds is, as commands to run as
+ * printed; `seat` is `unassigned` for a caller that holds nothing. The model
+ * does not read the workflow, so `Work.orient` leaves it null and the client
+ * that reads the policy (`atelier-next status`) fills it in. A policy that
+ * cannot be read is an `error`, never a failed orientation.
+ */
+export type OrientationGuidance =
+  | { readonly workflow: string; readonly from: string; readonly seats: readonly { readonly seat: string; readonly id: string | null; readonly commands: readonly string[] }[] }
+  | { readonly error: string }
+
 export interface Orientation {
   readonly schema: typeof ORIENTATION_SCHEMA
   readonly version: typeof ORIENTATION_VERSION
   readonly caller: string
   readonly repository: { readonly root: string; readonly slug: string; readonly base: string; readonly baseTip: string; readonly branches: boolean }
+  /**
+   * The checkout the caller runs in: its branch, and the record that branch
+   * belongs to by the configured prefix (`Work.ofBranch`). Null where no
+   * checkout was read (`--at`, a Work without a session).
+   */
+  readonly checkout: { readonly branch: string | null; readonly record: BranchRecord | null } | null
+  /** Guidance pointers for the caller's roles; null where no client filled them in. */
+  readonly guidance: OrientationGuidance | null
   /** Items the caller holds as implementer. */
   readonly held: readonly Entry[]
   /** Items in review whose round's review file the caller holds. */
@@ -437,7 +456,8 @@ export class Work {
     }
   }
 
-  orient(caller: string): Orientation {
+  /** What `caller` holds and can do, read from `checkout` when the caller's checkout is known. */
+  orient(caller: string, checkout?: { readonly branch: string | null }): Orientation {
     const entries = this.items.map((i) => this.entry(i.dir.item.id, caller)!)
     const base = entries.filter((e) => !e.proposed)
     const open = base.filter((e) => e.status === "open")
@@ -454,6 +474,8 @@ export class Work {
         baseTip: this.view.baseTip,
         branches: this.view.branches,
       },
+      checkout: checkout ? { branch: checkout.branch, record: this.ofBranch(checkout.branch) ?? null } : null,
+      guidance: null,
       held: base.filter((e) => e.holds && STARTED.includes(e.status)).sort((a, b) => cmp(a.id, b.id)),
       reviewing: base.filter((e) => e.role === "reviewer"),
       reviewingPlans: this.missions

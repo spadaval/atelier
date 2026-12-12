@@ -13,10 +13,45 @@ const cli = (...args: string[]) => Effect.runPromise(run([...args, "--repo", f.d
 test("status --json is the versioned orientation for the caller", async () => {
   const { out, code } = await cli("status", "--json")
   const o = JSON.parse(out)
-  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 5, "me", 0])
+  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 6, "me", 0])
   expect(o.held.map((e: { id: string }) => e.id)).toEqual(["t-b"])
   expect(o.startable.map((e: { id: string }) => e.id)).toEqual(["t-a"])
   expect(o.problems.length).toBe(1)
+})
+
+test("status --json names the checkout's record by the branch prefix and carries the guidance status prints, as runnable commands", async () => {
+  const g = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+  try {
+    g.item("t-a").commit()
+    g.onBranch("x/t-a", (x) => x.item("t-a", { status: "building", implementers: ["me"] }))
+    const at = (...args: string[]) => Effect.runPromise(run([...args, "--repo", g.dir], { T3CODE_THREAD_ID: "me" }))
+    const onBase = JSON.parse((await at("status", "--json")).out)
+    expect(onBase.checkout).toEqual({ branch: "master", record: null })
+    g.git("checkout", "-q", "x/t-a")
+    const o = JSON.parse((await at("status", "--json")).out)
+    expect(o.checkout).toEqual({ branch: "x/t-a", record: { kind: "item", id: "t-a" } })
+    expect(o.guidance.workflow).toBe("default")
+    expect(o.guidance.seats.map((p: { seat: string; id: string | null }) => [p.seat, p.id])).toEqual([["implementer", "t-a"]])
+    const commands: string[] = o.guidance.seats[0].commands
+    expect(commands.length).toBeGreaterThan(0)
+    // The text prints the same commands, and each runs as printed.
+    const text = (await at("status")).out.split("\n")
+    const under = text.indexOf("  As implementer of t-a:")
+    expect(text.slice(under + 1, under + 1 + commands.length).map((l) => l.trim())).toEqual(commands)
+    for (const c of commands) {
+      const [bin, ...args] = c.split(" ")
+      expect(bin).toBe("atelier-next")
+      expect((await at(...args)).code).toBe(0)
+    }
+    // A workflow the caller chose is kept in each command.
+    const chosen = JSON.parse((await at("status", "--json", "--workflow", "latest")).out)
+    expect(chosen.guidance.seats[0].commands.every((c: string) => c.endsWith(" --workflow latest"))).toBe(true)
+    // One revision has no checkout and reads no policy.
+    const past = JSON.parse((await at("status", "--json", "--at", "master")).out)
+    expect([past.checkout, past.guidance]).toEqual([null, null])
+  } finally {
+    g.dispose()
+  }
 })
 
 test("status text names what the caller holds and its next command", async () => {

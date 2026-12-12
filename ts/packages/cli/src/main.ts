@@ -47,7 +47,7 @@ import {
   verdict,
 } from "@atelier/core"
 import { render } from "./render.ts"
-import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, pointerLines, runWorkflow } from "./workflow.ts"
+import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
 
 const HELP = `atelier-next: Atelier's work from Git, and the commands that change it.
@@ -204,13 +204,14 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         const a = yield* authorizePlan(s, args[0]!)
         return { out: print(a, () => render.authorization(a)), code: a.authorized ? 0 : 1 }
       }
-      const r = yield* read(command, args, s.work, caller, values.done, print, usage)
-      // Beside each role status names, where its guidance is.
-      if (command === "status" && !values.json) {
-        const more = yield* pointerLines(s, seats(s.work.orient(caller)), values.workflow)
-        return more.length ? { ...r, out: `${r.out}\n${more.join("\n")}` } : r
+      // Status reads the caller's checkout, and beside each role it names, where its guidance is.
+      if (command === "status") {
+        yield* usage(0)
+        const plain = s.work.orient(caller, s.checkout)
+        const o: Orientation = { ...plain, guidance: yield* guidancePointers(s, seats(plain), values.workflow) }
+        return { out: print(o, () => [render.status(o), ...renderGuidance(o.guidance)].join("\n")), code: 0 }
       }
-      return r
+      return yield* read(command, args, s.work, caller, values.done, print, usage)
     }
 
     const answer = (): Answer | undefined =>
