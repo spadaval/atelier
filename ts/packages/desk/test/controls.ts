@@ -25,6 +25,18 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["an action with no forge writes", "src/act.ts", "  at.writes\n    ? null\n    : refused(", "  true\n    ? null\n    : refused("],
   ["a plan's branch on the forge", "src/act.ts", "if (proposed && !(await gitOr(", "if (false && !(await gitOr("],
   ["a plan merged since the fetch, on a stop", "src/act.ts", "if (unagreed(there) !== proposed)", "if (false)"],
+  ["a stop's push leased on the tip read", "../delivery/src/writes.ts", "`--force-with-lease=refs/heads/${branch}:${from ?? \"\"}`, ", ""],
+  ["a stop's push only of a descendant", "../delivery/src/writes.ts", "if (from && !(yield* git.isAncestor(from, commit)))", "if (false)"],
+  ["finishing a stop whose pull request is open", "src/act.ts", 'if (m.dir.mission.status === "dropped" && !m.located.base && at.remote && at.writes) return finish(', "if (false) return finish("],
+  ["finishing only a drop the forge holds", "src/act.ts", 'if (!there || there.located.base || there.dir.mission.status !== "dropped" || !(await trackForge(clone, remote, own)))', "if (!there)"],
+  ["no finish without an open pull request", "src/act.ts", "if (number === null) return refused(`Mission ${id} is stopped already", "if (false) return refused(`Mission ${id} is stopped already"],
+  ["a plan merged before the close", "src/act.ts", "if (number === null && (await merged()))", "if (false)"],
+  ["a plan merged before the push", "src/act.ts", "    if (await merged())\n", "    if (false)\n"],
+  ["the forge named by the configured URL", "src/act.ts", '["config", "--get", `remote.${remote}.url`]', '["remote", "get-url", "--end-of-options", remote]'],
+  ["the served repository's URL rewrites in the clone", "src/act.ts", '    if (nl > 0) await git(clone, ["config", "--local", "--add"', '    if (false) await git(clone, ["config", "--local", "--add"'],
+  ["the gh failure names the command", "src/act.ts", "The stop is published once it is closed. ${closeCommand(written.branch, close)}", "The stop is published once it is closed."],
+  ["a push with no one to answer it", "../delivery/src/writes.ts", "`${commit}:refs/heads/${branch}`], undefined, unattended())", "`${commit}:refs/heads/${branch}`])"],
+  ["the finishing command's literal comment", "src/act.ts", "`'${text.replaceAll(\"'\", `'\\\\''`)}'`", "JSON.stringify(text)"],
   ["a go-ahead's words on one line", "src/act.ts", "if (!oneLine(direction)) return refused(", "if (false) return refused("],
   ["a go-ahead's commit", "src/act.ts", "if (!/^[0-9a-f]{40}$/.test(commit)) return refused(", "if (false) return refused("],
   ["a go-ahead for an unknown plan", "src/act.ts", "if (!m || at.session.work.item(id)) return refused(`No plan", "if (false) return refused(`No plan"],
@@ -83,7 +95,8 @@ for (const [name, rel, guarded, removed] of guards) {
   writeFileSync(file, text.replace(guarded, removed))
   let failed: boolean
   try {
-    failed = Bun.spawnSync(["bun", "test", "test/"], { cwd: here, stdout: "ignore", stderr: "ignore" }).exitCode !== 0
+    // One failing test is enough to catch a guard, so the run stops there; the whole suite per guard outgrows CI's time limit.
+    failed = Bun.spawnSync(["bun", "test", "--bail", "test/"], { cwd: here, stdout: "ignore", stderr: "ignore" }).exitCode !== 0
   } finally {
     writeFileSync(file, text)
   }

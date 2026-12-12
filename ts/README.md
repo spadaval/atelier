@@ -1133,7 +1133,7 @@ service until atelier-k2if. It serves every `GET` route of
 `desk/src/api/`, which its code type-checks against, with T3 Code's threads
 joined to them, and starts planning sessions (`POST /api/sessions`).
 `POST /api/action` stops a mission and records the human's go-ahead for a
-proposed plan (below); publishing them to the forge is atelier-femt's.
+proposed plan (below), and publishes both to the forge.
 
 Build it and run it with the Rust service's configuration file:
 
@@ -1199,10 +1199,14 @@ requests, the answers and what each writes. In short:
   change's served standing (atelier-uzmq) carries the `head` the go-ahead
   would be for, beside where its go-ahead stands and what it still owes.
 - Each runs in the Desk's own clone, fetched from the forge first, never in
-  a served checkout, and is published through `ForgeWrites` (`src/forge.ts`):
-  a push without force, and for a stopped plan its pull request closed.
-  `GitHubForge` has no writes until atelier-femt, so the service refuses
-  both actions, changing nothing, and the page offers neither.
+  a served checkout, and is published through `ForgeWrites`, which
+  delivery implements on its forge adapter (`forgeWrites`,
+  `packages/delivery/src/writes.ts`, atelier-femt): a push leased on the tip
+  the clone read, which never forces, and for a stopped plan its open pull
+  request closed through core's `GitHubForge` with the caller and reason. A
+  stop that pushed and could not close names the `gh pr close` command that
+  finishes it; sent again, it reads the forge and closes the pull request
+  of a drop the forge holds. Nothing records what an action meant to do.
 - The Desk's sessions run as core's `human`; a go-ahead names the
   configured `caller` as whose direction it is, with no relay. No identity
   is read from a request.
@@ -1239,9 +1243,15 @@ Where it differs from the Rust service on purpose:
   `clientRequestId` uses a high-resolution clock rather than nanoseconds
   since the epoch.
 - `can_stop` is true for an agreed mission as well as a proposed plan,
-  where the service can publish (atelier-c63p); until atelier-femt gives it
-  forge writes it is always false, and `stop_commands` still say how to
-  stop a mission by hand.
+  where the service can publish (atelier-c63p), and the Desk pushes the
+  agreed mission's backlog branch; `stop_commands` still say how to stop a
+  mission by hand.
+- Its pushes are leased on the tip the clone read, so a branch that moved
+  back or appeared on the forge refuses them too, where the Rust service's
+  plain push lets a fast-forward through. It closes a pull request by number
+  on the repository the remote's URL names, and a stop sent again finishes
+  a stop whose pull request is still open, where the Rust service refuses a
+  plan dropped already.
 - A refused action's answer also carries core's `conditions`, a proposed
   plan's page `can_authorize`, and a plan change's standing the `head` its
   go-ahead would be for; the Rust service gives none of these.
@@ -1280,6 +1290,5 @@ the procedure says to count by hand.
 A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a
-blind checkout. The Desk service's actions, T3 Code threads and news
-belong to atelier-femt (publishing to the forge) and atelier-78a5;
-answering a needs-human question from the Desk is atelier-r56m's.
+blind checkout. Answering a needs-human question from the Desk is
+atelier-r56m's.

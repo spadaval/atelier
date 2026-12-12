@@ -1268,9 +1268,9 @@ forge's tip. Core's write then moves that ref only.
 with `Dropped: <reason>` first in its Result:
 
 - a proposed plan on its own branch, which must be on the forge remote as
-  the served repository last fetched it. It is pushed without force, and
-  its pull request closed with the comment `Stopped from the Desk by
-  <caller>: <reason>`;
+  the served repository last fetched it. It is pushed, and its open pull
+  request into the base closed with the comment `Stopped from the Desk by
+  <caller>: <reason>` (`gh pr close <number> --repo <host>/<owner>/<repo>`);
 - an agreed mission on the backlog branch `backlog/drop-<id>`, made at the
   forge's base, or at the forge's copy of that branch when it has one. It is
   pushed without force. Landing it is delivery's (atelier-2463), and the
@@ -1279,7 +1279,35 @@ with `Dropped: <reason>` first in its Result:
 
 A plan that merged since the served repository last fetched reads as agreed
 in the clone, and its stop is refused: the page the human acted on said
-proposed. The mission page's `can_stop` is true for a proposed plan on the
+proposed. A plan that merges on the forge after the clone read it is caught
+after the push: a merge that deleted the branch makes the push lose its
+lease, and one that kept it leaves no open pull request, so the answer is
+`500` saying the plan merged and, in the second case, that the drop waits on
+the branch as an agreed mission's stop.
+
+Every push is leased: `git push --force-with-lease=refs/heads/<branch>:<tip>`
+on the tip the clone read, or on the branch being absent for a new backlog
+branch, of a commit that descends from that tip, which is checked first. So
+it never forces, and a branch that moved on the forge in any direction since
+the clone fetched it, or appeared there, refuses the push and changes
+nothing. The forge's writes are delivery's `forgeWrites`
+(`ts/packages/delivery/src/writes.ts`), on core's `GitHubForge` with the
+configured `gh`. The repository on GitHub is the one the forge remote's URL
+names as the served repository configures it; the clone takes that URL and
+the served repository's own `url.<base>.insteadOf` and `pushInsteadOf`
+rewrites, so it reaches the remote the same way.
+
+The Desk keeps no record of what a stop meant to do. A stop that pushed the
+drop and could not close the pull request answers `done`, naming the error
+and the command that finishes it, `gh pr close '<branch>' --comment '<comment>'`, each quoted as one literal shell argument,
+and the page shows `stop_pending`. Sent again, a stop of a plan the served
+repository reads as dropped on its own branch reads the forge again: when
+the forge's copy of the branch holds the drop and the plan is not on the
+base, it closes the open pull request with this stop's caller and reason;
+with no open pull request it is refused as stopped already, and when the
+forge's branch no longer holds the drop it is refused. A stop killed before
+its push left only a commit in the clone, which the next action's fetch
+discards. The mission page's `can_stop` is true for a proposed plan on the
 forge remote and for an agreed mission, where the service has forge writes.
 
 **`authorize`** records the human's go-ahead with core's `recordGoAhead`
@@ -1310,23 +1338,33 @@ offers no go-ahead.
 The answer is the `ActionResponse` above. A refusal by core's operation
 carries `conditions` too, core's `Condition` values whole, with `rules`
 their messages. A refusal changes nothing: neither the forge, the served
-repository's refs nor its checkout. A push the forge refuses, as when the
-branch moved there after the clone fetched it, is `500`: the commit is in
-the Desk's clone only, nothing is published, and the next action starts
-from the forge again. Stopping the service refuses a new action with 503
+repository's refs nor its checkout. A push the forge refuses, or one that
+loses its lease, is `500`: the commit is in the Desk's clone only, nothing is
+published, and the next action starts from the forge again. Stopping the service refuses a new action with 503
 and waits for each it accepted to answer, as for `POST /api/sessions`.
 
-Until atelier-femt implements `ForgeWrites` on delivery's forge adapter,
-the service has none: `can_stop` and `can_authorize` are false,
-and an action is refused, changing nothing.
+A Desk built without forge writes (only tests build one) has `can_stop`
+and `can_authorize` false and refuses every action, changing nothing.
 
 What each writes:
 
 | Action | Operation | Branch | Record | Forge |
 | --- | --- | --- | --- | --- |
-| `stop`, proposed plan | `drop` | the plan's, `<id>` | `mission.md`: `status: dropped`, `Dropped: <reason>` first under `## Result` | push; close its pull request |
-| `stop`, agreed mission | `drop` | `backlog/drop-<id>` | the same | push |
-| `authorize` | `recordGoAhead` | the plan's, `<id>` | `mission.md`: one line under `## Authorization` | push |
+| `stop`, proposed plan | `drop` | the plan's, `<id>` | `mission.md`: `status: dropped`, `Dropped: <reason>` first under `## Result` | leased push; close its pull request |
+| `stop`, plan already dropped on its branch | none | none | none | close its open pull request |
+| `stop`, agreed mission | `drop` | `backlog/drop-<id>` | the same | leased push |
+| `authorize` | `recordGoAhead` | the plan's, `<id>` | `mission.md`: one line under `## Authorization` | leased push |
+
+`ts/packages/desk/test/stop-forge.test.ts` runs the stop through `POST
+/api/action` with these writes on a controlled `gh` transport over a local
+bare remote (`FakeGitHub`), from the request to the remote branch and the
+closed pull request, with the page `stopped` only once the action's own
+fetch reads a list with the drop fetched. It covers a push the remote
+refuses, a lost lease on a rewound plan branch and on a backlog branch that
+appeared, a branch with no pull request, a `gh` failure and the stop sent
+again, a plan merged on the forge with its branch deleted or kept, and a
+finish refused once the forge no longer holds the drop. `desk/live/action-is-a-record.ts
+--next` runs the same stop through the built app against `atelier-desk-next`.
 
 ### `POST /api/sessions`
 
