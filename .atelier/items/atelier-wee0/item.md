@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wee0
 title: Port component-scoped merge checks to the new CLI as the Rust tool behaves now
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -53,7 +53,7 @@ A repository with `components = true` now gets the Rust tool's diff-scoped compo
   - Only an item's branch runs checks.
   - `passChecks` reads the reason against every identity of the merge.
   - The message lists checks that did not run and components that are gone. `Merged` gains `gone`, and `CheckOutcome` gains `setup` and `notRun`.
-- `ts/packages/core/src/git.ts`: `changedPaths` adds `--ignore-submodules=none`, as Rust's `diff_paths` does. A `.gitmodules` `ignore = all` or a local `diff.ignoreSubmodules` could otherwise hide a submodule pointer from selection, and from `branchChanges`' code rule.
+- `ts/packages/core/src/git.ts`: its strict path decoder keeps a leading U+FEFF, which in a file name is part of the name (1-hxre.2). `changedPaths` adds `--ignore-submodules=none`, as Rust's `diff_paths` does. A `.gitmodules` `ignore = all` or a local `diff.ignoreSubmodules` could otherwise hide a submodule pointer from selection, and from `branchChanges`' code rule.
 - `ts/README.md`: a "Component checks" section with the behaviour and the differences listed below.
 - Filed atelier-2k5x, blocked by this item, for the parts not ported here: descriptor validation in `check` and the pre-commit hook, and the forecast in `status` and `affected`.
 
@@ -68,7 +68,7 @@ Where Rust reads the merged tree's descriptors, this port does the same, unchang
 
 ### Evidence
 
-Run in `ts/` after merging master at 5a7f0d9c2: `bun run typecheck` passes, and `bun test` gives 371 pass, 3 skip, 0 fail. Two of the skips are the new Rust parity tests, which need `ATELIER_BASELINE`; the installed atelier here is 0.10.0, which has no `affected`. `atelier check` exits 0.
+Run in `ts/` after merging master again for round 2: `bun run typecheck` passes, and `bun test` gives 374 pass, 3 skip, 0 fail. Two of the skips are the new Rust parity tests, which need `ATELIER_BASELINE`; the installed atelier here is 0.10.0, which has no `affected`. `atelier check` exits 0.
 
 1. Ported Rust tests.
    - `test/components.test.ts` holds every test in `components/tests.rs` except the cache's JSON round trip, since no cache is ported. It also holds every test in `atelier-core/tests/selection.rs`, using `changedPaths` and `select` where Rust has `forecast`; forecasting is atelier-2k5x's.
@@ -90,7 +90,7 @@ Run in `ts/` after merging master at 5a7f0d9c2: `bun run typecheck` passes, and 
      - a reason naming `echo ui:tests` not passing `ui:tests`;
      - a missing or linked-out `cwd`;
      - a submodule pointer that `.gitmodules` and `diff.ignoreSubmodules` hide.
-2. Negative controls. A script removed each of 33 guards in turn and ran both new test files, and each removal failed at least one test. The guards:
+2. Negative controls. A script removed each of 35 guards in turn (33 in round 1, plus the two round-1 findings' fixes) and ran both new test files, and each removal failed at least one test. The guards:
    - validating the merged tree on every merge, both in `select` and in `merge`;
    - invalid base descriptors;
    - reading the base descriptors and the `components` setting at the base tip, and honouring the setting;
@@ -104,6 +104,7 @@ Run in `ts/` after merging master at 5a7f0d9c2: `bun run typecheck` passes, and 
    - setup running first, a failed setup stopping its checks, and not-run checks not counted as failures;
    - reading the reason against every identity;
    - `--ignore-submodules=none`;
+   - refusing a floating-point `schema_version` (1-hxre.1) and keeping a leading U+FEFF in path names (1-hxre.2);
    - and four glob rules: an unclosed class, `*` staying within a segment, byte-wise matching, and `./` or a trailing `/`.
 
    One guard has no control: the shared-name refusal inside `merging`. It cannot be reached when the merged tree validates, in Rust as well as here, and it is kept as Rust keeps it.
@@ -123,3 +124,8 @@ These are also in `ts/README.md`:
 - I checked the glob port against globset's source by hand. The parity test against the Rust binary runs only in CI. If it finds a difference, I will fix it before merging.
 - This repository keeps `components` off (atelier-oz72). The new code runs here only as validation of the merged tree's descriptors, which all pass.
 - The change is about 1,000 lines of source and README plus 950 lines of tests. I kept it as one slice, since selection, running and the merge wiring are reviewed together. The non-merge readers went to atelier-2k5x.
+
+### Responses
+
+- 1-hxre.1: fixed in 44b722fec25e92f1d90ef07240c1f5b08deaf59b
+- 1-hxre.2: fixed in 44b722fec25e92f1d90ef07240c1f5b08deaf59b
