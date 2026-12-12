@@ -15,6 +15,7 @@ blocked_by:
 - atelier-00p7
 - atelier-65c9
 - atelier-szn3
+- atelier-wee0
 implementers: []
 ready: null
 trivial: null
