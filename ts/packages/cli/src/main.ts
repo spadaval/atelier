@@ -37,6 +37,7 @@ import {
   verdict,
 } from "@atelier/core"
 import { render } from "./render.ts"
+import { WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, runWorkflow } from "./workflow.ts"
 
 const HELP = `atelier-next: Atelier's work from Git, and the commands that change it.
 
@@ -65,6 +66,8 @@ Changing (each commits to one branch and pushes nothing):
                                  answer one finding
   close <ID> ["<result>"] [--branch B]
                                  close an agreed mission, or an open item with its result
+
+${WORKFLOW_HELP}
 
 Options:
   --repo DIR       a checkout of the repository (default: the current directory)
@@ -116,13 +119,17 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             "not-built": { type: "string" },
             declined: { type: "string" },
             on: { type: "string" },
+            workflow: { type: "string" },
+            details: { type: "boolean", default: false },
+            revoke: { type: "boolean", default: false },
+            verdict: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
     })
     if (values.help) return { out: HELP, code: 0 }
     const [command = "status", ...args] = positionals
-    if (!READS.includes(command) && !WRITES.includes(command)) return yield* Effect.fail(new UsageError(HELP))
+    if (!READS.includes(command) && !WRITES.includes(command) && !WORKFLOW_COMMANDS.includes(command)) return yield* Effect.fail(new UsageError(HELP))
     const caller = values.thread ?? identity(env)
     if (!readable(caller)) return yield* Effect.fail(new UsageError(`the identity \`${caller}\` cannot be named in a record: one line with no \`: \``))
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
@@ -133,6 +140,8 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       return yield* read(command, args, new Work(view), caller, values.done, print, usage)
     }
     const s: Session = yield* openSession(values.repo, caller)
+    if (WORKFLOW_COMMANDS.includes(command))
+      return yield* runWorkflow(command, args, values, s, env, print).pipe(Effect.mapError((e) => (e instanceof WorkflowUsage ? new UsageError(e.message) : e)))
     if (READS.includes(command) && !(command === "authorize" && (values.from !== undefined || values.direction !== undefined))) {
       if (command === "gate") {
         yield* usage(1)
@@ -225,7 +234,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     const r = yield* Effect.result(op)
     if (r._tag === "Success") {
       const d = r.success
-      return { out: print(d, () => [d.said, d.written ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.` : "", d.task ? `Task: ${d.task}` : ""].filter(Boolean).join("\n")), code: 0 }
+      return { out: print(d, () => [d.said, d.written ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.` : "", d.task ? `Task: ${d.task}` : "", command === "review" ? `Brief: atelier-next brief ${d.id}` : ""].filter(Boolean).join("\n")), code: 0 }
     }
     const e = r.failure
     if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
