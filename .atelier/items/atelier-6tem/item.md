@@ -76,3 +76,11 @@ In `ts/`, with `ATELIER_BASELINE` set to a Rust 0.11.0 debug build of this repos
 ### Questions
 
 - Should the human also be able to override on items in a mission that has a lead? I allowed it, matching the actor rule that `set` and `drop` already use.
+
+### Round 1
+
+- 1-52eg.1: a mission's `close` let only its lead or a planner through, so the human never reached the override. The human now passes that guard too, and `overridden` still refuses an empty reason. The "passes a mission's close" test closes a blocked mission as the human with a reason, asserting both trailers, and is refused with no reason or a blank one. Removing the guard change fails that test.
+
+### Responses
+
+- 1-52eg.1: fixed in 4de667cc6587e813fdecd6417f8705c810edcea4
