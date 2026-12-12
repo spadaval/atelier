@@ -100,8 +100,10 @@ export class Desk {
   /** Each repository's remote and whether its forge is GitHub's, as last read. */
   private readonly remotes = new Map<string, { remote: string | null; github: boolean }>()
   private readonly checks = new Map<string, { at: number; value: Api.ChecksResponse }>()
-  /** Planning sessions still starting, each holding an operating token until it ends. */
-  private readonly launching = new Set<Promise<unknown>>()
+  /** Session requests not yet answered, from the moment each arrives: any of them may still issue and revoke an operating token. */
+  private readonly sessions = new Set<Promise<Response>>()
+  /** Set by `close`, after which no session request is accepted. */
+  private closing = false
 
   constructor(
     readonly config: Config,
@@ -323,14 +325,26 @@ export class Desk {
       return json(403, { error: `Only the Desk's own app may act: a request needs the header ${APP_HEADER}: 1, and an Origin, when it has one, that this Desk answers to.` })
     if (request.method !== "POST") return json(405, { error: "Method Not Allowed." }, { allow: "POST" })
     if (path === "/api/sessions") {
+      // Tracked before its first await, so `close` waits for every request it may have to revoke a token for.
+      if (this.closing) return json(503, { error: "The Desk is stopping: nothing was started." })
+      const answered = this.answerSession(request)
+      this.sessions.add(answered)
       try {
-        return json(200, await this.session(await request.json().catch(() => null)))
-      } catch (e) {
-        if (e instanceof Failure) return json(e.status, { error: e.message })
-        return json(500, { error: e instanceof Error ? e.message : String(e) })
+        return await answered
+      } finally {
+        this.sessions.delete(answered)
       }
     }
     return json(501, { error: "Stopping a plan from the Desk on this service is atelier-c63p's, which has not landed: nothing changed. The Rust atelier-desk still does it." })
+  }
+
+  private async answerSession(request: Request): Promise<Response> {
+    try {
+      return json(200, await this.session(await request.json().catch(() => null)))
+    } catch (e) {
+      if (e instanceof Failure) return json(e.status, { error: e.message })
+      return json(500, { error: e instanceof Error ? e.message : String(e) })
+    }
   }
 
   /** `POST /api/sessions`: a planning session for a mission, as a new T3 Code thread in the repository's T3 project. */
@@ -339,23 +353,18 @@ export class Desk {
     if (typeof b?.repo !== "string" || typeof b.mission !== "string") throw new Failure(422, "A session request is {repo, mission}, both strings.")
     checkId(b.mission)
     const page = await this.mission(b.repo, b.mission)
-    const started = startSession(this.config.t3, this.threads, this.served(b.repo), b.repo, b.mission, page.mission.title)
-    this.launching.add(started)
-    try {
-      return await started
-    } finally {
-      this.launching.delete(started)
-    }
+    return startSession(this.config.t3, this.threads, this.served(b.repo), b.repo, b.mission, page.mission.title)
   }
 
   /**
-   * Revokes every T3 Code token the Desk holds: it waits for each planning
-   * session still starting, whose own `finally` revokes its operating token,
-   * then revokes the read token. Each launch is bounded by the client's time
-   * limits, so this ends.
+   * Revokes every T3 Code token the Desk holds. It refuses new session
+   * requests, waits until every one already accepted has answered (each
+   * revokes its own operating token in a `finally`), then revokes the read
+   * token. Each request is bounded by the client's time limits, so this ends.
    */
   async close(): Promise<void> {
-    await Promise.allSettled([...this.launching])
+    this.closing = true
+    while (this.sessions.size) await Promise.allSettled([...this.sessions])
     await this.threads.close()
   }
 

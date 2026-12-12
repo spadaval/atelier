@@ -370,6 +370,44 @@ describe("planning sessions", () => {
   })
 })
 
+describe("stopping", () => {
+  test("stopping waits for every session request already accepted, one launching and one still arriving, and refuses new ones, so every operating token is revoked first", async () => {
+    const t3 = standIn()
+    const f = project()
+    t3.projects = [{ id: "p-repo", workspaceRoot: f.dir, deletedAt: null }]
+    let release = () => {}
+    t3.launchGate = new Promise((r) => (release = r))
+    const d = desk([f.dir], t3)
+    const body = JSON.stringify({ repo: basename(f.dir), mission: "t-m1" })
+    const headers = { host: "localhost:3780", [APP_HEADER]: "1", "content-type": "application/json" }
+    // A reaches its launch and waits there.
+    const a = d.handle(new Request("http://localhost/api/sessions", { method: "POST", headers, body }))
+    for (let i = 0; i < 100 && !t3.log().includes(`issue ${OPERATE} sess-2`); i++) await Bun.sleep(20)
+    expect(t3.log()).toContain(`issue ${OPERATE} sess-2`)
+    // B is accepted, and its body has not arrived yet.
+    let send = (_: string) => {}
+    const stream = new ReadableStream<Uint8Array>({ start: (c) => void (send = (text) => (c.enqueue(new TextEncoder().encode(text)), c.close())) })
+    const b = d.handle(new Request("http://localhost/api/sessions", { method: "POST", headers, body: stream, duplex: "half" } as RequestInit))
+    await Bun.sleep(50)
+    let closed = false
+    const closing = d.close().then(() => void (closed = true))
+    const late = await post(d, "/api/sessions", { repo: basename(f.dir), mission: "t-m1" })
+    expect(late.status).toBe(503)
+    send(body)
+    for (let i = 0; i < 100 && !t3.log().includes(`issue ${OPERATE} sess-3`); i++) await Bun.sleep(20)
+    expect(t3.log()).toContain(`issue ${OPERATE} sess-3`)
+    expect(closed).toBe(false)
+    release()
+    await closing
+    // Every operating token issued was revoked before stopping finished.
+    const log = t3.log()
+    const issued = log.filter((l) => l.startsWith(`issue ${OPERATE}`)).map((l) => l.split(" ")[2])
+    expect(issued).toEqual(["sess-2", "sess-3"])
+    for (const sess of [...issued, "sess-1"]) expect(log).toContain(`revoke ${sess}`)
+    for (const r of [await a, await b]) answered.push(await r.text())
+  })
+})
+
 describe("the service", () => {
   test("run as a process, it polls T3 Code, logs no token, and revokes its token when stopped", async () => {
     const t3 = standIn()
