@@ -113,10 +113,26 @@ Neither was run in astromech: that repository is outside this one's reach.
 
 ## Rollback
 
-1. Take `<prefix>/bin` off PATH, or remove `<prefix>/bin/atelier` and
+Use one checkout of `e7d88f83a` for the clients and the Desk: it is the
+last commit whose Pi extension, T3 Code extension and Desk app read both
+the Rust and the Bun backends. From `694df136d` on they need the Bun
+backends: Pi's extension, given Rust 0.12.0, gets exit 2 from `status
+--json` and loses its standing, so its reviewer edit guard and record
+reminders stop; the T3 extension fails on a Rust Desk's item rows, which
+have no `decisions`.
+
+1. First, before either backend goes back, put the clients back:
+   - Pi: name that checkout's `pi-extension` in `~/.pi/agent/settings.json`
+     (`"extensions": ["<checkout of e7d88f83a>/pi-extension"]`, as its
+     `pi-extension/README.md` says), then restart Pi.
+   - T3 Code: from that checkout's `t3-extension/`, `pnpm install && pnpm
+     build`, then `python3 install.py`, which keeps the installed
+     `config.json` (its `t3-extension/README.md`, "Install"). Then reload T3
+     Code's scripts, or restart its injector (`stop`, then `launch`).
+2. Take `<prefix>/bin` off PATH, or remove `<prefix>/bin/atelier` and
    `atelier-desk`, in the same step as putting Rust 0.12.0 back first on
    PATH. Hooks need one of the two at every moment (above).
-2. In each clone, `atelier check` with the Rust tool should pass. The Bun
+3. In each clone, `atelier check` with the Rust tool should pass. The Bun
    tool writes the records the Rust tool reads, with three things to know:
    - Rust 0.10.0 and 0.11.0 refuse every item the Bun tool created, for its
      `## Ready for review` heading. Roll back to 0.12.0.
@@ -126,14 +142,14 @@ Neither was run in astromech: that repository is outside this one's reach.
    - A publish the Bun tool stopped part way leaves an ownership record the
      Rust tool refuses, and the other way round. Finish it with the tool that
      started it, or remove its checkout with `git worktree remove`.
-3. The Desk: reinstall the Rust service with `desk/service/install.sh` from
-   a checkout of `e7d88f83a`, the base just before atelier-43ls's merge.
+4. The Desk: reinstall the Rust service with `desk/service/install.sh` from
+   the checkout of `e7d88f83a`, the base just before atelier-43ls's merge.
    That is the last commit whose script builds the Rust `atelier-desk`, and
    its app still reads the Rust service's answers; later commits' scripts
    build the Bun service, and from `694df136d` the app and the T3 extension
    need the Bun service's facts. The Bun service's `work-next/` clones can
    then be deleted.
-4. To undo the change to this repository itself, revert atelier-zsqd's merge,
+5. To undo the change to this repository itself, revert atelier-zsqd's merge,
    which restores the workspace.
 
 ## Known limits
