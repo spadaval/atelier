@@ -56,6 +56,7 @@ import {
   readAt,
   refusal,
   refuseUnfinished,
+  takenFrom,
   validateRecord,
 } from "@atelier/core"
 import { Git, GitError, type PullRequest, pathNames } from "@atelier/core"
@@ -397,8 +398,6 @@ function fetchOwners(g: Git, remote: string, c: BranchChanges, prefix: string) {
 }
 
 const ITEM_PATH = /^\.atelier\/items\/([^/]+)\/item\.md$/
-/** The line `takeFinding` opens a taken item's Goal with. */
-const TAKEN_FROM = /^Taken from deferred finding ([^\s,]+), in (\S+):$/m
 const REVIEW_PATH = /^\.atelier\/(?:items|missions)\/[^/]+\/reviews\/([^/]+)\.md$/
 
 /**
@@ -423,9 +422,9 @@ function recordsKept(g: Git, baseTip: string, tree: string, changed: readonly { 
         }
       }
       // An item filed from a finding lands only with that finding taken into it: a take that lost a conflict leaves its item behind.
-      const from = after !== undefined && ITEM_PATH.test(path) && (yield* g.file(baseTip, path)) === undefined ? TAKEN_FROM.exec(after) : null
+      const from = after !== undefined && ITEM_PATH.test(path) && (yield* g.file(baseTip, path)) === undefined ? takenFrom(after) : null
       if (from) {
-        const [, finding, review] = from
+        const { finding, review } = from
         const number = Number(finding!.slice(finding!.lastIndexOf(".") + 1))
         const text = yield* g.file(tree, review!)
         const rm = text === undefined ? null : REVIEW_PATH.exec(review!)

@@ -176,12 +176,14 @@ export function branchChanges(git: Git, view: RepositoryView, branch: string, he
       else {
         const located: Located<ItemDir | MissionDir> | undefined = (d.kind === "items" ? view.items : view.missions).find((l) => l.id === d.id)
         const b = located?.branch
-        if (b && !b.merged) {
-          // A diverged branch is owned as either copy says: a started copy is not hidden by an open one.
-          const copies = [b.record]
-          if (b.diverged && b.other) copies.push(yield* at(b.other, d.kind, d.id))
+        // Each unmerged copy of the owner branch owns the record, whichever copy the view chose: a merged copy holds nothing, and hides nothing.
+        const copies: (ItemDir | MissionDir | undefined)[] = []
+        if (b && !b.merged) copies.push(b.record)
+        if (b?.diverged && b.other && !(yield* git.isAncestor(b.other, baseTip))) copies.push(yield* at(b.other, d.kind, d.id))
+        if (b && copies.length) {
+          // A started copy is not hidden by an open one.
           const started = (c: ItemDir | MissionDir | undefined) => d.kind === "items" && c !== undefined && STARTED.includes(statusOf(c) as ItemStatus)
-          const chosen = copies.find(started) ?? b.record
+          const chosen = copies.find(started) ?? copies[0]
           const s = statusOf(chosen)
           owner = {
             kind: "branch",

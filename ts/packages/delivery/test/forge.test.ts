@@ -937,4 +937,39 @@ describe("two clones of one forge", () => {
     expect(after.ok).toBe(true)
     expect(gh.git("ls-tree", "--name-only", "master", `.atelier/items/${two.id}`)).toBe("")
   })
+
+  test("a merged local copy of the owner branch hides no unmerged claim on the forge, before the gate or pushed while the checks run (2-ezac.1)", async () => {
+    for (const during of [false, true]) {
+      const { f, gh } = forged()
+      f.item("t-b", { mission: "t-m" }).commit("File t-b")
+      f.git("push", "-q", "origin", "master")
+      const second = secondClone(f, gh)
+      await ok(second.dir, IMPL, (s) => claim(s, "t-b"))
+      if (!during) second.git("push", "-q", "origin", "t-b")
+      // This clone's own t-b is the base itself, so merged; the forge's copy diverges from it.
+      f.write(".atelier/items/t-b/notes.md", "Base notes\n").commit("Notes on the base")
+      f.git("push", "-q", "origin", "master")
+      f.git("branch", "t-b", "master")
+      await ok(f.dir, LEAD, (s) => close(s, "t-b", "Not needed", "backlog/close-b"))
+      const r = await held(f, gh, LEAD, "backlog/close-b", "Refused", during ? { afterChecks: () => void second.git("push", "-q", "origin", "t-b") } : {})
+      expect(r.reasons).toEqual(["refused:started elsewhere"])
+      expect(r.message).toContain(`held by ${IMPL}`)
+      if (!during) expect(gh.tip("backlog/close-b")).toBeNull()
+    }
+  })
+
+  test("an ordinary item that quotes the taken-from line in a code example or another section is not a take (2-ezac.4)", async () => {
+    const { f, gh } = forged()
+    const line = "Taken from deferred finding t-d/1-rv.1, in .atelier/items/t-d/reviews/1-rv.md:"
+    f.git("branch", "backlog/document-parser")
+    await ok(f.dir, LEAD, (s) => file(s, { title: "Document the syntax", mission: "t-m", branch: "backlog/document-parser" }))
+    const fenced = await ok(f.dir, LEAD, (s) => file(s, { title: "Document the parser", mission: "t-m", branch: "backlog/document-parser" }))
+    const elsewhere = await ok(f.dir, LEAD, (s) => file(s, { title: "Note the source", mission: "t-m", branch: "backlog/document-parser" }))
+    const goal = (id: string, text: string) => {
+      const p = itemPath(id)
+      return { [p]: f.git("show", `backlog/document-parser:${p}`).replace("## Goal\n", `## Goal\n\n${text}\n`) + "\n" }
+    }
+    commitOn(f, "backlog/document-parser", { ...goal(fenced.id, `\`\`\`md\n${line}\n\`\`\``), ...goal(elsewhere.id, `Read the source.\n\n${line}`) }, "Examples")
+    await landed(f, gh, LEAD, "backlog/document-parser")
+  })
 })
