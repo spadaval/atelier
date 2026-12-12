@@ -92,3 +92,4 @@ Left to CI: `pnpm e2e`, the extension's Chrome run and the Rust jobs.
 
 - 1-bdex.1: fixed in 9d55bdb716e19baf652ba08c70342f25f5163220
 - 1-bdex.2: fixed in 0b66a646ce39e52b65402247452fec4bbc560a0e
+- 2-kzj3.3: fixed in 6aa96847d173b66f7d033bbfad81d8748858ff9e
