@@ -169,7 +169,8 @@ uncommitted draft and a concurrent writer are checked by the operation alone.
 - A done item's `ended` says how it ended, from the base's first-parent
   history (`endings`): `merged` (its own branch's merge, named by the
   `Atelier-Merge` trailer or the merge subject Git, the forge or Atelier
-  writes), `closed` (closed while open), `carried` (another named branch's
+  writes; an item's merge names its ID, which the branch prefix makes its
+  branch, `mergeBranchOf`), `closed` (closed while open), `carried` (another named branch's
   merge brought it) or `unknown`. A `Work` built without the history, as from
   `openRepository` alone or `--at`, says `unknown`. Done is the recorded result
   of the work, not acceptance.

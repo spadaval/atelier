@@ -7,8 +7,8 @@ import { Effect } from "effect"
 import type { ItemDir } from "./findings.ts"
 import { Git, GitError } from "./git.ts"
 import type { Config } from "./records.ts"
-import { mergedBranch } from "./patterns.ts"
-import { type Located, recordBranch } from "./repository.ts"
+import { type Located, named, recordBranch } from "./repository.ts"
+import { parse as parseYaml } from "yaml"
 
 export type Ending =
   /** Its own branch merged into the base, as the merge commit names it. */
@@ -25,18 +25,44 @@ const STARTED = ["building", "in_review", "changes_requested", "approved"]
 /** A stored status the base reads as done: `done`, or a started one that reached it through a merge. */
 const readsDone = (s: string | undefined) => s === "done" || (s !== undefined && STARTED.includes(s))
 
-/** The `status` an item's front matter stores, read without parsing the rest, so a record that no longer reads still says it. */
+/**
+ * The `status` an item's front matter stores, read as YAML, so a comment or
+ * quoting the record format allows does not change it. Only `status` is read,
+ * so a record from before today's schema still says it.
+ */
 export function storedStatus(text: string): string | undefined {
   const front = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)?.[1]
-  return front ? /^status:[ \t]*["']?([a-z_]+)["']?[ \t]*$/m.exec(front)?.[1] : undefined
+  if (front === undefined) return undefined
+  try {
+    const status = (parseYaml(front) as { status?: unknown } | null)?.status
+    return typeof status === "string" ? status : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The branch a merge commit's subject names: `Merge <branch>[: <title>]`, or the forge's `Merge pull request #N from <owner>/<branch>`. */
+export function mergedBranch(subject: string): string | undefined {
+  const pr = /^Merge pull request #\d+ from [^/\s]+\/(\S+)$/.exec(subject)
+  if (pr) return pr[1]
+  const plain = /^Merge (?:branch )?'?([^\s':]+)'?(?:: .*)?$/.exec(subject)
+  return plain?.[1]
 }
 
 /**
  * The branch a merge commit says it merged: its `Atelier-Merge` trailer, else
- * the branch its subject names (`mergedBranch` in patterns.ts).
+ * the branch its subject names (`mergedBranch`). An item's
+ * merge names the item's ID in both (`Atelier-Merge: <id>`, `Merge <id>:
+ * <title>`), not its branch, so a name that is not itself an Atelier branch
+ * but is an item's ID once the configured prefix is added is that item's
+ * branch. A branch name (a backlog branch's, or a record branch's with its
+ * prefix) is kept as it is.
  */
-export function mergeBranchOf(trailer: string, subject: string): string | undefined {
-  return trailer.split("\x1f").map((x) => x.trim()).find(Boolean) ?? mergedBranch(subject)
+export function mergeBranchOf(config: Config, trailer: string, subject: string): string | undefined {
+  const said = trailer.split("\x1f").map((x) => x.trim()).find(Boolean) ?? mergedBranch(subject)
+  if (said === undefined || named(config, said)) return said
+  const prefixed = recordBranch(config, said)
+  return named(config, prefixed)?.kind === "record" ? prefixed : said
 }
 
 interface Change {
@@ -83,7 +109,7 @@ export function endings(git: Git, config: Config, baseTip: string, items: readon
       const end = chunk.indexOf("\0")
       const [commit = "", parents = "", trailer = "", subject = ""] = (end === -1 ? chunk : chunk.slice(0, end)).split("\x02")
       const parentCount = parents.split(" ").filter(Boolean).length
-      const branch = parentCount > 1 ? mergeBranchOf(trailer, subject) : undefined
+      const branch = parentCount > 1 ? mergeBranchOf(config, trailer, subject) : undefined
       const fields = end === -1 ? [] : chunk.slice(end + 1).split("\0")
       for (let k = 0; k + 1 < fields.length; k += 2) {
         const meta = fields[k]!.trim()

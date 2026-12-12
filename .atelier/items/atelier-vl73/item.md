@@ -77,9 +77,17 @@ In `ts/`, after merging master at 46e27ccad (atelier-7wah, atelier-kw1a), with `
 
 - `endings` reads history only through `openSession`. `atelier-next status --at REV` and a bare `new Work(openRepository(...))` show `unknown` for every done item.
 - A merge subject in the form `Merge remote-tracking branch 'origin/<b>'` names no branch, because kw1a's parser does not read it. I kept one parser rather than two.
-- kw1a's `patterns` attributes merges by subject only, not by the `Atelier-Merge` trailer that `endings` reads first. This repository's merges carry both, so they agree here. I did not change `patterns.ts`.
+- kw1a's `patterns` attributes merges by subject only, not by the `Atelier-Merge` trailer that `endings` reads first. Both now read a subject's item ID through the branch prefix (`mergeBranchOf`).
 - While I was resolving a merge conflict, `atelier-next close` committed onto this branch. Its commit was kept, but an operation can move a branch whose checkout is mid-merge. Only the files it writes are checked for uncommitted changes. That deserves an item of its own (see Questions).
 
 ### Questions
 
 - Should an operation refuse to write on a branch whose checkout has a merge, rebase or cherry-pick in progress? I can file it as an item if the lead agrees.
+
+### Round 1
+
+Review 1-msxj asked for two fixes. Both are made at their cause, each with a regression that fails when the fix is reverted.
+
+- 1-msxj.1: Atelier's item merge names the item's ID, not its branch, in its trailer and subject, so with a branch prefix an item's own merge read as `carried`. `mergeBranchOf(config, trailer, subject)` now keeps a name that is an Atelier branch and turns a bare item ID into the item's prefixed branch. The new test merges `x/t-a` with the message Rust writes (`Merge t-a: ...` and `Atelier-Merge: t-a`): `t-a` reads `merged` from `x/t-a`, and `t-c`, carried by the same merge, reads `carried` by `x/t-a`. The same gap was in kw1a's `patterns` (`mergesByRecord`). It now reads through `mergeBranchOf` too, with a prefixed regression, and `mergedBranch` moved into `endings.ts` so the model keeps one subject parser.
+- 1-msxj.2: `storedStatus` read the status line with a regular expression. It now reads the front matter as YAML and takes only `status`, so an old record still says its status. The reviewer's scenario is a test: a merged item, then a comment added to its status line on the base, then the comment removed through `backlog/tidy`'s merge. Each step keeps the original merge's kind, branch and commit.
+

@@ -20,6 +20,7 @@ import {
   mergeBranchOf,
   openRepository,
   openSession,
+  patterns,
   storedStatus,
   submit,
   waitsOnHuman,
@@ -186,11 +187,24 @@ describe("how a done item ended", () => {
   })
 
   test("the trailer, or the merge subjects Git and the forge write, name the branch, and a merge that names none is unknown", async () => {
-    expect(mergeBranchOf("t-b", "Merge t-a: Do it")).toBe("t-b")
-    expect(mergeBranchOf("", "Merge t-a: Do it")).toBe("t-a")
-    expect(mergeBranchOf("", "Merge pull request #12 from owner/t-a")).toBe("t-a")
-    expect(mergeBranchOf("", "Integrate reviewed work")).toBeUndefined()
+    const plain = (await Effect.runPromise(openRepository(setup().dir))).config
+    expect(mergeBranchOf(plain, "t-b", "Merge t-a: Do it")).toBe("t-b")
+    expect(mergeBranchOf(plain, "", "Merge t-a: Do it")).toBe("t-a")
+    expect(mergeBranchOf(plain, "", "Merge pull request #12 from owner/t-a")).toBe("t-a")
+    expect(mergeBranchOf(plain, "", "Integrate reviewed work")).toBeUndefined()
+    // An item's merge names its ID, which the configured prefix makes its branch; a branch name stays as it is (review 1-msxj.1).
+    const prefixed = { ...plain, branchPrefix: "x/" }
+    expect(mergeBranchOf(prefixed, "t-a", "Merge t-a: Do it")).toBe("x/t-a")
+    expect(mergeBranchOf(prefixed, "", "Merge t-a: Do it")).toBe("x/t-a")
+    expect(mergeBranchOf(prefixed, "x/t-a", "Merge t-a: Do it")).toBe("x/t-a")
+    expect(mergeBranchOf(prefixed, "x/backlog/tidy", "Merge x/backlog/tidy")).toBe("x/backlog/tidy")
+    expect(mergeBranchOf(prefixed, "", "Merge branch 'x/t-a'")).toBe("x/t-a")
+    expect(mergeBranchOf(prefixed, "", "Merge master into t-b")).toBeUndefined()
     expect(storedStatus("---\nid: x\nstatus: approved\n---\n\nstatus: done\n")).toBe("approved")
+    // The status as YAML reads it (review 1-msxj.2).
+    expect(storedStatus("---\nid: x\nstatus: approved # a comment\n---\n")).toBe("approved")
+    expect(storedStatus("---\nid: x\nstatus: 'done'\n---\n")).toBe("done")
+    expect(storedStatus("---\nid: x\nstatus: [unclosed\n---\n")).toBeUndefined()
     const f = setup()
     f.item("t-a").commit()
     f.onBranch("t-a", (x) => x.item("t-a", { status: "approved", implementers: [IMPL] }))
@@ -207,6 +221,45 @@ describe("how a done item ended", () => {
     const view = await Effect.runPromise(openRepository(f.dir))
     const e = await Effect.runPromise(endings(new Git(f.dir), view.config, view.baseTip, view.items))
     expect(e.get("t-a")).toEqual({ how: "merged", commit: at, branch: "x/t-a" })
+  })
+
+  test("with a branch prefix, Atelier's own item merge message, which names the ID, is the item's own merge, and what it carried names its branch (review 1-msxj.1)", async () => {
+    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    fixtures.push(f)
+    f.item("t-a").item("t-c").commit()
+    f.onBranch("x/t-a", (x) => x.item("t-a", { status: "approved", implementers: [IMPL] }).item("t-c", { status: "building", implementers: [IMPL] }))
+    // As crates/atelier-cli/src/output.rs writes an item's merge.
+    f.git("merge", "-q", "--no-ff", "-m", "Merge t-a: Item t-a\n\nMerges branch x/t-a into master, where its record reads as done.\n\nAtelier-Merge: t-a", "x/t-a")
+    const at = f.git("rev-parse", "HEAD")
+    expect(await ended(f.dir, "t-a")).toEqual({ how: "merged", commit: at, branch: "x/t-a" })
+    expect(await ended(f.dir, "t-c")).toEqual({ how: "carried", commit: at, branch: "x/t-a" })
+  })
+
+  test("with a branch prefix, the history analysis attributes an item merge that names the ID to the item (review 1-msxj.1's sibling)", async () => {
+    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    fixtures.push(f)
+    f.item("t-a").commit()
+    f.onBranch("x/t-a", (x) => x.item("t-a", { status: "approved", implementers: [IMPL] }).write("src/a.ts", "export {}\n"))
+    f.git("merge", "-q", "--no-ff", "-m", "Merge t-a: Item t-a\n\nAtelier-Merge: t-a", "x/t-a")
+    const view = await Effect.runPromise(openRepository(f.dir))
+    const p = await Effect.runPromise(patterns(new Git(f.dir), view))
+    expect(p.delivered.map((d) => d.id)).toEqual(["t-a"])
+  })
+
+  test("adding and removing a comment on the status line, even through another branch's merge, keeps the original ending (review 1-msxj.2)", async () => {
+    const f = setup()
+    f.item("t-a").commit()
+    f.onBranch("t-a", (x) => x.item("t-a", { status: "approved", implementers: [IMPL] }))
+    const at = f.merge("t-a")
+    const own: Ending = { how: "merged", commit: at, branch: "t-a" }
+    expect(await ended(f.dir, "t-a")).toEqual(own)
+    const path = ".atelier/items/t-a/item.md"
+    const plainText = f.git("show", `HEAD:${path}`) + "\n"
+    f.write(path, plainText.replace("status: approved", "status: approved # landed")).commit("Comment the status")
+    expect(await ended(f.dir, "t-a")).toEqual(own)
+    f.onBranch("backlog/tidy", (x) => x.write(path, plainText))
+    f.merge("backlog/tidy")
+    expect(await ended(f.dir, "t-a")).toEqual(own)
   })
 })
 
