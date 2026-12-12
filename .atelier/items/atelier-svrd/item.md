@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-svrd
 title: Deliver planning, review and stewardship through bundled workflows and project extensions
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
