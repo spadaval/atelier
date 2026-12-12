@@ -451,9 +451,12 @@ default, with no `Relayed by` line; the Desk names its configured caller.
 A thread records it only to relay the human's words, naming them with
 `from`, and the entry names it on `Relayed by`, a line both readers pass
 over. A thread naming no one, or itself, is refused: it would answer as
-itself. It is written where `set` writes: the item's own branch when that
-is the checkout's, else `onto` or `backlog/answer-<id>`, which changes a
-started item's base copy. It is refused for words or a name that are not
+itself. A started item whose branch has not merged is answered on that
+branch, whose copy is the one that lands and may be the only one that asks
+(an implementer raises a question there with `set`); any other item on the
+checkout's Atelier branch, else `backlog/answer-<id>`. `onto` names another
+branch that will merge; for a started item that changes its base copy, and
+is refused, naming its own branch, when only that branch asks. It is refused for words or a name that are not
 one line (a name with `: ` would not read back), an item not found,
 finished or not labelled `needs-human`, on the branch it would be written
 on too, so a second answer on the same branch is refused. An earlier
@@ -923,7 +926,8 @@ requests, the answers and what each writes. In short:
   change's served standing (atelier-uzmq) carries the `head` the go-ahead
   would be for, beside where its go-ahead stands and what it still owes.
 - `answer` records the human's answer to an item labelled `needs-human`
-  with core's `answerQuestion` (The answer record, above) on
+  with core's `answerQuestion` (The answer record, above): a started
+  item's on its own branch, as the forge has it, any other on
   `backlog/answer-<id>`, whose landing is delivery's. An item's page
   carries `can_answer` where the item waits on the human and the service
   can publish.

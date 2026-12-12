@@ -39,7 +39,7 @@ The human can now answer an item labelled `needs-human` from its page in the Typ
 ### What changed
 
 - `ts/packages/core/src/planning.ts`: `answerQuestion(session, id, words, { from?, onto? })`, next to `set`, whose branch choice it shares. It is called `answerQuestion` and not `answer`, because `@atelier/core` already exports `answer` (a finding's answer, `findings.ts`). The entry is `### <date>: <item title>` then `Answer by <whom>: <words>`, which is the shape `parseDecisions` (TS) and `records::body::decisions` (Rust) read. The entry is read back before the commit.
-- `ts/packages/desk/src/act.ts`: the `answer` action (`{action, repo, id, words}`). It runs under core's `human`, with the configured caller as `from`, on `backlog/answer-<id>` as the forge has that branch.
+- `ts/packages/desk/src/act.ts`: the `answer` action (`{action, repo, id, words}`). It runs under core's `human`, with the configured caller as `from`. A started item with an unmerged branch is answered on that branch; any other item on `backlog/answer-<id>`. Either branch is used as the forge has it.
 - `ts/packages/desk/src/server.ts`: routes the action, and the item page sets `can_answer` for an item that waits on the human where the service can publish.
 - `desk/src/served.ts` (`AnswerAction`, `ItemPageServed`), `desk/src/lib/actions.ts` (`answerRequest`), `desk/src/components/Actions.tsx` (`AnswerControl`) and `desk/src/pages/Item.tsx`: an answer form under the item's title. A page from the Rust service has no `can_answer` and shows nothing.
 - Docs: `docs/architecture/desk.md` (On the TypeScript service: the request, what `answer` writes, `can_answer`, a row in the table), `ts/README.md` (The answer record, The human's actions) and `docs/design.md`, whose "No command writes an entry" was no longer true.
@@ -80,3 +80,10 @@ Commands run here:
 - Until the backlog branch merges, the base still labels the item, so the page still offers the form. A second answer is then refused by core, on the branch as the forge has it.
 - Landing `backlog/answer-<id>` is delivery's, as with an agreed mission's stop. No pull request is opened for it.
 - On a single-user host, any local process that can reach the Desk can answer as the human, as with the go-ahead and the stop (atelier-kmb9).
+
+### Round 2
+
+- 1-zcwu.1 (a question raised on a started item's branch could not be answered): fixed at the cause. A started item's branch copy is the one that lands when it merges. Answering the base copy on a backlog branch was refused when only the branch asked. When both asked, it would have left the label on the copy that lands. Core's `answerQuestion` now answers a started item whose branch has not merged on that branch (`onOwn` in `planning.ts`). The Desk uses the same rule (`answerBranch` in `act.ts`). The Desk refuses the answer, and its page does not offer it, while the forge lacks that branch as last fetched. An explicit `onto` backlog branch where only the item's branch asks is refused with a message that names that branch.
+- Regressions: core's "a question raised on a started item's branch, not on the base, is answered there and stops waiting" (claim, then `set` the label on the branch). The Desk's HTTP test of the same case checks that the answer is pushed to `origin/t-w1` on the implementer's commit. That record reads in TS `parseDecisions` and in the Rust `atelier check`, and after the fetch the page shows `needs_human: false` and `can_answer: false`. Another Desk test refuses a branch the forge lacks.
+- Controls: 3 new Desk guards in `test/controls.ts` and 2 core guards were removed one at a time. All 23 answer guards, core's and the Desk's, are caught.
+

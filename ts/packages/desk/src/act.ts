@@ -13,7 +13,7 @@
 // the Desk's own app (the header and Origin checks in server.ts); on a
 // single-user host those checks keep out browsers and other sites, not a
 // local process that can reach loopback (atelier-kmb9).
-import { type Condition, type Done, HUMAN, Refused, WriteRefused, answerQuestion, authorizePlan, drop, openSession, recordBranch, recordGoAhead, type Session, unagreed, waitsOnHuman } from "@atelier/core"
+import { type Condition, type Done, HUMAN, Refused, WriteRefused, answerQuestion, authorizePlan, drop, isStarted, openSession, recordBranch, recordGoAhead, type Session, unagreed, waitsOnHuman } from "@atelier/core"
 import { Effect } from "effect"
 import { existsSync, mkdirSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -256,11 +256,19 @@ export async function authorize(at: Acting, id: string, commit: string, directio
   return { ...answer, text: answer.text + (owed.length ? `Still owed before it can merge:\n${owed.join("\n")}\n` : "Nothing else is owed: the plan is authorized.\n") }
 }
 
+/** Where the Desk answers `item`: a started item's own branch while it has not merged, else `backlog/answer-<id>`. */
+export function answerBranch(config: { readonly branchPrefix: string }, item: { readonly dir: { readonly item: { readonly id: string; readonly status: Parameters<typeof isStarted>[0] } }; readonly located: { readonly branch?: { readonly merged: boolean } | undefined } }): { branch: string; own: boolean } {
+  const id = item.dir.item.id
+  const own = isStarted(item.dir.item.status) && item.located.branch !== undefined && !item.located.branch.merged
+  return own ? { branch: config.branchPrefix + id, own } : { branch: `${config.branchPrefix}backlog/answer-${id}`, own }
+}
+
 /**
  * Records the human's answer to item `id`, which waits on them, with core's
- * `answerQuestion` under the configured caller, on the backlog branch
- * `backlog/answer-<id>` as the forge has it, then pushes that branch for
- * delivery to land. Refused, changing nothing, when the words are not one
+ * `answerQuestion` under the configured caller, then pushes the branch it
+ * wrote: a started item's own branch, whose copy is the one that lands and
+ * may be the only one that asks, or else `backlog/answer-<id>` for delivery
+ * to land, each as the forge has it. Refused, changing nothing, when the words are not one
  * line, the item is not found, finished or not labelled `needs-human` as
  * this Desk read it or as the forge has it now, or the repository names no
  * forge remote.
@@ -275,8 +283,10 @@ export async function answer(at: Acting, id: string, words: string): Promise<Act
   const blocked = unpublished(at)
   if (blocked) return blocked
   const config = at.session.view.config
+  const { branch: target, own } = answerBranch(config, i)
+  if (own && !(await gitOr(at.served, ["rev-parse", "--verify", "--quiet", "--end-of-options", `refs/remotes/${remote}/${target}`])))
+    return refused(`${id}'s branch ${target}, where its question is, is not on ${remote} as this Desk last fetched it. Nothing changed.`, "Try again once its implementer has pushed it.")
   const clone = await prepareClone(at, remote, config.baseBranch)
-  const target = `${config.branchPrefix}backlog/answer-${id}`
   await trackForge(clone, remote, target)
   await at.beforeWrite?.(clone)
   const opened = await run(openSession(clone, HUMAN))

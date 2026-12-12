@@ -9,7 +9,7 @@ import { openSession } from "@atelier/core"
 import { Effect } from "effect"
 import { existsSync, statSync } from "node:fs"
 import { join, normalize, sep } from "node:path"
-import { type ActionAnswer, type ActionBody, type Acting, Malformed, answer as answerItem, authorize, parseAction, stop } from "./act.ts"
+import { type ActionAnswer, type ActionBody, type Acting, Malformed, answer as answerItem, answerBranch, authorize, parseAction, stop } from "./act.ts"
 import type * as Api from "./api.ts"
 import { type Config, repositories, repository } from "./config.ts"
 import { Fetches, originIdentity, remoteOf } from "./fetch.ts"
@@ -543,7 +543,10 @@ export class Desk {
   private async item(name: string, id: string): Promise<Api.ItemPage & Api.ItemPageServed> {
     checkId(id)
     const dir = this.served(name)
-    const found = await this.read(name, dir, `item ${id}`, async (r) => ({ page: (await read.itemPage(r, id)) ?? null, own: r.s.view.config.branchPrefix + id, unread: read.problems(r, id), forge: r.s.view.config.forgeRemote }))
+    const found = await this.read(name, dir, `item ${id}`, async (r) => {
+      const entry = r.s.work.item(id)
+      return { page: (await read.itemPage(r, id)) ?? null, own: r.s.view.config.branchPrefix + id, unread: read.problems(r, id), forge: r.s.view.config.forgeRemote, answerOn: entry ? answerBranch(r.s.view.config, entry) : null }
+    })
     if (found.unread) throw new Failure(500, found.unread)
     if (!found.page) throw missing(`No item ${id} is on the base or on a branch.`)
     const p = found.page
@@ -554,8 +557,9 @@ export class Desk {
     const ended = p.row.status === "done" || p.row.status === "dropped"
     const branch = p.row.branch?.name ?? (ended ? found.own : null)
     p.pull_request = branch ? this.pullRequest(name, branch) : null
-    // The answer goes on a backlog branch the Desk makes, so only the forge's writes are needed.
-    return { ...p, can_answer: p.row.needs_human && !ended && this.canPublish(dir, found.forge, null) }
+    // A started item is answered on its own branch, which the forge must have; anything else on a backlog branch the Desk makes.
+    const answerOn = found.answerOn?.own ? found.answerOn.branch : null
+    return { ...p, can_answer: p.row.needs_human && !ended && this.canPublish(dir, found.forge, answerOn) }
   }
 
   private async inbox(): Promise<Api.InboxResponse> {

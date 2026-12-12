@@ -5,7 +5,7 @@
 // checked to change nothing: the remote's refs, the served repository's refs
 // and its checkout.
 import { afterEach, describe, expect, test } from "bun:test"
-import { HUMAN, drop, openSession } from "@atelier/core"
+import { HUMAN, type Session, claim, drop, openSession, parseDecisions, set } from "@atelier/core"
 import { Effect } from "effect"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -514,6 +514,57 @@ describe("the answer", () => {
     expect(sh(bare, "rev-parse", "backlog/answer-t-h1")).toBe(tip)
     // The branch as the forge has it reads in the Rust tool too, where ATELIER_BASELINE names one.
     await rustCheck(f, ["origin/backlog/answer-t-h1"])
+  })
+
+  test("a question raised on a started item's own branch is answered and pushed there, and the item stops waiting", async () => {
+    const { f, bare } = servedQuestion()
+    const runAs = async (caller: string, op: (s: Session) => Effect.Effect<unknown, unknown>) => Effect.runPromise(openSession(f.dir, caller).pipe(Effect.flatMap(op)))
+    // Filed unlabelled on the base; the implementer claims it and raises the question on its branch.
+    f.item("t-w1", { title: "Choose a store" }).commit("File t-w1")
+    f.git("push", "-q", "origin", "master")
+    await runAs("worker", (s) => claim(s, "t-w1"))
+    f.git("checkout", "-q", "t-w1")
+    await runAs("worker", (s) => set(s, "t-w1", { labels: ["needs-human"] }))
+    f.git("push", "-q", "origin", "t-w1")
+    f.git("checkout", "-q", "master")
+    f.git("fetch", "-q", "origin")
+    const repo = basename(f.dir)
+    const { d } = desk(f.dir, { caller: "ada" })
+    const shown = await itemPage(d, repo, "t-w1")
+    expect([shown.row.status, shown.row.labels, shown.can_answer]).toEqual(["building", ["needs-human"], true])
+    const was = sh(bare, "rev-parse", "t-w1")
+
+    const r = await post(d, { action: "answer", repo, id: "t-w1", words: "Use Loom." })
+    expect(r.body.result).toBe("done")
+    expect(r.body.text).toContain("Pushed t-w1 to origin.")
+    expect(sh(bare, "rev-parse", "t-w1^")).toBe(was)
+    const record = itemOn(bare, "t-w1", "t-w1")
+    expect(record).toContain("labels: []")
+    expect(record).toContain("status: building")
+    const body = record.slice(record.indexOf("\n---\n", 4) + 5)
+    expect(parseDecisions(".atelier/items/t-w1/item.md", body).map((x) => x.answer)).toEqual([{ by: "ada", text: "Use Loom." }])
+    await rustCheck(f, ["origin/t-w1"])
+    // The served repository fetched the push: the item no longer waits, and the page offers no answer.
+    const after = await itemPage(d, repo, "t-w1")
+    expect([after.row.needs_human, after.can_answer]).toEqual([false, false])
+  })
+
+  test("a started item's branch the forge lacks, as last fetched, is refused and not offered", async () => {
+    const { f, bare } = servedQuestion()
+    f.item("t-w2").commit("File t-w2")
+    f.git("push", "-q", "origin", "master")
+    await Effect.runPromise(openSession(f.dir, "worker").pipe(Effect.flatMap((s) => claim(s, "t-w2"))))
+    f.git("checkout", "-q", "t-w2")
+    await Effect.runPromise(openSession(f.dir, "worker").pipe(Effect.flatMap((s) => set(s, "t-w2", { labels: ["needs-human"] }))))
+    f.git("checkout", "-q", "master")
+    const repo = basename(f.dir)
+    const { d } = desk(f.dir)
+    expect((await itemPage(d, repo, "t-w2")).can_answer).toBe(false)
+    const before = snapshot(f, bare)
+    const r = await post(d, { action: "answer", repo, id: "t-w2", words: "Yes." })
+    expect(r.body.result).toBe("refused")
+    expect(r.body.text).toContain("t-w2's branch t-w2, where its question is, is not on origin")
+    expect(snapshot(f, bare)).toBe(before)
   })
 
   test("an answer the forge's branch moved past between the fetch and the push is refused by the push, and the forge keeps the other commit", async () => {

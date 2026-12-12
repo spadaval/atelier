@@ -4,7 +4,7 @@
 // no ref, so removing its guard makes the test fail. Every branch written is
 // read by the Rust `atelier check` where ATELIER_BASELINE names one.
 import { afterEach, describe, expect, test } from "bun:test"
-import { answerQuestion, claim, parseDecisions, parseItem, waitsOnHuman } from "../src/index.ts"
+import { answerQuestion, claim, parseDecisions, parseItem, set, waitsOnHuman } from "../src/index.ts"
 import { Fixture } from "./fixture.ts"
 import { checkAndDispose, ok, refused, run, work } from "./harness.ts"
 
@@ -106,12 +106,39 @@ describe("answer", () => {
     expect(f.git("for-each-ref")).toBe(before)
   })
 
-  test("a started item's base copy is answered on a backlog branch, which says so", async () => {
+  test("a started item is answered on its own branch, whose copy is the one that lands", async () => {
     const f = setup()
     await ok(f.dir, IMPL, (s) => claim(s, "t-q"))
     const done = await ok(f.dir, HUMAN, (s) => answerQuestion(s, "t-q", "Yes."))
-    expect(done.written!.branch).toBe("backlog/answer-t-q")
-    expect(itemOn(f, "backlog/answer-t-q", "t-q").labels).toEqual(["keep-me"])
-    expect(done.said).toContain("t-q is building on t-q: this changes its base copy")
+    expect(done.written!.branch).toBe("t-q")
+    expect(itemOn(f, "t-q", "t-q").labels).toEqual(["keep-me"])
+    expect(itemOn(f, "t-q", "t-q").status).toBe("building")
+    expect(decisionsOn(f, "t-q", "t-q").map((d) => d.answer)).toEqual([{ by: "human", text: "Yes." }])
+    // Named on purpose, a backlog branch still changes the base copy, and says so.
+    const g = setup()
+    await ok(g.dir, IMPL, (s) => claim(s, "t-q"))
+    const carried = await ok(g.dir, HUMAN, (s) => answerQuestion(s, "t-q", "Yes.", { onto: "backlog/answer-t-q" }))
+    expect(carried.said).toContain("t-q is building on t-q: this changes its base copy")
+  })
+
+  test("a question raised on a started item's branch, not on the base, is answered there and stops waiting", async () => {
+    const f = setup()
+    await ok(f.dir, IMPL, (s) => claim(s, "t-plain"))
+    f.git("checkout", "-q", "t-plain")
+    await ok(f.dir, IMPL, (s) => set(s, "t-plain", { labels: ["needs-human"] }))
+    f.git("checkout", "-q", "master")
+    expect(itemOn(f, "master", "t-plain").labels).toEqual([])
+    expect(waitsOnHuman((await work(f.dir)).item("t-plain")!.dir.item)).toBe(true)
+    // A backlog branch has only the base's unlabelled copy: refused, naming where the question is.
+    const before = f.git("for-each-ref")
+    const r = await run(f.dir, HUMAN, (s) => answerQuestion(s, "t-plain", "Yes.", { onto: "backlog/answer-t-plain" }))
+    expect(!r.ok && r.error.conditions!.map((c) => c.message)).toEqual(["t-plain is not labelled needs-human on backlog/answer-t-plain: its question is on its own branch t-plain, so answer it there"])
+    expect(f.git("for-each-ref")).toBe(before)
+    const done = await ok(f.dir, HUMAN, (s) => answerQuestion(s, "t-plain", "Use Loom.", { from: "ada" }), options)
+    expect(done.written!.branch).toBe("t-plain")
+    expect(decisionsOn(f, "t-plain", "t-plain")).toEqual([{ question: "2026-12-12: Item t-plain", finding: null, answer: { by: "ada", text: "Use Loom." }, outcome: null }])
+    expect(waitsOnHuman((await work(f.dir)).item("t-plain")!.dir.item)).toBe(false)
+    // Answered there, a second answer is refused.
+    expect(await refused(f.dir, HUMAN, (s) => answerQuestion(s, "t-plain", "No."))).toEqual(["refused:wrong status"])
   })
 })

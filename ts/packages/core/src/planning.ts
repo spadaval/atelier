@@ -420,8 +420,9 @@ export interface AnswerInput {
  * (labelled `needs-human` and not finished), as a `## Decisions` entry,
  * `### <date>: <title>` with `Answer by <whom>: <words>`, the shape both the
  * TypeScript and the Rust readers read, and removes the label in the same
- * commit. It is written where `set` writes: the item's own branch when that
- * is the checkout's, else a branch that will merge.
+ * commit. A started item with an unmerged branch is answered on that
+ * branch, whose copy is the one that lands and may be the only one that
+ * asks; any other item where `set` writes, a branch that will merge.
  *
  * The answer is the human's. The human (`human`) records it under the name
  * `from` gives. A thread records it only to relay the human's words, naming
@@ -448,10 +449,23 @@ export function answerQuestion(s: Session, id: string, words: string, o: AnswerI
     if (status === "done" || status === "dropped") return yield* refuse(action, refusal("wrong status", "planner", `${id} is ${status}, and a finished item waits on nobody`))
     if (!i.dir.item.labels.includes(NEEDS_HUMAN)) return yield* refuse(action, refusal("wrong status", "planner", `${id} is not labelled ${NEEDS_HUMAN}, so no question of it waits on the human`))
     const own = recordBranch(s.view.config, id)
-    const branch = o.onto ?? defaultBranch(s, "answer", id)
+    // A started item's copy on its own branch is the one that lands when it
+    // merges, and may be the only one that asks: the answer goes there.
+    const onOwn = STARTED.includes(status) && i.located.branch !== undefined && !i.located.branch.merged
+    const branch = o.onto ?? (onOwn ? own : defaultBranch(s, "answer", id))
     const on = branch === own ? yield* ownBranch(s, action, id, i.located) : yield* merging(s, action, branch)
     const { text: record, item } = yield* copyAt(s, action, on, i)
-    if (!item.labels.includes(NEEDS_HUMAN)) return yield* refuse(action, refusal("wrong status", "planner", `${id} is not labelled ${NEEDS_HUMAN} on ${on.branch}: its question is answered there already`))
+    if (!item.labels.includes(NEEDS_HUMAN))
+      return yield* refuse(
+        action,
+        refusal(
+          "wrong status",
+          "planner",
+          onOwn && on.branch !== own
+            ? `${id} is not labelled ${NEEDS_HUMAN} on ${on.branch}: its question is on its own branch ${own}, so answer it there`
+            : `${id} is not labelled ${NEEDS_HUMAN} on ${on.branch}: its question is answered there already`,
+        ),
+      )
     const entry = [`### ${s.now().slice(0, 10)}: ${item.title}`, "", `Answer by ${from}: ${text}`, ...(human ? [] : [`Relayed by ${s.caller}`])].join("\n")
     const updated = edit.editBody(edit.setFront(record, { labels: item.labels.filter((l) => l !== NEEDS_HUMAN) }), (b) => {
       const kept = md.section(b, 2, "Decisions")?.trim()

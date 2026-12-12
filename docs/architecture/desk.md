@@ -1312,16 +1312,20 @@ offers no go-ahead.
 (labelled `needs-human` and not finished) with core's `answerQuestion`
 (`ts/README.md`, The answer record): a `## Decisions` entry in the item's
 `item.md`, `### <date>: <title>` with `Answer by <caller>: <words>`, and the
-`needs-human` label removed, in one commit on the backlog branch
-`backlog/answer-<id>`. That branch is made at the forge's base, or at the
-forge's copy of it when it has one, and pushed without force. Landing it is
-delivery's; until it merges the base still labels the item, and a second
-answer is refused by core, since the item on that branch no longer waits.
+`needs-human` label removed, in one commit. A started item whose branch has
+not merged is answered on that branch, as the forge has it: its copy is the
+one that lands, and may be the only one that asks, when its implementer
+raised the question there. Any other item is answered on the backlog branch
+`backlog/answer-<id>`, made at the forge's base, or at the forge's copy of
+it when it has one; landing it is delivery's, and until it merges the base
+still labels the item, so a second answer is refused by core, since the
+item on that branch no longer waits. Either branch is pushed without force.
 It is refused, changing nothing, for words that are not one line, an
-unknown item, an item that does not wait on the human, and a repository
-with no forge remote. The item page's `can_answer` (`ItemPageServed` in
+unknown item, an item that does not wait on the human, a started item
+whose branch is not on the forge as last fetched, and a repository with no
+forge remote. The item page's `can_answer` (`ItemPageServed` in
 `desk/src/served.ts`) is true for an item that waits on the human where the
-service can publish, and the app then offers an answer form under the
+service can publish, and for a started item where the forge has its branch, and the app then offers an answer form under the
 item's title. A page from the Rust service has no `can_answer` and offers
 none.
 
@@ -1345,7 +1349,7 @@ What each writes:
 | `stop`, proposed plan | `drop` | the plan's, `<id>` | `mission.md`: `status: dropped`, `Dropped: <reason>` first under `## Result` | push; close its pull request |
 | `stop`, agreed mission | `drop` | `backlog/drop-<id>` | the same | push |
 | `authorize` | `recordGoAhead` | the plan's, `<id>` | `mission.md`: one line under `## Authorization` | push |
-| `answer` | `answerQuestion` | `backlog/answer-<id>` | `item.md`: one entry under `## Decisions`, `needs-human` removed from `labels` | push |
+| `answer` | `answerQuestion` | a started item's, `<id>`; otherwise `backlog/answer-<id>` | `item.md`: one entry under `## Decisions`, `needs-human` removed from `labels` | push |
 
 ### `POST /api/sessions`
 
