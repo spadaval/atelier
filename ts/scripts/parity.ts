@@ -1,6 +1,9 @@
 // Compares the TypeScript reader with a Rust `atelier` binary on one checkout.
 // It compares, item by item: status, whether it is proposed, whether an open
-// item can start, waits on a human or is blocked, and its holder; then, for
+// item can start, waits on a human or is blocked, its holder, its labels, each
+// blocker that is not done with that blocker's status, and whether it waits on
+// a human wherever Rust's output says (an open item's line, a started item's
+// label heading); then, for
 // every thread that holds an item or leads a mission, what `status` says it
 // holds and leads. It also checks next actions: where the reader recommends
 // `start` with nothing unmet the baseline must say the item can start, and no
@@ -30,11 +33,37 @@ export function sh(cmd: string[], cwd: string, thread?: string): string {
 }
 
 const ID = "[a-z0-9]+(?:-[a-z0-9]+)+"
-const LISTED = new RegExp(`^\\s+(${ID}) \\((open|building|in review|changes requested|approved|done|dropped)(,[^)]*)?\\): `, "gm")
+const STATUS = "open|building|in review|changes requested|approved|done|dropped"
+const LISTED = new RegExp(`^\\s+(${ID}) \\((${STATUS})(,[^)]*)?\\): `)
+const HEADING = /^ {2}(?:No label|Labelled (.+)):$/
+const BLOCKER = new RegExp(`(${ID}), which is (${STATUS}|not found)`, "g")
 
-function listed(text: string): Map<string, { status: string; flags: string }> {
-  const rows = new Map<string, { status: string; flags: string }>()
-  for (const m of text.matchAll(LISTED)) rows.set(m[1]!, { status: m[2]!.replace(" ", "_"), flags: m[3] ?? "" })
+export interface Listed {
+  readonly status: string
+  readonly flags: string
+  /** The labels of the heading it is listed under. */
+  readonly labels: readonly string[]
+  /** Its blockers that are not done, each with its status, or null where not found: Rust's `blocked by` names no done blocker. */
+  readonly blockers: readonly { readonly id: string; readonly status: string | null }[]
+}
+
+/** The items of `list` output, each with the facts its line and its label heading carry. */
+export function listed(text: string): Map<string, Listed> {
+  const rows = new Map<string, Listed>()
+  let labels: readonly string[] = []
+  for (const line of text.split("\n")) {
+    const h = HEADING.exec(line)
+    if (h) {
+      labels = h[1] ? h[1].split(", ") : []
+      continue
+    }
+    if (!line.startsWith("  ")) labels = []
+    const m = LISTED.exec(line)
+    if (!m) continue
+    const flags = m[3] ?? ""
+    const blockers = [...flags.matchAll(BLOCKER)].map((b) => ({ id: b[1]!, status: b[2] === "not found" ? null : b[2]!.replace(" ", "_") }))
+    rows.set(m[1]!, { status: m[2]!.replace(" ", "_"), flags, labels, blockers })
+  }
   return rows
 }
 
@@ -63,6 +92,10 @@ export interface ParityReport {
   readonly reviews: number
   readonly problems: number
   readonly statusesCompared: number
+  /** Blockers that are not done compared by identity and status, summed over every item. */
+  readonly blockersCompared: number
+  /** Items whose waiting on a human was compared: open ones by their line, started ones by their label heading. */
+  readonly waitsCompared: number
   /** Next actions checked: one per item for a reader holding nothing, and one per started item for its holder. */
   readonly nextChecked: number
   readonly differences: readonly string[]
@@ -112,12 +145,14 @@ export async function parity(dir: string, baseline: string): Promise<ParityRepor
   const work = new Work(view)
   const entries = new Map<string, Entry>(work.items.map((i) => [i.dir.item.id, work.entry(i.dir.item.id, "comparison")!]))
 
-  const rust = new Map<string, { status: string; flags: string; proposed: boolean }>()
+  const rust = new Map<string, Listed & { proposed: boolean }>()
   for (const args of [["list"], ["list", "--done"]])
     for (const [id, row] of listed(sh([baseline, ...args], dir))) rust.set(id, { ...row, proposed: false })
   for (const [id, row] of listed(sh([baseline, "list", "--proposed"], dir))) rust.set(id, { ...row, proposed: true })
 
   const differences: string[] = []
+  let blockersCompared = 0
+  let waitsCompared = 0
   const say = (id: string, what: string, ts: unknown, rs: unknown) =>
     differences.push(`${id} ${what}: next ${JSON.stringify(ts)}, baseline ${JSON.stringify(rs)}`)
   for (const [id, e] of entries) {
@@ -143,6 +178,25 @@ export async function parity(dir: string, baseline: string): Promise<ParityRepor
     }
     const held = /held by ([^,)]+)/.exec(r.flags)?.[1]
     if (held && held !== e.holder) say(id, "holder", e.holder, held)
+    // Every listed line names the blockers that are not done, with each one's status.
+    const tsBlockers = e.blockers.filter((b) => b.status !== "done").map((b) => `${b.id} ${b.status ?? "not found"}`).sort()
+    const rsBlockers = r.blockers.map((b) => `${b.id} ${b.status ?? "not found"}`).sort()
+    blockersCompared += Math.max(tsBlockers.length, rsBlockers.length)
+    if (tsBlockers.join() !== rsBlockers.join()) say(id, "blockers", tsBlockers, rsBlockers)
+    // Whether it waits on a human: Rust says so on an open item's line, and
+    // for a started item its label heading carries the label it reads. A
+    // finished item waits on nobody in the reader, and Rust says nothing of it.
+    if (e.status === "open") {
+      const rsWaits = r.flags.includes("waits on a human")
+      waitsCompared++
+      if (rsWaits !== e.waitsOnHuman) say(id, "waits on a human", e.waitsOnHuman, rsWaits)
+    } else if (STARTED.includes(e.status)) {
+      const rsWaits = r.labels.includes("needs-human")
+      waitsCompared++
+      if (rsWaits !== e.waitsOnHuman) say(id, "waits on a human (label)", e.waitsOnHuman, rsWaits)
+    }
+    const tsLabels = [...e.labels].sort()
+    if (tsLabels.join() !== [...r.labels].join()) say(id, "labels", tsLabels, r.labels)
   }
   for (const [id, r] of rust) if (!entries.has(id)) differences.push(`${id}: only the baseline lists it (${r.status})`)
 
@@ -199,6 +253,8 @@ export async function parity(dir: string, baseline: string): Promise<ParityRepor
     reviews: work.items.reduce((n, i) => n + i.dir.reviews.length, 0),
     problems: work.problems.length,
     statusesCompared: statuses,
+    blockersCompared,
+    waitsCompared,
     nextChecked,
     differences,
     intended,

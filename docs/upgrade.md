@@ -224,4 +224,8 @@ Not tested:
   CI's `extension` job with a stand-in for T3 Code.
 - Live model runs: the evals' fixtures and graders run in CI with no model
   called.
+- `handoff-guard`, the hook every delegated task passes through: its test in
+  `ts/packages/cli/test/integration.test.ts` is skipped unless
+  `handoff-guard` is on PATH, and CI does not install it, so CI skips it.
+  It runs on a host that has it installed.
 - The pinned-install recipes above, and a host adopting with the cutover kit.

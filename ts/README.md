@@ -1288,13 +1288,16 @@ imported from there, so it is one file: `import type` is erased and Node's
 and Bun's built-ins resolve, but a relative or package import does not.
 
 What `latest` serves, from `packages/workflow/guidance/latest/`: the roles
-`lead`, `planner`, `product-manager` and `gardener`; the procedures
+`implementer`, `reviewer`, `lead`, `planner`, `product-manager` and
+`gardener`; the procedures
 `planning` (problem map, competing designs and a solution tree, spikes,
 presenting a fork), `design-first-review` (items and plans), `checkpoint`
 (a fresh architect's assessment), `garden` (an investigation that ends in
 items) and `backlog`; and the standards `plan` and `writing`. A `latest`
-document at a default address replaces the skill's. The implementer and
-reviewer roles and `procedure/readiness` stay the skill's.
+document at a default address replaces the skill's. Only
+`procedure/readiness` stays the skill's. `latest` has its own implementer
+and reviewer because the skill's name the Rust tool's commands, which it
+keeps until hosts install this build (atelier-zmho).
 
 The commands point at the guidance that fits the caller (`SEATS` in
 `bundled.ts`, read with `pointers`). `status` adds a `Guidance` block that
@@ -1540,8 +1543,8 @@ Every response and console line of `test/t3.test.ts`, and the service's
 own output run as a process, is checked for the token. `bun test/controls.ts`, from
 `packages/desk`, removes each guard in turn and fails unless a test fails
 without it; CI's `ts` job runs both. CI's `extension` job runs the T3
-extension's tests against this service (`ATELIER_DESK`) after its run
-against the Rust one.
+extension's tests against this service alone, built from the same commit
+(`ts/dist/atelier-desk`); CI builds no Rust.
 
 ## Not yet here
 

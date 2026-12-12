@@ -69,17 +69,24 @@ test("the reader agrees with the baseline binary, or its record, on every fixtur
   f.git("fetch", "-q", "origin")
 
   const report = await parity(f.dir, baseline)
-  console.log(JSON.stringify({ baseline: report.baseline, items: report.items, statuses: report.statusesCompared }))
+  console.log(
+    JSON.stringify({ baseline: report.baseline, items: report.items, statuses: report.statusesCompared, blockers: report.blockersCompared, waits: report.waitsCompared }),
+  )
   expect(report.differences).toEqual([])
   // Rust lists t-drafty as startable although its start refuses it: the one intended difference.
   expect(report.intended.map((x) => x.id)).toEqual(["t-drafty"])
   expect(report.nextChecked).toBeGreaterThan(report.items)
   expect(report.items).toBe(18)
   expect(report.statusesCompared).toBeGreaterThanOrEqual(3)
+  // t-blocked's and t-new's open blocker and t-orphan's missing one.
+  expect(report.blockersCompared).toBe(3)
+  expect(report.waitsCompared).toBeGreaterThan(report.open)
 })
 
 // A control: the comparison must be able to fail. A stand-in baseline that
-// lists an open item as done, and a held item with no holder, is caught.
+// lists an open item as done, a held item with another holder, a blocker
+// the reader does not have, a needs-human item as startable and a label the
+// reader does not read is caught.
 test("the comparison reports a baseline that disagrees", async () => {
   const g = new Fixture()
   try {
@@ -91,7 +98,7 @@ test("the comparison reports a baseline that disagrees", async () => {
       `#!/bin/sh
 case "$1 $2" in
   "--version "*) echo "fake 0" ;;
-  "list ") printf '  t-b (building, medium, held by someone-else): B\\n  t-h (open, medium, can start now): H\\n' ;;
+  "list ") printf '  Labelled needs-human:\\n    t-b (building, medium, held by someone-else): B\\n  No label:\\n    t-h (open, medium, blocked by t-zz, which is not found, and t-a, which is in review, can start now): H\\n' ;;
   "list --done") printf '  t-a (done, medium): A\\n' ;;
   "status "*) printf 'You hold:\\n' ;;
 esac
@@ -103,9 +110,14 @@ esac
       't-a status: next "open", baseline "done"',
       't-a readiness: next "startable", baseline ", medium"',
       't-b holder: next "me", baseline "someone-else"',
-      't-h readiness: next "needs human", baseline ", medium, can start now"',
+      't-b waits on a human (label): next false, baseline true',
+      't-b labels: next [], baseline ["needs-human"]',
+      't-h readiness: next "needs human", baseline ", medium, blocked by t-zz, which is not found, and t-a, which is in review, can start now"',
+      't-h blockers: next [], baseline ["t-a in_review","t-zz not found"]',
+      't-h waits on a human: next true, baseline false',
+      't-h labels: next ["needs-human"], baseline []',
       't-a next: next "start", baseline ", medium"',
-      't-h next: next null, baseline ", medium, can start now"',
+      't-h next: next null, baseline ", medium, blocked by t-zz, which is not found, and t-a, which is in review, can start now"',
       'status for me: holds ["t-b"], baseline []',
     ])
   } finally {

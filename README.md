@@ -156,7 +156,7 @@ has none. A branch merges on what it holds:
 | A branch that | Merges once |
 | --- | --- |
 | Changes code: any path outside `.atelier/`, or `config.toml` | An independent review approves it, CI passes on its head, and its Goal, Done when and Scope are as approved. Only an item's branch may change code. |
-| Adds a mission | Two distinct non-planners finish blind round-1 reviews. The planner answers every round-1 fix-now finding. |
+| Adds a mission | Two distinct non-planners finish blind round-1 reviews. The planner answers every round-1 fix-now finding. The human's go-ahead for the plan as it stands is recorded on the branch (`atelier authorize`). |
 | Amends an agreed plan | One non-planner reviews the amendment and its fix-now findings have answers. Deleting `mission.md` is refused. |
 | Changes only records, and no plan | `atelier check` passes on the merged tree. It needs no review. |
 
@@ -186,10 +186,9 @@ has fetched, and say which one each record came from.
 - A review records the model that wrote it, when the reviewer names one, so
   an implementer and its reviewer can come from different labs and the
   record shows it.
-- Two ways past a review exist, and both leave a reason on the record:
-  `merge --trivial "<why>"` for a change whose correctness is evident from
-  the diff, such as a typo, and a mission's lead, who may merge past a
-  finding it has ruled on.
+- Only a mission's lead or the human can merge past the rules, with
+  `ATELIER_SKIP="<why>" atelier merge`, which records the reason. Every
+  other code change, however small, is reviewed.
 - `atelier list --disputed` prints every rebutted finding with what the next
   round made of it. `atelier list --deferred` prints the findings left for
   later, until each is taken into an item or dropped with a reason.
@@ -201,7 +200,9 @@ you (its Authority), and an end. You give its direction in conversation with
 a planner, which writes the plan and its items on a branch. Two reviewers
 that did not plan it review the plan blind, from different labs where two
 are available. It can merge once both verdicts and the planner's answers
-to the round-1 fix-now findings are committed.
+to the round-1 fix-now findings are committed, and you have given your
+go-ahead for the plan as it stands, which `atelier authorize` records on
+the branch.
 
 A lead thread then runs the mission. `atelier lead` prints where each item
 stands and the task that starts each one that can start. Items merge to the
