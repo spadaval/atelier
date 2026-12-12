@@ -7,19 +7,19 @@
  * directory's name. The pre-commit hook reports these for the records a commit
  * changes, judged against every record the index holds.
  */
-import { type Decision, type Finding, type FindingName, type Problem, type Response, findingKey, parseDecisions, parseFindings, parsePlanResponses, parseResponses } from "./records.ts"
+import { type Decision, type Finding, type FindingName, type Problem, type Response, type ReviewName, findingKey, parseDecisions, parseFindings, parsePlanResponses, parseResponses } from "./records.ts"
 import { type ItemDir, type MissionDir, type ReviewFile, isOpen, waitsOnLead } from "./findings.ts"
 import { CHECKLIST_HEADING, LEGACY_CHECKLIST_HEADING, checklistHeadings, section } from "./markdown.ts"
 
 const ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const COMMIT = /^[0-9a-f]{7,64}$/
 
-export function validate(items: ReadonlyMap<string, ItemDir>, missions: ReadonlyMap<string, MissionDir>): Problem[] {
+export function validate(items: ReadonlyMap<string, ItemDir>, missions: ReadonlyMap<string, MissionDir>, unreadReviews: ReadonlyMap<string, readonly ReviewName[]> = new Map()): Problem[] {
   const problems: Problem[] = []
   for (const dir of missions.values()) {
     const { mission } = dir
     if (section(mission.body, 2, "Outcome") === undefined) problems.push({ file: dir.path, field: "Outcome", message: "the mission has no `## Outcome` section" })
-    const named = reviews(dir.reviews, [], [], problems)
+    const named = reviews(dir.reviews, [], [], problems, unreadReviews.get(dir.path) ?? [])
     for (const r of dir.reviews)
       if (r.review.verdict === "conditional") problems.push({ file: r.path, field: "verdict", message: "conditional, which only an item's review gives: a plan review approves or asks for changes" })
     for (const r of parsePlanResponses(mission.body)) {
@@ -49,7 +49,7 @@ export function validate(items: ReadonlyMap<string, ItemDir>, missions: Readonly
       problems.push(problemOf(e, dir.path, "Decisions"))
     }
     const responses = parseResponses(item.body).flatMap((r) => (r.ok ? [r.value] : []))
-    const named = reviews(dir.reviews, decisions, responses, problems)
+    const named = reviews(dir.reviews, decisions, responses, problems, unreadReviews.get(dir.path) ?? [])
     for (const d of decisions) {
       if (d.finding && !named(d.finding)) problem(`Decisions: ${d.question}`, `\`Finding: ${findingKey(d.finding)}\` names no finding of this item's reviews`)
     }
@@ -61,12 +61,12 @@ export function validate(items: ReadonlyMap<string, ItemDir>, missions: Readonly
 /**
  * What is wrong with the reviews of one item or mission, given its
  * decisions and responses. Returns whether a finding name is one of
- * theirs, counting every name in a review whose findings do not read,
- * which is reported once.
+ * theirs, counting every name in a review that does not read or whose
+ * findings do not read, which is reported once.
  */
-function reviews(files: readonly ReviewFile[], decisions: readonly Decision[], responses: readonly Response[], problems: Problem[]): (name: FindingName) => boolean {
+function reviews(files: readonly ReviewFile[], decisions: readonly Decision[], responses: readonly Response[], problems: Problem[], unreadFiles: readonly ReviewName[]): (name: FindingName) => boolean {
   const findings: Finding[] = []
-  const unread: string[] = []
+  const unread: string[] = unreadFiles.map((n) => `${n.round}-${n.suffix}`)
   for (const r of files) {
     if (r.review.round !== r.name.round) problems.push({ file: r.path, field: "round", message: `round ${r.review.round} is not the file name's round` })
     try {

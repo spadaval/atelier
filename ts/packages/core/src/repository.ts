@@ -15,6 +15,7 @@ import {
   parseMission,
   parseReview,
   parseReviewName,
+  type ReviewName,
 } from "./records.ts"
 
 const RECORD = /^\.atelier\/(items|missions)\/([^/]+)\/(item\.md|mission\.md|reviews\/([^/]+)\.md)$/
@@ -25,6 +26,8 @@ export interface Snapshot {
   readonly items: ReadonlyMap<string, ItemDir>
   readonly missions: ReadonlyMap<string, MissionDir>
   readonly problems: readonly Problem[]
+  /** Read leniently only: by the path of each item or mission record, the names of its reviews that do not read. */
+  readonly unreadReviews?: ReadonlyMap<string, readonly ReviewName[]>
 }
 
 type Kind = "items" | "missions"
@@ -35,7 +38,7 @@ function problemOf(e: unknown, file: string): Problem {
 }
 
 /** Builds the records of `blobs`, keeping each one that reads and a problem for each that does not. */
-function assemble(commit: string, blobs: readonly { path: string; text: string }[], conditionalUnread = true): Snapshot {
+function assemble(commit: string, blobs: readonly { path: string; text: string }[], lenient = false): Snapshot {
   const groups = new Map<string, { kind: Kind; id: string; main?: { path: string; text: string }; reviews: { path: string; stem: string; text: string }[] }>()
   for (const blob of blobs) {
     const m = RECORD.exec(blob.path)
@@ -51,19 +54,25 @@ function assemble(commit: string, blobs: readonly { path: string; text: string }
   const items = new Map<string, ItemDir>()
   const missions = new Map<string, MissionDir>()
   const problems: Problem[] = []
+  const unreadReviews = new Map<string, ReviewName[]>()
   for (const group of groups.values()) {
     if (!group.main) continue
     const { path, text } = group.main
     try {
       const reviews: ReviewFile[] = group.reviews
-        .map((r) => {
-          let name
+        .flatMap((r) => {
+          let name: ReviewName | undefined
           try {
             name = parseReviewName(r.stem)
+            return [{ path: r.path, name, review: parseReview(r.path, r.text) }]
           } catch (e) {
-            throw new RecordProblem({ file: r.path, field: "file name", message: (e as Error).message })
+            const problem = name ? problemOf(e, r.path) : { file: r.path, field: "file name", message: (e as Error).message }
+            if (!lenient) throw name ? e : new RecordProblem(problem)
+            // Read leniently, a review that does not read is dropped alone, and its record kept.
+            problems.push(problem)
+            if (name) unreadReviews.set(path, [...(unreadReviews.get(path) ?? []), name])
+            return []
           }
-          return { path: r.path, name, review: parseReview(r.path, r.text) }
         })
         .sort((a, b) => a.name.round - b.name.round || (a.name.suffix < b.name.suffix ? -1 : a.name.suffix > b.name.suffix ? 1 : 0))
       if (group.kind === "items") {
@@ -76,7 +85,7 @@ function assemble(commit: string, blobs: readonly { path: string; text: string }
         if (mission.id !== group.id)
           throw new RecordProblem({ file: path, field: "id", message: `\`${mission.id}\` is not its directory's name, ${group.id}` })
         // As Rust's validate.rs: only an item's review is conditional.
-        const conditional = conditionalUnread && reviews.find((r) => r.review.verdict === "conditional")
+        const conditional = !lenient && reviews.find((r) => r.review.verdict === "conditional")
         if (conditional)
           throw new RecordProblem({ file: conditional.path, field: "verdict", message: "conditional, which only an item's review gives: a plan review approves or asks for changes" })
         missions.set(group.id, { path, mission, reviews })
@@ -85,7 +94,7 @@ function assemble(commit: string, blobs: readonly { path: string; text: string }
       problems.push(problemOf(e, path))
     }
   }
-  return { commit, items, missions, problems }
+  return { commit, items, missions, problems, ...(lenient ? { unreadReviews } : {}) }
 }
 
 /** The records at `commit`, optionally only those of the given kind and ID. */
@@ -95,13 +104,15 @@ export function readAt(git: Git, commit: string, only?: { kind: Kind; id: string
 }
 
 /**
- * The records at `commit` as `validate` judges them: as `readAt` reads
- * them, except that a mission with a conditional plan review is kept, as
- * the Rust tool keeps it, so that `validate` reports the review and still
- * judges the mission.
+ * The records at `commit` as `validate` judges them, as the Rust tool
+ * reads them for it: every record that reads is kept. Where `readAt` drops
+ * a whole item or mission when one of its reviews does not read, this
+ * drops only that review, names it in `unreadReviews`, and reports it in
+ * `problems`; and a mission with a conditional plan review is kept, so
+ * that `validate` reports the review and still judges the mission.
  */
 export function readForValidation(git: Git, commit: string): Effect.Effect<Snapshot, GitError> {
-  return git.blobs(commit, [".atelier/items", ".atelier/missions"], (p) => RECORD.test(p)).pipe(Effect.map((blobs) => assemble(commit, blobs, false)))
+  return git.blobs(commit, [".atelier/items", ".atelier/missions"], (p) => RECORD.test(p)).pipe(Effect.map((blobs) => assemble(commit, blobs, true)))
 }
 
 // ------------------------------------------------------------ branches

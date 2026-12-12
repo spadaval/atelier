@@ -3,7 +3,7 @@
 // only as an action changes it, and no commit on the base changes a record.
 import { afterAll, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, reviewText } from "../../core/test/fixture.ts"
 import { run } from "../src/main.ts"
 
 const f = new Fixture()
@@ -89,21 +89,26 @@ test("a staged record is judged against the others, as Rust's validate judges it
     reset()
     f.git("clean", "-qfd")
 
-    // A conditional plan review is refused, and a mission holding one is still judged.
+    // A conditional plan review is refused, and a mission holding one is still judged, even beside an unchanged review that does not read.
     const outcome = "## Outcome\n\nDone.\n"
     f.mission("t-m", { body: outcome })
+    f.write(".atelier/missions/t-m/reviews/1-bad0.md", reviewText({ round: 1, reviewer: "r", verdict: "changes" }).replace("schema_version: 3", "schema_version: bad"))
     f.git("add", "-A")
-    f.git("commit", "-qm", "A mission", "--no-verify")
-    f.planReview("t-m", "1-abcd", { round: 1, reviewer: "r", verdict: "conditional" })
+    f.git("commit", "-qm", "A mission and a review that does not read", "--no-verify")
+    f.planReview("t-m", "2-abcd", { round: 2, reviewer: "r", verdict: "conditional" })
     f.git("add", "-A")
     r = await hook()
-    expect(r.out).toContain(".atelier/missions/t-m/reviews/1-abcd.md: verdict: conditional, which only an item's review gives")
+    expect(r.code).toBe(1)
+    expect(r.out).toContain(".atelier/missions/t-m/reviews/2-abcd.md: verdict: conditional, which only an item's review gives")
+    expect(r.out).not.toContain("1-bad0")
     f.git("commit", "-qm", "A conditional plan review", "--no-verify")
     f.mission("t-m", { body: "## Why\n\nBecause.\n" })
     f.git("add", "-A")
     r = await hook()
+    expect(r.code).toBe(1)
     expect(r.out).toContain(".atelier/missions/t-m/mission.md: Outcome: the mission has no `## Outcome` section")
-    expect(r.out).not.toContain("1-abcd")
+    expect(r.out).not.toContain("2-abcd")
+    expect(r.out).not.toContain("1-bad0")
     reset()
 
     // A record the commit leaves alone is not this commit's problem, even when a staged one is judged against it.

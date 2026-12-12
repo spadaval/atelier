@@ -113,10 +113,12 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     }
     const invalid: string[] = []
     // Every record the index holds, read together, so a staged record is judged against the others; only the staged records' problems are this commit's.
+    // A file that does not read drops only itself (a staged one is refused above), so its siblings are still judged.
+    // write-tree fails only on an unmerged index, which Git refuses to commit before any hook runs.
     const tree = yield* git.exec(["write-tree"])
     if (tree.code === 0) {
       const snap = yield* readForValidation(git, decoder.decode(tree.stdout).trim())
-      for (const p of validate(snap.items, snap.missions)) if (staged.has(p.file)) invalid.push(`  ${p.file}: ${p.field}: ${p.message}`)
+      for (const p of validate(snap.items, snap.missions, snap.unreadReviews)) if (staged.has(p.file)) invalid.push(`  ${p.file}: ${p.field}: ${p.message}`)
     }
     const d = yield* checkDescriptors(git, { kind: "index" })
 

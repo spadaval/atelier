@@ -142,6 +142,8 @@ jobs:
         working-directory: ts
       - run: bun test/controls.ts
         working-directory: ts/packages/delivery
+      - run: bun test/controls.ts
+        working-directory: ts/packages/cli
 
   # Agent Factory's eval fixtures and harness tests
   # (evals/agent-factory/test.sh) against the atelier built from this
