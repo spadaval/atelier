@@ -229,10 +229,13 @@ runs in. Every operation takes the session and returns an `Effect` of a `Done`
 - `Refused { action, conditions }`: the caller may not act, and each
   `Condition` names who resolves it (`resolver`) and whether it waits on a
   decision (`decision`). Nothing was written.
-- `WriteRefused { reason: "moved" | "exists" | "dirty" | "invalid" }`: the
-  branch moved after it was read, another thread created it first, a checkout
-  of the branch holds an uncommitted change to a file the commit writes, or
-  the record would not read. Nothing was written.
+- `WriteRefused { reason: "moved" | "exists" | "dirty" | "invalid" | "claimed" | "unfinished" }`:
+  the branch moved after it was read, another thread created it first, a
+  checkout of the branch holds an uncommitted change to a file the commit
+  writes, the record would not read, another thread took the same claim, or a
+  checkout has the branch in the middle of a merge, rebase, `git am`,
+  cherry-pick, revert or bisect (the message names the command that finishes
+  or aborts it). Nothing was written.
 
 `written` is `{ branch, before, commit, synced }`. The commit is built from the
 branch's tip in a private index and the branch moves by `git update-ref` from
