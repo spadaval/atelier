@@ -269,6 +269,21 @@ The two checks against the live service, `desk-matches-cli` and
 `action-is-a-record`, are commands in `desk/live/`; `desk/README.md` says how
 to run them.
 
+## The TypeScript service
+
+`atelier-desk-next` (`ts/packages/desk`, atelier-9gat) is the replacement
+for this server on the shared TypeScript model (mission atelier-lbf7). It
+reads this server's configuration file and serves every `GET` route below
+in the same shapes, type-checked against `desk/src/api/`. Until
+atelier-c63p and atelier-78a5 land it refuses `POST /api/action` and
+`POST /api/sessions` with 501, and reports T3 Code as unavailable.
+[The Desk service](../../ts/README.md#the-desk-service) says how to build and
+run it, which configuration keys it reads and which it ignores for now,
+how it keeps a request's values off command lines, and where its answers
+differ from this server's. Like this server, it acts as the configured
+`caller` with no sign-in, and it reads records from commits, never from a
+working tree. The Rust server stays installed until atelier-k2if.
+
 ## The app
 
 The app is `desk/` (item atelier-94pv; `desk/README.md` has its commands).

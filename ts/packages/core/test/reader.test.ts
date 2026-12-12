@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { Work, openRepository, identity, checklist, parseItem, unfencedLines } from "../src/index.ts"
+import { Work, openRepository, identity, checklist, parseItem, parseReview, unfencedLines } from "../src/index.ts"
 import { Fixture, itemText, missionText } from "./fixture.ts"
 
 const fixtures: Fixture[] = []
@@ -30,6 +30,18 @@ describe("records", () => {
       { ticked: false, text: "two" },
     ])
     expect(checklist("## Done when\n\n- [ ] old\n\n## Ready for review\n\n- [x] new\n")).toEqual([{ ticked: true, text: "new" }])
+  })
+
+  test("a plain scalar that YAML would read as a number stays its text, as serde reads it, but for a numeric field", () => {
+    const review = (commit: string) =>
+      `---\nschema: atelier.review\nschema_version: 3\nround: 2\ncommit: ${commit}\nreviewers:\n- 1234\nmodel: null\nverdict: approve\ncreated_at: 2026-01-01T00:00:00Z\n---\nbody`
+    for (const commit of ["0".repeat(40), "1234567e" + "0".repeat(32), "true"]) {
+      const r = parseReview("x/reviews/2-abcd.md", review(commit))
+      expect(r.commit).toBe(commit)
+      expect(r.round).toBe(2)
+      expect(r.reviewers).toEqual(["1234"])
+    }
+    expect(() => parseReview("x/reviews/2-abcd.md", review("a").replace("round: 2", "round: two"))).toThrow()
   })
 
   test("draft and ready read as open, and an unknown field is refused", () => {

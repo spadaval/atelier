@@ -30,6 +30,17 @@
         "yaml": "2.9.1",
       },
     },
+    "packages/desk": {
+      "name": "@atelier/desk",
+      "version": "0.0.0",
+      "bin": {
+        "atelier-desk-next": "./src/main.ts",
+      },
+      "dependencies": {
+        "@atelier/core": "workspace:*",
+        "effect": "4.2.1",
+      },
+    },
     "packages/workflow": {
       "name": "@atelier/workflow",
       "version": "0.0.0",
@@ -43,6 +54,8 @@
     "@atelier/cli": ["@atelier/cli@workspace:packages/cli"],
 
     "@atelier/core": ["@atelier/core@workspace:packages/core"],
+
+    "@atelier/desk": ["@atelier/desk@workspace:packages/desk"],
 
     "@atelier/workflow": ["@atelier/workflow@workspace:packages/workflow"],
 

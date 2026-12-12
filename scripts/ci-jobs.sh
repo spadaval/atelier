@@ -28,7 +28,11 @@
 # scripts/t3-extension-release*, desk/, crates/atelier-desk/, the workspace's
 # Cargo.toml, Cargo.lock or rust-toolchain.toml, the CI workflow or this
 # script. Not for crates/atelier-core alone: the fields the extension reads
-# are defined in atelier-desk, and the rust job tests the core.
+# are defined in atelier-desk, and the rust job tests the core. The tests
+# also run against the TypeScript Desk service, ts/packages/desk, so the
+# job runs too for it, for ts/packages/core, whose views that service
+# serves as they are, and for ts/package.json, ts/bun.lock and
+# ts/.bun-version.
 #
 # evals (Agent Factory's eval fixtures and harness tests,
 # evals/agent-factory/test.sh, against an atelier built from the same
@@ -42,6 +46,7 @@ head=${2:-HEAD}
 needs_extension() {
   case $1 in
     t3-extension/* | scripts/t3-extension-release* | desk/* | crates/atelier-desk/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
+    ts/packages/desk/* | ts/packages/core/* | ts/package.json | ts/bun.lock | ts/.bun-version) return 0 ;;
     *) return 1 ;;
   esac
 }

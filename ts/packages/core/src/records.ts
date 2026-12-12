@@ -2,7 +2,7 @@
 // (unknown fields refused), and the parts of the Markdown body that carry
 // workflow facts: findings, responses, legacy decisions and the checklist.
 import { Result, Schema as S } from "effect"
-import { parse as parseYaml } from "yaml"
+import { isScalar, parseDocument, visit } from "yaml"
 import * as md from "./markdown.ts"
 
 /** A record or rule that does not read, with where and why. */
@@ -179,6 +179,31 @@ function plain(value: unknown): unknown {
   return value
 }
 
+/** The front matter's fields that serde reads as numbers; every other plain scalar it reads as the text written. */
+const NUMBERS = new Set(["schema_version", "round"])
+
+/**
+ * Front matter as serde_yaml reads it into a record: a plain scalar YAML
+ * would resolve to a number or a boolean, such as `commit: 0000…` or a
+ * commit ID of digits and one `e`, stays the text written, except in a
+ * numeric field.
+ */
+function parseFront(front: string): unknown {
+  const doc = parseDocument(front, { uniqueKeys: true, prettyErrors: false })
+  if (doc.errors.length) throw doc.errors[0]
+  visit(doc, {
+    Pair(_, pair) {
+      const key = isScalar(pair.key) ? pair.key.value : undefined
+      if (typeof key === "string" && NUMBERS.has(key)) return visit.SKIP
+      return undefined
+    },
+    Scalar(_, node) {
+      if (node.type === "PLAIN" && (typeof node.value === "number" || typeof node.value === "boolean") && node.source !== undefined) node.value = node.source
+    },
+  })
+  return doc.toJS()
+}
+
 const strict = { onExcessProperty: "error" } as const
 
 function decode<A>(schema: S.Decoder<A>, path: string, front: string): A {
@@ -187,7 +212,7 @@ function decode<A>(schema: S.Decoder<A>, path: string, front: string): A {
     // YAML 1.2, refusing a duplicate key as serde_yaml does: a parser that
     // keeps the last of two `status:` lines would report work that the
     // Rust reader refuses.
-    raw = plain(parseYaml(front, { uniqueKeys: true, prettyErrors: false }))
+    raw = plain(parseFront(front))
   } catch (e) {
     throw new RecordProblem({ file: path, field: "front matter", message: errorText(e) })
   }
