@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-k2if
 title: Validate the cutover, ship the Bun CLI and retire the Rust implementation
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -14,7 +14,8 @@ blocked_by:
 - atelier-r56m
 - atelier-kv6l
 - atelier-tjyv
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa220163b-847d-43b7-b343-96de02717dde%3Adelegate-task%3Aadb8f788-6d39-42ba-aa0a-0c80ec8873df
 ready: null
 trivial: null
 caused_by: null
