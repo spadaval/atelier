@@ -64,7 +64,7 @@ checks, and the go-ahead record.
 
 ### Evidence
 
-Run in `ts/`: `bun run typecheck` passes; `bun test` gives 59 pass, 0 fail,
+Run in `ts/`: `bun run typecheck` passes; `bun test` gives 61 pass, 0 fail,
 with `ATELIER_BASELINE` set to a Rust 0.11.0 build so the Rust reader checks
 every branch the tests write.
 
@@ -94,7 +94,11 @@ every branch the tests write.
    what the plan waits on. The round 1 review's regressions ("round 1 review
    of atelier-8ich") cover a staged change in the way of a write, a submit
    draft that rewrites `implementers`, and a close on a branch that also
-   files an open item in the mission.
+   files an open item in the mission. Round 2's ("round 2 review of
+   atelier-8ich") cover a replacement reviewer in a checkout made after the
+   first review opened, reaching a verdict by editing only the body, and a
+   close refused when another branch's finished copy of an item would hide
+   the open copy the closing branch lands.
 3. History and controls. `bun scripts/replay.ts` on read-only temporary
    mirrors replayed 819 recorded item verdicts (atelier 254, life-on-rails
    122, astromech 125, buildbook 223, demiurge 95, cosplay-studio 0): every

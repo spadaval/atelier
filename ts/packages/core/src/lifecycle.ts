@@ -310,12 +310,52 @@ function refresh(s: Session, written: Written, path: string, text: string, expec
   writeFileSync(full, text)
 }
 
+/** `text` when it reads as a copy of review `file` (same round and opening), at any commit. */
+function sameReviewFile(text: string | undefined, file: ReviewFile): string | undefined {
+  if (text === undefined) return undefined
+  try {
+    const r = parseReview(file.path, text)
+    return r.round === file.review.round && r.createdAt === file.review.createdAt ? text : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether `text` is the file at `path` as some commit of the branch up to `tip` had it. */
+function committedVersion(s: Session, tip: string, path: string, text: string) {
+  return Effect.gen(function* () {
+    for (const c of yield* s.git.commitsTouching(s.view.baseTip, tip, path)) if ((yield* s.git.show(c, path)) === text) return true
+    return false
+  })
+}
+
 function bodyOrNothing(text: string): string | undefined {
   try {
     return edit.bodyOf(text)
   } catch {
     return undefined
   }
+}
+
+/**
+ * The items a branch at `tip` adds or changes against the base: the copies
+ * its merge would land. A copy that does not read is left to `check`.
+ */
+function deliveredItems(s: Session, tip: string) {
+  return Effect.gen(function* () {
+    const changed = (yield* s.git.text(["diff", "--name-only", "-z", "--no-renames", `${s.view.baseTip}...${tip}`, "--", ".atelier/items/"]))
+      .split("\0")
+      .filter((p) => /^\.atelier\/items\/[^/]+\/item\.md$/.test(p))
+    if (!changed.length) return [] as Item[]
+    const blobs = yield* s.git.blobs(tip, changed, () => true)
+    return blobs.flatMap((b) => {
+      try {
+        return [parseItem(b.path, b.text)]
+      } catch {
+        return []
+      }
+    })
+  })
 }
 
 /** Paths outside `.atelier/` that differ between two commits. */
@@ -795,9 +835,14 @@ export function openReview(s: Session, id: string): Effect.Effect<Done, Operatio
       const mine = held === s.caller
       if (mine && !moved.length) return { action, id, written: null, said: brief(s, i.dir, r.review, r.review.path, "") }
       const committed = yield* readAt(s, action, on.tip, r.review.path)
-      // The holder's writeup so far is kept: only its front matter changes.
-      const disk = mine ? onDisk(s, r.review.path) : undefined
-      const body = disk === undefined ? undefined : bodyOrNothing(disk)
+      // The caller's copy of this review file is brought to the new front
+      // matter, keeping any writeup in it: the holder's draft so far, or a
+      // replacement's copy from an earlier commit of the same file.
+      const copy = sameReviewFile(onDisk(s, r.review.path), r.review)
+      // A replacement adopts the committed writeup. Its copy is replaced
+      // only when it holds nothing but a committed version of the file.
+      const disk = mine || copy === undefined || (yield* committedVersion(s, on.tip, r.review.path, copy)) ? copy : undefined
+      const body = disk === undefined || !mine ? undefined : bodyOrNothing(disk)
       const base = body !== undefined ? edit.editBody(committed, () => body) : committed
       const updated = edit.setFront(base, {
         ...(mine ? {} : { reviewers: [...r.review.review.reviewers, s.caller] }),
@@ -806,11 +851,14 @@ export function openReview(s: Session, id: string): Effect.Effect<Done, Operatio
       const what = mine ? `Move round ${r.number}'s review of ${id} to ${on.tip.slice(0, 12)}` : `Take over the review of ${id}, round ${r.number}, from ${held}`
       const written = yield* write(s, on, [{ path: r.review.path, text: updated, ...(disk !== undefined ? { drafted: disk } : {}) }], what)
       refresh(s, written, r.review.path, updated, disk)
+      const left = onDisk(s, r.review.path) !== updated
+        ? `Your copy of ${r.review.path} has changes the record does not, so it was left as it is: write your review in the committed file (git show ${written.commit.slice(0, 12)}:${r.review.path}) before your verdict.\n`
+        : ""
       const file: ReviewFile = { ...r.review, review: parseReview(r.review.path, updated) }
       const since = moved.length
         ? `The branch changed ${moved.slice(0, 3).join(", ")}${moved.length > 3 ? " and more" : ""} since ${was.slice(0, 12)}, so this review now covers ${on.tip.slice(0, 12)}: read what changed with git diff ${was} ${on.tip}.\n`
         : ""
-      return { action, id, written, said: (mine ? "" : `Took over round ${r.number}'s review of ${id} from ${held}.\n`) + since + brief(s, i.dir, file, r.review.path, "") }
+      return { action, id, written, said: (mine ? "" : `Took over round ${r.number}'s review of ${id} from ${held}.\n`) + since + left + brief(s, i.dir, file, r.review.path, "") }
     }
     const facts = i.facts
     const open = facts.openFindings()
@@ -1120,11 +1168,21 @@ export function close(s: Session, id: string, result?: string, onto?: string): E
       const text = yield* readAt(s, action, on.tip, missionPath(id))
       const out: Condition[] = []
       // Every item of the mission counts, as the mission view counts it:
-      // one only proposed on a branch, this one included, is agreed by the
-      // merge that lands it and would leave a done mission with open work.
+      // one only proposed on a branch is agreed by the merge that lands it
+      // and would leave a done mission with open work. Where the closing
+      // branch itself adds or changes an item, its own copy is the one that
+      // lands with the close, whatever copy another branch holds.
+      const delivered = yield* deliveredItems(s, on.tip)
+      const statuses = new Map<string, { status: string; where: string | null }>()
       for (const i of s.work.items.filter((x) => x.dir.item.mission === id))
-        if (i.dir.item.status !== "done" && i.dir.item.status !== "dropped")
-          out.push(refusal("item open", "lead", `${i.dir.item.id} is ${i.dir.item.status.replace("_", " ")}${i.proposed ? `, proposed on ${i.source}` : ""}`))
+        statuses.set(i.dir.item.id, { status: i.dir.item.status, where: i.proposed ? i.source : null })
+      for (const it of delivered) {
+        if (it.mission === id) statuses.set(it.id, { status: it.status, where: on.branch })
+        else statuses.delete(it.id)
+      }
+      for (const [item, x] of [...statuses].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+        if (x.status !== "done" && x.status !== "dropped")
+          out.push(refusal("item open", "lead", `${item} is ${x.status.replace("_", " ")}${x.where ? `, proposed on ${x.where}` : ""}`))
       if (!md.written(edit.bodyOf(text), "Result")) out.push(refusal("no result", "lead", `${id}'s ## Result is not written on ${on.branch}: say what the assembled result shows against each success criterion`))
       if (out.length) return yield* refuse(action, ...out)
       const written = yield* write(s, on, [{ path: missionPath(id), text: edit.setFront(text, { status: "done" }) }], `Close ${id}`)

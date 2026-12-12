@@ -158,7 +158,9 @@ The rules each operation checks:
   mission. A held review with no verdict is taken over, as after an
   interruption. When code changed on the branch since the review's commit,
   `review` moves the review to the branch's tip, keeping the holder's
-  writeup, so the verdict judges the code that would merge. A plan has round 1 until two reviewers give verdicts, then one
+  writeup, so the verdict judges the code that would merge. The caller's copy
+  of the review file follows the record unless it holds a writeup the record
+  does not. A plan has round 1 until two reviewers give verdicts, then one
   round at a time; a round-1 reviewer gives one of its two verdicts.
 - `verdict` (`judgeVerdict` for items): the review's holder, never an
   implementer; the front matter as `review` wrote it; a written Summary; no
@@ -171,8 +173,9 @@ The rules each operation checks:
   conditional verdict. A plan finding is answered `fixed` or `declined` by a
   planner or the lead.
 - `lead`: an agreed, open mission. `close`: a mission by its lead or a planner,
-  every item of it done or dropped, those proposed on any branch included (the
-  closing branch too), and its Result written; or an open item, with its
+  every item of it done or dropped, those proposed on any branch included,
+  with the closing branch's own copy counting where it adds or changes one,
+  and its Result written; or an open item, with its
   result.
 
 For the delivery item:

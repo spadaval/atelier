@@ -428,6 +428,46 @@ describe("round 1 review of atelier-8ich", () => {
   })
 })
 
+describe("round 2 review of atelier-8ich", () => {
+  test("a replacement reviewer in a fresh checkout takes over a stale review and reaches a verdict by editing only the body", async () => {
+    const f = fixture()
+    const root = f.dir
+    const S = (await ok(root, IMPL, (s) => claimNew(s, "Replace"))).id
+    const p = `.atelier/items/${S}/item.md`
+    commitOn(f, S, { "r.txt": "R\n", [p]: withBody(f, S, p, "## Goal\n\nR.\n\n## Ready for review\n\n- [x] R.\n\n## Report\n\nR.\n") })
+    await ok(root, IMPL, (s) => submit(s, S))
+    await ok(detached(f, S), REVIEWER, (s) => openReview(s, S))
+    const late = commitOn(f, S, { "r.txt": "R2\n" }, "Change R during review")
+    const r = reviewFile(f, "items", S, S, 1)
+    // The checkout is made after the first review exists, so it holds that file naming the first reviewer.
+    const wt = detached(f, S)
+    const taken = await ok(wt, REVIEWER_B, (s) => openReview(s, S))
+    expect(taken.said).not.toContain("left as it is")
+    const mine = await Bun.file(`${wt}/${r}`).text()
+    expect(mine).toContain(`- ${REVIEWER_B}`)
+    expect(mine).toContain(`commit: ${late}`)
+    writeFile(wt, r, mine.replace("<!-- What you checked and how, and what you could not check. -->", "I read the change and ran its tests."))
+    await ok(wt, REVIEWER_B, (s) => verdict(s, S, "approve"))
+    expect((await work(root)).item(S)!.dir.item.status).toBe("approved")
+  })
+
+  test("a finished copy of an item on another branch does not stand in for the open copy the closing branch lands", async () => {
+    const f = fixture()
+    f.mission("t-m", { planners: [PLANNER], lead: LEAD, body: PLAN.replace("## Result\n", "## Result\n\nX works.\n") }).commit()
+    f.git("branch", "backlog/a-proposal")
+    const I = (await ok(f.dir, PLANNER, (s) => file(s, { title: "Maybe", mission: "t-m", branch: "backlog/a-proposal" }))).id
+    f.git("branch", "backlog/z-close", "backlog/a-proposal")
+    await ok(f.dir, PLANNER, (s) => close(s, I, "No work required.", "backlog/a-proposal"))
+    const before = f.git("rev-parse", "backlog/z-close")
+    const why = await run(f.dir, PLANNER, (s) => close(s, "t-m", undefined, "backlog/z-close"))
+    expect(why.ok).toBe(false)
+    expect((why as unknown as { error: { conditions: readonly { message: string }[] } }).error.conditions.map((c) => c.message)).toEqual([`${I} is open, proposed on backlog/z-close`])
+    expect(f.git("rev-parse", "backlog/z-close")).toBe(before)
+    // Closed on the branch that finishes it, the mission closes.
+    await ok(f.dir, PLANNER, (s) => close(s, "t-m", undefined, "backlog/a-proposal"))
+  })
+})
+
 describe("allocation", () => {
   test("a new ID is never one an unmerged branch adds, local or fetched (atelier-jk0s)", async () => {
     const f = Fixture.withOrigin()
