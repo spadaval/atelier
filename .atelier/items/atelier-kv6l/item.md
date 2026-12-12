@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kv6l
 title: Settlement claim refs and owner branches travel through the forge, so two clones cannot settle one finding twice
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -43,7 +43,7 @@ So `merge` now does two things on the merged tree (`recordsKept` in `ts/packages
 - It runs `validateRecord` on each record the merge changes, as a commit of it is validated.
 - It refuses a change to, or the removal of, any settlement the base holds.
 
-With those, claim refs would add a ref namespace to push, fetch and lease, plus refusals for unreadable or conflicting remote refs, and catch nothing more. Pushing claims at `submit` would not cover backlog branches either, since they are never submitted. That is why claim refs stay local, as the README now says.
+With those, and round 1's rule that a taken item lands only with its own `Taken:` line, claim refs would add a ref namespace to push, fetch and lease, plus refusals for unreadable or conflicting remote refs. The two-clone tests show every resolution of a second settlement refused without them: both lines, the second line alone, the review removed, and the first line kept with the losing take's item. Pushing claims at `submit` would not cover backlog branches either, since they are never submitted. That is why claim refs stay local, as the README now says.
 
 Owner branches need fetching either way. A close of an item started in another clone merges cleanly: the close lands first, and only the item's later merge conflicts. `start` already pushes the owner branch, so `merge` only has to read it.
 
@@ -70,8 +70,25 @@ Run in `ts/` after merging master: `bun run typecheck` passes, and `bun test` gi
 - Two settlements written identically (the same thread dropping with the same reason) merge cleanly into one line. That is one settlement, not two.
 - A landed settlement can no longer be changed by any merge, a typo fix included, and no override passes that. The refusal is absolute because the other merged-tree refusals are.
 - A claim pushed after the reread fetch and before the forge merges is not seen. The window is the forge's merge call alone.
+- A taken item is recognised by the Goal line `takeFinding` writes. An item written by hand from a finding without that line is not tied to it.
 - `refs/atelier/settlements/*` still guards only threads that share one repository's refs (worktrees), as atelier-xzg8 built it.
 
 ### Questions
 
 - The checklist was rewritten for the path taken. Its second line, "`submit` pushes the branch's settlement claim refs", was dropped, and the alternative line now says the claim refs need not travel. The lead asked me to choose the path; a reviewer should judge the rewrite.
+
+### Round 1
+
+All three findings held, and each of the reviewer's probes merged before the fix. Each fix is at the cause, with a test under "two clones of one forge".
+
+- 1-gexo.1: `branchChanges` judged an owner branch by the one copy the view chose, the local copy when the two diverged. It now reads the other copy too, and a started copy decides the owner's status and holder (`ts/packages/core/src/changes.ts`). The test diverges a local `t-b` that leaves the item open from the other clone's claim; the close is refused `started elsewhere` before anything is pushed.
+- 1-gexo.2: a fetched owner whose record did not read became an owner with no status, so not started. The owner is now marked `unread` where either copy does not read, and `changeConditions` refuses the close as `invalid records`, which no override passes. The test pushes a `status: broken` owner while the checks run, then with it already on the forge; both refuse.
+- 1-gexo.3: `recordsKept` protected the settlement line but not the item filed with it. An item the merge adds whose Goal opens with `takeFinding`'s `Taken from deferred finding <name>, in <review>:` line now lands only where the merged review marks that finding taken into that item. The test reproduces take against take, resolved by keeping the winning line; the merge refuses `settled` and names the item to remove, and with it removed the branch lands.
+
+Negative controls were run again over 17 guards: the 11 earlier ones, both copies of a diverged owner, the started copy winning, the unread mark and its refusal, and finding and checking a taken item. Every removal fails a test. `bun test` gives 447 pass, 3 skip, 0 fail.
+
+### Responses
+
+- 1-gexo.1: fixed in db7f52191ae535aa5cc21a4dc314af52e6f80eae
+- 1-gexo.2: fixed in db7f52191ae535aa5cc21a4dc314af52e6f80eae
+- 1-gexo.3: fixed in db7f52191ae535aa5cc21a4dc314af52e6f80eae
