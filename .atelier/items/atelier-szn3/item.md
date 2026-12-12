@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-szn3
 title: Switch the root merge checks to Bun and port component-scoped checks before the Rust removal
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-2463
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A631779df-f873-40c3-bce2-bea7b8419eb5%3Adelegate-task%3Abcd4b6f3-8caa-47b4-850c-aa3d1f46d7fb
 ready: null
 trivial: null
 caused_by: null
