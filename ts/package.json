@@ -1,12 +1,13 @@
 {
   "name": "atelier-ts",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
   "workspaces": ["packages/*"],
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "bun test",
-    "build": "bun run --cwd packages/cli build && bun run --cwd packages/desk build"
+    "build": "bun scripts/build.ts"
   },
   "devDependencies": {
     "effect": "4.2.1",

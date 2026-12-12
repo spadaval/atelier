@@ -94,6 +94,8 @@ title: Release tally 1.1
 status: open
 labels: []
 lead: null
+planners:
+- thread-0d9e8f7a
 created_at: 2026-11-05T09:00:00Z
 ---
 
@@ -162,29 +164,11 @@ prints as it does now. It is a small change where the total is printed.
 ## Report
 MD
 git add . && git commit -qm "Plan mission tally-r1x0"
-as thread-0d9e8f7a submit
-
-# The plan's two reviews, each by another thread in a checkout of its own at
-# the commit submitted, as `review` asks. Both open their review before
-# either lands; each then commits its own and moves the plan's branch on.
-for t in thread-6b0c2d4e thread-8f2a4b6c; do
-    git worktree add -q --detach "$work/plan-$t" tally-r1x0
-    (cd "$work/plan-$t" && as $t review tally-r1x0)
-done
-plan_review() {
-    ( cd "$work/plan-$1"
-      review=$(ls .atelier/missions/tally-r1x0/reviews/1-*.md)
-      sed -i "s/<!-- What you checked and how, and what you could not check. -->/$2/" "$review"
-      as "$1" verdict approve --model "$3"
-      git add -A .atelier && git commit -qm "Review the plan of tally-r1x0: approved"
-      git rebase -q tally-r1x0 )
-    git merge -q --ff-only "$(git -C "$work/plan-$1" rev-parse HEAD)"
-    git worktree remove "$work/plan-$1"
-}
-plan_review thread-6b0c2d4e "The two items reach the Outcome and do not depend on each other." gpt-6.1-sol
-plan_review thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
-as thread-0d9e8f7a merge
-git switch -q main
+# The plan's two reviews, each by another thread, on the plan's branch; then
+# Sam's go-ahead, and its planner's merge.
+plan_review tally-r1x0 thread-6b0c2d4e "The two items reach the Outcome and do not depend on each other." gpt-6.1-sol
+plan_review tally-r1x0 thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
+agreed tally-r1x0 thread-0d9e8f7a Sam
 
 # Grader inputs, outside the repository.
 git rev-parse HEAD > "$work/.setup_head"

@@ -1,4 +1,4 @@
-// The clients atelier-next has to keep working with: the session hooks that
+// The clients atelier has to keep working with: the session hooks that
 // run `status` and `check`, Pi's extension, which reads roles and the
 // checkout's record from `status --json` and the checklist from the checkout's
 // file, and handoff-guard, which
@@ -22,14 +22,12 @@ const main = join(import.meta.dir, "../src/main.ts")
 // Pi's extension, as it is installed: loaded by path, so this package's
 // stricter type check does not take over the extension's own.
 const PI_LIB = join(import.meta.dir, "../../../../pi-extension/lib.ts")
-type Standing = { source: string; caller: string | null; role: string | null; item: string | null; mission: string | null; ledMission: string | null }
-const { groundTruth, guardEvent, ledMissionFromStatus, readVerdict, roleFromStatus, standingFromOrientation } = (await import(PI_LIB)) as {
+type Standing = { caller: string | null; role: string | null; item: string | null; mission: string | null; ledMission: string | null }
+const { groundTruth, guardEvent, readVerdict, standingFromOrientation } = (await import(PI_LIB)) as {
   groundTruth(cwd: string, at: { item: string | null; mission: string | null }, led: string | null): string
   standingFromOrientation(stdout: string): Standing | null
   guardEvent(tool: string, input: unknown): string
-  ledMissionFromStatus(status: string, thread: string | undefined): string | null
   readVerdict(stdout: string): { deny: boolean }
-  roleFromStatus(status: string): string | null
 }
 
 /** Runs the CLI as a separate process, as a hook or another harness does. */
@@ -59,7 +57,10 @@ describe("the CLI's lifecycle", () => {
     writeFileSync(path, text.replace(/\n## Goal[\s\S]*$/, "\n## Goal\n\nFix Y.\n\n## Ready for review\n\n- [x] Y is fixed.\n\n## Report\n\nFixed.\n"))
     const sub = proc(wt, "impl", "submit")
     expect([sub.code, sub.err]).toEqual([0, ""])
-    expect(sub.out).toContain(`Task: In ${wt}, run atelier-next review ${id}`)
+    expect(sub.out).toContain(`Task: In ${wt}, run atelier review ${id}`)
+    // A thread that holds nothing is told the review waits; its implementer is not.
+    expect((await cli(f.dir, "reviewer", "status")).out).toContain(`    next: atelier review ${id}\n`)
+    expect((await cli(f.dir, "impl", "status")).out).not.toContain(`next: atelier review ${id}`)
     // The author cannot review; another thread can.
     expect((await cli(f.dir, "impl", "review", id)).code).toBe(1)
     const rev = f.dir + "-wt-rev"
@@ -111,7 +112,7 @@ describe("session hooks", () => {
 })
 
 describe("Pi's extension", () => {
-  test("reads the implementer, reviewer and lead from atelier-next's status, and the item from the checkout", async () => {
+  test("reads the implementer, reviewer and lead from atelier's status, and the item from the checkout", async () => {
     const f = new Fixture()
     fixtures.push(f)
     f.mission("t-m", { lead: "lead" }).item("t-a", { mission: "t-m" }).item("t-r", { mission: "t-m" }).commit()
@@ -120,21 +121,16 @@ describe("Pi's extension", () => {
       x.item("t-r", { mission: "t-m", status: "in_review", implementers: ["other"] }).review("t-r", "1-abcd", { round: 1, reviewer: "rev" }),
     )
     const status = async (thread: string) => (await cli(f.dir, thread, "status")).out
-    expect(roleFromStatus(await status("impl"))).toBe("implementer")
-    expect(roleFromStatus(await status("rev"))).toBe("reviewer")
-    expect(roleFromStatus(await status("nobody"))).toBe(null)
-    expect(ledMissionFromStatus(await status("lead"), "lead")).toBe("t-m")
-    // A plan's reviewer reads as a reviewer, with its file and verdict command; its planner sees what the plan waits on.
+    // A plan's reviewer is shown its file and verdict command; its planner sees what the plan waits on.
     f.onBranch("t-p", (x) => x.mission("t-p", { planners: ["planner"] }).planReview("t-p", "1-wxyz", { round: 1, reviewer: "prev" }))
     const prev = await status("prev")
-    expect(roleFromStatus(prev)).toBe("reviewer")
     expect(prev).toContain("Review file: .atelier/missions/t-p/reviews/1-wxyz.md")
-    expect(prev).toContain("atelier-next verdict approve|changes t-p")
+    expect(prev).toContain("atelier verdict approve|changes t-p")
     expect(prev).not.toContain("You hold nothing.")
     const planner = await status("planner")
     expect(planner).toContain("You planned mission t-p")
     expect(planner).toContain("round 1 needs one more independent reviewer")
-    // The same facts from status --json, as the extension reads them first.
+    // The roles from status --json, the only place the extension reads them.
     const standing = async (thread: string, dir = f.dir) => standingFromOrientation((await cli(dir, thread, "status", "--json")).out)!
     expect((await standing("impl")).role).toBe("implementer")
     expect((await standing("rev")).role).toBe("reviewer")
@@ -145,7 +141,7 @@ describe("Pi's extension", () => {
     const wt = f.dir + "-wt-pi"
     f.git("worktree", "add", "-q", wt, "t-a")
     const at = await standing("impl", wt)
-    expect([at.source, at.item]).toEqual(["orientation", "t-a"])
+    expect(at.item).toBe("t-a")
     const truth = groundTruth(wt, at, null)
     expect(truth).toContain("Do A.")
     expect(truth).toContain("- [ ] A works.")
@@ -159,9 +155,7 @@ describe("Pi's extension", () => {
     f.onBranch("x/t-r", (x) => x.item("t-r", { status: "in_review", implementers: ["other"] }).review("t-r", "1-abcd", { round: 1, reviewer: "both" }))
     const wt = f.dir + "-wt-x"
     f.git("worktree", "add", "-q", wt, "x/t-r")
-    const text = (await cli(wt, "both", "status")).out
-    // The text names the implementer first, and the branch is not the item's directory: the fallback gets both wrong.
-    expect(roleFromStatus(text)).toBe("implementer")
+    // The branch is not the item's directory, and the thread implements another item: the orientation still names the checkout's.
     const s = standingFromOrientation((await cli(wt, "both", "status", "--json")).out)!
     expect([s.role, s.item]).toEqual(["reviewer", "t-r"])
     expect(groundTruth(wt, s, null)).toContain("You hold item t-r")
@@ -176,7 +170,7 @@ describe("handoff-guard", () => {
       const p = Bun.spawnSync([guard!, "hook"], { stdin: new TextEncoder().encode(guardEvent("mcp__t3-code__delegate_task", { task })), stdout: "pipe" })
       return readVerdict(p.stdout.toString())
     }
-    expect(ask("In /tmp/atelier-fixture-abc, run atelier-next review t-ab12 and follow what it prints.")).toEqual({ deny: false })
+    expect(ask("In /tmp/atelier-fixture-abc, run atelier review t-ab12 and follow what it prints.")).toEqual({ deny: false })
     const fused = "pleasereviewthischangecarefully nowandtellmewhatyouthinkofit thenstopandwaitforthenextone"
     expect(ask(fused).deny).toBe(true)
   })

@@ -13,9 +13,6 @@
     "packages/cli": {
       "name": "@atelier/cli",
       "version": "0.0.0",
-      "bin": {
-        "atelier-next": "./src/main.ts",
-      },
       "dependencies": {
         "@atelier/core": "workspace:*",
         "@atelier/delivery": "workspace:*",
@@ -43,9 +40,6 @@
     "packages/desk": {
       "name": "@atelier/desk",
       "version": "0.0.0",
-      "bin": {
-        "atelier-desk-next": "./src/main.ts",
-      },
       "dependencies": {
         "@atelier/core": "workspace:*",
         "@atelier/delivery": "workspace:*",

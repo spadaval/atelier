@@ -55,7 +55,7 @@ export function cloneOf(f: Fixture): Clone {
   }
 }
 
-/** Runs `atelier-next` from source in `cwd`, as thread `thread`, with `env` added. */
+/** Runs `atelier` from source in `cwd`, as thread `thread`, with `env` added. */
 export function cli(cwd: string, args: string[], env: Record<string, string | undefined> = {}, thread = "pruner") {
   const p = Bun.spawnSync(["bun", CLI, ...args, "--thread", thread], { cwd, stdout: "pipe", stderr: "pipe", env: { ...process.env, ...env } })
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() }

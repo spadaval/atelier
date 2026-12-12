@@ -313,14 +313,14 @@ describe("affected", () => {
   test("affected with nothing to forecast says so", async () => {
     const f = base()
     const nothing = await cli(f, "affected")
-    expect(nothing).toEqual({ out: `Nothing to forecast: HEAD (${short(f, "HEAD")}) is already in master, so merging it changes nothing. \`atelier-next affected <base> [<head>]\` compares two revisions.`, code: 0 })
+    expect(nothing).toEqual({ out: `Nothing to forecast: HEAD (${short(f, "HEAD")}) is already in master, so merging it changes nothing. \`atelier affected <base> [<head>]\` compares two revisions.`, code: 0 })
     f.git("checkout", "-q", "--detach")
     expect(await cli(f, "affected")).toEqual(nothing)
     f.git("switch", "-q", "-c", "backlog/notes")
     f.write("notes.txt", "x\n")
     f.commit("Notes")
     expect(await cli(f, "affected")).toEqual({
-      out: "Nothing to forecast: backlog/notes holds record changes alone, which `atelier merge` lands with its records checked and no merge check run. `atelier-next affected <base> [<head>]` compares two revisions.",
+      out: "Nothing to forecast: backlog/notes holds record changes alone, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.",
       code: 0,
     })
   })
@@ -328,12 +328,12 @@ describe("affected", () => {
   test("affected between revisions refuses rather than answer empty", async () => {
     const f = base()
     await started(f, "t-a", { "ui/file": "ui\n", "api2/atelier-component.toml": descriptor("api") + check("tests", "true") })
-    expect(await cli(f, "affected", "nowhere")).toEqual({ out: "`atelier-next affected` refused: `nowhere` names no commit in this clone.", code: 1 })
+    expect(await cli(f, "affected", "nowhere")).toEqual({ out: "`atelier affected` refused: `nowhere` names no commit in this clone.", code: 1 })
     // A revision is never read as an option.
-    expect(await Effect.runPromise(run(["affected", "--repo", f.dir, "--", "--output=x"], { T3CODE_THREAD_ID: IMPL }))).toEqual({ out: "`atelier-next affected` refused: `--output=x` names no commit in this clone.", code: 1 })
+    expect(await Effect.runPromise(run(["affected", "--repo", f.dir, "--", "--output=x"], { T3CODE_THREAD_ID: IMPL }))).toEqual({ out: "`atelier affected` refused: `--output=x` names no commit in this clone.", code: 1 })
     const invalid = await cli(f, "affected", "master", "t-a")
     expect(invalid.code).toBe(1)
-    expect(invalid.out).toStartWith("`atelier-next affected` refused: merged into master, the branch leaves component descriptors or merge checks that are not valid:\n")
+    expect(invalid.out).toStartWith("`atelier affected` refused: merged into master, the branch leaves component descriptors or merge checks that are not valid:\n")
     expect(invalid.out).toContain("api2/atelier-component.toml")
     // The forecast refuses on the same descriptors.
     f.git("switch", "-q", "t-a")
@@ -383,5 +383,56 @@ describe("affected", () => {
     await started(f, "t-a", { "ui/file": "ui\n" })
     f.git("switch", "-q", "t-a")
     expect((await cliIn(join(f.dir, "ui"), "affected")).out).toBe((await cli(f, "affected")).out)
+  })
+})
+
+describe("review's brief gives the standards of the components the change touches", () => {
+  const api = descriptor("api", 'lifecycle = "experimental"\n') + check("tests", "true") + '\n[review]\nguidance = "Ask for a threat model on auth changes."\ndocs = ["REVIEW.md"]\n'
+
+  async function reviewed(f: Fixture, id: string, files: Record<string, string>) {
+    await started(f, id, files)
+    await ok(f.dir, IMPL, (s) => submit(s, id))
+    const head = f.git("rev-parse", id).slice(0, 12)
+    const wt = detached(f, id)
+    const review = async () => (await Effect.runPromise(run(["review", id, "--repo", wt], { T3CODE_THREAD_ID: REVIEWER }))).out
+    const out = await review()
+    // Reopening the review, or reading the brief alone, gives the same standards.
+    const again = await review()
+    const brief = (await Effect.runPromise(run(["brief", id, "--repo", wt], { T3CODE_THREAD_ID: REVIEWER }))).out
+    const standards = (text: string) => text.slice(text.indexOf("Component standards"), text.indexOf("Workflow: "))
+    expect(standards(again)).toBe(standards(out))
+    expect(standards(brief)).toBe(standards(out))
+    return { out, head }
+  }
+
+  test("the base's copy for a component it has, the branch's for one it adds, and the policy the branch edits", async () => {
+    const f = base()
+    onBase(f, { "api/atelier-component.toml": api, "api/REVIEW.md": "Read the auth paths.\n" })
+    const { out, head } = await reviewed(f, "t-a", {
+      "api/handler.txt": "changed\n",
+      "ui/atelier-component.toml": descriptor("ui", 'lifecycle = "deprecated"\n') + check("tests", "true"),
+      "web/atelier-component.toml": descriptor("web", '\n[review]\ndocs = ["NOTES.md"]\n'),
+      "web/NOTES.md": "notes\n",
+    })
+    const tip = f.git("rev-parse", "master").slice(0, 12)
+    expect(out).toContain("Component standards: this change touches 3 components, and each sets how a change to it is reviewed.")
+    expect(out).toContain(
+      "- api, in api/: experimental. Judge whether it works; leave findings on hardening, polish or scale out unless its guidance asks for them or the work would come out wrong without them.\n" +
+        "  Guidance: Ask for a threat model on auth changes.\n" +
+        "  Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:\n" +
+        `    git show ${tip}:api/REVIEW.md`,
+    )
+    // The base's ui has no lifecycle; the branch's edit to it does not count yet.
+    expect(out).toContain("- ui, in ui/.\n")
+    expect(out).toContain(`- web, in web/.\n  This branch adds it, so its documents are the branch's, at the commit under review:\n    git show ${head}:web/NOTES.md`)
+    expect(out).toContain("This branch edits review policy: ui/atelier-component.toml.")
+  })
+
+  test("nothing without components = true, or for a change that touches no component", async () => {
+    const off = base({ components: false })
+    onBase(off, { "api/atelier-component.toml": api, "api/REVIEW.md": "x\n" })
+    expect((await reviewed(off, "t-a", { "api/handler.txt": "changed\n" })).out).not.toContain("Component standards")
+    const on = base()
+    expect((await reviewed(on, "t-b", { "shared.txt": "two\n" })).out).not.toContain("Component standards")
   })
 })

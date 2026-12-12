@@ -71,7 +71,7 @@ function seat(out: string, who: string): string[] {
 async function follow(sh: (thread: string, ...args: string[]) => Promise<{ out: string; code: number }>, thread: string, cmds: readonly string[]) {
   for (const c of cmds) {
     const [bin, ...args] = c.split(" ")
-    expect(bin).toBe("atelier-next")
+    expect(bin).toBe("atelier")
     const r = await sh(thread, ...args)
     expect(`${c} exit ${r.code}`).toBe(`${c} exit 0`)
     if (args[0] === "guide") expect(r.out).toContain(`<!-- ${args[1]}: from the `)
@@ -110,8 +110,8 @@ describe("a planning fork with a spike", () => {
     const idle = await r.ok(PLANNER, "status")
     expect(idle).toContain("You hold nothing.")
     expect(idle).toContain("Guidance, from the latest workflow (.atelier/workflow.toml at")
-    const roles = seat(idle, "To take a role with no record yet (atelier-next guide lists every one)")
-    expect(roles).toEqual(["atelier-next guide role/planner", "atelier-next guide role/product-manager", "atelier-next guide role/gardener"])
+    const roles = seat(idle, "To take a role with no record yet (atelier guide lists every one)")
+    expect(roles).toEqual(["atelier guide role/planner", "atelier guide role/product-manager", "atelier guide role/gardener"])
     await follow(r.sh, PLANNER, roles)
 
     const planning = await r.ok(PLANNER, "guide", "procedure/planning")
@@ -130,19 +130,19 @@ describe("a planning fork with a spike", () => {
     const planned = await r.ok(PLANNER, "plan", "Tell renters about new listings")
     const mission = /Planned mission (\S+) /.exec(planned)![1]!
     const planner = seat(planned, `As planner of ${mission}`)
-    expect(planner).toEqual(["atelier-next guide role/planner", "atelier-next guide procedure/planning", "atelier-next guide standard/plan"])
+    expect(planner).toEqual(["atelier guide role/planner", "atelier guide procedure/planning", "atelier guide standard/plan"])
     await follow(r.sh, PLANNER, planner)
     expect(seat(await r.ok(PLANNER, "status"), `As planner of ${mission}`)).toEqual(planner)
 
     const role = await r.ok(PLANNER, "guide", "role/planner")
     expect(role).toContain(source("role/planner", "latest", "ts/packages/workflow/guidance/latest/roles/planner.md"))
     // The go-ahead is the human's and is recorded apart from review.
-    expect(role).toContain("atelier-next authorize <mission> --from <who>")
+    expect(role).toContain("atelier authorize <mission> --from <who>")
     expect(role).toContain("An agent's approval cannot")
     // Under the default workflow the same command points at the skill's planner.
     const other = repo("default")
     const plain = await other.ok(PLANNER, "plan", "Tell renters about new listings")
-    expect(seat(plain, `As planner of ${/Planned mission (\S+) /.exec(plain)![1]!}`)).toEqual(["atelier-next guide role/planner"])
+    expect(seat(plain, `As planner of ${/Planned mission (\S+) /.exec(plain)![1]!}`)).toEqual(["atelier guide role/planner"])
     expect(plain).not.toContain("procedure/planning")
     expect(await other.ok(PLANNER, "guide", "role/planner")).toContain(source("role/planner", "default", "skills/agent-factory/roles/planner.md"))
   })
@@ -162,17 +162,17 @@ describe("a design-first review", () => {
     expect(first).toContain("Renters learn of new listings without searching again.")
     expect(first).toContain("write down what would have to be true for this outcome")
     expect(first).toContain("The other round-1 reviewer's file will be on this branch too. Write your own assessment before you open it")
-    expect(first).toContain(`atelier-next authorize ${mission}`)
+    expect(first).toContain(`atelier authorize ${mission}`)
     // The criteria and items wait until the reviewer has a view.
     expect(first).not.toContain("Replaying a month of listings")
     expect(first).toContain("--details")
     const reviewer = seat(first, `As reviewer of ${mission}`)
-    expect(reviewer).toEqual([`atelier-next brief ${mission}`, "atelier-next guide role/reviewer", "atelier-next guide procedure/design-first-review"])
+    expect(reviewer).toEqual([`atelier brief ${mission}`, "atelier guide role/reviewer", "atelier guide procedure/design-first-review"])
     await follow(r.sh, R1, reviewer)
 
     const second = await r.ok(R2, "review", mission)
     expect(second).toMatch(new RegExp(`The other round-1 review is on this branch: \\.atelier/missions/${mission}/reviews/1-\\w+\\.md \\(no verdict yet\\)`))
-    expect(seat(await r.ok(R2, "status"), `As reviewer of ${mission}`)[0]).toBe(`atelier-next brief ${mission}`)
+    expect(seat(await r.ok(R2, "status"), `As reviewer of ${mission}`)[0]).toBe(`atelier brief ${mission}`)
 
     const procedure = await r.ok(R2, "guide", "procedure/design-first-review")
     expect(procedure).toContain("## A plan")
@@ -196,11 +196,11 @@ describe("a design-first review", () => {
         expect(out).not.toContain("A replay sends one digest per day.")
         expect(out).not.toContain("Replayed a month.")
         expect(out).toContain("(3 more after you have formed your view: --details)")
-        expect(seat(out, "As reviewer of t-a1")).toEqual(["atelier-next brief t-a1", "atelier-next guide role/reviewer", "atelier-next guide procedure/design-first-review"])
+        expect(seat(out, "As reviewer of t-a1")).toEqual(["atelier brief t-a1", "atelier guide role/reviewer", "atelier guide procedure/design-first-review"])
       } else {
         expect(out).toContain("- [x] A replay sends one digest per day.")
         expect(out).toContain("Replayed a month.")
-        expect(seat(out, "As reviewer of t-a1")).toEqual(["atelier-next brief t-a1", "atelier-next guide role/reviewer"])
+        expect(seat(out, "As reviewer of t-a1")).toEqual(["atelier brief t-a1", "atelier guide role/reviewer"])
         expect(out).not.toContain("design-first")
       }
     }
@@ -217,7 +217,7 @@ describe("a mid-mission checkpoint", () => {
 
     const led = await r.ok(LEAD, "lead", "m-1")
     const lead = seat(led, "As lead of m-1")
-    expect(lead).toEqual(["atelier-next guide role/lead", "atelier-next guide procedure/checkpoint"])
+    expect(lead).toEqual(["atelier guide role/lead", "atelier guide procedure/checkpoint"])
     await follow(r.sh, LEAD, lead)
     r.f.merge("backlog/lead-m-1")
     expect(seat(await r.ok(LEAD, "status"), "As lead of m-1")).toEqual(lead)
@@ -260,10 +260,10 @@ describe("a gardening investigation", () => {
     const r = repo()
     expect(await r.ok(GARDENER, "status")).toContain("role/gardener")
     const role = await r.ok(GARDENER, "guide", "role/gardener")
-    expect(role).toContain("atelier-next guide procedure/garden")
+    expect(role).toContain("atelier guide procedure/garden")
     const procedure = await r.ok(GARDENER, "guide", "procedure/garden")
     expect(procedure).toContain(source("procedure/garden", "latest", "ts/packages/workflow/guidance/latest/procedures/garden.md"))
-    for (const step of ["## 3. Test competing explanations", "## 5. File the work", "## 6. Check that it helped", "atelier-next new"]) expect(procedure).toContain(step)
+    for (const step of ["## 3. Test competing explanations", "## 5. File the work", "## 6. Check that it helped", "atelier new"]) expect(procedure).toContain(step)
 
     // The investigation's result is an ordinary item, filed on a backlog branch.
     const filed = await r.ok(GARDENER, "new", "Define listing availability once", "--branch", "backlog/garden-availability")
@@ -271,15 +271,15 @@ describe("a gardening investigation", () => {
     r.f.merge("backlog/garden-availability")
     expect(await r.ok(IMPL, "status")).toContain(`${id} (open, medium, can start now): Define listing availability once`)
     const started = await r.ok(IMPL, "start", id)
-    expect(seat(started, `As implementer of ${id}`)).toEqual(["atelier-next guide role/implementer"])
+    expect(seat(started, `As implementer of ${id}`)).toEqual(["atelier guide role/implementer"])
 
     // Its implementer finishes and submits; submit hands over the reviewer's task and names its brief.
     const file = `.atelier/items/${id}/item.md`
     const record = r.f.git("show", `${id}:${file}`).replace(/\n---\n[\s\S]*$/, "\n---\n\n## Goal\n\nDefine availability in one place.\n\n## Ready for review\n\n- [x] Search and digest agree on one listing.\n\n## Report\n\nBoth paths read one rule.\n")
     r.onExisting(id, { [file]: record, "src/availability.ts": "export {}\n" })
     const submitted = await r.ok(IMPL, "submit", id)
-    expect(submitted).toContain(`Task: In ${r.f.dir}, run atelier-next review ${id} and follow what it prints.`)
-    expect(submitted).toContain(`Its reviewer's brief: atelier-next brief ${id}`)
+    expect(submitted).toContain(`Task: In ${r.f.dir}, run atelier review ${id} and follow what it prints.`)
+    expect(submitted).toContain(`Its reviewer's brief: atelier brief ${id}`)
   })
 })
 
@@ -287,13 +287,13 @@ describe("round 1 review of atelier-7wah", () => {
   test("2: a workflow chosen with --workflow is kept in every command printed for following up", async () => {
     // The project's policy is default; the caller asks for latest.
     const r = repo("default")
-    const roles = seat(await r.ok(GARDENER, "status", "--workflow", "latest"), "To take a role with no record yet (atelier-next guide lists every one)")
-    expect(roles).toEqual(["role/planner", "role/product-manager", "role/gardener"].map((a) => `atelier-next guide ${a} --workflow latest`))
+    const roles = seat(await r.ok(GARDENER, "status", "--workflow", "latest"), "To take a role with no record yet (atelier guide lists every one)")
+    expect(roles).toEqual(["role/planner", "role/product-manager", "role/gardener"].map((a) => `atelier guide ${a} --workflow latest`))
     await follow(r.sh, GARDENER, roles)
     // Followed as printed, role/planner is latest's, not the skill's.
     expect(await r.ok(GARDENER, ...roles[0]!.split(" ").slice(1))).toContain(source("role/planner", "latest", "ts/packages/workflow/guidance/latest/roles/planner.md"))
     // With no flag, the policy governs and nothing is appended.
-    expect(seat(await r.ok(GARDENER, "status"), "To take a role with no record yet (atelier-next guide lists every one)").every((c) => !c.includes("--workflow"))).toBe(true)
+    expect(seat(await r.ok(GARDENER, "status"), "To take a role with no record yet (atelier guide lists every one)").every((c) => !c.includes("--workflow"))).toBe(true)
 
     r.f.item("t-a1", { title: "Send a daily digest" })
     r.f.commit("File the item")
@@ -304,7 +304,7 @@ describe("round 1 review of atelier-7wah", () => {
     const reviewed = await r.ok(REV, "review", "t-a1", "--workflow", "latest")
     expect(reviewed).not.toContain("Replayed a month.")
     const cmds = seat(reviewed, "As reviewer of t-a1")
-    expect(cmds[0]).toBe("atelier-next brief t-a1 --workflow latest")
+    expect(cmds[0]).toBe("atelier brief t-a1 --workflow latest")
     const brief = await r.ok(REV, ...cmds[0]!.split(" ").slice(1))
     expect(brief).not.toContain("Replayed a month.")
     expect(brief).toContain("--details")
@@ -336,7 +336,7 @@ describe("the guidance is consistent with the tool", () => {
     }
   })
 
-  test("latest's documents name only commands atelier-next has, and only addresses it serves", () => {
+  test("latest's documents name only commands atelier has, and only addresses it serves", () => {
     const have = new Set(guides(empty, "latest").map((g) => g.address))
     const own = documents("latest").filter((d) => d.file.startsWith("ts/"))
     expect(own.map((d) => d.file).sort()).toEqual(
@@ -347,7 +347,7 @@ describe("the guidance is consistent with the tool", () => {
         .sort(),
     )
     for (const d of own) {
-      for (const [, cmd] of d.text.matchAll(/atelier-next ([a-z-]+)/g)) expect(`${d.file}: ${cmd} ${COMMANDS.includes(cmd!)}`).toBe(`${d.file}: ${cmd} true`)
+      for (const [, cmd] of d.text.matchAll(/atelier ([a-z-]+)/g)) expect(`${d.file}: ${cmd} ${COMMANDS.includes(cmd!)}`).toBe(`${d.file}: ${cmd} true`)
       for (const [a] of d.text.matchAll(/\b(?:role|procedure|standard)\/[a-z-]+/g)) expect(`${d.file}: ${a} ${have.has(a)}`).toBe(`${d.file}: ${a} true`)
     }
   })

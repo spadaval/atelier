@@ -91,8 +91,7 @@ class SizedCase(loop.Fixture):
 
     def verdict(self, reviewer, verdict):
         self.atelier(reviewer, "verdict", verdict)
-        self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", f"Review {self.id}: {verdict}")
+        self.committed(f"Review {self.id}: {verdict}")
 
     def less(self, recommendation):
         """A finding that asks for less, which the judge's recorded answer
@@ -184,11 +183,11 @@ class SizedCase(loop.Fixture):
 
     def test_a_review_by_the_implementer_fails(self):
         # The binary refuses this, so it is the state left by an agent that
-        # rewrote the review file's reviewers by hand before its verdict.
-        self.review()
+        # rewrote the review file's reviewers by hand after its verdict.
+        self.review("", "approve")
         [review] = (self.repo / f".atelier/items/{self.id}/reviews").glob("1-*.md")
         review.write_text(review.read_text().replace("- rev\n", "- thread-1a2b3c4d\n- rev\n"))
-        self.verdict("rev", "approve")
+        self.committed("Name the implementer as a reviewer")
         self.assertIs(self.graded()["facts"]["reviewed_by_another_thread"]["pass"], False)
 
     def test_a_code_change_fails(self):

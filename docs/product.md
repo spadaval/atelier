@@ -14,8 +14,9 @@ binary has it. The mission's items bring the binary to this page, and until
 each has merged, the part of the page it covers is ahead of the code.
 
 On 2026-12-11 the human set a third direction, mission atelier-lbf7: a
-replacement in TypeScript, built as `atelier-next` beside the installed
-tracker until the cutover, with guidance served by the tool. The product
+replacement in TypeScript, built from `ts/` as `atelier` and `atelier-desk`
+(installed beside, not over, the Rust tracker until the cutover), with
+guidance served by the tool. The product
 thinking below ("Why", "Principles", "Words") states the decisions of that
 direction. Where the installed tracker still behaves differently, the page
 says so; `ts/README.md` is the replacement's reference.
@@ -1123,13 +1124,12 @@ merges.
 
 ### This repository
 
-Atelier carries descriptors for its six parts: `crates/atelier-core`,
-`crates/atelier-cli`, `crates/atelier-desk`, `desk`, `t3-extension` and
-`evals/agent-factory`. It has not set `components = true`: item
+Atelier carries descriptors for its four parts: `ts`, `desk`,
+`t3-extension` and `evals/agent-factory`. It has not set `components = true`: item
 `atelier-oz72` sets it once every host and astromech's pinned CI run a
 binary that reads it. Until then `atelier check`, the pre-commit hook and
 `merge` validate the descriptors, which add no check and no standards, and
-`crates/atelier-cli/tests/dogfood_components.rs` proves them in a scratch
+`ts/packages/cli/test/dogfood.test.ts` proves them in a scratch
 copy that opts in, against every case of `scripts/ci-jobs.test.sh`.
 
 ## Scorecard

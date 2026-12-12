@@ -119,8 +119,13 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 
 ## Command References
 
-- Installed CLI: `atelier`, installed from this tree with `cargo install
-  --path crates/atelier-cli --locked`.
+- Installed CLI: `atelier`. Hosts run the Rust 0.10.0 release until the
+  cutover (atelier-en75); the workflow above uses its commands. Its source
+  left this tree with atelier-zsqd and stays in Git history (`docs/design.md`,
+  "Workspace and crates").
+  The Bun build installs with `bun scripts/install.ts --prefix <dir>` from
+  `ts/`, into `<dir>/bin` alone. It accepts those commands or refuses them
+  naming the replacement (`ts/README.md`, "The Rust tool's command forms").
 - The Desk's app: `desk/` (`pnpm test`, `pnpm e2e`; see `desk/README.md`).
 - The T3 Code extension: `t3-extension/`. Its sources in `src/` build into
   `dist/custom.js` with `pnpm install && pnpm build`; `pnpm watch --outDir
@@ -129,34 +134,36 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `node t3-extension/run-tests.mjs`, run that build in Chrome against a Desk
   built from this checkout (set `DESK` and `BROWSER`; see
   `t3-extension/README.md`).
-- The TypeScript replacement in progress (mission atelier-lbf7): `ts/`, with
-  `bun install --frozen-lockfile`, `bun run typecheck`, `bun test` and
-  `bun run build` there; see `ts/README.md`. CI's `ts` job runs them.
-- Formatting: `cargo fmt -- --check`
-- Lints: `cargo clippy --all-targets -- -D warnings`
-- Rust tests: `cargo nextest run`
-- Locally, run formatting and the tests that cover your change
-  (`cargo nextest run -p <crate>` or a filter). The full suite runs on Linux
-  in CI on the pull request (`.github/workflows/ci.yml`), and that run gates
-  the merge. CI skips the Rust jobs when a change touches only tracker
-  records, Markdown outside `crates/`, the Desk's app outside
-  `desk/src/api/`, the T3 Code extension, `ts/` and `pi-extension/`
-  (`scripts/ci-jobs.sh` holds the rule). CI's jobs are `rust` (lints, the
-  build, tests and `atelier check`), `desk` (the Desk's app), `extension`
+- The tool itself (mission atelier-lbf7): `ts/`, with `bun install
+  --frozen-lockfile`, `bun run typecheck`, `bun test` and `bun run build`
+  there. The build writes `ts/dist/atelier` and
+  `ts/dist/atelier-desk`; see `ts/README.md`. CI's `ts` job runs them, and
+  `.github/workflows/v-release.yml` builds both for Linux and macOS on a
+  pull request that changes `ts/`, publishing only on a `v*` tag.
+- Locally, run the typecheck and the test files that cover your change
+  (`bun test <file>` from `ts/`). The full suites run on Linux in CI on the
+  pull request (`.github/workflows/ci.yml`), and that run gates the merge.
+  CI's jobs are `ts` (the tool's typecheck, tests, guard controls, build,
+  `atelier check` on the records, and Pi's extension), `controls` (the
+  delivery and CLI guard controls), `desk` (the Desk's app), `extension`
   (the T3 Code extension's tests against `atelier-desk` and its app built
-  from the same commit, and its release script's test), `evals` and `ts`
-  (the TypeScript replacement and Pi's extension); each runs only for the
-  paths that script names for it.
-- The root merge checks in `.atelier/config.toml` run `cargo` and `bun` on
-  the merged tree of every item's merge, so the host that merges needs both.
-- Each of the seven subsystems has an `atelier-component.toml`: what its tests
+  from the same commit, and its release script's test) and `evals`; each
+  runs only for the paths `scripts/ci-jobs.sh` names for it, so a change
+  to tracker records or top-level docs alone runs none of them. The parity test
+  against the retired Rust tool reads its recorded answers
+  (`ts/parity/README.md`).
+- The root merge checks in `.atelier/config.toml` run `bun` on the merged
+  tree of every item's merge, so the host that merges needs Bun.
+- Each of the four subsystems has an `atelier-component.toml`: what its tests
   read beyond its directory (`watch`), its fast merge checks, and how a
   reviewer should weigh a change to it. This repository has not set
   `components = true` yet (`atelier-oz72`), so they add no merge check or
   brief section here, though `atelier check`, pre-commit and `merge`
   validate them. When you change what a subsystem's tests read, or
   `scripts/ci-jobs.sh`, change its descriptor in the same item:
-  `crates/atelier-cli/tests/dogfood_components.rs` fails when the two
+  `ts/packages/cli/test/dogfood.test.ts` fails when the two
   disagree in a way it does not list.
 - The cutover kit, `scripts/cutover/`, stays until the work host has
-  adopted the new tool (`scripts/cutover/README.md`).
+  adopted the new tool (`scripts/cutover/README.md`). It builds and installs
+  the Rust tool from the checkout it runs in, so run it from a checkout of
+  694df136d or another commit that still holds `crates/`.

@@ -12,11 +12,12 @@ is waste, not rigor.
 
 Its guidance reaches agents two ways during the transition to the TypeScript
 replacement (mission atelier-lbf7). The installed tracker's agents load the
-skill in `skills/agent-factory/`. `atelier-next` serves the same documents as
+skill in `skills/agent-factory/`. The replacement, the Bun `atelier` built
+from `ts/`, serves the same documents as
 its `default` workflow, and its `latest` workflow adds and replaces some, from
-`ts/packages/workflow/guidance/latest/`. An agent using `atelier-next` loads
+`ts/packages/workflow/guidance/latest/`. An agent using the Bun `atelier` loads
 only the discovery skill in `skills/atelier/`, and the commands point it at
-the role, procedure or standard that fits the moment (`atelier-next guide`).
+the role, procedure or standard that fits the moment (`atelier guide`).
 
 ---
 
@@ -60,8 +61,8 @@ committed review, so each brief tells them to write their own assessment
 first and to say whether they read the other before their verdict. The planner commits answers to every fix-now finding with
 `atelier respond`, fixing the plan or recording a reason to decline. Those
 answers belong under `## Plan responses` so the mission's Result stays
-available for closure. Under `atelier-next` the plan also needs the human's
-recorded go-ahead for the plan as it stands (`atelier-next authorize`). The
+available for closure. Under the Bun `atelier` the plan also needs the human's
+recorded go-ahead for the plan as it stands (`atelier authorize`). The
 reviews say the plan holds up; the go-ahead says the human committed to it.
 Neither stands in for the other. Later plan reviews are advisory. Amending an agreed
 plan needs one independent verdict on the amendment and answers to its
@@ -253,7 +254,7 @@ ceremony that does not change outcomes is an improvement.
 ### Judgment in guidance, procedure in the tool
 
 `atelier` owns lifecycle state, validation, and what command comes next;
-guidance owns judgment. Under `atelier-next` the tool also delivers that
+guidance owns judgment. Under the Bun `atelier` the tool also delivers that
 guidance: a command that already knows the task points at the document that
 fits it, so an agent reads it when it is useful instead of loading it up
 front. Do not duplicate command syntax, `atelier status` output,
@@ -318,5 +319,5 @@ therefore hold what that role needs to do its work, and nothing more.
 `skills/agent-factory/` installs globally across repositories. Never hardcode
 Atelier-specific item IDs, repository paths, or internal scripts inside the
 skill. A project's own facts and practices go beside its work, in
-`.atelier/guidance/{roles,procedures,standards}/`, which `atelier-next` prints
+`.atelier/guidance/{roles,procedures,standards}/`, which the Bun `atelier` prints
 after the bundled document at the same address.

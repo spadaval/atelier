@@ -7,12 +7,30 @@ import type { ItemRow } from "../../desk/src/api/ItemRow";
 import type { MissionPage } from "../../desk/src/api/MissionPage";
 import type { PlanStanding } from "../../desk/src/api/PlanStanding";
 import type { ThreadInfo } from "../../desk/src/api/ThreadInfo";
-import type { ServedItemRow, ServedPlanStanding } from "../../desk/src/served";
 import { paths } from "../src/mission/model";
 
 export const NOW = Date.parse("2026-11-17T12:00:00Z");
 export const REPO = "atelier";
 export const minutes = (n: number) => new Date(NOW - n * 60_000).toISOString();
+
+/**
+ * The model's facts the Desk reads from core, as they follow from an item's other fields: started
+ * from its status, a needs-human item that is not finished owes the human a decision, a done item
+ * merged through its own branch, and an open one's `start` lacks its `cannot_start` lines.
+ */
+function modelFacts(id: string, status: ItemRow["status"], more: Partial<ItemRow>) {
+  const needsHuman = more.needs_human ?? false;
+  const finished = status === "done" || status === "dropped";
+  const unmet = (more.cannot_start ?? []).map((message) => ({ kind: "blocked", resolver: "blocker" as const, decision: false, message }));
+  return {
+    started: ["building", "in_review", "changes_requested", "approved"].includes(status),
+    waits_on_human: needsHuman && !finished,
+    ended: status === "done" ? { how: "merged" as const, commit: "0".repeat(40), branch: id } : null,
+    next: status === "open" && !needsHuman ? { action: "start", command: `atelier start ${id}`, unmet } : null,
+    decisions: needsHuman && !finished ? [{ by: "human" as const, kind: "needs-human label", message: "labelled needs-human: it waits on a human's answer" }] : [],
+    proposal: null,
+  };
+}
 
 export function item(id: string, title: string, status: ItemRow["status"], more: Partial<ItemRow> = {}): ItemRow {
   return {
@@ -33,6 +51,7 @@ export function item(id: string, title: string, status: ItemRow["status"], more:
     report_written: false,
     dropped: null,
     approved_at: null,
+    ...modelFacts(id, status, more),
     ...more,
   };
 }
@@ -60,6 +79,7 @@ export function mission(id: string, title: string, status: MissionPage["mission"
       lead: threads.find((t) => t.role === "lead")?.identity ?? null,
       created_at: minutes(600),
       in_progress: status === "open",
+      begun: items.some((i) => i.status !== "open" && i.status !== "dropped"),
       counts,
       waiting: items.filter((i) => i.needs_human).map((i) => i.id),
       branch: null,
@@ -71,6 +91,7 @@ export function mission(id: string, title: string, status: MissionPage["mission"
     round: null,
     stop_on: null,
     can_stop: false,
+    can_authorize: false,
     stop_commands: [],
     documents: [],
     items,
@@ -99,9 +120,13 @@ function itemPage(row: ItemRow, pr: ItemPage["pull_request"]): ItemPage {
 }
 
 type Scenario = { id: string; answers: Record<string, unknown> };
-/** Where a change to a plan stands for its merge: `counted` verdicts of those it needs, and `unanswered` findings. */
+/**
+ * Where a change to a plan stands for its merge: `counted` verdicts of those it needs, and
+ * `unanswered` findings, each owed as a requirement; the human's go-ahead covers it.
+ */
 export function standing(branch: string, amendment: boolean, counted: number, unanswered: number): PlanStanding {
   const required = amendment ? 1 : 2;
+  const findings = Array.from({ length: unanswered }, (_, at) => ({ name: `1-pl4n.${at + 1}`, title: "Say who runs it" }));
   return {
     branch,
     amendment,
@@ -111,9 +136,15 @@ export function standing(branch: string, amendment: boolean, counted: number, un
     required,
     fixed: 0,
     declined: [],
-    unanswered: Array.from({ length: unanswered }, (_, at) => ({ name: `1-pl4n.${at + 1}`, title: "Say who runs it" })),
+    unanswered: findings,
     changed: [],
     ready: counted >= required && unanswered === 0,
+    head: "7".repeat(40),
+    go_ahead: { state: "covered", covers: ["Why"], covering: { from: "human", commit: "7".repeat(40), relayed_by: null, at: minutes(60), direction: "go" } },
+    requirements: [
+      ...(counted < required ? [{ kind: "refused", reason: "too few plan reviews", resolver: "reviewer" as const, decision: false, message: `it needs ${required - counted} more independent review` }] : []),
+      ...findings.map((f) => ({ kind: "refused", reason: "plan finding unanswered", resolver: "planner" as const, decision: false, message: `finding ${f.name} has no answer` })),
+    ],
   };
 }
 
@@ -138,7 +169,11 @@ const runningItems = [
   item("atelier-r007", "Name each key on its button", "open"),
   item("atelier-r008", "Wait for the decision", "open", { startable: false, waiting_on: ["atelier-r001"], cannot_start: ["atelier-r001 is done (it is building)"] }),
   // An amendment's: not on the base until its branch merges.
-  item("atelier-r009", "Add what the amendment asks", "open", { startable: false, branch: { name: "origin/atelier-rm01", merged: false } }),
+  item("atelier-r009", "Add what the amendment asks", "open", {
+    startable: false,
+    branch: { name: "origin/atelier-rm01", merged: false },
+    proposal: { branch: "origin/atelier-rm01", reason: "atelier-r009 is proposed on origin/atelier-rm01: it starts once that branch merges" },
+  }),
   item("atelier-r010", "Start over on a clean branch", "open", {
     startable: false,
     branch: { name: "atelier-r010", merged: false },
@@ -148,12 +183,11 @@ const runningItems = [
 ];
 
 /**
- * An item as the Desk's TypeScript service serves it, with the model's facts (desk/src/served.ts):
- * started, whether it waits on a person, how a done one ended, its next action and the decisions owed.
+ * An item with model facts its other fields do not imply: how a done one ended, a proposal, a
+ * decision owed with no needs-human label.
  */
-function served(row: ItemRow, more: Partial<ServedItemRow> = {}): ServedItemRow {
-  const started = ["building", "in_review", "changes_requested", "approved"].includes(row.status);
-  return { ...row, started, waits_on_human: false, ended: null, next: row.status === "open" ? { action: "start", command: `atelier start ${row.id}`, unmet: [] } : null, decisions: [], proposal: null, ...more };
+function served(row: ItemRow, more: Partial<ItemRow> = {}): ItemRow {
+  return { ...row, ...more };
 }
 const proposedReason = "atelier-s004 is proposed on origin/backlog/file-atelier-s004: it starts once that branch merges";
 const servedItems = [
@@ -173,14 +207,14 @@ const servedItems = [
 ];
 
 /** An amendment of the Scope with its review in, which waits for the human's go-ahead. */
-const goAheadOwed: ServedPlanStanding = {
+const goAheadOwed: PlanStanding = {
   ...standing("origin/backlog/sm01-scope", true, 1, 0),
   ready: false,
   go_ahead: { state: "missing", covers: ["Scope"], covering: null },
   requirements: [{ kind: "refused", reason: "no go-ahead", resolver: "human", decision: true, message: "the human has not given a go-ahead" }],
 };
 /** An amendment reviewed and covered by a go-ahead, held by a go-ahead line that does not read. */
-const lineOwed: ServedPlanStanding = {
+const lineOwed: PlanStanding = {
   ...standing("origin/backlog/sm01-why", true, 1, 0),
   ready: false,
   go_ahead: { state: "covered", covers: ["Why"], covering: { from: "human", commit: "6".repeat(40), relayed_by: null, at: minutes(30), direction: "go" } },

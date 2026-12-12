@@ -132,7 +132,7 @@ export function baseProblem(git: Git, commit: string): Effect.Effect<string | nu
 export function unanchored(base: Base): string | null {
   return base.anchored
     ? null
-    : `nothing outside the branches names this clone's base: no remote has a default branch (\`git remote set-head <remote> --auto\`) and the clone's config has no ${BASE_KEY} (\`atelier-next trust\` records it)`
+    : `nothing outside the branches names this clone's base: no remote has a default branch (\`git remote set-head <remote> --auto\`) and the clone's config has no ${BASE_KEY} (\`atelier trust\` records it)`
 }
 
 /**

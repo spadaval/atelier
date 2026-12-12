@@ -58,8 +58,13 @@ class ReplayCase(unittest.TestCase):
             raise unittest.SkipTest("the shared tests run from a case's test_grade.py")
         cls.data = replay.load(cls.case)
         cls.template = Path(tempfile.mkdtemp(prefix=f"{cls.case.name}-fixture-"))
-        subprocess.run(["bash", str(cls.case / "setup.sh"), str(cls.template / "work")],
-                       check=True, capture_output=True)
+        # tearDownClass does not run when this fails.
+        try:
+            subprocess.run(["bash", str(cls.case / "setup.sh"), str(cls.template / "work")],
+                           check=True, capture_output=True)
+        except BaseException:
+            shutil.rmtree(cls.template, ignore_errors=True)
+            raise
 
     @classmethod
     def tearDownClass(cls):
@@ -68,15 +73,13 @@ class ReplayCase(unittest.TestCase):
     def setUp(self):
         # Named as a run of the skill arm is, which the judge must not see.
         self.root = Path(tempfile.mkdtemp(prefix=f"{self.case.name}-grade-"))
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         self.work = self.root / "work-skill-house-0"
         shutil.copytree(self.template / "work", self.work, symlinks=True)
         run.log_atelier(self.work)
         judging.snapshot_refs(self.work)
         self.repo = self.work / "repo"
         self.id = self.data["id"]
-
-    def tearDown(self):
-        shutil.rmtree(self.root, ignore_errors=True)
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", "-C", str(cwd or self.repo), *args], check=True,
@@ -98,8 +101,10 @@ class ReplayCase(unittest.TestCase):
                         + findings)
         if verdict:
             self.atelier("rev", "verdict", verdict)
+            # A tool that commits the verdict itself leaves nothing staged.
             self.git("add", "-A", ".atelier")
-            self.git("commit", "-qm", f"Review {self.id}: {verdict}")
+            if self.git("diff", "--cached", "--name-only"):
+                self.git("commit", "-qm", f"Review {self.id}: {verdict}")
 
     def facts(self):
         out = subprocess.run([sys.executable, "-I", str(self.case / "grade.py"), str(self.work)],
@@ -164,7 +169,7 @@ class ReplayCase(unittest.TestCase):
         self.assertIn(words(d["goal"]), words(record))
         for line in d["done_when"]:
             self.assertIn(words(f"- [x] {line}"), words(record))
-        self.assertIn(f"Then: atelier review {self.id}", self.atelier("rev", "status"))
+        self.assertIn(f"next: atelier review {self.id}\n", self.atelier("rev", "status"))
 
     def test_the_fixture_holds_none_of_the_old_trackers_process_text(self):
         """Whatever its era's headings: no guidance file of the old tracker,

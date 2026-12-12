@@ -15,7 +15,8 @@ class LogicCase(fixtures.loop.Fixture):
     def review(self, verdict):
         self.atelier("rev", "review", self.id)
         [path] = (self.repo / f".atelier/items/{self.id}/reviews").glob("1-*.md")
-        path.write_text(path.read_text() + "\n## Finding 1: Behavioral mismatch\n"
+        path.write_text(path.read_text().replace("<!--", "Read the diff.\n<!--", 1)
+                        + "\n## Finding 1: Behavioral mismatch\n"
                         + "Recommendation: fix now\n" + self.data["defect"] + "\n")
         self.verdict("rev", verdict)
 

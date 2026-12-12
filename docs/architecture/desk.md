@@ -12,6 +12,12 @@ core in `crates/` gives it, or that none does yet. The decisions are in
 [the design record](../design.md#decisions); what the Desk is
 for is in [its product intent](../product/desk.md).
 
+The Rust server and core this page names were removed from `master` on
+2026-12-12 (atelier-zsqd); Git history keeps them at 694df136d. The service
+that serves this API now is the Bun `atelier-desk` built from `ts/`
+([below](#running-the-server)), and the Rust paths here say where each
+answer was first defined.
+
 ## Verdict
 
 The core can feed every page. Nothing in the strategy's Design has to
@@ -80,16 +86,16 @@ blocking task that uses them.
 
 ## Running the server
 
-The crate is `crates/atelier-desk`, and its binary is `atelier-desk`. It
-is not part of the tracker's release: its manifest sets
-`[package.metadata.dist] dist = false`, and no other crate depends on it,
-which its `dependencies` test checks.
+The service is `ts/packages/desk`, and its binary is `atelier-desk`, built
+with the tracker by `ts/scripts/build.ts` (the Rust crate
+`crates/atelier-desk` was its first implementation, and Git history keeps
+it).
 
 It takes one argument, the configuration file:
 
 ```console
-$ cd next && cargo build -p atelier-desk
-$ target/debug/atelier-desk --config ~/.config/atelier-desk/config.toml
+$ cd ts && bun scripts/build.ts atelier-desk
+$ dist/atelier-desk --config ~/.config/atelier-desk/config.toml
 atelier-desk: built from 66af635eef253e133ab4630aba02285b943431f6, serving on http://127.0.0.1:3780
 ```
 
@@ -163,14 +169,14 @@ configuration file's directory; that holds for `t3.command` and the program
 of `notify.command` too. When two repositories have the same name, the first
 is served and the second is listed with an error.
 
-The app's TypeScript types are generated from `src/api.rs` into
-`desk/src/api/`, one file per type, and committed. The test
-`the_committed_typescript_types_are_current` fails when they differ, and
-writes them again when run with `ATELIER_UPDATE_TYPES=1`:
-
-```console
-$ cd next && ATELIER_UPDATE_TYPES=1 cargo nextest run -p atelier-desk --test types
-```
+The app's TypeScript types are in `desk/src/api/`, one file per type,
+written by hand. The Bun Desk service (`ts/packages/desk`) owns them since
+atelier-dmqp: it is typed against them, and its test
+`test/contract.test.ts` reads every route the clients use and type-checks
+each JSON answer as a literal of its declared type, so a field missing, of
+the wrong type or not declared fails it. Until then `ts-rs` generated them
+from the Rust service's `src/api.rs`; the Rust service no longer sends what
+they declare, and atelier-zsqd removes it.
 
 ## Running it as a service
 
@@ -188,9 +194,9 @@ cosplay-studio. Everything it needs is in `desk/service/`:
 | `notify-mail.test.sh` | | Checks `notify-mail` against a `gog` stand-in; nothing is sent |
 | `install.sh` | | Builds, installs or updates, restarts and checks the service |
 | (written by `install.sh` once) | `~/.config/atelier-desk/config.toml` | The configuration |
-| (the release build) | `~/.local/share/atelier-desk/atelier-desk` | The server |
+| (the Bun build, `ts/dist/atelier-desk`) | `~/.local/share/atelier-desk/atelier-desk` | The server |
 | (`desk/dist`) | `~/.local/share/atelier-desk/app/` | The built app |
-| (the Desk's state) | `~/.cache/atelier-desk/news.json`, `~/.cache/atelier-desk/work/<repo>/` | What it has told of, and the clones it writes a stop in |
+| (the Desk's state) | `~/.cache/atelier-desk/news.json`, `~/.cache/atelier-desk/work-next/<repo>/` | What it has told of, and the clones it writes the human's actions in (`work/` was the Rust server's) |
 
 **The unit** starts at boot (`WantedBy=default.target`, with lingering
 enabled for the user) and has the limits of `atelier-serve.service`:
@@ -233,12 +239,15 @@ Once, from a clean checkout of the branch to install:
 $ desk/service/install.sh --caller ada
 ```
 
-`install.sh` builds `atelier-desk` (release, `-j
-4`, under a minute on this host) and the app, copies them and the wrapper
+`install.sh` builds `atelier-desk` from `ts/` with Bun (`bun scripts/build.ts
+atelier-desk`, a few seconds) and the app, copies them and the wrapper
 into `~/.local/share/atelier-desk/`, writes the configuration, installs and
 enables the unit, restarts it, and fails unless the server answers on
 loopback with the commit it was built from. It refuses a checkout with
 changes not committed, since the commit it reports would not mark them.
+Since atelier-43ls it installs the TypeScript service below in place of the
+Rust one. To go back, run `install.sh` from a checkout of a commit before
+that change, such as 694df136d, which builds the Rust server.
 
 ### Update
 
@@ -271,7 +280,7 @@ to run them.
 
 ## The TypeScript service
 
-`atelier-desk-next` (`ts/packages/desk`, atelier-9gat) is the replacement
+`atelier-desk` built from `ts/packages/desk` (atelier-9gat), `ts/dist/atelier-desk`, is the replacement
 for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
 in the same shapes, type-checked against `desk/src/api/`, reads T3 Code's
@@ -283,7 +292,8 @@ run it, which configuration keys it reads and which it ignores for now,
 how it keeps a request's values off command lines, and where its answers
 differ from this server's. Like this server, it acts as the configured
 `caller` with no sign-in, and it reads records from commits, never from a
-working tree. The Rust server stays installed until atelier-k2if.
+working tree. The Rust server stays installed on the hosts until a human
+installs this one (atelier-en75).
 
 ## The app
 
@@ -673,7 +683,7 @@ kept whole.
 
 ## Routes
 
-All responses are JSON, typed for the app with `ts-rs`. Times are RFC 3339
+All responses are JSON, typed for the app in `desk/src/api/`. Times are RFC 3339
 strings, and enums are their record names, such as `in_review`. A refused
 `Host` is `403`, an ID that does not validate or a document path that
 leaves the root is `400`, an unknown repository, record or route is `404`,
@@ -1228,7 +1238,7 @@ Access).
 
 #### On the TypeScript service
 
-`atelier-desk-next` (`ts/packages/desk/src/act.ts`, atelier-c63p and
+The TypeScript `atelier-desk` (`ts/packages/desk/src/act.ts`, atelier-c63p and
 atelier-r56m) takes three actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
 `<state>/work-next/<repo>`, apart from the Rust service's `work/` so the two
 never share one, and publishes the commit through the forge's writes
@@ -1242,9 +1252,8 @@ done so its pages show the result.
 { "action": "answer", "repo": "atelier", "id": "atelier-xxxx", "words": "One line." }
 ```
 
-The request types are `ActionRequest` (the stop, generated),
-`AuthorizeAction` and `AnswerAction` (written by hand in
-`desk/src/served.ts`, since the Rust service has neither action). A field an action does not take, such as
+The request type is `ActionRequest`: a `StopAction`, an `AuthorizeAction`
+or an `AnswerAction`, each with its `action`. A field an action does not take, such as
 a caller, is `422`. The caller is never in the request.
 
 Who acts. The Desk acts for the human: its sessions run as core's `human`,
@@ -1326,15 +1335,13 @@ the form is open, it closes the form, sends nothing, and offers the go-ahead
 again for the plan as it now stands. The answer's `text` ends with what the plan still
 owes before it can merge, from `authorizePlan` on the pushed branch.
 
-The mission page of a proposed plan has `can_authorize`
-(`MissionPageServed` in `desk/src/served.ts`): true where the service can
+The mission page of a proposed plan has `can_authorize`: true where the service can
 publish the go-ahead. Where the go-ahead stands comes from one place, the
 served standing of the plan's own plan change (`plan_changes`, the entry on
 the mission's branch that is not an amendment; atelier-uzmq): `go_ahead`,
 `requirements` still owed, and `head`, the plan commit a go-ahead now would
 be for. The app offers the go-ahead where `can_authorize` is true and the
-standing waits for one. A page from the Rust service has none of these and
-offers no go-ahead.
+standing waits for one.
 
 **`answer`** records the human's answer to an item that waits on them
 (labelled `needs-human` and not finished) with core's `answerQuestion`
@@ -1353,15 +1360,14 @@ unknown item, an item that does not wait on the human, a started item
 whose branch is not on the forge as last fetched, an item whose answer
 belongs on another branch as the forge has it now (claimed or merged since
 the served repository last fetched), and a repository with no forge
-remote. The item page's `can_answer` (`ItemPageServed` in
-`desk/src/served.ts`) is true for an item that waits on the human where the
+remote. The item page's `can_answer` is true for an item that waits on the human where the
 service can publish, and for a started item where the forge has its branch, and the app then offers an answer form under the
-item's title. A page from the Rust service has no `can_answer` and offers
-none.
+item's title.
 
-The answer is the `ActionResponse` above. A refusal by core's operation
-carries `conditions` too, core's `Condition` values whole, with `rules`
-their messages. A refusal changes nothing: neither the forge, the served
+The answer is the `ActionResponse` above. A refusal carries `conditions`,
+the conditions core's operation refused it for in the API's `Condition`
+shape, with `rules` their messages; both are empty when the Desk refused it
+before core ran. A refusal changes nothing: neither the forge, the served
 repository's refs nor its checkout. A push the forge refuses, or one that
 loses its lease, is `500`: the commit is in the Desk's clone only, nothing is
 published, and the next action starts from the forge again. Stopping the service refuses a new action with 503
@@ -1390,7 +1396,7 @@ refuses, a lost lease on a rewound plan branch and on a backlog branch that
 appeared, a branch with no pull request, a `gh` failure and the stop sent
 again, a plan merged on the forge with its branch deleted or kept, and a
 finish refused once the forge no longer holds the drop. `desk/live/action-is-a-record.ts
---next` runs the same stop through the built app against `atelier-desk-next`.
+--next` runs the same stop through the built app against the TypeScript `atelier-desk`.
 
 ### `POST /api/sessions`
 

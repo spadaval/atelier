@@ -133,7 +133,7 @@ describe("setup's Git hooks", () => {
     const r = await run(setupHooks(c.dir))
     expect(r.done).toBe(false)
     const shared = hooksOf(c)
-    expect(r.said).toContain(`git config core.hooksPath ${shared} && atelier-next setup`)
+    expect(r.said).toContain(`git config core.hooksPath ${shared} && atelier setup`)
     expect([snapshot(own), snapshot(hooksOf(c))]).toEqual(before)
     hook(join(shared, "pre-commit"), "#!/bin/sh\necho mine\n", 0o755)
     c.git("config", "core.hooksPath", shared)
@@ -214,7 +214,7 @@ describe("setup's harness hooks", () => {
       const r = await run(setupHarness(c.dir, "claude"))
       expect(r.done).toBe(false)
       expect(r.said).toContain(why)
-      expect(r.said).toContain("Fix .claude/settings.json, then run: atelier-next setup claude")
+      expect(r.said).toContain("Fix .claude/settings.json, then run: atelier setup claude")
       expect(readFileSync(file, "utf8")).toBe(text)
     }
   })

@@ -102,7 +102,7 @@ export function forgeOf(git: Git, config: Config, forge?: Forge): Effect.Effect<
   return Effect.gen(function* () {
     const remote = config.forgeRemote!
     if (config.forgeProvider !== "github")
-      return yield* fails(refusal("forge", "human", `${config.slug}'s forge is \`${config.forgeProvider}\`, which atelier-next does not know: only github is, so nothing was merged`))
+      return yield* fails(refusal("forge", "human", `${config.slug}'s forge is \`${config.forgeProvider}\`, which atelier does not know: only github is, so nothing was merged`))
     const configured = yield* git.exec(["config", "--get", `remote.${remote}.url`])
     let url = configured.code === 0 ? new TextDecoder().decode(configured.stdout).trim() : ""
     if (!url && (remote.includes(":") || remote.includes("/"))) url = remote

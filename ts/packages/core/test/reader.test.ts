@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { Work, openRepository, identity, checklist, parseItem, parseReview, unfencedLines } from "../src/index.ts"
+import { Work, openRepository, identity, checklist, parseConfig, parseItem, parseReview, unfencedLines } from "../src/index.ts"
 import { Fixture, itemText, missionText } from "./fixture.ts"
 
 const fixtures: Fixture[] = []
@@ -51,6 +51,33 @@ describe("records", () => {
     expect(parseItem("x", text("ready")).writtenStatus).toBe("ready")
     expect(() => parseItem("x", text("open", "\nsurprise: 1"))).toThrow()
     expect(() => parseItem("x", text("shipped"))).toThrow()
+  })
+
+  test("a schema version is the integer 3, as the Rust tool reads it, in the configuration and in front matter", () => {
+    const config = (version: string) => `${version}slug = "t"\nbase_branch = "main"\n`
+    expect(parseConfig("c", config("schema_version = 3\n")).baseBranch).toBe("main")
+    expect(parseConfig("c", config("schema_version = 3 # the format\n")).baseBranch).toBe("main")
+    for (const v of ["3.0", "3e0", "4", '"3"']) expect(() => parseConfig("c", config(`schema_version = ${v}\n`))).toThrow()
+    // A quoted key is the same key.
+    for (const k of ['"schema_version"', "'schema_version'"]) {
+      expect(parseConfig("c", config(`${k} = 3\n`)).baseBranch).toBe("main")
+      for (const v of ["3.0", "3e0"]) expect(() => parseConfig("c", config(`${k} = ${v}\n`))).toThrow("schema version")
+    }
+    // Text inside a multi-line string is no key.
+    expect(parseConfig("c", config(`schema_version = 3\nbranch_prefix = """\nschema_version = 3.0\n"""\n`)).baseBranch).toBe("main")
+    expect(() => parseConfig("c", config(`branch_prefix = '''\nx\n'''\n"schema_version" = 3.0\n`))).toThrow("schema version")
+    // An escaped key is the same key, and quotes in a comment open no string.
+    expect(() => parseConfig("c", config(`"\\u0073chema_version" = 3.0\n`))).toThrow("schema version")
+    expect(() => parseConfig("c", config(`# a """ in a comment\nschema_version = 3.0\n`))).toThrow("schema version")
+    expect(parseConfig("c", config(`# a """ in a comment\nschema_version = 3 # and ''' here\n`)).baseBranch).toBe("main")
+    // An escaped quote does not end a string.
+    expect(() => parseConfig("c", config(`branch_prefix = "a\\"b"\nschema_version = 3.0\n`))).toThrow("schema version")
+    // The Rust tool has no default for it.
+    expect(() => parseConfig("c", config(""))).toThrow()
+    const item = (version: string) =>
+      `---\nschema: atelier.item\nschema_version: ${version}\nid: t-a\ntitle: A\nstatus: open\nmission: null\nlabels: []\npriority: low\nblocked_by: []\nimplementers: []\ncreated_at: 2026-01-01T00:00:00Z\n---\nbody`
+    expect(parseItem("x", item("3")).id).toBe("t-a")
+    for (const v of ["3.0", "3e0", "'3'"]) expect(() => parseItem("x", item(v))).toThrow()
   })
 
   test("a fence of tildes hides a heading until it closes", () => {
@@ -439,10 +466,10 @@ describe("round 1 review findings", () => {
     )
     f.onBranch("t-c", (x) => x.item("t-c", { status: "in_review", implementers: [IMPL], body: ticked }))
     const w = await work(f)
-    expect(w.entry("t-open", IMPL)!.next?.command).toBe("atelier-next start t-open")
-    expect(w.entry("t-a", IMPL)!.next?.command).toBe("atelier-next submit")
+    expect(w.entry("t-open", IMPL)!.next?.command).toBe("atelier start t-open")
+    expect(w.entry("t-a", IMPL)!.next?.command).toBe("atelier submit")
     expect(w.entry("t-b", IMPL)!.next?.command).toBe("atelier merge")
-    expect(w.entry("t-c", "fresh")!.next?.command).toBe("atelier-next review t-c")
+    expect(w.entry("t-c", "fresh")!.next?.command).toBe("atelier review t-c")
   })
 
   test("a duplicate front matter key makes the record a problem (1-pw2x.4)", async () => {

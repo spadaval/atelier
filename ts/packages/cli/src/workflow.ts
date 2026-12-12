@@ -30,6 +30,7 @@ import {
   validate,
   validateTask,
 } from "@atelier/workflow"
+import { reviewStandards } from "./components.ts"
 
 export { WORKFLOWS }
 export const WORKFLOW_COMMANDS = ["guide", "brief", "validate", "trust"]
@@ -53,7 +54,7 @@ const describe = (x: ExtensionState): string =>
     : x.state === "unanchored"
       ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: ${x.reason}.`
       : x.state === "untrusted"
-      ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: this clone has not trusted it. Read it, then run \`atelier-next trust\` to let it run.`
+      ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: this clone has not trusted it. Read it, then run \`atelier trust\` to let it run.`
       : `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is trusted by this clone's ${x.by === "config" ? "local Git config" : "ATELIER_TRUST_EXTENSIONS"}; \`brief\` and \`validate\` run it.`
 
 function selected(policy: Policy, flag: string | undefined): Effect.Effect<{ workflow: WorkflowName; from: string }, WorkflowUsage> {
@@ -110,11 +111,11 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         const head = `Workflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`
         if (args.length === 0) {
           const all = guides(policy, workflow)
-          const text = () => [head, "", ...all.map((g) => `${g.address.padEnd(36)} ${g.parts.map((p) => p.source).join("; ")}`), "", "Read one with `atelier-next guide <address>`."].join("\n")
+          const text = () => [head, "", ...all.map((g) => `${g.address.padEnd(36)} ${g.parts.map((p) => p.source).join("; ")}`), "", "Read one with `atelier guide <address>`."].join("\n")
           return { out: print({ workflow, from, base: baseJson, extension, ignored: policy.ignored, guides: all.map((g) => ({ address: g.address, sources: g.parts.map((p) => ({ source: p.source, file: p.file })) })) }, text), code: 0 }
         }
         const g = guide(policy, workflow, args[0]!)
-        if (!g) return yield* Effect.fail(new WorkflowUsage(`no guidance at ${args[0]}; \`atelier-next guide\` lists them`))
+        if (!g) return yield* Effect.fail(new WorkflowUsage(`no guidance at ${args[0]}; \`atelier guide\` lists them`))
         return { out: print({ workflow, from, base: baseJson, extension, guide: g }, () => `${renderGuide(g)}\n\n<!-- ${head} -->`), code: 0 }
       }
       case "brief": {
@@ -127,7 +128,11 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         const shown = values.details
           ? { task, contributions: cs }
           : { task: task.kind === "review" ? { ...task, checklist: undefined, report: undefined } : { ...task, criteria: undefined, items: undefined }, contributions: cs.map((c) => ({ ...c, details: [], held: c.details.length })) }
-        return { out: print({ workflow, from, base: baseJson, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`), code: 0 }
+        // A reviewer of an item also gets the standards of the components its change touches, each time the brief is shown: at the commit the caller's open review holds, else at the branch's tip.
+        const branch = s.work.item(id)?.located.branch
+        const open = branch?.record?.reviews.findLast((r) => r.review.verdict === null && r.review.reviewers.includes(s.caller))
+        const standards = branch && !branch.merged ? yield* reviewStandards(s.git, s.view.baseTip, open?.review.commit ?? branch.tip) : ""
+        return { out: print({ workflow, from, base: baseJson, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}${standards ? `\n\n${standards}` : ""}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`), code: 0 }
       }
       case "validate": {
         yield* usage(0, 1)
@@ -180,8 +185,8 @@ export function guidancePointers(s: Session, wanted: readonly Pointer[], flag?: 
     const seats = wanted.flatMap((p) => {
       const at = pointers(policy, workflow, p.seat)
       if (!at.length) return []
-      const brief = p.seat === "reviewer" && p.id ? [`atelier-next brief ${p.id}${chosen}`] : []
-      return [{ seat: p.seat, id: p.id ?? null, commands: [...brief, ...at.map((a) => `atelier-next guide ${a}${chosen}`)] }]
+      const brief = p.seat === "reviewer" && p.id ? [`atelier brief ${p.id}${chosen}`] : []
+      return [{ seat: p.seat, id: p.id ?? null, commands: [...brief, ...at.map((a) => `atelier guide ${a}${chosen}`)] }]
     })
     return { workflow, from, seats } satisfies OrientationGuidance
   }).pipe(Effect.catch((e: unknown) => Effect.succeed({ error: e instanceof Error ? e.message : String(e) } satisfies OrientationGuidance)))
@@ -196,7 +201,7 @@ export function renderGuidance(g: OrientationGuidance | null): string[] {
   if (!g) return []
   if ("error" in g) return [`Guidance could not be read: ${g.error}`]
   const lines = g.seats.flatMap((p) => {
-    const who = p.seat === "unassigned" ? "To take a role with no record yet (atelier-next guide lists every one)" : `As ${SEAT_WORDS[p.seat as Seat]}${p.id ? ` of ${p.id}` : ""}`
+    const who = p.seat === "unassigned" ? "To take a role with no record yet (atelier guide lists every one)" : `As ${SEAT_WORDS[p.seat as Seat]}${p.id ? ` of ${p.id}` : ""}`
     return [`  ${who}:`, ...p.commands.map((c) => `    ${c}`)]
   })
   return lines.length ? [`Guidance, from the ${g.workflow} workflow (${g.from}):`, ...lines] : []

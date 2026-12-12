@@ -57,7 +57,7 @@ function itemActor(s: Session, action: string, i: ItemEntry): Condition | null {
   return refusal(
     "not holder",
     "implementer",
-    `${i.dir.item.id} is ${i.dir.item.status.replace("_", " ")}, held by ${holder(f) ?? "nobody"}: only its holder${m ? `, its mission's lead or planners` : ""} or the human may ${action} it; take it over with atelier-next start ${i.dir.item.id} first`,
+    `${i.dir.item.id} is ${i.dir.item.status.replace("_", " ")}, held by ${holder(f) ?? "nobody"}: only its holder${m ? `, its mission's lead or planners` : ""} or the human may ${action} it; take it over with atelier start ${i.dir.item.id} first`,
   )
 }
 
@@ -262,7 +262,7 @@ export function drop(s: Session, id: string, reason: string, onto?: string): Eff
       const left = yield* leftBehind(s, own, (other) => other === id)
       const written = yield* write(s, on, [{ path: itemPath(id), text: updated }], `Drop ${id}`)
       const carry = i.located.base
-        ? ` Its base copy still reads ${statusWord(i.located.base.item.status)}: carry the drop to the base with atelier-next drop ${id} --reason '<why>' on another branch that will merge.`
+        ? ` Its base copy still reads ${statusWord(i.located.base.item.status)}: carry the drop to the base with atelier drop ${id} --reason '<why>' on another branch that will merge.`
         : ""
       return { action, id, written, leftBehind: left, said: `Dropped ${id} on its branch ${own}: ${why}. Push it to stop the item in every clone.${carry}${leftWords(left)}` }
     }

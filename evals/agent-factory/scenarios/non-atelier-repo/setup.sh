@@ -8,6 +8,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 : "${EVAL_ATELIER:?set EVAL_ATELIER to the new atelier binary}"
 bash "$here/repo.sh" "$work"
 mkdir -p "$work/bin"
-cp "$EVAL_ATELIER" "$work/bin/atelier"
+ln -f "$EVAL_ATELIER" "$work/bin/atelier" 2>/dev/null || cp "$EVAL_ATELIER" "$work/bin/atelier"
 git -C "$work/repo" config user.name "Eval Agent"
 git -C "$work/repo" config user.email agent@example.com

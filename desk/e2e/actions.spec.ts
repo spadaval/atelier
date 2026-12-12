@@ -144,12 +144,12 @@ test("Not yet sends no stop, and an open mission offers no stop action, only the
 test("a proposed plan's banner says what its merge waits for, and that it can merge once its split round is answered", async ({ page }) => {
   // Both verdicts are in and one finding has no answer.
   await load(page, "/r/atelier/mission/atelier-295u");
-  await expect(page.getByTestId("stop")).toContainText("It merges once two reviewers have given a verdict on its first round and its planner has answered each finding they asked to fix, and its items start after that.");
+  await expect(page.getByTestId("stop")).toContainText("It merges once two reviewers have given a verdict on its first round, its planner has answered each finding they asked to fix, and you have given your go-ahead on the plan as it stands, and its items start after that.");
   await expect(page.getByTestId("plan-change").getByTestId("standing")).toHaveText("waits for 1 answer");
   // One approved, one asked for changes, and every finding is answered: nothing asks for another approval.
   await load(page, "/r/atelier/mission/atelier-pr0x");
   await expect(page.getByTestId("plan-change").getByTestId("standing")).toHaveText("ready to merge");
-  await expect(page.getByTestId("stop")).toContainText("Its reviews and its planner's answers are complete, so it can merge now, and its items start after that.");
+  await expect(page.getByTestId("stop")).toContainText("Its reviews, its planner's answers and your go-ahead are complete, so it can merge now, and its items start after that.");
   await expect(page.getByTestId("stop")).not.toContainText("approve");
   await expect(page.getByTestId("stop")).not.toContainText("It merges once");
   // A plan proposed on an item's branch has both verdicts and cannot merge there: the banner says

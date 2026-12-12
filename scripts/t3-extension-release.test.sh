@@ -78,7 +78,7 @@ expect() {
 }
 
 git init -q -b master "$repo"
-mkdir -p "$repo/t3-extension" "$repo/crates/atelier-core"
+mkdir -p "$repo/t3-extension"
 echo one > "$repo/t3-extension/custom.js"
 echo one > "$repo/README.md"
 g add -A
@@ -93,11 +93,11 @@ ci "$records2" completed success skipped
 expect accepted extension-merge "$extension" "$extension"
 expect accepted two-records-merges-later "$records2" "$extension"
 
-core=$(merge atelier-dddd crates/atelier-core/src/lib.rs)
-ci "$core" completed failure skipped
-expect accepted core-change-does-not-test-extension "$core" "$extension"
+cli=$(merge atelier-dddd ts/packages/cli/src/main.ts)
+ci "$cli" completed failure skipped
+expect accepted cli-change-does-not-test-extension "$cli" "$extension"
 
-desk=$(merge atelier-eeee crates/atelier-desk/src/api.rs)
+desk=$(merge atelier-eeee ts/packages/desk/src/server.ts)
 ci "$desk" completed failure failure
 records3=$(merge atelier-ffff .atelier/items/atelier-ffff/item.md)
 ci "$records3" completed success skipped

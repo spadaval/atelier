@@ -175,7 +175,7 @@ export function validate(git: Git, config: Config, policy: Policy, env: Readonly
       return {
         passed: false,
         refused: "untrusted" as const,
-        problems: [{ source, message: `the base's policy names this validator, and this clone has not trusted the project's extension; review it, then run \`atelier-next trust\` (or set ATELIER_TRUST_EXTENSIONS=1 in CI)` }],
+        problems: [{ source, message: `the base's policy names this validator, and this clone has not trusted the project's extension; review it, then run \`atelier trust\` (or set ATELIER_TRUST_EXTENSIONS=1 in CI)` }],
         ran: [],
       }
     const r = yield* Effect.result(

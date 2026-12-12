@@ -495,7 +495,7 @@ export class Desk {
     return page
   }
 
-  private async mission(name: string, id: string): Promise<Api.MissionPage & Api.MissionPageServed> {
+  private async mission(name: string, id: string): Promise<Api.MissionPage> {
     checkId(id)
     const dir = this.served(name)
     const page = await this.read(name, dir, `mission ${id}`, async (r) => ({
@@ -540,7 +540,7 @@ export class Desk {
     return found
   }
 
-  private async item(name: string, id: string): Promise<Api.ItemPage & Api.ItemPageServed> {
+  private async item(name: string, id: string): Promise<Api.ItemPage> {
     checkId(id)
     const dir = this.served(name)
     const found = await this.read(name, dir, `item ${id}`, async (r) => {
@@ -660,13 +660,13 @@ export class Desk {
         id: item.id,
         title: item.title,
         stage,
-        age_seconds: (at === null ? null : secondsSince(at, now)) as unknown as bigint | null,
+        age_seconds: at === null ? null : secondsSince(at, now),
         holder: holder ? { identity: holder.identity, title } : null,
         live: holder?.thread != null,
       }
     }))
     // Live first, then the most recently moved.
-    in_motion.sort((a, b) => Number(b.live) - Number(a.live) || Number(a.age_seconds ?? Number.MAX_SAFE_INTEGER) - Number(b.age_seconds ?? Number.MAX_SAFE_INTEGER))
+    in_motion.sort((a, b) => Number(b.live) - Number(a.live) || (a.age_seconds ?? Number.MAX_SAFE_INTEGER) - (b.age_seconds ?? Number.MAX_SAFE_INTEGER))
     return {
       ready: motion.ready.filter((x) => !x.needs_human).map((x) => ({ id: x.id, title: x.title, priority: x.priority })),
       waiting: needing.length + proposedRows.length + threads_waiting.length,
@@ -811,7 +811,7 @@ export function keepFetching(desk: Desk): () => void {
   const every = (desk.config.fetchSeconds || 300) * 1000
   const loop = async () => {
     if (stopped) return
-    await desk.fetchAll().catch((e) => console.error(`atelier-desk-next: fetching failed: ${e instanceof Error ? e.message : String(e)}`))
+    await desk.fetchAll().catch((e) => console.error(`atelier-desk: fetching failed: ${e instanceof Error ? e.message : String(e)}`))
     if (!stopped) timer = setTimeout(loop, every)
   }
   void loop()

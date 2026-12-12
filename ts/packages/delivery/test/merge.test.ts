@@ -112,7 +112,7 @@ describe("merging an item", () => {
     expect(f.git("branch", "--list", "t-a")).toBe("")
     expect(m.cleanup).toContain("Deleted t-a.")
     expect((await work(f.dir)).item("t-a")!.dir.item.status).toBe("done")
-    expect(f.git("worktree", "list").split("\n").filter((l) => l.includes("atelier-next-merge"))).toEqual([])
+    expect(f.git("worktree", "list").split("\n").filter((l) => l.includes("atelier-merge"))).toEqual([])
   })
 
   test("a failed check refuses, only the lead's reason that names it passes it, and the fixed branch lands", async () => {
@@ -165,6 +165,29 @@ describe("merging an item", () => {
     // Fixed where the validator looks, it lands.
     f.write(".atelier/extension.ts", "export default { validate: () => ({}) }\n").commit("Relax the validator on the base")
     await landed(f, IMPL, "t-a", { env: trusted })
+  })
+
+  test("the lead merges an unreviewed item past review with a reason, as `merge --trivial`'s refusal says; a project validator still refuses it", async () => {
+    const f = fixture()
+    f.item("t-a", { mission: "t-m" })
+    f.commit("File t-a")
+    await ok(f.dir, IMPL, (s) => claim(s, "t-a"))
+    const p = itemPath("t-a")
+    commitOn(f, "t-a", { "ok.txt": "ok\n", [p]: withBody(f, "t-a", p, body()) }, "Build t-a")
+    await ok(f.dir, IMPL, (s) => submit(s, "t-a"))
+    // In review with no review opened: no verdict exists to validate.
+    expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toContain("refused:wrong status")
+    expect((await refusedLeaving(f, IMPL, "t-a", { skip: "a typo" })).reasons).toContain("refused:not lead")
+    // A project's validator has no verdict to judge, and is not a rule the lead passes.
+    f.write(".atelier/workflow.toml", 'extension = ".atelier/extension.ts"\n')
+    f.write(".atelier/extension.ts", "export default { validate: () => ({}) }\n")
+    f.commit("Add a validator")
+    const held = await refusedLeaving(f, LEAD, "t-a", { env: { ATELIER_TRUST_EXTENSIONS: "1" }, skip: "a one-word typo" })
+    expect(held.reasons).toEqual(["refused:validator"])
+    f.write(".atelier/workflow.toml", "").commit("Drop the validator")
+    const past = await landed(f, LEAD, "t-a", { skip: "a one-word typo" })
+    expect(past.overridden?.rules.length).toBeGreaterThan(0)
+    expect(f.git("log", "-1", "--format=%B", "master")).toContain(`Atelier-Skip-By: ${LEAD}`)
   })
 
   test("changed requirements and an unfixed condition hold it until they are dealt with", async () => {

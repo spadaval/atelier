@@ -208,15 +208,12 @@ once it is published (docs/design.md, Where each command writes):
   request. The plan is shown stopped once both are done; with the drop
   pushed and the pull request still open, the stop is shown as not
   published yet.
-- **An agreed mission**: its stop reaches the base by a record-only branch
-  that `atelier submit` and `atelier merge` carry. Those live in
-  `atelier-cli`, and the Desk runs no `atelier` binary (ADR 0032), so until
-  atelier-yclc moves them into the core the Desk offers no stop action here: the
-  page gives the commands. The TypeScript service (atelier-c63p) writes the
-  drop on a backlog branch in its clone and pushes it, and landing that
-  branch is delivery's. A stop someone has written is shown as not
-  published yet, naming its branch, until that branch merges, and then as
-  stopped.
+- **An agreed mission**: its stop reaches the base by a record-only branch.
+  The Desk writes the drop on `backlog/drop-<id>` in its clone and pushes
+  it (atelier-c63p), and landing that branch is delivery's. A stop someone
+  has written is shown as not published yet, naming its branch, until that
+  branch merges, and then as stopped. The page also gives the commands that
+  stop it by hand.
 
 ## Giving the go-ahead
 
@@ -246,6 +243,32 @@ lead):
   agent that proposes a plan may also show its page in its own thread
   (atelier-plr9).
 
+## Where the TypeScript service differs
+
+The Desk is served by the TypeScript service, `ts/packages/desk`, built as
+`atelier-desk` (atelier-dmqp). Its answers differ from the Rust service's
+in these ways a client can see, each on purpose:
+
+- **Times end in `Z`**, not `+00:00`. Both are RFC 3339 times in UTC, the
+  core writes `Z` in every record, and the Desk app and the T3 extension
+  read a time only through `Date`, which takes either.
+- **An agreed mission's page offers the stop** (`can_stop` is true for it,
+  as for a proposed plan, where the service can publish). The Desk writes
+  the drop on a backlog branch, as above, where the Rust service could only
+  give the commands. `stop_commands` still says how to stop it by hand.
+- **A mission history's `action` is its commit subject's first word, and
+  `passed_over` is empty.** The core reads history from commit subjects,
+  as the `atelier log` command does, and skips a version that does not read
+  without naming it, so nothing is listed as passed over. No client reads
+  `GET /api/missions/{id}/history`; the pages read `GET /api/history`.
+- **An item review's post-approval comparison is not made**
+  (`changed_since` is null, with no `comparison_conflicts` or
+  `comparison_error`), so an item's page does not list the branch changes
+  since its approval. The core has no such comparison yet; whether to port
+  it is atelier-b5ms's call.
+
+An item's `ready` is read from its record, as the Rust service reads it.
+
 ## How it fits
 
 | Source | What the Desk takes from it |
@@ -264,9 +287,10 @@ purpose, and no agent, check or merge depends on the Desk.
 
 ## What it is built from
 
-A Rust server, `atelier-desk`, links the tracker's core and serves the
-Desk's API. A web app at `desk/` is the interface. One service per host
-carries both, reached over the tailnet.
+A Bun service, `atelier-desk` (`ts/packages/desk`), links the tracker's core
+and serves the Desk's API, whose types it owns in `desk/src/api/`. A web
+app at `desk/` is the interface. One service per host carries both, reached
+over the tailnet.
 
 ## Order of building
 

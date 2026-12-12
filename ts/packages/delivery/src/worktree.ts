@@ -1,5 +1,5 @@
 // The components of a checkout and of its index, which `check` and the
-// pre-commit path validate (`atelier-next check` and `check --staged`).
+// pre-commit path validate (`atelier check` and `check --staged`).
 // Ported from crates/atelier-core/src/components/worktree.rs. Neither is
 // cached: they change without a commit. Both read through `scan`, so a
 // descriptor is judged by the same rules a merge judges it by, and a

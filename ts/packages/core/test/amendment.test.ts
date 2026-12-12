@@ -256,7 +256,7 @@ describe("plan standing", () => {
     expect(planned.next.message).toContain("waiting on the human")
     // Read without Git, the orientation does not claim the go-ahead either way.
     const unchecked = (await work(f.dir)).orient(PLANNER).planning.find((x) => x.mission.id === P)!
-    expect([unchecked.standing.goAhead.state, unchecked.standing.ready, unchecked.next.command]).toEqual(["unchecked", false, `atelier-next authorize ${P}`])
+    expect([unchecked.standing.goAhead.state, unchecked.standing.ready, unchecked.next.command]).toEqual(["unchecked", false, `atelier authorize ${P}`])
 
     await ok(f.dir, PLANNER, (s) => recordGoAhead(s, { mission: P, from: HUMAN, direction: "Go." }))
     ;({ a, planned } = await both())

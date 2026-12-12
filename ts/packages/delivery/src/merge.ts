@@ -67,6 +67,7 @@ import { type Gone, problemLine, select } from "./components.ts"
 import { afterMerge } from "./prune.ts"
 import { sweep } from "./worktrees.ts"
 import { Locked, withLock } from "./lock.ts"
+import { forgetLanded, recordLanded } from "./landed.ts"
 import { type ForgeOptions, type Forged, LOCKED_ANSWER, NotYet, ask, catchUp, ciNow, ciStops, closeDropped, deleteRemoteBranch, droppedAtLanding, fetchBranch, fetchBranches, forgeMerge, forgeOf, pullRequest, pullRequestText, until, waitForCi } from "./forge.ts"
 import { pushBranch } from "./push.ts"
 import { inTheWay } from "./checkout.ts"
@@ -642,10 +643,18 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     }
     if (changes.kind === "item") {
       const policy = yield* readPolicy(g, s.view.baseTip).pipe(Effect.mapError((e) => (e instanceof GitError ? e : new Refused(action, [refusal("validator", "human", `the base's workflow policy cannot be read: ${e.message}`)]))))
-      const task = yield* validateTask(s, changes.id!).pipe(Effect.mapError((e) => (e instanceof GitError ? e : new Refused(action, [refusal("validator", "implementer", e.message)]))))
-      const v = yield* validate(g, config, policy, options.env ?? process.env, task)
-      if (!v.passed)
-        return yield* no(...v.problems.map((p) => refusal("validator", v.refused === "untrusted" || v.refused === "base" ? "human" : "implementer", `${p.source}: ${p.message}`)))
+      const task = yield* Effect.result(validateTask(s, changes.id!))
+      if (task._tag === "Failure") {
+        if (task.failure instanceof GitError) return yield* Effect.fail(task.failure)
+        // The lead or the human merged it past review, so no verdict exists for
+        // a validator to judge. With no project extension nothing would run;
+        // a project's validator still refuses it, since it is not a rule.
+        if (!(passedRules && policy.extension === null)) return yield* no(refusal("validator", "implementer", task.failure.message))
+      } else {
+        const v = yield* validate(g, config, policy, options.env ?? process.env, task.success)
+        if (!v.passed)
+          return yield* no(...v.problems.map((p) => refusal("validator", v.refused === "untrusted" || v.refused === "base" ? "human" : "implementer", `${p.source}: ${p.message}`)))
+      }
     }
 
     if (options.afterChecks) yield* Effect.promise(async () => options.afterChecks!())
@@ -698,7 +707,13 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir))] } satisfies Merged
     }
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, gone, passed))).trim()
-    yield* move(g, base, s.view.baseTip, commit, options.beforeMove)
+    // Recorded before the base moves, so a merge that lands is always one the pre-push hook lets a base with no forge publish; one that does not land is taken back.
+    yield* recordLanded(g, commit)
+    const landing = yield* Effect.result(move(g, base, s.view.baseTip, commit, options.beforeMove))
+    if (landing._tag === "Failure") {
+      yield* forgetLanded(g, commit).pipe(Effect.ignore)
+      return yield* Effect.fail(landing.failure)
+    }
     const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]
     return {
       action,

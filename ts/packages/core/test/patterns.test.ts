@@ -130,7 +130,7 @@ describe("patterns in delivered work", () => {
     const p = await read(f.dir)
     expect(p.schema).toBe("atelier.patterns")
     expect(p.base.tip).toBe(f.git("rev-parse", "master"))
-    expect(p.rerun).toBe(`atelier-next patterns --at ${p.base.tip}`)
+    expect(p.rerun).toBe(`atelier patterns --at ${p.base.tip}`)
     expect(p.done).toBe(11)
     expect(p.delivered.map((d) => d.id).sort()).toEqual(["t-a", "t-b", "t-c", "t-d", "t-e", "t-f", "t-i"])
     expect(p.unattributed.map((u) => [u.id, u.reason])).toEqual([
@@ -196,7 +196,7 @@ describe("patterns in delivered work", () => {
   test("reading at an earlier revision sees only what had merged by then, and --top limits the paths", async () => {
     const p = await read(f.dir, afterA, 1)
     expect(p.base.tip).toBe(afterA)
-    expect(p.rerun).toBe(`atelier-next patterns --at ${afterA} --top 1`)
+    expect(p.rerun).toBe(`atelier patterns --at ${afterA} --top 1`)
     expect(p.delivered.map((d) => d.id)).toEqual(["t-a"])
     expect(p.paths.length).toBe(1)
     expect(p.baseline).toEqual({ known: 1, repeated: 1 })

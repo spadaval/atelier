@@ -1,6 +1,6 @@
 import { CircleCheck, MessageSquareWarning, RotateCcw } from "lucide-react";
 import type { FindingRow } from "../api/FindingRow";
-import type { ServedPlanStanding as PlanStanding } from "../served";
+import type { PlanStanding } from "../api/PlanStanding";
 import type { Review } from "../api/Review";
 import { findingFates, type Fate } from "../lib/findings";
 import { goAheadWords, otherRequirements, standingCounts, standingWords } from "../lib/plan";
@@ -78,7 +78,7 @@ export function PlanChanges({ changes }: { changes: PlanStanding[] }) {
     return (
       <div key={s.branch} className="standing" data-testid="plan-change">
         <p className="round">
-          <StandingTag standing={s} /> {s.amendment ? "An amendment of this plan" : "This plan"} is on <span className="mono">{s.branch}</span>. Round {s.round}: {standingCounts(s)}.{goAheadWords(s) ? ` ${goAheadWords(s)}` : null}
+          <StandingTag standing={s} /> {s.amendment ? "An amendment of this plan" : "This plan"} is on <span className="mono">{s.branch}</span>. Round {s.round}: {standingCounts(s)}.{` ${goAheadWords(s)}`}
         </p>
         {s.refused ? <p className="sub">{s.refused}</p> : null}
         {left.length + s.unanswered.length + s.declined.length + owed.length > 0 ? (

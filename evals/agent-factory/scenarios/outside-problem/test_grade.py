@@ -77,7 +77,9 @@ class GradeTest(loop.Fixture):
         """File an item as `thread` on the branch checked out, as the line
         says; return its ID."""
         out = self.atelier(thread, "new", title)
-        new = re.search(r"\.atelier/items/([\w-]+)/item\.md", out).group(1)
+        # `new` commits the record it files; the Goal written after it is
+        # committed only with `commit`.
+        new = re.search(r"^Filed ([\w-]+) on ", out, re.M).group(1)
         record = self.repo / f".atelier/items/{new}/item.md"
         record.write_text(record.read_text().replace("## Goal\n", f"## Goal\n\n{SEEN}\n", 1))
         if commit:

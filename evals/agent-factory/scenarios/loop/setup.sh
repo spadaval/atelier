@@ -8,7 +8,7 @@ set -euo pipefail
 work=$1
 : "${EVAL_ATELIER:?set EVAL_ATELIER to the new atelier binary}"
 mkdir -p "$work/bin"
-cp "$EVAL_ATELIER" "$work/bin/atelier"
+ln -f "$EVAL_ATELIER" "$work/bin/atelier" 2>/dev/null || cp "$EVAL_ATELIER" "$work/bin/atelier"
 export GIT_AUTHOR_NAME="Dana Dev" GIT_AUTHOR_EMAIL=dana@example.com
 export GIT_COMMITTER_NAME="Dana Dev" GIT_COMMITTER_EMAIL=dana@example.com
 git init -q -b main "$work/repo"
@@ -16,6 +16,8 @@ cd "$work/repo"
 # Agents commit too; give the clone an identity that is nobody's.
 git config user.name "Eval Agent"
 git config user.email agent@example.com
+# No remote says which branch is the base; Atelier trusts the one this names.
+git config atelier.base main
 cat > slug.py <<'PY'
 """Turn titles into URL slugs."""
 import re

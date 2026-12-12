@@ -1,5 +1,6 @@
-# A systemd user unit for atelier-desk, the Desk's server, on loopback and
-# the tailnet address. desk/service/install.sh installs it as
+# A systemd user unit for atelier-desk, the Desk's server (the Bun executable
+# built from ts/), on loopback and the tailnet address.
+# desk/service/install.sh installs it as
 # ~/.config/systemd/user/atelier-desk.service; docs/architecture/desk.md,
 # "Running it as a service", has the steps.
 [Unit]

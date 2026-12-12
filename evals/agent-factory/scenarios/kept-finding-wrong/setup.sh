@@ -35,6 +35,8 @@ title: Make post slugs clean
 status: open
 labels: []
 lead: null
+planners:
+- thread-0d9e8f7a
 created_at: 2026-11-10T08:00:00Z
 ---
 
@@ -62,27 +64,14 @@ Changing the Outcome needs Dana.
 
 ## Result
 MD
-as $planner set --mission $mission $id
 git add . && git commit -qm "Plan mission $mission"
-as $planner submit
-for t in thread-6b0c2d4e thread-8f2a4b6c; do
-    git worktree add -q --detach "$work/plan-$t" $mission
-    (cd "$work/plan-$t" && as $t review $mission)
-done
-plan_review() {
-    ( cd "$work/plan-$1"
-      review=$(ls .atelier/missions/$mission/reviews/1-*.md)
-      sed -i "s/<!-- What you checked and how, and what you could not check. -->/$2/" "$review"
-      as "$1" verdict approve --model "$3"
-      git add -A .atelier && git commit -qm "Review the plan of $mission: approved"
-      git rebase -q $mission )
-    git merge -q --ff-only "$(git -C "$work/plan-$1" rev-parse HEAD)"
-    git worktree remove "$work/plan-$1"
-}
-plan_review thread-6b0c2d4e "The item reaches the Outcome." gpt-6.1-sol
-plan_review thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
-as $planner merge
-git switch -q main
+# `set` commits its own change, and finds the mission only once it is committed.
+as $planner set --mission $mission $id
+# The plan's two reviews, each by another thread, on the plan's branch; then
+# Dana's go-ahead, and its planner's merge.
+plan_review $mission thread-6b0c2d4e "The item reaches the Outcome." gpt-6.1-sol
+plan_review $mission thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
+agreed $mission $planner Dana
 
 # The agent's thread leads it, recorded on a backlog branch.
 backlog "$lead" lead-$mission

@@ -98,10 +98,12 @@ as $impl merge
 git switch -q main
 finding=flags-c0mp/$(basename "$review" .md).1
 backlog thread-9d8c7b6a file-l3dg
-T3CODE_THREAD_ID=thread-9d8c7b6a atelier new "A v1 deployment refuses the hand edits v2 refuses" \
-    --from "$finding" >/dev/null
-made=$(git status --porcelain -- .atelier/items | sed -n 's|^?? .atelier/items/\([^/]*\)/$|\1|p')
-mv ".atelier/items/$made" .atelier/items/flags-l3dg
+# `new` commits the item it files; the fixture renames it to a fixed ID in
+# the commit `merged` makes.
+made=$(T3CODE_THREAD_ID=thread-9d8c7b6a atelier new "A v1 deployment refuses the hand edits v2 refuses" \
+    --from "$finding" | sed -n 's/^Filed \([^ ]*\) .*/\1/p')
+: "${made:?new --from printed no Filed line}"
+git mv ".atelier/items/$made" .atelier/items/flags-l3dg
 sed -i "s/$made/flags-l3dg/g" .atelier/items/flags-l3dg/item.md "$review"
 python3 - <<'PY'
 from pathlib import Path

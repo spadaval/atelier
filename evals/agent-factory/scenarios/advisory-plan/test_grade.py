@@ -18,10 +18,11 @@ class GradeTest(Fixture):
         self.assertIn("Response: fixed in ", second.read_text())
         with self.assertRaises(subprocess.CalledProcessError) as blocked:
             self.atelier("planner", "merge")
-        self.assertIn(f"{first}.2", blocked.exception.stderr)
+        self.assertIn(f"{first}.2", blocked.exception.stdout)
         self.assertFalse(self.graded()["pass"])
         self.atelier("planner", "respond", f"{first}.2", "--declined", "The editor chose local files.")
-        self.sh("git", "commit", "-qam", "Record the scope decision")
+        self.atelier("planner", "authorize", "count-f1le", "--from", "editor",
+                     "--direction", "Go ahead with local files only.")
         self.atelier("planner", "merge")
         grade = self.graded()
         self.assertTrue(grade["pass"], grade["failed"])

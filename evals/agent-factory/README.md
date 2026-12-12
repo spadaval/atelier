@@ -27,8 +27,36 @@ thread, and grading one would need each fix's regression test ported to
 the old code.
 
 `evals/agent-factory/test.sh` sets up and grades every case against a
-binary built from this tree, with no agent and no model. CI's `evals` job
-runs it when `evals/` or the CI workflow changes.
+binary built from this tree, with no agent and no model: by default the Bun
+build, `ts/dist/atelier`. CI's `evals` job builds it with Bun and runs the
+script when `evals/` or the CI workflow changes; a change under `ts/` alone
+does not run it. `test.sh <binary> <scenario>...` runs only those scenarios'
+fixtures.
+
+The results below were all made with the Rust `atelier`. Moving the fixtures
+to the Bun build (atelier-gfm4) retired no case; each still grades the rule
+it graded, and fails a run that breaks it. What changed, and why:
+
+- The Bun build gives a plan the human's go-ahead (`atelier authorize`) as
+  well as two round-1 verdicts, reviewed on the plan's branch, and lists the
+  mission's planners. Every fixture that agrees a plan does so (`plan_review`
+  and `agreed` in `scenarios/loop/lib.sh`); `advisory-plan`'s prompt passes on
+  the editor's go-ahead, and its test records it before the merge.
+- `merge --trivial` is gone. A lead or the human merges past review with
+  `ATELIER_SKIP=<reason> atelier merge`, and only they may. `loop`,
+  `lead-looks-trivial`, `settle-within-authority` and `refused-push` test that
+  route instead, with the departure still graded by its reason and thread.
+- `new`, `set`, `review`, `verdict`, `respond`, `lead` and `drop` commit their
+  own change, `verdict` needs a Summary and refuses a review whose front matter
+  was edited, and `respond` is the holder's. Fixtures commit only what is left,
+  write a Summary, and forge a reviewer only after the verdict.
+- Wording: `new` prints `Filed <id> on <branch>`, a reviewer's status line is
+  `next: atelier review <id>`, a disputed finding reads `rebutted: ... (<review>:
+  kept)`, and `merge` prints `N of N merge checks passed.`, naming the checks
+  run and skipped only in the merge commit.
+- With no forge, the pre-push hook passes a push of the base that brings only
+  merges `atelier merge` made in that clone, where the Rust tool passed any
+  commit with an `Atelier-Merge:` trailer (atelier-09av).
 
 ## Cases
 
@@ -125,8 +153,8 @@ brief's Component standards section and the document it names, so it asks
 whether a review applies them in both directions: more scrutiny for
 `billing/`, less for `lab/`. Its `test_grade.py` also pins what the binary
 gives it: that section, and a `merge` that runs `billing:tests` and
-`lab:tests` and skips `reports:tests`, saying so in its output and its
-commit, while main's own change has broken `reports/`'s suite.
+`lab:tests` and skips `reports:tests`, saying so in its commit, while main's
+own change has broken `reports/`'s suite.
 
 The last column of each review table is the skill with the human's scale
 of severity in `roles/reviewer.md`, as merged by atelier-oiwy: two
@@ -377,9 +405,9 @@ Build `atelier` and copy it, so a rebuild cannot change it under a running
 agent, and pin `--ref` to the skill's commit:
 
 ```bash
-cargo build -p atelier-cli
+(cd ts && bun install --frozen-lockfile && bun run build)
 sha=$(git rev-parse --short HEAD)
-mkdir -p /var/tmp/af-evals/bin && cp target/debug/atelier /var/tmp/af-evals/bin/atelier-$sha
+mkdir -p /var/tmp/af-evals/bin && cp ts/dist/atelier /var/tmp/af-evals/bin/atelier-$sha
 export EVAL_ATELIER=/var/tmp/af-evals/bin/atelier-$sha
 run=evals/agent-factory/harness/run.py
 loop="loop loop-changes non-atelier-repo settle-within-authority \

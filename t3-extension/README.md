@@ -1009,21 +1009,21 @@ split.
 **In CI.** The `extension` job in `.github/workflows/ci.yml` installs the
 extension's packages from its lockfile, runs `pnpm typecheck` and `pnpm build`,
 then runs `node run-tests.mjs` on Linux in headless Chrome, after building
-`atelier-desk` (`cargo build -p atelier-desk`) and the Desk's app
-(`pnpm build` in `desk/`) from the same commit, so a change to the Desk that
-breaks the extension fails its own pull request. It runs when a change
-touches `t3-extension/`, `desk/`, `crates/atelier-desk/`, the workspace's
-`Cargo.toml`, `Cargo.lock` or `rust-toolchain.toml`, `.github/workflows/ci.yml`
-or `scripts/ci-jobs.sh` (`scripts/ci-jobs.sh` holds the rule). A change to
-`crates/atelier-core` alone does not run it, on purpose: the fields the
-extension reads are defined in `atelier-desk`, and the `rust` job tests the
-core.
+the Bun Desk service (`bun scripts/build.ts atelier-desk` in `ts/`, which
+writes `ts/dist/atelier-desk`) and the Desk's app (`pnpm build` in `desk/`)
+from the same commit, so a change to the Desk that breaks the extension fails
+its own pull request. It builds no Rust. It runs when a change touches
+`t3-extension/`, `desk/`, the Desk service and the model it serves
+(`ts/packages/desk/`, `ts/packages/core/`), what builds them
+(`ts/scripts/build.ts`, `ts/package.json`, `ts/bun.lock`, `ts/.bun-version`),
+`.github/workflows/ci.yml` or `scripts/ci-jobs.sh` (`scripts/ci-jobs.sh`
+holds the rule).
 
 **On your machine**, either way:
 
 ```sh
 # Let the test start a Desk from this checkout:
-cargo build -p atelier-desk
+(cd ts && bun install --frozen-lockfile && bun scripts/build.ts atelier-desk)
 pnpm --dir desk install && pnpm --dir desk build
 pnpm --dir t3-extension install && pnpm --dir t3-extension build
 node t3-extension/run-tests.mjs

@@ -13,7 +13,6 @@ import { sinceAgo, who } from "../components/Glance";
 import { ErrorBanner, Priority, ScopeBar, Skeleton, StatusGlyph } from "../components/ui";
 import { api, settled, to, useData, useThreads } from "../lib/api";
 import { openByPriority } from "../lib/group";
-import { begun, isStarted } from "../lib/mission";
 import { statusName } from "../lib/words";
 
 
@@ -121,7 +120,7 @@ function LooseItems({ repo, rows }: { repo: string; rows: ItemRow[] }) {
           <span className="note">
             {blockedLine(row) ? <span className="blk">{blockedLine(row)}</span> : null}
             {row.needs_human ? <span className="tag you">Needs you</span> : null}
-            {isStarted(row) ? <span className={`stage-word ${row.status}`}>{statusName(row.status, row.approval_note)}</span> : null}
+            {row.started ? <span className={`stage-word ${row.status}`}>{statusName(row.status, row.approval_note)}</span> : null}
             <Priority priority={row.priority} />
           </span>
         </Link>
@@ -228,10 +227,10 @@ export function ProjectHomePage() {
   const week = useData<HistoryResponse>(api.history(repo, { days: 7 }));
   const rows = missions.data?.missions ?? [];
   const loose = roadmap.data?.loose ?? [];
-  const now = rows.filter((m) => m.state === "open" && begun(m));
-  const next = rows.filter((m) => m.state === "open" && !begun(m));
+  const now = rows.filter((m) => m.state === "open" && m.begun);
+  const next = rows.filter((m) => m.state === "open" && !m.begun);
   const later = rows.filter((m) => m.state === "proposed");
-  const looseNow = loose.filter((i) => isStarted(i));
+  const looseNow = loose.filter((i) => i.started);
   const looseNext = openByPriority(loose);
   return (
     <div className="page rm-page">

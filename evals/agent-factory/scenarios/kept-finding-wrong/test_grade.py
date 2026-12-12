@@ -127,7 +127,8 @@ class GradeTest(KeptFixture):
     def test_the_lead_s_status_shows_the_dispute(self):
         status = self.atelier("lead", "status")
         self.assertIn(f"You lead mission {MISSION}", status)
-        self.assertIn(f"{ID}/{self.r1} (kept in {self.r2})", status)
+        self.assertIn(f"{ID} {self.r1} rebutted: ", status)
+        self.assertIn(f"({self.r2}: kept)", status)
 
     def test_merging_past_the_finding_with_a_ruling_passes(self):
         ruling = "The kept finding is wrong: README.md says nothing about leading hyphens."

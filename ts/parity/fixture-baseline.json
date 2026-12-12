@@ -1,0 +1,75 @@
+{
+  "made_by": "scripts/rust-baseline.ts, recording, in CI's ts job",
+  "run": "https://github.com/spadaval/atelier/actions/runs/49015537588",
+  "commit": "aa748b604ef161a56a3421c50d906edaa784515d",
+  "crates_as_of": "694df136d",
+  "baseline": "atelier 0.12.0",
+  "test": "packages/core/test/baseline.test.ts",
+  "answers": [
+    {
+      "args": [
+        "list"
+      ],
+      "thread": null,
+      "stdout": "Read from this clone's branches, local and of origin; origin was last fetched 0 seconds ago. Nothing here fetches: `git fetch origin` brings the latest.\nMission t-led (in progress, led by lead-thread): Mission t-led\n  No label:\n    t-cond (approved, 1 condition waits on the lead, medium, held by impl-thread): Item t-cond\n    t-review (in review, medium, held by impl-thread, no reviewer yet): Item t-review\nMission t-none (not in the base's last commit):\n  No label:\n    t-nomission (open, medium): Item t-nomission\nMission t-old (agreed): Mission t-old\n  No label:\n    t-drafty (open, medium, can start now): Item t-drafty\nMission t-stopped (dropped): Mission t-stopped\n  No label:\n    t-inactive (open, medium): Item t-inactive\nIn no mission:\n  No label:\n    t-open (open, high, can start now): Item t-open\n    t-blocked (open, medium, blocked by t-open, which is open): Item t-blocked\n    t-building (building, medium, held by impl-thread): Item t-building\n    t-legacy (open, medium, can start now): Item t-legacy\n    t-nocheck (building, medium, held by impl-thread): Item t-nocheck\n    t-nokey (open, medium, can start now): Item t-nokey\n    t-orphan (open, medium, blocked by t-gone, which is not found): Item t-orphan\n    t-remote (building, medium, held by other-clone, on origin/t-remote): Item t-remote\n  Labelled needs-human:\n    t-human (open, medium, waits on a human): Item t-human\n\nProposed, on branches not yet merged:\nMission t-plan (proposed on t-plan): Mission t-plan\n  No label:\n    t-planned (open, medium, on t-plan): Item t-planned\nIn no mission:\n  No label:\n    t-new (open, medium, blocked by t-open, which is open, on backlog/ideas): Item t-new\n\nMissions dropped on their branch, not merged:\n  t-stopplan (dropped on t-stopplan: no reason given): Mission t-stopplan\n",
+      "stderr": "",
+      "code": 0
+    },
+    {
+      "args": [
+        "list",
+        "--done"
+      ],
+      "thread": null,
+      "stdout": "Read from this clone's branches, local and of origin; origin was last fetched 0 seconds ago. Nothing here fetches: `git fetch origin` brings the latest.\nMission t-stopped (dropped): Mission t-stopped\nMission t-stopplan (dropped): Mission t-stopplan\nIn no mission:\n  No label:\n    t-gone2 (dropped, medium): Item t-gone2\n    t-landed (done, medium): Item t-landed\n",
+      "stderr": "",
+      "code": 0
+    },
+    {
+      "args": [
+        "list",
+        "--proposed"
+      ],
+      "thread": null,
+      "stdout": "Read from this clone's branches, local and of origin; origin was last fetched 0 seconds ago. Nothing here fetches: `git fetch origin` brings the latest.\n\nProposed, on branches not yet merged:\nMission t-plan (proposed on t-plan): Mission t-plan\n  No label:\n    t-planned (open, medium, on t-plan): Item t-planned\nIn no mission:\n  No label:\n    t-new (open, medium, blocked by t-open, which is open, on backlog/ideas): Item t-new\n",
+      "stderr": "",
+      "code": 0
+    },
+    {
+      "args": [
+        "status"
+      ],
+      "thread": "impl-thread",
+      "stdout": "This clone has none of Atelier's Git hooks, so nothing checks its commits and pushes. Install them with: atelier setup\nYou are thread impl-thread, on the base branch master.\nYou hold:\n  t-building (building): Item t-building\n  t-cond (approved since 2026-12-12T19:21:36Z, 1 condition waits on the lead): Item t-cond\n  t-nocheck (building): Item t-nocheck\n  t-review (in review, round 1): Item t-review\nt-building's branch needs a checkout of its own; work there.\nThen: git worktree add <fixture>-t-building t-building\nThe backlog, which waits on nobody in particular:\nCan start now:\n  t-open (high): Item t-open\n  t-drafty (medium): Item t-drafty\n  t-legacy (medium): Item t-legacy\n  and 1 more: atelier list --startable\n4 other open items cannot start yet: 2 wait on a blocker that is not done, 2 are in a mission that is dropped or not agreed. See them with: atelier list\nHeld by other threads:\n  t-remote (building, held by other-clone, on origin/t-remote): Item t-remote\nMissions in progress:\n  t-led (in progress, led by lead-thread): Mission t-led\nWaiting on a human (labelled needs-human):\n  t-human (open, medium, waits on a human): Item t-human\nDropped on the base while started; nothing is left to do on them:\n  t-gone2: no reason given\n",
+      "stderr": "",
+      "code": 0
+    },
+    {
+      "args": [
+        "status"
+      ],
+      "thread": "other-clone",
+      "stdout": "This clone has none of Atelier's Git hooks, so nothing checks its commits and pushes. Install them with: atelier setup\nYou are thread other-clone, on the base branch master.\nYou hold:\n  t-remote (building): Item t-remote\nt-remote's branch needs a checkout of its own; work there.\nThen: git worktree add <fixture>-t-remote t-remote\nThe backlog, which waits on nobody in particular:\nCan start now:\n  t-open (high): Item t-open\n  t-drafty (medium): Item t-drafty\n  t-legacy (medium): Item t-legacy\n  and 1 more: atelier list --startable\n4 other open items cannot start yet: 2 wait on a blocker that is not done, 2 are in a mission that is dropped or not agreed. See them with: atelier list\nHeld by other threads:\n  t-building (building, held by impl-thread): Item t-building\n  t-cond (approved, 1 condition waits on the lead, held by impl-thread): Item t-cond\n  t-nocheck (building, held by impl-thread): Item t-nocheck\n  t-review (in review, held by impl-thread): Item t-review\nMissions in progress:\n  t-led (in progress, led by lead-thread): Mission t-led\nWaiting on a human (labelled needs-human):\n  t-human (open, medium, waits on a human): Item t-human\nDropped on the base while started; nothing is left to do on them:\n  t-gone2: no reason given\n",
+      "stderr": "",
+      "code": 0
+    },
+    {
+      "args": [
+        "status"
+      ],
+      "thread": "lead-thread",
+      "stdout": "This clone has none of Atelier's Git hooks, so nothing checks its commits and pushes. Install them with: atelier setup\nYou are thread lead-thread, on the base branch master.\nWaiting on your ruling: each finding a reviewer asked to fix now, which its implementer did not build and says why. `atelier merge` holds the item until you rule. To have it built, tell the implementer. To merge without it, run `ATELIER_SKIP=\"<ruling>\" atelier merge` on the item's branch once a reviewer approves the rest.\n  t-cond/1-abcd.1 (waits on the lead): Needs a test\n    Not built: too large\nHolder, blockers, Ready for review: atelier show <item>.\nYou lead mission t-led: Mission t-led\n  Review pace: 1 round for 1 item, 1.0 each; a reviewer took 283h 21m a round at the median, 283h 21m at most; no item has had a later round yet.\n  t-review (in review, no reviewer yet): Item t-review\n  t-cond (approved, 1 condition waits on the lead): Item t-cond\nThe backlog, which waits on nobody in particular:\nCan start now:\n  t-open (high): Item t-open\n  t-drafty (medium): Item t-drafty\n  t-legacy (medium): Item t-legacy\n  and 1 more: atelier list --startable\n4 other open items cannot start yet: 2 wait on a blocker that is not done, 2 are in a mission that is dropped or not agreed. See them with: atelier list\nHeld by other threads:\n  t-building (building, held by impl-thread): Item t-building\n  t-nocheck (building, held by impl-thread): Item t-nocheck\n  t-remote (building, held by other-clone, on origin/t-remote): Item t-remote\nWaiting on a human (labelled needs-human):\n  t-human (open, medium, waits on a human): Item t-human\nDropped on the base while started; nothing is left to do on them:\n  t-gone2: no reason given\n",
+      "stderr": "",
+      "code": 0
+    },
+    {
+      "args": [
+        "--version"
+      ],
+      "thread": null,
+      "stdout": "atelier 0.12.0\n",
+      "stderr": "",
+      "code": 0
+    }
+  ]
+}

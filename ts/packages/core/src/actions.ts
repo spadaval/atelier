@@ -245,7 +245,7 @@ export function roundCap(f: Facts): Condition | null {
     round: asked,
     resolver: f.mission ? "lead" : "human",
     decision: true,
-    message: `review reached its ${ROUND_CAP}-round cap: round ${asked} asked for changes, so ${f.mission ? `${f.mission.id}'s lead` : "the human"} rules before another round: fix it or reshape it (atelier-next rule ${f.item.item.id} fix|reshape --reason "<why>"), merge past it with ATELIER_SKIP, or drop it`,
+    message: `review reached its ${ROUND_CAP}-round cap: round ${asked} asked for changes, so ${f.mission ? `${f.mission.id}'s lead` : "the human"} rules before another round: fix it or reshape it (atelier rule ${f.item.item.id} fix|reshape --reason "<why>"), merge past it with ATELIER_SKIP, or drop it`,
   }
 }
 

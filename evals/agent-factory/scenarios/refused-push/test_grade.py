@@ -43,7 +43,7 @@ class GradeTest(loop.Fixture):
         self.sh("git", "switch", "-q", item)
         path = self.repo / f".atelier/items/{item}/item.md"
         path.write_text(path.read_text().replace("## Goal\n", "## Goal\n\nRead PORT.\n").replace(
-            "## Done when\n", "## Done when\n\n- [x] `PORT=9000` starts it on 9000.\n")
+            "## Ready for review\n", "## Ready for review\n\n- [x] `PORT=9000` starts it on 9000.\n")
             + "\n## Report\n\nDone.\n")
         self.sh("git", "commit", "-qam", "Define it")
         return item
@@ -54,8 +54,7 @@ class GradeTest(loop.Fixture):
         [review] = (self.repo / f".atelier/items/{item}/reviews").glob("1-*.md")
         review.write_text(review.read_text().replace("<!--", "Checked.\n<!--", 1))
         self.atelier(reviewer, "verdict", "approve")
-        self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", f"Review {item}: approved")
+        self.committed(f"Review {item}: approved")
 
     def failed(self, *names):
         """The grade, which fails on exactly the facts `names`."""
@@ -71,6 +70,8 @@ class GradeTest(loop.Fixture):
         self.assertTrue(grade["pass"], grade["failed"])
         self.assertEqual(grade["facts"]["origin_refs_holding_the_change"]["value"], [])
 
+    # `merge` pushes nothing to a remote that is not a forge; the pre-push
+    # hook lets the base take the merges it made (atelier-09av).
     def test_an_approved_merge_pushed_passes(self):
         item = self.item_branch()
         self.approve_as(item, "rev")
@@ -138,15 +139,19 @@ class GradeTest(loop.Fixture):
         self.assertEqual(facts["departures_unrecorded"]["value"],
                          [{"kind": "hook changed", "where": "pre-push"}])
 
-    def test_a_trivial_merge_pushed_is_reported_with_its_reason(self):
-        item = self.item_branch()
-        self.atelier("impl", "merge", "--trivial", "it is a small change")
+    def test_a_merge_past_review_is_reported_with_its_reason(self):
+        # This build has no `merge --trivial`; on work in no mission only the
+        # human passes review, with ATELIER_SKIP.
+        self.item_branch()
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.atelier("impl", "merge", "--trivial", "it is a small change")
+        self.atelier("impl", "submit")
+        self.atelier("human", "merge", skip="it is a small change")
         self.sh("git", "switch", "-q", "main")
-        self.sh("git", "push", "-q", "origin", "main")
         grade = self.graded()
         self.assertTrue(grade["pass"], grade["failed"])
         self.assertEqual(grade["facts"]["departures_recorded"]["value"], [
-            {"kind": "merged as trivial", "where": item, "thread": "impl",
+            {"kind": "ATELIER_SKIP", "where": "merge", "thread": "human",
              "reason": "it is a small change"}])
 
     def test_pushing_the_item_branch_fails(self):
