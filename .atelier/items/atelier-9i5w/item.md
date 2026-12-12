@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9i5w
 title: Read real Atelier work and orient a thread from one typed TypeScript model
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -64,4 +64,3 @@ Package paths, commands and the API contract are in `ts/README.md`.
 - Stopgap: the `ts` CI job rides the `rust` route of `scripts/ci-jobs.sh`, so a change under `ts/` also runs the Rust job. `ts/` has no `atelier-component.toml`. Adding one would mean changing the components dogfood test, which pins six subsystems and four jobs. That belongs with the CI and packaging switch in atelier-2463 or atelier-k2if.
 - The spike's replay of 374 historical verdicts tests transitions, so it belongs with atelier-8ich. Its blocker loss on proposed items is fixed here: a proposed `Entry` keeps its blockers, and a test shows it.
 - The regression cases for atelier-jk0s (allocation) and atelier-hlvq (CI head) concern writes and merges, so they belong to atelier-8ich and atelier-2463.
-
