@@ -94,7 +94,27 @@ Also:
 - With a forge, the base's checkout is never merged into, only caught up. A dirty checkout is left behind, and the cleanup says so.
 - Settlement claim refs and owner-branch fetching are atelier-kv6l's. Until it lands, a close of an item claimed in another clone is caught only if this clone has fetched that claim.
 
+### Round 1
+
+All five findings held, and the reviewer's reproductions failed as described. Each fix is at the cause, with a test in `forge.test.ts` under "round 1's findings".
+
+- 1-2jte.1: Git's `updateInstead` refuses untracked files in the way but overwrites ignored ones. Its `receive-pack` takes no `--no-overwrite-ignore`. `inTheWay` (new `ts/packages/delivery/src/checkout.ts`) lists each path the incoming tree adds that exists in the base's checkout, and each file standing where the tree needs a directory. Catch-up then leaves the base behind and says why, and the merge without a forge refuses. Both tests check the file survives and that, once it is moved aside, the base moves.
+- 1-2jte.2: a successful `gh pr merge` now counts only once `gh pr view` says `MERGED` at the judged head. An open pull request is a `NotYet`, and nothing is closed or deleted. The fake forge gained a `queued` mode. Fixing this showed the fake reported a merged pull request's head as the branch's current tip, which GitHub does not, so the fake now keeps the merged head.
+- 1-2jte.3: before the lock the forge and its CI workflow are read from the fetched base, and under the lock they are read again and compared, so a change refuses as moved. The test changes the policy during the wait, and also pushes one this clone has not fetched, which is waited on at once.
+- 1-2jte.4: the pull requests to close are read from the landing merge commit on the forge's base, the commit with the head as a later parent, on the first attempt and on a rerun. No merge commit (a squash, or a base that does not hold the head) closes nothing and says so.
+- 1-2jte.5: a run without a readable RFC 3339 `created_at` is a `ForgeError`, runs are ordered by the time they name, and `judgeCi` calls a run without a time unreadable.
+
+Negative controls were run again over 47 guards, the 35 earlier ones and the new ones. The first pass missed three. The time-ordering test could not tell text order from time order, and it now does. Reading the forge after the fetch was masked by the comparison under the lock, and the unfetched-policy case now isolates it. A check that the forge's base holds the head before closing anything was redundant with finding the landing merge, so I removed it. With those, every guard's removal fails a test.
+
 ### New items
 
 - atelier-kv6l: settlement claim refs and owner branches through the forge.
 - atelier-tjyv: `publish` and the end-to-end test from creation to closure.
+
+### Responses
+
+- 1-2jte.1: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
+- 1-2jte.2: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
+- 1-2jte.3: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
+- 1-2jte.4: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
+- 1-2jte.5: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
