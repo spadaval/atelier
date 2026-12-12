@@ -200,8 +200,10 @@ function refuseUnfinished(trees: readonly { path: string; branch: string | null 
       if (t.branch !== null && t.branch !== branch) continue
       if (!existsSync(t.path)) continue
       const dir = (yield* new Git(t.path).text(["rev-parse", "--absolute-git-dir"])).trim()
-      const state = unfinishedIn(dir, t.branch)
-      if (!state || state.branch !== branch) continue
+      // Operations nest, as a cherry-pick inside a bisect: the first that
+      // holds this branch, the one to end first, is named.
+      const state = unfinishedIn(dir, t.branch).find((u) => u.branch === branch)
+      if (!state) continue
       return yield* new WriteRefused({
         reason: "unfinished",
         message: `${t.path} has ${branch} in the middle of ${state.what}, so nothing was written; ${state.finish === state.abort ? `end it with \`${state.finish}\`` : `finish it with \`${state.finish}\` or abort it with \`${state.abort}\``}, then repeat the command`,
@@ -210,30 +212,38 @@ function refuseUnfinished(trees: readonly { path: string; branch: string | null 
   })
 }
 
-/** The unfinished operation in the worktree whose Git directory is `dir`, and the branch it is on. */
-function unfinishedIn(dir: string, head: string | null): { what: string; branch: string | null; finish: string; abort: string } | undefined {
+/**
+ * Every unfinished operation in the worktree whose Git directory is `dir`,
+ * innermost first, each with the branch it holds. All are listed, because
+ * one on a detached HEAD, such as a cherry-pick during a bisect, holds no
+ * branch and must not hide the one that does.
+ */
+function unfinishedIn(dir: string, head: string | null): { what: string; branch: string | null; finish: string; abort: string }[] {
   const has = (name: string) => existsSync(join(dir, name))
   const read = (name: string) => (has(name) ? readFileSync(join(dir, name), "utf8").trim() : "")
   const named = (ref: string) => (ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null)
+  const found: { what: string; branch: string | null; finish: string; abort: string }[] = []
   for (const d of ["rebase-merge", "rebase-apply"]) {
     if (!has(d)) continue
-    if (has(`${d}/applying`)) return { what: "a `git am`", branch: head, finish: "git am --continue", abort: "git am --abort" }
-    return { what: "a rebase", branch: named(read(`${d}/head-name`)), finish: "git rebase --continue", abort: "git rebase --abort" }
+    if (has(`${d}/applying`)) found.push({ what: "a `git am`", branch: head, finish: "git am --continue", abort: "git am --abort" })
+    else found.push({ what: "a rebase", branch: named(read(`${d}/head-name`)), finish: "git rebase --continue", abort: "git rebase --abort" })
   }
-  if (has("MERGE_HEAD")) return { what: "a merge", branch: head, finish: "git commit", abort: "git merge --abort" }
-  if (has("CHERRY_PICK_HEAD")) return { what: "a cherry-pick", branch: head, finish: "git cherry-pick --continue", abort: "git cherry-pick --abort" }
-  if (has("REVERT_HEAD")) return { what: "a revert", branch: head, finish: "git revert --continue", abort: "git revert --abort" }
+  if (has("MERGE_HEAD")) found.push({ what: "a merge", branch: head, finish: "git commit", abort: "git merge --abort" })
+  if (has("CHERRY_PICK_HEAD")) found.push({ what: "a cherry-pick", branch: head, finish: "git cherry-pick --continue", abort: "git cherry-pick --abort" })
+  if (has("REVERT_HEAD")) found.push({ what: "a revert", branch: head, finish: "git revert --continue", abort: "git revert --abort" })
   // A cherry-pick or revert of several commits, or one with --no-commit,
   // may be held only in the sequencer's to-do list.
   if (has("sequencer/todo")) {
     const first = read("sequencer/todo").split("\n").find((l) => l.trim() && !l.startsWith("#")) ?? ""
-    return /^(revert|r)\s/.test(first)
-      ? { what: "a revert", branch: head, finish: "git revert --continue", abort: "git revert --abort" }
-      : { what: "a cherry-pick", branch: head, finish: "git cherry-pick --continue", abort: "git cherry-pick --abort" }
+    found.push(
+      /^(revert|r)\s/.test(first)
+        ? { what: "a revert", branch: head, finish: "git revert --continue", abort: "git revert --abort" }
+        : { what: "a cherry-pick", branch: head, finish: "git cherry-pick --continue", abort: "git cherry-pick --abort" },
+    )
   }
   if (has("BISECT_START")) {
     const start = read("BISECT_START")
-    return { what: "a bisect", branch: named(start) ?? (start || null), finish: "git bisect reset", abort: "git bisect reset" }
+    found.push({ what: "a bisect", branch: named(start) ?? (start || null), finish: "git bisect reset", abort: "git bisect reset" })
   }
-  return undefined
+  return found
 }

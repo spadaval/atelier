@@ -3,7 +3,7 @@
 // atelier-vl73, where `close` committed onto a branch whose checkout was
 // resolving a merge conflict.
 import { afterEach, describe, expect, test } from "bun:test"
-import { writeFileSync } from "node:fs"
+import { existsSync, writeFileSync } from "node:fs"
 import { close, file } from "../src/index.ts"
 import { Fixture } from "./fixture.ts"
 import { commitOn, ok, run } from "./harness.ts"
@@ -140,6 +140,30 @@ describe("an unfinished Git operation in the checkout of the branch", () => {
     expect(e.reason).toBe("unfinished")
     expect(e.message).toBe(`${wt} has ${BRANCH} in the middle of a bisect, so nothing was written; end it with \`git bisect reset\`, then repeat the command`)
     expect(f.git("rev-parse", BRANCH)).toBe(before)
+  })
+
+  test("a cherry-pick held only in sequencer/ on the bisect's detached HEAD does not hide the bisect", async () => {
+    const { f, id, wt, g, theirs, mine } = await setup()
+    g("bisect", "start")
+    g("bisect", "bad")
+    g("bisect", "good", f.git("rev-list", "--max-parents=0", "master"))
+    expect(g("symbolic-ref", "-q", "HEAD").success).toBe(false)
+    // One of the two picks conflicts whichever commit the bisect stopped at.
+    expect(g("cherry-pick", "--no-commit", theirs, mine).success).toBe(false)
+    const dir = g("rev-parse", "--absolute-git-dir").stdout.toString().trim()
+    expect(existsSync(`${dir}/sequencer/todo`)).toBe(true)
+    expect(existsSync(`${dir}/CHERRY_PICK_HEAD`)).toBe(false)
+    const before = f.git("rev-parse", BRANCH)
+    const status = g("status", "--porcelain").stdout.toString()
+    const e = await closeRefused(f.dir, id)
+    expect(e.reason).toBe("unfinished")
+    expect(e.message).toBe(`${wt} has ${BRANCH} in the middle of a bisect, so nothing was written; end it with \`git bisect reset\`, then repeat the command`)
+    expect(f.git("rev-parse", BRANCH)).toBe(before)
+    expect(g("status", "--porcelain").stdout.toString()).toBe(status)
+    expect(g("cherry-pick", "--abort").success).toBe(true)
+    expect(g("bisect", "reset").success).toBe(true)
+    await ok(f.dir, PLANNER, (s) => close(s, id, "No work required.", BRANCH))
+    expect(f.git("rev-parse", BRANCH)).not.toBe(before)
   })
 
   test("a checkout mid-merge on another branch does not hold up a branch no checkout has out", async () => {
