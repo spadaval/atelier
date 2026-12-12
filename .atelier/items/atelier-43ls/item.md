@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-43ls
 title: Ship the Bun build as atelier and atelier-desk, with its install and release paths
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: high
@@ -72,4 +72,3 @@ The Bun build is now `atelier` and `atelier-desk`, installable into a directory 
 ### Outside the listed scope
 
 Changed because the rename or CI routing required it: `docs/` (the executable's name in `product.md`, `product/agent-factory.md` and `architecture/desk.md`, and one decision row in `design.md`), `desk/live/action-is-a-record.ts`, `desk/src/served.ts` and `pi-extension/test.mjs` (names only, no fallback logic), `t3-extension/atelier-component.toml` and `crates/atelier-cli/tests/dogfood_components.rs` (the extension job now also runs for `ts/scripts/build.ts`, which builds the Desk it tests, and the dogfood test lists the two new `ci-jobs.test.sh` cases).
-
