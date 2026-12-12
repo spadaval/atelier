@@ -23,11 +23,61 @@ Let the human act from the Desk on the TypeScript service through `@atelier/core
 
 ## Done when
 
-- [ ] `POST /api/action` stops a proposed plan on its own branch, and an agreed mission on a backlog branch, with core's `drop`. The drop is written in the Desk's own clone and never in a served checkout. Landing an agreed mission's backlog branch is delivery's job and is out of scope. The forge side, pushing and closing the pull request, goes through a typed `Forge` interface that this item defines and tests with a stand-in. The stop is tested through to the committed record, including a mission that merged since the last fetch and a branch that moved.
-- [ ] The human records a plan's go-ahead from the Desk with core's `recordGoAhead`, under the configured caller, for the plan commit they read. The Desk shows what is still owed from `authorizePlan`'s standing.
-- [ ] Each refusal has a test that fails when its guard is removed: a missing app header or a foreign `Origin`, an unknown repository or record, an empty or multi-line reason, a caller who may not act, a stale branch, and core's `Refused` passed through with its conditions.
-- [ ] `docs/architecture/desk.md` describes each action, its request and response shapes, and what each writes.
+- [x] `POST /api/action` stops a proposed plan on its own branch, and an agreed mission on a backlog branch, with core's `drop`. The drop is written in the Desk's own clone and never in a served checkout. Landing an agreed mission's backlog branch is delivery's job and is out of scope. The forge side, pushing and closing the pull request, goes through a typed `Forge` interface that this item defines and tests with a stand-in. The stop is tested through to the committed record, including a mission that merged since the last fetch and a branch that moved.
+- [x] The human records a plan's go-ahead from the Desk with core's `recordGoAhead`, under the configured caller, for the plan commit they read. The Desk shows what is still owed from `authorizePlan`'s standing.
+- [x] Each refusal has a test that fails when its guard is removed: a missing app header or a foreign `Origin`, an unknown repository or record, an empty or multi-line reason, a caller who may not act, a stale branch, and core's `Refused` passed through with its conditions.
+- [x] `docs/architecture/desk.md` describes each action, its request and response shapes, and what each writes.
 
 ## Scope
 
 The record half only: pushing and closing pull requests waits on atelier-femt. Answering a needs-human question was split to atelier-r56m (lead, 2026-12-12), since no core operation writes an answer yet. The Desk app's controls for the new actions are in scope. Keep the Rust service working until atelier-k2if.
+
+## Report
+
+The human can now stop a mission and give a plan's go-ahead from the TypeScript Desk. Both actions run core's own operation in the Desk's own clone and are published through a typed `ForgeWrites`. The installed `GitHubForge` has no writes until atelier-femt, so on a real host both actions are still refused, changing nothing, and the page offers neither.
+
+### What changed
+
+- `ts/packages/desk/src/act.ts` (new) implements both actions. `stop` drops a proposed plan on its branch, or an agreed mission on `backlog/drop-<id>`, with core's `drop`. `authorize` records the go-ahead with `recordGoAhead` for the commit the page showed. `authorization()` gives a proposed plan's go-ahead state and what it still owes, from `authorizePlan`.
+- The Desk's clone is `<state>/work-next/<repo>`, apart from the Rust service's `work/`. Before each action it is fetched with `--prune`, its local branches are deleted and its HEAD is detached at the forge's base, so leftovers from an earlier attempt never count.
+- Sessions run as core's `human`. A go-ahead names the configured `caller`, with no relay. The request never carries an identity; a `caller` or `from` field is 422 (lead, 2026-12-12).
+- `src/forge.ts` adds `ForgeWrites` (`push` without force, `closePullRequest`) as the optional `Forge.writes`.
+- `src/server.ts` routes `POST /api/action` to the actions, one at a time. It answers 415, 400 and 422 for bodies that are not actions, 400 for a bad ID and 404 for an unknown repository. The mission page sets `can_stop` from whether the service can publish, and adds `authorization` for a proposed plan. A refusal by core also carries its `conditions`.
+- The app (`desk/src/components/Actions.tsx`, `desk/src/lib/goAhead.ts`) adds a go-ahead control that shows what is owed, the human's own decision first. An agreed mission gets a stop form when `can_stop` is true. Pages from the Rust service are unchanged, since they carry neither field.
+- Docs: `docs/architecture/desk.md` (On the TypeScript service), `ts/README.md` (The human's actions), `docs/product/desk.md` and `desk/README.md`.
+- Filed on this branch at the lead's direction: atelier-r56m, answering a needs-human question (no core operation writes an answer yet), and atelier-kmb9, labelled `needs-human`, on whether the go-ahead and stop need a confirmation a local agent cannot produce.
+
+### Evidence for each line
+
+1. The stop, in `ts/packages/desk/test/act.test.ts`, describe "the stop":
+   - A proposed plan's drop is on the bare forge's branch. Its record equals the one core's `drop` writes in another clone. The pull request is closed with the caller and reason. The served checkout's HEAD, local branches and status are unchanged, and the commit is in `<state>/work-next/<repo>`.
+   - An agreed mission is dropped on `backlog/drop-t-m1`, pushed, with the forge's base unchanged; the page then reads `stop_pending` with `stop_on`.
+   - "merged since the Desk last fetched" is refused, and nothing changes.
+   - "a branch that moved on the forge after the Desk's clone read it" is a push refused without force, so the forge keeps the other commit.
+2. The go-ahead, in describe "the go-ahead":
+   - The line reads `Go-ahead from ada for the plan at <commit>, <time>: <words>` with no relay. Before it, the page's `authorization` says `missing` and lists a human decision as owed. After it, `covered`, with only others' requirements owed.
+   - Stale commit, and a move between the fetch and the push, are both refused.
+3. Refusals:
+   - Each case in "refusals change nothing" and "only the app acts" checks that the forge's refs, the served repository's refs and its checkout are unchanged.
+   - Cases: a missing or wrong header, a foreign or `null` Origin, GET and PUT, 415, 400 and 422 bodies, a bad ID, an unknown or `../` repository, an unknown mission or plan, an item ID, an empty or two-line reason or direction, a short commit, a mission stopped or done, a go-ahead for an agreed mission, no forge remote, a plan the forge lacks, no forge writes, and a caller who reviewed the plan.
+   - Core's `Refused` passes through as a `self review` condition with `resolver: human, decision: true`.
+   - `bun test/controls.ts` removes each of 44 guards in turn (23 of them new) and reports every one caught.
+4. `docs/architecture/desk.md`, "On the TypeScript service", gives both requests, the response with `conditions`, the page's `authorization`, the status codes, and a table of what each action writes and where.
+
+Commands run here:
+
+- `bun run typecheck`, and `bun test` from `ts/`: 293 pass, 1 skip.
+- `bun test/controls.ts`: all 44 guards caught.
+- `pnpm typecheck` and `pnpm test` in `desk/`: 75 pass.
+
+Left to CI: `pnpm e2e`, the extension's Chrome run and the Rust jobs.
+
+### Limits
+
+- On a single-user host, any local process that can reach the Desk on loopback, or run the CLI with `--thread human`, can record the human's go-ahead or a stop. The header and Origin checks keep out browsers and other sites, not local agents. This is stated in `ts/README.md` and `docs/architecture/desk.md`, and the decision is atelier-kmb9.
+- "A caller who may not act" is tested as a configured caller who reviewed the plan, refused by the Desk, and as the human who reviewed it, refused by core. Core's own actor checks never refuse the Desk, because it acts as `human`.
+- An agreed plan's amendment gets no go-ahead from the Desk; that is refused with the command to run in a checkout.
+- The agreed mission's backlog branch gets no pull request. Landing it is delivery's.
+- `desk/src/lib/goAhead.ts` holds the types both the app and the service use. CI's `ts` job shares the Rust path rule, so a change to that one file alone would not run the service's typecheck. I did not change `scripts/ci-jobs.sh`, because that also moves the component descriptors.
+- `ForgeWrites.push` maps directly onto delivery's `pushBranch` (`ts/packages/delivery/src/push.ts`), for atelier-femt.
+
