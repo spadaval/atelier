@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lg09
 title: Resolve the base once in the shared model so a branch cannot choose the policy that judges it
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Add30f13f-a8af-4a7f-b464-e4deb81d1afc%3Adelegate-task%3Af914e4f4-fa67-49eb-b336-66828e45ee93
 ready: null
 trivial: null
 caused_by: null
