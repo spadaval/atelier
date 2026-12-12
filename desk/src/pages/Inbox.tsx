@@ -131,7 +131,7 @@ export function InboxPage() {
           <h1>Inbox</h1>
           <p className="lede">
             {loaded.data ? (count === 0 ? "Nothing waits on you." : `${plural(count, "thing waits", "things wait")} on you.`) : "Reading every repository…"} Proposed plans
-            go ahead unless you stop them, threads wait for an answer, and items labelled needs-human for work only you can do.
+            are here for you to read, and to stop if they should not go ahead; threads wait for an answer, and items labelled needs-human for work only you can do.
           </p>
         </div>
       </div>

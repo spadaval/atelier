@@ -13,10 +13,9 @@ import { sinceAgo, who } from "../components/Glance";
 import { ErrorBanner, Priority, ScopeBar, Skeleton, StatusGlyph } from "../components/ui";
 import { api, settled, to, useData, useThreads } from "../lib/api";
 import { openByPriority } from "../lib/group";
-import { begun } from "../lib/mission";
+import { begun, isStarted } from "../lib/mission";
 import { statusName } from "../lib/words";
 
-const STARTED = new Set(["building", "in_review", "changes_requested", "approved"]);
 
 function blockedLine(row: ItemRow): string | null {
   const open = row.blockers.filter((b) => row.waiting_on.includes(b.id));
@@ -122,7 +121,7 @@ function LooseItems({ repo, rows }: { repo: string; rows: ItemRow[] }) {
           <span className="note">
             {blockedLine(row) ? <span className="blk">{blockedLine(row)}</span> : null}
             {row.needs_human ? <span className="tag you">Needs you</span> : null}
-            {STARTED.has(row.status) ? <span className={`stage-word ${row.status}`}>{statusName(row.status, row.approval_note)}</span> : null}
+            {isStarted(row) ? <span className={`stage-word ${row.status}`}>{statusName(row.status, row.approval_note)}</span> : null}
             <Priority priority={row.priority} />
           </span>
         </Link>
@@ -232,7 +231,7 @@ export function ProjectHomePage() {
   const now = rows.filter((m) => m.state === "open" && begun(m));
   const next = rows.filter((m) => m.state === "open" && !begun(m));
   const later = rows.filter((m) => m.state === "proposed");
-  const looseNow = loose.filter((i) => STARTED.has(i.status));
+  const looseNow = loose.filter((i) => isStarted(i));
   const looseNext = openByPriority(loose);
   return (
     <div className="page rm-page">

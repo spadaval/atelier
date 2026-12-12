@@ -60,6 +60,7 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
     ),
     ("desk-app", &[DESK, EXTENSION], &[]),
     ("desk-api-types", &[DESK_SERVER, TS, DESK, EXTENSION], &[]),
+    ("desk-served-types", &[TS, DESK, EXTENSION], &[]),
     ("desk-readme", &[DESK, EXTENSION], &[]),
     ("desk-fixtures", &[DESK, EXTENSION], &[]),
     ("rust-and-desk", &[TS, DESK, EXTENSION], &[]),

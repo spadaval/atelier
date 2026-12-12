@@ -1,9 +1,9 @@
 import { CircleCheck, MessageSquareWarning, RotateCcw } from "lucide-react";
 import type { FindingRow } from "../api/FindingRow";
-import type { PlanStanding } from "../api/PlanStanding";
+import type { ServedPlanStanding as PlanStanding } from "../served";
 import type { Review } from "../api/Review";
 import { findingFates, type Fate } from "../lib/findings";
-import { standingCounts, standingWords } from "../lib/plan";
+import { goAheadWords, otherRequirements, standingCounts, standingWords } from "../lib/plan";
 import { dateTime, plural, recommendationWords, shortCommit, verdictWords } from "../lib/words";
 import { Identity } from "./Agents";
 import { Markdown } from "./ui";
@@ -74,14 +74,18 @@ export function StandingTag({ standing }: { standing: PlanStanding }) {
 export function PlanChanges({ changes }: { changes: PlanStanding[] }) {
   return changes.map((s) => {
     const left = s.reviews.filter((r) => r.not_counted && r.verdict);
+    const owed = otherRequirements(s);
     return (
       <div key={s.branch} className="standing" data-testid="plan-change">
         <p className="round">
-          <StandingTag standing={s} /> {s.amendment ? "An amendment of this plan" : "This plan"} is on <span className="mono">{s.branch}</span>. Round {s.round}: {standingCounts(s)}.
+          <StandingTag standing={s} /> {s.amendment ? "An amendment of this plan" : "This plan"} is on <span className="mono">{s.branch}</span>. Round {s.round}: {standingCounts(s)}.{goAheadWords(s) ? ` ${goAheadWords(s)}` : null}
         </p>
         {s.refused ? <p className="sub">{s.refused}</p> : null}
-        {left.length + s.unanswered.length + s.declined.length > 0 ? (
+        {left.length + s.unanswered.length + s.declined.length + owed.length > 0 ? (
           <ul className="changes">
+            {owed.map((message) => (
+              <li key={message}>Still owed: {message}</li>
+            ))}
             {left.map((r) => (
               <li key={r.name}>
                 Review <span className="mono">{r.name}</span>

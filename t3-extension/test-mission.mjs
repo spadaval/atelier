@@ -227,6 +227,32 @@ try {
     assert.match(await read(`text(p.querySelector('[data-row="thread:thread:turns"]'))`), /Implementer is waiting on you\. Last: Reading src\/desk\.ts/);
   });
 
+  // The Desk's TypeScript service serves the model's facts (desk/src/served.ts); the scenarios above
+  // are the Rust service's, which sends none, and show each fallback (atelier-uzmq).
+  await open('served');
+  await check('served: done items say merged only where the merge is established; a proposal says which branch it waits on; a decision the human owes and the go-ahead an amendment waits for are listed', async () => {
+    assert.equal(await read(`p.dataset.missionPage`), 'running');
+    assert.match(await read(`text(p)`), /3 of 5 done/);
+    assert.doesNotMatch(await read(`text(p)`), /of 5 merged/);
+    assert.equal(await read(`text(p.querySelector('[data-summary]'))`), 'One item is being built. One item waits on you.');
+    assert.deepEqual(await read(`[...p.querySelectorAll('[data-plan-change]')].map(n => text(n))`), ['An amendment of its plan on origin/backlog/sm01-scope waits for your go-ahead.', 'An amendment of its plan on origin/backlog/sm01-why waits for one other requirement. `- Broken authorization` is not a go-ahead line.']);
+    assert.deepEqual(await rows('needs-you'), ['item:atelier-s005']);
+    assert.match(await read(`text(p.querySelector('[data-row="item:atelier-s005"]'))`), /Round 3 asked for changes; the human rules before another round\.Open item$/);
+    assert.deepEqual(await read(`[...p.querySelectorAll('[data-fold]')].map(f => f.dataset.fold)`), ['Not started', 'Done', 'Outcome and success criteria']);
+    await click('[data-fold="Done"] button');
+    assert.deepEqual(await read(`[...p.querySelectorAll('[data-fold="Done"] [data-row]')].map(r => text(r))`), ['Close what another item did' + 'closed', 'Merge through its own branch' + 'merged 2h 0m ago', 'Ride along on a backlog branch' + 'carried by backlog/tidy']);
+    await click('[data-fold="Not started"] button');
+    assert.deepEqual(await read(`[...p.querySelectorAll('[data-fold="Not started"] [data-row]')].map(r => text(r))`), ['File what the review found' + 'waits on origin/backlog/file-atelier-s004 to merge']);
+    assert.deepEqual(await page.evaluate('missionErrors'), []);
+  });
+  await open('served-done', 1000);
+  await check('served, done: the count and the list say done, since one item was closed without a merge', async () => {
+    assert.equal(await read(`p.dataset.missionPage`), 'done');
+    assert.match(await read(`text(p.querySelector('[data-closed]'))`), /^2 of 2 done\. Closed 1h 0m ago/);
+    assert.match(await read(`text(p.querySelector('[data-section="merged"]').previousElementSibling)`), /^Done/);
+    assert.deepEqual(await rows('merged'), ['item:atelier-e001', 'item:atelier-e002']);
+  });
+
   await open('done', 1000);
   await check('done: the state and when it closed, the Result as written, a lane per item with its spans, rounds and duration, and a legend', async () => {
     assert.equal(await read(`p.dataset.missionPage`), 'done');
