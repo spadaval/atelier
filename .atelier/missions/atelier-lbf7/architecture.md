@@ -8,7 +8,11 @@ One source of facts feeds the CLI, Desk and workflow code. Keep judgment separat
 
 ## Where implementation starts
 
-The first item delivers the shared reader and a usable status command through a locked Bun build. Record its package paths, commands and contracts here for the other items. Coordinate changes to the executable entry point, shared types and CI. The CLI remains usable without Desk. Preserve the routes and response shapes the TypeScript clients actually use or change and verify both ends together.
+The first item, atelier-9i5w, delivered the shared reader and a usable status command through a locked Bun build.
+
+The shared model is `ts/packages/core` (`@atelier/core`, entry `src/index.ts`). Clients read `openRepository(dir)`, `new Work(view)` and `work.orient(caller)`, `work.entry(id, caller)` and `work.missionView(id, caller)`, or `atelier-next <command> --json`, which prints the same values. They never interpret records themselves. `Orientation` is versioned (`atelier.orientation`, version 1). Git is read through the `Git` class (asynchronous child processes, commits only). Each `Condition` names who resolves it and whether it is a decision. The CLI is `ts/packages/cli`, and the executable it builds is `ts/dist/atelier-next` until cutover. Run `bun install --frozen-lockfile`, `bun run typecheck`, `bun test` and `bun run build` from `ts/`. CI's `ts` job runs them with the Rust `atelier` built from the same commit as `ATELIER_BASELINE`. Bun 1.4.5, Effect 4.2.1 and TypeScript 7.0.2 are pinned. `ts/README.md` holds the detail.
+
+The reader only reads. It does not yet check that an approved Goal, checklist and Scope still match the branch head, that a conditional fix's commit follows the verdict, or that a review file is valid; atelier-8ich owns those with the write operations. The `ts` CI job shares the Rust job's path trigger and `ts/` has no component descriptor; atelier-2463 or atelier-k2if settles that with the check switch. Coordinate changes to the executable entry point, shared types and CI. The CLI remains usable without Desk. Preserve the routes and response shapes the TypeScript clients actually use or change and verify both ends together.
 
 The existing scenario fixtures, history and disposable Git repositories are sources of evidence. Include known failures as controls. A test of a valid review alone says little about independent review. The delivery test must show a rejected attempt leaves the base unchanged and that a subsequent valid attempt lands the reviewed work.
 
