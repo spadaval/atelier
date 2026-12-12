@@ -339,7 +339,8 @@ function pathOrder(a: string, b: string): number {
   return x.length - y.length
 }
 
-const byFile = (problems: readonly Problem[]) => [...problems].sort((a, b) => pathOrder(a.file, b.file))
+/** `problems`, ordered by path as Rust orders them. */
+export const byFile = (problems: readonly Problem[]) => [...problems].sort((a, b) => pathOrder(a.file, b.file))
 
 /** The catalog of `components`, which validation found `problems` in: the problems, by file, where there are any. */
 function checked(components: readonly Component[], problems: readonly Problem[]): Catalog | Problem[] {
