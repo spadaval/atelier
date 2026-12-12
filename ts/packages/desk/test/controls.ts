@@ -12,7 +12,8 @@
 // counts as caught only when its run exits 1 and Bun names at least one
 // failed test (`(fail) <test>`), so a runner error (such as a filter that
 // matches no test file), an error outside any test (such as a module that
-// does not load) or a signal is never a catch. Each guard's text must match its
+// does not load), a `beforeAll` or `afterAll` hook that throws (`(fail)
+// (unnamed)`) or a signal is never a catch. Each guard's text must match its
 // source exactly once.
 // Guards run one at a time: each edits the shared source tree.
 //
@@ -123,9 +124,10 @@ const missed: string[] = []
 function runTests(tests: readonly string[]): { code: number | null; failed: number } {
   const p = Bun.spawnSync(["bun", "test", "--bail", ...tests], { cwd: here, stdout: "pipe", stderr: "pipe" })
   const out = p.stdout.toString() + p.stderr.toString()
-  // Only Bun's `(fail) <test>` entries count: its `N fail` and `Bailed out after N failure` also count an error outside any
-  // test, such as a module that does not load, which no test caught.
-  return { code: p.exitCode, failed: out.match(/^\(fail\) /gm)?.length ?? 0 }
+  // Only Bun's `(fail) <test>` entries for a named test count: its `N fail` and `Bailed out after N failure` also count
+  // an error outside any test, such as a module that does not load, and a `beforeAll` or `afterAll` that throws is
+  // reported as `(fail) (unnamed)`; no test caught either.
+  return { code: p.exitCode, failed: out.match(/^\(fail\) (?!\(unnamed\))/gm)?.length ?? 0 }
 }
 
 /** Whether a run is a test failing: exit 1 with at least one test named failed. Never a runner error, an error outside a test or a signal. */

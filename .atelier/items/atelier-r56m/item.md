@@ -111,4 +111,5 @@ Commands run here:
 
 - atelier-femt landed the Desk's forge writes (a leased push in `packages/delivery/src/writes.ts`), 12 negative controls and `--bail` on the whole-suite controls run. In `controls.ts` this branch's per-file runner is kept, femt's 12 guards are added, and each names the file that fails without it. All 12 are `test/stop-forge.test.ts`, found the same way (removed one at a time, fastest file first). Its `--bail` on the whole suite is replaced by the per-file run. The two doc conflicts keep femt's text, with the answer added to the table (leased push) and to the no-writes sentence.
 - The answer test for a Desk without forge writes now expects femt's wording, "has no forge writes".
+- The next re-review found that Bun reports a throwing `beforeAll` or `afterAll` as `(fail) (unnamed)`, which still counted. So a guard read only by teardown counted as caught. Those entries are now excluded, so only a named test failing counts. The reviewer's reproducer (a passing test plus a guard read only in `afterAll`) was reported caught before the fix and not covered after it. The whole run here: all 83 caught.
 
