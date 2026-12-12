@@ -24,6 +24,10 @@ A plan is authorized when two independent round-1 verdicts exist, each fix-now f
 
 Three items port the operations atelier-8ich left: atelier-gz5j (`set`, `drop`, `close` of an open item), atelier-xzg8 (plan amendments and deferred findings) and atelier-6tem (the lead's recorded override and the round cap).
 
+## One base
+
+The base is resolved once, in `@atelier/core` (atelier-lg09). Its name and the repository's slug come from the base tip's own configuration, never from the branch being read. Refs are read directly, so a tracking ref with no saved remote counts, and the newer of the local and fetched base is used. A missing ref is distinct from an unreadable one, and an unreadable base tip or configuration is a refusal, never a fallback to the checkout. The session, the workflow package's policy, guidance and validators, and delivery all take the base from this one function. Trusted policy and extension code are read at that tip.
+
 ## Choices, not laws
 
 An architectural checkpoint on 2026-12-12 compared the model with a second consumer of the same ideas, where one merge delivered nine tasks whose records never moved and a persistent asset needs fresh evidence long after a merge. These are the assumptions Atelier makes. Later planning may change them, knowingly.
