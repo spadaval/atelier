@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8ich
 title: Let agents plan, claim, submit and independently review work through the new CLI
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-9i5w
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A92b205c9-eceb-4fcb-a632-12735304ff40%3Adelegate-task%3Aee88d630-1556-4982-8318-37c38726e045
 ready: null
 trivial: null
 caused_by: null
