@@ -38,6 +38,7 @@ import {
   SKIP_BY_TRAILER,
   SKIP_TRAILER,
   type Session,
+  type Settlement,
   authorizePlan,
   branchChanges,
   changeConditions,
@@ -395,6 +396,9 @@ function fetchOwners(g: Git, remote: string, c: BranchChanges, prefix: string) {
   )
 }
 
+const ITEM_PATH = /^\.atelier\/items\/([^/]+)\/item\.md$/
+/** The line `takeFinding` opens a taken item's Goal with. */
+const TAKEN_FROM = /^Taken from deferred finding ([^\s,]+), in (\S+):$/m
 const REVIEW_PATH = /^\.atelier\/(?:items|missions)\/[^/]+\/reviews\/([^/]+)\.md$/
 
 /**
@@ -417,6 +421,21 @@ function recordsKept(g: Git, baseTip: string, tree: string, changed: readonly { 
           out.push(refusal("invalid records", "implementer", `merged into ${base}, ${branch} leaves ${path} unreadable: ${(e as Error).message}`))
           continue
         }
+      }
+      // An item filed from a finding lands only with that finding taken into it: a take that lost a conflict leaves its item behind.
+      const from = after !== undefined && ITEM_PATH.test(path) && (yield* g.file(baseTip, path)) === undefined ? TAKEN_FROM.exec(after) : null
+      if (from) {
+        const [, finding, review] = from
+        const number = Number(finding!.slice(finding!.lastIndexOf(".") + 1))
+        const text = yield* g.file(tree, review!)
+        const rm = text === undefined ? null : REVIEW_PATH.exec(review!)
+        let settlement: Settlement | null = null
+        try {
+          settlement = rm ? (parseFindings(review!, parseReviewName(rm[1]!), parseReview(review!, text!).body).find((x) => x.name.number === number)?.settlement ?? null) : null
+        } catch {}
+        const id = ITEM_PATH.exec(path)![1]!
+        if (!(settlement?.kind === "taken" && settlement.item === id))
+          out.push(refusal("settled", "implementer", `${branch} files ${id} from deferred finding ${finding}, which the merged ${review} does not mark taken into ${id}: the finding was settled elsewhere, so remove ${id} from ${branch}`))
       }
       const m = REVIEW_PATH.exec(path)
       const before = m ? yield* g.file(baseTip, path) : undefined
