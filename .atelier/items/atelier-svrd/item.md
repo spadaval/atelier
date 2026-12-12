@@ -19,14 +19,54 @@ created_at: 2026-12-12T03:52:37.994245086Z
 
 ## Goal
 
-Make engineering guidance and tools part of Atelier so project agents receive relevant instructions from one source.
+Make engineering guidance and project validation part of Atelier, so project agents receive instructions from one source and a project can specialize them without forking Atelier. This item builds the mechanism. atelier-7wah supplies the methodology content and the discovery skill. atelier-kw1a supplies history and change analysis for gardening.
 
 ## Done when
 
-- [ ] Bundle a useful default and an opt-in latest workflow. Expose roles, procedures and standards on demand and from the relevant commands. Show provenance and support project-specific guidance and trusted TypeScript validators in the distribution.
-- [ ] Exercise planning, divergent designs, review before seeing author detail, mission checkpoints, product stewardship, backlog and gardening. Provide history and change analysis with concrete evidence and follow-up through existing items.
-- [ ] Test real extension loading, validation errors, precedence and policy changes. Passive reads of an unfamiliar branch never opt into executing its scripts. Supply product and model documentation and a minimal discovery skill.
+- [x] Bundle a useful default workflow (today's Agent Factory roles and procedures, from their one source) and an opt-in latest workflow. Expose roles, procedures and standards by address with `atelier-next guide`, and briefs with `brief`, which `review` points at. Show the source of every part. Support project Markdown guidance and one trusted TypeScript extension in the distributed build, and give atelier-2463 a fail-closed, typed entry point for validators.
+- [x] Test real extension loading in the compiled executable, validation errors, precedence and policy changes. A branch that edits the policy or the extension cannot change its own validation. A clone that has not trusted the extension runs none of its code on any command, and its validation is refused, never passed.
+- [x] Each of those guards has a negative control: removing the guard makes a test fail.
 
 ## Scope
 
-Port the useful guidance, including stewardship and verification. Coordinate with lifecycle and cutover owners to avoid duplicate policy.
+The mechanism only. Port no guidance content beyond serving the existing skill's files and one `latest` procedure to exercise it. Coordinate command registration and `ts/README.md` with atelier-gz5j; merge and check execution belong to atelier-2463.
+
+## Report
+
+Agents and projects now get guidance from `atelier-next` itself. `guide` lists the roles, procedures and standards and prints any one with the source of each part. `brief <id>` gives the selected workflow's review or plan brief, plus the project extension's lines when this clone trusts it. `validate <id>` runs the base's validators on an item's latest review. A project chooses `default` or `latest` and names an extension in `.atelier/workflow.toml`, and adds Markdown under `.atelier/guidance/`. Everything is read from the base tip. A clone runs an extension only after `atelier-next trust` (or `ATELIER_TRUST_EXTENSIONS=1` in CI). The lead ruled on the trust design on 2026-12-12. `ts/README.md` ("Guidance and extensions") documents it.
+
+### What landed
+
+- `ts/packages/workflow` (`@atelier/workflow`): `api.ts` (the types an extension imports with `import type`), `bundled.ts` (the two workflows: `default` embeds `skills/agent-factory/{roles,procedures}/*.md` as text, `latest` adds `procedure/design-first-review` and holds the author's checklist and report back as details), `policy.ts` (the strict policy file, project documents, trust in local Git config), `engine.ts` (extension import from the base commit through a private temporary file, shape checks, briefs, fail-closed `validate`), `guide.ts` (addresses and precedence) and `tasks.ts` (review, plan and validate tasks from a session).
+- `ts/packages/cli/src/workflow.ts`: `guide`, `brief`, `validate`, `trust`. `main.ts` gains only their registration, their options, and the `Brief:` line after `review`.
+- New items atelier-7wah (content, wiring into status/submit/lead, product docs, discovery skill) and atelier-kw1a (gardening history analysis), each blocked by this one.
+
+### Evidence for Done when
+
+Run in `ts/`: `bun run typecheck` passes. `ATELIER_BASELINE=<Rust 0.11.0 debug build> bun test` gives 91 pass, 0 fail. 27 of them are in `packages/workflow/test/workflow.test.ts`.
+
+1. Bundled workflows, addresses, provenance and the distribution. Tests: "--workflow wins over the policy, the policy over the default", "latest holds back the author's evidence until --details", and "a project document adds to the bundled one after it, and can stand alone". The last checks each part's `source` and `file`, a standalone `standard/errors`, an ignored non-document file, and an unknown address (exit 2). "the compiled executable carries the bundled guidance and loads a trusted extension from outside the source tree" builds with `bun build --compile` into a temporary directory and runs it there with `HOME` and the working directory outside the source tree. `guide role/lead` prints the embedded skill file. An untrusted `validate` is refused without importing, and after `trust` the extension's validator runs. On this repository, `atelier-next guide`, `brief atelier-8ich --workflow latest` and `validate atelier-8ich` print as described. The typed entry point for atelier-2463 is `validate(git, config, policy, env, task)` with `readPolicy(git, baseTip)` and `validateTask(session, id)`. It returns `{ passed, refused, problems, ran }`.
+2. Loading, errors, precedence and policy changes. Tests:
+   - "no command imports the extension, guide says so, and validation is refused rather than passed": status, show, list, check, guide and brief leave the marker file absent.
+   - "trusting the clone makes brief and validate run the extension", the environment opt-in (only `1`), and another slug in the clone's config.
+   - "a branch that drops the validator and rewrites the extension cannot relax its own validation": the checkout has that branch out, with an uncommitted edit as well.
+   - "an extension that exists only on an unmerged branch is never imported", and "once the policy merges it applies".
+   - Eight broken extensions: a syntax error, a relative import, a function export, an unknown handler, a throw, a promise, non-string problems, and a validator that also advises. Each gives `refused: "broken"`. A brief that returns problems is refused too.
+   - Six broken policies: an unknown key, an unknown workflow, a path outside `.atelier/`, `..`, a missing file, and bad TOML. Each refuses guide, brief and validate, imports nothing, and leaves `status` working.
+   - "the Rust tracker reads a repository with a policy, guidance and an extension": the Rust 0.11.0 `atelier check` accepts it.
+3. Negative controls. Each guard was removed in turn and the workflow tests run:
+   - policy read from the checkout's HEAD instead of the base tip: 2 fail;
+   - trust always on: 5 fail;
+   - any value of the environment variable trusts: 1 fails;
+   - any slug in local config trusts: 1 fails;
+   - extension read from the checkout's file instead of the base commit: 1 fails;
+   - a broken extension passes: 8 fail;
+   - an untrusted extension passes: 3 fail.
+
+### Limitations and departures
+
+- CI gap, not fixed here: `scripts/ci-jobs.sh` skips the `ts` job for a change that touches only Markdown outside `crates/`. That includes `skills/agent-factory/*.md`, which the build now embeds, and `ts/packages/workflow/guidance/`. Renaming or deleting one of those files alone would break `bun run build` without CI noticing. Content edits are harmless. Fixing it means a new `ci-jobs.test.sh` case plus the matching row in the Rust dogfood test. The `ts` route is atelier-2463's or atelier-k2if's to settle, so it is left to them.
+- An extension is one module. Relative and package imports fail, by design: only the base's named file is copied out. It runs in-process with full privileges. The loader checks its answers' shape and isolates nothing.
+- `validate` reads the latest review as committed on the item's branch. A reviewer's uncommitted draft is not read. Nothing calls `validate` automatically: atelier-2463 wires it into the merge, and `verdict` does not call it yet.
+- `status` does not yet point at a role's guidance. Wiring the commands that know the task to their guidance is atelier-7wah's. Only `review` prints `Brief: atelier-next brief <id>`.
+- Trust is per clone and keyed by the repository's slug, as the lead ruled. A worktree shares its clone's config.
