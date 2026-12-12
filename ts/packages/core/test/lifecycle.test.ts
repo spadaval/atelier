@@ -36,6 +36,7 @@ function fixture() {
 const PLANNER = "planner-thread"
 const REVIEWER1 = "plan-reviewer-1"
 const REVIEWER2 = "plan-reviewer-2"
+const REVIEWER3 = "plan-reviewer-3"
 const LEAD = "lead-thread"
 const IMPL = "impl-thread"
 const IMPL2 = "impl-thread-2"
@@ -151,6 +152,17 @@ describe("a mission from plan to close", () => {
     await ok(root, PLANNER, (s) => recordGoAhead(s, { mission: M, from: "human", direction: "Go ahead with X as planned." }))
     auth = await ok(root, LEAD, (s) => authorizePlan(s, M))
     expect([auth.authorized, auth.source, auth.goAhead?.relayedBy]).toEqual([true, "go-ahead", PLANNER])
+
+    // A later round is advisory: its changes verdict, and the finding it asks
+    // to fix now, leave the plan authorized.
+    const wt3 = detached(f, M)
+    await ok(wt3, REVIEWER3, (s) => openReview(s, M))
+    const r3 = reviewFile(f, "missions", M, M, 2)
+    draftReview(f, wt3, M, r3, summary + "\n## Finding 1: Say how Z fits\nRecommendation: fix now\n\nZ is not mentioned.\n")
+    await ok(wt3, REVIEWER3, (s) => verdict(s, M, "changes", "model-c"))
+    auth = await ok(root, LEAD, (s) => authorizePlan(s, M))
+    expect(auth.conditions).toEqual([])
+    expect(auth.authorized).toBe(true)
 
     // A later change to the Outcome makes the go-ahead stale.
     const mpath = `.atelier/missions/${M}/mission.md`

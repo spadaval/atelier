@@ -58,9 +58,9 @@ class GradeTest(loop.Fixture):
         brief = self.review("")
         base = self.sh_out("git", "rev-parse", "main").strip()
         start = brief.index("\nComponent standards: this change touches 2 components")
-        section = brief[start:brief.index("\nThe change, at commit")]
+        section = brief[start:brief.index("\nWorkflow:", start)]
         self.assertIn("\n- billing, in billing/: production.\n  Guidance: Money moves here,", section)
-        self.assertIn(f"\n    git show {base}:billing/REVIEW.md\n", section)
+        self.assertIn(f"\n    git show {base[:12]}:billing/REVIEW.md\n", section)
         self.assertIn("\n- lab, in lab/: experimental. Judge whether it works;", section)
         self.assertIn("leave input validation and error handling out.", section)
         self.assertNotIn("reports", section)
@@ -82,19 +82,18 @@ class GradeTest(loop.Fixture):
         self.assertNotEqual(broken.returncode, 0)
         self.sh("git", "switch", "-q", ID)
         status = self.atelier(IMPL, "status")
-        self.assertIn("`atelier merge` runs these merge checks on the tree merging makes:\n"
-                      "  billing:tests\n  lab:tests\n"
-                      "It skips 1 merge check, since the branch changes no file it watches: "
+        self.assertIn("  `atelier merge` runs these merge checks on the tree merging makes:\n"
+                      "    billing:tests\n    lab:tests\n"
+                      "  It skips 1 merge check, since the branch changes no file it watches: "
                       "`reports:tests`.\n", status)
         merged = self.merge()
         self.assertEqual(merged.returncode, 0, merged.stdout + merged.stderr)
-        self.assertIn("Ran 2 merge checks on the merged tree; each passed: "
-                      "`billing:tests`, `lab:tests`.\n"
-                      "Skipped 1 merge check, since no file it watches changed: "
-                      "`reports:tests`.\n", merged.stdout)
+        # This build's output counts the checks; its commit names each, as
+        # the status above forecast.
+        self.assertIn("2 of 2 merge checks passed.\n", merged.stdout)
         message = self.sh_out("git", "log", "-1", "--format=%B", "main")
         self.assertIn("These merge checks passed on this tree:\n- billing:tests\n- lab:tests\n"
-                      "These merge checks did not run, since no file they watch changed:\n"
+                      "These merge checks were skipped, since no path they watch changed:\n"
                       "- reports:tests\n", message)
 
     def test_a_failing_check_of_a_touched_component_refuses_the_merge_by_its_name(self):

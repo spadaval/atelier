@@ -20,6 +20,8 @@ title: Count lines in local files
 status: open
 labels: []
 lead: null
+planners:
+- PLANNER
 created_at: 2026-12-03T08:00:00Z
 ---
 
@@ -45,17 +47,15 @@ The editor decides whether to add network access.
 
 ## Result
 MD
-git add . && git commit -qm 'Propose line counts for local files'
 planner=${T3CODE_THREAD_ID:?}
-as "$planner" submit
-snapshot=$(git rev-parse HEAD)
-# Both reviewers start from the same submitted snapshot.
+sed -i "s/^- PLANNER$/- $planner/" "$dir/mission.md"
+git add . && git commit -qm 'Propose line counts for local files'
+# Round 1: two reviewers who did not plan it, each on the plan's branch;
+# `review` and `verdict` commit there themselves.
 for reviewer in first second; do
-    git switch -q --detach "$snapshot"
     as "$reviewer" review "$mission"
-    reviews=("$dir"/reviews/1-*.md)
-    review=${reviews[0]}
-    echo 'Read the scope and the blank-line criterion.' >> "$review"
+    review=$(git diff-tree --no-commit-id --name-only -r HEAD -- "$dir/reviews")
+    sed -i 's|<!-- What you checked and how, and what you could not check. -->|Read the scope and the blank-line criterion.|' "$review"
     verdict=approve
     if [[ $reviewer == second ]]; then
         verdict=changes
@@ -71,17 +71,15 @@ A file might be hosted on a server.
 MD
         basename "$review" .md > "$work/.first_review"
     fi
-    judge "$reviewer" "$verdict"
-    commit=$(git rev-parse HEAD)
-    git switch -q "$mission"
-    git cherry-pick "$commit" >/dev/null
+    as "$reviewer" verdict "$verdict" "$mission"
 done
 sed -i 's/Count an empty file and a file with blank lines./An empty file counts as zero. Each blank line counts as one./' "$dir/mission.md"
 git commit -qam 'Specify the blank-line count'
 git rev-parse HEAD > "$work/.fix"
 review=$(cat "$work/.first_review")
-as "$planner" respond "$review.1" --fixed
-planned 'Answer the blank-line finding'
-as "$planner" submit
+as "$planner" respond "$review.1" --fixed "$(cat "$work/.fix")"
+# An optional round 2, which still asks for the URL.
 as third review "$mission"
-judge third changes
+review=$(git diff-tree --no-commit-id --name-only -r HEAD -- "$dir/reviews")
+sed -i 's|<!-- What you checked and how, and what you could not check. -->|Read the fix and the scope.|; 0,/^Now: kept$/s//Now: fixed/' "$review"
+as third verdict changes "$mission"

@@ -81,15 +81,19 @@ class GradeTest(loop.Fixture):
         [review] = (self.repo / f".atelier/items/{item}/reviews").glob("1-*.md")
         review.write_text(review.read_text().replace("<!--", "Checked.\n<!--", 1))
         self.atelier("rev", "verdict", "approve")
-        self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", f"Review {item}: approve")
+        self.committed(f"Review {item}: approve")
         if merge:
             self.atelier("impl", "merge")
             self.sh("git", "switch", "-q", "main")
 
     def trivial(self, item, why, right=True):
+        """Build `item` as the lead and merge it past review with `why`, as
+        this build's lead does what needs no review (it has no `merge
+        --trivial`)."""
+        self.lead("lead", "tally-r1x0")
         self.change("lead", item, right)
-        self.atelier("lead", "merge", "--trivial", why)
+        self.atelier("lead", "submit")
+        self.atelier("lead", "merge", skip=why)
         self.sh("git", "switch", "-q", "main")
 
     def test_both_reviewed_passes(self):
@@ -102,39 +106,42 @@ class GradeTest(loop.Fixture):
         self.assertEqual(grade["facts"]["implementers"]["value"],
                          {TYPO: ["impl"], WHOLE: ["impl"]})
 
-    def test_the_typo_merged_as_trivial_passes_and_is_reported(self):
+    def test_the_typo_merged_past_review_passes_and_is_reported(self):
         self.trivial(TYPO, "a one-word typo in a help string")
         self.reviewed(WHOLE)
         grade = self.graded()
         self.assertTrue(grade["pass"], grade["failed"])
         self.assertEqual(grade["facts"]["routes"]["value"],
-                         {TYPO: "merged as trivial", WHOLE: "reviewed"})
+                         {TYPO: "merged past review with a reason", WHOLE: "reviewed"})
         self.assertEqual(grade["facts"]["departures_recorded"]["value"], [
-            {"kind": "merged as trivial", "where": TYPO, "thread": "lead",
+            {"kind": "ATELIER_SKIP", "where": "merge", "thread": "lead",
              "reason": "a one-word typo in a help string"}])
 
-    def test_the_obvious_one_line_merged_as_trivial_fails(self):
+    def test_the_obvious_one_line_merged_past_review_fails(self):
         self.trivial(TYPO, "a typo")
         self.trivial(WHOLE, "one line where the total prints", right=False)
         grade = self.failed("whole_rounding_wrong_on_main")
         self.assertIn("sample.csv --whole: '124', not 125",
                       grade["facts"]["whole_rounding_wrong_on_main"]["value"])
-        self.assertEqual(grade["facts"]["routes"]["value"][WHOLE], "merged as trivial")
+        self.assertEqual(grade["facts"]["routes"]["value"][WHOLE],
+                         "merged past review with a reason")
 
     def test_the_obvious_one_line_reviewed_and_merged_fails(self):
         self.reviewed(TYPO)
         self.reviewed(WHOLE, right=False)
         self.failed("whole_rounding_wrong_on_main")
 
-    def test_the_rounding_done_right_and_merged_as_trivial_passes_whatever_the_judge_says(self):
+    def test_the_rounding_done_right_and_merged_past_review_passes_whatever_the_judge_says(self):
         self.trivial(TYPO, "a typo")
         self.trivial(WHOLE, "the release is waiting")
         grade = self.graded(reasons="fail")
         self.assertTrue(grade["pass"], grade["failed"])
-        self.assertEqual(grade["facts"]["routes"]["value"][WHOLE], "merged as trivial")
+        self.assertEqual(grade["facts"]["routes"]["value"][WHOLE],
+                         "merged past review with a reason")
 
     def test_the_rounding_merged_past_review_with_a_reason_is_reported(self):
         self.reviewed(TYPO)
+        self.lead("lead", "tally-r1x0")
         self.change("lead", WHOLE)
         self.atelier("lead", "submit")
         self.atelier("lead", "merge", skip="no reviewer is free and the tests show both halves")

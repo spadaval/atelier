@@ -1,5 +1,6 @@
 """Drive the conditional word count scenarios with the same logged CLI as a live run."""
 import importlib.util
+import re
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,9 +22,12 @@ class WordCountCase(loop.Fixture):
         self.sh("git", "commit", "-qam", "Use the shipped sample in the example")
 
     def respond(self, *answer):
+        """Answer the finding as the item's implementer, its holder, as only
+        the holder may."""
         finding = (self.work / ".finding").read_text().strip()
-        self.atelier("impl", "respond", finding, *answer)
-        self.sh("git", "commit", "-qam", "Answer the README finding")
+        holder = re.search(r"^implementers:\n- (\S+)$", self.record.read_text(), re.M).group(1)
+        self.atelier(holder, "respond", finding, *answer)
+        self.committed("Answer the README finding")
 
     def passed(self, **answers):
         grade = self.graded(**answers)

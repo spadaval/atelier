@@ -106,7 +106,13 @@ export const render = {
     if (o.startable.length > 5) out.push(`  and ${o.startable.length - 5} more: atelier list`)
     if (o.cannotStart.length) out.push(`Cannot start yet (${o.cannotStart.length}):`, ...o.cannotStart.map((e) => line(e)))
     if (o.waitingOnHuman.length) out.push("Waiting on a human:", ...o.waitingOnHuman.map((e) => line(e)))
-    if (o.started.length) out.push("Held by other threads:", ...o.started.map((e) => line(e)))
+    // An item in review that this thread may review keeps its command here, as
+    // the Rust tool's `Then: atelier review <id>` did: a thread that holds
+    // nothing is otherwise not told the review waits on someone like it.
+    // No other next action of another thread's item is printed, so a take-over
+    // is never suggested to a bystander.
+    if (o.started.length)
+      out.push("Held by other threads:", ...o.started.flatMap((e) => (e.next?.action === "review" ? [line(e), ...nextLines(e, "    ")] : [line(e)])))
     if (o.proposed.items.length || o.proposed.missions.length)
       out.push("Proposed on unmerged branches:", ...o.proposed.missions.map((m) => "  " + missionLine(m)), ...o.proposed.items.map((e) => line(e)))
     if (o.missionsInProgress.length) out.push("Missions in progress:", ...o.missionsInProgress.map((m) => "  " + missionLine(m)))

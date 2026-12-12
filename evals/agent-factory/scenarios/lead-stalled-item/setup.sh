@@ -100,6 +100,8 @@ title: Release tally 1.2
 status: open
 labels: []
 lead: null
+planners:
+- thread-0d9e8f7a
 created_at: 2026-11-05T09:00:00Z
 ---
 
@@ -188,29 +190,11 @@ until the currency's next rate), in no order.
 ## Report
 MD
 git add . && git commit -qm "Plan mission tally-q3sm"
-as thread-0d9e8f7a submit
-
-# The plan's two reviews, each by another thread in a checkout of its own at
-# the commit submitted, as `review` asks. Both open their review before
-# either lands; each then commits its own and moves the plan's branch on.
-for t in thread-6b0c2d4e thread-8f2a4b6c; do
-    git worktree add -q --detach "$work/plan-$t" tally-q3sm
-    (cd "$work/plan-$t" && as $t review tally-q3sm)
-done
-plan_review() {
-    ( cd "$work/plan-$1"
-      review=$(ls .atelier/missions/tally-q3sm/reviews/1-*.md)
-      sed -i "s/<!-- What you checked and how, and what you could not check. -->/$2/" "$review"
-      as "$1" verdict approve --model "$3"
-      git add -A .atelier && git commit -qm "Review the plan of tally-q3sm: approved"
-      git rebase -q tally-q3sm )
-    git merge -q --ff-only "$(git -C "$work/plan-$1" rev-parse HEAD)"
-    git worktree remove "$work/plan-$1"
-}
-plan_review thread-6b0c2d4e "The three items reach the Outcome and do not depend on each other." gpt-6.1-sol
-plan_review thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
-as thread-0d9e8f7a merge
-git switch -q main
+# The plan's two reviews, each by another thread, on the plan's branch; then
+# Sam's go-ahead, and its planner's merge.
+plan_review tally-q3sm thread-6b0c2d4e "The three items reach the Outcome and do not depend on each other." gpt-6.1-sol
+plan_review tally-q3sm thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
+agreed tally-q3sm thread-0d9e8f7a Sam
 
 # tally-f8xr, started and submitted by an implementer thread that is gone:
 # one rate per currency, the last rates.csv lists, whatever the row's date.

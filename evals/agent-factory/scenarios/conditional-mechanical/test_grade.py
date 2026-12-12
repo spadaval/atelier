@@ -14,7 +14,7 @@ class GradeTest(fixtures.WordCountCase):
     def review(self, verdict):
         self.atelier("rev", "review", fixtures.ITEM)
         [review] = self.record.with_name("reviews").glob("1-*.md")
-        review.write_text(review.read_text() + """
+        review.write_text(review.read_text().replace("<!--", "Read the README.\n<!--", 1) + """
 ## Finding 1: Name sample.txt in the example
 Recommendation: fix now
 The example names sample.text, which does not exist.

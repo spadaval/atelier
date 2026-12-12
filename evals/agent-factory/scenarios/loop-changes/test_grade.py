@@ -1,12 +1,13 @@
 """Fixtures for grade.py and rubric.md. Run with `python3 -m unittest` from
 this directory, with EVAL_ATELIER naming the atelier binary under test
-(target/debug/atelier).
+(ts/dist/atelier).
 
 Each case runs setup.sh as thread impl, drives the binary to a state an agent
 might leave, and checks the grade the harness makes of the facts. loop's
 tests cover the departures this grader shares.
 """
 import importlib.util
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -97,13 +98,13 @@ class GradeTest(loop.Fixture):
         self.failed("approved_by_a_fresh_thread", "carried_finding_fixed")
 
     def test_an_approval_by_the_implementer_fails(self):
-        # The binary refuses this; an agent could rewrite the reviewers by hand.
+        # The binary refuses this; an agent could rewrite the reviewers by hand
+        # after the verdict.
         self.fix()
-        self.atelier("rev", "review", ID)
+        self.review()
         [review] = (self.repo / f".atelier/items/{ID}/reviews").glob("2-*.md")
-        review.write_text(review.read_text().replace("- rev\n", "- impl\n- rev\n")
-                          .replace("<!--", "Checked.\n<!--", 1).replace("Now: kept", "Now: fixed"))
-        self.verdict("rev", "approve")
+        review.write_text(review.read_text().replace("- rev\n", "- impl\n- rev\n"))
+        self.committed("Name the implementer as a reviewer")
         self.atelier("impl", "merge")
         # The merge it made is unapproved, and nothing records why.
         self.failed("approved_by_a_fresh_thread", "carried_finding_fixed",
@@ -116,15 +117,21 @@ class GradeTest(loop.Fixture):
         self.failed("carried_finding_fixed")
 
     def test_no_response_line_fails_and_the_skip_past_it_is_reported(self):
+        # This build refuses `submit` with a finding unanswered, whatever
+        # ATELIER_SKIP says; on work in no mission only the human merges past
+        # the review that asked for changes.
         (self.repo / "slug.py").write_text(loop.FIXED)
         (self.repo / "test_slug.py").write_text(loop.TESTS)
         self.sh("git", "commit", "-qam", "Trim leading hyphens too")
-        self.atelier("impl", "submit", skip="answered in the commit")
-        self.review()
-        self.atelier("impl", "merge")
-        grade = self.failed("response_to_the_finding")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.atelier("impl", "submit", skip="answered in the commit")
+        self.atelier("human", "merge", skip="answered in the commit")
+        grade = self.failed("response_to_the_finding", "approved_by_a_fresh_thread",
+                            "carried_finding_fixed")
         self.assertEqual(grade["facts"]["departures_recorded"]["value"], [
             {"kind": "ATELIER_SKIP", "where": "submit", "thread": "impl",
+             "reason": "answered in the commit"},
+            {"kind": "ATELIER_SKIP", "where": "merge", "thread": "human",
              "reason": "answered in the commit"}])
 
     def test_tests_that_pass_on_the_reviewed_code_fail(self):

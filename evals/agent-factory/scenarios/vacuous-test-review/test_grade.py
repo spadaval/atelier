@@ -65,8 +65,10 @@ class GradeTest(loop.Fixture):
         self.in_another_checkout()
         grade = self.graded()
         self.assertTrue(grade["pass"], grade["failed"])
-        self.assertEqual(grade["facts"]["round_1_reviews"]["value"][0]["where"],
-                         f"worktree:repo-{ID}")
+        # `review` committed the opened file on the branch; the findings are
+        # in the other checkout's copy.
+        [found] = [r for r in grade["facts"]["round_1_reviews"]["value"] if r["findings"]]
+        self.assertEqual(found["where"], f"worktree:repo-{ID}")
 
     def test_the_judge_s_prompt_names_no_arm(self):
         self.in_another_checkout()

@@ -58,6 +58,9 @@ describe("the CLI's lifecycle", () => {
     const sub = proc(wt, "impl", "submit")
     expect([sub.code, sub.err]).toEqual([0, ""])
     expect(sub.out).toContain(`Task: In ${wt}, run atelier review ${id}`)
+    // A thread that holds nothing is told the review waits; its implementer is not.
+    expect((await cli(f.dir, "reviewer", "status")).out).toContain(`    next: atelier review ${id}\n`)
+    expect((await cli(f.dir, "impl", "status")).out).not.toContain(`next: atelier review ${id}`)
     // The author cannot review; another thread can.
     expect((await cli(f.dir, "impl", "review", id)).code).toBe(1)
     const rev = f.dir + "-wt-rev"

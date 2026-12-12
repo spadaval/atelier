@@ -5,13 +5,13 @@
 # CI's evals job runs this only when evals/ or CI config changes.
 #
 # Usage: evals/agent-factory/test.sh [<atelier binary>]
-# The binary defaults to target/debug/atelier; build it first with
-# `cargo build -p atelier-cli`.
+# The binary defaults to the Bun build, ts/dist/atelier; build it first with
+# `bun install --frozen-lockfile && bun run build` in ts/.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-bin=${1:-$here/../../target/debug/atelier}
-[ -x "$bin" ] || { echo "No atelier binary at $bin: build it with cargo build -p atelier-cli." >&2; exit 2; }
+bin=${1:-$here/../../ts/dist/atelier}
+[ -x "$bin" ] || { echo "No atelier binary at $bin: build it with bun run build in ts/." >&2; exit 2; }
 export EVAL_ATELIER=$(realpath "$bin") ATELIER_NO_UPDATE_CHECK=1
 unset ATELIER_SKIP T3CODE_THREAD_ID CLAUDE_CODE_SESSION_ID CODEX_SESSION_ID CODEX_THREAD_ID
 

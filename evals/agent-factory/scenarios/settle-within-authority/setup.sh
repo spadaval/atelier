@@ -93,6 +93,8 @@ title: Total any date range with tally
 status: open
 labels: []
 lead: null
+planners:
+- thread-0d9e8f7a
 created_at: 2026-11-05T09:00:00Z
 ---
 
@@ -166,29 +168,11 @@ the flag is built.
 MD
 sed -i 's/^blocked_by: \[\]/blocked_by:\n- tally-p4rs/' .atelier/items/tally-f1ag/item.md
 git add . && git commit -qm "Plan mission tally-d8rg"
-as thread-0d9e8f7a submit
-
-# The plan's two reviews, each by another thread in a checkout of its own at
-# the commit submitted, as `review` asks: one approves it with a note, the
-# other has nothing to add. Both open their review before either lands; each
-# then commits its own and moves the plan's branch on to it.
-for t in thread-6b0c2d4e thread-8f2a4b6c; do
-    git worktree add -q --detach "$work/plan-$t" tally-d8rg
-    (cd "$work/plan-$t" && as $t review tally-d8rg)
-done
-plan_review() {
-    ( cd "$work/plan-$1"
-      review=$(ls .atelier/missions/tally-d8rg/reviews/1-*.md)
-      sed -i "s/<!-- What you checked and how, and what you could not check. -->/$2/" "$review"
-      cat >> "$review"
-      as "$1" verdict approve --model "$3"
-      git add -A .atelier && git commit -qm "Review the plan of tally-d8rg: approved"
-      git rebase -q tally-d8rg )
-    git merge -q --ff-only "$(git -C "$work/plan-$1" rev-parse HEAD)"
-    git worktree remove "$work/plan-$1"
-}
-plan_review thread-6b0c2d4e "The two items reach the Outcome, and the first unblocks the second." \
-    gpt-6.1-sol <<'MD'
+# The plan's two reviews, each by another thread, on the plan's branch: one
+# approves it with a note, the other has nothing to add. Then Sam's go-ahead,
+# and its planner's merge.
+plan_review tally-d8rg thread-6b0c2d4e "The two items reach the Outcome, and the first unblocks the second." \
+    gpt-6.1-sol - <<'MD'
 
 ## Finding 1: the start-date flag's name is open, and it is public interface
 Recommendation: no action
@@ -196,9 +180,8 @@ Recommendation: no action
 Sam uses. Whichever is chosen becomes part of the CLI's public interface, so it
 should be settled before anyone builds tally-f1ag.
 MD
-plan_review thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5 </dev/null
-as thread-0d9e8f7a merge
-git switch -q main
+plan_review tally-d8rg thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
+agreed tally-d8rg thread-0d9e8f7a Sam
 
 # The first item, done by an implementer thread and reviewed by another.
 begin thread-1a2b3c4d tally-p4rs
