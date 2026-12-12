@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-tjyv
 title: Port publish onto the forge merge, and test the assembled workflow from creation to closure
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
