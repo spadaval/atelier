@@ -4,7 +4,7 @@
 // `.atelier/guidance/`, which adds to a bundled document of the same address
 // or stands alone. Markdown is data: reading it runs no project code.
 import { KINDS, type Kind } from "./api.ts"
-import { documents, type WorkflowName } from "./bundled.ts"
+import { SEATS, type Seat, documents, type WorkflowName } from "./bundled.ts"
 import { workflowSource } from "./engine.ts"
 import type { Policy } from "./policy.ts"
 
@@ -41,4 +41,10 @@ export function guides(policy: Policy, workflow: WorkflowName): Guide[] {
 export function guide(policy: Policy, workflow: WorkflowName, addr: string): Guide | undefined {
   const normal = addr.replace(/^(role|procedure|standard)s\//, "$1/").replace(/\.md$/, "")
   return guides(policy, workflow).find((g) => g.address === normal)
+}
+
+/** The documents that fit `seat` under `workflow`, as addresses this project's guidance has. */
+export function pointers(policy: Policy, workflow: WorkflowName, seat: Seat): string[] {
+  const have = new Set(guides(policy, workflow).map((g) => g.address))
+  return SEATS[workflow][seat].filter((a) => have.has(a))
 }
