@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9gat
 title: Run Desk on the shared TypeScript model and preserve T3 integration
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -55,6 +55,12 @@ Limitations, all listed in `ts/README.md`:
 - I did not run the extension's Chrome suite or any Rust build locally; CI ran them.
 
 Slices filed: atelier-78a5 (T3 threads, sessions, news), atelier-c63p (actions, record half), atelier-femt (the stop's forge half), atelier-uzmq (client corrections with fallbacks that atelier-k2if removes).
+
+### Responses
+
+- 1-xj8c.1: fixed in 71d671c3cc3d790d6bdb91c8dedcaf733804d33d
+- 1-xj8c.2: fixed in 71d671c3cc3d790d6bdb91c8dedcaf733804d33d
+- 1-xj8c.3: fixed in 71d671c3cc3d790d6bdb91c8dedcaf733804d33d
 
 ## Scope
 
