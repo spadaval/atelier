@@ -684,9 +684,152 @@ Differences from the Rust `atelier merge` through a forge:
   checkout.
 - The pull request's title and body are Atelier's own wording, not Rust's.
 
-Not yet here: settlement claim refs (atelier-kv6l); `publish` and the test
-from creation to closure (atelier-tjyv); `setup` and `prune`
+Not yet here: settlement claim refs (atelier-kv6l); `setup` and `prune`
 (atelier-65c9). `--trivial` is not ported.
+
+### Publish (atelier-tjyv)
+
+`publish(dir, caller, { command?, resume?, ... })` in `@atelier/delivery`,
+and `atelier-next publish`, land backlog records in one command, through the
+same `merge` as every other branch.
+
+- `publish lead <MISSION>`, `publish set <ID> [set's flags]`, `publish drop
+  <ID> --reason "<why>"` and `publish close <ID> "<result>"` fetch the
+  forge's base, then make a backlog branch `backlog/publish-<command>-<nonce>`
+  at it, in a private checkout `atelier-publish-<command>-<nonce>` under the
+  Git directory every worktree shares (mode 0700, no hooks). Core's
+  operation writes the record change on that branch, and `merge` lands it. A
+  refused command removes the checkout and the branch, so nothing stays. A
+  clone whose base has commits the forge's lacks is refused before anything
+  is made. Closing a mission is refused here: its Result is written on a
+  backlog branch, closed there with `close <M> --branch <B>`, and published
+  bare.
+- Bare `publish`, in a backlog branch's checkout or with `--resume
+  <BRANCH>`, commits the record files that checkout holds and merges the
+  branch. Every uncommitted path must be under `.atelier/items/` or
+  `.atelier/missions/`, none both staged and unstaged, and when any is staged
+  all are. A new item needs its checklist and Scope written. Each Markdown
+  record it commits, and each the branch changed before, is trimmed as
+  record writes are. A branch with nothing beyond the base and no merge of it
+  is refused.
+
+A private checkout carries an ownership record, `atelier-publish.json` in its
+own Git administration directory, naming the branch it was made for and
+nothing else, and a lock, an exclusive `flock` on `atelier-publish.lock`
+beside it, which a publish holds while it acts there. A checkout under the
+Git directory without that record, or naming another branch, is refused and
+left alone. Another live publish holding the lock exits 3.
+
+Nothing records what a run meant to do or how far it got. `publish --resume
+<BRANCH>`, which every stopped publish prints, reads Git and the forge again:
+
+- A checkout detached, or a branch gone: a merge already landed it and
+  cleaned up, so only the checkout is removed.
+- A branch with nothing beyond the base and no merge of it on the base: the
+  command never wrote. The checkout and branch are removed, and the caller
+  runs the command again.
+- A branch behind the base (the forge's moved while it waited, as the
+  forge's `BEHIND` asks): the base is merged into the private checkout,
+  without hooks, and a conflict is left there to resolve and commit.
+- Otherwise the branch is merged, and `merge` itself cleans up a branch the
+  forge has already merged.
+
+Publish writes in a checkout (its record commits, or taking the base in)
+only when that checkout has the branch itself out and no merge, rebase,
+cherry-pick, revert or bisect in progress, so it never moves another branch
+or ends an operation that is the author's. A record it would trim or commit
+must be a regular file: a symbolic link is refused before anything is
+written, so no file outside the checkout changes.
+
+One function, `finalRead`, makes the last read of a private checkout before
+anything removes it, holding its lock. It returns the reason to keep it or
+the whole removal instruction: the checkout must be publish's own, hold no
+change, tracked or untracked, have no Git operation in progress, and be
+either on its branch at a commit the base holds, or detached there. The
+branch is deleted only at the head read. A checkout kept after landing is
+named, with the resume command that finishes the cleanup.
+
+`ownedCheckout` is exported for `prune` (atelier-65c9), which keeps every
+checkout under the Git directory as another command's for now.
+
+### Differences from the Rust `merge` and `publish`
+
+The Rust tool is the reference. These differences are intended:
+
+- Merge, local (atelier-2463):
+  - Rust refuses uncommitted changes in the checkout `merge` runs in. Here
+    the merge reads refs, so it refuses uncommitted work only in a checkout
+    that has the merged branch out, or one that has the base out.
+  - Rust fast-forwards the base's checkout with `git merge --ff-only`, which
+    moves whatever branch that checkout has out. Here a leased push names the
+    base's ref, and Git's `updateInstead` updates a clean checkout. An
+    untracked file is refused only where the merge would overwrite it, or
+    under `.atelier/`.
+  - A plan amendment is judged by `planGate`. The Rust merge message's plan
+    summary is not ported, and neither is `--trivial`.
+  - The merge lock is the Rust tool's `flock` on `atelier-merge.lock`, taken
+    through `bun:ffi`, so `merge` runs on Linux and macOS only.
+- Merge through the forge: the list under "Through the forge" above.
+- Publish:
+  - Rust journals each run (`Command`, `Behind`, `Prepared`) and replays a
+    command killed before its commit. Here only ownership is recorded, and a
+    resume reads Git and the forge again; a command killed before it wrote
+    is removed and must be run again.
+  - Rust takes the base into its private checkout only after the forge said
+    `BEHIND`. Here a resume takes it in whenever the private branch lacks the
+    base's tip.
+  - Rust accepts only the prepared head, or a merge of it with the base, on
+    a private branch. Here whatever the private branch holds is judged by the
+    ordinary gate, as any backlog branch is.
+  - The ownership record keeps Rust's file name with a different content
+    (`{"schema": "atelier.publish", "branch": ...}`). Each tool refuses the
+    other's, so neither acts on a checkout the other made. Finish a stopped
+    publish with the tool that started it.
+  - Rust requires a checkout for bare publish. Here a backlog branch with no
+    checkout is merged as it is.
+  - After landing, Rust ran its `prune` over every landed branch and
+    checkout. Here publish removes only its own private checkout; `prune` is
+    atelier-65c9's.
+  - Exit 3 means not yet: CI, the forge's protection, or a held merge or
+    publish lock. Every stop that leaves a branch prints `Resume with
+    atelier-next publish --resume <BRANCH>`.
+
+### From creation to closure (atelier-tjyv)
+
+`packages/cli/test/e2e.test.ts` runs the assembled workflow through
+`atelier-next` built with `bun build --compile`, against a controlled forge:
+a `gh` on the CLI's `PATH` (`packages/cli/test/fake-gh.ts`) that answers as
+`FakeGitHub` does over a local bare repository, keeping its state in a JSON
+file that the test edits to act as CI and the forge's protection. Each role
+is its own thread: a planner, two plan reviewers, the human, a lead, two
+implementers and two item reviewers. It shows:
+
+- A proposed mission with two items, refused self-review of the plan, two
+  independent plan reviews (one asking for a change), the merge refused for
+  the unanswered finding and the missing go-ahead (each condition naming the
+  planner, or the human as a decision), an agent's override refused for the
+  go-ahead, then the human's go-ahead and the plan merged through the forge.
+- `publish lead`, landing in one command.
+- Two threads starting the same item at once: one wins, the other is refused
+  and nothing of it is kept.
+- The item submitted with a pull request, refused self-review, a `changes`
+  verdict, the next submit refused for the unanswered finding, the fix and
+  its answer, and a second reviewer's approval in round 2.
+- A base merge check failing on the merged tree, a CI run that is stale for
+  a code fix after approval (exit 3, run in process for a short wait), a head
+  another clone pushed to the forge (refused, not forced), then the merge
+  through the forge.
+- A `publish drop` killed after the forge merged and before it heard back;
+  the resume only cleans up, with no second `gh pr merge`.
+- The mission's Result written on a backlog branch, `close` refused without
+  it and accepted with it, then bare `publish` closing the mission.
+- A standalone item started with `start --new`, reviewed and merged.
+- At the end every record reads, the mission and its items are finished, no
+  pull request is open, and the clone's base is the forge's.
+
+Not covered there: `setup` (atelier-65c9; the test sets `atelier.base` by
+hand), the Desk's stop action (atelier-femt), settlement refs across clones
+(atelier-kv6l), and a project extension (atelier-svrd's tests).
 
 ### Component checks
 
