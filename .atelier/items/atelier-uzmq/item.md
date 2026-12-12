@@ -3,12 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-uzmq
 title: Desk and T3 show plan standing, how an item ended and a proposal's reason from the served model
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
-blocked_by: [atelier-9gat]
-implementers: []
+blocked_by:
+- atelier-9gat
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad19d7450-0ff9-4fb4-9851-f9d60f8195f3%3Adelegate-task%3Aebc13453-5c04-46f5-8fa7-bdfa3234d8a7
 ready: null
 trivial: null
 caused_by: null
