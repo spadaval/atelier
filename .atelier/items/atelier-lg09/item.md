@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lg09
 title: Resolve the base once in the shared model so a branch cannot choose the policy that judges it
-status: open
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Add30f13f-a8af-4a7f-b464-e4deb81d1afc%3Adelegate-task%3Af914e4f4-fa67-49eb-b336-66828e45ee93
 ready: null
 trivial: null
 caused_by: null
@@ -21,11 +22,46 @@ Every reader of a repository agrees on which commit is the base and which config
 
 ## Done when
 
-- [ ] `@atelier/core` has one base resolution that `openRepository` and `openSession` build on and that other packages call. It reads the base's name and the repository's slug from the base tip's own configuration, never from the branch being read, and reads each ref directly, including a tracking ref that has no saved remote.
-- [ ] A missing ref and an unreadable one are told apart. An unreadable base tip or configuration fails closed with a `Problem` that names it; no caller falls back to the checkout's copy.
-- [ ] Tests in disposable repositories show a branch that edits the base name, the slug or the configuration does not change what the session selects, a fetched tip ahead of the local base is the one used, and an unreadable tip refuses. Each guard has a control that fails when it is removed.
-- [ ] The comparison with the Rust tool on real histories still shows no differences, or the Report lists each one as intended.
+- [x] `@atelier/core` has one base resolution that `openRepository` and `openSession` build on and that other packages call. It reads the base's name and the repository's slug from the base tip's own configuration, never from the branch being read, and reads each ref directly, including a tracking ref that has no saved remote.
+- [x] A missing ref and an unreadable one are told apart. An unreadable base tip or configuration fails closed with a `Problem` that names it; no caller falls back to the checkout's copy.
+- [x] Tests in disposable repositories show a branch that edits the base name, the slug or the configuration does not change what the session selects, a fetched tip ahead of the local base is the one used, and an unreadable tip refuses. Each guard has a control that fails when it is removed.
+- [x] The comparison with the Rust tool on real histories still shows no differences, or the Report lists each one as intended.
 
 ## Scope
 
 `ts/packages/core` and its callers' signatures. An enabler split out of atelier-svrd after three review rounds found the same cause: the session and the workflow package each decided the base. atelier-svrd then deletes its own `effectiveBase` and `sessionProblem`.
+
+## Report
+
+Every reader now takes the base from one function, `resolveBase` in `@atelier/core`. `openRepository` and `openSession` build on it, so the session's base tip, slug, branch prefix and forge come from the base's own configuration at its tip, never from the branch the checkout has out. The function is exported for atelier-svrd's policy, guidance and validators and for atelier-2463's delivery. `ts/README.md` ("The shared contract") documents it.
+
+### What landed
+
+- `ts/packages/core/src/repository.ts`: `resolveBase(git)` returns a `Base`: `branch`, `tip`, `config`, `namedBy` (`clone config`, `forge` or `checkout`), `anchored` and `forge`. `openRepository` uses it, and the `RepositoryView` gains `base`. `configCommit` is now the base tip. `readConfig` tells an absent configuration from an unreadable one. The old `baseTip` helper, which read the configuration at HEAD, is gone.
+- `ts/packages/core/src/git.ts`: `Git.ref` (a ref's commit, undefined only when the ref does not exist, an error when its target cannot be read), `Git.refNames` and `Git.file` (undefined only when the tree lacks the file).
+- No exported signature changed. `openRepository`, `openSession` and `readConfig` keep theirs, and `RepositoryView` only gains an optional field.
+
+### Evidence for Done when
+
+Run in `ts/`: `bun run typecheck` passes. `ATELIER_BASELINE=<Rust 0.11.0 debug build> bun test` gives 98 pass, 0 fail. 16 of them are in the new `packages/core/test/base.test.ts`.
+
+1. One resolution that reads the base's name and slug from its tip and every ref directly. Tests: checking out a branch that edits the base's name, the slug, the branch prefix or the forge leaves `baseTip`, `configCommit` and `config` as the base's (four cases). The remotes' default branch names the base when the clone's config does not. With nothing naming it, the base is the checkout's and reports `anchored: false`. A forge tip ahead of the local base is used whether it was fetched through a saved remote or straight into `refs/remotes/origin/master` with no saved remote. A local base from before the project adopted a forge cannot hide the forge's tip. A local base strictly ahead is used.
+2. Missing and unreadable are told apart and fail closed. A fetched base tip whose commit object is gone refuses the repository, and the error names the ref and the commit. A remote-tracking copy that does not exist is simply absent. A base configuration the tree lists but Git cannot read refuses, on the local copy and on the forge's copy. Remotes naming different default branches, and a base whose own configuration names another base, are refused.
+3. Controls. Each guard was removed in turn, and the base tests were run:
+   - configuration read from the checkout's HEAD: 5 fail;
+   - `atelier.base` ignored: 5;
+   - remote default branches ignored: 1;
+   - a guess between disagreeing remote defaults: 1;
+   - only saved remotes read: 4;
+   - the forge taken from the local copy only: 1;
+   - an unreadable ref read as absent: 1;
+   - an unreadable file read as absent: 2;
+   - a base whose configuration names another base accepted: 1;
+   - the local base always used: 3.
+4. Real histories. `bun scripts/compare.ts --baseline <Rust 0.11.0>` on read-only mirrors shows 0 differences in each of the six repositories: atelier at 14f250954 (343 items, 434 refs), astromech at 0a5afbeed (286), buildbook at 1883ca7dd (158), cosplay-studio at e92456daf (38), demiurge at d2543f8da (90) and life-on-rails at cd6606260 (129).
+
+### Limitations
+
+- When nothing outside the branches names the base (no `atelier.base`, no remote default branch), the checkout's configuration still names it, as before, and `Base.anchored` is false. Readers that need trusted policy must refuse then; atelier-svrd does. Requiring an anchor for every read would break `status` in a fresh `git init` repository.
+- A ref whose commit cannot be read fails with a `GitError` that names it, not a `ConfigError`. Both refuse the open.
+- `scripts/history.ts` and `scripts/replay.ts` still read configuration per historical revision, which is right for replaying history.

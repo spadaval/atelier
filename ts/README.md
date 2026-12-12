@@ -97,6 +97,21 @@ interpret records themselves.
   every item and mission with its base copy, the copy on the branch named for
   it, and copies on other unmerged branches (`Located`), and the problems of
   records that do not read. It reads commits only, never the checkout's files.
+- `resolveBase(git)` is the one base every reader uses (atelier-lg09);
+  `openRepository` and `openSession` build on it and expose it as
+  `view.base`. The branch is `atelier.base` in the clone's local config, else
+  the default branch the clone's remotes agree on (`refs/remotes/<remote>/HEAD`),
+  else the one the checkout's configuration names, which is then
+  `anchored: false` and must not be trusted for policy. Every copy of that
+  branch is read directly from its ref, local and remote-tracking, whether
+  or not the remote is saved. The forge is the remote whose copy names it as
+  the forge, or the one the local copy names, and the tip is the forge's copy
+  unless the local one is strictly ahead. `view.config` is the configuration
+  at that tip (slug, branch prefix, forge), never the checkout's. A ref whose
+  target cannot be read, a configuration Git cannot read, remotes that name
+  different default branches or copies that name different forges fail with
+  an error; nothing falls back to the checkout. `Git.ref` and `Git.file` tell
+  a missing ref or file from an unreadable one.
 - `new Work(view)` counts each record by the rule in `docs/design.md`: a final
   base copy wins, then the copy on its own unmerged branch, then the base,
   then the first branch that adds it (proposed). A started record on the base

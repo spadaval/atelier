@@ -1,0 +1,203 @@
+// One base for every reader (atelier-lg09): what the session selects does not
+// depend on the configuration of the branch the checkout has out, the fetched
+// base counts however it was fetched, and what cannot be read is refused.
+import { afterAll, describe, expect, test } from "bun:test"
+import { Effect } from "effect"
+import { rmSync } from "node:fs"
+import { join } from "node:path"
+import { Git, openRepository, resolveBase } from "../src/index.ts"
+import { Fixture } from "./fixture.ts"
+
+const fixtures: Fixture[] = []
+afterAll(() => {
+  for (const f of fixtures) f.dispose()
+})
+
+const PLAIN = 'schema_version = 3\nslug = "t"\nbase_branch = "master"\n'
+const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
+
+const open = (f: Fixture) => Effect.runPromise(openRepository(f.dir))
+const base = (f: Fixture) => Effect.runPromise(resolveBase(new Git(f.dir)))
+async function refusal(f: Fixture): Promise<string> {
+  const r = await Effect.runPromise(Effect.result(openRepository(f.dir)))
+  if (r._tag === "Success") throw new Error("expected the repository to be refused")
+  return (r.failure as Error).message
+}
+
+function fixture(config = PLAIN) {
+  const f = new Fixture(config)
+  fixtures.push(f)
+  f.item("t-a1")
+  f.commit("Item")
+  return f
+}
+
+/** A bare repository beside the fixture, added as `name` (or only fetched from, with no saved remote). */
+function bare(f: Fixture, name = "origin") {
+  const path = `${f.dir}-${name}.git`
+  Bun.spawnSync(["git", "init", "-q", "--bare", path])
+  fixtures.push({ dispose: () => rmSync(path, { recursive: true, force: true }) } as Fixture)
+  return path
+}
+
+/** Deletes the loose object `sha`, as a damaged or partial clone would lack it. */
+function lose(f: Fixture, sha: string) {
+  rmSync(join(f.dir, ".git/objects", sha.slice(0, 2), sha.slice(2)))
+}
+
+describe("a branch cannot change what the session selects", () => {
+  test.each([
+    ["the base's name", PLAIN.replace('base_branch = "master"', 'base_branch = "t-a1"')],
+    ["the slug", PLAIN.replace('slug = "t"', 'slug = "other"')],
+    ["the branch prefix", PLAIN + 'branch_prefix = "x/"\n'],
+    ["the forge", PLAIN + FORGE.replace('"origin"', '"elsewhere"')],
+  ])("checking out a branch that edits %s leaves the base and its configuration as the base's", async (_name, config) => {
+    const f = fixture()
+    f.git("config", "--local", "atelier.base", "master")
+    const master = f.git("rev-parse", "master")
+    f.git("checkout", "-q", "-b", "t-a1")
+    f.write(".atelier/config.toml", config)
+    f.item("t-a1", { status: "building", implementers: ["thread:a"] })
+    f.commit("Edit the configuration")
+    const v = await open(f)
+    expect(v.baseTip).toBe(master)
+    expect(v.configCommit).toBe(master)
+    expect(v.config.slug).toBe("t")
+    expect(v.config.baseBranch).toBe("master")
+    expect(v.config.branchPrefix).toBe("")
+    expect(v.config.forgeRemote).toBeNull()
+    expect(v.base?.namedBy).toBe("clone config")
+    expect(v.base?.anchored).toBe(true)
+    // The item's own branch is read by the base's naming rule.
+    expect(v.items.find((i) => i.id === "t-a1")?.branch?.name).toBe("t-a1")
+  })
+
+  test("the remotes' default branch names the base when the clone's config does not", async () => {
+    const f = fixture(PLAIN + FORGE)
+    f.git("remote", "add", "origin", bare(f))
+    f.git("push", "-q", "origin", "master")
+    f.git("remote", "set-head", "origin", "master")
+    f.git("checkout", "-q", "-b", "t-a1")
+    f.write(".atelier/config.toml", PLAIN.replace('base_branch = "master"', 'base_branch = "t-a1"'))
+    f.commit("Name this branch the base")
+    const b = await base(f)
+    expect(b).toMatchObject({ branch: "master", namedBy: "forge", anchored: true, forge: "origin" })
+  })
+
+  test("with nothing outside the branches naming it, the base is the checkout's and says it is not anchored", async () => {
+    const f = fixture()
+    expect(await base(f)).toMatchObject({ branch: "master", namedBy: "checkout", anchored: false })
+  })
+
+  test("remotes that name different default branches are refused, not guessed between", async () => {
+    const f = fixture()
+    f.git("branch", "release")
+    for (const [name, head] of [["one", "master"], ["two", "release"]] as const) {
+      f.git("remote", "add", name, bare(f, name))
+      f.git("push", "-q", name, "master", "release")
+      f.git("fetch", "-q", name)
+      f.git("remote", "set-head", name, head)
+    }
+    expect(await refusal(f)).toContain("name different default branches")
+  })
+
+  test("a base whose own configuration names another base is refused", async () => {
+    const f = fixture()
+    f.git("config", "--local", "atelier.base", "release")
+    f.git("checkout", "-q", "-b", "release")
+    f.commit("Release")
+    f.git("checkout", "-q", "master")
+    expect(await refusal(f)).toContain("the base release's own .atelier/config.toml names master as the base")
+  })
+})
+
+describe("the fetched base counts", () => {
+  /** master on the forge is one commit ahead of local master, adding item t-b2. */
+  function ahead(fetch: "remote" | "direct", localHasForge = true) {
+    const f = fixture(localHasForge ? PLAIN + FORGE : PLAIN)
+    f.git("config", "--local", "atelier.base", "master")
+    const path = bare(f)
+    const local = f.git("rev-parse", "master")
+    if (!localHasForge) f.write(".atelier/config.toml", PLAIN + FORGE)
+    f.item("t-b2")
+    const tip = f.commit("Newer on the forge")
+    Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: f.dir })
+    f.git("reset", "-q", "--hard", local)
+    if (fetch === "remote") {
+      f.git("remote", "add", "origin", path)
+      f.git("fetch", "-q", "origin")
+    } else f.git("fetch", "-q", path, "refs/heads/master:refs/remotes/origin/master")
+    return { f, tip }
+  }
+
+  test.each(["remote", "direct"] as const)("a forge tip ahead of the local base is used (fetched by %s)", async (how) => {
+    const { f, tip } = ahead(how)
+    const v = await open(f)
+    expect(v.baseTip).toBe(tip)
+    expect(v.items.some((i) => i.id === "t-b2" && i.base)).toBe(true)
+  })
+
+  test("a local base from before the forge was adopted cannot hide the forge's tip", async () => {
+    const { f, tip } = ahead("direct", false)
+    expect(f.git("show", "master:.atelier/config.toml")).not.toContain("[forge]")
+    expect((await open(f)).baseTip).toBe(tip)
+  })
+
+  test("a local base strictly ahead of the forge's is used", async () => {
+    const { f } = ahead("remote")
+    f.git("merge", "-q", "--ff-only", "origin/master")
+    f.item("t-c3")
+    const mine = f.commit("Ahead locally")
+    expect((await open(f)).baseTip).toBe(mine)
+  })
+})
+
+describe("what cannot be read is refused, never taken for absent", () => {
+  test("a fetched base tip whose commit cannot be read refuses the repository", async () => {
+    const f = fixture(PLAIN + FORGE)
+    f.git("config", "--local", "atelier.base", "master")
+    const path = bare(f)
+    const local = f.git("rev-parse", "master")
+    f.item("t-b2")
+    const tip = f.commit("Newer on the forge")
+    Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: f.dir })
+    f.git("reset", "-q", "--hard", local)
+    f.git("reflog", "expire", "--expire=now", "--all")
+    f.git("fetch", "-q", path, "refs/heads/master:refs/remotes/origin/master")
+    lose(f, tip)
+    expect(f.git("rev-parse", "refs/remotes/origin/master")).toBe(tip)
+    expect(await refusal(f)).toContain(`refs/remotes/origin/master points at ${tip}, which this clone cannot read as a commit`)
+  })
+
+  test("a remote-tracking copy that does not exist is simply absent", async () => {
+    const f = fixture(PLAIN + FORGE)
+    f.git("config", "--local", "atelier.base", "master")
+    expect((await base(f)).tip).toBe(f.git("rev-parse", "master"))
+  })
+
+  test("a base configuration the tree lists but Git cannot read refuses the repository", async () => {
+    const f = fixture()
+    f.git("config", "--local", "atelier.base", "master")
+    f.git("checkout", "-q", "-b", "t-a1")
+    f.write(".atelier/config.toml", PLAIN + "# a readable copy on the branch\n")
+    f.commit("Branch copy")
+    lose(f, f.git("rev-parse", "master:.atelier/config.toml"))
+    expect(await refusal(f)).toContain(".atelier/config.toml at")
+    expect(await refusal(f)).toContain("cannot be read")
+  })
+
+  test("an unreadable configuration on the forge's copy is refused, not read as no forge", async () => {
+    const f = fixture(PLAIN + FORGE)
+    f.git("config", "--local", "atelier.base", "master")
+    const path = bare(f)
+    f.write(".atelier/config.toml", PLAIN + FORGE + "# changed\n")
+    f.commit("Change the configuration")
+    Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: f.dir })
+    f.git("fetch", "-q", path, "refs/heads/master:refs/remotes/origin/master")
+    const blob = f.git("rev-parse", "master:.atelier/config.toml")
+    f.git("reset", "-q", "--hard", "HEAD~1")
+    f.git("reflog", "expire", "--expire=now", "--all")
+    lose(f, blob)
+    expect(await refusal(f)).toContain("cannot be read")
+  })
+})
