@@ -1,0 +1,153 @@
+// Git, read through child processes. Every read names a commit, so what is
+// read never depends on the checkout's files. Asynchronous, so a long-running
+// service can share it.
+import { Effect, Schema as S } from "effect"
+
+export class GitError extends S.TaggedError<GitError>()("GitError", {
+  args: S.Array(S.String),
+  message: S.String,
+}) {}
+
+export interface Ref {
+  /** The full ref name, as `refs/heads/x` or `refs/remotes/origin/x`. */
+  readonly name: string
+  readonly tip: string
+  /** Whether the tip is in the history of the commit the listing was judged by. */
+  readonly merged: boolean
+}
+
+export interface Blob {
+  readonly path: string
+  readonly text: string
+}
+
+const decoder = new TextDecoder()
+
+export class Git {
+  constructor(readonly root: string) {}
+
+  /** Runs git, failing on a non-zero exit. */
+  run(args: readonly string[], input?: string): Effect.Effect<Uint8Array, GitError> {
+    return this.exec(args, input).pipe(
+      Effect.flatMap(({ code, stdout, stderr }) =>
+        code === 0
+          ? Effect.succeed(stdout)
+          : Effect.fail(new GitError({ args: [...args], message: stderr.trim() || `git ${args[0]} exited ${code}` })),
+      ),
+    )
+  }
+
+  text(args: readonly string[], input?: string): Effect.Effect<string, GitError> {
+    return this.run(args, input).pipe(Effect.map((b) => decoder.decode(b)))
+  }
+
+  exec(args: readonly string[], input?: string) {
+    return Effect.tryPromise({
+      try: async () => {
+        const p = Bun.spawn(["git", "-C", this.root, ...args], {
+          stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
+          stdout: "pipe",
+          stderr: "pipe",
+          env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+        })
+        const [stdout, stderr, code] = await Promise.all([
+          new Response(p.stdout).bytes(),
+          new Response(p.stderr).text(),
+          p.exited,
+        ])
+        return { code, stdout, stderr }
+      },
+      catch: (e) => new GitError({ args: [...args], message: e instanceof Error ? e.message : String(e) }),
+    })
+  }
+
+  /** The commit `rev` names, if it names one. */
+  commit(rev: string): Effect.Effect<string | undefined, GitError> {
+    return this.exec(["rev-parse", "--verify", "--quiet", "--end-of-options", `${rev}^{commit}`]).pipe(
+      Effect.map(({ code, stdout }) => (code === 0 ? decoder.decode(stdout).trim() : undefined)),
+    )
+  }
+
+  isAncestor(ancestor: string, of: string): Effect.Effect<boolean, GitError> {
+    return this.exec(["merge-base", "--is-ancestor", ancestor, of]).pipe(
+      Effect.flatMap(({ code, stderr }) =>
+        code === 0
+          ? Effect.succeed(true)
+          : code === 1
+            ? Effect.succeed(false)
+            : Effect.fail(new GitError({ args: ["merge-base", "--is-ancestor"], message: stderr.trim() })),
+      ),
+    )
+  }
+
+  /** Local branches and `remote`'s remote-tracking branches, with whether each is merged into `base`. */
+  refs(remote: string | null, base: string): Effect.Effect<Ref[], GitError> {
+    const patterns = ["refs/heads/", ...(remote ? [`refs/remotes/${remote}/`] : [])]
+    const git = this
+    return Effect.gen(function* () {
+      const merged = new Set(
+        (yield* git.text(["for-each-ref", "--format=%(refname)", `--merged=${base}`, ...patterns]))
+          .split("\n")
+          .filter(Boolean),
+      )
+      const listed = yield* git.text(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", ...patterns])
+      return listed
+        .split("\n")
+        .filter(Boolean)
+        .flatMap((line) => {
+          const [name, tip, symref] = line.split("\0")
+          if (!name || !tip || symref) return []
+          return [{ name, tip, merged: merged.has(name) }]
+        })
+    })
+  }
+
+  /** Record paths under `paths` that `tip` changes since it forked from `base`. */
+  changedSince(base: string, tip: string, paths: readonly string[]): Effect.Effect<string[], GitError> {
+    return this.text(["diff", "--name-only", "-z", "--no-renames", `${base}...${tip}`, "--", ...paths]).pipe(
+      Effect.map((out) => out.split("\0").filter(Boolean)),
+    )
+  }
+
+  /** The text of `path` at `commit`, if it exists. */
+  show(commit: string, path: string): Effect.Effect<string | undefined, GitError> {
+    return this.exec(["show", `${commit}:${path}`]).pipe(
+      Effect.map(({ code, stdout }) => (code === 0 ? decoder.decode(stdout) : undefined)),
+    )
+  }
+
+  /**
+   * Every blob under `paths` at `commit` whose path passes `keep`: one
+   * `ls-tree` and one `cat-file --batch`, however many records there are.
+   */
+  blobs(commit: string, paths: readonly string[], keep: (path: string) => boolean): Effect.Effect<Blob[], GitError> {
+    const git = this
+    return Effect.gen(function* () {
+      const listing = yield* git.text(["ls-tree", "-r", "-z", "--full-tree", commit, "--", ...paths])
+      const rows = listing
+        .split("\0")
+        .filter(Boolean)
+        .flatMap((row) => {
+          const tab = row.indexOf("\t")
+          const [, type, oid] = row.slice(0, tab).split(" ")
+          const path = row.slice(tab + 1)
+          return type === "blob" && oid && keep(path) ? [{ oid, path }] : []
+        })
+      if (!rows.length) return []
+      const data = yield* git.run(["cat-file", "--batch"], rows.map((r) => r.oid + "\n").join(""))
+      let offset = 0
+      const out: Blob[] = []
+      for (const { oid, path } of rows) {
+        const end = data.indexOf(10, offset)
+        const [id, kind, size] = decoder.decode(data.subarray(offset, end)).split(" ")
+        const start = end + 1
+        const stop = start + Number(size)
+        if (id !== oid || kind !== "blob" || data[stop] !== 10)
+          return yield* new GitError({ args: ["cat-file", "--batch"], message: `unexpected response for ${path}` })
+        out.push({ path, text: decoder.decode(data.subarray(start, stop)) })
+        offset = stop + 1
+      }
+      return out
+    })
+  }
+}

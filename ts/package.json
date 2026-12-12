@@ -1,0 +1,16 @@
+{
+  "name": "atelier-ts",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "test": "bun test",
+    "build": "bun run --cwd packages/cli build"
+  },
+  "devDependencies": {
+    "effect": "4.2.1",
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  }
+}

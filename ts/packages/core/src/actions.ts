@@ -1,0 +1,295 @@
+// What a thread would do next on an item and what stands in its way. Ported
+// from crates/atelier-core/src/actions.rs (`next`, `unmet`) and conditional.rs,
+// for reading: the record alone, with no checkout.
+import { type ItemFacts, waitsOnLead, answer, chain } from "./findings.ts"
+import { type Finding, type FindingName, type ItemStatus, type MissionStatus, findingKey, sameFinding, sameReview } from "./records.ts"
+import type { ReviewFile } from "./findings.ts"
+
+export type Action =
+  | "start"
+  | "take over"
+  | "submit"
+  | "review"
+  | "verdict changes"
+  | "verdict approve"
+  | "merge"
+
+/** The command each action runs, after `atelier`. */
+export const COMMAND: Record<Action, string> = {
+  start: "start",
+  "take over": "start",
+  submit: "submit",
+  review: "review",
+  "verdict changes": "verdict changes",
+  "verdict approve": "verdict approve",
+  merge: "merge",
+}
+
+export const STARTED: readonly ItemStatus[] = ["building", "in_review", "changes_requested", "approved"]
+/** From this round, changes requested go to the mission's lead before another round. */
+export const ROUND_CAP = 3
+
+/** Who can resolve a condition: a role's next step, or a decision someone owes. */
+export type Resolver = "implementer" | "reviewer" | "lead" | "human" | "blocker" | "planner"
+
+/**
+ * A condition of an action that does not hold. `decision` marks one that waits
+ * on someone's judgment rather than on work: a question to the lead or the
+ * human, or a rebuttal the next reviewer judges.
+ */
+export type Condition = { readonly resolver: Resolver; readonly decision: boolean; readonly message: string } & (
+  | { readonly kind: "blocked"; readonly id: string; readonly status: ItemStatus | null }
+  | { readonly kind: "mission not open"; readonly id: string; readonly status: MissionStatus | null }
+  | { readonly kind: "branch exists" }
+  | { readonly kind: "no branch" }
+  | { readonly kind: "unticked"; readonly text: string }
+  | { readonly kind: "no report" }
+  | { readonly kind: "no response"; readonly finding: string; readonly title: string; readonly rebutted: boolean }
+  | { readonly kind: "former implementer" }
+  | { readonly kind: "decided"; readonly finding: string }
+  | { readonly kind: "no open finding" }
+  | { readonly kind: "open finding"; readonly finding: string; readonly title: string }
+  | { readonly kind: "unfixed"; readonly finding: string; readonly title: string; readonly why: "no response" | "conflicting" }
+  | { readonly kind: "condition rebutted"; readonly finding: string; readonly title: string }
+  | { readonly kind: "waits on lead"; readonly finding: string; readonly title: string; readonly reason: string }
+  | { readonly kind: "no approval" }
+  | { readonly kind: "malformed response"; readonly message: string }
+)
+
+const c = {
+  blocked: (id: string, status: ItemStatus | null): Condition => ({
+    kind: "blocked",
+    id,
+    status,
+    resolver: "blocker",
+    decision: false,
+    message: `blocked by ${id}, which is ${status === null ? "not found" : status.replace("_", " ")}`,
+  }),
+  missionNotOpen: (id: string, status: MissionStatus | null): Condition => ({
+    kind: "mission not open",
+    id,
+    status,
+    resolver: "planner",
+    decision: false,
+    message:
+      status === null
+        ? `its mission ${id} is not on the base`
+        : status === "draft"
+          ? `its mission ${id} is a draft, which is proposed`
+          : `its mission ${id} is ${status}`,
+  }),
+  openFinding: (f: Finding, kind: "open finding" | "no response", rebutted = false): Condition =>
+    kind === "open finding"
+      ? { kind, finding: findingKey(f.name), title: f.title, resolver: "reviewer", decision: false, message: `fix-now finding ${findingKey(f.name)} is open: ${f.title}` }
+      : {
+          kind,
+          finding: findingKey(f.name),
+          title: f.title,
+          rebutted,
+          resolver: "implementer",
+          decision: false,
+          message: `finding ${findingKey(f.name)} has no response${rebutted ? " (a rebuttal of it was kept)" : ""}: ${f.title}`,
+        },
+  waitsOnLead: (f: Finding, reason: string): Condition => ({
+    kind: "waits on lead",
+    finding: findingKey(f.name),
+    title: f.title,
+    reason,
+    resolver: "lead",
+    decision: true,
+    message: `finding ${findingKey(f.name)} was not built and waits on the lead: ${reason}`,
+  }),
+  malformed: (message: string): Condition => ({ kind: "malformed response", message, resolver: "implementer", decision: false }),
+}
+
+/** What an action is checked against. */
+export interface Facts {
+  readonly item: ItemFacts
+  /** Whether a branch named for the item exists, local or remote-tracking. */
+  readonly branch: boolean
+  readonly blockers: readonly { readonly id: string; readonly status: ItemStatus | null }[]
+  /** The item's mission, with its status as counted; status null when not found. */
+  readonly mission: { readonly id: string; readonly status: MissionStatus | null } | null
+  readonly lead: string | null
+  readonly caller: string
+}
+
+export const holder = (f: Facts) => f.item.item.implementers.at(-1) ?? null
+export const holds = (f: Facts) => holder(f) === f.caller
+const isLead = (f: Facts) => f.lead !== null && f.lead === f.caller
+
+/** The round an item is in, and its review file while no verdict ended it. */
+export function round(f: Facts): { number: number; review: ReviewFile | undefined } {
+  const reviews = f.item.dir.reviews
+  const latest = reviews.length ? Math.max(...reviews.map((r) => r.name.round)) : 0
+  const open = reviews.filter((r) => r.name.round === latest)
+  const ended = open.some((r) => r.review.verdict !== null)
+  if (!open.length || ended) return { number: latest + 1, review: undefined }
+  return { number: latest, review: open.find((r) => r.review.reviewers.at(-1) === f.caller) ?? open[0] }
+}
+
+/** The round's review file, while in review and the caller holds it. */
+export function reviewing(f: Facts): ReviewFile | undefined {
+  if (f.item.item.status !== "in_review") return undefined
+  const r = round(f).review
+  return r && r.review.reviewers.at(-1) === f.caller ? r : undefined
+}
+
+/** The last review of the item the caller held. */
+export function reviewed(f: Facts): ReviewFile | undefined {
+  const mine = f.item.dir.reviews.filter((r) => r.review.reviewers.includes(f.caller))
+  return mine.sort((a, b) => a.name.round - b.name.round).at(-1)
+}
+
+function blocksVerdict(f: Facts, finding: Finding): boolean {
+  return f.item.isOpen(finding) && waitsOnLead(finding.name, f.item.findings, f.item.responses) === undefined
+}
+
+/** What an approved item still needs from its record: each open condition of a conditional approval. */
+export function approvedRequirements(f: Facts): Condition[] {
+  return f.item.terms().flatMap(({ finding, answer }): Condition[] => {
+    const key = findingKey(finding.name)
+    switch (answer.kind) {
+      case "fixed":
+        return []
+      case "not built":
+        return [c.waitsOnLead(finding, answer.reason)]
+      case "none":
+      case "conflicting":
+        return [
+          {
+            kind: "unfixed",
+            finding: key,
+            title: finding.title,
+            why: answer.kind === "none" ? "no response" : "conflicting",
+            resolver: "implementer",
+            decision: false,
+            message:
+              answer.kind === "none"
+                ? `condition ${key} has no fix yet: ${finding.title}`
+                : `condition ${key} has responses that disagree: ${finding.title}`,
+          },
+        ]
+      case "rebutted":
+        return [
+          {
+            kind: "condition rebutted",
+            finding: key,
+            title: finding.title,
+            resolver: "reviewer",
+            decision: true,
+            message: `condition ${key} was rebutted, so another round judges it: ${finding.title}`,
+          },
+        ]
+    }
+  })
+}
+
+const requiresResubmit = (x: Condition) => x.kind === "unticked" || x.kind === "condition rebutted"
+
+/** The action the caller would run next on the item, if any. */
+export function next(f: Facts): Action | null {
+  const status = f.item.item.status
+  if (status === "open") return "start"
+  if (!STARTED.includes(status)) return null
+  const file = reviewing(f)
+  if (file) {
+    const open = f.item.findings.some((x) => sameReview(x.name.review, file.name) && blocksVerdict(f, x))
+    return open ? "verdict changes" : "verdict approve"
+  }
+  if (!holds(f)) {
+    if (status === "approved" && isLead(f)) return "merge"
+    const implemented = f.item.item.implementers.includes(f.caller)
+    if (status === "in_review" && !implemented) return "review"
+    return reviewed(f) ? null : "take over"
+  }
+  switch (status) {
+    case "approved":
+      return approvedRequirements(f).some(requiresResubmit) ? "submit" : "merge"
+    case "in_review":
+      return null
+    default:
+      return "submit"
+  }
+}
+
+function missionDropped(f: Facts): Condition[] {
+  return f.mission?.status === "dropped" ? [c.missionNotOpen(f.mission.id, "dropped")] : []
+}
+
+function malformed(f: Facts): Condition[] {
+  return f.item.malformedResponses().map(c.malformed)
+}
+
+/** The conditions of `action` that do not hold, as the record shows them. */
+export function unmet(action: Action, f: Facts): Condition[] {
+  const item = f.item
+  const out: Condition[] = []
+  switch (action) {
+    case "start": {
+      for (const b of f.blockers) if (b.status !== "done") out.push(c.blocked(b.id, b.status))
+      if (f.mission && (f.mission.status === null || f.mission.status === "draft" || f.mission.status === "dropped"))
+        out.push(c.missionNotOpen(f.mission.id, f.mission.status))
+      if (f.branch) out.push({ kind: "branch exists", resolver: "implementer", decision: false, message: "a branch named for it exists" })
+      return out
+    }
+    case "take over":
+      if (!f.branch) out.push({ kind: "no branch", resolver: "implementer", decision: false, message: "no branch named for it exists" })
+      return [...out, ...missionDropped(f)]
+    case "submit": {
+      for (const check of item.checklist())
+        if (!check.ticked) out.push({ kind: "unticked", text: check.text, resolver: "implementer", decision: false, message: `unticked: ${check.text}` })
+      if (!item.reportWritten()) out.push({ kind: "no report", resolver: "implementer", decision: false, message: "the Report is not written" })
+      out.push(...malformed(f))
+      const rebutted = (name: FindingName) => item.responses.some((r) => r.kind === "rebutted" && sameFinding(r.finding, name))
+      for (const finding of item.openFindings()) {
+        if (answer(finding.name, item.findings, item.responses)) continue
+        const carried = chain(finding.name, item.findings).slice(1)
+        out.push(c.openFinding(finding, "no response", carried.some((x) => rebutted(x.name))))
+      }
+      return out
+    }
+    case "review":
+      if (item.item.implementers.includes(f.caller))
+        out.push({ kind: "former implementer", resolver: "reviewer", decision: false, message: "you have implemented it, so you cannot review it" })
+      return out
+    case "verdict changes":
+    case "verdict approve": {
+      const file = reviewing(f)
+      if (!file) return out
+      out.push(...malformed(f))
+      const seen = item.findings.filter((x) => sameReview(x.name.review, file.name) || x.name.review.round < file.name.round)
+      for (const x of seen) {
+        if (!sameReview(x.name.review, file.name)) continue
+        const settled = (name: FindingName) =>
+          item.decisions.some((d) => sameFinding(d.finding, name) && d.outcome !== null) ||
+          seen.some((y) => sameFinding(y.name, name) && y.decided !== null)
+        if (x.decided !== null || (x.was && settled(x.was)))
+          out.push({ kind: "decided", finding: findingKey(x.name), resolver: "reviewer", decision: false, message: `finding ${findingKey(x.name)} carries a legacy decision` })
+      }
+      const open = seen.filter((x) => blocksVerdict(f, x))
+      if (action === "verdict changes") {
+        if (!open.some((x) => sameReview(x.name.review, file.name)))
+          out.push({ kind: "no open finding", resolver: "reviewer", decision: false, message: "your review has no open fix-now finding" })
+      } else out.push(...open.map((x) => c.openFinding(x, "open finding")))
+      return out
+    }
+    case "merge": {
+      out.push(...malformed(f), ...missionDropped(f))
+      for (const { finding, reason } of item.notBuilt()) out.push(c.waitsOnLead(finding, reason))
+      if (!item.approval()) out.push({ kind: "no approval", resolver: "reviewer", decision: false, message: "no review of the latest round approves it" })
+      for (const x of approvedRequirements(f)) if (!out.some((y) => JSON.stringify(y) === JSON.stringify(x))) out.push(x)
+      return out
+    }
+  }
+}
+
+/** For a started item another thread holds: what its holder's next action needs. */
+export function needs(f: Facts): Condition[] {
+  if (holds(f) && f.item.item.status === "approved") return approvedRequirements(f)
+  const h = holder(f)
+  if (!h || holds(f) || !STARTED.includes(f.item.item.status)) return []
+  const theirs: Facts = { ...f, caller: h }
+  const action = next(theirs)
+  return action ? unmet(action, theirs) : malformed(f)
+}
