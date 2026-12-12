@@ -605,9 +605,14 @@ way; and one holding work no commit has: a changed or new file, an ignored
 local file such as `.env`, or a file Git skips checking. Ignored build output
 (`target/`, `node_modules/`, `dist/` and the like) goes with its checkout. A
 tracked file that is only missing is not unsaved, since its commit holds it.
-Just before each removal the checkout's commit and branch, its processes and
-its files are read again, and Git's own removal is not forced unless files
-are missing. A branch goes only while no checkout has it out or a rebase or
+Just before each removal one function reads the checkout a last time (its
+registration, commit and branch, lock, processes, Git operation and files)
+and returns either the reason to keep it or the whole instruction to remove
+it, force flag included. The removal uses nothing else, and nothing decides
+from an earlier read. Git's removal is forced only when tracked files are
+missing and nothing is untracked or modified; any untracked or modified file
+keeps the checkout. Between that read and Git's own removal there is still a
+window of a few milliseconds in which a process can write into the checkout. A branch goes only while no checkout has it out or a rebase or
 bisect holds it, and only at the tip judged.
 
 After a merge, `merge` deletes every other landed Atelier branch that no
@@ -629,7 +634,25 @@ registered is kept, since nothing says what in it is saved. Only these
 registrations are dropped when their directory is gone: a user's checkout on
 a disk that is not mounted stays registered. `bun test/controls.ts`, from
 `packages/delivery`, removes each guard of `setup` and `prune` in turn and
-fails unless a test fails without it.
+fails unless a test fails without it. It takes about nine minutes, so CI does
+not run it: run it by hand after changing `setup.ts`, `worktrees.ts` or
+`prune.ts`, with `ATELIER_BASELINE` set to an installed Rust `atelier` for the
+parity tests.
+
+Four choices differ from the Rust tool on purpose, each the more cautious:
+
+- A checkout whose only change is missing tracked files counts as holding
+  nothing unsaved, since its commit holds them, so a removal killed part way
+  can be finished. Any untracked or modified file still keeps it.
+- A checkout a process on this host is using is kept.
+- `prune --apply` refuses when the base is not anchored, that is, when only
+  the checkout's own configuration names it.
+- In a killed merge's checkout, a commit that only HEAD's reflog reaches keeps
+  the checkout. In a user's checkout it does not, as in the Rust tool.
+
+The sweep of killed merges' checkouts also no longer runs a repository-wide
+`git worktree prune` or forces a removal by default, and `prune` keeps the
+private checkouts other commands make in the Git directory.
 
 ## Guidance and extensions
 

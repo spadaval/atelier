@@ -253,30 +253,42 @@ export function stranded(path: string): Effect.Effect<string[], GitError> {
 }
 
 /**
- * Why the merge checkout `w`, which a killed merge left, must be kept, or
- * undefined when nothing in it is unsaved. Run under the merge lock, so no
+ * The final word on one checkout, from one read of it: why it stays, or the
+ * whole instruction to remove it. A removal uses this and nothing else, so
+ * no earlier read can authorize it. `force` is 1 only when tracked files are
+ * missing and that same read found nothing unsaved, and 2 only for Git's own
+ * `initializing` lock.
+ */
+export type Final = { readonly kept: string } | { readonly force: 0 | 1 | 2 }
+
+/**
+ * Judges the merge checkout at `path`, which a killed merge left, from its
+ * registration and contents as they are now. Run under the merge lock, so no
  * live merge owns it. Git marks a checkout it is still creating as locked
  * `initializing`; any other lock was put there by someone and is respected.
  * A checkout inside which one of `protect` lies (the command's own directory
  * and repository) is kept.
  */
-export function leftoverHeld(w: Checkout, protect: readonly string[] = []): Effect.Effect<string | undefined, GitError> {
+export function judgeLeftover(git: Git, path: string, common: string, protect: readonly string[] = []): Effect.Effect<Final, GitError> {
   return Effect.gen(function* () {
-    if (protect.some((p) => within(p, w.path) || within(p, real(w.path) ?? w.path))) return "current checkout"
-    if (w.locked !== null && w.locked !== "initializing") return `locked${w.locked ? ` (${w.locked})` : ""}`
-    if (!isDir(w.path)) return undefined
+    const w = (yield* checkouts(git)).find((x) => x.path === path)
+    if (!w || !isMergeCheckout(w, common)) return { kept: "its registration changed while it was judged" }
+    if (protect.some((p) => within(p, w.path) || within(p, real(w.path) ?? w.path))) return { kept: "current checkout" }
+    if (w.locked !== null && w.locked !== "initializing") return { kept: `locked${w.locked ? ` (${w.locked})` : ""}` }
+    const lockForce = w.locked === "initializing" ? 2 : 0
+    if (!isDir(w.path)) return { force: lockForce }
     const g = new Git(w.path)
     const top = yield* g.exec(["rev-parse", "--show-toplevel"])
-    if (top.code !== 0 || real(new TextDecoder().decode(top.stdout).trim()) !== real(w.path)) return "its link to the repository is gone, so Git cannot say what in it is saved"
+    if (top.code !== 0 || real(new TextDecoder().decode(top.stdout).trim()) !== real(w.path)) return { kept: "its link to the repository is gone, so Git cannot say what in it is saved" }
     const busy = inUse(w.path)
-    if (busy) return busy
+    if (busy) return { kept: busy }
     const op = yield* operationUnderWay(w.path)
-    if (op) return `a Git operation is under way there (${op})`
+    if (op) return { kept: `a Git operation is under way there (${op})` }
     const only = yield* stranded(w.path)
-    if (only.length) return `it holds ${only.length === 1 ? "a commit" : `${only.length} commits`} no branch has (${only.map((c) => c.slice(0, 12)).join(", ")})`
+    if (only.length) return { kept: `it holds ${only.length === 1 ? "a commit" : `${only.length} commits`} no branch has (${only.map((c) => c.slice(0, 12)).join(", ")})` }
     const d = yield* dirt(w.path)
-    if (d.unsaved.length) return d.unsaved.join(", ")
-    return undefined
+    if (d.unsaved.length) return { kept: d.unsaved.join(", ") }
+    return { force: lockForce || (d.missing.length ? 1 : 0) }
   })
 }
 
@@ -285,15 +297,11 @@ export function removeCheckout(git: Git, path: string, force: 0 | 1 | 2 = 0): Ef
   return git.run(["worktree", "remove", ...Array<string>(force).fill("--force"), "--", path]).pipe(Effect.asVoid)
 }
 
-/** One checkout a killed merge left, with why it stays or, when it may go, how hard Git must be told. */
-export interface Leftover {
-  readonly path: string
-  readonly kept?: string
-  readonly force: 0 | 1 | 2
-}
+/** One checkout a killed merge left, with its judgment. */
+export type Leftover = { readonly path: string } & Final
 
 /**
- * The merge checkouts killed merges left, each judged by `leftoverHeld`. A
+ * The merge checkouts killed merges left, each judged by `judgeLeftover`. A
  * directory with a merge checkout's name that Git has not registered is
  * kept: nothing tells what in it is saved.
  */
@@ -301,22 +309,13 @@ export function leftovers(git: Git, common: string, protect: readonly string[]):
   return Effect.gen(function* () {
     const out: Leftover[] = []
     const all = yield* checkouts(git)
-    for (const w of all) {
-      if (!isMergeCheckout(w, common)) continue
-      const kept = yield* leftoverHeld(w, protect)
-      if (kept) {
-        out.push({ path: w.path, kept, force: 0 })
-        continue
-      }
-      const d = isDir(w.path) ? yield* dirt(w.path) : { missing: [] }
-      out.push({ path: w.path, force: w.locked === "initializing" ? 2 : d.missing.length ? 1 : 0 })
-    }
+    for (const w of all) if (isMergeCheckout(w, common)) out.push({ path: w.path, ...(yield* judgeLeftover(git, w.path, common, protect)) })
     const registered = new Set(all.map((w) => w.path))
     if (existsSync(common))
       for (const name of readdirSync(common)) {
         const path = join(common, name)
         if (registered.has(path) || !isMergeCheckout({ path, head: null, branch: null, detached: true, locked: null, prunable: null }, common)) continue
-        out.push({ path, kept: "Git has not registered it, so nothing says what in it is saved", force: 0 })
+        out.push({ path, kept: "Git has not registered it, so nothing says what in it is saved" })
       }
     return out
   })
@@ -325,12 +324,13 @@ export function leftovers(git: Git, common: string, protect: readonly string[]):
 /**
  * Removes the merge checkouts that killed merges left, each only when nothing
  * in it is unsaved, and says which it kept and why. Run under the merge lock.
- * Each candidate is judged again from its current registration just before
- * it goes, since someone may have started recovering it while the others
- * were judged; the force Git is given comes from that fresh judgment. Only
- * these registrations are touched: a user's checkout whose directory is gone,
- * as on a disk that is not mounted, stays registered. `protect` holds the
- * command's own directory and repository (default: the process's).
+ * Each candidate is judged again by `judgeLeftover` just before it goes, since
+ * someone may have started recovering it while the others were judged, and
+ * Git is told exactly what that last judgment says. A window of a few Git
+ * commands remains between that read and Git's removal. Only these
+ * registrations are touched: a user's checkout whose directory is gone, as on
+ * a disk that is not mounted, stays registered. `protect` holds the command's
+ * own directory and repository (default: the process's).
  */
 export function sweep(git: Git, common: string, protect: readonly string[] = [real(process.cwd()) ?? process.cwd()], beforeRemove?: (path: string) => void): Effect.Effect<string[], GitError> {
   return Effect.gen(function* () {
@@ -338,23 +338,17 @@ export function sweep(git: Git, common: string, protect: readonly string[] = [re
     const guard = [...protect, real(git.root) ?? git.root]
     const kept = (path: string, why: string) => said.push(`Kept ${path}, which a killed merge left: ${why}. Remove it by hand once nothing there is wanted.`)
     for (const l of yield* leftovers(git, common, guard)) {
-      if (l.kept) {
+      if ("kept" in l) {
         kept(l.path, l.kept)
         continue
       }
       beforeRemove?.(l.path)
-      const w = (yield* checkouts(git)).find((x) => x.path === l.path)
-      if (!w || !isMergeCheckout(w, common)) {
-        kept(l.path, "its registration changed while the others were judged")
+      const last = yield* judgeLeftover(git, l.path, common, guard)
+      if ("kept" in last) {
+        kept(l.path, last.kept)
         continue
       }
-      const why = yield* leftoverHeld(w, guard)
-      if (why) {
-        kept(l.path, why)
-        continue
-      }
-      const d = isDir(w.path) ? yield* dirt(w.path) : { missing: [] }
-      yield* removeCheckout(git, w.path, w.locked === "initializing" ? 2 : d.missing.length ? 1 : 0)
+      yield* removeCheckout(git, l.path, last.force)
       said.push(`Removed ${l.path}, which a killed merge left.`)
     }
     return said

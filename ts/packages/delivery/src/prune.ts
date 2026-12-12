@@ -18,7 +18,7 @@ import { Effect } from "effect"
 import { ConfigError, Git, GitError, type RepositoryView, named, openRepository, statusOnBase } from "@atelier/core"
 import { commonDir } from "./checks.ts"
 import { Locked, withLock } from "./lock.ts"
-import { type Checkout, checkouts, dirt, inUse, isDir, isMergeCheckout, leftovers, operationUnderWay, processesIn, real, removeCheckout, reservedBranches, sweep, within } from "./worktrees.ts"
+import { type Checkout, type Final, checkouts, dirt, isDir, isMergeCheckout, leftovers, operationUnderWay, processesIn, real, removeCheckout, reservedBranches, sweep, within } from "./worktrees.ts"
 
 export interface PruneOptions {
   /** Remove what the preview lists; otherwise change nothing. */
@@ -138,10 +138,12 @@ function protectedPlace(path: string, home: string | undefined): boolean {
 }
 
 /**
- * Why the user checkout `w` must be kept, or undefined when it is a clean
- * checkout of landed work that may go, with the tracked files it is missing.
+ * The final word on the user checkout `w`, from one read of it (`Final`):
+ * why it stays, or the instruction to remove it, `--force` only for tracked
+ * files that are missing when nothing else is unsaved. `using` is the
+ * processes working in each checkout, read for this judgment.
  */
-function judge(e: Evidence, w: Checkout, main: boolean): Effect.Effect<{ kept: string } | { missing: number }, GitError> {
+function judge(e: Evidence, w: Checkout, main: boolean, using: Map<string, number[]> | undefined): Effect.Effect<Final, GitError> {
   return Effect.gen(function* () {
     if (main) return { kept: "main checkout" }
     if ((e.root !== undefined && w.path === e.root) || (e.invoking !== undefined && within(e.invoking, w.path))) return { kept: "current checkout" }
@@ -158,37 +160,30 @@ function judge(e: Evidence, w: Checkout, main: boolean): Effect.Effect<{ kept: s
       const b = e.branches.get(w.branch)
       if (!b?.landed || b.tip !== w.head) return { kept: `branch ${w.branch} has no landing evidence` }
     } else if (!w.detached || !w.head || !(yield* e.git.isAncestor(w.head, e.view.baseTip))) return { kept: "HEAD is outside the base history" }
-    if (!e.using) return { kept: "this host cannot tell whether a process is using it" }
-    const pids = e.using.get(w.path)
+    if (!using) return { kept: "this host cannot tell whether a process is using it" }
+    const pids = using.get(w.path)
     if (pids?.length) return { kept: `in use by process ${pids.slice(0, 3).join(", ")}${pids.length > 3 ? " and others" : ""}` }
     const op = yield* operationUnderWay(w.path)
     if (op) return { kept: `Git operation in progress (${op})` }
     const d = yield* dirt(w.path)
     if (d.unsaved.length) return { kept: d.unsaved.join(", ") }
-    return { missing: d.missing.length }
+    return { force: d.missing.length ? 1 : 0 }
   })
 }
 
 /**
- * Removes the checkout `w` once it is still as judged: the same commit and
- * branch, no process in it, and still nothing unsaved. Git's own removal is
- * not forced, so it refuses a file that appears meanwhile; it is forced only
- * to take a checkout whose tracked files are partly gone, as a killed removal
- * leaves it, whose content the commit holds.
+ * Judges the checkout at `w.path` once more, from its registration, its
+ * processes and its files as they are now, just before it is removed: the
+ * last judgment, which alone says whether and how it goes. It must still be
+ * at the commit and branch first judged. A window of a few Git commands
+ * remains between this read and Git's removal.
  */
-function remove(e: Evidence, w: Checkout): Effect.Effect<string | undefined, GitError> {
+function last(e: Evidence, w: Checkout, main: boolean): Effect.Effect<Final, GitError> {
   return Effect.gen(function* () {
-    const g = new Git(w.path)
-    const head = (yield* g.exec(["rev-parse", "--verify", "-q", "HEAD"])).stdout
-    const branch = (yield* g.exec(["symbolic-ref", "-q", "--short", "HEAD"])).stdout
-    const dec = (b: Uint8Array) => new TextDecoder().decode(b).trim()
-    if (dec(head) !== (w.head ?? "") || (dec(branch) || null) !== w.branch) return "checkout moved during inspection"
-    const busy = inUse(w.path)
-    if (busy) return busy
-    const d = yield* dirt(w.path)
-    if (d.unsaved.length) return d.unsaved.join(", ")
-    yield* removeCheckout(e.git, w.path, d.missing.length ? 1 : 0)
-    return undefined
+    const now = (yield* checkouts(e.git)).find((x) => x.path === w.path)
+    if (!now) return { kept: "its registration changed during inspection" }
+    if (now.head !== w.head || now.branch !== w.branch) return { kept: "checkout moved during inspection" }
+    return yield* judge(e, now, main, processesIn([w.path]))
   })
 }
 
@@ -215,17 +210,23 @@ function inventory(dir: string, options: PruneOptions, apply: boolean) {
     if (apply) lines.push(...(yield* sweep(e.git, e.common, protect, options.beforeRemove)))
     else
       for (const l of yield* leftovers(e.git, e.common, protect)) {
-        worktrees.push({ path: l.path, removed: !l.kept, ...(l.kept ? { kept: l.kept } : {}) })
-        lines.push(l.kept ? `Keep worktree ${l.path}, which a killed merge left: ${l.kept}.` : `Would remove worktree ${l.path}, which a killed merge left.`)
+        const kept = "kept" in l ? l.kept : undefined
+        worktrees.push({ path: l.path, removed: !kept, ...(kept ? { kept } : {}) })
+        lines.push(kept ? `Keep worktree ${l.path}, which a killed merge left: ${kept}.` : `Would remove worktree ${l.path}, which a killed merge left.`)
       }
 
     for (const [i, w] of trees.entries()) {
       if (isMergeCheckout(w, e.common)) continue
-      const judged = yield* judge(e, w, i === 0).pipe(Effect.catch((x) => Effect.succeed({ kept: failure(x) })))
+      const judged: Final = yield* judge(e, w, i === 0, e.using).pipe(Effect.catch((x) => Effect.succeed({ kept: failure(x) })))
       let kept = "kept" in judged ? judged.kept : undefined
       if (!kept && apply) {
         options.beforeRemove?.(w.path)
-        kept = yield* remove(e, w).pipe(Effect.catch((x) => Effect.succeed(failure(x))))
+        const final: Final = yield* last(e, w, i === 0).pipe(Effect.catch((x) => Effect.succeed({ kept: failure(x) })))
+        if ("kept" in final) kept = final.kept
+        else kept = yield* removeCheckout(e.git, w.path, final.force).pipe(
+          Effect.as(undefined),
+          Effect.catch((x) => Effect.succeed(failure(x))),
+        )
       }
       if (kept) {
         if (w.branch) held.add(w.branch)

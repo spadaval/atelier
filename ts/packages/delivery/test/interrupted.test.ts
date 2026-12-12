@@ -255,6 +255,43 @@ describe("a checkout Git never finished making", () => {
     expect(existsSync(clean)).toBe(false)
   })
 
+  test("the last read alone decides: an ignored file, or a missing tracked file beside untracked work, keeps a leftover and is never forced away", async () => {
+    const f = new Fixture()
+    f.write(".gitignore", ".env\n").write("saved.txt", "saved\n").commit("Ignore .env")
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    const dir = common(f.dir)
+    const [env, mixed, missing] = [4300, 4301, 4302].map((n) => join(dir, `atelier-next-merge-${n}`)) as [string, string, string]
+    for (const p of [env, mixed, missing]) f.git("worktree", "add", "-q", "--detach", p, "master")
+    const meanwhile = (path: string) => {
+      if (path === env) writeFileSync(join(env, ".env"), "RECOVERY=unsaved\n")
+      if (path === mixed) {
+        rmSync(join(mixed, "saved.txt"))
+        writeFileSync(join(mixed, "recovery.txt"), "recovery\n")
+      }
+      if (path === missing) rmSync(join(missing, "saved.txt"))
+    }
+    const said = await run(sweep(new Git(f.dir), dir, [f.dir], meanwhile))
+    expect(said).toContain(`Kept ${env}, which a killed merge left: ignored local file .env. Remove it by hand once nothing there is wanted.`)
+    expect(said).toContain(`Kept ${mixed}, which a killed merge left: untracked recovery.txt. Remove it by hand once nothing there is wanted.`)
+    expect(readFileSync(join(env, ".env"), "utf8")).toBe("RECOVERY=unsaved\n")
+    expect(readFileSync(join(mixed, "recovery.txt"), "utf8")).toBe("recovery\n")
+    // Only missing tracked files, whose content the commit holds: forced away.
+    expect(said).toContain(`Removed ${missing}, which a killed merge left.`)
+    expect(existsSync(missing)).toBe(false)
+  })
+
+  test("a leftover someone switched to a branch after it was judged is kept", async () => {
+    const f = new Fixture()
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    const left = join(common(f.dir), "atelier-next-merge-4310")
+    f.git("worktree", "add", "-q", "--detach", left, "master")
+    const said = await run(sweep(new Git(f.dir), common(f.dir), [f.dir], (path) => path === left && gitIn(left, "switch", "-q", "-c", "rescue")))
+    expect(said[0]).toBe(`Kept ${left}, which a killed merge left: its registration changed while it was judged. Remove it by hand once nothing there is wanted.`)
+    expect(existsSync(left)).toBe(true)
+  })
+
   test("prune --apply judges a leftover again before removing it", async () => {
     const f = new Fixture()
     f.write(".gitignore", ".env\n").commit("Ignore .env")
@@ -313,6 +350,23 @@ describe("a removal killed part way", () => {
     const p = await run(prune(c.dir, { apply: true, home }))
     expect(p.worktrees.find((w) => w.path === wt)?.kept).toBe("uncommitted src/two.txt")
     expect(readFileSync(join(wt, "src/two.txt"), "utf8")).toBe("changed\n")
+  })
+
+  test("a missing tracked file and untracked work appearing just before the removal keep it", async () => {
+    const { c, wt, home } = landed()
+    const p = await run(
+      prune(c.dir, {
+        apply: true,
+        home,
+        beforeRemove: (path) => {
+          if (path !== wt) return
+          rmSync(join(wt, "src/one.txt"))
+          writeFileSync(join(wt, "recovery.txt"), "recovery\n")
+        },
+      }),
+    )
+    expect(p.worktrees.find((w) => w.path === wt)?.kept).toBe("untracked recovery.txt")
+    expect(readFileSync(join(wt, "recovery.txt"), "utf8")).toBe("recovery\n")
   })
 
   test("one whose link to the repository is already gone is kept, since nothing says what in it is saved", async () => {
