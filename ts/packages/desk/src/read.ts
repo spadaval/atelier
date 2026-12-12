@@ -484,9 +484,10 @@ export async function planChanges(r: Repo, only?: string): Promise<PlanChanged[]
       const base = await missionAt(r, fork, id)
       const onBase = base !== undefined && base.mission.status !== "draft"
       const record = await missionAt(r, head, id)
-      const diff = await run(planDiff(r.s, id, fork, head))
+      // While the plan is not agreed its items are part of it, as Rust's plan_diff counts them.
+      const changed = await standingChanged(r, id, fork, head, !onBase)
       const agrees = !onBase && base !== undefined && record !== undefined && record.mission.status !== "draft"
-      if (!diff.sections.length && !diff.files.length && !agrees) continue
+      if (!changed.length && !agrees) continue
       if (!record || record.mission.status === "dropped") continue
       const refused = refusal(r, name, id, onBase)
       let st: CorePlanStanding
@@ -969,12 +970,14 @@ export const T3_UNCONFIGURED: Api.T3State = {
 
 /**
  * The records of the repository that do not read, as one line, or null when
- * every one reads; with `id`, only that record's. Core leaves such a record
+ * every one reads; with `id`, only that record's. Core's problems hold
+ * front matter and bodies (findings, responses, decisions) that do not
+ * read. Core leaves such a record
  * out of every view, so the Desk says so where the Rust service did: as the
  * repository's error in each list, and as the error of the record's page.
  */
 export function problems(r: Repo, id?: string): string | null {
-  const found = r.s.view.problems.filter((p) => id === undefined || p.file.includes(`/${id}/`))
+  const found = r.s.work.problems.filter((p) => id === undefined || p.file.includes(`/${id}/`))
   if (!found.length) return null
   return `${found.length === 1 ? "A record does not read" : `${found.length} records do not read`}: ${found.map((p) => `${p.file}: ${p.field}: ${p.message}`).join("; ")}`
 }

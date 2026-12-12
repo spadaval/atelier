@@ -39,6 +39,7 @@ async function get(d: Desk, path: string, init: RequestInit & { host?: string } 
   return { status: r.status, body, headers: r.headers }
 }
 
+const name = (f: Fixture) => basename(f.dir)
 const ticked = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\nIt works.\n"
 
 /** A repository with a mission of two items, one of them in review with a review asking for changes, and an item waiting on a human. */
@@ -51,7 +52,7 @@ function project(): Fixture {
     .commit("Plan t-m1")
   f.git("checkout", "-q", "-b", "t-a1")
   f.item("t-a1", { mission: "t-m1", status: "in_review", implementers: ["impl"], body: ticked }).commit("Submit t-a1")
-  f.review("t-a1", "1-r1vw", { round: 1, reviewer: "rev", verdict: "changes", body: "## Summary\n\nNearly.\n\n## Findings\n\n### F1. It breaks\n\nIt breaks on empty input.\n" }).commit("Review t-a1")
+  f.review("t-a1", "1-r1vw", { round: 1, reviewer: "rev", verdict: "changes", body: "## Summary\n\nNearly.\n\n## Finding 1: It breaks on empty input\n\nRecommendation: fix now\n\nAn empty list throws.\n" }).commit("Review t-a1")
   f.git("checkout", "-q", "master")
   return f
 }
@@ -90,6 +91,9 @@ describe("reading", () => {
     expect(body.report).toContain("It works.")
     expect(body.reviews).toHaveLength(1)
     expect(body.reviews[0]).toMatchObject({ round: 1, verdict: "changes" })
+    expect(body.reviews[0].findings).toHaveLength(1)
+    expect(body.reviews[0].findings[0]).toMatchObject({ name: "1-r1vw.1", open: true })
+    expect(JSON.stringify(body.reviews[0].findings[0])).toContain("It breaks on empty input")
     const b2 = (await get(d, `/api/repos/${basename(f.dir)}/items/t-b2`)).body
     expect(b2.row.startable).toBe(false)
     expect(b2.blocked_by).toEqual(["t-a1"])
@@ -135,6 +139,44 @@ describe("reading", () => {
     expect(bad.status).toBe(500)
     expect(bad.body.error).toContain(".atelier/items/t-z0/item.md")
     expect((await get(d, `/api/repos/${name}/items/t-a1`)).status).toBe(200)
+  })
+
+  test("a list of a repository's records is refused while one does not read, rather than shown short", async () => {
+    const f = project()
+    f.write(".atelier/items/t-z0/item.md", "---\nnot: a record\n---\n").commit("Break t-z0")
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    for (const path of [`/api/repos/${name}/missions`, `/api/repos/${name}/missions?done=true`, `/api/launch?repo=${name}`, `/api/roadmap?repo=${name}`]) {
+      const r = await get(d, path)
+      expect(r.status, path).toBe(500)
+      expect(r.body.error, path).toContain(".atelier/items/t-z0/item.md")
+    }
+  })
+
+  test("a review whose body does not read is the repository's error and its item's, not a missing item", async () => {
+    const f = project()
+    f.item("t-r5").review("t-r5", "1-bad0", { round: 1, reviewer: "rev", verdict: "changes", body: "## Summary\n\nNo.\n\n## Finding 1: Broken\n\nRecommendation: typo\n" }).commit("Review t-r5 badly")
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    expect((await get(d, "/api/repos")).body.repos[0].error).toContain("t-r5")
+    const page = await get(d, `/api/repos/${name}/items/t-r5`)
+    expect(page.status).toBe(500)
+    expect(page.body.error).toContain("t-r5")
+    expect((await get(d, `/api/repos/${name}/items/t-b2`)).status).toBe(200)
+  })
+
+  test("a branch that only adds an item to an unagreed plan is a change to that plan", async () => {
+    const f = project()
+    f.mission("t-d4", { status: "draft" }).commit("Draft t-d4")
+    f.git("checkout", "-q", "-b", "t-e5")
+    f.item("t-e5", { mission: "t-d4" }).commit("Add t-e5 to t-d4")
+    f.git("checkout", "-q", "master")
+    const d = desk([f.dir])
+    const plans = (await get(d, "/api/proposed")).body.repos[0].plans
+    const plan = plans.find((p: { mission: { id: string } }) => p.mission.id === "t-d4")
+    expect(plan?.standing).toMatchObject({ branch: "t-e5" })
+    const page = (await get(d, `/api/repos/${name(f)}/missions/t-d4`)).body
+    expect(page.plan_changes.map((c: { branch: string }) => c.branch)).toEqual(["t-e5"])
   })
 
   test("a repository that does not open is reported in the list, beside one that does", async () => {

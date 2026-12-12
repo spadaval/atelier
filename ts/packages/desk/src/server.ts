@@ -112,6 +112,18 @@ export class Desk {
   }
 
   /**
+   * The directory of repository `name` for a route that lists its records:
+   * refused with the records that do not read, since core leaves them out
+   * and the list would be short with no word of why.
+   */
+  async whole(name: string): Promise<string> {
+    const dir = this.served(name)
+    const unread = await this.read(name, dir, "problems", async (r) => read.problems(r))
+    if (unread) throw new Failure(500, unread)
+    return dir
+  }
+
+  /**
    * What a response read from `dir` depends on: the checkout and its HEAD,
    * and the tip of every local and remote-tracking branch, so a commit or a
    * fetch builds it again with no restart.
@@ -214,8 +226,7 @@ export class Desk {
       if (error) one = failed(name, error)
       else {
         try {
-          const unread = await this.read(name, dir, "problems", async (r) => read.problems(r))
-          if (unread) throw new Error(unread)
+          await this.whole(name)
           one = await this.read(name, dir, route, build)
           if (each) await each(name, dir, one)
         } catch (e) {
@@ -342,7 +353,7 @@ export class Desk {
   }
 
   private async missions(name: string, done: boolean): Promise<Api.MissionsResponse> {
-    const dir = this.served(name)
+    const dir = await this.whole(name)
     const page = await this.read(name, dir, `missions?done=${done}`, (r) => read.missions(r, done))
     for (const row of page.missions) this.settle(name, dir, row)
     page.missions = page.missions.filter((row) => (row.state === "done" || row.state === "stopped") === done)
@@ -445,7 +456,7 @@ export class Desk {
   }
 
   private async launch(name: string): Promise<Api.LaunchResponse> {
-    const dir = this.served(name)
+    const dir = await this.whole(name)
     const motion = await this.read(name, dir, "motion", (r) => read.motion(r))
     const inbox = await this.read(name, dir, "inbox", (r) => read.inbox(r))
     for (const row of inbox.proposed) this.settle(name, dir, row)
@@ -529,7 +540,7 @@ export class Desk {
   }
 
   private async roadmap(name: string): Promise<Api.RoadmapResponse> {
-    const dir = this.served(name)
+    const dir = await this.whole(name)
     return { repo: name, loose: await this.read(name, dir, "loose", (r) => read.loose(r)) }
   }
 
