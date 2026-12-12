@@ -31,7 +31,8 @@ landing through a forge is atelier-00p7.
 - `packages/delivery` (`@atelier/delivery`): landing reviewed work
   (atelier-2463). The merge (`merge.ts`), the base's merge checks
   (`checks.ts`), the merge lock (`lock.ts`) and pushing a branch
-  (`push.ts`). It reads `branchChanges` and the gates from core and the
+  (`push.ts`); a clone's hooks (`setup.ts`), its checkouts (`worktrees.ts`)
+  and pruning landed work (`prune.ts`, atelier-65c9). It reads `branchChanges` and the gates from core and the
   validators from the workflow package. See [Delivery](#delivery).
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
   core decided (`src/render.ts`).
@@ -551,9 +552,61 @@ failed push leaves the submit standing and says why. Opening the pull request
 is atelier-00p7's.
 
 Not yet here: the forge's merge, CI, pull requests and `publish`
-(atelier-00p7); `setup` and `prune` (atelier-65c9); component-scoped checks
-(atelier-szn3). The merged tree's component descriptors are not validated
+(atelier-00p7); component-scoped checks (atelier-szn3). The merged tree's component descriptors are not validated
 yet, and `--trivial` is not ported.
+
+### Setting up a clone and pruning landed work (atelier-65c9)
+
+`atelier-next setup` writes the three Git hooks (`pre-commit`, `pre-push`,
+`post-checkout`) into the hooks directory every worktree shares, and
+`setup claude` and `setup codex` merge the harness's session hooks into
+`.claude/settings.json` and `.codex/hooks.json`. Each writes the same bytes
+the Rust `atelier setup` writes, keys of a settings file sorted as that tool
+writes them, so either tool's `setup` finds the other's work its own and
+changes nothing. Until the cutover the hooks run the installed `atelier`
+(`TRACKER` in `setup.ts`): its `check --hook` holds the rules. A hook the
+clone already has moves to `<name>.local`; where that name is taken, or
+`core.hooksPath` points outside the shared Git directory, or a settings file
+does not read or is a link, nothing changes and the refusal says what to
+do. The test compares both tools byte for byte when `ATELIER_BASELINE` is
+set.
+
+`atelier-next prune` lists what it would remove and why it keeps the rest;
+`--apply` removes it, under the merge lock, and only once something outside
+the branches names the base. It removes the clean checkouts of landed Atelier
+branches, clean detached checkouts at commits the base holds, the checkouts
+killed merges left, and the landed local branches those removals free. A
+branch landed when the base holds its tip and the base's record of its item
+or mission is done or dropped (a started item there reads as done), or, for
+a backlog branch, when its tip was a merge's second parent. It keeps the
+main and current checkouts; locked ones; those under `~/.t3/worktrees` and
+`~/.cache`; a private checkout of another command in the Git directory; a
+checkout that is gone, reached through a moved path, or no longer linked to
+the repository; one a process on this host is using (its working directory
+or an open file, from `/proc` or `lsof`); one with a Git operation under
+way; and one holding work no commit has: a changed or new file, an ignored
+local file such as `.env`, or a file Git skips checking. Ignored build output
+(`target/`, `node_modules/`, `dist/` and the like) goes with its checkout. A
+tracked file that is only missing is not unsaved, since its commit holds it.
+Just before each removal the checkout's commit and branch, its processes and
+its files are read again, and Git's own removal is not forced unless files
+are missing. A branch goes only while no checkout has it out or a rebase or
+bisect holds it, and only at the tip judged.
+
+After a merge, `merge` deletes every other landed Atelier branch that no
+checkout has out, and touches no checkout.
+
+Nothing records what a command meant to do. A checkout a killed command left
+is recognised from what Git shows of it now: a merge's checkout of the merged
+tree by its name in the Git directory (`atelier-next-merge-<pid>`, or the Rust
+tool's `atelier-merge-<pid>`), found under the merge lock so no live merge
+owns it, with Git's `initializing` lock when `worktree add` never finished;
+a removal killed part way by its missing tracked files. Each is removed only
+when nothing in it is unsaved, and otherwise kept with the reason. Only these
+registrations are dropped when their directory is gone: a user's checkout on
+a disk that is not mounted stays registered. `bun test/controls.ts`, from
+`packages/delivery`, removes each guard of `setup` and `prune` in turn and
+fails unless a test fails without it.
 
 ## Guidance and extensions
 

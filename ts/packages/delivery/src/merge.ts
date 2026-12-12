@@ -21,8 +21,9 @@
 //    checkouts must be what was judged, and the change rules hold again.
 // 7. Move the base with one Git push into this repository, leased on the
 //    commit judged, which Git applies to a clean checkout of the base itself
-//    (`move`). Delete the merged branch where nothing would be stranded. Only
-//    an Atelier branch is ever deleted.
+//    (`move`). Delete the merged branch where nothing would be stranded, and
+//    every other landed Atelier branch no checkout has out (`afterMerge`).
+//    Only an Atelier branch is ever deleted.
 //
 // A refusal writes nothing, so the base is as it was and a later attempt
 // starts from scratch. Run again after an interruption, it reads only where
@@ -55,7 +56,9 @@ import {
 } from "@atelier/core"
 import { Git, GitError, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
-import { type CheckOutcome, ChecksUnreadable, type MergeCheck, parseMergeChecks, runChecks, selectChecks, sweep, commonDir } from "./checks.ts"
+import { type CheckOutcome, ChecksUnreadable, type MergeCheck, parseMergeChecks, runChecks, selectChecks, commonDir } from "./checks.ts"
+import { afterMerge } from "./prune.ts"
+import { sweep } from "./worktrees.ts"
 import { Locked, withLock } from "./lock.ts"
 
 export interface MergeOptions {
@@ -317,7 +320,7 @@ function land(dir: string, caller: string, options: MergeOptions) {
     if (!kind) return yield* no(refusal("branch", "implementer", `${branch} is not an Atelier branch: an item's or a mission's holding its record, or ${config.branchPrefix}backlog/<slug>`))
     // Landed already, as after an interruption between the move and the cleanup.
     if (yield* g.isAncestor(head, s.view.baseTip)) {
-      const done = yield* cleanup(g, branch, head, baseRef)
+      const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]
       return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], cleanup: done, said: `${branch} has already merged into ${base}.` } satisfies Merged
     }
     const changes = yield* branchChanges(g, s.view, branch, head)
@@ -392,7 +395,7 @@ function land(dir: string, caller: string, options: MergeOptions) {
 
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, passed))).trim()
     yield* move(g, base, s.view.baseTip, commit, options.beforeMove)
-    const done = yield* cleanup(g, branch, head, baseRef)
+    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]
     const ran = outcomes.length ? `${outcomes.filter((x) => x.passed).length} of ${outcomes.length} merge checks passed${failed.length ? `; ${failed.map((f) => f.id).join(", ")} failed and the override passed ${failed.length === 1 ? "it" : "them"}` : ""}.` : checks.length ? "No merge check watches what changed." : `${CONFIG_PATH} names no merge check.`
     return {
       action,

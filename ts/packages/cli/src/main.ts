@@ -46,7 +46,7 @@ import {
   takeFinding,
   verdict,
 } from "@atelier/core"
-import { merge, pushBranch } from "@atelier/delivery"
+import { PruneRefused, merge, prune, pushBranch, setupHarness, setupHooks } from "@atelier/delivery"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
@@ -94,6 +94,10 @@ Changing (each commits to one branch and pushes nothing):
 Delivering:
   merge [<BRANCH>]               land an item's, mission's or backlog branch (the checkout's by default) on a
                                  base with no forge, once its gate holds and the base's checks pass on the merged tree
+  setup [claude|codex]           install the Git hooks that run the installed atelier's checks, or the harness's
+                                 session hooks, as the installed \`atelier setup\` writes them
+  prune [--apply]                list the checkouts and local branches of landed work that could go, and why the
+                                 rest stay; --apply removes them
 
 ${WORKFLOW_HELP}
 
@@ -116,7 +120,7 @@ export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
 const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns"]
-const DELIVERY = ["merge"]
+const DELIVERY = ["merge", "setup", "prune"]
 /** Every command `atelier-next` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY]
 
@@ -164,6 +168,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             "caused-by": { type: "string" },
             reason: { type: "string" },
             top: { type: "string" },
+            apply: { type: "boolean", default: false },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
@@ -182,6 +187,22 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
       return yield* read(command, args, new Work(view), caller, values.done, print, usage)
+    }
+    if (command === "setup") {
+      yield* usage(0, 1)
+      const harness = args[0]
+      if (harness !== undefined && harness !== "claude" && harness !== "codex") return yield* Effect.fail(new UsageError(`setup takes claude, codex or nothing\n\n${HELP}`))
+      const r = yield* harness ? setupHarness(values.repo, harness) : setupHooks(values.repo)
+      return { out: print(r, () => r.said), code: r.done ? 0 : 1 }
+    }
+    if (command === "prune") {
+      yield* usage(0)
+      const r = yield* Effect.result(prune(values.repo, { apply: values.apply }))
+      if (r._tag === "Success") return { out: print(r.success, () => r.success.said), code: 0 }
+      const e = r.failure
+      if (e instanceof PruneRefused) return { out: print({ refused: "prune", message: e.message }, () => e.message), code: 1 }
+      if (e instanceof Error && (e as { _tag?: string })._tag === "Locked") return { out: print({ refused: "prune", locked: e.message }, () => `\`prune --apply\` refused; nothing changed.\n- ${e.message}`), code: 3 }
+      return yield* Effect.fail(e)
     }
     if (command === "merge") {
       yield* usage(0, 1)

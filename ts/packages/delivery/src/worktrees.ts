@@ -1,0 +1,284 @@
+// What a clone's checkouts hold, read from Git each time it is asked: which
+// checkouts Git has registered, whether one holds work no commit has, whether
+// Git or another process is in the middle of something there, and the
+// checkouts a killed merge left in the Git directory. Shared by `prune`, the
+// cleanup after a merge, and the merge's own sweep. Ported from
+// crates/atelier-cli/src/prune.rs (`worktrees`, `dirt`, `reserved_branches`)
+// and merge.rs (`MergedCheckout::sweep`).
+//
+// Nothing here keeps a record of what an earlier run meant to do: a checkout
+// a killed command left is recognised by what Git shows of it now, and
+// removed only when nothing in it is unsaved.
+import { Effect } from "effect"
+import { existsSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs"
+import { join, sep } from "node:path"
+import { Git, GitError } from "@atelier/core"
+import { MERGE_DIR } from "./checks.ts"
+
+/** One checkout as `git worktree list --porcelain` registers it. */
+export interface Checkout {
+  readonly path: string
+  readonly head: string | null
+  readonly branch: string | null
+  readonly detached: boolean
+  /** Why it is locked (empty when no reason was given), or null when it is not. */
+  readonly locked: string | null
+  /** Git's reason it could prune the registration, as when the directory is gone, or null. */
+  readonly prunable: string | null
+}
+
+/** Every checkout of the clone, the main one first. */
+export function checkouts(git: Git): Effect.Effect<Checkout[], GitError> {
+  return git.text(["worktree", "list", "--porcelain", "-z"]).pipe(
+    Effect.map((out) => {
+      const found: Checkout[] = []
+      let at: { -readonly [K in keyof Checkout]: Checkout[K] } | undefined
+      for (const field of out.split("\0")) {
+        if (field.startsWith("worktree ")) {
+          at = { path: field.slice(9), head: null, branch: null, detached: false, locked: null, prunable: null }
+          found.push(at)
+        } else if (!at) continue
+        else if (field.startsWith("HEAD ")) at.head = field.slice(5)
+        else if (field.startsWith("branch refs/heads/")) at.branch = field.slice("branch refs/heads/".length)
+        else if (field === "detached") at.detached = true
+        else if (field === "locked" || field.startsWith("locked ")) at.locked = field.slice(7)
+        else if (field === "prunable" || field.startsWith("prunable ")) at.prunable = field.slice(9)
+      }
+      return found
+    }),
+  )
+}
+
+/** Whether `path` is `dir` or inside it, by whole components. */
+export const within = (path: string, dir: string) => path === dir || path.startsWith(dir.endsWith(sep) ? dir : dir + sep)
+
+/** Directories of build output that a checkout's removal may take with it, when Git ignores them. */
+const BUILD = new Set(["target", "node_modules", "dist", ".vite", "playwright-report", "test-results", "__pycache__", ".pytest_cache", "artifacts"])
+
+/** Whether an ignored `path` is build output: under a directory named for one, never a file so named. */
+export function disposable(path: string): boolean {
+  const parts = path.split("/")
+  return parts.slice(0, -1).some((d) => BUILD.has(d))
+}
+
+/** What a checkout holds that its commit does not. */
+export interface Dirt {
+  /** Work no commit holds: a changed or new file, an ignored local file, or a file Git was told not to check. */
+  readonly unsaved: readonly string[]
+  /** Tracked files missing from the checkout. Their content is in the commit, so removing the checkout loses nothing. */
+  readonly missing: readonly string[]
+}
+
+/**
+ * What the checkout at `path` holds beyond its commit. Git's own removal
+ * checks changed and new files but deletes ignored ones without asking, so
+ * every ignored file is named too, except build output under a directory in
+ * `BUILD`. A file Git skips checking (assume-unchanged or skip-worktree)
+ * could hide a change, so it counts as unsaved.
+ */
+export function dirt(path: string): Effect.Effect<Dirt, GitError> {
+  const git = new Git(path)
+  return Effect.gen(function* () {
+    const status = yield* git.text(["status", "--porcelain=v1", "-z", "--no-renames", "--ignored=matching", "--untracked-files=all", "--ignore-submodules=none"])
+    const unsaved: string[] = []
+    const missing: string[] = []
+    for (const row of status.split("\0").filter(Boolean)) {
+      const xy = row.slice(0, 2)
+      const file = row.slice(3)
+      if (xy === "!!") {
+        if (!disposable(file)) unsaved.push(`ignored local file ${file}`)
+      } else if (xy === "??") unsaved.push(`untracked ${file}`)
+      else if (/^[ D][ D]$/.test(xy)) missing.push(file)
+      else unsaved.push(`uncommitted ${file}`)
+    }
+    const index = yield* git.text(["ls-files", "-v", "-z"])
+    for (const row of index.split("\0").filter(Boolean)) {
+      const flag = row[0]!
+      if (flag === "S" || (flag >= "a" && flag <= "z")) unsaved.push(`Git skips checking ${row.slice(2)}`)
+    }
+    return { unsaved, missing }
+  })
+}
+
+/** The Git operation under way in the checkout at `path`, by the files Git keeps for it, or undefined. */
+export function operationUnderWay(path: string): Effect.Effect<string | undefined, GitError> {
+  return new Git(path).text(["rev-parse", "--absolute-git-dir"]).pipe(
+    Effect.map((admin) => ["rebase-merge", "rebase-apply", "BISECT_START", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer"].find((m) => existsSync(join(admin.trim(), m)))),
+  )
+}
+
+/**
+ * The branches Git still reserves while HEAD is detached for a rebase or a
+ * bisect in some checkout, read from each checkout's Git directory.
+ */
+export function reservedBranches(common: string): Set<string> {
+  const admins = [common]
+  const registered = join(common, "worktrees")
+  if (existsSync(registered)) for (const name of readdirSync(registered)) admins.push(join(registered, name))
+  const held = new Set<string>()
+  for (const admin of admins)
+    for (const file of ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START", "rebase-merge/update-refs"]) {
+      let text: string
+      try {
+        text = readFileSync(join(admin, file), "utf8")
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "ENOENT" || (e as NodeJS.ErrnoException).code === "ENOTDIR") continue
+        throw e
+      }
+      for (const line of text.split("\n").filter(Boolean)) {
+        if (line.startsWith("refs/heads/")) held.add(line.slice("refs/heads/".length))
+        else if (file === "BISECT_START") held.add(line)
+      }
+    }
+  return held
+}
+
+/**
+ * The processes on this host whose working directory, root or an open file is
+ * inside one of `paths`, by path: a shell, an editor or an agent working
+ * there. Read from /proc where the system has it, else from `lsof`. Undefined
+ * when neither can be read, so the caller cannot tell and keeps the checkout.
+ * Processes of other users this one may not inspect are not seen.
+ */
+export function processesIn(paths: readonly string[]): Map<string, number[]> | undefined {
+  const found = new Map<string, number[]>()
+  const note = (target: string, pid: number) => {
+    for (const p of paths)
+      if (within(target, p)) {
+        const list = found.get(p) ?? []
+        if (!list.includes(pid)) list.push(pid)
+        found.set(p, list)
+      }
+  }
+  if (existsSync("/proc/self/cwd")) {
+    for (const name of readdirSync("/proc")) {
+      if (!/^\d+$/.test(name)) continue
+      const pid = Number(name)
+      if (pid === process.pid) continue
+      for (const link of ["cwd", "root"])
+        try {
+          note(readlinkSync(`/proc/${name}/${link}`), pid)
+        } catch {}
+      let fds: string[] = []
+      try {
+        fds = readdirSync(`/proc/${name}/fd`)
+      } catch {}
+      for (const fd of fds)
+        try {
+          note(readlinkSync(`/proc/${name}/fd/${fd}`), pid)
+        } catch {}
+    }
+    return found
+  }
+  const r = Bun.spawnSync(["lsof", "-w", "-n", "-P", "-F", "pn"], { stdout: "pipe", stderr: "ignore" })
+  if (!r.success) return undefined
+  let pid = 0
+  for (const line of r.stdout.toString().split("\n")) {
+    if (line.startsWith("p")) pid = Number(line.slice(1))
+    else if (line.startsWith("n/") && pid !== process.pid) note(line.slice(1), pid)
+  }
+  return found
+}
+
+/** Why no process may be using `path`, or the reason to keep it. */
+export function inUse(path: string): string | undefined {
+  const seen = processesIn([path])
+  if (!seen) return "this host cannot tell whether a process is using it"
+  const pids = seen.get(path)
+  return pids?.length ? `in use by process ${pids.slice(0, 3).join(", ")}${pids.length > 3 ? " and others" : ""}` : undefined
+}
+
+/** The canonical form of `path`, or undefined when it cannot be resolved. */
+export function real(path: string): string | undefined {
+  try {
+    return realpathSync(path)
+  } catch {
+    return undefined
+  }
+}
+
+/** Whether `path` is a directory. */
+export function isDir(path: string): boolean {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+const LEFTOVER = [MERGE_DIR, "atelier-merge-"]
+
+/** Whether `w` is a merge's private checkout of the merged tree, by where Git registered it: `atelier-next-merge-<pid>` or the Rust tool's `atelier-merge-<pid>`, detached, in the common Git directory. */
+export function isMergeCheckout(w: Checkout, common: string): boolean {
+  if (w.branch !== null || !within(w.path, common)) return false
+  const name = w.path.slice(common.length + 1)
+  return !name.includes(sep) && LEFTOVER.some((p) => name.startsWith(p) && /^\d+$/.test(name.slice(p.length)))
+}
+
+/**
+ * Why the merge checkout `w`, which a killed merge left, must be kept, or
+ * undefined when nothing in it is unsaved. Run under the merge lock, so no
+ * live merge owns it. Git marks a checkout it is still creating as locked
+ * `initializing`; any other lock was put there by someone and is respected.
+ */
+export function leftoverHeld(w: Checkout): Effect.Effect<string | undefined, GitError> {
+  return Effect.gen(function* () {
+    if (w.locked !== null && w.locked !== "initializing") return `locked${w.locked ? ` (${w.locked})` : ""}`
+    if (!isDir(w.path)) return undefined
+    const g = new Git(w.path)
+    const top = yield* g.exec(["rev-parse", "--show-toplevel"])
+    if (top.code !== 0 || real(new TextDecoder().decode(top.stdout).trim()) !== real(w.path)) return "its link to the repository is gone, so Git cannot say what in it is saved"
+    const busy = inUse(w.path)
+    if (busy) return busy
+    const op = yield* operationUnderWay(w.path)
+    if (op) return `a Git operation is under way there (${op})`
+    // The merge made a merge commit there and never committed on it: a commit with one parent was made by someone else.
+    const head = yield* g.exec(["rev-list", "--parents", "-n", "1", "HEAD"])
+    const parents = new TextDecoder().decode(head.stdout).trim().split(" ").length - 1
+    if (head.code === 0 && parents < 2) {
+      const held = (yield* g.text(["for-each-ref", "--contains", "HEAD", "--format=%(refname)", "refs/heads/", "refs/remotes/"])).trim()
+      if (!held) return "it holds a commit that no branch has"
+    }
+    const d = yield* dirt(w.path)
+    if (d.unsaved.length) return d.unsaved.join(", ")
+    return undefined
+  })
+}
+
+/** Removes the registered checkout at `path` from `git`'s repository; `force` once for missing files, twice for Git's `initializing` lock. */
+export function removeCheckout(git: Git, path: string, force: 0 | 1 | 2 = 0): Effect.Effect<void, GitError> {
+  return git.run(["worktree", "remove", ...Array<string>(force).fill("--force"), "--", path]).pipe(Effect.asVoid)
+}
+
+/**
+ * Removes the merge checkouts that killed merges left, each only when nothing
+ * in it is unsaved, and says which it kept and why. Run under the merge lock.
+ * Only these registrations are touched: a user's checkout whose directory is
+ * gone, as on a disk that is not mounted, stays registered.
+ */
+export function sweep(git: Git, common: string): Effect.Effect<string[], GitError> {
+  return Effect.gen(function* () {
+    const said: string[] = []
+    for (const w of yield* checkouts(git)) {
+      if (!isMergeCheckout(w, common)) continue
+      const held = yield* leftoverHeld(w)
+      if (held) {
+        said.push(`Kept ${w.path}, which a killed merge left: ${held}. Remove it with \`git worktree remove --force ${w.path}\` once nothing there is wanted.`)
+        continue
+      }
+      const d = isDir(w.path) ? yield* dirt(w.path) : { missing: [] }
+      yield* removeCheckout(git, w.path, w.locked === "initializing" ? 2 : d.missing.length ? 1 : 0)
+      said.push(`Removed ${w.path}, which a killed merge left.`)
+    }
+    // A directory a killed `worktree add` left before Git registered it holds nothing anyone wrote.
+    const registered = new Set((yield* checkouts(git)).map((w) => w.path))
+    if (existsSync(common))
+      for (const name of readdirSync(common)) {
+        const path = join(common, name)
+        if (registered.has(path) || !isMergeCheckout({ path, head: null, branch: null, detached: true, locked: null, prunable: null }, common)) continue
+        rmSync(path, { recursive: true, force: true })
+        said.push(`Removed ${path}, which a killed merge left unregistered.`)
+      }
+    return said
+  })
+}
