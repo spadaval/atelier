@@ -15,7 +15,9 @@
 # desk/, the T3 Code extension t3-extension/, and the evals in evals/, which
 # no Rust reads.
 # It does read desk/src/api/, the app's types generated from atelier-desk's,
-# which a test there compares.
+# which a test there compares, and desk/src/served.ts, the fields only the
+# TypeScript Desk service sends, which its type check (the ts job, on this
+# route) reads.
 #
 # desk (the Desk's app: typecheck, Vitest, build and Playwright on fixture
 # responses) runs when a change touches desk/, and only then: it builds no
@@ -60,7 +62,7 @@ needs_evals() {
 
 needs_rust() {
   case $1 in
-    desk/src/api/*) return 0 ;;
+    desk/src/api/* | desk/src/served.ts) return 0 ;;
     .atelier/items/* | .atelier/missions/* | .atelier/runtime/* | desk/* | t3-extension/* | evals/*) return 1 ;;
     crates/*) return 0 ;;
     *.md) return 1 ;;

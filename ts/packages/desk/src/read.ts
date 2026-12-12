@@ -6,7 +6,9 @@
 // T3 extension read (desk/src/api/), as the Rust service's read.rs did.
 import {
   type BranchCopy,
+  type Condition,
   type Entry,
+  type Facts,
   type Finding,
   type ItemDir,
   type Located,
@@ -23,6 +25,7 @@ import {
   findingText,
   history,
   isDeferred,
+  isStarted,
   isOpen,
   itemProposed,
   dropped as droppedLine,
@@ -120,6 +123,25 @@ export async function itemRow(r: Repo, e: Entry): Promise<Api.ItemRow> {
     report_written: i ? i.facts.reportWritten() : false,
     dropped: i?.facts.dropped() ?? null,
     approved_at: await approvedAt(r, e),
+    ...served(r, e, facts),
+  }
+}
+
+/**
+ * The fields this service adds to an item's row from core's entry
+ * (desk/src/served.ts), so the clients read them instead of deriving them.
+ */
+function served(r: Repo, e: Entry, facts: Facts | undefined): Api.ItemRowServed {
+  const condition = (c: Condition): Api.ServedCondition => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message })
+  const proposedOn = e.proposed ? facts?.proposed?.on : undefined
+  const reason = facts && e.status === "open" ? unmet("start", facts).find((c) => c.kind === "refused" && c.reason === "proposed")?.message : undefined
+  return {
+    started: isStarted(e.status),
+    waits_on_human: e.waitsOnHuman,
+    ended: e.ended ? { ...e.ended } : null,
+    next: e.next ? { action: e.next.action, command: e.next.command, unmet: e.next.unmet.map(condition) } : null,
+    decisions: e.decisions.map((d) => ({ ...d })),
+    proposal: proposedOn && reason ? { branch: proposedOn, reason } : null,
   }
 }
 
@@ -205,6 +227,7 @@ export async function missionRow(r: Repo, id: string, override?: { dir: MissionD
     counts: counts(items),
     waiting: items.filter((e) => !finished(e.status) && e.labels.includes(NEEDS_HUMAN)).map((e) => e.id),
     branch: override ? override.branch : (countedMission(m.located)?.from?.name ?? null),
+    begun: summary.begun,
   }
 }
 
@@ -450,6 +473,12 @@ async function desk(r: Repo, id: string, branch: string, head: string, st: CoreP
     changed,
     ready: st.ready && refused === null,
     ...(refused !== null ? { refused } : {}),
+    go_ahead: {
+      state: st.goAhead.state,
+      covers: [...st.goAhead.covers],
+      covering: st.goAhead.covering && { from: st.goAhead.covering.from, commit: st.goAhead.covering.commit, relayed_by: st.goAhead.covering.relayedBy, at: st.goAhead.covering.at, direction: st.goAhead.covering.direction },
+    },
+    requirements: st.requirements.map((c) => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message })),
   }
 }
 

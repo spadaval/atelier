@@ -55,6 +55,7 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
     ),
     ("desk-app", &[DESK, EXTENSION], &[]),
     ("desk-api-types", &[DESK_SERVER, DESK, EXTENSION], &[]),
+    ("desk-served-types", &[DESK, EXTENSION], &[]),
     ("desk-readme", &[DESK, EXTENSION], &[]),
     ("desk-fixtures", &[DESK, EXTENSION], &[]),
     ("rust-and-desk", &[DESK, EXTENSION], &[]),
@@ -150,6 +151,7 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("ts-core", "rust", TS_RIDES_RUST),
     ("ts-lockfile", "rust", TS_RIDES_RUST),
     ("ts-cli", "rust", TS_RIDES_RUST),
+    ("desk-served-types", "rust", TS_RIDES_RUST),
 ];
 
 const UNDESCRIBED_CRATE: &str =
