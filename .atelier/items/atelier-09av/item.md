@@ -46,11 +46,11 @@ How it works:
 
 Evidence per checklist line:
 
-1. `ts/packages/cli/test/pre-push.test.ts`, seven tests, each a real `git push` to a bare origin through the pre-push hook in a repository whose config names no forge: an approved item merged with `merge` publishes, then a second one on top; two merges at once from a linked worktree; a hand commit alone, and under an approved merge, is refused and passes with `ATELIER_SKIP`; a hand merge with a real merge's message, for an unapproved and for an approved branch, is refused; a force push that drops a published merge is refused; a merge refused at the move leaves no record; with a forge named, a base move is refused. `bun test packages/cli/test/pre-push.test.ts`: 7 pass. With `recordLanded` removed, 5 of the 7 fail.
+1. `ts/packages/cli/test/pre-push.test.ts`, nine tests, each a real `git push` to a bare origin through the pre-push hook in a repository whose config names no forge: an approved item merged with `merge` publishes, then a second one on top; two merges at once from a linked worktree; a hand commit alone, and under an approved merge, is refused and passes with `ATELIER_SKIP`; a hand merge with a real merge's message, for an unapproved and for an approved branch, is refused; a force push that drops a published merge is refused; a merge refused at the move leaves no record; with a forge named, a base move is refused. a shallow clone is refused, so a shallow boundary cannot hide a hand commit under recorded merges; a forced push over a remote tip this clone never fetched is refused. `bun test packages/cli/test/pre-push.test.ts`: 9 pass. With `recordLanded` removed, the first round's 7 tests had 5 failing.
 2. The expected-failure marker is gone. The fixture's `approve_as` also committed the review by hand, which fails in this build because `verdict` commits it, so the marker hid a second failure; it now uses the shared `committed` helper. `evals/agent-factory/test.sh ts/dist/atelier refused-push` (after `bun run build`): 12 tests OK. `test.sh` now takes scenario names after the binary to run only their fixtures.
 3. `ts/README.md`'s row says the behaviour is ported, narrower, and what differs from Rust; the "Setting up a clone" paragraph says the same. `evals/agent-factory/README.md` no longer lists the expected failure.
 
-Also: four negative controls in `ts/packages/cli/test/controls.ts` (the recorded-merge check, the drop check, the forge refusal, and taking the record back). `bun test/controls.ts`: all 12 guards caught. `bun run typecheck`, `hooks.test.ts`, `install.test.ts` and `delivery/test/merge.test.ts` pass locally.
+Also: six negative controls in `ts/packages/cli/test/controls.ts` (the recorded-merge check, the drop check, the forge refusal, and taking the record back). `bun test/controls.ts`: all 14 guards caught. `bun run typecheck`, `hooks.test.ts`, `install.test.ts` and `delivery/test/merge.test.ts` pass locally.
 
 Limitations:
 
@@ -59,4 +59,5 @@ Limitations:
 - The first push to an empty remote is refused, as in Rust, since the base's history holds commits outside any merge.
 - The record file grows by one line per merge and is never pruned.
 - A merge killed between writing the record and moving the base leaves a record of a commit that never landed. It is a merge judged onto its own first parent, so passing it later would publish a merge the gate accepted.
+- A shallow clone cannot publish the base without `git fetch --unshallow` or `ATELIER_SKIP`, and a remote tip the clone has not fetched must be fetched first.
 - Not run locally: the full `ts` suite and `e2e.test.ts`, which CI runs.

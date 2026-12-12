@@ -174,6 +174,48 @@ test("a push that drops commits the remote's base holds is refused, even when it
   expect(tip(bare)).toBe(first)
 })
 
+test("in a shallow clone a push of the base is refused, so a boundary cannot hide a commit outside a merge", async () => {
+  // From the round-1 review: a hand commit H under two recorded merges, with the first merge made a shallow boundary.
+  const { f, bare } = await plain()
+  await built(f, "t-a", { "a.txt": "A\n" })
+  await built(f, "t-b", { "b.txt": "B\n" })
+  published(f, bare)
+  const before = tip(bare)
+  f.write("h.txt", "by hand\n")
+  f.commit("Change it by hand")
+  const first = await merged(f, "t-a")
+  await merged(f, "t-b")
+  expect(push(f, ["master"]).code).toBe(1)
+  expect(push(f, [`${first}:refs/heads/archive`]).code).toBe(0)
+  f.git("fetch", "-q", "--depth=1", "origin", "archive")
+  expect(f.git("rev-parse", "--is-shallow-repository")).toBe("true")
+  const refused = push(f, ["master"])
+  expect(refused.code).toBe(1)
+  expect(refused.out).toContain("this clone is shallow")
+  expect(tip(bare)).toBe(before)
+})
+
+test("a push over a remote tip this clone does not hold is refused, forced or not", async () => {
+  const { f, bare } = await plain()
+  await built(f, "t-a", { "a.txt": "A\n" })
+  published(f, bare)
+  await merged(f, "t-a")
+  // Another clone moves the remote's base; this one never fetches it.
+  const other = f.dir + "-other"
+  Bun.spawnSync(["git", "clone", "-q", bare, other])
+  const g = (...args: string[]) => Bun.spawnSync(["git", "-c", "user.name=O", "-c", "user.email=o@atelier.invalid", ...args], { cwd: other, stdout: "pipe", stderr: "pipe" })
+  writeFileSync(join(other, "o.txt"), "other\n")
+  g("add", "o.txt")
+  g("commit", "-q", "--no-verify", "-m", "Elsewhere")
+  expect(g("push", "-q", "--no-verify", "origin", "master").exitCode).toBe(0)
+  const theirs = tip(bare)
+  const forced = push(f, ["--force", "master"])
+  expect(forced.code).toBe(1)
+  expect(forced.out).toContain(`at ${theirs.slice(0, 12)}, which this clone does not hold`)
+  expect(tip(bare)).toBe(theirs)
+  Bun.spawnSync(["rm", "-rf", other])
+})
+
 test("a merge that does not land leaves no record of its commit", async () => {
   const { f } = await plain()
   await built(f, "t-a", { "a.txt": "A\n" })

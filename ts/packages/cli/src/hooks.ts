@@ -18,7 +18,8 @@
 //   With no forge, `merge` moves only the local base, so the push that
 //   publishes it passes when each commit it adds to the base's first-parent
 //   line is a merge this clone's `merge` recorded making (landed.ts in
-//   @atelier/delivery), and it drops none of the remote's. The Rust tool
+//   @atelier/delivery), and it drops none of the remote's; a shallow clone,
+//   or a remote tip it does not hold, is refused. The Rust tool
 //   passed any two-parent commit with an `Atelier-Merge:` trailer, which a
 //   merge made by hand can carry. `ATELIER_SKIP="<reason>"` passes either.
 // - post-checkout prints nothing and never fails; the Rust tool prints
@@ -88,17 +89,25 @@ export function runHook(name: HookName, repo: string, args: readonly string[], e
  * clone's `merge` made: each commit on the pushed commit's first-parent line
  * the remote's tip does not hold, unless recorded, and a remote tip the
  * pushed commit does not hold, which the push would drop. Commits the remote
- * already has are its own; where this clone does not hold the remote's tip,
- * every commit on the line counts as new.
+ * already has are its own. A shallow clone, or a remote tip this clone does
+ * not hold, is refused, since either hides part of what the push changes.
  */
 function notMerged(git: Git, moves: readonly { local: string; remote: string }[]) {
   return Effect.gen(function* () {
+    // A shallow clone's history stops at its boundary, so neither what a push adds nor what it drops can be read whole.
+    if ((yield* git.text(["rev-parse", "--is-shallow-repository"])).trim() === "true")
+      return ["this clone is shallow, so the commits the push brings cannot all be read: run git fetch --unshallow, then push again"]
     const landed = yield* landedMerges(git)
     const out: string[] = []
     for (const { local, remote } of moves) {
-      const known = !ZERO.test(remote) && (yield* git.exec(["cat-file", "-e", `${remote}^{commit}`])).code === 0
-      if (known && (yield* git.exec(["merge-base", "--is-ancestor", remote, local])).code !== 0) out.push(`it drops ${remote.slice(0, 12)}, which the remote's branch holds and ${local.slice(0, 12)} does not`)
-      const line = yield* git.text(["log", "--first-parent", "--format=%H %s", local, ...(known ? [`^${remote}`] : []), "--"])
+      const fresh = ZERO.test(remote)
+      // A remote tip this clone does not hold may be work the push would drop, which cannot be told.
+      if (!fresh && (yield* git.exec(["cat-file", "-e", `${remote}^{commit}`])).code !== 0) {
+        out.push(`the remote's branch is at ${remote.slice(0, 12)}, which this clone does not hold, so what the push would drop cannot be told: fetch it, bring it in through a merge, and push again`)
+        continue
+      }
+      if (!fresh && (yield* git.exec(["merge-base", "--is-ancestor", remote, local])).code !== 0) out.push(`it drops ${remote.slice(0, 12)}, which the remote's branch holds and ${local.slice(0, 12)} does not`)
+      const line = yield* git.text(["log", "--first-parent", "--format=%H %s", local, ...(fresh ? [] : [`^${remote}`]), "--"])
       for (const entry of line.split("\n").filter(Boolean)) {
         const [commit = "", subject = ""] = entry.split(/ (.*)/s)
         if (!landed.has(commit)) out.push(`${commit.slice(0, 12)} ${subject}, which is no merge \`atelier merge\` made here`)
