@@ -44,3 +44,10 @@ Each Rust behaviour on the list is now ported or dropped with a reason in `ts/RE
 - Latest workflow implementer and reviewer roles now name this build's commands, gardening names `atelier patterns`, and `forms.test.ts` checks every command the latest guidance names exists.
 - Evals: split to atelier-gfm4. Nearly all 48 scenarios fail on the Bun tool for semantic reasons (plan go-ahead, `merge --trivial`, worktree naming, review text), which is a port of its own. Landed here: harness fixes that work with either tool (fixtures hard-link the binary and clean up on setup failure, so a run no longer fills `/tmp`; helpers commit records only when something is staged, since the Bun tool commits its own).
 - Controls: `ts/packages/delivery/test/controls.ts` removes 98 guards (atelier-65c9's cleanup, setup and prune guards, and atelier-tjyv's publish guards) one at a time, running only each guard's covering test file, judged by JUnit. All 98 caught locally in 7.5 minutes; CI job `controls` runs it with a 20-minute limit. New publish tests isolate six guards nothing caught before. Not rerun: the branch check in `unwritable`, reachable only by a race between two reads.
+
+### Responses
+
+- 1-e7uf.1: fixed in a30cdde7773df7ea43f271bfe4c99ded3032e173
+- 1-e7uf.2: fixed in a30cdde7773df7ea43f271bfe4c99ded3032e173
+- 1-e7uf.3: fixed in a30cdde7773df7ea43f271bfe4c99ded3032e173
+- 1-e7uf.4: fixed in a30cdde7773df7ea43f271bfe4c99ded3032e173
