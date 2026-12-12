@@ -2,8 +2,9 @@
 // atelier-next: the TypeScript replacement's CLI. Each command prints text for
 // a person or agent, or with --json the same account other clients read. The
 // lifecycle commands commit their record change to the right branch;
-// `submit` also pushes the branch to the forge's remote, and `merge` lands a
-// branch on a base with no forge (`@atelier/delivery`).
+// `submit` also pushes the branch to the forge's remote and opens its pull
+// request, and `merge` lands a branch, through the forge where there is one
+// (`@atelier/delivery`).
 import { Effect } from "effect"
 import { parseArgs } from "node:util"
 import {
@@ -47,7 +48,8 @@ import {
   takeFinding,
   verdict,
 } from "@atelier/core"
-import { merge, pushBranch } from "@atelier/delivery"
+import type { Forge } from "@atelier/core"
+import { NotYet, merge, pullRequestText, share } from "@atelier/delivery"
 import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts } from "./components.ts"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
@@ -97,8 +99,9 @@ Changing (each commits to one branch and pushes nothing):
                                  as its mission's lead, rule on an item whose round at the cap asked for changes
 
 Delivering:
-  merge [<BRANCH>]               land an item's, mission's or backlog branch (the checkout's by default) on a
-                                 base with no forge, once its gate holds and the base's checks pass on the merged tree
+  merge [<BRANCH>]               land an item's, mission's or backlog branch (the checkout's by default) once its
+                                 gate holds and the base's checks pass on the merged tree: with a forge, by the
+                                 forge's merge of its pull request once CI passes on its head (exit 3: not yet)
 
 ${WORKFLOW_HELP}
 
@@ -115,7 +118,8 @@ records each as an Atelier-Skip trailer.
 
 It reads the base branch's tip, the branch named for each record, and other
 unmerged branches, local and the forge's remote-tracking ones, from commits
-only. Nothing here fetches; only submit pushes, and only the item's branch.`
+only. Only merge fetches, and only the base from the forge. Submit pushes the
+item's branch and opens its pull request; merge pushes the branch it merges.`
 
 export class UsageError extends Error {}
 
@@ -132,7 +136,12 @@ function normalize(argv: readonly string[]): string[] {
   return out
 }
 
-export function run(argv: readonly string[], env: Readonly<Record<string, string | undefined>>) {
+/** What the CLI reaches beyond Git: the forge, which a test replaces. */
+export interface Deps {
+  readonly forge?: Forge
+}
+
+export function run(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, deps: Deps = {}) {
   return Effect.gen(function* () {
     const { values, positionals } = yield* Effect.try({
       try: () =>
@@ -200,13 +209,14 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     }
     if (command === "merge") {
       yield* usage(0, 1)
-      const r = yield* Effect.result(merge(values.repo, caller, { ...(args[0] ? { branch: args[0] } : {}), skip: env[SKIP_VARIABLE], env }))
+      const r = yield* Effect.result(merge(values.repo, caller, { ...(args[0] ? { branch: args[0] } : {}), skip: env[SKIP_VARIABLE], env, ...(deps.forge ? { forge: deps.forge } : {}), ...(values.json ? {} : { say: (line: string) => process.stderr.write(line + "\n") }) }))
       if (r._tag === "Success") {
         const m = r.success
         return { out: print(m, () => [m.said, m.overridden ? `Passed by ${m.overridden.by}'s override, which the merge commit records:\n${skipped(m.overridden)}` : "", ...m.cleanup].filter(Boolean).join("\n")), code: 0 }
       }
       const e = r.failure
       if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
+      if (e instanceof NotYet) return { out: print({ notYet: e.action, conditions: e.conditions }, () => e.message), code: 3 }
       if (e instanceof Error && (e as { _tag?: string })._tag === "Locked") return { out: print({ refused: "merge", locked: e.message }, () => `\`merge\` refused; nothing changed.\n- ${e.message}`), code: 3 }
       return yield* Effect.fail(e)
     }
@@ -375,8 +385,14 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       const guidance = seat && !values.json ? (yield* pointerLines(s, [seat], values.workflow)).join("\n") : ""
       // Submit sends the branch to the forge's remote, so its review and CI see the same commit. A push that fails leaves the submit standing and says why.
       const remote = s.view.config.forgeRemote
-      const pushed = command === "submit" && d.written && remote ? yield* pushBranch(s.git, remote, d.written.branch, d.written.commit) : undefined
-      const where = !d.written ? "" : pushed?.pushed ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch} and pushed it to ${pushed.remote}.` : pushed ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; pushing it to ${pushed.remote} failed: ${pushed.reason}` : `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.`
+      // With a forge it also finds or opens the branch's pull request.
+      const shared =
+        command === "submit" && d.written && remote
+          ? yield* share(s.git, s.view.config, d.written.branch, d.written.commit, pullRequestText(d.written.branch, d.id, s.work.item(d.id)?.dir.item.title ?? "", s.view.config.baseBranch, "item"), deps.forge)
+          : undefined
+      const pushed = shared?.pushed
+      const pr = shared?.pull ? ` Its pull request is #${shared.pull.number}${shared.pull.url ? ` (${shared.pull.url})` : ""}.` : shared?.problem ? ` It has no pull request: ${shared.problem}` : ""
+      const where = !d.written ? "" : pushed?.pushed ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch} and pushed it to ${pushed.remote}.${pr}` : pushed ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; pushing it to ${pushed.remote} failed: ${pushed.reason}` : `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.`
       const text = () =>
         [
           d.said,
@@ -389,7 +405,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         ]
           .filter(Boolean)
           .join("\n")
-      return { out: print(pushed ? { ...d, pushed } : d, text), code: 0 }
+      return { out: print(pushed ? { ...d, pushed, ...(shared?.pull ? { pull: shared.pull } : {}) } : d, text), code: 0 }
     }
     const e = r.failure
     if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
