@@ -12,8 +12,9 @@
 # rust (the workspace's lints, build and tests, and `atelier check` on the
 # records) reads everything except .atelier/items, missions and runtime (the
 # records and their artifacts), Markdown outside crates/, the Desk's app
-# desk/, the T3 Code extension t3-extension/, and the evals in evals/, which
-# no Rust reads.
+# desk/, the T3 Code extension t3-extension/, the evals in evals/, the
+# TypeScript replacement ts/ and Pi's extension pi-extension/, which no Rust
+# reads.
 # It does read desk/src/api/, the app's types generated from atelier-desk's,
 # which a test there compares.
 #
@@ -34,6 +35,15 @@
 # serves as they are, and for ts/package.json, ts/bun.lock and
 # ts/.bun-version.
 #
+# ts (the TypeScript replacement in ts/, mission atelier-lbf7: a frozen
+# install, its typecheck, its tests, its build, and Pi's extension's tests)
+# runs when a change touches ts/, what ts/ reads from outside it (the skill
+# skills/agent-factory/ its build embeds, the Desk's API types desk/src/api/,
+# pi-extension/), what its parity test compares it with (the Rust atelier
+# built from crates/, the workspace's Cargo.toml, Cargo.lock and
+# rust-toolchain.toml), .atelier/config.toml, whose merge checks its tests
+# run, the CI workflow or this script.
+#
 # evals (Agent Factory's eval fixtures and harness tests,
 # evals/agent-factory/test.sh, against an atelier built from the same
 # commit; no model is called) runs only when a change touches evals/, the CI
@@ -51,6 +61,15 @@ needs_extension() {
   esac
 }
 
+needs_ts() {
+  case $1 in
+    ts/* | skills/agent-factory/* | desk/src/api/* | pi-extension/*) return 0 ;;
+    crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml) return 0 ;;
+    .atelier/config.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 needs_evals() {
   case $1 in
     evals/* | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
@@ -61,7 +80,7 @@ needs_evals() {
 needs_rust() {
   case $1 in
     desk/src/api/*) return 0 ;;
-    .atelier/items/* | .atelier/missions/* | .atelier/runtime/* | desk/* | t3-extension/* | evals/*) return 1 ;;
+    .atelier/items/* | .atelier/missions/* | .atelier/runtime/* | desk/* | t3-extension/* | evals/* | ts/* | pi-extension/*) return 1 ;;
     crates/*) return 0 ;;
     *.md) return 1 ;;
     *) return 0 ;;
@@ -74,6 +93,7 @@ if [[ -z $base || $base =~ ^0+$ ]] || ! git rev-parse -q --verify "$base^{commit
   echo "desk=true"
   echo "extension=true"
   echo "evals=true"
+  echo "ts=true"
   exit 0
 fi
 
@@ -83,6 +103,7 @@ rust=false
 desk=false
 extension=false
 evals=false
+ts=false
 while IFS= read -r path; do
   if [ "$rust" = false ] && needs_rust "$path"; then
     echo "ci-jobs: rust runs for $path." >&2
@@ -100,12 +121,18 @@ while IFS= read -r path; do
     echo "ci-jobs: evals runs for $path." >&2
     evals=true
   fi
+  if [ "$ts" = false ] && needs_ts "$path"; then
+    echo "ci-jobs: ts runs for $path." >&2
+    ts=true
+  fi
 done < <(git diff --no-renames --name-only "$base" "$head")
 [ "$rust" = true ] || echo "ci-jobs: rust skipped; the change touches nothing it tests." >&2
 [ "$desk" = true ] || echo "ci-jobs: desk skipped; the change touches nothing in desk/." >&2
 [ "$extension" = true ] || echo "ci-jobs: extension skipped; the change touches nothing it tests." >&2
 [ "$evals" = true ] || echo "ci-jobs: evals skipped; the change touches nothing they test." >&2
+[ "$ts" = true ] || echo "ci-jobs: ts skipped; the change touches nothing it tests." >&2
 echo "rust=$rust"
 echo "desk=$desk"
 echo "extension=$extension"
 echo "evals=$evals"
+echo "ts=$ts"
