@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lg09
 title: Resolve the base once in the shared model so a branch cannot choose the policy that judges it
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
