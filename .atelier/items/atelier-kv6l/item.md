@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kv6l
 title: Settlement claim refs and owner branches travel through the forge, so two clones cannot settle one finding twice
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
