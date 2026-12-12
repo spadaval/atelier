@@ -13,7 +13,7 @@ const cli = (...args: string[]) => Effect.runPromise(run([...args, "--repo", f.d
 test("status --json is the versioned orientation for the caller", async () => {
   const { out, code } = await cli("status", "--json")
   const o = JSON.parse(out)
-  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 2, "me", 0])
+  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 3, "me", 0])
   expect(o.held.map((e: { id: string }) => e.id)).toEqual(["t-b"])
   expect(o.startable.map((e: { id: string }) => e.id)).toEqual(["t-a"])
   expect(o.problems.length).toBe(1)
@@ -54,6 +54,29 @@ test("set and drop parse their flags, clear with an empty value, and exit 1 when
     const d = await at("drop", "t-y", "--reason", "Not wanted")
     expect([d.code, d.out]).toEqual([0, expect.stringContaining("Dropped t-y on backlog/drop-t-y: Not wanted.")])
     expect((await at("drop", "t-y", "--reason", "Again", "--branch", "backlog/drop-t-y")).code).toBe(1)
+  } finally {
+    g.dispose()
+  }
+})
+
+test("ATELIER_SKIP passes the lead's start past a blocker, log prints it, and rule parses its ruling", async () => {
+  const g = new Fixture()
+  try {
+    g.mission("t-m", { lead: "lead" }).item("t-x", { mission: "t-m", blocked_by: ["t-y"] }).item("t-y", { mission: "t-m" }).commit()
+    const at = (env: Record<string, string>, ...args: string[]) => Effect.runPromise(run([...args, "--repo", g.dir], { T3CODE_THREAD_ID: "lead", ...env }))
+    expect((await at({}, "start", "t-x")).code).toBe(1)
+    const empty = await at({ ATELIER_SKIP: "" }, "start", "t-x")
+    expect([empty.code, empty.out]).toEqual([1, expect.stringContaining("ATELIER_SKIP is set but empty")])
+    const notLead = await at({ ATELIER_SKIP: "t-y can wait", T3CODE_THREAD_ID: "someone" }, "start", "t-x")
+    expect([notLead.code, notLead.out]).toEqual([1, expect.stringContaining("only t-m's lead, lead, or the human may pass a rule")])
+    const started = await at({ ATELIER_SKIP: "t-y can wait" }, "start", "t-x")
+    expect([started.code, started.out]).toEqual([0, expect.stringContaining("Passed by lead's override, which the commit records:\n- blocked by t-y, which is open: t-y can wait")])
+    const log = await at({}, "log", "t-x")
+    expect([log.code, log.out]).toEqual([0, expect.stringContaining("Start t-x; skip blocked by t-y, which is open: t-y can wait (by lead)")])
+    await expect(at({}, "rule", "t-x", "merge", "--reason", "x")).rejects.toThrow("fix or reshape")
+    await expect(at({}, "rule", "t-x", "fix")).rejects.toThrow("--reason")
+    const early = await at({}, "rule", "t-x", "fix", "--reason", "fix it")
+    expect([early.code, early.out]).toEqual([1, expect.stringContaining("a ruling is owed only once a round at or past the cap asks for changes")])
   } finally {
     g.dispose()
   }

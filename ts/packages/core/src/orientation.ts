@@ -1,7 +1,7 @@
 // One account of the work, for a thread and for a mission: what each item is,
 // who it waits on, what the caller holds and does next, and which decisions
 // are unresolved. Every client renders this; none reinterprets the records.
-import { type Action, COMMAND, type Condition, type Facts, ROUND_CAP, STARTED, holder, holds, needs, next, reviewing, round, unmet } from "./actions.ts"
+import { type Action, COMMAND, type Condition, type Facts, STARTED, roundCap, holder, holds, needs, next, reviewing, round, unmet } from "./actions.ts"
 import { ItemFacts, MissionFacts, type ItemDir, type MissionDir } from "./findings.ts"
 import * as md from "./markdown.ts"
 import { type ItemStatus, type MissionStatus, type Priority, PRIORITY_ORDER, type Problem, findingKey, reviewKey } from "./records.ts"
@@ -10,7 +10,7 @@ import { type Located, type RepositoryView, counted, countedMission, itemPropose
 export const NEEDS_HUMAN = "needs-human"
 export const ORIENTATION_SCHEMA = "atelier.orientation"
 /** Bumped on any change a client could notice. */
-export const ORIENTATION_VERSION = 2
+export const ORIENTATION_VERSION = 3
 
 /** Why an open item can or cannot start, in the order they are checked. */
 export type Readiness = "startable" | "needs human" | "blocked" | "mission inactive" | "proposed" | "branch exists"
@@ -458,8 +458,8 @@ function decisions(item: ItemFacts, f: Facts, asked: number | null): OpenDecisio
     for (const t of item.terms())
       if (t.answer.kind === "rebutted")
         out.push({ by: "reviewer", kind: "condition rebutted", finding: findingKey(t.finding.name), message: `condition ${findingKey(t.finding.name)} was rebutted; the next round judges it` })
-    if (status === "changes_requested" && asked !== null && asked >= ROUND_CAP)
-      out.push({ by: "lead", kind: "round cap", message: `round ${asked} asked for changes; the mission's lead rules before another round` })
+    const capped = roundCap(f)
+    if (capped) out.push({ by: capped.resolver === "human" ? "human" : "lead", kind: "round cap", message: `round ${asked} asked for changes; ${capped.resolver === "human" ? "the human" : "the mission's lead"} rules before another round` })
     if (status === "in_review") {
       const r = round(f)
       for (const reb of item.rebuttals())

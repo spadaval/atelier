@@ -275,9 +275,18 @@ export function resolveBase(git: Git): Effect.Effect<Base, GitError | ConfigErro
   return Effect.gen(function* () {
     const fail = (m: string) => Effect.fail(new ConfigError(m))
     // Remotes are found by name and by their refs at any depth, since a remote's name may hold a slash and a fetch need not save it.
+    // A ref under a known remote belongs to it: `origin/feature/master` and `origin/feature/HEAD` are origin's branches, not remote `origin/feature`'s.
     const remoteRefs = yield* git.listRefs("refs/remotes/")
     const remotes = new Set(lines(new TextDecoder().decode((yield* git.exec(["remote"])).stdout)))
-    for (const r of remoteRefs) if (r.name.endsWith("/HEAD")) remotes.add(r.name.slice("refs/remotes/".length, -"/HEAD".length))
+    const ownedBy = (known: string[]) => (name: string) => known.some((k) => name.startsWith(`${k}/`))
+    let owned = ownedBy([...remotes])
+    // An unsaved remote's default is a symbolic HEAD naming one of its own branches; an ordinary branch called HEAD names nothing.
+    for (const r of remoteRefs) {
+      const name = r.name.slice("refs/remotes/".length)
+      if (!name.endsWith("/HEAD") || owned(name)) continue
+      const remote = name.slice(0, -"/HEAD".length)
+      if (r.symref.startsWith(`refs/remotes/${remote}/`)) remotes.add(remote)
+    }
     let branch = lines(new TextDecoder().decode((yield* git.exec(["config", "--local", "--get", BASE_KEY])).stdout))[0]
     let namedBy: BaseNamedBy = "clone config"
     if (!branch) {
@@ -299,12 +308,11 @@ export function resolveBase(git: Git): Effect.Effect<Base, GitError | ConfigErro
         namedBy = "checkout"
       }
     }
-    // A ref under a known remote belongs to it (`origin/feature/master` is origin's branch, not remote `origin/feature`); any other ref ending in the base names a remote that was fetched into without being saved.
-    const known = [...remotes]
+    // Any other ref ending in the base names a remote that was fetched into without being saved.
+    owned = ownedBy([...remotes])
     for (const r of remoteRefs) {
       const name = r.name.slice("refs/remotes/".length)
-      if (known.some((k) => name.startsWith(`${k}/`))) continue
-      if (name.endsWith(`/${branch}`)) remotes.add(name.slice(0, -(branch.length + 1)))
+      if (!owned(name) && name.endsWith(`/${branch}`)) remotes.add(name.slice(0, -(branch.length + 1)))
     }
     const local = yield* git.ref(`refs/heads/${branch}`)
     const localConfig = local ? yield* readConfig(git, local) : undefined

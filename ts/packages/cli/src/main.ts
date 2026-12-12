@@ -13,6 +13,8 @@ import {
   type Entry,
   type MissionView,
   type Orientation,
+  type Overridden,
+  SKIP_VARIABLE,
   type RepositoryView,
   type Session,
   Refused,
@@ -24,8 +26,10 @@ import {
   close,
   drop,
   file,
+  history,
   identity,
   lead,
+  logLine,
   mergeGate,
   openRepository,
   openReview,
@@ -34,6 +38,7 @@ import {
   readable,
   recordGoAhead,
   respond,
+  rule,
   set,
   submit,
   verdict,
@@ -50,6 +55,7 @@ Reading (writes nothing):
   check                          records that do not read; exit 1 if any
   gate <ID>                      whether an approved item may merge, and what holds it
   authorize <MISSION>            whether a plan is authorized, and who owes what
+  log [<ID>]                     each commit that changed records, newest first, with each override
 
 Changing (each commits to one branch and pushes nothing):
   plan "<title>"                 a new mission on its own branch, planned by you
@@ -72,6 +78,8 @@ Changing (each commits to one branch and pushes nothing):
                                  change an item's or mission's fields; "" clears a list or an optional field
   drop <ID> --reason "<why>" [--branch B]
                                  end an item or mission that will not be done
+  rule <ID> fix|reshape --reason "<why>"
+                                 as its mission's lead, rule on an item whose round at the cap asked for changes
 
 ${WORKFLOW_HELP}
 
@@ -82,14 +90,18 @@ Options:
   --json           print the structured account instead of text
   -h, --help
 
+ATELIER_SKIP="<reason>" in front of start, close or gate passes the rules in
+its way, as the lead of the work's mission or the human, and the commit
+records each as an Atelier-Skip trailer.
+
 It reads the base branch's tip, the branch named for each record, and other
 unmerged branches, local and the forge's remote-tracking ones, from commits
 only. Nothing here fetches or pushes.`
 
 export class UsageError extends Error {}
 
-const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop"]
-const READS = ["status", "show", "list", "check", "gate", "authorize"]
+const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
+const READS = ["status", "show", "list", "check", "gate", "authorize", "log"]
 
 /** `--fixed` with no commit after it means HEAD. */
 function normalize(argv: readonly string[]): string[] {
@@ -150,14 +162,20 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
       return yield* read(command, args, new Work(view), caller, values.done, print, usage)
     }
-    const s: Session = yield* openSession(values.repo, caller)
+    const s: Session = yield* openSession(values.repo, caller, { skip: env[SKIP_VARIABLE] })
     if (WORKFLOW_COMMANDS.includes(command))
       return yield* runWorkflow(command, args, values, s, env, print).pipe(Effect.mapError((e) => (e instanceof WorkflowUsage ? new UsageError(e.message) : e)))
     if (READS.includes(command) && !(command === "authorize" && (values.from !== undefined || values.direction !== undefined))) {
       if (command === "gate") {
         yield* usage(1)
         const g = mergeGate(s, args[0]!)
-        return { out: print(g, () => (g.ok ? `${args[0]} may merge from ${g.branch} at ${g.tip?.slice(0, 12)}, approved by ${g.approval}.` : `${args[0]} may not merge yet:\n${conditions(g.conditions)}`)), code: g.ok ? 0 : 1 }
+        const may = () => `${args[0]} may merge from ${g.branch} at ${g.tip?.slice(0, 12)}, ${g.overridden ? `past what held it, by ${g.overridden.by}'s override:\n${skipped(g.overridden)}` : `approved by ${g.approval}.`}`
+        return { out: print(g, () => (g.ok ? may() : `${args[0]} may not merge yet:\n${conditions(g.conditions)}`)), code: g.ok ? 0 : 1 }
+      }
+      if (command === "log") {
+        yield* usage(0, 1)
+        const logged = yield* history(s, args[0])
+        return { out: print(logged, () => logged.map(logLine).join("\n") || "No record has changed."), code: 0 }
       }
       if (command === "authorize") {
         yield* usage(1)
@@ -257,6 +275,14 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         )
         break
       }
+      case "rule": {
+        yield* usage(2)
+        const kind = args[1]
+        if (kind !== "fix" && kind !== "reshape") return yield* Effect.fail(new UsageError("a ruling is fix or reshape: to merge past it, run the merge with ATELIER_SKIP; to drop it, atelier-next drop"))
+        if (values.reason === undefined) return yield* Effect.fail(new UsageError("rule gives its reason with --reason \"<why>\", on one line"))
+        op = rule(s, args[0]!, kind, values.reason)
+        break
+      }
       case "drop":
         yield* usage(1)
         if (values.reason === undefined) return yield* Effect.fail(new UsageError("drop gives its reason with --reason \"<why>\", on one line"))
@@ -268,7 +294,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     const r = yield* Effect.result(op)
     if (r._tag === "Success") {
       const d = r.success
-      return { out: print(d, () => [d.said, d.written ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.` : "", d.task ? `Task: ${d.task}` : "", command === "review" ? `Brief: atelier-next brief ${d.id}` : ""].filter(Boolean).join("\n")), code: 0 }
+      return { out: print(d, () => [d.said, d.overridden ? `Passed by ${d.overridden.by}'s override, which the commit records:\n${skipped(d.overridden)}` : "", d.written ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.` : "", d.task ? `Task: ${d.task}` : "", command === "review" ? `Brief: atelier-next brief ${d.id}` : ""].filter(Boolean).join("\n")), code: 0 }
     }
     const e = r.failure
     if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
@@ -285,6 +311,8 @@ function heldReview(s: Session): string | undefined {
   ]
   return mine.length === 1 ? mine[0] : undefined
 }
+
+const skipped = (o: Overridden) => o.rules.map((r) => `- ${r}: ${o.reason}`).join("\n")
 
 const conditions = (cs: readonly Condition[]) => cs.map((c) => `- ${c.message}${c.decision ? ` [decision: ${c.resolver}]` : ""}`).join("\n")
 

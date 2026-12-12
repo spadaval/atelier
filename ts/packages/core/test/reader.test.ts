@@ -308,7 +308,7 @@ describe("decisions apart from readiness", () => {
     expect(w.disputes().notBuilt.map((n) => n.finding)).toEqual(["1-abcd.1"])
   })
 
-  test("a rebutted condition goes back to review, and the third round asking for changes goes to the lead", async () => {
+  test("a rebutted condition goes back to review, and the third round asking for changes waits on a ruling", async () => {
     const f = fixture()
     f.item("t-a").item("t-b").commit()
     f.onBranch("t-a", (x) =>
@@ -325,7 +325,8 @@ describe("decisions apart from readiness", () => {
     const a = w.entry("t-a", IMPL)!
     expect(a.next?.action).toBe("submit")
     expect(a.decisions.map((d) => [d.by, d.kind])).toEqual([["reviewer", "condition rebutted"]])
-    expect(w.entry("t-b", IMPL)!.decisions.map((d) => [d.by, d.kind])).toEqual([["lead", "round cap"]])
+    // t-b has no mission, so no lead: the human rules on it (atelier-6tem).
+    expect(w.entry("t-b", IMPL)!.decisions.map((d) => [d.by, d.kind])).toEqual([["human", "round cap"]])
   })
 
   test("a later round carrying a finding as fixed closes it", async () => {
