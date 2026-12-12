@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-2463
 title: Land reviewed work safely with Git, scoped checks and forge integration
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -63,7 +63,7 @@ An agent can now land an item's, a mission's or a backlog branch with `atelier-n
 
 ### Evidence
 
-Run in `ts/`: `bun run typecheck` passes. `bun test` gives 234 pass, 1 skip, 0 fail across 14 files, without `ATELIER_BASELINE`; CI runs it with the baseline. The delivery tests are `packages/delivery/test/merge.test.ts`, 23 tests on disposable repositories, and the CLI test is the last one in `packages/cli/test/cli.test.ts`.
+Run in `ts/`: `bun run typecheck` passes. `bun test` gives 263 pass, 1 skip, 0 fail across 16 files after merging master, without `ATELIER_BASELINE`; CI runs it with the baseline. The delivery tests are `packages/delivery/test/merge.test.ts`, 23 tests on disposable repositories, and the CLI test is the last one in `packages/cli/test/cli.test.ts`.
 
 1. One typed value for every kind of branch.
    - The backlog test files, closes and drops on one branch and lands.
@@ -113,3 +113,16 @@ Run in `ts/`: `bun run typecheck` passes. `bun test` gives 234 pass, 1 skip, 0 f
 - Between confirming that the base's checkout still has the base out and updating its files, there is a window of a few milliseconds. If that checkout switches branches inside the window, its index takes the merge's files as staged changes. No ref moves wrongly and nothing is overwritten, since `read-tree -m -u` refuses to clobber work. Git gives no way to tie a checkout's HEAD to a ref update in one transaction (`symref-verify HEAD` with an update of its referent is refused).
 - A record directory named with bytes that are not UTF-8 is not read as a record: such a path is listed, and counts as code only outside `.atelier/`.
 - `branchChanges` reads every record at the fork, head and base, one directory at a time. That is fine at this repository's size, not tuned for large backlogs.
+
+### Round 1
+
+- 1-p99z.2 asked for a refusal when the base's checkout switches branches just before the move. The fix moves the base ref itself by compare-and-swap, so `notes` and the switched checkout are never touched. The base still lands, because it is exactly the commit that was judged. Only the checkout's files are left alone, and the cleanup says so. A refusal would protect nothing more.
+- Removing the base-moved reread no longer failed any test, because the new compare-and-swap catches the same move. I kept the reread, since it refuses before a merge commit is made, and its test now checks the reread's own message.
+
+### Responses
+
+- 1-p99z.1: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
+- 1-p99z.2: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
+- 1-p99z.3: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
+- 1-p99z.4: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
+- 1-p99z.5: fixed in 7ffae919cea08979dbfc79463756acc19c1a5ea5
