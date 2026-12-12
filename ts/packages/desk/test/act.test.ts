@@ -549,6 +549,37 @@ describe("the answer", () => {
     expect([after.row.needs_human, after.can_answer]).toEqual([false, false])
   })
 
+  test("an item claimed on the forge since the Desk last fetched is refused, changing nothing, and answered on its branch once fetched", async () => {
+    const { f, bare } = servedQuestion()
+    // Another clone claims t-h1 and pushes its branch; the served repository has not fetched it.
+    const other = elsewhere(bare)
+    await Effect.runPromise(openSession(other, "worker").pipe(Effect.flatMap((s) => claim(s, "t-h1"))))
+    sh(other, "push", "-q", "origin", "t-h1")
+    const claimed = sh(bare, "rev-parse", "t-h1")
+    const repo = basename(f.dir)
+    const { d } = desk(f.dir, { caller: "ada" })
+    const shown = await itemPage(d, repo, "t-h1")
+    expect([shown.row.status, shown.can_answer]).toEqual(["open", true])
+    const before = snapshot(f, bare)
+    const r = await post(d, { action: "answer", repo, id: "t-h1", words: "Call it Loom." })
+    expect(r.body.result).toBe("refused")
+    expect(r.body.text).toContain("t-h1 changed on origin since this Desk last fetched: its question is now answered on t-h1, not backlog/answer-t-h1")
+    expect(r.body.next).toBe("Read the page again and repeat it.")
+    expect(snapshot(f, bare)).toBe(before)
+
+    // Once the served repository has fetched, the page reads it started and the answer goes on its branch.
+    f.git("fetch", "-q", "origin")
+    expect((await itemPage(d, repo, "t-h1")).row.status).toBe("building")
+    const again = await post(d, { action: "answer", repo, id: "t-h1", words: "Call it Loom." })
+    expect(again.body.result).toBe("done")
+    expect(sh(bare, "rev-parse", "t-h1^")).toBe(claimed)
+    expect(sh(bare, "for-each-ref", "--format=%(refname)", "refs/heads/backlog/")).toBe("")
+    expect(itemOn(bare, "t-h1", "t-h1")).toContain("Answer by ada: Call it Loom.")
+    const after = await itemPage(d, repo, "t-h1")
+    expect([after.row.status, after.row.needs_human, after.can_answer]).toEqual(["building", false, false])
+    await rustCheck(f, ["origin/t-h1"])
+  })
+
   test("a started item's branch the forge lacks, as last fetched, is refused and not offered", async () => {
     const { f, bare } = servedQuestion()
     f.item("t-w2").commit("File t-w2")

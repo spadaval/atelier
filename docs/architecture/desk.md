@@ -1322,8 +1322,10 @@ still labels the item, so a second answer is refused by core, since the
 item on that branch no longer waits. Either branch is pushed without force.
 It is refused, changing nothing, for words that are not one line, an
 unknown item, an item that does not wait on the human, a started item
-whose branch is not on the forge as last fetched, and a repository with no
-forge remote. The item page's `can_answer` (`ItemPageServed` in
+whose branch is not on the forge as last fetched, an item whose answer
+belongs on another branch as the forge has it now (claimed or merged since
+the served repository last fetched), and a repository with no forge
+remote. The item page's `can_answer` (`ItemPageServed` in
 `desk/src/served.ts`) is true for an item that waits on the human where the
 service can publish, and for a started item where the forge has its branch, and the app then offers an answer form under the
 item's title. A page from the Rust service has no `can_answer` and offers

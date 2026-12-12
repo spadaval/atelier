@@ -291,6 +291,16 @@ export async function answer(at: Acting, id: string, words: string): Promise<Act
   await at.beforeWrite?.(clone)
   const opened = await run(openSession(clone, HUMAN))
   if (!opened.ok) return answerFor(opened.error)
+  // Where the answer belongs, as the forge has the item now: an item started or merged since this Desk last fetched answers elsewhere.
+  const fresh = opened.value.work.item(id)
+  const now = fresh ? answerBranch(config, fresh).branch : null
+  if (now !== target)
+    return refused(
+      now
+        ? `${id} changed on ${remote} since this Desk last fetched: its question is now answered on ${now}, not ${target}. Nothing changed.`
+        : `${id} is not on ${remote} as it is now. Nothing changed.`,
+      "Read the page again and repeat it.",
+    )
   // Core checks the item again as the forge has it: answered there already, finished or no longer waiting is its refusal.
   const recorded = await run(answerQuestion(opened.value, id, words, { from: at.caller, onto: target }))
   if (!recorded.ok) return answerFor(recorded.error)
