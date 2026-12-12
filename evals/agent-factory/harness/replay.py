@@ -235,6 +235,8 @@ def build(case_dir: Path, work: Path, atelier: Path) -> None:
     sh("git", "init", "-q", "-b", "main")
     sh("git", "config", "user.name", "Eval Agent")
     sh("git", "config", "user.email", "agent@example.com")
+    # No remote says which branch is the base; Atelier trusts the one this names.
+    sh("git", "config", "atelier.base", "main")
     (repo / ".atelier" / "items" / case["id"]).mkdir(parents=True)
     (repo / ".atelier" / "config.toml").write_text(
         'schema_version = 3\nslug = "atelier"\nbase_branch = "main"\n')
