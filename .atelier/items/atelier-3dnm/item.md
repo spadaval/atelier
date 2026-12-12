@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-3dnm
 title: Have Pi read identity and role from structured status, and carry guidance pointers in status --json
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
