@@ -44,7 +44,7 @@ import {
   verdict,
 } from "@atelier/core"
 import { render } from "./render.ts"
-import { type Pointer, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, pointerLines, runWorkflow } from "./workflow.ts"
+import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, pointerLines, runWorkflow } from "./workflow.ts"
 
 const HELP = `atelier-next: Atelier's work from Git, and the commands that change it.
 
@@ -155,6 +155,8 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     if (values.help) return { out: HELP, code: 0 }
     const [command = "status", ...args] = positionals
     if (!READS.includes(command) && !WRITES.includes(command) && !WORKFLOW_COMMANDS.includes(command)) return yield* Effect.fail(new UsageError(HELP))
+    // Checked before anything acts, so a mistyped workflow never follows a write.
+    if (values.workflow !== undefined && !(WORKFLOWS as readonly string[]).includes(values.workflow)) return yield* Effect.fail(new UsageError(`--workflow is ${WORKFLOWS.join(" or ")}`))
     const caller = values.thread ?? identity(env)
     if (!readable(caller)) return yield* Effect.fail(new UsageError(`the identity \`${caller}\` cannot be named in a record: one line with no \`: \``))
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())

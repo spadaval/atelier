@@ -31,6 +31,7 @@ import {
   validateTask,
 } from "@atelier/workflow"
 
+export { WORKFLOWS }
 export const WORKFLOW_COMMANDS = ["guide", "brief", "validate", "trust"]
 
 export const WORKFLOW_HELP = `Guidance (from the base's policy, .atelier/workflow.toml):
@@ -174,12 +175,14 @@ export function pointerLines(s: Session, wanted: readonly Pointer[], flag?: stri
     if (!base) return []
     const policy = yield* readPolicy(s.git, base.tip)
     const { workflow, from } = yield* selected(policy, flag)
+    // Each line is a whole command to run as printed, keeping a workflow the caller chose.
+    const chosen = flag === undefined ? "" : ` --workflow ${workflow}`
     const lines = wanted.flatMap((p) => {
       const at = pointers(policy, workflow, p.seat)
       if (!at.length) return []
-      const brief = p.seat === "reviewer" && p.id ? `atelier-next brief ${p.id}; ` : ""
       const who = p.seat === "unassigned" ? "To take a role with no record yet (atelier-next guide lists every one)" : `As ${SEAT_WORDS[p.seat]}${p.id ? ` of ${p.id}` : ""}`
-      return [`  ${who}: ${brief}atelier-next guide ${at.join(", ")}`]
+      const brief = p.seat === "reviewer" && p.id ? [`atelier-next brief ${p.id}${chosen}`] : []
+      return [`  ${who}:`, ...[...brief, ...at.map((a) => `atelier-next guide ${a}${chosen}`)].map((c) => `    ${c}`)]
     })
     return lines.length ? [`Guidance, from the ${workflow} workflow (${from}):`, ...lines] : []
   }).pipe(Effect.catch((e: unknown) => Effect.succeed([`Guidance could not be read: ${e instanceof Error ? e.message : String(e)}`])))

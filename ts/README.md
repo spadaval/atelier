@@ -399,6 +399,8 @@ The commands point at the guidance that fits the caller (`SEATS` in
 `bundled.ts`, read with `pointers`). `status` adds a `Guidance` block that
 names, for each role the caller holds, the documents to read and, for a
 reviewer, its brief; a thread holding nothing gets the roles it can ask for.
+Each line of the block is one command to run as printed, and keeps a
+`--workflow` the caller gave. `--workflow` is checked before any command acts.
 `plan`, `lead`, `start` and `review` print the same block after they act,
 and `submit` names the reviewer's brief. `review` prints the workflow's
 brief itself: core's review text says only what to diff, where to write and
