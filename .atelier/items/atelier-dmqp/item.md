@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-dmqp
 title: Remove the client fallbacks for the Rust Desk and test Desk, T3 and Pi against the Bun service alone
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -160,3 +160,8 @@ A Desk app or T3 extension built from this commit shows no stages or
 go-ahead against the Rust `atelier-desk`, and Pi shows no standing with the
 Rust `atelier` 0.10.0. Install the Bun `atelier` and `atelier-desk` before
 or with them.
+
+### Responses
+
+- 1-jdzx.1: fixed in b171a3f05d5ce6a46833d58fd3a5008368120612
+- 1-jdzx.2: fixed in b171a3f05d5ce6a46833d58fd3a5008368120612
