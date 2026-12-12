@@ -5,6 +5,7 @@ import { type ItemFacts, waitsOnLead, answer, chain, isOpen } from "./findings.t
 import { type Decision, type Finding, type FindingName, type ItemStatus, type MissionStatus, type Response, findingKey, sameFinding, sameReview } from "./records.ts"
 import type { ReviewFile } from "./findings.ts"
 import { rulingOn } from "./override.ts"
+import { CHECKLIST_HEADING } from "./markdown.ts"
 
 export type Action =
   | "start"
@@ -29,6 +30,22 @@ export const COMMAND: Record<Action, string> = {
 }
 
 export const STARTED: readonly ItemStatus[] = ["building", "in_review", "changes_requested", "approved"]
+/** The label of an item that waits on a person's decision. */
+export const NEEDS_HUMAN = "needs-human"
+
+// The stage predicates every client reads, so none keeps its own copy.
+
+/** Someone holds it and has not finished: building, in review, changes requested or approved. */
+export const isStarted = (status: ItemStatus) => STARTED.includes(status)
+/** It ended: done or dropped. */
+export const isFinished = (status: ItemStatus) => status === "done" || status === "dropped"
+/** Whether a blocker in `status` (null when no record is found) lets the item it blocks start: only `done` does. */
+export const blockerSatisfied = (status: ItemStatus | null) => status === "done"
+/** Whether an item waits on a person's decision: labelled needs-human and not finished. */
+export const waitsOnHuman = (item: { readonly labels: readonly string[]; readonly status: ItemStatus }) =>
+  item.labels.includes(NEEDS_HUMAN) && !isFinished(item.status)
+/** Whether a mission's work has begun, given its items' statuses (those proposed elsewhere left out): one is started or done. */
+export const missionBegun = (statuses: Iterable<ItemStatus>) => [...statuses].some((s) => isStarted(s) || s === "done")
 /** From this round, changes requested go to the mission's lead before another round. */
 export const ROUND_CAP = 3
 
@@ -42,7 +59,7 @@ export type Resolver = "implementer" | "reviewer" | "lead" | "human" | "blocker"
  */
 export type Condition = { readonly resolver: Resolver; readonly decision: boolean; readonly message: string } & (
   | { readonly kind: "blocked"; readonly id: string; readonly status: ItemStatus | null }
-  | { readonly kind: "mission not open"; readonly id: string; readonly status: MissionStatus | null }
+  | { readonly kind: "mission not open"; readonly id: string; readonly status: MissionStatus | null; readonly agreed: boolean }
   | { readonly kind: "branch exists" }
   | { readonly kind: "no branch" }
   | { readonly kind: "unticked"; readonly text: string }
@@ -121,18 +138,21 @@ const c = {
     decision: false,
     message: `blocked by ${id}, which is ${status === null ? "not found" : status.replace("_", " ")}`,
   }),
-  missionNotOpen: (id: string, status: MissionStatus | null): Condition => ({
+  missionNotOpen: (id: string, status: MissionStatus | null, agreed: boolean): Condition => ({
     kind: "mission not open",
     id,
     status,
+    agreed,
     resolver: "planner",
     decision: false,
     message:
       status === null
         ? `its mission ${id} is not on the base`
-        : status === "draft"
-          ? `its mission ${id} is a draft, which is proposed`
-          : `its mission ${id} is ${status}`,
+        : status === "dropped" || status === "done"
+          ? `its mission ${id} is ${status}`
+          : status === "draft"
+            ? `its mission ${id} is a draft, which is proposed: its plan merges before its items start`
+            : `its mission ${id} is not agreed: its plan merges before its items start`,
   }),
   openFinding: (f: Finding, kind: "open finding" | "no response", rebutted = false): Condition =>
     kind === "open finding"
@@ -158,14 +178,37 @@ const c = {
   malformed: (message: string): Condition => ({ kind: "malformed response", message, resolver: "implementer", decision: false }),
 }
 
+/** A mission as an item's actions read it. */
+export interface MissionFact {
+  readonly id: string
+  readonly status: MissionStatus | null
+  /** Agreed on the base: not proposed on a branch and not an old draft there. */
+  readonly agreed: boolean
+}
+
+/**
+ * What a mission needs before new work starts in it, for `start` of its item
+ * and `start --new` alike: found, agreed, and neither done nor dropped.
+ */
+export function missionUnmet(m: MissionFact | null): Condition[] {
+  if (!m) return []
+  if (m.status === null || m.status === "dropped" || m.status === "done" || !m.agreed) return [c.missionNotOpen(m.id, m.status, m.agreed)]
+  return []
+}
+
 /** What an action is checked against. */
 export interface Facts {
   readonly item: ItemFacts
   /** Whether a branch named for the item exists, local or remote-tracking. */
   readonly branch: boolean
   readonly blockers: readonly { readonly id: string; readonly status: ItemStatus | null }[]
-  /** The item's mission, with its status as counted; status null when not found. */
-  readonly mission: { readonly id: string; readonly status: MissionStatus | null } | null
+  /**
+   * The item's mission, with its status as counted (null when not found) and
+   * whether its plan is agreed on the base (`unagreed` in repository.ts).
+   */
+  readonly mission: MissionFact | null
+  /** Whether the item is open only on an unmerged branch that adds it, which is named. */
+  readonly proposed?: { readonly on: string } | undefined
   readonly lead: string | null
   readonly caller: string
   /**
@@ -210,6 +253,13 @@ export function round(f: Facts): { number: number; review: ReviewFile | undefine
   const ended = open.some((r) => r.review.verdict !== null)
   if (!open.length || ended) return { number: latest + 1, review: undefined }
   return { number: latest, review: open.find((r) => r.review.reviewers.at(-1) === f.caller) ?? open[0] }
+}
+
+/** While in review: its round and the reviewer holding that round's review, null while nobody has opened it. */
+export function pendingReview(f: Facts): { readonly round: number; readonly reviewer: string | null } | null {
+  if (f.item.item.status !== "in_review") return null
+  const r = round(f)
+  return { round: r.number, reviewer: r.review?.review.reviewers.at(-1) ?? null }
 }
 
 /** The round's review file, while in review and the caller holds it. */
@@ -281,7 +331,10 @@ const requiresResubmit = (x: Condition) => x.kind === "unticked" || x.kind === "
 /** The action the caller would run next on the item, if any. */
 export function next(f: Facts): Action | null {
   const status = f.item.item.status
-  if (status === "open") return "start"
+  // Implementation is not recommended while a person's decision is open;
+  // claiming it is still allowed, as `start` and `take over` do not refuse it.
+  const human = waitsOnHuman(f.item.item)
+  if (status === "open") return human ? null : "start"
   if (!STARTED.includes(status)) return null
   const file = reviewing(f)
   if (file) {
@@ -292,7 +345,7 @@ export function next(f: Facts): Action | null {
     if (status === "approved" && isLead(f)) return "merge"
     const implemented = f.item.item.implementers.includes(f.caller)
     if (status === "in_review" && !implemented) return "review"
-    return reviewed(f) ? null : "take over"
+    return reviewed(f) || human ? null : "take over"
   }
   switch (status) {
     case "approved":
@@ -305,7 +358,7 @@ export function next(f: Facts): Action | null {
 }
 
 function missionDropped(f: Facts): Condition[] {
-  return f.mission?.status === "dropped" ? [c.missionNotOpen(f.mission.id, "dropped")] : []
+  return f.mission?.status === "dropped" ? [c.missionNotOpen(f.mission.id, "dropped", f.mission.agreed)] : []
 }
 
 function malformed(f: Facts): Condition[] {
@@ -318,9 +371,10 @@ export function unmet(action: Action, f: Facts): Condition[] {
   const out: Condition[] = []
   switch (action) {
     case "start": {
-      for (const b of f.blockers) if (b.status !== "done") out.push(c.blocked(b.id, b.status))
-      if (f.mission && (f.mission.status === null || f.mission.status === "draft" || f.mission.status === "dropped"))
-        out.push(c.missionNotOpen(f.mission.id, f.mission.status))
+      if (f.proposed)
+        out.push(refusal("proposed", "planner", `${item.item.id} is proposed on ${f.proposed.on}: it starts once that branch merges`))
+      for (const b of f.blockers) if (!blockerSatisfied(b.status)) out.push(c.blocked(b.id, b.status))
+      out.push(...missionUnmet(f.mission))
       if (f.branch) out.push({ kind: "branch exists", resolver: "implementer", decision: false, message: "a branch named for it exists" })
       return out
     }
@@ -328,6 +382,9 @@ export function unmet(action: Action, f: Facts): Condition[] {
       if (!f.branch) out.push({ kind: "no branch", resolver: "implementer", decision: false, message: "no branch named for it exists" })
       return [...out, ...missionDropped(f)]
     case "submit": {
+      // A checklist with no line claims nothing a reviewer can check.
+      if (!item.checklist().length)
+        out.push(refusal("no checklist", "implementer", `${item.item.id}'s ${CHECKLIST_HEADING} has no line: write the claims a reviewer checks, and tick each one you verified`))
       for (const check of item.checklist())
         if (!check.ticked) out.push({ kind: "unticked", text: check.text, resolver: "implementer", decision: false, message: `unticked: ${check.text}` })
       if (!item.reportWritten()) out.push({ kind: "no report", resolver: "implementer", decision: false, message: "the Report is not written" })

@@ -151,8 +151,68 @@ interpret records themselves.
 - `work.missionView(id, caller)` is a mission with its items, plan reviews,
   unanswered plan findings, disputes and whether it can close.
 
-Bump `ORIENTATION_VERSION` for any change a client could notice. It is 4:
-version 4 added `deferred` (a done item's deferred findings nobody settled) to
+### What can happen next, how work ended, whose branch (atelier-vl73)
+
+`next` is a recommendation to the caller. Its mechanical preconditions are
+`next.unmet`, and the decisions still owed are `decisions`. The model never
+recommends an action with nothing unmet that the operation then refuses on
+the records: `unmet(action, facts)` holds every record-dependent condition
+`start` and `submit` check, and the operations read it. The checkout, an
+uncommitted draft and a concurrent writer are checked by the operation alone.
+
+- `start` is unmet for an item proposed on another branch (`refused`,
+  `proposed`), a blocker not `done`, a mission not found, unagreed, done or
+  dropped (`mission not open`, with `agreed`), and an existing branch. Agreement
+  is read from the base (`unagreed`), so a mission that is a draft on the base
+  and open on its branch is not agreed. `start --new` in a mission checks the
+  same rule (`missionUnmet`). Only a blocker is a rule the lead's override
+  passes.
+- `submit` is unmet for a checklist with no line (`no checklist`), as well as
+  an unticked line, no Report, an unanswered finding or the round cap.
+- An item labelled `needs-human` that is not finished has no `next` for
+  `start` or `take over` while the human's decision is open, and `decisions`
+  names the human. `start` still claims it.
+- A done item's `ended` says how it ended, from the base's first-parent
+  history (`endings`): `merged` (its own branch's merge, named by the
+  `Atelier-Merge` trailer or the merge subject Git, the forge or Atelier
+  writes; an item's merge names its ID, which the branch prefix makes its
+  branch, `mergeBranchOf`), `closed` (closed while open), `carried` (another named branch's
+  merge brought it) or `unknown`. A `Work` built without the history, as from
+  `openRepository` alone or `--at`, says `unknown`. Done is the recorded result
+  of the work, not acceptance.
+- `droppedWhileStarted` lists items dropped on the base whose branch is still
+  there, and `droppedOnBranch` items dropped only on their unmerged branch, so
+  a drop is in one list.
+- `work.ofBranch(branch)` is the record a checkout's branch belongs to, by the
+  configured branch prefix: `{ kind: "item" | "mission", id }` or
+  `{ kind: "backlog", slug }`. `work.reviewsHeld(caller)` lists the items and
+  missions whose open review the caller holds. `work.missionFact(id)` is a
+  mission as an item's actions read it.
+
+The stage predicates are exported, so no client keeps a copy: `isStarted`,
+`isFinished`, `blockerSatisfied` (only `done`), `pendingReview(facts)` (the
+round in review and its reviewer, also `Entry.round` and `Entry.reviewer`),
+`missionBegun` (also `MissionSummary.begun`) and `waitsOnHuman` (also
+`Entry.waitsOnHuman`). atelier-9gat replaces each client's copy:
+
+| Client copy | Replaced by |
+| --- | --- |
+| Desk `MOVING`, `STARTED` (`MissionControl.tsx`, `ProjectHome.tsx`) | `isStarted` |
+| Desk `begun` (`lib/mission.ts`), T3 `begun` (`home/model.ts`) | `MissionSummary.begun` (`missionBegun`) |
+| Desk `waitingOnYou` (`lib/group.ts`) | `Entry.waitsOnHuman` |
+| Desk `cannotStartUntil` (`lib/mission.ts`), T3 `startNote` (`mission/model.ts`) | `Entry.next.unmet` and `Entry.readiness`: a proposed item's branch is the `proposed` condition |
+| T3 `started` (`home/model.ts`) | `isStarted` |
+| T3 `asks` (`mission/model.ts`), for items | `Entry.decisions` and `Entry.waitsOnHuman` |
+| Desk `stage` "merged" and `mergedItems` (`lib/mission.ts`, from commit subjects) | `Entry.ended` |
+| CLI `finished`, `heldReview` (`cli/src/main.ts`) | `isFinished`, `work.reviewsHeld` (done here) |
+| branch-to-record lookups (`branchItem`, `validate`'s, Desk's `endsWith(row.id)`) | `work.ofBranch` |
+
+Bump `ORIENTATION_VERSION` for any change a client could notice. It is 5:
+version 5 added `waitsOnHuman` and `ended` to each `Entry`, `begun` to each
+`MissionSummary` and `agreed` to the `mission not open` condition; `next` is
+null for an item waiting on a person, `start` lists a proposal as unmet, a
+needs-human decision is listed while the item is unfinished, and a branch-only
+drop is no longer also in `droppedWhileStarted`. Version 4 added `deferred` (a done item's deferred findings nobody settled) to
 each `Entry` and the orientation, and `standing` to each `Planned`, whose
 `firstRoundVerdicts` now counts independent verdicts only. Version 3 added
 the condition kind `round cap` (an item whose round at the
@@ -175,10 +235,13 @@ runs in. Every operation takes the session and returns an `Effect` of a `Done`
 - `Refused { action, conditions }`: the caller may not act, and each
   `Condition` names who resolves it (`resolver`) and whether it waits on a
   decision (`decision`). Nothing was written.
-- `WriteRefused { reason: "moved" | "exists" | "dirty" | "invalid" }`: the
-  branch moved after it was read, another thread created it first, a checkout
-  of the branch holds an uncommitted change to a file the commit writes, or
-  the record would not read. Nothing was written.
+- `WriteRefused { reason: "moved" | "exists" | "dirty" | "invalid" | "claimed" | "unfinished" }`:
+  the branch moved after it was read, another thread created it first, a
+  checkout of the branch holds an uncommitted change to a file the commit
+  writes, the record would not read, another thread took the same claim, or a
+  checkout has the branch in the middle of a merge, rebase, `git am`,
+  cherry-pick, revert or bisect (the message names the command that finishes
+  or aborts it). Nothing was written.
 
 `written` is `{ branch, before, commit, synced }`. The commit is built from the
 branch's tip in a private index and the branch moves by `git update-ref` from
@@ -194,13 +257,14 @@ The rules each operation checks:
   one any record, branch or record directory has, on the base, local or
   fetched branches (atelier-jk0s).
 - `file` (`new`): never on the base; the mission and blockers must exist.
-- `claim`: an open item that is not proposed, its blockers done, its mission
-  agreed, and no branch for it; otherwise a take-over of a started item, by
+- `claim`: an open item with nothing `unmet("start")` holds against it: not
+  proposed, its blockers done, its mission agreed on the base and open, and no
+  branch for it (only a blocker can be passed by the lead's override); otherwise a take-over of a started item, by
   anyone but its current holder or its round's reviewer, appended to
   `implementers`.
-- `submit`: the holder, as the committed record names it; a checklist with
-  at least one line, every line ticked, a Report, an answer to each open
-  finding. An uncommitted Report in the holder's checkout is taken, but a
+- `submit`: the holder, as the committed record names it; then
+  `unmet("submit")`: a checklist with at least one line, every line ticked, a
+  Report, an answer to each open finding, and the round cap. An uncommitted Report in the holder's checkout is taken, but a
   draft that changes `id`, `status`, `mission`, `implementers`, `trivial` or
   `created_at` is refused: only the commands set those.
 - `openReview`: never a thread that implemented the item or planned the

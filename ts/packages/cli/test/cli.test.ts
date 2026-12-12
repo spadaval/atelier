@@ -13,7 +13,7 @@ const cli = (...args: string[]) => Effect.runPromise(run([...args, "--repo", f.d
 test("status --json is the versioned orientation for the caller", async () => {
   const { out, code } = await cli("status", "--json")
   const o = JSON.parse(out)
-  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 4, "me", 0])
+  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 5, "me", 0])
   expect(o.held.map((e: { id: string }) => e.id)).toEqual(["t-b"])
   expect(o.startable.map((e: { id: string }) => e.id)).toEqual(["t-a"])
   expect(o.problems.length).toBe(1)

@@ -10,7 +10,6 @@ import {
   type Answer,
   type Condition,
   type Done,
-  type Entry,
   type MissionView,
   type NewItem,
   type Orientation,
@@ -29,6 +28,7 @@ import {
   file,
   history,
   identity,
+  isFinished,
   lead,
   logLine,
   mergeGate,
@@ -384,10 +384,7 @@ function seats(o: Orientation): Pointer[] {
 
 /** The one item or mission whose open review the caller holds. */
 function heldReview(s: Session): string | undefined {
-  const mine = [
-    ...s.work.items.filter((i) => i.dir.item.status === "in_review" && i.dir.reviews.some((r) => r.review.verdict === null && r.review.reviewers.at(-1) === s.caller)).map((i) => i.dir.item.id),
-    ...s.work.missions.filter((m) => m.dir.reviews.some((r) => r.review.verdict === null && r.review.reviewers.at(-1) === s.caller)).map((m) => m.dir.mission.id),
-  ]
+  const mine = s.work.reviewsHeld(s.caller)
   return mine.length === 1 ? mine[0] : undefined
 }
 
@@ -428,8 +425,7 @@ function read(
       }
       case "list": {
         yield* usage(0)
-        const finished = (e: Entry) => e.status === "done" || e.status === "dropped"
-        const entries = work.items.map((i) => work.entry(i.dir.item.id, caller)!).filter((e) => finished(e) === done)
+        const entries = work.items.map((i) => work.entry(i.dir.item.id, caller)!).filter((e) => isFinished(e.status) === done)
         const missions = work.missions.map((m) => work.summary(m.dir.mission.id)!)
         return { out: print({ items: entries, missions, problems: work.problems }, () => render.list(entries, missions)), code: 0 }
       }

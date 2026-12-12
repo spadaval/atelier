@@ -1,5 +1,5 @@
 // Text for a person or an agent. It only words what @atelier/core decided.
-import type { Condition, Entry, MissionSummary, MissionView, Orientation, PlanAuthorization, Problem } from "@atelier/core"
+import { type Condition, type Ending, type Entry, type MissionSummary, type MissionView, type Orientation, type PlanAuthorization, type Problem, blockerSatisfied, isFinished } from "@atelier/core"
 
 const status = (s: string) => s.replace("_", " ")
 
@@ -11,14 +11,29 @@ function flags(e: Entry): string {
     if (e.readiness === "startable") parts.push("can start now")
     else if (e.readiness === "needs human") parts.push("waits on a human")
     else if (e.readiness === "blocked") {
-      const waiting = e.blockers.filter((b) => b.status !== "done")
+      const waiting = e.blockers.filter((b) => !blockerSatisfied(b.status))
       parts.push(`blocked by ${waiting.map((b) => `${b.id} (${b.status ? status(b.status) : "not found"})`).join(", ")}`)
     } else if (e.readiness === "mission inactive") parts.push(`its mission ${e.mission} is not agreed`)
     else if (e.readiness === "branch exists") parts.push("a branch named for it exists")
-  } else if (e.holder && e.status !== "done" && e.status !== "dropped") parts.push(`held by ${e.holder}`)
+  } else if (e.holder && !isFinished(e.status)) parts.push(`held by ${e.holder}`)
+  if (e.ended && e.ended.how !== "unknown") parts.push(ended(e.ended))
   if (e.status === "approved" && e.fixes.length) parts.push(`${e.fixes.length} condition${e.fixes.length === 1 ? "" : "s"} open`)
   if (e.decisions.length) parts.push(`decision owed by ${[...new Set(e.decisions.map((d) => d.by))].join(" and ")}`)
   return parts.join(", ")
+}
+
+/** How a done item ended, in words; `unknown` where history does not establish it. */
+function ended(x: Ending): string {
+  switch (x.how) {
+    case "merged":
+      return `merged from ${x.branch} at ${x.commit.slice(0, 12)}`
+    case "closed":
+      return `closed at ${x.commit.slice(0, 12)}`
+    case "carried":
+      return `carried by ${x.branch} at ${x.commit.slice(0, 12)}`
+    case "unknown":
+      return "how it ended is unknown"
+  }
 }
 
 const line = (e: Entry, indent = "  ") => `${indent}${e.id} (${flags(e)}): ${e.title}`
@@ -112,6 +127,7 @@ export const render = {
   item(e: Entry, reviews: readonly { review: string; commit: string; reviewers: readonly string[]; verdict: string | null }[]): string {
     const out = [line(e, ""), `  read from ${e.source}${e.mission ? `, mission ${e.mission}` : ""}`]
     if (e.labels.length) out.push(`  labels: ${e.labels.join(", ")}`)
+    if (e.ended) out.push(`  ended: ${ended(e.ended)}`)
     if (e.blockers.length) out.push(`  blocked by: ${e.blockers.map((b) => `${b.id} (${b.status ? status(b.status) : "not found"})`).join(", ")}`)
     for (const r of reviews) out.push(`  review ${r.review} of ${r.commit.slice(0, 12)} by ${r.reviewers.at(-1) ?? "?"}: ${r.verdict ?? "no verdict yet"}`)
     out.push(...nextLines(e, "  "))
