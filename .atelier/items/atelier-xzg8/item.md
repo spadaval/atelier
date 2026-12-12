@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-xzg8
 title: Amend an agreed plan and settle deferred findings with the new CLI
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-gz5j
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A66eaf391-6cfe-4fa5-9c0f-fae109757699%3Adelegate-task%3Afbdbd880-ce43-4ccc-8583-5d6aa8f3ca96
 ready: null
 trivial: null
 caused_by: null
