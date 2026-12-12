@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9i5w
 title: Read real Atelier work and orient a thread from one typed TypeScript model
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
