@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wee0
 title: Port component-scoped merge checks to the new CLI as the Rust tool behaves now
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -37,6 +37,7 @@ A repository with `components = true` now gets the Rust tool's diff-scoped compo
 ### What changed
 
 - `ts/packages/delivery/src/globs.ts` ports globset 0.4.22's parser and expressions with `literal_separator(true)`, as `paths.rs` builds them. Matching is over UTF-8 bytes, as globset's is, so `?` is one byte. It also ports `resolve`. Root checks now use these globs too; before, they used `Bun.Glob`, which accepted `src/[` and matched differently.
+- `ts/packages/delivery/src/toml.ts` reads how the top-level `schema_version` is spelled from the document's tokens, since Bun's TOML reader gives `3.0` and `3` as one number (1-hxre.1, 2-z3js.1).
 - `ts/packages/delivery/src/components.ts` ports `mod.rs` and `select.rs`:
   - descriptor parsing and every validation rule (`scan`, `checkProblems`);
   - `catalogAt` for a commit or a tree: a symbolic link or a non-UTF-8 path is a problem, never skipped;
@@ -68,7 +69,7 @@ Where Rust reads the merged tree's descriptors, this port does the same, unchang
 
 ### Evidence
 
-Run in `ts/` after merging master again for round 2: `bun run typecheck` passes, and `bun test` gives 374 pass, 3 skip, 0 fail. Two of the skips are the new Rust parity tests, which need `ATELIER_BASELINE`; the installed atelier here is 0.10.0, which has no `affected`. `atelier check` exits 0.
+Run in `ts/` after merging master again for round 2: `bun run typecheck` passes, and `bun test` gives 376 pass, 3 skip, 0 fail (round 3). Two of the skips are the new Rust parity tests, which need `ATELIER_BASELINE`; the installed atelier here is 0.10.0, which has no `affected`. `atelier check` exits 0.
 
 1. Ported Rust tests.
    - `test/components.test.ts` holds every test in `components/tests.rs` except the cache's JSON round trip, since no cache is ported. It also holds every test in `atelier-core/tests/selection.rs`, using `changedPaths` and `select` where Rust has `forecast`; forecasting is atelier-2k5x's.
@@ -90,7 +91,7 @@ Run in `ts/` after merging master again for round 2: `bun run typecheck` passes,
      - a reason naming `echo ui:tests` not passing `ui:tests`;
      - a missing or linked-out `cwd`;
      - a submodule pointer that `.gitmodules` and `diff.ignoreSubmodules` hide.
-2. Negative controls. A script removed each of 35 guards in turn (33 in round 1, plus the two round-1 findings' fixes) and ran both new test files, and each removal failed at least one test. The guards:
+2. Negative controls. A script removed each of 39 guards in turn (33 in round 1, the two round-1 findings' fixes, and four rules of the TOML token reader for 2-z3js.1: escaped keys, multi-line strings, arrays and the first table) and ran both new test files, and each removal failed at least one test. The guards:
    - validating the merged tree on every merge, both in `select` and in `merge`;
    - invalid base descriptors;
    - reading the base descriptors and the `components` setting at the base tip, and honouring the setting;
@@ -129,3 +130,4 @@ These are also in `ts/README.md`:
 
 - 1-hxre.1: fixed in 44b722fec25e92f1d90ef07240c1f5b08deaf59b
 - 1-hxre.2: fixed in 44b722fec25e92f1d90ef07240c1f5b08deaf59b
+- 2-z3js.1: fixed in 9e46afe9e9005d5c7900f98ab63776de93a2bdd3
