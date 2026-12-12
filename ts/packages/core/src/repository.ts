@@ -7,6 +7,7 @@ import { type ItemDir, type MissionDir, type ReviewFile } from "./findings.ts"
 import { Git, GitError } from "./git.ts"
 import {
   type Config,
+  type ItemStatus,
   type Problem,
   RecordProblem,
   parseConfig,
@@ -184,8 +185,13 @@ export const missionProposed = (l: Located<MissionDir>) => isProposed(l, mission
 
 /** A started item reached the base only through its own merge, so on the base it reads as done. */
 export function onBase(dir: ItemDir): ItemDir {
-  const started = ["building", "in_review", "changes_requested", "approved"].includes(dir.item.status)
-  return started ? { ...dir, item: { ...dir.item, status: "done" } } : dir
+  const status = statusOnBase(dir.item.status)
+  return status === dir.item.status ? dir : { ...dir, item: { ...dir.item, status } }
+}
+
+/** An item status as the base reads it: a started status reads as done. */
+export function statusOnBase(status: ItemStatus): ItemStatus {
+  return ["building", "in_review", "changes_requested", "approved"].includes(status) ? "done" : status
 }
 
 // --------------------------------------------------------- repository

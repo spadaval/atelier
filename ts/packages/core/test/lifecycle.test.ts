@@ -499,6 +499,28 @@ describe("round 3 review of atelier-8ich", () => {
   })
 })
 
+describe("round 4 review of atelier-8ich", () => {
+  test("an item merged approved counts as done for a close whose branch also clarifies its Goal", async () => {
+    const f = fixture()
+    f.mission("t-m", { planners: [PLANNER], lead: LEAD, body: PLAN.replace("## Result\n", "## Result\n\nX works.\n") }).item("t-i", { mission: "t-m" }).commit()
+    f.git("branch", "backlog/close-m")
+    const p = ".atelier/items/t-i/item.md"
+    commitOn(f, "backlog/close-m", { [p]: withBody(f, "backlog/close-m", p, "## Goal\n\nSaid more clearly.\n") }, "Clarify the goal")
+    // The item goes through its whole lifecycle and merges with Git, approved.
+    await ok(f.dir, IMPL, (s) => claim(s, "t-i"))
+    commitOn(f, "t-i", { "i.txt": "I\n", [p]: withBody(f, "t-i", p, "## Goal\n\nI.\n\n## Ready for review\n\n- [x] I.\n\n## Report\n\nI.\n") })
+    await ok(f.dir, IMPL, (s) => submit(s, "t-i"))
+    const wt = detached(f, "t-i")
+    await ok(wt, REVIEWER, (s) => openReview(s, "t-i"))
+    draftReview(f, wt, "t-i", reviewFile(f, "items", "t-i", "t-i", 1), summary)
+    await ok(wt, REVIEWER, (s) => verdict(s, "t-i", "approve"))
+    f.merge("t-i")
+    expect(f.git("show", `master:${p}`)).toContain("status: approved")
+    expect((await work(f.dir)).item("t-i")!.dir.item.status).toBe("done")
+    await ok(f.dir, PLANNER, (s) => close(s, "t-m", undefined, "backlog/close-m"))
+  })
+})
+
 describe("allocation", () => {
   test("a new ID is never one an unmerged branch adds, local or fetched (atelier-jk0s)", async () => {
     const f = Fixture.withOrigin()

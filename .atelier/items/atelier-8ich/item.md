@@ -64,7 +64,7 @@ checks, and the go-ahead record.
 
 ### Evidence
 
-Run in `ts/`: `bun run typecheck` passes; `bun test` gives 63 pass, 0 fail,
+Run in `ts/`: `bun run typecheck` passes; `bun test` gives 64 pass, 0 fail,
 with `ATELIER_BASELINE` set to a Rust 0.11.0 build so the Rust reader checks
 every branch the tests write.
 
@@ -101,7 +101,9 @@ every branch the tests write.
    the open copy the closing branch lands. Round 3's ("round 3 review of
    atelier-8ich") cover a closing branch that edits only an item's Goal,
    which neither undoes the base's newer assignment of the item to the
-   mission nor its newer completion.
+   mission nor its newer completion. Round 4's adds the same close after the
+   item went through claim, submit, an approval and a Git merge, which leaves
+   `status: approved` on the base and reads as done.
 3. History and controls. `bun scripts/replay.ts` on read-only temporary
    mirrors replayed 819 recorded item verdicts (atelier 254, life-on-rails
    122, astromech 125, buildbook 223, demiurge 95, cosplay-studio 0): every

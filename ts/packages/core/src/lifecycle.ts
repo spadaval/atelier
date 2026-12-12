@@ -46,7 +46,7 @@ import {
   sameFinding,
   sameReview,
 } from "./records.ts"
-import { ConfigError, type RepositoryView, openRepository, recordBranch } from "./repository.ts"
+import { ConfigError, type RepositoryView, openRepository, recordBranch, statusOnBase } from "./repository.ts"
 
 // ------------------------------------------------------------ sessions
 
@@ -341,8 +341,9 @@ function bodyOrNothing(text: string): string | undefined {
  * The items a branch at `tip` adds or changes against the base, with the
  * `status` and `mission` its merge would leave: as Git merges, a field the
  * branch changed since it forked from the base takes the branch's value, and
- * one it left alone keeps the base's, however the base has moved since. A
- * finished item on the base stays finished, as the reader counts it. A copy
+ * one it left alone keeps the base's, however the base has moved since.
+ * Both are read as the reader reads a base record, so an item merged with
+ * `approved` is done. A copy
  * that does not read is left to `check`.
  */
 function deliveredItems(s: Session, tip: string) {
@@ -371,8 +372,11 @@ function deliveredItems(s: Session, tip: string) {
       const was = before.get(path)
       const now = base.get(path)
       const pick = <K extends "status" | "mission">(k: K): Item[K] => (now && was && t[k] === was[k] ? now[k] : t[k])
-      const finished = now && (now.status === "done" || now.status === "dropped")
-      return [{ id: t.id, status: finished ? now.status : pick("status"), mission: pick("mission"), onBase: now !== undefined }]
+      // The merge lands the record on the base, where the reader's rule for
+      // base records applies: a started status there reads as done.
+      const baseStatus = now ? statusOnBase(now.status) : undefined
+      const finished = baseStatus === "done" || baseStatus === "dropped"
+      return [{ id: t.id, status: finished ? baseStatus : statusOnBase(pick("status")), mission: pick("mission"), onBase: now !== undefined }]
     })
   })
 }
