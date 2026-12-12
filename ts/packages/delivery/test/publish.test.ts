@@ -7,7 +7,7 @@ import { Effect } from "effect"
 import { closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Git, GitHubForge } from "@atelier/core"
-import { OWNERSHIP_FILE, PUBLISH_LOCK, type Published, type PublishOptions, publish, tryLock } from "../src/index.ts"
+import { OWNERSHIP_FILE, PUBLISH_LOCK, type Published, type PublishOptions, merge, publish, tryLock } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { FakeGitHub } from "./fake-forge.ts"
 
@@ -129,7 +129,7 @@ describe("publish with a record command", () => {
     const r = await attempt(f.dir, LEAD, { command: { kind: "close", id: "t-m" } }, gh)
     expect(r.ok).toBe(false)
     if (r.ok) return
-    expect(r.message).toContain("## Result")
+    expect(r.message).toContain("then `atelier-next publish` from its checkout")
     expect(privateCheckouts(f)).toEqual([])
   })
 
@@ -163,6 +163,9 @@ describe("publish --resume reads Git and the forge again", () => {
     expect(again.ok).toBe(true)
     expect(onForge(gh, ".atelier/items/t-a/item.md")).toContain("priority: high")
     expect(onForge(gh, "other.txt")).toBe("x")
+    // The forge merged a head that holds the forge's newer base: the resume took it in, as the forge's BEHIND asks.
+    const mergedHead = gh.pulls[0]!.mergedAt!
+    expect(Bun.spawnSync(["git", "merge-base", "--is-ancestor", "master^1", mergedHead], { cwd: gh.bare }).exitCode).toBe(0)
     expect(privateCheckouts(f)).toEqual([])
   })
 
@@ -183,6 +186,24 @@ describe("publish --resume reads Git and the forge again", () => {
     expect(gh.calls.filter((c) => c[0] === "pr" && c[1] === "merge").length).toBe(1)
     expect(privateCheckouts(f)).toEqual([])
     expect(branches(f, "backlog/*")).toEqual([])
+  })
+
+  test("a checkout a merge already detached, as a kill before the checkout's removal leaves it, is removed on resume", async () => {
+    const { f, gh } = forged()
+    gh.queued = true
+    const r = await attempt(f.dir, LEAD, { command: { kind: "set", id: "t-a", fields: { priority: "high" } } }, gh)
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    gh.mergeNow(gh.pulls[0]!, `Merge ${r.branch}`)
+    gh.queued = false
+    // The merge's own cleanup runs, and the run ends before publish removes its checkout.
+    const m = await Effect.runPromise(Effect.result(merge(r.checkout!, LEAD, { branch: r.branch!, forge: new GitHubForge(gh.transport), lockedAnswer: 5_000 })))
+    expect(m._tag).toBe("Success")
+    expect(branches(f, "backlog/*")).toEqual([])
+    expect(privateCheckouts(f).length).toBe(1)
+    const again = await attempt(f.dir, LEAD, { resume: r.branch! }, gh)
+    expect(again.ok ? again.value.said : again.message).toContain("has already landed")
+    expect(privateCheckouts(f)).toEqual([])
   })
 
   test("a run killed after its record commit, before the merge, lands on resume", async () => {
@@ -299,7 +320,7 @@ created_at: 2026-12-01T00:00:00Z
 
 ## Goal
 
-Do it.
+Do it.${"   "}
 
 ## Ready for review
 
@@ -322,14 +343,16 @@ ${scope}`
     const stray = await attempt(wt, LEAD, {}, gh)
     expect(stray.ok).toBe(false)
     if (stray.ok) return
-    expect(stray.message).toContain("stray.txt")
+    expect(stray.message).toContain("move stray.txt: publish takes only records")
+    // Nothing was committed.
+    expect(f.git("rev-parse", "backlog/batch")).toBe(f.git("rev-parse", "master"))
     Bun.spawnSync(["rm", join(wt, "stray.txt")])
     const r = await attempt(wt, LEAD, {}, gh)
     expect(r.ok).toBe(true)
-    const landed = onForge(gh, p)
-    expect(landed).toContain("## Scope\n\nThis.")
-    expect(landed).toContain("Do it.\n")
-    expect(landed.endsWith("This.")).toBe(true)
+    // Read untrimmed: the record landed with its trailing spaces and blank lines trimmed.
+    const landed = Bun.spawnSync(["git", "show", `master:${p}`], { cwd: gh.bare, stdout: "pipe" }).stdout.toString()
+    expect(landed).toContain("Do it.\n\n## Ready")
+    expect(landed.endsWith("## Scope\n\nThis.\n")).toBe(true)
     expect(branches(f, "backlog/*")).toEqual([])
   })
 
@@ -344,5 +367,9 @@ ${scope}`
     expect(base.ok).toBe(false)
     if (base.ok) return
     expect(base.message).toContain("publish needs a record command")
+    // An item's branch is not a backlog branch either.
+    f.git("branch", "t-a", "master")
+    const item = await attempt(f.dir, LEAD, { resume: "t-a" })
+    expect(item.ok ? "" : item.message).toContain("publish needs a record command")
   })
 })

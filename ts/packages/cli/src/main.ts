@@ -137,9 +137,11 @@ function normalize(argv: readonly string[]): string[] {
   return out
 }
 
-/** What the CLI reaches beyond Git: the forge, which a test replaces. */
+/** What the CLI reaches beyond Git: the forge, which a test replaces, and for tests, how long a merge waits for CI. */
 export interface Deps {
   readonly forge?: Forge
+  readonly ciWait?: number
+  readonly ciPoll?: number
 }
 
 export function run(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, deps: Deps = {}) {
@@ -201,7 +203,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     }
     if (command === "merge") {
       yield* usage(0, 1)
-      const r = yield* Effect.result(merge(values.repo, caller, { ...(args[0] ? { branch: args[0] } : {}), skip: env[SKIP_VARIABLE], env, ...(deps.forge ? { forge: deps.forge } : {}), ...(values.json ? {} : { say: (line: string) => process.stderr.write(line + "\n") }) }))
+      const r = yield* Effect.result(merge(values.repo, caller, { ...(args[0] ? { branch: args[0] } : {}), skip: env[SKIP_VARIABLE], env, ...(deps.forge ? { forge: deps.forge } : {}), ...waits(deps), ...(values.json ? {} : { say: (line: string) => process.stderr.write(line + "\n") }) }))
       if (r._tag === "Success") {
         const m = r.success
         return { out: print(m, () => [m.said, m.overridden ? `Passed by ${m.overridden.by}'s override, which the merge commit records:\n${skipped(m.overridden)}` : "", ...m.cleanup].filter(Boolean).join("\n")), code: 0 }
@@ -227,7 +229,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       else return yield* Effect.fail(new UsageError(HELP))
       if (values.branch !== undefined) return yield* Effect.fail(new UsageError("publish makes its own branch, or names one with --resume: --branch does not apply"))
       const r = yield* Effect.result(
-        publish(values.repo, caller, { ...(c ? { command: c } : {}), ...(values.resume ? { resume: values.resume } : {}), skip: env[SKIP_VARIABLE], env, ...(deps.forge ? { forge: deps.forge } : {}), ...(values.json ? {} : { say: (line: string) => process.stderr.write(line + "\n") }) }),
+        publish(values.repo, caller, { ...(c ? { command: c } : {}), ...(values.resume ? { resume: values.resume } : {}), skip: env[SKIP_VARIABLE], env, ...(deps.forge ? { forge: deps.forge } : {}), ...waits(deps), ...(values.json ? {} : { say: (line: string) => process.stderr.write(line + "\n") }) }),
       )
       if (r._tag === "Success") {
         const p = r.success
@@ -412,6 +414,9 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     return yield* Effect.fail(e)
   })
 }
+
+/** The CI waits a test gave. */
+const waits = (deps: Deps) => ({ ...(deps.ciWait !== undefined ? { ciWait: deps.ciWait } : {}), ...(deps.ciPoll !== undefined ? { ciPoll: deps.ciPoll } : {}) })
 
 /** `set`'s fields from its flags; an empty value clears a list or an optional field. */
 function fieldsOf(values: Record<string, string | boolean | undefined>, list: (x: string) => string[]): Fields {
