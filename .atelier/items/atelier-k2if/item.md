@@ -10,10 +10,7 @@ priority: medium
 blocked_by:
 - atelier-2463
 - atelier-9gat
-- atelier-gz5j
-- atelier-xzg8
-- atelier-6tem
-- atelier-vl73
+- atelier-g9pl
 implementers: []
 ready: null
 trivial: null

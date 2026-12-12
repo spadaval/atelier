@@ -41,3 +41,11 @@ I did not move `validate` to atelier-2463: guidance needs the same base (3-wh06.
 ## 2026-12-12, ruling on atelier-lg09 at the round cap
 
 Round 3 kept one critical finding: discovering unsaved remotes from symbolic `HEAD` refs at any depth let a nested ref invent a remote whose branch became the trusted base. Three rounds found three variants of the same thing, so I rule to remove the discovery instead of ordering it. Remotes are named, not inferred: those `git remote` lists, plus the forge remote the local base's configuration names, read directly even when unsaved. That still covers the case that started this (a fetch straight into `origin`'s tracking refs). A fetch into some other unsaved name is ignored, which is a stated limitation. The implementer fixes it that way and submits round 4.
+
+## 2026-12-12, after atelier-vl73, atelier-7wah and atelier-kw1a
+
+- atelier-g9pl is filed for a hazard atelier-vl73's implementer hit: an operation committed onto a branch whose checkout was mid-merge. It blocks the cutover.
+- Who may review a plan amendment stays strict: not the lead, a planner or the human. Nothing records who wrote an amendment, and the lead is a party to the plan.
+- `start` now refuses an item whose mission is done, dropped or not agreed, and the lead's override no longer passes a dropped mission. I accept that: reopening belongs to the plan, not to an override.
+- I resolved atelier-kw1a's conflict with master in `ts/packages/cli/src/main.ts` myself, keeping both command additions, and merged it without a new review; typecheck and all tests passed first.
+- For atelier-9gat: `status --json` should carry the guidance pointers the text output prints. For atelier-k2if: the gardening procedure should name `atelier-next patterns`, and the `latest` implementer and reviewer roles still name the installed tracker's commands.
