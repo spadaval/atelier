@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kw1a
 title: Give gardeners history and change analysis with evidence they can inspect
-status: in_review
+status: changes_requested
 mission: atelier-lbf7
 labels: []
 priority: medium
