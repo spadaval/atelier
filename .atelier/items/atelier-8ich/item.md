@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8ich
 title: Let agents plan, claim, submit and independently review work through the new CLI
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
