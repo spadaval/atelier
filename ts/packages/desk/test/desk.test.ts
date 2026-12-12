@@ -241,7 +241,7 @@ describe("refusals", () => {
     expect((await get(d, "/api/repos", { host: "127.0.0.1:3780" })).status).toBe(200)
   })
 
-  test("an action or a session is refused without the app's header or with a foreign Origin, and refused as not done with them", async () => {
+  test("an action or a session is refused without the app's header or with a foreign Origin, and a session is refused as not done with them", async () => {
     const f = project()
     const d = desk([f.dir])
     const post = (path: string, headers: Record<string, string>) => get(d, path, { method: "POST", headers, body: "{}" })
@@ -249,9 +249,9 @@ describe("refusals", () => {
     expect((await post("/api/sessions", {})).status).toBe(403)
     expect((await post("/api/action", { [APP_HEADER]: "1", origin: "https://evil.example" })).status).toBe(403)
     expect((await post("/api/action", { [APP_HEADER]: "1", origin: "null" })).status).toBe(403)
-    const action = await post("/api/action", { [APP_HEADER]: "1", origin: "http://localhost:5173" })
-    expect(action.status).toBe(501)
-    expect(action.body.error).toContain("atelier-c63p")
+    // With them, an action reaches its checks (act.test.ts), and a session is not done yet.
+    const action = await post("/api/action", { [APP_HEADER]: "1", origin: "http://localhost:5173", "content-type": "application/json" })
+    expect(action.status).toBe(422)
     const session = await post("/api/sessions", { [APP_HEADER]: "1" })
     expect(session.status).toBe(501)
     expect(session.body.error).toContain("atelier-78a5")

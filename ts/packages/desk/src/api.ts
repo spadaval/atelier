@@ -106,3 +106,5 @@ export type { Tie } from "../../../../desk/src/api/Tie.ts"
 export type { Verdict } from "../../../../desk/src/api/Verdict.ts"
 export type { WaitingRecord } from "../../../../desk/src/api/WaitingRecord.ts"
 export type { WaitingThread } from "../../../../desk/src/api/WaitingThread.ts"
+// Written by hand for actions only this service takes (desk/src/lib/goAhead.ts).
+export type { Authorization, AuthorizeAction, MissionPageNext } from "../../../../desk/src/lib/goAhead.ts"

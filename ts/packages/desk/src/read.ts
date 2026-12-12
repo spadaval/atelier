@@ -592,7 +592,7 @@ export async function missionPage(r: Repo, id: string): Promise<Api.MissionPage 
     pull_request: null,
     round: round(dir),
     stop_on: state === "stop_pending" ? stopOn(m.located) : null,
-    // This service does not stop a plan yet (atelier-c63p): the page offers no stop.
+    // Set by the server, which knows whether it can publish a stop (server.ts, `canPublish`).
     can_stop: false,
     stop_commands: state === "open" ? stopCommands(id) : [],
     documents: await documents(r, readAtCommit, id),
