@@ -346,7 +346,10 @@ describe("what the forge's base is", () => {
     const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
     gh.run("t-a", head, "completed", "success")
     const late = f.git("commit-tree", f.git("rev-parse", `${head}^{tree}`), "-p", head, "-m", "Late")
-    gh.afterMerge = () => void f.git("push", "-q", "origin", `${late}:refs/heads/t-a`)
+    gh.afterMerge = () => {
+      f.git("push", "-q", "origin", `${late}:refs/heads/t-a`)
+      gh.pulls[0]!.mergedAt = late
+    }
     gh.lateAnswer = true
     const r = await attempt(f, gh, IMPL, "t-a")
     expect(r.ok ? [] : [r.tag, r.reasons]).toEqual(["Refused", ["refused:moved"]])
@@ -469,11 +472,141 @@ describe("the GitHub adapter", () => {
     const reason = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e instanceof ForgeError ? e.reason : `other: ${e}`))
     expect(await reason(answer(4, "", "To get started with GitHub CLI, please run the login command").signedIn(repo))).toBe("signed out")
     expect(await reason(answer(1, "", "HTTP 502").signedIn(repo))).toBe("unreachable")
-    expect(await reason(answer(0, '{"workflow_runs":[{"id":1,"head_sha":"a","status":"completed"}]}').branchRuns(repo, "ci.yml", "b"))).toBe("ok")
+    expect(await reason(answer(0, '{"workflow_runs":[{"id":1,"head_sha":"a","status":"completed","created_at":"2026-01-01T00:00:00Z"}]}').branchRuns(repo, "ci.yml", "b"))).toBe("ok")
     expect(await reason(answer(0, '{"workflow_runs":[{"id":1,"status":"completed","conclusion":"success"}]}').branchRuns(repo, "ci.yml", "b"))).toBe("unreachable")
     expect(await reason(answer(0, '{"runs":[]}').branchRuns(repo, "ci.yml", "b"))).toBe("unreachable")
     expect(await reason(answer(0, "not json").openPullRequest(repo, "b", "master"))).toBe("unreachable")
     expect(await reason(answer(0, '{"state":"OPEN","headRefOid":"a"}').mergeState(repo, 1))).toBe("unreachable")
     expect(await reason(new GitHubForge(async () => ({ code: 0, stdout: "[]", stderr: "" })).openPullRequest({ ...repo, deadline: Date.now() - 1 }, "b", "master"))).toBe("unreachable")
+  })
+})
+
+describe("round 1's findings", () => {
+  test("catching up never overwrites a file Git ignores where the merge brings a tracked one (1-2jte.1)", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n", "private.txt": "new tracked content\n" })
+    gh.run("t-a", head, "completed", "success")
+    writeFile(f.dir, ".git/info/exclude", "private.txt\n")
+    writeFile(f.dir, "private.txt", "existing local data\n")
+    const local = f.git("rev-parse", "master")
+    const m = await attempt(f, gh, IMPL, "t-a")
+    if (!m.ok) throw new Error(m.message)
+    // The forge merged; this clone's base is left behind, and says why.
+    expect(await Bun.file(join(f.dir, "private.txt")).text()).toBe("existing local data\n")
+    expect(f.git("rev-parse", "master")).toBe(local)
+    expect(m.value.cleanup.join("\n")).toContain("its checkout holds private.txt")
+    // Moved aside, a rerun catches up.
+    f.remove("private.txt")
+    const again = await attempt(f, gh, IMPL, "t-a")
+    expect(again.ok && f.git("rev-parse", "master")).toBe(gh.tip("master")!)
+  })
+
+  test("a merge without a forge never overwrites an ignored file either; moved aside, it lands (1-2jte.1)", async () => {
+    const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}`)
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    f.mission("t-m", { lead: LEAD }).commit("Agree t-m")
+    f.item("t-a", { mission: "t-m" }).commit("File t-a")
+    await ok(f.dir, IMPL, (s) => claim(s, "t-a"))
+    commitOn(f, "t-a", { "ok.txt": "ok\n", "cache/private.txt": "tracked\n", [itemPath("t-a")]: withBody(f, "t-a", itemPath("t-a"), body) }, "Build t-a")
+    await ok(f.dir, IMPL, (s) => submit(s, "t-a"))
+    const wt = detached(f, "t-a")
+    await ok(wt, REVIEWER, (s) => openReview(s, "t-a"))
+    const r = reviewPath(f, "t-a", 1)
+    writeFile(wt, r, withBody(f, "t-a", r, summary))
+    await ok(wt, REVIEWER, (s) => verdict(s, "t-a", "approve"))
+    // An ignored file where the merge needs a directory.
+    writeFile(f.dir, ".git/info/exclude", "cache\n")
+    writeFile(f.dir, "cache", "local cache\n")
+    const before = f.git("rev-parse", "master")
+    const no = await Effect.runPromise(Effect.result(merge(f.dir, IMPL, { branch: "t-a" })))
+    expect(no._tag === "Failure" && (no.failure as Error).message).toContain("holds cache, untracked or ignored")
+    expect([f.git("rev-parse", "master"), await Bun.file(join(f.dir, "cache")).text()]).toEqual([before, "local cache\n"])
+    f.remove("cache")
+    const yes = await Effect.runPromise(Effect.result(merge(f.dir, IMPL, { branch: "t-a" })))
+    expect(yes._tag).toBe("Success")
+  })
+
+  test("a merge the forge only queued is not taken as merged, and closes nothing; once it lands, a rerun finishes (1-2jte.2)", async () => {
+    const { f, gh } = forged()
+    f.item("t-b", { mission: "t-m" }).commit("File t-b")
+    f.git("push", "-q", "origin", "master")
+    const other = gh.open("t-b")
+    f.git("branch", "backlog/drop-b")
+    await ok(f.dir, LEAD, (s) => drop(s, "t-b", "Not needed", "backlog/drop-b"))
+    gh.queued = true
+    const q = await held(f, gh, LEAD, "backlog/drop-b", "NotYet")
+    expect(q.message).toContain("has not merged it yet")
+    expect([other.state, gh.pullOf("backlog/drop-b")?.state]).toEqual(["OPEN", "OPEN"])
+    // The queue merges it later.
+    gh.mergeNow(gh.pullOf("backlog/drop-b")!, "Merge backlog/drop-b")
+    gh.queued = false
+    const r = await attempt(f, gh, LEAD, "backlog/drop-b")
+    expect(r.ok && r.value.said).toBe("backlog/drop-b has already merged into master.")
+    expect(other.state).toBe("CLOSED")
+  })
+
+  test("a CI workflow the forge's base starts requiring while the merge waits holds the merge (1-2jte.3)", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    let once = true
+    gh.onRuns = () => {
+      if (!once) return
+      once = false
+      f.write(".atelier/config.toml", f.config.replace("ci.yml", "strict.yml")).commit("Require strict.yml")
+      f.git("push", "-q", "origin", "master")
+    }
+    const changed = await attempt(f, gh, IMPL, "t-a")
+    expect(changed.ok ? [] : [changed.tag, changed.message]).toEqual(["Refused", expect.stringContaining("its CI workflow is now strict.yml")])
+    // Judged again under the new policy, it waits for strict.yml, then lands once that passes.
+    gh.onRuns = null
+    const waits = await attempt(f, gh, IMPL, "t-a")
+    expect(waits.ok ? [] : [waits.tag, waits.message]).toEqual(["NotYet", expect.stringContaining("CI strict.yml has no run")])
+    // A policy this clone has not fetched yet is read from the forge before any wait, so the merge waits on it rather than being refused late.
+    gh.run("t-a", head, "completed", "success", "strict.yml")
+    const old = f.git("rev-parse", "master")
+    f.write(".atelier/config.toml", f.config.replace("ci.yml", "stricter.yml")).commit("Require stricter.yml")
+    f.git("push", "-q", "origin", "master")
+    f.git("reset", "-q", "--hard", old)
+    f.git("update-ref", "refs/remotes/origin/master", old)
+    const unfetched = await attempt(f, gh, IMPL, "t-a")
+    expect(unfetched.ok ? [] : [unfetched.tag, unfetched.message]).toEqual(["NotYet", expect.stringContaining("CI stricter.yml has no run")])
+    gh.run("t-a", head, "completed", "success", "stricter.yml")
+    await landed(f, gh, IMPL, "t-a")
+    expect(gh.calls.filter((c) => c[0] === "api" && c[5]!.endsWith("/runs")).at(-1)![5]).toContain("/stricter.yml/")
+  })
+
+  test("a rerun after the forge merged a drop closes the dropped item's pull request (1-2jte.4)", async () => {
+    const { f, gh } = forged()
+    f.item("t-b", { mission: "t-m" }).commit("File t-b")
+    f.git("push", "-q", "origin", "master")
+    const other = gh.open("t-b")
+    f.git("branch", "backlog/drop-b")
+    await ok(f.dir, LEAD, (s) => drop(s, "t-b", "Not needed", "backlog/drop-b"))
+    gh.holdup = { mergeStateStatus: "BLOCKED" }
+    await held(f, gh, LEAD, "backlog/drop-b", "NotYet")
+    gh.holdup = null
+    gh.mergeNow(gh.pullOf("backlog/drop-b")!, "Merge backlog/drop-b")
+    const r = await attempt(f, gh, LEAD, "backlog/drop-b")
+    if (!r.ok) throw new Error(r.message)
+    expect(other.state).toBe("CLOSED")
+    expect(r.value.cleanup).toContain("Closed pull request #1 of dropped t-b.")
+    expect(gh.tip("backlog/drop-b")).toBeNull()
+  })
+
+  test("a run without a readable time is an unreadable forge, so a failure cannot hide behind an earlier success (1-2jte.5)", async () => {
+    const f = new Fixture()
+    fixtures.push(f)
+    const head = f.git("rev-parse", "HEAD")
+    const runs = (second: Record<string, unknown>) =>
+      new GitHubForge(async () => ({ code: 0, stderr: "", stdout: JSON.stringify({ workflow_runs: [{ id: 2, head_sha: head, status: "completed", conclusion: "failure", ...second }, { id: 1, head_sha: head, status: "completed", conclusion: "success", created_at: "2026-01-01T00:00:00Z" }] }) })).branchRuns({ host: "github.com", slug: "t/t" }, "ci.yml", "t-a")
+    for (const bad of [{}, { created_at: "" }, { created_at: "yesterday" }, { created_at: 5 }]) await expect(runs(bad)).rejects.toBeInstanceOf(ForgeError)
+    // Times compare as times, not as text: 00:30+01:00 is 23:30Z the day before, so the success at 00:00Z is the later run.
+    const earlier = await runs({ created_at: "2026-01-01T00:30:00+01:00" })
+    expect((await Effect.runPromise(judgeCi(new Git(f.dir), earlier, head))).kind).toBe("passed")
+    const tie = await runs({ created_at: "2026-01-01T01:00:00+01:00" })
+    expect((await Effect.runPromise(judgeCi(new Git(f.dir), tie, head))).kind).toBe("failed")
+    expect((await Effect.runPromise(judgeCi(new Git(f.dir), [{ id: 3, headSha: head, status: "completed", conclusion: "success", url: "", createdAt: "" }], head))).kind).toBe("unreadable")
   })
 })

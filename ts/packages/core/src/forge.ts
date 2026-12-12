@@ -52,7 +52,7 @@ export interface CiRun {
   /** Set once completed: `success`, `failure`, `cancelled`, `timed_out`… */
   readonly conclusion: string | null
   readonly url: string
-  /** RFC 3339 in UTC, so text order is time order. */
+  /** RFC 3339; runs are ordered by the time it names. */
   readonly createdAt: string
 }
 
@@ -282,15 +282,17 @@ function pull(value: unknown, what: string): PullRequest {
 /** One run as GitHub gives it; a run without the fields a judgment needs fails, rather than being dropped, so it cannot hide a failure. */
 function ciRun(value: unknown): CiRun {
   const r = (value ?? {}) as Record<string, unknown>
-  if (typeof r.id !== "number" || typeof r.head_sha !== "string" || typeof r.status !== "string" || !(r.conclusion === null || r.conclusion === undefined || typeof r.conclusion === "string"))
-    throw new ForgeError({ reason: "unreachable", message: `GitHub listed a workflow run without its id, head_sha, status or conclusion` })
+  // Its time orders it among the runs that count, so a run without one could hide a later failure behind an earlier success.
+  const created = typeof r.created_at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(r.created_at) && !Number.isNaN(Date.parse(r.created_at))
+  if (typeof r.id !== "number" || typeof r.head_sha !== "string" || typeof r.status !== "string" || !(r.conclusion === null || r.conclusion === undefined || typeof r.conclusion === "string") || !created)
+    throw new ForgeError({ reason: "unreachable", message: `GitHub listed a workflow run without its id, head_sha, status, conclusion or a readable created_at` })
   return {
     id: r.id,
     headSha: r.head_sha,
     status: r.status,
     conclusion: typeof r.conclusion === "string" ? r.conclusion : null,
     url: typeof r.html_url === "string" ? r.html_url : "",
-    createdAt: typeof r.created_at === "string" ? r.created_at : "",
+    createdAt: r.created_at as string,
   }
 }
 

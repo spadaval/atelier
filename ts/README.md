@@ -585,7 +585,9 @@ With a forge, `merge` runs in two halves:
    request, and, for an item's branch whose configuration names
    `ci_workflow`, wait up to 9 minutes for CI, asking every 15 seconds.
 2. Under the lock, everything as without a forge, judged against the
-   forge's base as just fetched, except that the base's checkout is not
+   forge's base as just fetched, whose configuration names the forge and
+   its CI workflow: one that changed since the wait refuses, so a newly
+   required workflow is never judged by the old. The base's checkout is not
    merged into. A local base with commits the forge's lacks is refused, since
    the forge merges onto its own. The head must be the one CI was waited
    for. At the reread the forge's base is fetched again, and one that moved
@@ -596,12 +598,18 @@ With a forge, `merge` runs in two halves:
 CI counts only for the branch's head (atelier-hlvq): a run counts when it
 ran on the head, or on an earlier commit the head differs from only under
 `.atelier/items/` and `.atelier/missions/`. Of the runs that count, the
-latest to pass or fail decides, unless a later one still runs; a cancelled
+latest to pass or fail decides, by the time each was created, unless a later
+one still runs; a run whose time cannot be read makes the runs unreadable. A cancelled
 run decides nothing. With none, CI is pending and the merge waits. A failed
 run refuses; a pending one waits. The lead's or the human's `ATELIER_SKIP`
 passes either only when its reason names the workflow (`ci.yml: <why>`),
 and the forge's merge commit records it as a trailer. Runs the forge cannot
 list are a wait that no override passes.
+
+A `gh pr merge` that succeeds may only have queued the merge or enabled
+auto-merge, so the merge counts only once the forge says the pull request
+merged at the judged head; still open, it is a wait, and nothing is cleaned
+up. Run again once it lands, `merge` only cleans up.
 
 When the forge will not merge, where the pull request stands says why. A
 pull request the forge reports merged at the judged head is taken as merged
@@ -612,8 +620,13 @@ refuses.
 
 After the forge's merge, `merge` fetches the base and moves the local base
 forward to it by the same leased push into this repository, so Git updates
-a clean checkout of it and leaves a changed one alone. It closes the open
-pull request of each item the branch dropped, and deletes the branch on the
+a clean checkout of it and leaves a changed one alone. Git would overwrite a
+file it ignores where the merge starts tracking that path, so an untracked
+or ignored file or directory in the way, or a file where the merge needs a
+directory, leaves the base behind with a message. A merge without a forge
+refuses for the same reason. It closes the open pull request of each item
+whose drop the landing merge on the forge's base brought, read from that
+merge commit, so a rerun after a kill closes them too. It deletes the branch on the
 forge's remote with `--force-with-lease` on the merged head, once the
 forge's base holds it, so a commit pushed after the merge survives. Then it
 deletes the local branch as without a forge.

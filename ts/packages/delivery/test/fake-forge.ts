@@ -14,6 +14,8 @@ export interface FakePull {
   readonly title: string
   readonly body: string
   comments: string[]
+  /** The head it merged at, which GitHub keeps as its head once merged. */
+  mergedAt?: string
 }
 
 /** What the forge says instead of merging: GitHub's mergeStateStatus and reviewDecision. */
@@ -34,6 +36,8 @@ export class FakeGitHub {
   holdup: Holdup | null = null
   /** When set, the runs cannot be read, with this error. */
   runsBroken: string | null = null
+  /** Answers a merge with success but only queues it, as a merge queue or auto-merge does. */
+  queued = false
   /** Merges, then answers with this failure, as a forge whose answer came too late. */
   lateAnswer = false
   /** Run each time the runs are read, before they are answered. */
@@ -82,6 +86,7 @@ export class FakeGitHub {
     const commit = Bun.spawnSync(["git", "-c", "user.name=Forge", "-c", "user.email=forge@atelier.invalid", "commit-tree", tree.split("\n")[0]!, "-p", base, "-p", head, "-m", message], { cwd: this.bare, stdout: "pipe" }).stdout.toString().trim()
     this.git("update-ref", `refs/heads/${p.base}`, commit, base)
     p.state = "MERGED"
+    p.mergedAt = head
     return commit
   }
 
@@ -123,7 +128,7 @@ export class FakeGitHub {
       const p = this.pulls.find((x) => x.number === Number(argv[2]))
       if (!p) return fail(`GraphQL: Could not resolve to a PullRequest with the number of ${argv[2]}.`)
       if (argv[1] === "view") {
-        const head = this.tip(p.head) ?? ""
+        const head = p.mergedAt ?? this.tip(p.head) ?? ""
         return ok({ state: p.state, reviewDecision: this.holdup?.reviewDecision ?? "", mergeStateStatus: p.state === "OPEN" ? (this.holdup?.mergeStateStatus ?? "CLEAN") : "UNKNOWN", headRefOid: head })
       }
       if (argv[1] === "close") {
@@ -135,6 +140,7 @@ export class FakeGitHub {
         if (p.state !== "OPEN") return fail(`Pull request #${p.number} is not open`)
         if (this.tip(p.head) !== flag("--match-head-commit")) return fail("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)")
         if (this.holdup) return fail(`X Pull request #${p.number} is not mergeable: the base branch policy prohibits the merge.`)
+        if (this.queued) return { code: 0, stdout: "", stderr: `! Pull request #${p.number} will be added to the merge queue for master when ready` }
         this.mergeNow(p, `${flag("--subject")}\n\n${flag("--body")}`)
         this.afterMerge?.()
         if (this.lateAnswer) return fail("gh pr merge did not answer in time")

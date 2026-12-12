@@ -24,6 +24,7 @@ import {
   type PullRequest,
   Refused,
   githubRepository,
+  readAt,
   namedChecks,
   oneLine,
   override,
@@ -33,6 +34,7 @@ import {
   runRunning,
 } from "@atelier/core"
 import { type Pushed, pushBranch } from "./push.ts"
+import { inTheWay } from "./checkout.ts"
 
 const action = "merge"
 
@@ -161,7 +163,9 @@ export function judgeCi(git: Git, runs: readonly CiRun[], head: string, known = 
   return Effect.gen(function* () {
     const counting: CiRun[] = []
     for (const run of runs) if (yield* countsFor(git, head, run.headSha, known)) counting.push(run)
-    counting.sort((a, b) => (a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id - b.id))
+    const timeless = counting.find((r) => Number.isNaN(Date.parse(r.createdAt)))
+    if (timeless) return { kind: "unreadable", error: `run ${timeless.id} has no readable time, so the runs cannot be ordered` } as const
+    counting.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id - b.id)
     let latest = -1
     for (let i = counting.length - 1; i >= 0; i--)
       if (runFinished(counting[i]!)) {
@@ -268,7 +272,15 @@ export function pullRequestText(branch: string, id: string | null, title: string
 export function forgeMerge(f: Forged, pull: PullRequest, head: string, base: string, branch: string, subject: string, body: string, ms: number): Effect.Effect<"merged" | "merged late", Refused | NotYet> {
   return Effect.gen(function* () {
     const asked = yield* ask(() => f.forge.mergePullRequest(until(f.repo, ms), pull.number, head, subject, body))
-    if (asked.ok) return "merged" as const
+    // A command that succeeded may only have queued the merge or enabled auto-merge; only the forge saying it merged at the judged head counts.
+    if (asked.ok) {
+      const after = yield* ask(() => f.forge.mergeState(until(f.repo, ms), pull.number))
+      if (!after.ok) return yield* waits(refusal("forge", "implementer", `the forge accepted the merge of pull request #${pull.number}, but where it stands could not be read (${after.error}): run the merge again, which reads the forge's ${base} first`))
+      if (after.value.state === "MERGED" && after.value.head === head) return "merged" as const
+      if (after.value.state === "OPEN" && after.value.head === head)
+        return yield* waits(refusal("forge", "implementer", `the forge accepted pull request #${pull.number} but has not merged it yet, as with a merge queue or auto-merge: run the merge again once it lands, which then only cleans up`))
+      return yield* why(after.value, "the forge accepted the merge")
+    }
     const state = yield* ask(() => f.forge.mergeState(until(f.repo, ms), pull.number))
     if (!state.ok)
       return yield* fails(refusal("forge", "implementer", `the forge did not merge pull request #${pull.number} (${asked.error}), and where it stands could not be read (${state.error}): run the merge again, which reads the forge's ${base} first`))
@@ -322,6 +334,10 @@ export function catchUp(git: Git, remote: string, base: string): Effect.Effect<{
     if (local === merged) return { tip: merged, said: [] }
     if (local && !(yield* git.isAncestor(local, merged))) return { tip: merged, said: [`Left ${base} where it was: it has commits ${remote}/${base} lacks, so it cannot move forward to the merge.`] }
     const ref = `refs/heads/${base}`
+    if (local) {
+      const blocking = yield* inTheWay(git, base, local, merged)
+      if (blocking.length) return { tip: merged, said: [`Left ${base} at ${short(local)}: its checkout holds ${blocking.join(", ")}, untracked or ignored, where ${remote}/${base} brings files, and catching up would overwrite them. Move them aside, then git merge --ff-only ${remote}/${base} there.`] }
+    }
     const r = yield* git.exec([
       "-c",
       "core.hooksPath=/dev/null",
@@ -413,5 +429,33 @@ export function share(git: Git, config: Config, branch: string, head: string, te
     const pull = yield* Effect.result(pullRequest(f.success, branch, config.baseBranch, text.title, text.body, LOCKED_ANSWER))
     if (pull._tag === "Failure") return { pushed, pull: null, problem: pull.failure.conditions.map((c) => c.message).join("; ") }
     return { pushed, pull: pull.success, problem: null }
+  })
+}
+
+/**
+ * The items whose drop reached the forge's base with the merge of `head`,
+ * read from that merge itself: the commit on `baseTip`'s history that has
+ * `head` as a later parent, and each item it changes that is dropped there
+ * and was not on its first parent. Read again on a rerun, so a merge killed
+ * before closing their pull requests still closes them. Never `own`, the
+ * branch's own record. Null when no such merge is found, as after a squash.
+ */
+export function droppedAtLanding(git: Git, head: string, baseTip: string, own: string | null, prefix: string): Effect.Effect<{ id: string; branch: string }[] | null, GitError> {
+  return Effect.gen(function* () {
+    const lines = (yield* git.text(["rev-list", "--ancestry-path", "--parents", `${head}..${baseTip}`])).split("\n").filter(Boolean)
+    const landing = lines.map((l) => l.split(" ")).find((c) => c.slice(2).includes(head))
+    if (!landing) return null
+    const [merge, before] = landing as [string, string]
+    const ids = new Set<string>()
+    for (const p of yield* git.changedPaths(before, merge)) {
+      const m = /^\.atelier\/items\/([^/]+)\//.exec(p.path)
+      if (m && p.utf8 && m[1] !== own) ids.add(m[1]!)
+    }
+    const out: { id: string; branch: string }[] = []
+    for (const id of [...ids].sort()) {
+      const status = (at: string) => readAt(git, at, { kind: "items", id }).pipe(Effect.map((s) => s.items.get(id)?.item.status ?? null))
+      if ((yield* status(merge)) === "dropped" && (yield* status(before)) !== "dropped") out.push({ id, branch: `${prefix}${id}` })
+    }
+    return out
   })
 }

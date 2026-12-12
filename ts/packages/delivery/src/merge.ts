@@ -57,8 +57,9 @@ import { Git, GitError, type PullRequest, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
 import { type CheckOutcome, ChecksUnreadable, type MergeCheck, parseMergeChecks, runChecks, selectChecks, sweep, commonDir } from "./checks.ts"
 import { Locked, withLock } from "./lock.ts"
-import { type ForgeOptions, type Forged, LOCKED_ANSWER, NotYet, ask, catchUp, ciNow, ciStops, closeDropped, deleteRemoteBranch, fetchBranch, forgeMerge, forgeOf, pullRequest, pullRequestText, until, waitForCi } from "./forge.ts"
+import { type ForgeOptions, type Forged, LOCKED_ANSWER, NotYet, ask, catchUp, ciNow, ciStops, closeDropped, deleteRemoteBranch, droppedAtLanding, fetchBranch, forgeMerge, forgeOf, pullRequest, pullRequestText, until, waitForCi } from "./forge.ts"
 import { pushBranch } from "./push.ts"
+import { inTheWay } from "./checkout.ts"
 
 export interface MergeOptions extends ForgeOptions {
   /** The branch to merge; the checkout's when absent. */
@@ -250,6 +251,9 @@ function move(git: Git, base: string, from: string, to: string, beforeMove?: () 
   return Effect.gen(function* () {
     const ref = `refs/heads/${base}`
     if (beforeMove) yield* Effect.promise(async () => beforeMove())
+    const blocking = yield* inTheWay(git, base, from, to)
+    if (blocking.length)
+      return yield* no(refusal("dirty", "implementer", `the checkout that has ${base} out holds ${blocking.join(", ")}, untracked or ignored, where the merge brings files, and moving ${base} would overwrite them: move them aside, then run the merge again`))
     const r = yield* git.exec([
       "-c",
       "core.hooksPath=/dev/null",
@@ -318,8 +322,7 @@ function throughForge(
     const after: string[] = []
     const caught = yield* catchUp(g, f.remote, base)
     after.push(...caught.said)
-    const dropped = changes.records.filter((r) => r.kind === "item" && r.id !== changes.id && r.raw === "dropped" && r.base !== "dropped").map((r) => ({ id: r.id, branch: `${prefix}${r.id}` }))
-    after.push(...(yield* closeDropped(f, dropped, base, changes.branch, ms)))
+    after.push(...(yield* afterLanding(g, f, base, prefix, changes.branch, changes.head, changes.kind === "item" ? changes.id : null, ms)))
     after.push(yield* deleteRemoteBranch(g, f.remote, base, changes.branch, changes.head))
     after.push(...(yield* cleanup(g, changes.branch, changes.head, `refs/heads/${base}`)))
     const ran = outcomes.length
@@ -354,6 +357,26 @@ export function merge(dir: string, caller: string, options: MergeOptions = {}): 
   })
 }
 
+/**
+ * Closes the pull requests of the items the merge of `head` dropped, as the
+ * landing merge on the forge's fetched base shows them: the same on the first
+ * attempt and on a rerun after a kill. Nothing is closed until a merge of
+ * `head` is on the forge's base.
+ */
+function afterLanding(g: Git, f: Forged, base: string, prefix: string, branch: string, head: string, own: string | null, ms: number) {
+  return Effect.gen(function* () {
+    const forgeBase = yield* g.ref(`refs/remotes/${f.remote}/${base}`)
+    if (!forgeBase) return [`Closed no dropped item's pull request: this clone has no ${f.remote}/${base}.`]
+    // Only a merge commit on the forge's base with the head as a later parent says what landed; a base that does not hold the head has none.
+    const dropped = yield* droppedAtLanding(g, head, forgeBase, own, prefix)
+    if (dropped === null) return [`Closed no dropped item's pull request: no merge commit of ${head.slice(0, 12)} is on ${f.remote}/${base} to read the drops from.`]
+    return yield* closeDropped(f, dropped, base, branch, ms)
+  })
+}
+
+/** Whether two readings of the forge name the same repository, remote and CI workflow. */
+const sameForge = (a: Forged, b: Forged) => a.remote === b.remote && a.workflow === b.workflow && a.repo.host === b.repo.host && a.repo.slug === b.repo.slug
+
 /** What a merge through a forge found before the lock: the forge, and for a branch not landed yet its head, pull request and what an override passed of CI. */
 interface BeforeLock {
   readonly forged: Forged
@@ -374,12 +397,17 @@ function beforeLock(dir: string, caller: string, options: MergeOptions) {
     const first = yield* openSession(dir, caller, { skip: options.skip })
     const config = first.view.config
     if (config.forgeRemote === null || !first.view.base?.anchored) return null
-    const f = yield* forgeOf(first.git, config, options.forge)
+    const reach = yield* forgeOf(first.git, config, options.forge)
     const base = config.baseBranch
-    const fetched = yield* fetchBranch(first.git, f.remote, base)
-    if (fetched) return yield* no(refusal("forge", "implementer", `${base} could not be fetched from ${f.remote}, so where the forge's base is cannot be read (${fetched}): run the merge again`))
+    const fetched = yield* fetchBranch(first.git, reach.remote, base)
+    if (fetched) return yield* no(refusal("forge", "implementer", `${base} could not be fetched from ${reach.remote}, so where the forge's base is cannot be read (${fetched}): run the merge again`))
     const s = yield* openSession(dir, caller, { skip: options.skip })
     const g = s.git
+    // The forge and its CI policy are the fetched base's, never the configuration read before the fetch.
+    if (s.view.config.forgeRemote === null) return null
+    const f = yield* forgeOf(g, s.view.config, options.forge)
+    if (f.remote !== reach.remote || s.view.config.baseBranch !== base)
+      return yield* no(refusal("moved", "implementer", `the forge's ${base} names another forge or base than this clone's did: nothing was merged; run the merge again`))
     const none: BeforeLock = { forged: f, head: null, pull: null, ciPassed: null }
     // Whatever is not an Atelier branch, or already landed, is said under the lock.
     const branch = options.branch ?? s.checkout.branch
@@ -435,7 +463,10 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       )
     if ((config.forgeRemote === null) !== (pre === null) || (pre && config.forgeRemote !== pre.forged.remote))
       return yield* no(refusal("moved", "implementer", `${base}'s configuration changed its forge while the merge waited: nothing was merged; run the merge again`))
-    const f = pre?.forged ?? null
+    // The forge and its CI policy come from the base just fetched; one that changed since the wait refuses, so a new requirement is never judged by the old.
+    const f = pre ? yield* forgeOf(g, config, options.forge) : null
+    if (pre && f && !sameForge(pre.forged, f))
+      return yield* no(refusal("moved", "implementer", `${base}'s forge configuration changed while the merge waited${pre.forged.workflow !== f.workflow ? ` (its CI workflow is now ${f.workflow ?? "none"}, not ${pre.forged.workflow ?? "none"})` : ""}: nothing was merged; run the merge again`))
     const branch = options.branch ?? s.checkout.branch
     if (!branch || branch === base) return yield* no(refusal("branch", "implementer", `name an Atelier branch to merge; ${branch ?? "a detached HEAD"} is not one`))
     const head = yield* g.ref(`refs/heads/${branch}`)
@@ -448,6 +479,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       const after: string[] = []
       if (f) {
         after.push(...(yield* catchUp(g, f.remote, base)).said)
+        after.push(...(yield* afterLanding(g, f, base, config.branchPrefix, branch, head, kind.kind === "item" ? kind.id : null, options.lockedAnswer ?? LOCKED_ANSWER)))
         after.push(yield* deleteRemoteBranch(g, f.remote, base, branch, head))
       }
       const done = yield* cleanup(g, branch, head, baseRef)
