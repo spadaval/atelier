@@ -20,7 +20,7 @@ function table(title: string, rows: readonly Row[], p: Patterns): string[] {
     if (r.inspect) out.push(`    inspect ${r.inspect.id}: ${r.inspect.rounds} rounds, merge ${short(r.inspect.merge)} onto ${short(r.inspect.parent)}`)
     if (r.compare) out.push(`    compare ${r.compare.id}: 1 round, merge ${short(r.compare.merge)} onto ${short(r.compare.parent)}, ${r.compare.shared} path${r.compare.shared === 1 ? "" : "s"} in common`)
     else if (r.inspect) out.push(`    compare: no one-round item changed it`)
-    if (r.bearsOn.length) out.push(`    bears on: ${r.bearsOn.map((b) => b.id).join(", ")}`)
+    if (r.bearsOn.length) out.push(`    bears on: ${r.bearsOn.map((b) => (b.from === "base" ? b.id : `${b.id} (on ${b.from} at ${short(b.commit)})`)).join(", ")}`)
   }
   void p
   return out
@@ -33,6 +33,12 @@ export function renderPatterns(p: Patterns): string {
   const share = p.baseline.known ? `${p.baseline.repeated} of ${p.baseline.known}` : "none"
   return [
     `Read at ${p.base.branch} ${p.base.tip}. Re-run: ${p.rerun}`,
+    ...(p.unread.length
+      ? [
+          `Incomplete: ${p.unread.length} item record${p.unread.length === 1 ? "" : "s"} at the tip do not read, so their items are in no count:`,
+          ...p.unread.map((u) => `  ${u.file}: ${u.field}: ${u.message}`),
+        ]
+      : []),
     `${p.done} done items: ${p.delivered.length} attributed to a merge of their own branch, ${p.unattributed.length} unknown.`,
     ...unknown,
     `Of the attributed items with recorded reviews, ${share} needed more than one round: the baseline each row is compared with.`,
@@ -42,6 +48,7 @@ export function renderPatterns(p: Patterns): string {
     ...table(`Components (by descriptor at the base tip; ${NO_COMPONENT} is everything outside them)`, p.components, p),
     "",
     "A count of rounds says how a review went, not why, and nothing here judges a model or a reviewer.",
+    "The re-run reproduces everything read from the base. An item that bears on a row from an unmerged branch is a live suggestion, named with its branch and commit.",
     "To follow up, add a row's evidence (--json gives it as a paragraph) to an item it bears on, or file one",
     `with \`atelier new "<title>"\` and put the evidence under its Goal.`,
     `How changes were attributed: ${p.rule}`,

@@ -223,9 +223,81 @@ describe("patterns in delivered work", () => {
     commitOn(g, "backlog/garden", { [path]: text.replace("## Goal\n", `## Goal\n\n${hot.evidence}\n`) }, "Add the evidence")
     g.merge("backlog/garden")
     const after = await read(g.dir)
-    expect(after.paths.find((r) => r.key === "lib/hot.rs")!.bearsOn.map((b) => b.id)).toEqual([filed.id, "t-open"].sort())
+    expect(after.paths.find((r) => r.key === "lib/hot.rs")!.bearsOn.map((b) => [b.id, b.from, b.commit])).toEqual(
+      [[filed.id, "base", after.base.tip], ["t-open", "base", after.base.tip]].sort(),
+    )
     // The follow-up is an open item like any other; the analysis of delivered work is unchanged.
     expect(after.delivered.map((d) => d.id)).toEqual(before.delivered.map((d) => d.id))
     expect(after.unattributed.length).toBe(before.unattributed.length)
   })
 })
+
+describe("round 1 review of atelier-kw1a", () => {
+  function fresh(): Fixture {
+    const f = new Fixture()
+    fixtures.push(f)
+    f.write("lib/a.ts", "0\n").commit("Set up")
+    return f
+  }
+
+  test("1: a record that does not read at the tip is reported, never silently left out", async () => {
+    const f = fresh()
+    deliver(f, "t-a", ["lib/a.ts"], ["approve"])
+    const path = ".atelier/items/t-a/reviews/1-r0.md"
+    f.write(path, f.git("show", `HEAD:${path}`).replace("verdict: approve", "verdict: maybe") + "\n")
+    f.commit("Break a review")
+    const p = await read(f.dir)
+    expect(p.done).toBe(0)
+    expect(p.unread.map((u) => u.file)).toEqual([path])
+    const at = await read(f.dir, p.base.tip)
+    expect(at.unread.map((u) => u.file)).toEqual([path])
+  })
+
+  test("2: carried work is found by the record reader, whatever the status's spelling", async () => {
+    for (const status of ["approved", '"approved"', "'approved'"]) {
+      const f = fresh()
+      f.onBranch("t-j", (x) => {
+        x.item("t-j", { status }).review("t-j", "1-r0", { round: 1, reviewer: "rev", verdict: "approve" })
+        x.write("lib/j.ts", "j\n")
+      })
+      f.git("checkout", "-q", "-b", "t-k", "master")
+      f.git("merge", "-q", "--no-ff", "-m", "Merge t-j", "t-j")
+      finish(f, "t-k", ["app/k.ts"], ["approve"])
+      f.commit("Finish t-k")
+      f.git("checkout", "-q", "master")
+      f.merge("t-k")
+      const p = await read(f.dir)
+      expect([status, p.delivered.map((d) => d.id), p.unattributed.map((u) => u.id), p.unread]).toEqual([status, [], ["t-j", "t-k"], []])
+    }
+  })
+
+  test("2: a merge that changes an item record which does not read there is not attributed", async () => {
+    const f = fresh()
+    f.onBranch("t-k", (x) => {
+      finish(x, "t-k", ["app/k.ts"], ["approve"])
+      x.write(".atelier/items/t-x/item.md", "---\nnot a record\n")
+    })
+    f.merge("t-k")
+    const p = await read(f.dir)
+    expect(p.delivered).toEqual([])
+    expect(p.unattributed.map((u) => [u.id, u.reason])).toEqual([
+      ["t-k", "its merge changed .atelier/items/t-x/item.md, which does not read there, so whether it carried other work is unknown"],
+    ])
+  })
+
+  test("3: an open item on an unmerged branch is named with its branch and commit, and the re-run reproduces the base", async () => {
+    const f = fresh()
+    deliver(f, "t-a", ["lib/a.ts"], ["changes", "approve"])
+    f.onBranch("backlog/garden", (x) => x.item("t-open", { title: "Improve lib/a.ts" }))
+    const tip = f.git("rev-parse", "backlog/garden")
+    const live = await read(f.dir)
+    const row = live.paths.find((r) => r.key === "lib/a.ts")!
+    expect(row.bearsOn).toEqual([{ id: "t-open", title: "Improve lib/a.ts", from: "backlog/garden", commit: tip }])
+    const again = await read(f.dir, live.base.tip)
+    expect(again.paths.find((r) => r.key === "lib/a.ts")!.bearsOn).toEqual([])
+    // Everything read from the base is the same.
+    const base = (p: Patterns) => JSON.stringify({ ...p, rerun: "", paths: p.paths.map((r) => ({ ...r, bearsOn: [] })), components: p.components.map((r) => ({ ...r, bearsOn: [] })) })
+    expect(base(again)).toBe(base(live))
+  })
+})
+

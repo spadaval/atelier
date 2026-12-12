@@ -12,6 +12,7 @@
 import { Effect } from "effect"
 import { type Git, type GitError } from "./git.ts"
 import { type RepositoryView, type Snapshot, named, readAt, statusOnBase } from "./repository.ts"
+import { type ItemStatus, type Problem, parseItem } from "./records.ts"
 import { Work } from "./orientation.ts"
 
 export const PATTERNS_SCHEMA = "atelier.patterns"
@@ -76,21 +77,40 @@ export interface Row {
   /** A one-round item among them sharing the most changed paths with `inspect`. */
   readonly compare: Example | null
   /** Open items whose title or body names it. */
-  readonly bearsOn: readonly { readonly id: string; readonly title: string }[]
+  readonly bearsOn: readonly BearsOn[]
   /** One paragraph a gardener can paste into a new or existing item. */
   readonly evidence: string
+}
+
+/** An open item that names a row's key, with where its record was read. */
+export interface BearsOn {
+  readonly id: string
+  readonly title: string
+  /** `base`, or the unmerged branch its counted copy was read from. */
+  readonly from: string
+  /** The commit it was read at: the base tip, or that branch's tip. */
+  readonly commit: string
 }
 
 export interface Patterns {
   readonly schema: typeof PATTERNS_SCHEMA
   readonly version: typeof PATTERNS_VERSION
   readonly base: { readonly branch: string; readonly tip: string }
-  /** The command that reads exactly this again. */
+  /**
+   * The command that reads the same base again: every count, item and commit
+   * here. A `bearsOn` entry read from a branch is a live suggestion it does
+   * not reproduce; each names its branch and commit.
+   */
   readonly rerun: string
   /** How an item's changes were attributed, in words. */
   readonly rule: string
   /** Done items on the base. */
   readonly done: number
+  /**
+   * Item records at the base tip that do not read. Their items are in no
+   * count, so while this is not empty the account is incomplete.
+   */
+  readonly unread: readonly Problem[]
   readonly delivered: readonly Delivery[]
   readonly unattributed: readonly Unattributed[]
   /** Across delivered items with known rounds: how many needed more than one. */
@@ -105,7 +125,7 @@ export interface PatternsOptions {
 }
 
 export const ATTRIBUTION_RULE =
-  "An item's changes are what the one merge of its own branch on the base's first-parent history brought in (that merge against its first parent), records left out. A done item with no such merge, or with more than one, is unattributed and counts nowhere. Review rounds are those recorded at that merge. Components are the directories of the `atelier-component.toml` descriptors at the base tip."
+  "An item's changes are what the one merge of its own branch on the base's first-parent history brought in (that merge against its first parent), records left out. A done item with no such merge, with more than one, or whose merge also made another item done or changed an item record that does not read there, is unattributed and counts nowhere. An item record that does not read at the base tip is listed as unread and is in no count. Review rounds are those recorded at that merge. Components are the directories of the `atelier-component.toml` descriptors at the base tip."
 
 interface Merge {
   readonly commit: string
@@ -160,25 +180,45 @@ function componentsAt(git: Git, commit: string): Effect.Effect<{ dir: string; na
   )
 }
 
-const statusIn = (text: string | undefined) => (text === undefined ? undefined : /^status: *(\S+) *$/m.exec(text)?.[1])
+/** An item's status as the record reader reads it: absent, unreadable, or its status. */
+function statusAt(git: Git, commit: string, path: string): Effect.Effect<{ status: ItemStatus } | "absent" | "unreadable", GitError> {
+  return git.file(commit, path).pipe(
+    Effect.map((text) => {
+      if (text === undefined) return "absent" as const
+      try {
+        return { status: parseItem(path, text).status }
+      } catch {
+        return "unreadable" as const
+      }
+    }),
+  )
+}
 
 /**
- * Other items this merge brought to done: their records read as done at the
- * merge and not at its first parent. Such a merge carried another item's
- * delivery (or closed one), so its changes are not its own item's alone.
+ * Other items this merge brought to done, read by the record reader: done at
+ * the merge and not done (or not readable) at its first parent. Such a merge
+ * carried another item's delivery (or closed one), so its changes are not its
+ * own item's alone. A changed record that does not read at the merge leaves
+ * that unknown, so it is listed apart.
  */
-function carriedBy(git: Git, id: string, m: Merge): Effect.Effect<string[], GitError> {
+function carriedBy(git: Git, id: string, m: Merge): Effect.Effect<{ carries: string[]; unreadable: string[] }, GitError> {
   return Effect.gen(function* () {
     const changed = (yield* git.text(["diff", "--name-only", "-z", "--no-renames", m.parent, m.commit, "--", ".atelier/items/"])).split("\0")
     const others = [...new Set(changed.flatMap((p) => /^\.atelier\/items\/([^/]+)\/item\.md$/.exec(p)?.[1] ?? []))].filter((o) => o !== id)
-    const out: string[] = []
+    const carries: string[] = []
+    const unreadable: string[] = []
     for (const o of others) {
       const path = `.atelier/items/${o}/item.md`
-      const now = statusIn(yield* git.show(m.commit, path))
-      const before = statusIn(yield* git.show(m.parent, path))
-      if (now && statusOnBase(now as never) === "done" && !(before && statusOnBase(before as never) === "done")) out.push(o)
+      const now = yield* statusAt(git, m.commit, path)
+      if (now === "unreadable") {
+        unreadable.push(path)
+        continue
+      }
+      if (now === "absent" || statusOnBase(now.status) !== "done") continue
+      const before = yield* statusAt(git, m.parent, path)
+      if (typeof before !== "object" || statusOnBase(before.status) !== "done") carries.push(o)
     }
-    return out.sort()
+    return { carries: carries.sort(), unreadable: unreadable.sort() }
   })
 }
 
@@ -190,9 +230,11 @@ function deliver(
   components: readonly { dir: string; name: string }[],
 ): Effect.Effect<{ result: Delivery | Unattributed; carries: string[] }, GitError> {
   return Effect.gen(function* () {
-    const carries = yield* carriedBy(git, id, m)
+    const { carries, unreadable } = yield* carriedBy(git, id, m)
     if (carries.length)
       return { carries, result: { id, title, reason: `its merge also made ${carries.join(", ")} done, so its changes are not its alone`, merges: [m.commit] } }
+    if (unreadable.length)
+      return { carries, result: { id, title, reason: `its merge changed ${unreadable.join(", ")}, which does not read there, so whether it carried other work is unknown`, merges: [m.commit] } }
     return { carries, result: yield* own(git, id, title, m, components) }
   })
 }
@@ -242,7 +284,7 @@ function example(d: Delivery, shared: number): Example {
 function rows(
   keyed: Map<string, Delivery[]>,
   baseline: Patterns["baseline"],
-  mentions: (key: string) => { id: string; title: string }[],
+  mentions: (key: string) => BearsOn[],
   rerun: string,
   limit: number,
 ): Row[] {
@@ -317,6 +359,8 @@ export function patterns(git: Git, view: RepositoryView, options: PatternsOption
     }
 
     // Open items that name a path or component, as a gardener's first place to add evidence.
+    // A record that does not read is in no count: say which, so an incomplete account never looks complete.
+    const unread = (yield* readAt(git, view.baseTip)).problems.filter((p) => p.file.startsWith(".atelier/items/"))
     const work = new Work(view)
     const open = work.items.filter((i) => !["done", "dropped"].includes(i.dir.item.status))
     const mentions = (path: boolean) => (key: string) => {
@@ -328,7 +372,10 @@ export function patterns(git: Git, view: RepositoryView, options: PatternsOption
       const pattern = new RegExp(`(?<![\\w.${path ? "/" : ""}-])${escaped}(?![\\w-]|\\.\\w)`)
       return open
         .filter((i) => pattern.test(i.dir.item.title) || pattern.test(i.dir.item.body))
-        .map((i) => ({ id: i.dir.item.id, title: i.dir.item.title }))
+        .map((i): BearsOn => {
+          const copy = [i.located.branch, ...i.located.elsewhere].find((b) => b?.name === i.source)
+          return { id: i.dir.item.id, title: i.dir.item.title, from: copy ? i.source : "base", commit: copy?.tip ?? view.baseTip }
+        })
         .sort((a, b) => a.id.localeCompare(b.id))
         .slice(0, 5)
     }
@@ -340,6 +387,7 @@ export function patterns(git: Git, view: RepositoryView, options: PatternsOption
       rerun,
       rule: ATTRIBUTION_RULE,
       done: done.length,
+      unread,
       delivered,
       unattributed,
       baseline,
