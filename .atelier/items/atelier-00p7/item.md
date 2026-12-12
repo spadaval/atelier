@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-00p7
 title: 'Merge through the forge: pull requests, CI on the head, the forge''s merge and publish'
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-2463
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A631779df-f873-40c3-bce2-bea7b8419eb5%3Adelegate-task%3Aa5beb727-24cd-40d0-9ca2-949e983676e3
 ready: null
 trivial: null
 caused_by: null
