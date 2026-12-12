@@ -12,3 +12,28 @@
 
 - Its implementer measured the work at about the size of atelier-8ich and proposed three slices. I agreed, to keep each review small. atelier-gz5j keeps `set`, `drop` and `close`; its implementer narrows its checklist on its branch before the first review. atelier-xzg8 takes plan amendments and deferred findings. atelier-6tem takes the lead's override and the round cap.
 - Both new items wait on atelier-gz5j, since all three edit the same operations module. atelier-2463 waits on atelier-6tem, whose check-naming rule its merge calls. atelier-xzg8 blocks only the cutover.
+
+## 2026-12-12, architectural checkpoint
+
+The human asked for a checkpoint against Kiln while delivery and Desk were unbuilt. A fresh read-only thread (gpt-6.3-astra) verified the three Kiln observations and read the model at 62e8a3e64. What I did with its seven findings:
+
+- Delivery must protect the rule that makes a started base record read as done: written into atelier-2463.
+- `next` recommends work the operations refuse, and recommends implementing work that waits on a human: new item atelier-vl73, which also takes atelier-uct9's cause. The round cap's shared condition goes to atelier-6tem.
+- Desk and T3 still explain the earlier plan rule: plan standing is extracted in atelier-xzg8 and adopted by clients in atelier-9gat.
+- Clients call every done item merged, and a branch-only drop lands in two lists: atelier-vl73 and atelier-9gat.
+- Branch ownership and change scope are rediscovered per package: one lookup in atelier-vl73, the change description in atelier-2463, atelier-svrd told to reuse `Git.changedSince`.
+- Stage predicates are copied in clients: exported by atelier-vl73, adopted in atelier-9gat.
+- A merge proves neither acceptance nor continuing fitness: documented in architecture.md, no new state.
+
+Kept as they are: one owner branch per started item, the v3 reading of history, the earlier-rule exemption for agreed plans, the success criteria and the cutover scope. The idea of one work record shared with Kiln is saved as atelier-z7m8, labelled needs-human, outside this mission.
+
+atelier-vl73 waits on atelier-6tem and atelier-xzg8, which edit the same modules, and blocks atelier-9gat and atelier-k2if. atelier-2463 does not wait on it.
+
+## 2026-12-12, ruling on atelier-svrd at the round cap
+
+Round 3 asked for changes with four fix-now findings. Rounds 1 to 3 each found a new way for `validate` to pass on a stale or branch-chosen policy. The cause is one design flaw: core's session reads configuration from the checkout's HEAD while the workflow package resolves the base separately and patches the disagreements. I rule to fix it at the cause, in two steps, and not to merge past the findings, since they are real ways for a check to pass silently.
+
+1. atelier-lg09, an enabler, moves base resolution into core. Its contract is in architecture.md under "One base". The implementer of atelier-svrd builds it, since it knows the failure cases.
+2. atelier-svrd then merges master, deletes `effectiveBase` and `sessionProblem`, fixes 3-wh06.6 in the CLI, and submits round 4.
+
+I did not move `validate` to atelier-2463: guidance needs the same base (3-wh06.6), so narrowing the item would not have avoided the core change.
