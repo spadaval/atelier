@@ -41,3 +41,7 @@ The root merge checks are now only the two Bun checks. `cargo fmt -- --check` an
 - Beyond the Scope's files, two docs described the Cargo checks and would have been wrong: `AGENTS.md` (the host that merges needs both Cargo and Bun) and `ts/README.md` (which said atelier-k2if drops them). Both now say what is configured.
 
 Rollback: revert this merge.
+
+### Responses
+
+- 1-0egb.1: fixed in 80792ba9a06245687f0a4edfdc670337f92b3990
