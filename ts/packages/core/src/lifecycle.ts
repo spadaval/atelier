@@ -41,12 +41,13 @@ import {
   parseFindingName,
   parseFindings,
   parseItem,
+  parseMission,
   parseReview,
   reviewKey,
   sameFinding,
   sameReview,
 } from "./records.ts"
-import { ConfigError, type RepositoryView, openRepository, recordBranch, statusOnBase } from "./repository.ts"
+import { ConfigError, type RepositoryView, named, openRepository, recordBranch, statusOnBase } from "./repository.ts"
 
 // ------------------------------------------------------------ sessions
 
@@ -70,6 +71,21 @@ export interface Done {
   readonly said: string
   /** A task line for another thread to run, given to it alone, such as a reviewer's. */
   readonly task?: string
+  /** What a dropped branch holds of other items, which its drop leaves off the base (`drop`). */
+  readonly leftBehind?: readonly LeftBehind[]
+}
+
+/** An item a dropped branch adds or changes, which will not reach the base with it. */
+export interface LeftBehind {
+  readonly id: string
+  readonly title: string
+  /** The branch that holds it, as shown: `<remote>/<name>` for the forge's copy. */
+  readonly on: string
+  /** Whether the base lacks the item: filed only there. */
+  readonly added: boolean
+  /** The commit the branch forked from, to diff the change against. */
+  readonly fork: string
+  readonly paths: readonly string[]
 }
 
 /** The caller, the repository as read, and the checkout the command runs in. */
@@ -111,7 +127,7 @@ export function openSession(dir: string, caller: string, options: SessionOptions
   })
 }
 
-const refuse = (action: string, ...conditions: Condition[]) => Effect.fail(new Refused(action, conditions))
+export const refuse = (action: string, ...conditions: Condition[]) => Effect.fail(new Refused(action, conditions))
 
 // ----------------------------------------------- approval and the head
 
@@ -226,7 +242,7 @@ export function mergeGate(s: Session, id: string): { readonly ok: boolean; reado
 
 // ------------------------------------------------------- where to write
 
-interface OnBranch {
+export interface OnBranch {
   readonly branch: string
   /** The local tip to build on; null where only the forge's copy exists. */
   readonly expected: string | null
@@ -235,7 +251,7 @@ interface OnBranch {
 }
 
 /** The item's or mission's own branch, as a write builds on it here: refused when the forge's copy is ahead. */
-function ownBranch(s: Session, action: string, id: string, located: { branch?: { name: string; tip: string; remote: boolean; merged: boolean } | undefined }, allowRemoteOnly = false) {
+export function ownBranch(s: Session, action: string, id: string, located: { branch?: { name: string; tip: string; remote: boolean; merged: boolean } | undefined }, allowRemoteOnly = false) {
   return Effect.gen(function* () {
     const b = located.branch
     const name = recordBranch(s.view.config, id)
@@ -251,7 +267,7 @@ function ownBranch(s: Session, action: string, id: string, located: { branch?: {
 }
 
 /** A backlog branch to write a record change tied to no item, made at the base's tip when missing. */
-function backlogBranch(s: Session, action: string, name: string) {
+export function backlogBranch(s: Session, action: string, name: string) {
   return Effect.gen(function* () {
     const prefix = s.view.config.branchPrefix + "backlog/"
     if (!name.startsWith(prefix) || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name.slice(prefix.length)))
@@ -263,6 +279,68 @@ function backlogBranch(s: Session, action: string, name: string) {
   })
 }
 
+/**
+ * Whether a mission's plan is not yet agreed: proposed on a branch, or an
+ * old `draft` on the base, which the Rust reader also counts as unagreed.
+ * Its changes belong on its own branch, and its review is a plan review.
+ */
+export function unagreed(m: { readonly proposed: boolean; readonly dir: MissionDir; readonly located: { readonly base: MissionDir | undefined } }): boolean {
+  if (m.proposed) return true
+  // Agreement is the base's to say: an old draft there stays unagreed while
+  // its own branch already reads open, as the Rust `submit` writes it.
+  const base = m.located.base?.mission.status
+  if (base === "done" || base === "dropped") return false
+  return base === "draft" || (base === undefined && m.dir.mission.status === "draft")
+}
+
+/** Where a branch is: what an Atelier branch name says it is for. */
+export type BranchKind = "backlog" | "item" | "mission"
+
+/**
+ * A branch that will merge, to write a record change on: a backlog branch
+ * (made at the base's tip when missing), a started item's branch or a
+ * mission's branch that is not dropped. Never the base, a branch already
+ * landed, an item's branch once the item is done or dropped there, or a
+ * local branch the forge's copy is ahead of.
+ */
+export function merging(s: Session, action: string, branch: string) {
+  return Effect.gen(function* () {
+    const config = s.view.config
+    if (branch === config.baseBranch)
+      return yield* refuse(action, refusal("branch", "planner", `a record change is written on a branch that will merge, never on ${config.baseBranch}: a started item's, a mission's or a backlog branch (--branch ${config.branchPrefix}backlog/<slug>)`))
+    const n = named(config, branch)
+    if (!n && branch.startsWith(config.branchPrefix + "backlog/")) return yield* backlogBranch(s, action, branch).pipe(Effect.as(undefined as never))
+    if (!n) return yield* refuse(action, refusal("branch", "planner", `${branch} is not an Atelier branch: a started item's, a mission's or ${config.branchPrefix}backlog/<slug>`))
+    const local = yield* s.git.commit(`refs/heads/${branch}`)
+    const forge = config.forgeRemote ? yield* s.git.commit(`refs/remotes/${config.forgeRemote}/${branch}`) : undefined
+    if (forge && !local) return yield* refuse(action, refusal("behind", "planner", `the forge has ${branch} and this clone has no local branch of it: check it out (git switch ${branch}) and repeat the command`))
+    if (forge && local && forge !== local && !(yield* s.git.isAncestor(forge, local)))
+      return yield* refuse(action, refusal("behind", "planner", `the forge's ${config.forgeRemote}/${branch} has commits this clone's ${branch} lacks: bring it up to date (git merge --ff-only ${config.forgeRemote}/${branch} on that branch) and repeat the command`))
+    if (n.kind === "backlog") return { ...(yield* backlogBranch(s, action, branch)), kind: "backlog" as BranchKind, id: null as string | null }
+    if (!local) return yield* refuse(action, refusal("branch", "planner", `no local branch ${branch}`))
+    if (local !== s.view.baseTip && (yield* s.git.isAncestor(local, s.view.baseTip))) return yield* refuse(action, refusal("branch", "planner", `${branch} has already landed on the base`))
+    const itemText = yield* s.git.show(local, itemPath(n.id))
+    const missionText = itemText === undefined ? yield* s.git.show(local, missionPath(n.id)) : undefined
+    let kind: BranchKind
+    if (itemText !== undefined) {
+      const status = yield* Effect.try({ try: () => parseItem(itemPath(n.id), itemText).status, catch: () => new Refused(action, [refusal("branch", "planner", `${n.id}'s record on ${branch} does not read, so it is not known to merge`)]) })
+      if (!STARTED.includes(status)) return yield* refuse(action, refusal("branch", "planner", `${branch} holds ${n.id}, which is ${status.replace("_", " ")} there, so that branch will not merge: write on another`))
+      // A final copy on the base wins over the branch: once a drop carried
+      // elsewhere lands, this branch never merges, whatever it holds.
+      const counted = s.work.item(n.id)?.dir.item.status ?? (s.work.withdrawn.includes(n.id) ? "dropped" : status)
+      if (!STARTED.includes(counted)) return yield* refuse(action, refusal("branch", "planner", `${n.id} is ${counted.replace("_", " ")}, so its branch ${branch} will not merge: write on another`))
+      kind = "item"
+    } else if (missionText !== undefined) {
+      const status = yield* Effect.try({ try: () => parseMission(missionPath(n.id), missionText).status, catch: () => new Refused(action, [refusal("branch", "planner", `${n.id}'s record on ${branch} does not read, so it is not known to merge`)]) })
+      if (status === "dropped") return yield* refuse(action, refusal("branch", "planner", `mission ${n.id} is dropped on ${branch}, so that branch will not merge: write on another`))
+      const counted = s.work.mission(n.id)?.dir.mission.status
+      if (counted === "dropped" || counted === "done") return yield* refuse(action, refusal("branch", "planner", `mission ${n.id} is ${counted}, so its branch ${branch} will not merge: write on another`))
+      kind = "mission"
+    } else return yield* refuse(action, refusal("branch", "planner", `${branch} holds no item or mission ${n.id}`))
+    return { branch, expected: local, tip: local, kind, id: n.id as string | null }
+  })
+}
+
 function readAt(s: Session, action: string, commit: string, path: string) {
   return Effect.gen(function* () {
     const text = yield* s.git.show(commit, path)
@@ -271,7 +349,7 @@ function readAt(s: Session, action: string, commit: string, path: string) {
   })
 }
 
-function write(s: Session, on: OnBranch, files: FileChange[], message: string): Effect.Effect<Written, GitError | WriteRefused> {
+export function write(s: Session, on: OnBranch, files: FileChange[], message: string): Effect.Effect<Written, GitError | WriteRefused> {
   const change: Change = on.expected === null ? { branch: on.branch, expected: null, from: on.tip, files, message } : { branch: on.branch, expected: on.expected, files, message }
   return commitChange(s.git, change)
 }
@@ -394,8 +472,8 @@ function onDisk(s: Session, path: string): string | undefined {
   return existsSync(full) ? readFileSync(full, "utf8") : undefined
 }
 
-const itemPath = (id: string) => `.atelier/items/${id}/item.md`
-const missionPath = (id: string) => `.atelier/missions/${id}/mission.md`
+export const itemPath = (id: string) => `.atelier/items/${id}/item.md`
+export const missionPath = (id: string) => `.atelier/missions/${id}/mission.md`
 
 function branchNames(s: Session) {
   return s.git.text(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads/", ...(s.view.config.forgeRemote ? [`refs/remotes/${s.view.config.forgeRemote}/`] : [])]).pipe(
@@ -454,7 +532,7 @@ export function file(s: Session, o: NewItem): Effect.Effect<Done, OperationError
     const mission = o.mission ?? null
     if (mission && !s.work.mission(mission)) return yield* refuse(action, refusal("not found", "planner", `no mission ${mission} on the base or any branch this clone has`))
     for (const b of o.blockedBy ?? []) if (!s.work.item(b)) return yield* refuse(action, refusal("not found", "planner", `no item ${b}, which it would be blocked by`))
-    const on = branch.startsWith(s.view.config.branchPrefix + "backlog/") ? yield* backlogBranch(s, action, branch) : yield* existing(s, action, branch)
+    const on = yield* merging(s, action, branch)
     const id = yield* newId(s)
     const text = edit.newItemText({ id, title: o.title.trim(), mission, status: "open", implementers: [], blockedBy: o.blockedBy, priority: o.priority, createdAt: s.now() })
     const written = yield* write(s, on, [{ path: itemPath(id), text }], `Plan ${id}`)
@@ -462,14 +540,6 @@ export function file(s: Session, o: NewItem): Effect.Effect<Done, OperationError
   })
 }
 
-function existing(s: Session, action: string, branch: string) {
-  return Effect.gen(function* () {
-    const tip = yield* s.git.commit(`refs/heads/${branch}`)
-    if (!tip) return yield* refuse(action, refusal("branch", "planner", `no local branch ${branch}`))
-    if (tip !== s.view.baseTip && (yield* s.git.isAncestor(tip, s.view.baseTip))) return yield* refuse(action, refusal("branch", "planner", `${branch} has already landed on the base`))
-    return { branch, expected: tip, tip } satisfies OnBranch
-  })
-}
 
 // ------------------------------------------------- plan authorization
 
@@ -539,7 +609,7 @@ export function authorizePlan(s: Session, id: string): Effect.Effect<PlanAuthori
     })
     const goAheads = parseGoAheads(mission.body)
     const valid = goAheads.flatMap((g) => (g.ok ? [g.value] : []))
-    if (!m.proposed && mission.status !== "draft") {
+    if (!unagreed(m)) {
       if (mission.status === "dropped") return { ...none, reviews, conditions: [refusal("wrong status", "planner", `mission ${id} is dropped`)] }
       const g = valid.at(-1) ?? null
       return { mission: id, authorized: true, source: g ? "go-ahead" : "merged under the earlier rule", goAhead: g, reviews, conditions: [] }
@@ -596,7 +666,7 @@ export function recordGoAhead(s: Session, o: GoAheadInput): Effect.Effect<Done, 
     const action = "authorize"
     const m = s.work.mission(o.mission)
     if (!m) return yield* refuse(action, refusal("not found", "planner", `no mission ${o.mission} on the base or any branch this clone has`))
-    if (!m.proposed) return yield* refuse(action, refusal("agreed", "planner", `mission ${o.mission} is already agreed on the base; a change to it is an amendment`))
+    if (!unagreed(m)) return yield* refuse(action, refusal("agreed", "planner", `mission ${o.mission} is already agreed on the base; a change to it is an amendment`))
     if (m.dir.mission.status === "dropped") return yield* refuse(action, refusal("wrong status", "planner", `mission ${o.mission} is dropped`))
     const from = o.from.trim()
     const direction = o.direction.trim()
@@ -652,6 +722,11 @@ export function claim(s: Session, id: string): Effect.Effect<Done, OperationErro
     const status = i.dir.item.status
     if (status === "open") {
       if (i.proposed) return yield* refuse("start", refusal("proposed", "planner", `${id} is proposed on ${i.source}: it starts once that branch merges`))
+      // Its mission must be agreed on the base, as Rust's start reads it, not
+      // only open on a plan branch that has not merged.
+      const mission = i.dir.item.mission ? s.work.mission(i.dir.item.mission) : undefined
+      if (mission && unagreed(mission))
+        return yield* refuse("start", { kind: "mission not open", id: mission.dir.mission.id, status: "draft", resolver: "planner", decision: false, message: `its mission ${mission.dir.mission.id} is not agreed: its plan merges before its items start` })
       const blocking = unmet("start", f)
       if (blocking.length) {
         if (blocking.some((x) => x.kind === "branch exists")) {
@@ -720,6 +795,9 @@ export function submit(s: Session, id?: string): Effect.Effect<Done, OperationEr
     if (!target) return yield* refuse(action, refusal("invalid input", "implementer", "name the item, or run it in a checkout of the item's branch"))
     const i = s.work.item(target)
     if (!i) return yield* refuse(action, refusal("not found", "planner", `no item ${target} on the base or any branch this clone has`))
+    // A drop or merge that reached the base ends the item, whatever its branch still says.
+    if (i.dir.item.status === "dropped" || i.dir.item.status === "done")
+      return yield* refuse(action, refusal("wrong status", "implementer", `${target} is ${i.dir.item.status}${i.dir.item.status === "dropped" ? `: ${md.dropped(i.dir.item.body, "Report") ?? "no reason given"}` : ""}`))
     const on = yield* ownBranch(s, action, target, i.located)
     // Who may submit, and from what status, is the committed record's: a
     // draft never decides it.
@@ -927,7 +1005,7 @@ function openPlanReview(s: Session, id: string): Effect.Effect<Done, OperationEr
     const m = s.work.mission(id)!
     if (m.dir.mission.planners.includes(s.caller))
       return yield* refuse(action, refusal("planner reviews", "reviewer", `you planned ${id}, so you cannot review its plan: two threads that did not plan it do`))
-    if (!m.proposed) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is already agreed; its plan is reviewed before it merges`))
+    if (!unagreed(m)) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is already agreed; its plan is reviewed before it merges`))
     const on = yield* ownBranch(s, action, id, m.located, true)
     const n = planRound(m.dir)
     const mine = m.dir.reviews.find((r) => r.name.round === n && r.review.verdict === null && r.review.reviewers.at(-1) === s.caller)
@@ -1149,7 +1227,7 @@ function respondPlan(s: Session, id: string, name: FindingName, answer: Answer):
   return Effect.gen(function* () {
     const action = "respond"
     const m = s.work.mission(id)!
-    if (!m.proposed) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is agreed; answer its plan findings on a backlog branch with the Rust tool until amendments are ported`))
+    if (!unagreed(m)) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is agreed; answer its plan findings on a backlog branch with the Rust tool until amendments are ported`))
     if (!m.dir.mission.planners.includes(s.caller) && m.dir.mission.lead !== s.caller)
       return yield* refuse(action, refusal("not holder", "planner", `only a planner of ${id} or its lead answers its plan findings`))
     if (answer.kind === "rebutted" || answer.kind === "not built") return yield* refuse(action, refusal("invalid input", "planner", "a plan finding is answered fixed or declined"))
@@ -1173,8 +1251,9 @@ function respondPlan(s: Session, id: string, name: FindingName, answer: Answer):
 
 /**
  * `close`: an agreed mission whose items are all done or dropped and whose
- * Result is written, by its lead or a planner; or an open item that will
- * not be built, with its result. Written on a backlog branch.
+ * Result is written, by its lead or a planner, on a backlog branch; or an
+ * open item with no branch that will not be built, with its result, on any
+ * branch that will merge.
  */
 export function close(s: Session, id: string, result?: string, onto?: string): Effect.Effect<Done, OperationError> {
   return Effect.gen(function* () {
@@ -1214,9 +1293,14 @@ export function close(s: Session, id: string, result?: string, onto?: string): E
     const i = s.work.item(id)
     if (!i) return yield* refuse(action, refusal("not found", "planner", `no item or mission ${id}`))
     if (i.dir.item.status !== "open") return yield* refuse(action, refusal("wrong status", "planner", `${id} is ${i.dir.item.status.replace("_", " ")}: a started item ends by its merge or a drop`))
+    if (i.located.branch && !i.located.branch.merged)
+      return yield* refuse(action, refusal("branch", "implementer", `${id} has a branch, ${i.located.branch.name}: a started item ends by its merge or a drop`))
     if (!result?.trim() || /[\n\r]/.test(result)) return yield* refuse(action, refusal("no result", "planner", `closing ${id} needs its result, one line: what makes it done without being built`))
-    const on = yield* backlogBranch(s, action, branch)
-    const text = yield* readAt(s, action, on.tip, itemPath(id))
+    const on = yield* merging(s, action, branch)
+    const copy = yield* s.git.show(on.tip, itemPath(id))
+    if (copy === undefined) return yield* refuse(action, refusal("proposed", "planner", `${id} is not on ${on.branch}${i.proposed ? `: it is proposed on ${i.source}, so close it there` : ""}`))
+    if (parseItem(itemPath(id), copy).status !== "open") return yield* refuse(action, refusal("wrong status", "planner", `${id} is already ${parseItem(itemPath(id), copy).status} on ${on.branch}`))
+    const text = copy
     const updated = edit.editBody(edit.setFront(text, { status: "done" }), (b) => edit.setSection(b, "Report", result.trim()))
     const written = yield* write(s, on, [{ path: itemPath(id), text: updated }], `Close ${id}`)
     return { action, id, written, said: `Closed ${id} on ${on.branch}: it is done once that lands.` }

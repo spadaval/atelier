@@ -37,3 +37,24 @@ test("an unknown command and an unreadable identity are refused", async () => {
   await expect(cli("frobnicate")).rejects.toThrow()
   await expect(Effect.runPromise(run(["status", "--thread", "a: b", "--repo", f.dir], {}))).rejects.toThrow()
 })
+
+test("set and drop parse their flags, clear with an empty value, and exit 1 when refused", async () => {
+  const g = new Fixture()
+  try {
+    g.item("t-x", { labels: ["old"] }).item("t-y").commit()
+    const at = (...args: string[]) => Effect.runPromise(run([...args, "--repo", g.dir], { T3CODE_THREAD_ID: "me" }))
+    const s = await at("set", "t-x", "--priority", "low", "--labels", "", "--blocked-by", "t-y", "--json")
+    expect([s.code, JSON.parse(s.out).written.branch]).toEqual([0, "backlog/set-t-x"])
+    const text = g.git("show", "backlog/set-t-x:.atelier/items/t-x/item.md")
+    expect(text).toContain("priority: low")
+    expect(text).toContain("labels: []")
+    expect(text).toContain("blocked_by:\n- t-y")
+    expect((await at("set", "t-x", "--priority", "urgent")).code).toBe(1)
+    await expect(at("drop", "t-y")).rejects.toThrow("--reason")
+    const d = await at("drop", "t-y", "--reason", "Not wanted")
+    expect([d.code, d.out]).toEqual([0, expect.stringContaining("Dropped t-y on backlog/drop-t-y: Not wanted.")])
+    expect((await at("drop", "t-y", "--reason", "Again", "--branch", "backlog/drop-t-y")).code).toBe(1)
+  } finally {
+    g.dispose()
+  }
+})

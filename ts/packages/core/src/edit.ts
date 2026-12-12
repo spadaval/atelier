@@ -120,6 +120,15 @@ export function setSection(body: string, heading: string, content: string, level
   return body.slice(0, found.start) + "\n" + text + (end < body.length ? "\n" : "") + body.slice(end)
 }
 
+/** `body` with `line` first under level-2 section `heading`, made at the end where missing: a drop's `Dropped: <reason>`. */
+export function putFirst(body: string, heading: string, line: string): string {
+  const found = md.sections(body, 2).find((s) => s.heading === heading)
+  if (!found) return body.replace(/\n*$/, "\n") + `\n## ${heading}\n\n${line.trim()}\n`
+  const rest = found.content.replace(/^\n+/, "")
+  const end = found.start + found.content.length
+  return body.slice(0, found.start) + `\n${line.trim()}\n` + (rest ? `\n${rest}` : end < body.length ? "\n" : "") + body.slice(end)
+}
+
 /**
  * `body` with one answer line for `finding` in the item Report's
  * `### Responses`: a line already there for that finding is replaced, so an
