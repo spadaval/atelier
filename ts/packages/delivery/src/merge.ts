@@ -53,12 +53,14 @@ import {
   refusal,
   refuseUnfinished,
 } from "@atelier/core"
-import { Git, GitError, pathNames } from "@atelier/core"
+import { Git, GitError, type PullRequest, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
 import { type CheckOutcome, ChecksUnreadable, type MergeCheck, parseMergeChecks, runChecks, selectChecks, sweep, commonDir } from "./checks.ts"
 import { Locked, withLock } from "./lock.ts"
+import { type ForgeOptions, type Forged, LOCKED_ANSWER, NotYet, ask, catchUp, ciNow, ciStops, closeDropped, deleteRemoteBranch, fetchBranch, forgeMerge, forgeOf, pullRequest, pullRequestText, until, waitForCi } from "./forge.ts"
+import { pushBranch } from "./push.ts"
 
-export interface MergeOptions {
+export interface MergeOptions extends ForgeOptions {
   /** The branch to merge; the checkout's when absent. */
   readonly branch?: string
   /** `ATELIER_SKIP`'s reason, if any. */
@@ -85,12 +87,14 @@ export interface Merged {
   readonly checks: readonly CheckOutcome[]
   readonly skipped: readonly string[]
   readonly overridden?: Overridden
+  /** With a forge, the pull request it merged. */
+  readonly pull?: PullRequest
   /** What the cleanup did and left. */
   readonly cleanup: readonly string[]
   readonly said: string
 }
 
-export type MergeError = Refused | GitError | Locked
+export type MergeError = Refused | NotYet | GitError | Locked
 
 const action = "merge"
 const no = (...conditions: Condition[]) => Effect.fail(new Refused(action, conditions))
@@ -283,14 +287,137 @@ function mergeTree(git: Git, base: string, head: string) {
   })
 }
 
+/**
+ * Has the forge merge `pull`, the pull request of the judged head, with the
+ * merge's message, then brings this clone up to date: the local base caught
+ * up, the pull requests of items the branch dropped closed, and the merged
+ * branch deleted on the forge's remote under a lease and here.
+ */
+function throughForge(
+  g: Git,
+  base: string,
+  prefix: string,
+  f: Forged,
+  pull: PullRequest,
+  changes: BranchChanges,
+  text: string,
+  outcomes: readonly CheckOutcome[],
+  skipped: readonly MergeCheck[],
+  checkCount: number,
+  passed: Overridden | null,
+  failedCount: number,
+  options: MergeOptions,
+) {
+  return Effect.gen(function* () {
+    const ms = options.lockedAnswer ?? LOCKED_ANSWER
+    const end = text.indexOf("\n\n")
+    const subject = end < 0 ? text.trim() : text.slice(0, end).trim()
+    const body = end < 0 ? "" : text.slice(end + 2).trim()
+    if (options.beforeMove) yield* Effect.promise(async () => options.beforeMove!())
+    const how = yield* forgeMerge(f, pull, changes.head, base, changes.branch, subject, body, ms)
+    const after: string[] = []
+    const caught = yield* catchUp(g, f.remote, base)
+    after.push(...caught.said)
+    const dropped = changes.records.filter((r) => r.kind === "item" && r.id !== changes.id && r.raw === "dropped" && r.base !== "dropped").map((r) => ({ id: r.id, branch: `${prefix}${r.id}` }))
+    after.push(...(yield* closeDropped(f, dropped, base, changes.branch, ms)))
+    after.push(yield* deleteRemoteBranch(g, f.remote, base, changes.branch, changes.head))
+    after.push(...(yield* cleanup(g, changes.branch, changes.head, `refs/heads/${base}`)))
+    const ran = outcomes.length
+      ? `${outcomes.filter((x) => x.passed).length} of ${outcomes.length} merge checks passed${failedCount ? `; ${outcomes.filter((x) => !x.passed).map((x) => x.id).join(", ")} failed and the override passed ${failedCount === 1 ? "it" : "them"}` : ""}.`
+      : checkCount
+        ? "No merge check watches what changed."
+        : `${CONFIG_PATH} names no merge check.`
+    return {
+      action,
+      branch: changes.branch,
+      kind: changes.kind,
+      id: changes.id,
+      commit: caught.tip,
+      base,
+      checks: outcomes,
+      skipped: skipped.map((x) => x.id),
+      ...(passed ? { overridden: passed } : {}),
+      pull,
+      cleanup: after,
+      said: `${ran}\nThe forge merged pull request #${pull.number}${pull.url ? ` (${pull.url})` : ""} of ${changes.branch} into ${base}${how === "merged late" ? ", as it said once asked again" : ""}.`,
+    } satisfies Merged
+  })
+}
+
 /** Merges the branch in the checkout at `dir` (or `options.branch`) into the base, as `caller`. */
 export function merge(dir: string, caller: string, options: MergeOptions = {}): Effect.Effect<Merged, MergeError | unknown> {
   const git = new Git(dir)
-  return withLock(git, land(dir, caller, options), options.lockWait)
+  return Effect.gen(function* () {
+    // With a forge, the branch is pushed, its pull request found or opened and CI waited for before the lock, which would otherwise hold up every other merge for minutes; everything is read again under it.
+    const pre = yield* beforeLock(dir, caller, options)
+    return yield* withLock(git, land(dir, caller, options, pre), options.lockWait)
+  })
 }
 
-function land(dir: string, caller: string, options: MergeOptions) {
+/** What a merge through a forge found before the lock: the forge, and for a branch not landed yet its head, pull request and what an override passed of CI. */
+interface BeforeLock {
+  readonly forged: Forged
+  readonly head: string | null
+  readonly pull: PullRequest | null
+  readonly ciPassed: Overridden | null
+}
+
+/**
+ * The forge's half before the lock: fetch the forge's base, judge the
+ * branch's gate, push the branch without forcing, find or open its pull
+ * request, and wait for CI on its head. Nothing in this clone but the
+ * fetched refs changes, and a refusal here merges nothing. Null without a
+ * forge.
+ */
+function beforeLock(dir: string, caller: string, options: MergeOptions) {
   return Effect.gen(function* () {
+    const first = yield* openSession(dir, caller, { skip: options.skip })
+    const config = first.view.config
+    if (config.forgeRemote === null || !first.view.base?.anchored) return null
+    const f = yield* forgeOf(first.git, config, options.forge)
+    const base = config.baseBranch
+    const fetched = yield* fetchBranch(first.git, f.remote, base)
+    if (fetched) return yield* no(refusal("forge", "implementer", `${base} could not be fetched from ${f.remote}, so where the forge's base is cannot be read (${fetched}): run the merge again`))
+    const s = yield* openSession(dir, caller, { skip: options.skip })
+    const g = s.git
+    const none: BeforeLock = { forged: f, head: null, pull: null, ciPassed: null }
+    // Whatever is not an Atelier branch, or already landed, is said under the lock.
+    const branch = options.branch ?? s.checkout.branch
+    if (!branch || branch === base) return none
+    const head = yield* g.ref(`refs/heads/${branch}`)
+    if (!head || !(yield* deliveryKind(g, s.view, branch, head)) || (yield* g.isAncestor(head, s.view.baseTip))) return none
+    if ((yield* g.ref(`refs/remotes/${f.remote}/${base}`)) !== s.view.baseTip)
+      return yield* no(refusal("moved", "implementer", `this clone's ${base} has commits ${f.remote}/${base} does not hold, and the forge merges onto its own: bring ${base} back to ${f.remote}/${base}, landing those commits through their own branches, and merge again`))
+    const changes = yield* branchChanges(g, s.view, branch, head)
+    const judged = yield* gate(s, changes)
+    const scope = { caller, mission: judged.mission, lead: judged.lead, reason: options.skip }
+    const o = override(scope, judged.conditions)
+    if ("refused" in o) return yield* no(...o.refused)
+    const merged = yield* mergeTree(g, s.view.baseTip, head)
+    if (merged.tree === null)
+      return yield* no(refusal("conflict", "implementer", `${branch} conflicts with ${base} in ${merged.conflicts.join(", ")}: merge ${base} into it, resolve, commit, and merge again`))
+    const signed = yield* ask(() => f.forge.signedIn(until(f.repo, LOCKED_ANSWER)))
+    if (!signed.ok) return yield* no(refusal("forge", "human", `the forge cannot be reached as this thread: ${signed.error}`))
+    const pushed = yield* pushBranch(g, f.remote, branch, head)
+    if (!pushed.pushed)
+      return yield* no(refusal("behind", "implementer", `${branch} could not be pushed to ${f.remote} without forcing (${pushed.reason}): bring in what the forge's copy holds (git merge ${f.remote}/${branch}), and merge again`))
+    yield* g.exec(["update-ref", `refs/remotes/${f.remote}/${branch}`, head])
+    const text = pullRequestText(branch, changes.id, judged.title, base, changes.kind)
+    const pull = yield* pullRequest(f, branch, base, text.title, text.body, LOCKED_ANSWER)
+    options.say?.(`Pushed ${branch} at ${head.slice(0, 12)} to ${f.remote}; its pull request is #${pull.number}${pull.url ? ` (${pull.url})` : ""}.`)
+    // Only an item's branch brings code, so only it waits for CI; records are judged on the merged tree.
+    const ciPassed = changes.kind === "item" && f.workflow ? yield* waitForCi(f, g, branch, head, scope, options) : null
+    return { forged: f, head, pull, ciPassed } satisfies BeforeLock
+  })
+}
+
+function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLock | null) {
+  return Effect.gen(function* () {
+    // With a forge, its base is read as the forge has it now: one that merged meanwhile, by this merge killed after the forge's merge included, reads as landed.
+    if (pre) {
+      const fetched = yield* fetchBranch(new Git(dir), pre.forged.remote, (yield* openSession(dir, caller, { skip: options.skip })).view.config.baseBranch)
+      if (fetched) return yield* no(refusal("forge", "implementer", `the base could not be fetched from ${pre.forged.remote} (${fetched}): run the merge again`))
+    }
     const s = yield* openSession(dir, caller, { skip: options.skip })
     const g = s.git
     const config = s.view.config
@@ -306,8 +433,9 @@ function land(dir: string, caller: string, options: MergeOptions) {
           `nothing outside the branches names ${base} as the base, so its policy and checks cannot be trusted: set it with git config atelier.base ${base}, or fetch a remote whose default branch names it`,
         ),
       )
-    if (config.forgeRemote !== null)
-      return yield* no(refusal("branch", "human", `${config.slug} merges through its forge (${config.forgeRemote}), which atelier-next does not drive yet; run the installed \`atelier merge\``))
+    if ((config.forgeRemote === null) !== (pre === null) || (pre && config.forgeRemote !== pre.forged.remote))
+      return yield* no(refusal("moved", "implementer", `${base}'s configuration changed its forge while the merge waited: nothing was merged; run the merge again`))
+    const f = pre?.forged ?? null
     const branch = options.branch ?? s.checkout.branch
     if (!branch || branch === base) return yield* no(refusal("branch", "implementer", `name an Atelier branch to merge; ${branch ?? "a detached HEAD"} is not one`))
     const head = yield* g.ref(`refs/heads/${branch}`)
@@ -317,12 +445,27 @@ function land(dir: string, caller: string, options: MergeOptions) {
     if (!kind) return yield* no(refusal("branch", "implementer", `${branch} is not an Atelier branch: an item's or a mission's holding its record, or ${config.branchPrefix}backlog/<slug>`))
     // Landed already, as after an interruption between the move and the cleanup.
     if (yield* g.isAncestor(head, s.view.baseTip)) {
+      const after: string[] = []
+      if (f) {
+        after.push(...(yield* catchUp(g, f.remote, base)).said)
+        after.push(yield* deleteRemoteBranch(g, f.remote, base, branch, head))
+      }
       const done = yield* cleanup(g, branch, head, baseRef)
-      return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], cleanup: done, said: `${branch} has already merged into ${base}.` } satisfies Merged
+      return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], cleanup: [...after, ...done], said: `${branch} has already merged into ${base}.` } satisfies Merged
     }
+    // The forge merges onto its own base, so that is the base judged: a local one ahead of it would be judged with commits the forge's merge lacks.
+    if (f) {
+      const theirs = yield* g.ref(`refs/remotes/${f.remote}/${base}`)
+      if (theirs !== s.view.baseTip)
+        return yield* no(refusal("moved", "implementer", `this clone's ${base} is at ${s.view.baseTip.slice(0, 12)}, which ${f.remote}/${base} (${theirs?.slice(0, 12) ?? "missing"}) does not hold, and the forge merges onto its own: bring ${base} back to ${f.remote}/${base}, landing those commits through their own branches, and merge again`))
+    }
+    // What waited for CI is what merges.
+    if (pre && (pre.head !== head || !pre.pull))
+      return yield* no(refusal("moved", "implementer", `${branch} moved to ${head.slice(0, 12)} while the merge waited for the forge${pre.head ? ` on ${pre.head.slice(0, 12)}` : ""}: nothing was merged; run the merge again`))
     const changes = yield* branchChanges(g, s.view, branch, head)
     const judged = yield* gate(s, changes)
-    const bc = yield* baseCheckout(g, base)
+    // With a forge the base's checkout is not merged into, only brought up to date afterwards where Git can.
+    const bc = f ? undefined : yield* baseCheckout(g, base)
     if (bc?.dirt.length) return yield* no(refusal("branch", "implementer", `the base's checkout ${bc.path} holds uncommitted work (${bc.dirt.join(", ")}), which moving ${base} there would disturb: commit or put it away`))
     const scope = { caller, mission: judged.mission, lead: judged.lead, reason: options.skip }
     const o = override(scope, judged.conditions)
@@ -372,12 +515,16 @@ function land(dir: string, caller: string, options: MergeOptions) {
 
     // Everything again, on fresh refs: nothing judged may have moved, and the
     // change rules hold on what other threads have done meanwhile.
+    if (f) {
+      const fetched = yield* fetchBranch(g, f.remote, base)
+      if (fetched) return yield* no(refusal("forge", "implementer", `${base} could not be fetched again from ${f.remote} (${fetched}): nothing was merged; run the merge again`))
+    }
     const again = yield* openSession(dir, caller, { skip: options.skip })
     const nowHead = yield* g.ref(`refs/heads/${branch}`)
     const moved: string[] = []
     if (nowHead !== head) moved.push(`${branch} moved to ${nowHead?.slice(0, 12) ?? "nothing"} after it was judged at ${head.slice(0, 12)}`)
     if (again.view.baseTip !== s.view.baseTip) moved.push(`${base} moved to ${again.view.baseTip.slice(0, 12)} after the merge was built on ${s.view.baseTip.slice(0, 12)}`)
-    const bcNow = yield* baseCheckout(g, base)
+    const bcNow = f ? undefined : yield* baseCheckout(g, base)
     if ((bcNow?.path ?? null) !== (bc?.path ?? null) || (bcNow && (bcNow.head !== bc!.head || bcNow.dirt.length))) moved.push(`the base's checkout changed while the checks ran`)
     if (moved.length) return yield* no(...moved.map((m) => refusal("moved", "implementer", `${m}: nothing was merged; run the merge again`)))
     const fresh = changeConditions(yield* branchChanges(g, again.view, branch, head), base)
@@ -390,6 +537,16 @@ function land(dir: string, caller: string, options: MergeOptions) {
     const standing = fresh.filter((c) => !(isRule(c) && stillPassed.has(oneLine(c.message))))
     if (standing.length) return yield* no(...standing)
 
+    if (f && pre?.pull) {
+      // CI must still count for the head as it is now, read once under the lock.
+      if (changes.kind === "item" && f.workflow) {
+        const state = yield* ciNow(f, g, branch, head, options.lockedAnswer ?? LOCKED_ANSWER)
+        const ci = ciStops(state, f.workflow, head, scope)
+        if (ci.stop !== null) return yield* Effect.fail(ci.stop)
+        if (ci.passed) passed = { rules: [...(passed?.rules ?? []), ...ci.passed.rules], reason: ci.passed.reason, by: ci.passed.by }
+      }
+      return yield* throughForge(g, base, config.branchPrefix, f, pre.pull, changes, message(changes, judged.title, base, outcomes, skipped, passed), outcomes, skipped, checks.length, passed, failed.length, options)
+    }
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, passed))).trim()
     yield* move(g, base, s.view.baseTip, commit, options.beforeMove)
     const done = yield* cleanup(g, branch, head, baseRef)

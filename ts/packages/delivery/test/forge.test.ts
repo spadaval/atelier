@@ -1,0 +1,354 @@
+// Delivery through a forge, against a controlled forge (`FakeGitHub`, a `gh`
+// transport over a local bare repository) and never a live one: CI judged
+// on the branch's head, the forge's merge and its refusals, and the clone
+// brought up to date afterwards. Every refusal and wait leaves the base, here
+// and on the forge, where it was, and a later attempt, once the cause is
+// fixed, lands.
+import { afterEach, describe, expect, test } from "bun:test"
+import { Effect } from "effect"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { Git, GitHubForge, claim, drop, itemPath, openReview, submit, verdict } from "@atelier/core"
+import { type Merged, judgeCi, merge, pullRequestText, share } from "../src/index.ts"
+import { Fixture } from "../../core/test/fixture.ts"
+import { commitOn, detached, ok, writeFile, withBody } from "../../core/test/harness.ts"
+import { FakeGitHub } from "./fake-forge.ts"
+
+const fixtures: Fixture[] = []
+afterEach(() => {
+  for (const f of fixtures.splice(0)) f.dispose()
+})
+
+const IMPL = "impl-thread"
+const REVIEWER = "reviewer-thread"
+const LEAD = "lead-thread"
+const summary = "## Summary\n\nI read the change and ran its tests.\n"
+const body = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## Scope\n\nThis.\n\n## Report\n\nIt works.\n"
+const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
+const CHECK = '\n[[merge_check]]\nname = "has-ok"\nrun = "test -f ok.txt"\n'
+
+/** A repository whose forge is a `FakeGitHub` over a bare repository, reached as https://github.com/t/t.git through `insteadOf`. */
+function forged(forge = FORGE) {
+  const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}${forge}`)
+  fixtures.push(f)
+  f.git("config", "atelier.base", "master")
+  f.mission("t-m", { lead: LEAD })
+  f.commit("Agree t-m")
+  const bare = `${f.dir}-origin.git`
+  Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "master", bare])
+  const gh = new FakeGitHub(bare)
+  f.git("remote", "add", "origin", gh.url)
+  f.git("config", `url.${bare}.insteadOf`, gh.url)
+  f.git("push", "-q", "origin", "master")
+  f.git("fetch", "-q", "origin")
+  return { f, gh }
+}
+
+function reviewPath(f: Fixture, id: string, round: number) {
+  return f
+    .git("log", "-1", "--format=", "--name-only", "--diff-filter=A", id, "--", `.atelier/items/${id}/reviews/`)
+    .split("\n")
+    .find((p) => p.includes(`/reviews/${round}-`))!
+}
+
+/** Files, claims, builds, submits and approves item `id`, with `files` committed on its branch. */
+async function approved(f: Fixture, id: string, files: Record<string, string>) {
+  f.item(id, { mission: "t-m" })
+  f.commit(`File ${id}`)
+  f.git("push", "-q", "origin", "master")
+  await ok(f.dir, IMPL, (s) => claim(s, id))
+  const p = itemPath(id)
+  commitOn(f, id, { ...files, [p]: withBody(f, id, p, body) }, `Build ${id}`)
+  await ok(f.dir, IMPL, (s) => submit(s, id))
+  const wt = detached(f, id)
+  await ok(wt, REVIEWER, (s) => openReview(s, id))
+  const r = reviewPath(f, id, 1)
+  writeFile(wt, r, withBody(f, id, r, summary))
+  await ok(wt, REVIEWER, (s) => verdict(s, id, "approve"))
+  return f.git("rev-parse", id)
+}
+
+type Result = { ok: true; value: Merged } | { ok: false; tag: string; reasons: string[]; message: string }
+
+const options = (gh: FakeGitHub, more: Parameters<typeof merge>[2] = {}): Parameters<typeof merge>[2] => ({ forge: new GitHubForge(gh.transport), ciWait: 200, ciPoll: 40, lockedAnswer: 5_000, ...more })
+
+async function attempt(f: Fixture, gh: FakeGitHub, caller: string, branch: string, more: Parameters<typeof merge>[2] = {}): Promise<Result> {
+  const r = await Effect.runPromise(Effect.result(merge(f.dir, caller, { branch, ...options(gh, more) })))
+  if (r._tag === "Success") return { ok: true, value: r.success }
+  const e = r.failure as { _tag?: string; conditions?: readonly { kind: string; reason?: string }[]; message: string }
+  return { ok: false, tag: e._tag ?? "", reasons: (e.conditions ?? []).map((c) => (c.kind === "refused" ? `refused:${c.reason}` : c.kind)), message: e.message }
+}
+
+/** Asserts the merge did not happen, with the base here and on the forge as it was, and returns why. */
+async function held(f: Fixture, gh: FakeGitHub, caller: string, branch: string, tag: "Refused" | "NotYet", more: Parameters<typeof merge>[2] = {}) {
+  const here = f.git("rev-parse", "master")
+  const there = gh.tip("master")
+  const r = await attempt(f, gh, caller, branch, more)
+  if (r.ok) throw new Error(`expected ${tag}, but ${branch} merged`)
+  expect([r.tag, r.message]).toEqual([tag, expect.any(String)])
+  expect(f.git("rev-parse", "master")).toBe(here)
+  expect(gh.tip("master")).toBe(there)
+  return r
+}
+
+async function landed(f: Fixture, gh: FakeGitHub, caller: string, branch: string, more: Parameters<typeof merge>[2] = {}) {
+  const r = await attempt(f, gh, caller, branch, more)
+  if (!r.ok) throw new Error(`expected ${branch} to merge: ${r.message}`)
+  // The forge made the merge, and this clone's base caught up to it.
+  expect(f.git("rev-parse", "master")).toBe(gh.tip("master")!)
+  expect(r.value.commit).toBe(gh.tip("master"))
+  return r.value
+}
+
+describe("merging through the forge", () => {
+  test("an approved item is pushed, gets a pull request, waits for CI on its head, and the forge merges it", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n", "a.txt": "A\n" })
+    const base = f.git("rev-parse", "master")
+    gh.run("t-a", head, "completed", "success")
+    const said: string[] = []
+    const m = await landed(f, gh, IMPL, "t-a", { say: (l) => said.push(l) })
+    expect(m.checks.map((c) => [c.id, c.passed])).toEqual([["has-ok", true]])
+    // The pull request was opened with the item's title, and merged by the forge with the merge's message.
+    expect(gh.pulls.map((p) => [p.head, p.state, p.title])).toEqual([["t-a", "MERGED", "t-a: Item t-a"]])
+    expect(m.pull?.number).toBe(1)
+    expect(said.join("\n")).toContain("its pull request is #1")
+    expect(gh.git("log", "-1", "--format=%P", "master")).toBe(`${base} ${head}`)
+    const msg = gh.git("log", "-1", "--format=%B", "master")
+    expect(msg).toStartWith("Merge t-a: Item t-a")
+    expect(msg.trim().split("\n").at(-1)).toBe("Atelier-Merge: t-a")
+    // The forge was asked to merge exactly the judged head.
+    const asked = gh.calls.find((c) => c[0] === "pr" && c[1] === "merge")!
+    expect(asked[asked.indexOf("--match-head-commit") + 1]).toBe(head)
+    // The clone caught up, and the branch is gone here and on the forge.
+    expect(existsSync(join(f.dir, "a.txt"))).toBe(true)
+    expect(gh.tip("t-a")).toBeNull()
+    expect(f.git("branch", "--list", "t-a")).toBe("")
+    expect(f.git("for-each-ref", "refs/remotes/origin/t-a")).toBe("")
+    expect(m.cleanup).toContain("Deleted t-a on origin.")
+    expect(m.cleanup).toContain("Brought master up to origin/master at " + gh.tip("master")!.slice(0, 12) + ".")
+  })
+
+  test("CI counts only for the head: a failed run of the commit before a fix never fails it, and a missing run is waited for (atelier-hlvq)", async () => {
+    const { f, gh } = forged()
+    const h1 = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", h1, "completed", "failure")
+    const failed = await held(f, gh, IMPL, "t-a", "Refused")
+    expect(failed.reasons).toEqual(["refused:ci"])
+    expect(failed.message).toContain(`failed on ${h1.slice(0, 12)}`)
+    // The fix is pushed; the forge has not started a run of it yet.
+    const h2 = commitOn(f, "t-a", { "fix.txt": "fixed\n" }, "Fix")
+    const none = await held(f, gh, IMPL, "t-a", "NotYet")
+    expect(none.reasons).toEqual(["refused:ci"])
+    expect(none.message).toContain(`no run on ${h2.slice(0, 12)}`)
+    expect(gh.tip("t-a")).toBe(h2)
+    const run = gh.run("t-a", h2, "in_progress", null)
+    expect((await held(f, gh, IMPL, "t-a", "NotYet")).message).toContain("has not finished")
+    ;(run as { status: string }).status = "completed"
+    ;(run as { conclusion: string | null }).conclusion = "success"
+    await landed(f, gh, IMPL, "t-a")
+  })
+
+  test("a run on an earlier commit counts only when the head differs from it in records alone", async () => {
+    const f = new Fixture()
+    fixtures.push(f)
+    const g = new Git(f.dir)
+    const code = f.write("a.txt", "a\n").commit("Code")
+    const records = f.write(".atelier/items/t-x/notes.md", "n\n").commit("Records")
+    const more = f.write("b.txt", "b\n").commit("More code")
+    const at = (sha: string, conclusion: string | null, status = "completed", id = 1, createdAt = "2026-01-01T00:00:01Z") => ({ id, headSha: sha, status, conclusion, url: "", createdAt })
+    const judge = (runs: Parameters<typeof judgeCi>[1], head: string) => Effect.runPromise(judgeCi(g, runs, head)).then((s) => s.kind)
+    expect(await judge([at(code, "failure")], records)).toBe("failed")
+    expect(await judge([at(code, "success")], records)).toBe("passed")
+    expect(await judge([at(code, "success")], more)).toBe("pending")
+    expect(await judge([at(code, "failure")], more)).toBe("pending")
+    expect(await judge([at("f".repeat(40), "success")], code)).toBe("pending")
+    // The latest finished run decides; one still running after a failure is waited for; a cancelled one decides nothing.
+    expect(await judge([at(more, "success", "completed", 1), at(more, "failure", "completed", 2, "2026-01-01T00:00:02Z")], more)).toBe("failed")
+    expect(await judge([at(more, "failure", "completed", 1), at(more, null, "in_progress", 2, "2026-01-01T00:00:02Z")], more)).toBe("pending")
+    expect(await judge([at(more, "success", "completed", 1), at(more, "cancelled", "completed", 2, "2026-01-01T00:00:02Z")], more)).toBe("passed")
+  })
+
+  test("only the lead's reason naming the workflow passes failed CI, and an unreadable forge is waited on, whoever asks", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "failure")
+    expect((await held(f, gh, IMPL, "t-a", "Refused", { skip: "ci.yml: flaky" })).reasons).toContain("refused:not lead")
+    expect((await held(f, gh, LEAD, "t-a", "Refused", { skip: "CI is flaky" })).reasons).toContain("refused:not a rule")
+    gh.runsBroken = "HTTP 502: Bad Gateway"
+    const broken = await held(f, gh, LEAD, "t-a", "NotYet", { skip: "ci.yml: the runner is down" })
+    expect([broken.reasons, broken.message]).toEqual([["refused:forge"], expect.stringContaining("502")])
+    gh.runsBroken = null
+    const m = await landed(f, gh, LEAD, "t-a", { skip: "ci.yml: the runner is down" })
+    expect(m.overridden?.rules).toEqual([`CI ci.yml failed on ${head.slice(0, 12)}`])
+    expect(gh.git("log", "-1", "--format=%B", "master").trim().split("\n").slice(-2)).toEqual([`Atelier-Skip: CI ci.yml failed on ${head.slice(0, 12)}: ci.yml: the runner is down`, `Atelier-Skip-By: ${LEAD}`])
+  })
+
+  test("the forge's refusals: behind, blocked and unknown are waited on, a conflict refuses, and each leaves both bases; then it lands", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    gh.holdup = { mergeStateStatus: "BEHIND" }
+    expect((await held(f, gh, IMPL, "t-a", "NotYet")).reasons).toEqual(["refused:behind"])
+    gh.holdup = { mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED" }
+    expect((await held(f, gh, IMPL, "t-a", "NotYet")).message).toContain("a review the base's protection requires")
+    gh.holdup = { mergeStateStatus: "UNKNOWN" }
+    expect((await held(f, gh, IMPL, "t-a", "NotYet")).message).toContain("still working out")
+    gh.holdup = { mergeStateStatus: "DIRTY" }
+    expect((await held(f, gh, IMPL, "t-a", "Refused")).reasons).toEqual(["refused:conflict"])
+    gh.holdup = { mergeStateStatus: "HAS_HOOKS" }
+    expect((await held(f, gh, IMPL, "t-a", "Refused")).reasons).toEqual(["refused:forge"])
+    expect(gh.pulls.map((p) => p.state)).toEqual(["OPEN"])
+    gh.holdup = null
+    await landed(f, gh, IMPL, "t-a")
+  })
+
+  test("a head pushed to the forge after it was judged refuses; the pushed commit is kept and, brought in, lands", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    // Another clone pushes to the branch while this merge runs its checks.
+    const tree = f.git("rev-parse", `${head}^{tree}`)
+    const theirs = f.git("commit-tree", tree, "-p", head, "-m", "Theirs")
+    const moved = await held(f, gh, IMPL, "t-a", "Refused", { beforeMove: () => void f.git("push", "-q", "origin", `${theirs}:refs/heads/t-a`) })
+    expect(moved.reasons).toEqual(["refused:moved"])
+    expect(gh.tip("t-a")).toBe(theirs)
+    // Pushing never forces, so the next attempt is refused until the commit is brought in.
+    expect((await held(f, gh, IMPL, "t-a", "Refused")).reasons).toEqual(["refused:behind"])
+    expect(gh.tip("t-a")).toBe(theirs)
+    f.git("fetch", "-q", "origin", "t-a")
+    // No checkout has t-a out, so it fast-forwards to the forge's commit.
+    f.git("update-ref", "refs/heads/t-a", "refs/remotes/origin/t-a", head)
+    const now = f.git("rev-parse", "t-a")
+    gh.run("t-a", now, "completed", "success")
+    await landed(f, gh, IMPL, "t-a")
+    expect(f.git("merge-base", "--is-ancestor", theirs, "master")).toBe("")
+  })
+
+  test("an answer that comes too late is read again: the forge merged, so the merge stands", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    gh.lateAnswer = true
+    const m = await landed(f, gh, IMPL, "t-a")
+    expect(m.said).toContain("as it said once asked again")
+    expect(gh.tip("t-a")).toBeNull()
+  })
+
+  test("killed after the forge merged, a merge run again reads the forge and only cleans up", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    gh.holdup = { mergeStateStatus: "BLOCKED" }
+    await held(f, gh, IMPL, "t-a", "NotYet")
+    // The forge merges it after all, and nothing in this clone recorded that.
+    gh.holdup = null
+    const forgeMerge = gh.mergeNow(gh.pullOf("t-a")!, "Merge t-a by hand")
+    const r = await attempt(f, gh, IMPL, "t-a")
+    if (!r.ok) throw new Error(r.message)
+    expect([r.value.commit, r.value.said]).toEqual([null, "t-a has already merged into master."])
+    expect(f.git("rev-parse", "master")).toBe(forgeMerge)
+    expect(gh.tip("t-a")).toBeNull()
+    expect(f.git("branch", "--list", "t-a")).toBe("")
+    expect(gh.calls.filter((c) => c[0] === "pr" && c[1] === "merge").length).toBe(1)
+  })
+
+  test("the branch on the forge is deleted only while it is still the merged head", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    const late = f.git("commit-tree", f.git("rev-parse", `${head}^{tree}`), "-p", head, "-m", "Late")
+    gh.afterMerge = () => void f.git("push", "-q", "origin", `${late}:refs/heads/t-a`)
+    const m = await landed(f, gh, IMPL, "t-a")
+    expect(gh.tip("t-a")).toBe(late)
+    expect(m.cleanup.join("\n")).toContain("Kept t-a on origin")
+  })
+
+  test("a backlog branch that drops an item closes the item's pull request, with no CI wait", async () => {
+    const { f, gh } = forged()
+    f.item("t-b", { mission: "t-m" }).commit("File t-b")
+    f.git("push", "-q", "origin", "master")
+    const other = gh.open("t-b")
+    f.git("branch", "backlog/drop-b")
+    await ok(f.dir, LEAD, (s) => drop(s, "t-b", "Not needed", "backlog/drop-b"))
+    const m = await landed(f, gh, LEAD, "backlog/drop-b")
+    expect(other.state).toBe("CLOSED")
+    expect(other.comments).toEqual(["t-b was dropped on master by the merge of backlog/drop-b."])
+    expect(m.cleanup).toContain("Closed pull request #1 of dropped t-b.")
+    expect(gh.calls.some((c) => c[0] === "api" && c[5]!.includes("/runs"))).toBe(false)
+  })
+
+  test("a forge that cannot be named or reached refuses before anything is pushed", async () => {
+    const gitlab = forged(FORGE.replace("github", "gitlab"))
+    await approved(gitlab.f, "t-a", { "ok.txt": "ok\n" })
+    expect((await held(gitlab.f, gitlab.gh, IMPL, "t-a", "Refused")).message).toContain("`gitlab`")
+
+    const { f, gh } = forged()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.signedOut = true
+    expect((await held(f, gh, IMPL, "t-a", "Refused")).message).toContain("gh auth login")
+    expect(gh.tip("t-a")).toBeNull()
+    gh.signedOut = false
+    f.git("config", "remote.origin.url", `${f.dir}-origin.git`)
+    expect((await held(f, gh, IMPL, "t-a", "Refused")).message).toContain("names no GitHub repository")
+  })
+
+  test("an item's gate holds before anything is pushed or a pull request opened", async () => {
+    const { f, gh } = forged()
+    f.item("t-a", { mission: "t-m" }).commit("File t-a")
+    f.git("push", "-q", "origin", "master")
+    await ok(f.dir, IMPL, (s) => claim(s, "t-a"))
+    commitOn(f, "t-a", { "ok.txt": "ok\n" }, "Build")
+    expect((await held(f, gh, IMPL, "t-a", "Refused")).reasons).toContain("no approval")
+    expect([gh.tip("t-a"), gh.pulls.length]).toEqual([null, 0])
+  })
+
+  test("submit's share pushes the branch and opens its pull request once, and says why when it cannot", async () => {
+    const { f, gh } = forged()
+    f.item("t-a", { mission: "t-m" }).commit("File t-a")
+    await ok(f.dir, IMPL, (s) => claim(s, "t-a"))
+    const head = f.git("rev-parse", "t-a")
+    const s = await Effect.runPromise(Effect.flatMap(Effect.succeed(new Git(f.dir)), (g) => share(g, { slug: "t", baseBranch: "master", branchPrefix: "", forgeRemote: "origin", forgeProvider: "github", ciWorkflow: "ci.yml" }, "t-a", head, pullRequestText("t-a", "t-a", "Item t-a", "master", "item"), new GitHubForge(gh.transport))))
+    expect([s.pushed.pushed, s.pull?.number, s.problem]).toEqual([true, 1, null])
+    expect(gh.tip("t-a")).toBe(head)
+    const again = await Effect.runPromise(share(new Git(f.dir), { slug: "t", baseBranch: "master", branchPrefix: "", forgeRemote: "origin", forgeProvider: "github", ciWorkflow: null }, "t-a", head, { title: "x", body: "y" }, new GitHubForge(gh.transport)))
+    expect([again.pull?.number, gh.pulls.length]).toEqual([1, 1])
+    gh.signedOut = true
+    const out = await Effect.runPromise(share(new Git(f.dir), { slug: "t", baseBranch: "master", branchPrefix: "", forgeRemote: "origin", forgeProvider: "github", ciWorkflow: null }, "t-a", head, { title: "x", body: "y" }, new GitHubForge(gh.transport)))
+    expect([out.pushed.pushed, out.pull, out.problem]).toEqual([true, null, expect.stringContaining("gh auth login")])
+  })
+})
+
+describe("what the forge's base is", () => {
+  test("a local base ahead of the forge's is refused, since the forge merges onto its own; brought back, the branch lands", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    const forgeBase = gh.tip("master")
+    f.write("local.txt", "only here\n").commit("Local only")
+    const r = await held(f, gh, IMPL, "t-a", "Refused")
+    expect([r.reasons, r.message]).toEqual([["refused:moved"], expect.stringContaining("origin/master does not hold")])
+    expect([gh.tip("master"), gh.tip("t-a"), gh.pulls.length]).toEqual([forgeBase, null, 0])
+    f.git("reset", "-q", "--hard", "origin/master")
+    await landed(f, gh, IMPL, "t-a")
+  })
+
+  test("a forge that says the pull request merged at another head is not taken as this merge; run again, it reads the forge's base", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    const late = f.git("commit-tree", f.git("rev-parse", `${head}^{tree}`), "-p", head, "-m", "Late")
+    gh.afterMerge = () => void f.git("push", "-q", "origin", `${late}:refs/heads/t-a`)
+    gh.lateAnswer = true
+    const r = await attempt(f, gh, IMPL, "t-a")
+    expect(r.ok ? [] : [r.tag, r.reasons]).toEqual(["Refused", ["refused:moved"]])
+    gh.afterMerge = null
+    gh.lateAnswer = false
+    const again = await attempt(f, gh, IMPL, "t-a")
+    if (!again.ok) throw new Error(again.message)
+    expect(again.value.said).toBe("t-a has already merged into master.")
+    expect(f.git("rev-parse", "master")).toBe(gh.tip("master")!)
+    // The forge's copy moved past the merge, so it stays.
+    expect(gh.tip("t-a")).toBe(late)
+  })
+})

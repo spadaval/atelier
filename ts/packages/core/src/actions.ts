@@ -125,6 +125,9 @@ export type Reason =
   | "invalid records"
   | "unfinished"
   | "validator"
+  // The forge's merge (atelier-00p7): the forge cannot be read or refused, and CI on the head.
+  | "forge"
+  | "ci"
 
 export function refusal(reason: Reason, resolver: Resolver, message: string, decision = false): Condition {
   return { kind: "refused", reason, resolver, decision, message }
