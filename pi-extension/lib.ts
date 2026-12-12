@@ -68,13 +68,103 @@ export function readVerdict(stdout: string): Verdict {
 
 export type Role = "reviewer" | "implementer" | null;
 
-/** The role `atelier status` says this thread holds on an item, if it says one. */
+/**
+ * What the extension needs to know about this thread: who it is, its role,
+ * the item its checkout's branch belongs to and the mission it leads.
+ * `source` says where it was read: the structured orientation, or the text
+ * of a tracker that has no `status --json` (the Rust `atelier` until cutover).
+ */
+export interface Standing {
+  source: "orientation" | "text";
+  caller: string | null;
+  role: Role;
+  /** The item whose record the checkout's branch belongs to. */
+  item: string | null;
+  /** The mission whose record the checkout's branch belongs to. */
+  mission: string | null;
+  ledMission: string | null;
+}
+
+/** The orientation version that first carries `checkout`. */
+const ORIENTATION_WITH_CHECKOUT = 6;
+
+interface Orientation {
+  schema: string;
+  version: number;
+  caller: string;
+  checkout: { branch: string | null; record: { kind: string; id?: string } | null } | null;
+  held: { id: string }[];
+  reviewing: { id: string }[];
+  reviewingPlans: { mission: { id: string } }[];
+  led: { mission: { id: string } }[];
+}
+
+/**
+ * The standing `atelier status --json` gives, or null when the output is not
+ * an orientation that names the checkout, as from a tracker without `--json`.
+ *
+ * The role is the caller's on the checkout's record. Elsewhere a thread that
+ * reviews and holds nothing is a reviewer, and one that holds an item is its
+ * implementer, so a thread that implements one item and reviews another may
+ * edit only in the checkout of the one it implements.
+ */
+export function standingFromOrientation(stdout: string): Standing | null {
+  let o: Orientation;
+  try {
+    o = JSON.parse(stdout);
+  } catch {
+    return null;
+  }
+  if (o?.schema !== "atelier.orientation" || !(o.version >= ORIENTATION_WITH_CHECKOUT) || o.checkout === undefined) return null;
+  const record = o.checkout?.record ?? null;
+  const at = record && (record.kind === "item" || record.kind === "mission") ? record.id ?? null : null;
+  const held = new Set(o.held.map((e) => e.id));
+  const reviews = new Set([...o.reviewing.map((e) => e.id), ...o.reviewingPlans.map((r) => r.mission.id)]);
+  const role: Role =
+    at && reviews.has(at)
+      ? "reviewer"
+      : at && held.has(at)
+        ? "implementer"
+        : held.size === 0 && reviews.size > 0
+          ? "reviewer"
+          : held.size > 0
+            ? "implementer"
+            : null;
+  return {
+    source: "orientation",
+    caller: o.caller,
+    role,
+    item: record?.kind === "item" ? at : null,
+    mission: record?.kind === "mission" ? at : null,
+    ledMission: o.led[0]?.mission.id ?? null,
+  };
+}
+
+/**
+ * The standing read from `atelier status` text, for a tracker with no
+ * `status --json`. Fallback until cutover (atelier-k2if removes it): the role
+ * is the first role word the text prints, the item is the record named as
+ * the whole branch (a branch prefix breaks it), and the identity is the
+ * harness's thread variable.
+ */
+export function standingFromText(status: string, branch: string, threadId: string | undefined): Standing {
+  return {
+    source: "text",
+    caller: threadId ?? null,
+    role: roleFromStatus(status),
+    item: branch || null,
+    mission: branch || null,
+    ledMission: ledMissionFromStatus(status, threadId),
+  };
+}
+
+/** The role `atelier status` says this thread holds on an item, if it says one. Fallback until cutover. */
 export function roleFromStatus(status: string): Role {
   const match = /^You are the (reviewer|implementer) of \S+/m.exec(status);
   return match ? (match[1] as Role) : null;
 }
 
-/** The mission `atelier status` says this thread leads, if any. */
+/** The mission `atelier status` says this thread leads, if any. Fallback until cutover. */
 export function ledMissionFromStatus(status: string, threadId: string | undefined): string | null {
   // What status says to the lead itself. It prints this whether or not an item of the mission is started.
   const own = /^You lead mission (\S+?):/m.exec(status);
@@ -113,18 +203,25 @@ function clip(text: string, limit: number): string {
 
 /**
  * What the thread is working toward, read from the records and nothing else:
- * the item of the branch it is on, or the mission it leads. Empty when the
- * checkout holds neither, so the extension stays silent outside atelier work.
+ * the item its checkout's branch belongs to, or the mission it leads (or whose
+ * branch it is on). The item is read from the checkout's own file, so a draft
+ * checklist ticked but not yet committed counts. Empty when the checkout holds
+ * neither, so the extension stays silent outside atelier work.
  */
-export function groundTruth(cwd: string, branch: string, ledMission: string | null, shown = ""): string {
-  const itemPath = join(cwd, ".atelier", "items", branch, "item.md");
-  if (branch && existsSync(itemPath)) {
+export function groundTruth(
+  cwd: string,
+  at: { item: string | null; mission: string | null },
+  ledMission: string | null,
+  shown = "",
+): string {
+  const itemPath = at.item ? join(cwd, ".atelier", "items", at.item, "item.md") : "";
+  if (itemPath && existsSync(itemPath)) {
     const item = readFileSync(itemPath, "utf8");
     // The checklist is `## Ready for review`; records from before it was renamed keep `## Done when`.
     const left = unticked(section(item, "Ready for review") || section(item, "Done when"));
     return clip(
       [
-        `You hold item ${branch}: ${title(item)}`,
+        `You hold item ${at.item}: ${title(item)}`,
         `Goal:\n${section(item, "Goal") || "(not written yet)"}`,
         left.length > 0
           ? `Checklist lines still unticked:\n${left.join("\n")}`
@@ -133,8 +230,8 @@ export function groundTruth(cwd: string, branch: string, ledMission: string | nu
       6000,
     );
   }
-  const mission = ledMission ?? branch;
-  const missionPath = join(cwd, ".atelier", "missions", mission, "mission.md");
+  const mission = ledMission ?? at.mission;
+  const missionPath = mission ? join(cwd, ".atelier", "missions", mission, "mission.md") : "";
   if (mission && existsSync(missionPath)) {
     const record = readFileSync(missionPath, "utf8");
     return clip(

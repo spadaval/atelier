@@ -11,17 +11,23 @@ tools and passive session logging, but does not inject Atelier records.
 
 - **Says who the thread is.** Codex and Claude Code run `atelier status` from
   a session-start hook. Pi reads neither hook file, so the first run of a
-  session is given `atelier status` here, with the goal and unticked Done when
-  lines of the item whose branch is checked out, or the outcome and success
-  criteria of the mission the thread leads.
+  session is given `atelier status` here, with the goal and unticked checklist
+  lines of the item the checkout's branch belongs to, or the outcome and
+  success criteria of the mission the thread leads. The checklist is read
+  from the checkout's own file, so a local draft counts.
+- **Reads facts, not prose.** Identity, role, the checkout's item and the led
+  mission come from `atelier status --json` (orientation version 6 or later),
+  so a configured branch prefix finds the item and the role is the thread's
+  role on the checkout's record. The text is only shown to the model.
 - **Checks handoffs.** A call to a delegation tool (`delegate_task`,
   `t3_thread_send`, `t3_thread_launch` and Codex's own, matched by suffix) is
   sent to `handoff-guard` in the shape of Codex's `PreToolUse` event, and a
   denial blocks the call with the guard's reason. Calls made from inside a
   `codemode` script are checked too. Like Codex's hook, a guard that fails to
   answer does not stop the call; the failure is written to the session.
-- **Keeps a reviewer from editing.** While `atelier status` says the thread is
-  an item's reviewer, `edit` and `write` are blocked. This is a nudge, not a
+- **Keeps a reviewer from editing.** While the thread reviews the record its
+  checkout's branch belongs to, or, elsewhere, reviews and holds no item,
+  `edit` and `write` are blocked. This is a nudge, not a
   wall: `bash` can still write files.
 - **Repeats the records.** Every 25 turns, and after each compaction, the
   goal and what is left are appended at the tail of the conversation, without
@@ -50,6 +56,20 @@ Name this directory in `~/.pi/agent/settings.json`:
 It must be a global extension: in RPC mode, which T3 Code uses, Pi skips a
 project's own extensions in a folder it has not been told to trust.
 
+### Until the cutover
+
+The installed Rust `atelier` has no `status --json`. When `--json` is refused
+or does not give an orientation with `checkout`, the extension falls back to
+the text, as before. atelier-k2if removes each fallback at the cutover:
+
+- the role is the first `You are the reviewer|implementer of` line
+  (`roleFromStatus`);
+- the led mission is the `You lead mission` line or a `led by <thread>` line
+  (`ledMissionFromStatus`);
+- the item and mission are the records named as the whole branch, so a
+  branch prefix breaks them (`standingFromText`);
+- the identity is `T3CODE_THREAD_ID`.
+
 ## Settings
 
 | Variable | Default | Meaning |
@@ -76,8 +96,9 @@ Every row has an ISO `ts`, an `event`, and the `T3CODE_THREAD_ID` when set:
 - `diagnostics`: assistant provider diagnostics (for example dropped reasoning),
   their count and serialized size. Diagnostics over 20,000 bytes are omitted
   from this log; consult the Pi session for full diagnostics.
-- `settled`: aborted flag, Git branch, cached Atelier role and led mission,
-  branch item's on-disk status, pending-message flag and context usage.
+- `settled`: aborted flag, Git branch, and as the last status read them:
+  `statusSource` (`orientation` or `text`), role, item, the item's on-disk
+  status and led mission; then the pending-message flag and context usage.
 
 Tool arguments and results are measured but never stored. Diagnostics and error
 messages can contain sensitive provider data: treat logs as private session data.
@@ -91,4 +112,4 @@ node --test test.mjs
 ```
 
 Needs Node 22.18 or later, `git` and `tmux`. It runs the extension against a
-stand-in for Pi, so it needs neither Pi nor a model.
+stand-in for Pi, so it needs neither Pi nor a model. CI runs it in the `ts` job.

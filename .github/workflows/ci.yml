@@ -110,6 +110,14 @@ jobs:
       - run: bun run build
         working-directory: ts
       - run: ts/dist/atelier-next check --repo . --at HEAD
+      # Pi's extension reads `status --json`, which this job builds and tests.
+      # Its tests run on Node against a stand-in for Pi and need tmux.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: command -v tmux || sudo apt-get install -y -q tmux
+      - run: node --test test.mjs
+        working-directory: pi-extension
 
   # Agent Factory's eval fixtures and harness tests
   # (evals/agent-factory/test.sh) against the atelier built from this

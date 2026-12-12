@@ -1,6 +1,7 @@
 // The clients atelier-next has to keep working with: the session hooks that
-// run `status` and `check`, Pi's extension, which reads roles from the
-// status text and the record from the checkout, and handoff-guard, which
+// run `status` and `check`, Pi's extension, which reads roles and the
+// checkout's record from `status --json` and the checklist from the checkout's
+// file, and handoff-guard, which
 // every delegated task passes through. And the CLI's own lifecycle, end to
 // end, with its exit codes.
 import { afterAll, describe, expect, test } from "bun:test"
@@ -21,8 +22,10 @@ const main = join(import.meta.dir, "../src/main.ts")
 // Pi's extension, as it is installed: loaded by path, so this package's
 // stricter type check does not take over the extension's own.
 const PI_LIB = join(import.meta.dir, "../../../../pi-extension/lib.ts")
-const { groundTruth, guardEvent, ledMissionFromStatus, readVerdict, roleFromStatus } = (await import(PI_LIB)) as {
-  groundTruth(cwd: string, branch: string, led: string | null): string
+type Standing = { source: string; caller: string | null; role: string | null; item: string | null; mission: string | null; ledMission: string | null }
+const { groundTruth, guardEvent, ledMissionFromStatus, readVerdict, roleFromStatus, standingFromOrientation } = (await import(PI_LIB)) as {
+  groundTruth(cwd: string, at: { item: string | null; mission: string | null }, led: string | null): string
+  standingFromOrientation(stdout: string): Standing | null
   guardEvent(tool: string, input: unknown): string
   ledMissionFromStatus(status: string, thread: string | undefined): string | null
   readVerdict(stdout: string): { deny: boolean }
@@ -131,12 +134,37 @@ describe("Pi's extension", () => {
     const planner = await status("planner")
     expect(planner).toContain("You planned mission t-p")
     expect(planner).toContain("round 1 needs one more independent reviewer")
-    // The reminder reads the checklist under its current heading.
+    // The same facts from status --json, as the extension reads them first.
+    const standing = async (thread: string, dir = f.dir) => standingFromOrientation((await cli(dir, thread, "status", "--json")).out)!
+    expect((await standing("impl")).role).toBe("implementer")
+    expect((await standing("rev")).role).toBe("reviewer")
+    expect((await standing("prev")).role).toBe("reviewer")
+    expect((await standing("nobody")).role).toBe(null)
+    expect([(await standing("lead")).ledMission, (await standing("lead")).caller]).toEqual(["t-m", "lead"])
+    // The reminder reads the checklist under its current heading, for the record the checkout's branch belongs to.
     const wt = f.dir + "-wt-pi"
     f.git("worktree", "add", "-q", wt, "t-a")
-    const truth = groundTruth(wt, "t-a", null)
+    const at = await standing("impl", wt)
+    expect([at.source, at.item]).toEqual(["orientation", "t-a"])
+    const truth = groundTruth(wt, at, null)
     expect(truth).toContain("Do A.")
     expect(truth).toContain("- [ ] A works.")
+  })
+
+  test("finds the item of a prefixed branch, and a reviewer in its checkout reads as its reviewer though it implements another", async () => {
+    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    fixtures.push(f)
+    f.item("t-a").item("t-r").commit()
+    f.onBranch("x/t-a", (x) => x.item("t-a", { status: "building", implementers: ["both"] }))
+    f.onBranch("x/t-r", (x) => x.item("t-r", { status: "in_review", implementers: ["other"] }).review("t-r", "1-abcd", { round: 1, reviewer: "both" }))
+    const wt = f.dir + "-wt-x"
+    f.git("worktree", "add", "-q", wt, "x/t-r")
+    const text = (await cli(wt, "both", "status")).out
+    // The text names the implementer first, and the branch is not the item's directory: the fallback gets both wrong.
+    expect(roleFromStatus(text)).toBe("implementer")
+    const s = standingFromOrientation((await cli(wt, "both", "status", "--json")).out)!
+    expect([s.role, s.item]).toEqual(["reviewer", "t-r"])
+    expect(groundTruth(wt, s, null)).toContain("You hold item t-r")
   })
 })
 

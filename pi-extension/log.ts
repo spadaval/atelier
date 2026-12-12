@@ -37,11 +37,12 @@ export function size(value: unknown): number {
   }
 }
 
-/** The `status:` of the item whose branch is checked out, or null when the branch is not an item's. */
-export function itemStatus(cwd: string, branch: string): string | null {
+/** The `status:` of the checkout's item, as its file reads, or null when the checkout is not an item's. */
+export function itemStatus(cwd: string, item: string | null): string | null {
   try {
-    const path = join(cwd, ".atelier", "items", branch, "item.md");
-    if (!branch || !existsSync(path)) return null;
+    if (!item) return null;
+    const path = join(cwd, ".atelier", "items", item, "item.md");
+    if (!existsSync(path)) return null;
     return /^status:\s*(\S+)/m.exec(readFileSync(path, "utf8"))?.[1] ?? null;
   } catch {
     return null;
