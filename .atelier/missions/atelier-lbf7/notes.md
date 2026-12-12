@@ -28,3 +28,12 @@ The human asked for a checkpoint against Kiln while delivery and Desk were unbui
 Kept as they are: one owner branch per started item, the v3 reading of history, the earlier-rule exemption for agreed plans, the success criteria and the cutover scope. The idea of one work record shared with Kiln is saved as atelier-z7m8, labelled needs-human, outside this mission.
 
 atelier-vl73 waits on atelier-6tem and atelier-xzg8, which edit the same modules, and blocks atelier-9gat and atelier-k2if. atelier-2463 does not wait on it.
+
+## 2026-12-12, ruling on atelier-svrd at the round cap
+
+Round 3 asked for changes with four fix-now findings. Rounds 1 to 3 each found a new way for `validate` to pass on a stale or branch-chosen policy. The cause is one design flaw: core's session reads configuration from the checkout's HEAD while the workflow package resolves the base separately and patches the disagreements. I rule to fix it at the cause, in two steps, and not to merge past the findings, since they are real ways for a check to pass silently.
+
+1. atelier-lg09, an enabler, moves base resolution into core. Its contract is in architecture.md under "One base". The implementer of atelier-svrd builds it, since it knows the failure cases.
+2. atelier-svrd then merges master, deletes `effectiveBase` and `sessionProblem`, fixes 3-wh06.6 in the CLI, and submits round 4.
+
+I did not move `validate` to atelier-2463: guidance needs the same base (3-wh06.6), so narrowing the item would not have avoided the core change.

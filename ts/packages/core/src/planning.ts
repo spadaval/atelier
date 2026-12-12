@@ -34,8 +34,9 @@ import * as md from "./markdown.ts"
 import { PRIORITY_ORDER, type Priority, parseItem, parseMission } from "./records.ts"
 import { named, recordBranch } from "./repository.ts"
 
-/** The thread that stands for the human, as `T3CODE_THREAD_ID` is unset and `--thread human` names it. */
-export const HUMAN = "human"
+import { HUMAN } from "./override.ts"
+/** The thread that stands for the human, as `--thread human` names it (defined with the override's rules). */
+export { HUMAN }
 
 // ------------------------------------------------------------- who and where
 
