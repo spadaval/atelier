@@ -88,8 +88,13 @@ All three findings held, and each reproduction behaved as the review said. They 
 - 1-ssdo.3: a backlog checkout with `git merge --no-commit` in progress is refused. HEAD, `MERGE_HEAD`, the staged change and the base are unchanged.
 - Negative controls: removing the branch check in `land`, the batch's guard, the regular-file check or the operation check each fails a test. The head check inside `unwritable` is a second layer behind `land`'s for the private path, and no test isolates it.
 
+### Round 2
+
+The review approved on one condition, 2-kbbr.4, which held. Round 1's fix listed the records to trim before the batch commit and reused that list after it. A record the branch had added and the batch deleted stayed in the list, and `git add` failed on it. The list is now read again after the batch commit. The `irregular` check still covers every path before anything is written, and the fresh list holds only paths it checked. The test "2-kbbr.4: a record the branch added and the batch deletes lands with the rest in one call" fails with the stale list and passes now.
+
 ### Responses
 
 - 1-ssdo.1: fixed in 3150222bee47dd4cd5ffa2e785144c067302025a
 - 1-ssdo.2: fixed in 3150222bee47dd4cd5ffa2e785144c067302025a
 - 1-ssdo.3: fixed in 3150222bee47dd4cd5ffa2e785144c067302025a
+- 2-kbbr.4: fixed in 07a7aa14967e46cbef54f87edd7e9030306aa8f8
