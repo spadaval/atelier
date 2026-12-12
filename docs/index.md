@@ -13,6 +13,10 @@
   [the Agent Factory constitution](product/agent-factory.md).
 - [Agent Factory's evals](../evals/agent-factory/README.md): the scenarios
   that judge the skill, and their recorded results.
+- [Upgrade notes](upgrade.md): moving a host from the Rust tool to the Bun
+  build and back, the known limits, and what was rehearsed and what was not.
+- [Differences from the Rust tool](rust-differences.md): every behaviour the
+  Bun build changed on purpose.
 - [Engineering standards](architecture/quality/standards.md).
 - [The scorecard baseline, November 2026](architecture/quality/scorecard-baseline-2026-11.md):
   the scorecard measured before the redesign, with its method and data. It

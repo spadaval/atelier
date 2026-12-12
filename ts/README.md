@@ -206,7 +206,15 @@ bun scripts/replay.ts <repo>...   # exit 1 if any control is not refused as inte
 ```
 
 CI's `ts` job runs the install, type check, tests, the Desk service's guard
-controls, the build, and `check` on this repository's records.
+controls, the build, `check` on this repository's records, and the cutover
+rehearsal, `scripts/rehearse.ts` (atelier-k2if): both executables installed
+into a temporary prefix and used under a PATH with no Rust and no Bun, from
+`setup` through a mission and standalone items, both workflows and a trusted
+extension, Pi, the Desk's answer action and this repository's history. Its
+rollback step runs only with `--rust <a Rust atelier>`; CI has none.
+[`docs/upgrade.md`](../docs/upgrade.md) gives the host's upgrade and
+rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
+every intended difference from the Rust tool.
 `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/` reads
 from outside it (`skills/agent-factory/`, `desk/src/api/`, `pi-extension/`,
 every `atelier-component.toml` and `scripts/ci-jobs.test.sh`),
@@ -1514,8 +1522,8 @@ gives the reason for each difference a client can see:
   change's standing the `head` its go-ahead would be for; the Rust service
   gives none of these.
 - An item review's post-approval comparison (`changed_since`,
-  `comparison_conflicts`, `comparison_error`) is not made, since core has no
-  such comparison yet; whether to port it is atelier-b5ms's call. An item's
+  `comparison_conflicts`, `comparison_error`) is not made: atelier-b5ms
+  dropped the post-approval notice it served. An item's
   `ready` is read from its record, as the Rust service reads it.
 - A mission history's `action` is its commit subject's first word, and
   `passed_over` is empty: core's history skips a version that does not
@@ -1547,5 +1555,4 @@ mission and the branch.
 A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a
-blind checkout. Answering a needs-human question from the Desk is
-atelier-r56m's.
+blind checkout.

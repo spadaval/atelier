@@ -44,7 +44,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # The cutover rehearsal at the end reads this repository's whole history.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: ts/.bun-version
@@ -72,6 +75,13 @@ jobs:
       - run: command -v tmux || sudo apt-get install -y -q tmux
       - run: node --test test.mjs
         working-directory: pi-extension
+      # The cutover rehearsal (atelier-k2if): installs both executables into a
+      # temporary prefix and runs a project's whole lifecycle, the Desk, Pi
+      # and this repository's history under a PATH with no Rust and no Bun.
+      # Its rollback step needs a Rust atelier (--rust), which CI no longer
+      # builds, so it is skipped here; docs/upgrade.md says how it was run.
+      - run: bun scripts/rehearse.ts
+        working-directory: ts
 
   # Negative controls for delivery (ts/packages/delivery/test/controls.ts):
   # each guard of setup, prune, the merge's cleanup and publish is removed in

@@ -264,8 +264,8 @@ in these ways a client can see, each on purpose:
 - **An item review's post-approval comparison is not made**
   (`changed_since` is null, with no `comparison_conflicts` or
   `comparison_error`), so an item's page does not list the branch changes
-  since its approval. The core has no such comparison yet; whether to port
-  it is atelier-b5ms's call.
+  since its approval. atelier-b5ms dropped the post-approval notice: `gate`
+  and `merge` refuse an approval whose Goal, checklist or Scope changed.
 
 An item's `ready` is read from its record, as the Rust service reads it.
 
