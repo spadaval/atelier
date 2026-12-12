@@ -19,6 +19,7 @@ import {
   SKIP_VARIABLE,
   type RepositoryView,
   type Session,
+  Git,
   Refused,
   Work,
   WriteRefused,
@@ -50,6 +51,7 @@ import {
 } from "@atelier/core"
 import type { Forge } from "@atelier/core"
 import { NotYet, type PublishCommand, Unfinished, merge, publish, pullRequestText, share } from "@atelier/delivery"
+import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts } from "./components.ts"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
@@ -60,7 +62,10 @@ Reading (writes nothing):
   status                         what the caller holds and does next, and the backlog
   show <ID>                      one item or mission, with where it was read from
   list [--done]                  every open (or finished) item by mission
-  check                          records that do not read; exit 1 if any
+  check [--staged]               records that do not read, and component descriptors in the checkout
+                                 that do not validate; with --staged, only the index's descriptors, as
+                                 the pre-commit hook checks them; exit 1 if any
+${AFFECTED_HELP}
   gate <ID> | gate <BRANCH>      whether an approved item, or a branch's plan changes, may merge, and what holds it
   authorize <MISSION>            whether a plan is authorized, and who owes what
   log [<ID>]                     each commit that changed records, newest first, with each override
@@ -125,7 +130,7 @@ item's branch and opens its pull request; merge pushes the branch it merges.`
 export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
-const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns"]
+const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns", "affected"]
 const DELIVERY = ["merge", "publish"]
 /** Every command `atelier-next` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY]
@@ -182,6 +187,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             reason: { type: "string" },
             top: { type: "string" },
             resume: { type: "string" },
+            staged: { type: "boolean", default: false },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
@@ -197,9 +203,18 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     const usage = (n: number, m = n) => (args.length < n || args.length > m ? Effect.fail(new UsageError(HELP)) : Effect.void)
 
     if (command === "patterns") return yield* runPatterns(args, values, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))
+    if (command === "check" && values.staged) {
+      // The pre-commit path: every descriptor the index holds, staged or not, since a change to one file can break another's.
+      if (values.at !== undefined) return yield* Effect.fail(new UsageError("check --staged reads the index, not a revision: drop --at"))
+      yield* usage(0)
+      const d = yield* checkDescriptors(new Git(values.repo), { kind: "index" })
+      return { out: print({ descriptors: d }, () => descriptorText(d)), code: d.problems.length ? 1 : 0 }
+    }
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
-      return yield* read(command, args, new Work(view), caller, values.done, print, usage)
+      // A revision's descriptors are read from its commit.
+      const descriptors = command === "check" ? yield* checkDescriptors(new Git(values.repo), { kind: "revision", rev: view.configCommit }) : undefined
+      return yield* read(command, args, new Work(view), caller, values.done, print, usage, descriptors)
     }
     if (command === "merge") {
       yield* usage(0, 1)
@@ -272,14 +287,26 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         const a = yield* authorizePlan(s, args[0]!)
         return { out: print(a, () => render.authorization(a)), code: a.authorized ? 0 : 1 }
       }
-      // Status reads the caller's checkout, and beside each role it names, where its guidance is.
+      if (command === "affected") {
+        yield* usage(0, 2)
+        const a = yield* affected(s, args[0], args[1])
+        return { out: print(a, () => affectedText(a)), code: "refused" in a ? 1 : 0 }
+      }
+      // Status reads the caller's checkout, and beside each role it names, where its guidance is, and for an item it may merge, what the merge would run.
       if (command === "status") {
         yield* usage(0)
         const plain = s.work.orient(caller, s.checkout)
         const o: Orientation = { ...plain, guidance: yield* guidancePointers(s, seats(plain), values.workflow) }
-        return { out: print(o, () => [render.status(o), ...renderGuidance(o.guidance)].join("\n")), code: 0 }
+        const forecasts = yield* heldForecasts(s, o.held)
+        const base = o.repository.base
+        const checks = forecasts.flatMap((f) => {
+          const lines = forecastLines(base, f)
+          return lines.length ? [`Merge checks for ${f.id}${f.head ? `, forecast from ${f.branch} at ${f.head.slice(0, 12)} merged into ${base}` : ""}:`, ...lines.map((l) => `  ${l}`)] : []
+        })
+        return { out: print({ ...o, forecasts }, () => [render.status(o), ...checks, ...renderGuidance(o.guidance)].join("\n")), code: 0 }
       }
-      return yield* read(command, args, s.work, caller, values.done, print, usage)
+      const descriptors = command === "check" ? yield* checkDescriptors(new Git(s.checkout.root), { kind: "checkout" }) : undefined
+      return yield* read(command, args, s.work, caller, values.done, print, usage, descriptors)
     }
 
     const answer = (): Answer | undefined =>
@@ -461,6 +488,7 @@ function read(
   done: boolean,
   print: (json: unknown, text: () => string) => string,
   usage: (n: number, m?: number) => Effect.Effect<void, UsageError>,
+  descriptors?: DescriptorCheck,
 ) {
   return Effect.gen(function* () {
     switch (command) {
@@ -493,7 +521,12 @@ function read(
       case "check": {
         yield* usage(0)
         const problems = work.problems
-        return { out: print({ problems }, () => (problems.length ? render.problems(problems) : "Every record reads.")), code: problems.length ? 1 : 0 }
+        const broken = !!descriptors?.problems.length
+        const records = () => (problems.length ? render.problems(problems) : "Every record reads.")
+        return {
+          out: print({ problems, ...(descriptors ? { descriptors } : {}) }, () => [records(), ...(descriptors ? [descriptorText(descriptors)] : [])].join("\n")),
+          code: problems.length || broken ? 1 : 0,
+        }
       }
     }
     return yield* Effect.fail(new UsageError(HELP))

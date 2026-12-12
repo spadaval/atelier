@@ -47,9 +47,9 @@ Let `atelier-next publish` land backlog records in one command through the forge
 
 ### Evidence
 
-Run in `ts/` after merging master: `bun run typecheck` passes, and `bun test` gives 456 pass, 3 skip, 0 fail without `ATELIER_BASELINE`.
+Run in `ts/` after merging master: `bun run typecheck` passes, and `bun test` gives 493 pass, 3 skip, 0 fail without `ATELIER_BASELINE` after round 1 and merging master.
 
-1. Publish (line 1): `packages/delivery/test/publish.test.ts`, 16 tests against `FakeGitHub` and without a forge.
+1. Publish (line 1): `packages/delivery/test/publish.test.ts`, 20 tests after round 1 against `FakeGitHub` and without a forge.
    - `set`, `lead`, `drop` and `close` land in one call. The private checkout and branch are removed, here and on the forge, and the caller's checkout is untouched.
    - A refused command leaves no checkout, branch or pull request. A mission close and a clone ahead of the forge are refused before anything is made.
    - Resume: a forge `BEHIND` stop, then the forge's base moving, is taken in and lands (the merged head holds the newer base). A merge the forge queued and finished later is only cleaned up, with one `gh pr merge`. A run killed after its record commit lands. A checkout killed before its command wrote is removed and says to run it again. A checkout a merge already detached is removed.
@@ -78,3 +78,18 @@ Listed in `ts/README.md`. In short, there is no journal or command replay, the b
 - The stale-CI step runs the CLI in process, since the compiled CLI waits 9 minutes for CI and has no setting for it.
 - A kill between `git worktree add` and the ownership record leaves a checkout publish refuses. The message says to remove it with `git worktree remove`.
 - I could not reach the lead's thread to propose splitting `publish` from the end-to-end test (its id did not resolve), so both are here as two commits, 0a6a14da3 and ead3a7729.
+
+### Round 1
+
+All three findings held, and each reproduction behaved as the review said. They had one cause: publish wrote in a checkout (a base merge, a record commit, a trim) before establishing that the write was its own. The fix is one guard, `unwritable`, read before every commit or merge publish makes in a checkout. The checkout must have the branch itself out and no merge, rebase, cherry-pick, revert or bisect in progress. Before anything is trimmed, every record path it would touch must also be a regular file (`irregular`). `finalRead` shares the operation markers (`operationIn`), and the sequencer is now among them.
+
+- 1-ssdo.1: `land` refuses a private checkout on another branch before any write, whether or not the base moved. Two tests switch it to `personal-work`, one with the base advancing and one without. Both branches, the checkout's HEAD and the forge's base are unchanged.
+- 1-ssdo.2: a symbolic link to a file outside the checkout, with trailing blank lines, is refused. The outside file is byte for byte the same, and the index and the branch are unchanged.
+- 1-ssdo.3: a backlog checkout with `git merge --no-commit` in progress is refused. HEAD, `MERGE_HEAD`, the staged change and the base are unchanged.
+- Negative controls: removing the branch check in `land`, the batch's guard, the regular-file check or the operation check each fails a test. The head check inside `unwritable` is a second layer behind `land`'s for the private path, and no test isolates it.
+
+### Responses
+
+- 1-ssdo.1: fixed in 3150222bee47dd4cd5ffa2e785144c067302025a
+- 1-ssdo.2: fixed in 3150222bee47dd4cd5ffa2e785144c067302025a
+- 1-ssdo.3: fixed in 3150222bee47dd4cd5ffa2e785144c067302025a
