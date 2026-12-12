@@ -47,7 +47,7 @@ Let `atelier-next publish` land backlog records in one command through the forge
 
 ### Evidence
 
-Run in `ts/` after merging master: `bun run typecheck` passes, and `bun test` gives 457 pass, 3 skip, 0 fail without `ATELIER_BASELINE`.
+Run in `ts/` after merging master: `bun run typecheck` passes, and `bun test` gives 456 pass, 3 skip, 0 fail without `ATELIER_BASELINE`.
 
 1. Publish (line 1): `packages/delivery/test/publish.test.ts`, 16 tests against `FakeGitHub` and without a forge.
    - `set`, `lead`, `drop` and `close` land in one call. The private checkout and branch are removed, here and on the forge, and the caller's checkout is untouched.
