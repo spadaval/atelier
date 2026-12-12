@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-rd78
 title: 'Close the gaps the final verification found: stale doc claims and what the parity comparison covers'
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -41,4 +41,3 @@ The documents now say what the built `atelier` does, and the Rust comparison che
 5. `docs/upgrade.md`'s Not tested list adds the `handoff-guard` test, which CI skips because the tool is not installed there. It passed on this host (`bun test packages/cli/test/integration.test.ts -t handoff-guard`).
 
 Checks run here: `bun run typecheck`, `bun test packages/core` (172 pass), `bun test packages/cli/test/dogfood.test.ts packages/cli/test/forms.test.ts` (18 pass), and `ts/dist/atelier check`.
-
