@@ -79,6 +79,7 @@ Both findings held.
 - 1-7avh.1: the command that finishes a stop now quotes the branch and comment each as one single-quoted POSIX word (`ghCloseCommand` in `act.ts`). In "the command that finishes a stop" (`stop-forge.test.ts`), the reason has `$HOME`, `$(...)`, double and single quotes, a backslash and a tab. The test runs the printed command through `sh -c` with a stand-in `gh` and checks that the exact comment arrives as one argument.
 - 1-7avh.2: the push now runs with `unattended()` (`GIT_TERMINAL_PROMPT=0`, and `GIT_SSH_COMMAND` set to `ssh -o BatchMode=yes` unless the environment names its own). "the push runs unattended" pushes to an `ext::` remote whose helper records its environment, with and without a `GIT_SSH_COMMAND` given.
 - Both are new guards in `controls.ts`, and removing either one fails a test.
+- CI's `ts` job then hit its 20-minute limit in `bun test/controls.ts`, with every guard caught up to that point. Each of the 71 guards reran the whole Desk suite (about 19s), which came to about 23 minutes. The script now runs `bun test --bail`, since one failing test catches a guard. All 71 are still caught, and a full local run takes 11m41s.
 
 ### Responses
 

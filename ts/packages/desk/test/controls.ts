@@ -95,7 +95,8 @@ for (const [name, rel, guarded, removed] of guards) {
   writeFileSync(file, text.replace(guarded, removed))
   let failed: boolean
   try {
-    failed = Bun.spawnSync(["bun", "test", "test/"], { cwd: here, stdout: "ignore", stderr: "ignore" }).exitCode !== 0
+    // One failing test is enough to catch a guard, so the run stops there; the whole suite per guard outgrows CI's time limit.
+    failed = Bun.spawnSync(["bun", "test", "--bail", "test/"], { cwd: here, stdout: "ignore", stderr: "ignore" }).exitCode !== 0
   } finally {
     writeFileSync(file, text)
   }
