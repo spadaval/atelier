@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-tjyv
 title: Port publish onto the forge merge, and test the assembled workflow from creation to closure
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -78,4 +78,3 @@ Listed in `ts/README.md`. In short, there is no journal or command replay, the b
 - The stale-CI step runs the CLI in process, since the compiled CLI waits 9 minutes for CI and has no setting for it.
 - A kill between `git worktree add` and the ownership record leaves a checkout publish refuses. The message says to remove it with `git worktree remove`.
 - I could not reach the lead's thread to propose splitting `publish` from the end-to-end test (its id did not resolve), so both are here as two commits, 0a6a14da3 and ead3a7729.
-
