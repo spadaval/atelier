@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lg09
 title: Resolve the base once in the shared model so a branch cannot choose the policy that judges it
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -99,3 +99,4 @@ Review 3-nfi6 confirmed the symbolic-ref cycle fix and kept 3-nfi6.2: an unsaved
 - 1-3ar0.2: fixed in 2c1115a635c789cee965bb16371aea75a69c16db
 - 2-3m8g.1: fixed in e0c132c503db69a6a86fda24902326a5258dfe21
 - 2-3m8g.3: fixed in e0c132c503db69a6a86fda24902326a5258dfe21
+- 3-nfi6.2: fixed in 4cefca29ab5a8bdeed050ace7e6555460851050a
