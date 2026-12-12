@@ -8,7 +8,7 @@ import { Crumbs } from "../components/Crumbs";
 import { StandingTag } from "../components/Reviews";
 import { Empty, ErrorBanner, FetchedNote, Skeleton } from "../components/ui";
 import { api, to, useData } from "../lib/api";
-import { goAheadWords, mergeRule, standingCounts } from "../lib/plan";
+import { goAheadWords, mergeRule, otherRequirements, standingCounts } from "../lib/plan";
 import { plural, verdictWords } from "../lib/words";
 
 export function PullRequestLink({ pr }: { pr: PrMark | null }) {
@@ -76,6 +76,13 @@ function RepoProposed({ repo, many }: { repo: ProposedRepo; many: boolean }) {
                     </span>
                   ) : null}
                   {p.standing?.refused ? <span className="sub">{p.standing.refused}</span> : null}
+                  {p.standing
+                    ? otherRequirements(p.standing).map((message) => (
+                        <span key={message} className="sub">
+                          Still owed: {message}
+                        </span>
+                      ))
+                    : null}
                 </span>
               </div>
             ))}

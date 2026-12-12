@@ -132,7 +132,7 @@ export async function itemRow(r: Repo, e: Entry): Promise<Api.ItemRow> {
  * (desk/src/served.ts), so the clients read them instead of deriving them.
  */
 function served(r: Repo, e: Entry, facts: Facts | undefined): Api.ItemRowServed {
-  const condition = (c: Condition): Api.ServedCondition => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message })
+  const condition = (c: Condition): Api.ServedCondition => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })
   const proposedOn = e.proposed ? facts?.proposed?.on : undefined
   const reason = facts && e.status === "open" ? unmet("start", facts).find((c) => c.kind === "refused" && c.reason === "proposed")?.message : undefined
   return {
@@ -478,7 +478,7 @@ async function desk(r: Repo, id: string, branch: string, head: string, st: CoreP
       covers: [...st.goAhead.covers],
       covering: st.goAhead.covering && { from: st.goAhead.covering.from, commit: st.goAhead.covering.commit, relayed_by: st.goAhead.covering.relayedBy, at: st.goAhead.covering.at, direction: st.goAhead.covering.direction },
     },
-    requirements: st.requirements.map((c) => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message })),
+    requirements: st.requirements.map((c) => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })),
   }
 }
 

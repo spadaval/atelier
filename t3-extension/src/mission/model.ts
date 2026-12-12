@@ -243,9 +243,12 @@ export function planNotes(page: MissionPage): string[] {
     if (s.unanswered.length) waits.push(count(s.unanswered.length, "answer from its planner", "answers from its planner"));
     // The human's go-ahead, where the Desk serves what is owed (`requirements`); the Rust service's merge needs none.
     if ((s.requirements ?? []).some((c) => c.resolver === "human")) waits.push("your go-ahead");
+    // Each other requirement still owed, in the model's words: an unreadable go-ahead line, a planner's own review.
+    const others = (s.requirements ?? []).filter((c) => !["too few plan reviews", "plan finding unanswered", "no go-ahead", "stale go-ahead"].includes(c.reason ?? "")).map((c) => c.message);
+    if (others.length) waits.push(count(others.length, "other requirement", "other requirements"));
     // Where `merge` refuses it whatever its reviews, as on an item's branch, it waits for none.
     const stands = s.refused ? "cannot merge from that branch" : s.ready ? "is ready to merge" : waits.length ? `waits for ${list(waits)}` : "is not ready to merge";
-    return `${s.amendment ? "An amendment of its plan" : "Its plan"} on ${s.branch} ${stands}.`;
+    return `${s.amendment ? "An amendment of its plan" : "Its plan"} on ${s.branch} ${stands}.${others.map((m) => ` ${capital(m)}.`).join("")}`;
   });
 }
 

@@ -399,6 +399,22 @@ describe("served model fields", () => {
     f.git("checkout", "-q", "master")
     const page = (await get(desk([f.dir]), `/api/repos/${basename(f.dir)}/missions/t-p9`)).body
     expect(page.plan_changes[0].go_ahead).toMatchObject({ state: "covered", covering: { from: "human", commit: tip, relayed_by: null, direction: "go" } })
-    expect(page.plan_changes[0].requirements.map((c: { resolver: string }) => c.resolver)).toEqual(["reviewer"])
+    expect(page.plan_changes[0].requirements.map((c: { resolver: string; reason: string }) => [c.resolver, c.reason])).toEqual([["reviewer", "too few plan reviews"]])
+  })
+
+  test("a plan with its reviews and a covering go-ahead still names what is owed: a go-ahead line that does not read", async () => {
+    const f = project()
+    f.git("checkout", "-q", "-b", "t-p9")
+    f.mission("t-p9", { status: "draft", body: plan }).commit("Propose t-p9")
+    const tip = f.git("rev-parse", "HEAD")
+    f.mission("t-p9", { status: "draft", body: `${plan}\n## Authorization\n\n- Go-ahead from human for the plan at ${tip}, 2026-12-11T00:00:00Z: go\n- Broken authorization\n` })
+      .planReview("t-p9", "1-aaaa", { round: 1, reviewer: "rev1", verdict: "approve" })
+      .planReview("t-p9", "1-bbbb", { round: 1, reviewer: "rev2", verdict: "approve" })
+      .commit("Reviews and the go-ahead")
+    f.git("checkout", "-q", "master")
+    const standing = (await get(desk([f.dir]), `/api/repos/${basename(f.dir)}/missions/t-p9`)).body.plan_changes[0]
+    expect(standing).toMatchObject({ counted: 2, ready: false, go_ahead: { state: "covered" } })
+    expect(standing.requirements).toEqual([expect.objectContaining({ kind: "refused", reason: "invalid input", resolver: "planner" })])
+    expect(standing.requirements[0].message).toContain("Broken authorization")
   })
 })

@@ -235,7 +235,7 @@ try {
     assert.match(await read(`text(p)`), /3 of 5 done/);
     assert.doesNotMatch(await read(`text(p)`), /of 5 merged/);
     assert.equal(await read(`text(p.querySelector('[data-summary]'))`), 'One item is being built. One item waits on you.');
-    assert.deepEqual(await read(`[...p.querySelectorAll('[data-plan-change]')].map(n => text(n))`), ['An amendment of its plan on origin/backlog/sm01-scope waits for your go-ahead.']);
+    assert.deepEqual(await read(`[...p.querySelectorAll('[data-plan-change]')].map(n => text(n))`), ['An amendment of its plan on origin/backlog/sm01-scope waits for your go-ahead.', 'An amendment of its plan on origin/backlog/sm01-why waits for one other requirement. `- Broken authorization` is not a go-ahead line.']);
     assert.deepEqual(await rows('needs-you'), ['item:atelier-s005']);
     assert.match(await read(`text(p.querySelector('[data-row="item:atelier-s005"]'))`), /Round 3 asked for changes; the human rules before another round\.Open item$/);
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-fold]')].map(f => f.dataset.fold)`), ['Not started', 'Done', 'Outcome and success criteria']);

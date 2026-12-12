@@ -19,7 +19,8 @@ import type { PlanStanding } from "./api/PlanStanding";
 export type Resolver = "implementer" | "reviewer" | "lead" | "human" | "blocker" | "planner";
 
 /** A condition that does not hold (core's `Condition`): its kind, who resolves it, whether it is a decision rather than work, and core's words. */
-export type Condition = { kind: string; resolver: Resolver; decision: boolean; message: string };
+/** `reason` names why an operation refuses, for a `refused` condition (core's `Reason`). */
+export type Condition = { kind: string; resolver: Resolver; decision: boolean; message: string; reason?: string };
 
 /**
  * How a done item ended, where the base's history establishes it (core's

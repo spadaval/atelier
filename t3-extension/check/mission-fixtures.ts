@@ -177,7 +177,14 @@ const goAheadOwed: ServedPlanStanding = {
   ...standing("origin/backlog/sm01-scope", true, 1, 0),
   ready: false,
   go_ahead: { state: "missing", covers: ["Scope"], covering: null },
-  requirements: [{ kind: "refused", resolver: "human", decision: true, message: "the human has not given a go-ahead" }],
+  requirements: [{ kind: "refused", reason: "no go-ahead", resolver: "human", decision: true, message: "the human has not given a go-ahead" }],
+};
+/** An amendment reviewed and covered by a go-ahead, held by a go-ahead line that does not read. */
+const lineOwed: ServedPlanStanding = {
+  ...standing("origin/backlog/sm01-why", true, 1, 0),
+  ready: false,
+  go_ahead: { state: "covered", covers: ["Why"], covering: { from: "human", commit: "6".repeat(40), relayed_by: null, at: minutes(30), direction: "go" } },
+  requirements: [{ kind: "refused", reason: "invalid input", resolver: "planner", decision: false, message: "`- Broken authorization` is not a go-ahead line" }],
 };
 
 export const scenarios: Record<string, Scenario> = {
@@ -187,7 +194,7 @@ export const scenarios: Record<string, Scenario> = {
   served: scenario(
     {
       ...mission("atelier-sm01", "Show the model's facts", "open", servedItems, [agent("thread:lead5", "lead", null, false)]),
-      plan_changes: [goAheadOwed],
+      plan_changes: [goAheadOwed, lineOwed],
     },
     [event("atelier-sm01", "merged", 300), event("atelier-s001", "merged", 120), event("atelier-s002", "merged", 100)],
     [],

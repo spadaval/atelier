@@ -59,6 +59,19 @@ export function goAheadWords(s: PlanStanding): string | null {
   }
 }
 
+/** The requirements the review counts, the answers and the go-ahead already say. */
+const SUMMARISED = new Set(["too few plan reviews", "plan finding unanswered", "no go-ahead", "stale go-ahead"]);
+
+/**
+ * Each requirement still owed that the counts, answers and go-ahead do not
+ * already say, in core's words: an unreadable go-ahead line, a planner's own
+ * review. None where the standing carries no requirements, as from the Rust
+ * service.
+ */
+export function otherRequirements(s: PlanStanding): string[] {
+  return (s.requirements ?? []).filter((c) => !SUMMARISED.has(c.reason ?? "")).map((c) => c.message);
+}
+
 /** Whether the merge waits on the human's go-ahead: a requirement the human resolves. Never, where the standing carries no requirements. */
 export function waitsForGoAhead(s: PlanStanding): boolean {
   return (s.requirements ?? []).some((c) => c.resolver === "human");
@@ -75,6 +88,8 @@ export function standingWords(s: PlanStanding): string {
   if (s.required > s.counted) waits.push(plural(s.required - s.counted, "more review"));
   if (s.unanswered.length > 0) waits.push(plural(s.unanswered.length, "answer"));
   if (waitsForGoAhead(s)) waits.push("your go-ahead");
+  const others = otherRequirements(s).length;
+  if (others > 0) waits.push(plural(others, "other requirement"));
   // `ready` is the server's word; the counts only say what is missing.
   if (s.ready) return "ready to merge";
   return waits.length > 0 ? `waits for ${andList(waits)}` : "not ready to merge";

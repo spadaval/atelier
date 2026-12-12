@@ -3,7 +3,7 @@ import type { PlanStanding } from "../api/PlanStanding";
 import type { MissionPage } from "../api/MissionPage";
 import type { ProposedRepo } from "../api/ProposedRepo";
 import type { ServedPlanStanding } from "../served";
-import { goAheadWords, mergeRule, proposalWords, standingCounts, standingWords } from "./plan";
+import { goAheadWords, mergeRule, otherRequirements, proposalWords, standingCounts, standingWords } from "./plan";
 
 function standing(more: Partial<PlanStanding> = {}): PlanStanding {
   return { branch: "demo-pppp", amendment: false, round: 1, reviews: [], counted: 0, required: 2, fixed: 0, declined: [], unanswered: [], changed: [], ready: false, ...more };
@@ -51,7 +51,7 @@ describe("a plan change's standing", () => {
 // the Rust service sends neither, and the words fall back to the rule without it (atelier-uzmq).
 describe("a plan's go-ahead", () => {
   const covers = ["Why", "Outcome", "Success criteria", "Scope", "Authority"];
-  const human = { kind: "refused", resolver: "human" as const, decision: true, message: "the human has not given a go-ahead" };
+  const human = { kind: "refused", reason: "no go-ahead", resolver: "human" as const, decision: true, message: "the human has not given a go-ahead" };
   const served = (state: NonNullable<ServedPlanStanding["go_ahead"]>["state"], more: Partial<ServedPlanStanding> = {}): ServedPlanStanding =>
     standing({ counted: 2, go_ahead: { state, covers, covering: null }, requirements: state === "missing" || state === "stale" ? [human] : [], ...more } as Partial<PlanStanding>);
   const page = (s: ServedPlanStanding) => ({ mission: { branch: "demo-pppp" }, plan_changes: [s] }) as MissionPage;
@@ -74,6 +74,17 @@ describe("a plan's go-ahead", () => {
     expect(goAheadWords(served("stale"))).toBe("Your go-ahead covers an earlier version of its Why, Outcome, Success criteria, Scope and Authority, so it needs a new one.");
     expect(goAheadWords(served("not needed", { amendment: true, go_ahead: { state: "not needed", covers: [], covering: null } }))).toBe("It changes nothing a go-ahead covers, so it needs none.");
     expect(goAheadWords(standing())).toBeNull();
+  });
+
+  it("names what is still owed beyond reviews, answers and the go-ahead, in the model's words", () => {
+    // Reviews in and the go-ahead covering it, but a go-ahead line does not read: the old words said only "not ready to merge".
+    const broken = { kind: "refused", reason: "invalid input", resolver: "planner" as const, decision: false, message: "`- Broken authorization` is not a go-ahead line" };
+    const s = served("covered", { requirements: [broken] });
+    expect(standingWords(s)).toBe("waits for 1 other requirement");
+    expect(otherRequirements(s)).toEqual([broken.message]);
+    // What the counts and the go-ahead already say is not repeated.
+    expect(otherRequirements(served("missing", { counted: 1, requirements: [human, { ...broken, reason: "too few plan reviews", resolver: "reviewer" }] }))).toEqual([]);
+    expect(otherRequirements(standing())).toEqual([]);
   });
 
   it("states the merge rule with the go-ahead only where the service reads it", () => {
