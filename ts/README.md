@@ -31,10 +31,12 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
 - `packages/delivery` (`@atelier/delivery`): landing reviewed work
   (atelier-2463). The merge (`merge.ts`), the base's merge checks
   (`checks.ts`), component descriptors and which checks a merge selects
-  (`components.ts`, with globset's globs in `globs.ts`; atelier-wee0), the
-  merge lock (`lock.ts`) and pushing a branch
-  (`push.ts`); a clone's hooks (`setup.ts`), its checkouts (`worktrees.ts`)
-  and pruning landed work (`prune.ts`, atelier-65c9). It reads `branchChanges` and the gates from core and the
+  (`components.ts`, with globset's globs in `globs.ts`; atelier-wee0), a
+  checkout's and an index's descriptors (`worktree.ts`) and the forecast of
+  a merge's checks (`forecast.ts`; atelier-2k5x), the merge lock
+  (`lock.ts`) and pushing a branch (`push.ts`); a clone's hooks (`setup.ts`),
+  its checkouts (`worktrees.ts`) and pruning landed work (`prune.ts`,
+  atelier-65c9). It reads `branchChanges` and the gates from core and the
   validators from the workflow package. See [Delivery](#delivery).
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
   core decided (`src/render.ts`).
@@ -64,7 +66,8 @@ bun packages/cli/src/main.ts status --repo ..
 ```
 
 Reading, which writes nothing: `atelier-next status | show <id> | list [--done]
-| check | gate <item>|<branch> | authorize <mission> | log [<id>] | patterns`. Each takes `--json`, `--repo DIR`
+| check [--staged] | gate <item>|<branch> | authorize <mission> | log [<id>] |
+patterns | affected [<base> [<head>]]`. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
 harness variables, as the Rust CLI reads it); the first four also take `--at
 REV` (one revision, as the base, without branches).
@@ -739,11 +742,64 @@ Intended differences from the Rust tool:
 - All selected checks run before the refusal, which lists every failure;
   Rust stops at the first failure a reason does not name.
 
-Not ported here: validating descriptors in `check` and the pre-commit hook
-(`in_checkout`, `in_index`), the forecast in `status` and `affected`, the
-review brief's component standards and the post-approval notice
-(`touch.rs`), `show`'s and `log --component`'s component lines, and the
-0.10.0 wording a policy without these extensions keeps.
+Not ported here: the review brief's component standards and the
+post-approval notice (`touch.rs`), `show`'s and `log --component`'s component
+lines, and the 0.10.0 wording a policy without these extensions keeps. None
+of them judges a merge, so whether each is ported or dropped is
+atelier-k2if's call.
+
+### Descriptors in `check`, and the forecast
+
+`check` and `status` catch what `merge` would refuse before the merge
+(atelier-2k5x), from the same `scan` and `select`, ported from
+`worktree.rs` and `forecast` in `select.rs`. Nothing here runs a check or a
+setup command.
+
+- `atelier-next check` validates every descriptor in the checkout as it
+  stands, tracked or untracked and not ignored, as `in_checkout` does: a
+  tracked one deleted there is gone, and a review document deleted there
+  breaks its descriptor. `check --staged` validates every descriptor the
+  index holds, staged in this commit or not, the index `GIT_INDEX_FILE`
+  names when set, as `in_index` does for the pre-commit hook. `check --at
+  REV` validates REV's committed descriptors. Each reads from the
+  checkout's root, wherever it is run from, and exits 1 on any problem.
+- A descriptor that is not a regular file, whose path is not UTF-8, that
+  cannot be read, or that a conflict left unmerged in the index is a problem
+  named by its path, never skipped.
+- `status` forecasts what `merge` would run for each item the caller holds
+  whose next action is to merge it: the item's local branch, as `merge`
+  reads it, merged virtually into the base tip with `git merge-tree`, and
+  selected by `select` with the base tip's configuration and descriptors,
+  never the branch's. Where the branch conflicts, it is the branch's changes
+  since it forked, and the forecast says so. Descriptors `merge` would
+  refuse are said as a refusal. The text prints it under `Merge checks for
+  <id>`, in the Rust tool's words; `status --json` adds `forecasts`, one per
+  such item, beside the orientation's fields.
+- `affected` with no revision forecasts `HEAD` the same way, and says there
+  is nothing to forecast on a mission's or backlog branch (by
+  `deliveryKind`, `merge`'s own answer) or when `HEAD` is in the base.
+  `affected <base> [<head>]` runs `select` on the two commits, by `<base>`'s
+  configuration. A revision that names no commit, a missing configuration,
+  and descriptors that do not validate refuse; a diff that fails is an
+  error. None of them is an empty answer.
+
+Differences from the Rust tool:
+
+- `check --staged` is only the pre-commit hook's descriptor rule. The hook's
+  entry point and its record rules (staged records, status changes, records
+  committed on the base) are not ported: installed hooks run the Rust
+  tracker until the cutover (atelier-65c9), and atelier-k2if ports or
+  replaces the rest.
+- A descriptor the checkout cannot read, and one unmerged in the index, are
+  problems by name, where Rust stops with an error.
+- `check`'s descriptor problems are not passed by `ATELIER_SKIP`: `check`
+  only reads, and its exit status says whether anything is wrong.
+- `status` forecasts every held item that may merge, from its local branch,
+  where Rust forecasts the checked-out item from `HEAD`. It does not list
+  the forge's steps after the checks, as Rust's `status` does.
+- A refusal of `affected` is printed on standard output with exit status 1,
+  as every `atelier-next` refusal is, where Rust writes it to standard
+  error.
 
 ### Setting up a clone and pruning landed work (atelier-65c9)
 

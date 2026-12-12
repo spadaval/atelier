@@ -5,11 +5,13 @@
 // landed work (atelier-65c9).
 export * from "./checks.ts"
 export * from "./components.ts"
+export * from "./forecast.ts"
 export { Globs, resolve as resolvePath } from "./globs.ts"
 export * from "./lock.ts"
 export * from "./merge.ts"
 export * from "./prune.ts"
 export * from "./push.ts"
+export * from "./worktree.ts"
 export * from "./forge.ts"
 export * from "./setup.ts"
 export * from "./worktrees.ts"

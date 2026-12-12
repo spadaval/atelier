@@ -288,7 +288,7 @@ function move(git: Git, base: string, from: string, to: string, beforeMove?: () 
 }
 
 /** The merged tree of `head` into `base`, or the paths that conflict. */
-function mergeTree(git: Git, base: string, head: string) {
+export function mergeTree(git: Git, base: string, head: string) {
   return Effect.gen(function* () {
     const r = yield* git.exec(["merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", base, head])
     // The tree's ID, then each conflicting path; a path's bytes need not be UTF-8, so they are named losslessly.
