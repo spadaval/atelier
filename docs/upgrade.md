@@ -1,0 +1,211 @@
+# Moving a host to the Bun build, and back
+
+Atelier 0.13.0 is the Bun build in `ts/`: two executables, `atelier` and
+`atelier-desk`, compiled with `bun build --compile`. They read the same
+records in Git as the Rust 0.10.0 and 0.12.0 releases, and the hooks and
+session hooks call them by the same names. This page is for whoever installs
+it on a host. No tag `v0.13.0` exists yet, so there is no release archive to
+download: install from a checkout.
+
+What changes for a user is in [Differences from the Rust tool](rust-differences.md).
+What was rehearsed, and what was not, is at the end of this page.
+
+## Before you start
+
+- The Rust source is gone from `master` (atelier-zsqd). Its last commit is
+  `694df136d`; any commit from there back to `3066eb0ba` builds Rust 0.12.0.
+  The cutover kit in `scripts/cutover/` builds the Rust tool from the checkout
+  it runs in, so run it from a checkout of `694df136d`, not `master`.
+- Find what each repository's clones run today: `atelier --version`, and
+  `command -v atelier`. A Rust install from source is usually
+  `~/.cargo/bin/atelier`.
+- Records written by the Bun tool name an item's checklist `## Ready for
+  review`. Rust 0.10.0 and 0.11.0 cannot read that heading: their `check`,
+  pre-commit hook and `merge` refuse such an item, and once one is on the
+  base, every merge. The rollback target is therefore Rust 0.12.0, never
+  0.10.0. A host on 0.10.0 should be able to install 0.12.0 from `694df136d`
+  before it upgrades, so it has somewhere to go back to.
+
+## Upgrade from Rust 0.10.0 or 0.12.0
+
+1. Build and install from a clean checkout of `master` (Bun 1.4.5, as
+   `ts/.bun-version` pins it):
+
+   ```sh
+   cd ts
+   bun scripts/install.ts --prefix ~/.local   # installs ~/.local/bin/atelier and ~/.local/bin/atelier-desk
+   ```
+
+   `--prefix` has no default. The script installs the locked dependencies,
+   builds both executables and replaces each with one rename. It changes no
+   PATH, service or other installation.
+
+2. Put `<prefix>/bin` ahead of the Rust tool's directory on PATH, for login
+   shells and for whatever starts agents (T3 Code, Claude Code, Codex, Pi).
+   Check from a new shell: `command -v atelier` names the new file and
+   `atelier --version` prints `atelier 0.13.0`. Leave the Rust binary where it
+   is; it is the rollback.
+
+3. Nothing in a clone needs changing:
+   - The Git hooks `atelier setup` installed run `exec atelier check --hook
+     <name>`, found on PATH. Both tools write them byte for byte the same,
+     and each tool's `setup` recognises the other's. After step 2 they run
+     the Bun tool.
+   - The session hooks in `.claude/settings.json` and `.codex/hooks.json`
+     run `atelier status` and `atelier check`, also found on PATH.
+   - A hook that finds no `atelier` on PATH fails, and so does the Git
+     command that ran it: `post-checkout` makes `git checkout` and `git
+     worktree add` exit 1 with `exec: atelier: not found`. Keep one of the
+     two tools on PATH at every moment.
+
+4. The Desk: `desk/service/install.sh` builds the Bun `atelier-desk` and the
+   app from the clean checkout it is in, installs them under
+   `~/.local/share/atelier-desk/`, writes the systemd user unit and
+   restarts the service. It keeps an existing
+   `~/.config/atelier-desk/config.toml`, which the Bun service reads as the
+   Rust service did. The Bun service writes the human's actions in its own
+   clones, `<state>/work-next/<repo>/` (by default
+   `~/.cache/atelier-desk/work-next/`), apart from the Rust service's
+   `work/`, which it never touches. Delete `work/` only after you are sure you
+   will not roll back the Desk.
+
+5. Clients: the Desk app and the T3 Code extension built from this commit
+   need the Bun Desk service (they read facts only it serves); Pi's extension
+   needs the Bun `atelier` for `status --json`. Update them with or after the
+   service and the CLI, never before.
+
+6. A trusted project extension (`.atelier/workflow.toml` naming
+   `extension`) runs only in a clone where someone ran `atelier trust`.
+   That is a per-clone opt-in, never committed. A repository that adopts
+   one needs `atelier trust` in each clone that reviews or merges; CI sets
+   `ATELIER_TRUST_EXTENSIONS=1`.
+
+## Pinned installs from source (astromech, atelier-pv58)
+
+A CI job that runs `cargo install --git https://github.com/spadaval/atelier
+--rev <commit>` cannot use any commit after atelier-zsqd's merge: there is
+no Cargo workspace there. Two ways forward:
+
+- Keep the Rust tool, pinned to `694df136d` (Rust 0.12.0, the last commit
+  with the workspace). It reads `## Ready for review`, which is what
+  atelier-pv58 needs, and every record the Bun tool writes.
+- Or build the Bun tool at a pinned commit of `master`:
+
+  ```yaml
+  - uses: actions/checkout@v4
+    with:
+      repository: spadaval/atelier
+      ref: ${{ env.ATELIER_REV }}
+      path: .atelier-tool
+  - uses: oven-sh/setup-bun@v2
+    with:
+      bun-version-file: .atelier-tool/ts/.bun-version
+  - run: bun scripts/install.ts --prefix "$HOME/.local"
+    working-directory: .atelier-tool/ts
+  - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+  - run: atelier check
+  ```
+
+  Once a `v0.13.0` release exists, download its archive instead
+  (`atelier-0.13.0-linux-x64.tar.gz`, checked against its `.tar.gz.sha256`).
+
+Neither was run in astromech: that repository is outside this one's reach.
+
+## Rollback
+
+1. Take `<prefix>/bin` off PATH, or remove `<prefix>/bin/atelier` and
+   `atelier-desk`, in the same step as putting Rust 0.12.0 back first on
+   PATH. Hooks need one of the two at every moment (above).
+2. In each clone, `atelier check` with the Rust tool should pass. The Bun
+   tool writes the records the Rust tool reads, with three things to know:
+   - Rust 0.10.0 and 0.11.0 refuse every item the Bun tool created, for its
+     `## Ready for review` heading. Roll back to 0.12.0.
+   - A merge check with `name`, `cwd` or `paths` in `config.toml` does not
+     read in 0.10.0, which knows only `run`. The Bun tool never writes one;
+     a person might.
+   - A publish the Bun tool stopped part way leaves an ownership record the
+     Rust tool refuses, and the other way round. Finish it with the tool that
+     started it, or remove its checkout with `git worktree remove`.
+3. The Desk: reinstall the Rust service with `desk/service/install.sh` from
+   a checkout of `e7d88f83a`, the base just before atelier-43ls's merge.
+   That is the last commit whose script builds the Rust `atelier-desk`, and
+   its app still reads the Rust service's answers; later commits' scripts
+   build the Bun service, and from `694df136d` the app and the T3 extension
+   need the Bun service's facts. The Bun service's `work-next/` clones can
+   then be deleted.
+4. To undo the change to this repository itself, revert atelier-zsqd's merge,
+   which restores the workspace.
+
+## Known limits
+
+- `merge` runs on Linux and macOS only: its lock is a kernel `flock` through
+  `bun:ffi`.
+- An untracked file under `.atelier/`, or one the merge would overwrite, in a
+  checkout that has the base out, is refused. A dirty base checkout is
+  refused, as in Rust.
+- An item written by hand from a review finding, without the "Taken from
+  deferred finding" line `new --from` writes, is not tied to the finding.
+- A claim pushed between the merge's reread of the forge and the forge's
+  merge call is not seen.
+- The Desk's page has no retry button for a stop that pushed but could not
+  close the pull request; sending the stop again finishes it.
+- An answer the Desk records on a backlog branch gets no pull request; it
+  counts once that branch lands.
+- Any local process that can reach the Desk on loopback, or run `atelier
+  --thread human`, can act as the human: record a go-ahead, an answer or a
+  stop. Whether these need a confirmation such a process cannot produce is
+  the human's decision, atelier-kmb9.
+- `skills/agent-factory` and the workflow sections of `AGENTS.md` still name
+  the Rust 0.10.0 commands, since they reach every host through the linked
+  skill. The Bun tool accepts or maps those forms and refuses the rest with
+  the replacement (`ts/README.md`, "The Rust tool's command forms").
+  Rewriting them waits on hosts installing this build (atelier-zmho).
+
+## What the rehearsal covered
+
+`ts/scripts/rehearse.ts` runs on every CI run of the `ts` job, except its
+rollback step, which needs a Rust binary CI no longer builds. It installs
+both executables with `scripts/install.ts` into a temporary prefix and,
+under a PATH holding that prefix, a stand-in `gh`, `/usr/bin` and `/bin`
+(no `cargo`, `rustc`, `rustup`, Rust `atelier` or `bun`), runs:
+
+- `setup`, `setup claude` and `setup codex` in a new project, the session
+  hooks as the harness runs them, and the pre-commit hook refusing a broken
+  record;
+- a mission from `plan` to `close`: two plan reviews (one asking for a
+  change), the planner's answer, the human's go-ahead, the plan's merge,
+  `publish lead`, an item sent back in round 1, fixed, approved in round 2
+  and merged, and the Result and close published, with each refusal on the
+  way leaving the forge's base where it was;
+- standalone items under the bundled `latest` workflow and a project
+  extension: validation refused while untrusted, a merge refused for the
+  extension's finding once trusted, and a merge that passes;
+- Pi's extension library reading the installed tool's `status --json`;
+- the Desk service on loopback serving the project and taking the human's
+  answer through `POST /api/action`, pushed to the forge;
+- a full clone of this repository's history read by `check`, `list`, `list
+  --done` and `status`, with no ref, file or HEAD changed;
+- with `--rust`, rollback: Rust 0.12.0 passing `check` on everything the
+  Bun tool wrote, reading the mission and items as done, and running the
+  installed hooks; Rust 0.10.0 refusing only the `## Ready for review`
+  items.
+
+The forge is the end-to-end test's controlled `gh` over a local bare
+repository. The rollback was run by hand with the hosts' installed 0.10.0
+and a 0.12.0 built by CI from `694df136d`'s crates (atelier-k2if's Report
+gives the run).
+
+Not tested:
+
+- macOS. `darwin-arm64` is built and run only by the release workflow on a
+  pull request; `darwin-x64` is cross-compiled and checked as a Mach-O file,
+  never run.
+- The release's publish job, which runs only on a tag.
+- `desk/service/install.sh` on a real host, and the systemd unit: it
+  restarts the host's service, which no rehearsal may touch.
+- A real forge: every merge went through the controlled `gh`.
+- T3 Code itself: the extension's own tests run against the Bun Desk in
+  CI's `extension` job with a stand-in for T3 Code.
+- Live model runs: the evals' fixtures and graders run in CI with no model
+  called.
+- The pinned-install recipes above, and a host adopting with the cutover kit.

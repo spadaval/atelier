@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [0.13.0] - Unreleased
+
+Atelier is now the Bun build in `ts/`: `atelier` and `atelier-desk`, built
+with `bun build --compile` and installed with `bun scripts/install.ts
+--prefix <dir>`. The Rust workspace is gone from `master`; its last commit
+is `694df136d`. Records, hooks and session hooks are unchanged, so a host
+switches by putting the new executables ahead of the Rust ones on PATH.
+[docs/upgrade.md](docs/upgrade.md) says how, and how to roll back to Rust
+0.12.0 (not 0.10.0, which cannot read `## Ready for review`).
+[docs/rust-differences.md](docs/rust-differences.md) lists every
+intended behaviour difference, among them the human's go-ahead on plans,
+who may set or drop work, and project extensions a clone must trust. No tag
+exists yet.
+
 ## [0.12.0] - 2026-12-10
 
 An agent can now update any item from the branch it is already on. `set`,
