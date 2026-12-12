@@ -30,9 +30,12 @@ export function inTheWay(git: Git, base: string, from: string, to: string): Effe
     if (!checkout) return []
     const changed = names(yield* git.run(["diff", "--name-only", "-z", "--no-renames", from, to]))
     if (!changed.length) return []
-    // Every untracked and ignored file, one by one, even inside an ignored directory.
+    // Every untracked and ignored file, one by one, even inside an ignored
+    // directory. A nested repository is still one entry, its directory, which
+    // Git names with a trailing slash; the slash goes, so what the merge brings
+    // under it is found.
     const status = names(yield* new Git(checkout.path).run(["status", "--porcelain=v1", "-z", "--ignored=traditional", "--untracked-files=all"]))
-    const loose = status.filter((row) => row.startsWith("?? ") || row.startsWith("!! ")).map((row) => row.slice(3))
+    const loose = status.filter((row) => row.startsWith("?? ") || row.startsWith("!! ")).map((row) => row.slice(3).replace(/\/+$/, ""))
     const hit = loose.filter((u) => changed.some((c) => c === u || c.startsWith(u + "/") || u.startsWith(c + "/")))
     return hit.map((u) => pathNames(Buffer.from(u + "\0", "latin1"))[0]!.path).sort()
   })

@@ -9,7 +9,7 @@ import { Effect } from "effect"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ForgeError, Git, GitHubForge, claim, drop, file, githubRepository, itemPath, openReview, submit, verdict } from "@atelier/core"
-import { type Merged, judgeCi, merge, pullRequestText, share } from "../src/index.ts"
+import { type Merged, catchUp, judgeCi, merge, pullRequestText, share } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody } from "../../core/test/harness.ts"
 import { FakeGitHub } from "./fake-forge.ts"
@@ -693,5 +693,45 @@ describe("round 2's findings", () => {
     const no = await localMerge(f)
     expect(no._tag === "Failure" && (no.failure as Error).message).toContain("holds dir/notes.txt")
     expect(readFileSync(join(f.dir, "dir/notes.txt"), "utf8")).toBe("mine\n")
+  })
+})
+
+describe("round 3's findings", () => {
+  /** An ignored nested repository at `cache` in `dir`'s checkout, holding `a.txt`; Git lists it as `cache/`. */
+  function nested(dir: string) {
+    mkdirSync(join(dir, "cache"))
+    Bun.spawnSync(["git", "init", "-q"], { cwd: join(dir, "cache") })
+    writeFileSync(join(dir, "cache/a.txt"), "existing local data\n")
+    writeFile(dir, ".git/info/exclude", "cache/\n")
+  }
+
+  test("an ignored nested repository where the merge brings files is never overwritten, through the forge or without one (3-xldu.3)", async () => {
+    const { f, gh } = forged()
+    await approved(f, "t-a", { "ok.txt": "ok\n", "cache/a.txt": "new tracked content\n" })
+    gh.run("t-a", f.git("rev-parse", "t-a"), "completed", "success")
+    nested(f.dir)
+    expect(f.git("status", "--porcelain=v1", "--ignored=traditional", "--untracked-files=all")).toContain("!! cache/")
+    const local0 = f.git("rev-parse", "master")
+    const m = await attempt(f, gh, IMPL, "t-a")
+    if (!m.ok) throw new Error(m.message)
+    expect([readFileSync(join(f.dir, "cache/a.txt"), "utf8"), f.git("rev-parse", "master")]).toEqual(["existing local data\n", local0])
+    expect(m.value.cleanup.join("\n")).toContain("its checkout holds cache")
+    rmSync(join(f.dir, "cache"), { recursive: true })
+    await Effect.runPromise(catchUp(new Git(f.dir), "origin", "master"))
+    expect([f.git("rev-parse", "master"), readFileSync(join(f.dir, "cache/a.txt"), "utf8")]).toEqual([gh.tip("master")!, "new tracked content\n"])
+
+    const l = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}`)
+    fixtures.push(l)
+    l.git("config", "atelier.base", "master")
+    l.mission("t-m", { lead: LEAD }).commit("Agree t-m")
+    await approved(l, "t-a", { "ok.txt": "ok\n", "cache/a.txt": "new tracked content\n" })
+    nested(l.dir)
+    const before = l.git("rev-parse", "master")
+    const no = await Effect.runPromise(Effect.result(merge(l.dir, IMPL, { branch: "t-a" })))
+    expect(no._tag === "Failure" && (no.failure as Error).message).toContain("holds cache, untracked or ignored")
+    expect([l.git("rev-parse", "master"), readFileSync(join(l.dir, "cache/a.txt"), "utf8")]).toEqual([before, "existing local data\n"])
+    rmSync(join(l.dir, "cache"), { recursive: true })
+    expect((await Effect.runPromise(Effect.result(merge(l.dir, IMPL, { branch: "t-a" }))))._tag).toBe("Success")
+    expect(readFileSync(join(l.dir, "cache/a.txt"), "utf8")).toBe("new tracked content\n")
   })
 })

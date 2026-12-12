@@ -631,7 +631,8 @@ file it ignores where the merge starts tracking that path, so an untracked
 or ignored path, as `git status --ignored` lists it, that the merge's
 changed paths touch, at, under or above it, leaves the base behind with a
 message. Names are compared as bytes, so a name that is not UTF-8 is
-guarded too. A tracked path the merge replaces, a file by a directory or a
+guarded too, and a nested repository, which Git lists as one directory,
+holds every path under it. A tracked path the merge replaces, a file by a directory or a
 directory by a file, is Git's to replace and passes. A merge without a forge
 refuses for the same reason. It closes the open pull request of each item
 whose drop the landing merge on the forge's base brought, read from that
