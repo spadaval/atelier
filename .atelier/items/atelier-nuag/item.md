@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-nuag
 title: Drop the two Cargo merge checks from the root configuration
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
