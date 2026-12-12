@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gz5j
 title: Let leads, planners and implementers change and end work with set, drop and close in the new CLI
-status: in_review
+status: changes_requested
 mission: atelier-lbf7
 labels: []
 priority: medium
