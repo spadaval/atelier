@@ -93,7 +93,7 @@ export class Git {
   /**
    * The commit the ref `name` (spelled in full) points at, or undefined only
    * when there is no such ref. A ref Git cannot read (malformed contents, a
-   * symbolic ref to nothing, or a target that is not a readable commit) is
+   * symbolic ref to nothing or in a cycle, or a target that is not a readable commit) is
    * an error that names it: it must not pass for a branch that does not exist.
    */
   ref(name: string): Effect.Effect<string | undefined, GitError> {
@@ -101,9 +101,13 @@ export class Git {
     return Effect.gen(function* () {
       const target = (yield* git.listRefs(name)).find((r) => r.name === name)?.target
       if (!target) {
-        const sym = yield* git.exec(["symbolic-ref", "-q", name])
-        if (sym.code === 0) return yield* Effect.fail(new GitError({ args: ["symbolic-ref", name], message: `${name} is a symbolic ref to ${decoder.decode(sym.stdout).trim()}, which does not exist` }))
-        return undefined
+        // Git lists neither a symbolic ref to nothing nor one in a cycle, so ask whether the name exists as a symbolic ref at all before calling it absent.
+        const sym = yield* git.exec(["symbolic-ref", "--no-recurse", "-q", name])
+        if (sym.code !== 0) return undefined
+        const next = decoder.decode(sym.stdout).trim()
+        const full = yield* git.exec(["symbolic-ref", "-q", name])
+        const why = full.code === 0 ? `which does not exist` : `which Git cannot resolve (a cycle of symbolic refs?)`
+        return yield* Effect.fail(new GitError({ args: ["symbolic-ref", name], message: `${name} is a symbolic ref to ${next}, ${why}` }))
       }
       const r = yield* git.exec(["cat-file", "-e", `${target}^{commit}`])
       if (r.code !== 0) return yield* Effect.fail(new GitError({ args: ["cat-file", "-e", target], message: `${name} points at ${target}, which this clone cannot read as a commit` }))

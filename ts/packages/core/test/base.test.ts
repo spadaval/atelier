@@ -181,6 +181,39 @@ describe("the fetched base counts", () => {
     expect(b.forge).toBe("origin")
   })
 
+  test.each(["saved as origin", "saved as origin, its feature/HEAD symbolic", "fetched into up without saving, with its default"])("a remote's ordinary branches named HEAD and the base's name invent no remote and leave the base as it is (%s)", async (how) => {
+    const remote = how.startsWith("saved") ? "origin" : "up"
+    const f = fixture()
+    f.git("config", "--local", "atelier.base", "master")
+    const master = f.git("rev-parse", "master")
+    const path = bare(f)
+    f.git("checkout", "-q", "-b", "feature/master")
+    f.write(".atelier/config.toml", PLAIN.replace('slug = "t"', 'slug = "other"') + FORGE.replace('"origin"', `"${remote}/feature"`))
+    f.item("t-z9")
+    f.commit("A feature branch that would be the base")
+    f.git("branch", "feature/HEAD")
+    f.git("checkout", "-q", "master")
+    Bun.spawnSync(["git", "push", "-q", path, "master", "feature/master", "feature/HEAD"], { cwd: f.dir })
+    f.git("branch", "-q", "-D", "feature/master", "feature/HEAD")
+    if (remote === "origin") {
+      f.git("remote", "add", "origin", path)
+      f.git("fetch", "-q", "origin")
+      if (how.includes("symbolic")) {
+        f.git("update-ref", "-d", "refs/remotes/origin/feature/HEAD")
+        f.git("symbolic-ref", "refs/remotes/origin/feature/HEAD", "refs/remotes/origin/feature/master")
+      }
+    } else {
+      f.git("fetch", "-q", path, "+refs/heads/*:refs/remotes/up/*")
+      f.git("symbolic-ref", "refs/remotes/up/HEAD", "refs/remotes/up/master")
+    }
+    expect(f.git("for-each-ref", "--format=%(refname)", `refs/remotes/${remote}/feature/`)).toContain(`refs/remotes/${remote}/feature/HEAD`)
+    const v = await open(f)
+    expect(v.baseTip).toBe(master)
+    expect(v.config.slug).toBe("t")
+    expect(v.base?.forge).toBeNull()
+    expect(v.items.some((i) => i.id === "t-z9" && i.base)).toBe(false)
+  })
+
   test("a local base from before the forge was adopted cannot hide the forge's tip", async () => {
     const { f, tip } = ahead("direct", false)
     expect(f.git("show", "master:.atelier/config.toml")).not.toContain("[forge]")
@@ -224,6 +257,14 @@ describe("what cannot be read is refused, never taken for absent", () => {
     rmSync(join(f.dir, ".git/refs/remotes/origin/master"))
     f.git("symbolic-ref", "refs/remotes/origin/master", "refs/remotes/origin/gone")
     expect(await refusal(f)).toContain("refs/remotes/origin/master is a symbolic ref to refs/remotes/origin/gone, which does not exist")
+  })
+
+  test("a tracking ref in a cycle of symbolic refs refuses the repository, naming it", async () => {
+    const { f } = ahead("remote")
+    rmSync(join(f.dir, ".git/refs/remotes/origin/master"))
+    f.git("symbolic-ref", "refs/remotes/origin/master", "refs/remotes/origin/loop")
+    f.git("symbolic-ref", "refs/remotes/origin/loop", "refs/remotes/origin/master")
+    expect(await refusal(f)).toContain("refs/remotes/origin/master is a symbolic ref to refs/remotes/origin/loop, which Git cannot resolve")
   })
 
   test("a remote-tracking copy that does not exist is simply absent", async () => {
