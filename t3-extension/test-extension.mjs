@@ -713,11 +713,18 @@ T3Custom.start = api => { globalThis.fixtureApi = api; return startExtension(api
   assert.equal(await evaluate(`${missionRow}.getAttribute('aria-pressed')`), 'true');
   assert.equal(await evaluate('document.querySelector("[data-t3-inbox-row]").getAttribute("aria-pressed")'), 'false');
   await until(() => evaluate('document.activeElement === document.querySelector("[data-t3-layer-native]")'), 'The mission page has focus');
-  // An item of it opens its Desk page framed, with Back to the mission page.
-  await evaluate(`(${nativePage}.querySelector('[data-fold="Merged"] button').click(), true)`);
-  await until(() => evaluate(`Boolean(${nativePage}.querySelector('[data-fold="Merged"] [data-row]'))`), 'The Merged fold opened');
-  const mergedItem = await evaluate(`${nativePage}.querySelector('[data-fold="Merged"] [data-row]').dataset.row.slice(5)`);
-  await evaluate(`${nativePage}.querySelector('[data-fold="Merged"] [data-row]').click()`);
+  // An item of it opens its Desk page framed, with Back to the mission page. Its finished items
+  // fold under Merged, unless the Desk says how each ended (the TypeScript service's `ended`):
+  // then under Done, since the fixture's done item has no merge of its own.
+  const servedMission = await (await fetch(`${realDesk}/api/repos/${fixture.repo}/missions/${mission.id}`)).json();
+  const doneRows = servedMission.items.filter(i => i.status === 'done');
+  const endedServed = servedMission.items.some(i => 'ended' in i);
+  if (endedServed) assert(doneRows.some(i => i.ended?.how !== 'merged'), 'the fixture has no done item without a merge of its own');
+  const doneFold = `[data-fold="${endedServed ? 'Done' : 'Merged'}"]`;
+  await evaluate(`(${nativePage}.querySelector('${doneFold} button').click(), true)`);
+  await until(() => evaluate(`Boolean(${nativePage}.querySelector('${doneFold} [data-row]'))`), `The ${doneFold} fold opened`);
+  const mergedItem = await evaluate(`${nativePage}.querySelector('${doneFold} [data-row]').dataset.row.slice(5)`);
+  await evaluate(`${nativePage}.querySelector('${doneFold} [data-row]').click()`);
   await until(async () => (await layerState())?.key === `item:${deskBase}/${fixture.repo}/${mergedItem}`, 'An item framed from the mission page');
   assert.equal(await layerSrc(), `${deskBase}/embed/r/${fixture.repo}/item/${mergedItem}`);
   await evaluate('document.querySelector("[data-t3-layer-back]").click()');

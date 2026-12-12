@@ -7,8 +7,7 @@
 import { statusName } from "./words";
 import type { HistoryEvent } from "../api/HistoryEvent";
 import type { ItemPage } from "../api/ItemPage";
-import type { ItemRow } from "../api/ItemRow";
-import type { MissionRow } from "../api/MissionRow";
+import type { ServedItemRow as ItemRow, ServedMissionRow as MissionRow } from "../served";
 
 /**
  * What an open item waits for before it can start, each as what has to hold:
@@ -17,9 +16,22 @@ import type { MissionRow } from "../api/MissionRow";
  */
 export function cannotStartUntil(row: ItemRow): string[] {
   if (row.status !== "open" || row.startable) return [];
+  // Served by the TypeScript service: the human's decisions, then what `start` lacks, a proposal's branch among them.
+  if (row.next !== undefined && row.decisions !== undefined) {
+    const said = [...row.decisions.filter((d) => d.by === "human").map((d) => d.message), ...(row.proposal ? [row.proposal.reason] : []), ...(row.next?.unmet ?? []).map((c) => c.message)];
+    return [...new Set(said)];
+  }
+  // Fallback for the Rust service until atelier-k2if: its conditions, and a branch that adds the item, guessed from its name.
   const on = row.branch;
   const added = on && !on.merged && !on.name.endsWith(row.id) ? [`${on.name} merges`] : [];
   return [...row.cannot_start, ...added];
+}
+
+const STARTED = new Set<string>(["building", "in_review", "changes_requested", "approved"]);
+
+/** Whether someone holds the item and has not finished: served by the TypeScript service, else read from its status (fallback until atelier-k2if). */
+export function isStarted(row: Pick<ItemRow, "status" | "started">): boolean {
+  return row.started ?? STARTED.has(row.status);
 }
 
 /** An item's stage in a word or two, with its review round; an open one's is whether it can start. */
@@ -33,6 +45,8 @@ export function stage(row: ItemRow, events: HistoryEvent[]): string {
     case "changes_requested":
       return "changes req";
     case "done":
+      // Merged only where the service establishes the merge (`ended`); the Rust service sends none, so it is guessed from commit subjects until atelier-k2if.
+      if (row.ended !== undefined) return row.ended?.how === "merged" ? "merged" : "done";
       return events.some((e) => e.id === row.id && e.kind === "merged") ? "merged" : "done";
     default:
       return statusName(row.status, row.approval_note);
@@ -133,6 +147,8 @@ export function logEntries(missionId: string, items: ItemRow[], events: HistoryE
 const named = (caller: string) => caller.charAt(0).toUpperCase() + caller.slice(1);
 
 /** Whether a mission is under way, for the project home's Now: an item of it is started or done. */
-export function begun(m: Pick<MissionRow, "in_progress" | "counts">): boolean {
+export function begun(m: Pick<MissionRow, "in_progress" | "counts" | "begun">): boolean {
+  // Served by the TypeScript service; the fallback, for the Rust service until atelier-k2if, counts every item, a proposed one too.
+  if (m.begun !== undefined) return m.begun;
   return m.in_progress || m.counts.some((c) => c.status !== "open" && c.status !== "dropped" && c.count > 0);
 }
