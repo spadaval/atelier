@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-09av
 title: Let a base with a plain Git remote and no forge publish its Atelier merges
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa3fc072a-0f3f-4efe-84e2-a200a09a3c0f%3Adelegate-task%3A7b124848-a8ca-4810-8b44-bd70a4ed9de6
 ready: null
 trivial: null
 caused_by: atelier-b5ms
