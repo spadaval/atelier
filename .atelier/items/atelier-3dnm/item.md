@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-3dnm
 title: Have Pi read identity and role from structured status, and carry guidance pointers in status --json
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8774df84-6084-4c73-b8c5-69477ab862ff%3Adelegate-task%3A42edc8ed-beba-4cc8-a2dc-80dab901d96e
 ready: null
 trivial: null
 caused_by: null
