@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-2k5x
 title: Validate component descriptors in check and pre-commit, and forecast scoped checks in status and affected, with the new CLI
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-wee0
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A403771f4-7fe3-449e-ae72-f4592616223b%3Adelegate-task%3Adf8e6fd8-9204-4f27-9f62-76838226c178
 ready: null
 trivial: null
 caused_by: null
