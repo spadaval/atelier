@@ -57,7 +57,7 @@ bun packages/cli/src/main.ts status --repo ..
 ```
 
 Reading, which writes nothing: `atelier-next status | show <id> | list [--done]
-| check | gate <item>|<branch> | authorize <mission> | log [<id>]`. Each takes `--json`, `--repo DIR`
+| check | gate <item>|<branch> | authorize <mission> | log [<id>] | patterns`. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
 harness variables, as the Rust CLI reads it); the first four also take `--at
 REV` (one revision, as the base, without branches).
@@ -535,14 +535,43 @@ The module is copied out of the base commit into a private directory and
 imported from there, so it is one file: `import type` is erased and Node's
 and Bun's built-ins resolve, but a relative or package import does not.
 
+What `latest` serves, from `packages/workflow/guidance/latest/`: the roles
+`lead`, `planner`, `product-manager` and `gardener`; the procedures
+`planning` (problem map, competing designs and a solution tree, spikes,
+presenting a fork), `design-first-review` (items and plans), `checkpoint`
+(a fresh architect's assessment), `garden` (an investigation that ends in
+items) and `backlog`; and the standards `plan` and `writing`. A `latest`
+document at a default address replaces the skill's. The implementer and
+reviewer roles and `procedure/readiness` stay the skill's.
+
+The commands point at the guidance that fits the caller (`SEATS` in
+`bundled.ts`, read with `pointers`). `status` adds a `Guidance` block that
+names, for each role the caller holds, the documents to read and, for a
+reviewer, its brief; a thread holding nothing gets the roles it can ask for.
+Each line of the block is one command to run as printed, and keeps a
+`--workflow` the caller gave. `--workflow` is checked before any command acts.
+`plan`, `lead`, `start` and `review` print the same block after they act,
+and `submit` names the reviewer's brief. `review` prints the workflow's
+brief itself: core's review text says only what to diff, where to write and
+what to run, so under `latest` the checklist and Report wait for
+`--details`. A plan's brief tells each round-1 reviewer that the other's
+review is on the same branch, names it once it exists, and asks each to say
+whether it read it before its verdict. These pointers read the policy's
+Markdown only and never import an extension; a policy that cannot be read
+is said in their place, and the command still succeeds. `status --json`
+is unchanged.
+
 Commands:
 
 - `guide [ADDRESS] [--workflow W]`: the documents and where each part comes
   from, or one document with its parts' sources. It says whether the
   project has an extension and whether this clone runs it.
 - `brief <ID> [--details] [--workflow W]`: an item's review brief or a
-  mission's plan brief, each line under its source. `review` prints the
-  command.
+  mission's plan brief, each line under its source. `review` prints it.
+
+`guide` and `brief` with `--json` give `base: { branch, tip, anchored,
+reason? }`: `anchored` is false, with the reason, when only the checkout's
+configuration named the base and its guidance is not trusted policy.
 - `validate [<ID>] [--verdict V]`: runs the base's validators on the review
   whose verdict counts and the paths the item's unmerged branch changes, and
   exits 0 only when they ran and found nothing. For an approved item that
@@ -560,6 +589,45 @@ the anchored base's tip (`refused: "base"`), an untrusted extension
 (`refused: "untrusted"`) or one that cannot be imported, throws or answers in
 the wrong shape (`refused: "broken"`) never passes.
 
+## Patterns in delivered work
+
+`atelier-next patterns [--top N] [--at REV]` is the gardener's history and
+change analysis (atelier-kw1a). It reports which paths and components merged
+items changed most often, how many of those items needed more than one review
+round, and for each path or component an item to inspect and one to compare.
+`patterns(git, view, { top })` in `@atelier/core` returns the same account
+(`atelier.patterns`, version 1). It only reads.
+
+- An item's changes are what the one merge of its own branch on the base's
+  first-parent history brought in, against that merge's first parent, with
+  records left out. A done item with no such merge (closed with a result,
+  carried on another branch, or delivered before merges named branches), with
+  more than one, or whose merge also made another item done or changed an item
+  record that does not read there, is listed as unattributed with its reason
+  and counts nowhere. Statuses are read with the record reader. An item record
+  that does not read at the base tip is listed under `unread`, and the text
+  leads with "Incomplete" while any is.
+- Review rounds are those recorded at the item's merge. An item with none is
+  counted in no share. The baseline is the share of attributed items with
+  reviews that needed more than one round. A row is marked above baseline
+  only when at least two of its items have reviews and its share is larger.
+  A frequently changed path at or below the baseline is not marked.
+- The item to inspect has the most rounds among the row's items. The item to
+  compare is the one-round item that shares the most changed paths with it,
+  then the nearest merge in time. Each names its merge and the merge's first
+  parent. Components are the directories of the `atelier-component.toml`
+  descriptors at the base tip.
+- Every run prints the command that reads the same base again (`--at <tip>`),
+  which reproduces every count, item and commit. Each row has an evidence
+  paragraph and the open items whose title or body names the path or
+  component (`bearsOn`). Each names where it was read (`from`, `base` or an
+  unmerged branch) and the `commit`. A branch suggestion is live, so the
+  re-run does not reproduce it. Follow-up uses
+  existing items: add the evidence to one of those, or file one with
+  `atelier new` and put the evidence under its Goal.
+- A count of rounds says how a review went, not why. Nothing here judges a
+  model or a reviewer.
+
 ## Not yet here
 
 The forge's merge, pull requests, CI and fetching belong to atelier-00p7;
@@ -569,7 +637,9 @@ The forge's merge, pull requests, CI and fetching belong to atelier-00p7;
 as before. `log` lists record commits with their subjects, not the Rust log's
 derived actions, summary or filters. The orientation does not list open
 amendments or the amendment reviews a thread holds: a reviewer names the
-mission and the branch. The brief's components section is not ported.
+mission and the branch. The brief's components section is not ported. The
+history view `procedure/garden` would use is atelier-kw1a's; until it lands
+the procedure says to count by hand.
 A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a

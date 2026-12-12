@@ -48,7 +48,8 @@ import {
 } from "@atelier/core"
 import { merge, pushBranch } from "@atelier/delivery"
 import { render } from "./render.ts"
-import { WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, runWorkflow } from "./workflow.ts"
+import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, pointerLines, runWorkflow } from "./workflow.ts"
+import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
 
 const HELP = `atelier-next: Atelier's work from Git, and the commands that change it.
 
@@ -60,6 +61,7 @@ Reading (writes nothing):
   gate <ID> | gate <BRANCH>      whether an approved item, or a branch's plan changes, may merge, and what holds it
   authorize <MISSION>            whether a plan is authorized, and who owes what
   log [<ID>]                     each commit that changed records, newest first, with each override
+${PATTERNS_HELP}
 
 Changing (each commits to one branch and pushes nothing):
   plan "<title>"                 a new mission on its own branch, planned by you
@@ -113,8 +115,10 @@ only. Nothing here fetches; only submit pushes, and only the item's branch.`
 export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
-const READS = ["status", "show", "list", "check", "gate", "authorize", "log"]
+const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns"]
 const DELIVERY = ["merge"]
+/** Every command `atelier-next` has: guidance that names another is stale. */
+export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY]
 
 /** `--fixed` with no commit after it means HEAD. */
 function normalize(argv: readonly string[]): string[] {
@@ -159,6 +163,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             mission: { type: "string" },
             "caused-by": { type: "string" },
             reason: { type: "string" },
+            top: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
@@ -166,11 +171,14 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     if (values.help) return { out: HELP, code: 0 }
     const [command = "status", ...args] = positionals
     if (!READS.includes(command) && !WRITES.includes(command) && !WORKFLOW_COMMANDS.includes(command) && !DELIVERY.includes(command)) return yield* Effect.fail(new UsageError(HELP))
+    // Checked before anything acts, so a mistyped workflow never follows a write.
+    if (values.workflow !== undefined && !(WORKFLOWS as readonly string[]).includes(values.workflow)) return yield* Effect.fail(new UsageError(`--workflow is ${WORKFLOWS.join(" or ")}`))
     const caller = values.thread ?? identity(env)
     if (!readable(caller)) return yield* Effect.fail(new UsageError(`the identity \`${caller}\` cannot be named in a record: one line with no \`: \``))
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
     const usage = (n: number, m = n) => (args.length < n || args.length > m ? Effect.fail(new UsageError(HELP)) : Effect.void)
 
+    if (command === "patterns") return yield* runPatterns(args, values, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
       return yield* read(command, args, new Work(view), caller, values.done, print, usage)
@@ -214,7 +222,13 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         const a = yield* authorizePlan(s, args[0]!)
         return { out: print(a, () => render.authorization(a)), code: a.authorized ? 0 : 1 }
       }
-      return yield* read(command, args, s.work, caller, values.done, print, usage)
+      const r = yield* read(command, args, s.work, caller, values.done, print, usage)
+      // Beside each role status names, where its guidance is.
+      if (command === "status" && !values.json) {
+        const more = yield* pointerLines(s, seats(s.work.orient(caller)), values.workflow)
+        return more.length ? { ...r, out: `${r.out}\n${more.join("\n")}` } : r
+      }
+      return r
     }
 
     const answer = (): Answer | undefined =>
@@ -326,17 +340,46 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     const r = yield* Effect.result(op)
     if (r._tag === "Success") {
       const d = r.success
+      // What the caller reads next: a reviewer gets the workflow's brief
+      // itself, every other seat where its guidance is.
+      const brief = command === "review" && !values.json ? (yield* runWorkflow("brief", [d.id], { workflow: values.workflow }, s, env, (_, text) => text())).out : ""
+      const seat: Pointer | undefined = ({ plan: { seat: "planner" as const, id: d.id }, lead: { seat: "lead" as const, id: d.id }, start: { seat: "implementer" as const, id: d.id }, review: { seat: "reviewer" as const, id: d.id } } as Record<string, Pointer>)[command]
+      const guidance = seat && !values.json ? (yield* pointerLines(s, [seat], values.workflow)).join("\n") : ""
       // Submit sends the branch to the forge's remote, so its review and CI see the same commit. A push that fails leaves the submit standing and says why.
       const remote = s.view.config.forgeRemote
       const pushed = command === "submit" && d.written && remote ? yield* pushBranch(s.git, remote, d.written.branch, d.written.commit) : undefined
       const where = !d.written ? "" : pushed?.pushed ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch} and pushed it to ${pushed.remote}.` : pushed ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; pushing it to ${pushed.remote} failed: ${pushed.reason}` : `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.`
-      return { out: print(pushed ? { ...d, pushed } : d, () => [d.said, d.overridden ? `Passed by ${d.overridden.by}'s override, which the commit records:\n${skipped(d.overridden)}` : "", where, d.task ? `Task: ${d.task}` : "", command === "review" ? `Brief: atelier-next brief ${d.id}` : ""].filter(Boolean).join("\n")), code: 0 }
+      const text = () =>
+        [
+          d.said,
+          d.overridden ? `Passed by ${d.overridden.by}'s override, which the commit records:\n${skipped(d.overridden)}` : "",
+          where,
+          d.task ? `Task: ${d.task}` : "",
+          command === "submit" ? `Its reviewer's brief: atelier-next brief ${d.id}` : "",
+          brief ? `\n${brief}` : "",
+          guidance,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      return { out: print(pushed ? { ...d, pushed } : d, text), code: 0 }
     }
     const e = r.failure
     if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
     if (e instanceof WriteRefused) return { out: print({ refused: command, write: e.reason, message: e.message }, () => `\`${command}\` refused; nothing changed.\n- ${e.message}`), code: 1 }
     return yield* Effect.fail(e)
   })
+}
+
+/** The seats `status` names for the caller, each with its record; `unassigned` when it holds none. */
+function seats(o: Orientation): Pointer[] {
+  const out: Pointer[] = [
+    ...o.held.map((e) => ({ seat: "implementer" as const, id: e.id })),
+    ...o.reviewing.map((e) => ({ seat: "reviewer" as const, id: e.id })),
+    ...o.reviewingPlans.map((r) => ({ seat: "reviewer" as const, id: r.mission.id })),
+    ...o.planning.map((p) => ({ seat: "planner" as const, id: p.mission.id })),
+    ...o.led.map((v) => ({ seat: "lead" as const, id: v.mission.id })),
+  ]
+  return out.length ? out : [{ seat: "unassigned" }]
 }
 
 /** The one item or mission whose open review the caller holds. */

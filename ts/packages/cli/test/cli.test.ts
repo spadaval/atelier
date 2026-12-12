@@ -135,3 +135,34 @@ test("submit pushes the item's branch to the forge's remote, and merge lands a b
     h.dispose()
   }
 })
+
+test("patterns words the analysis, prints the same account with --json, and refuses a bad --top", async () => {
+  const g = new Fixture()
+  try {
+    g.write("CHANGELOG.md", "0\n").commit("Set up")
+    g.onBranch("t-p", (x) => {
+      x.item("t-p", { status: "approved" }).review("t-p", "1-a", { round: 1, reviewer: "rev", verdict: "changes" })
+      x.review("t-p", "2-b", { round: 2, reviewer: "rev", verdict: "approve" }).write("CHANGELOG.md", "p\n")
+    })
+    g.merge("t-p")
+    g.onBranch("t-q", (x) => {
+      x.item("t-q", { status: "approved" }).review("t-q", "1-c", { round: 1, reviewer: "rev", verdict: "approve" })
+      x.write("CHANGELOG.md", "q\n")
+    })
+    g.merge("t-q")
+    const at = (...args: string[]) => Effect.runPromise(run([...args, "--repo", g.dir], {}))
+    const tip = g.git("rev-parse", "master")
+    const text = (await at("patterns")).out
+    expect(text).toContain(`Read at master ${tip}. Re-run: atelier-next patterns --at ${tip}`)
+    expect(text).toContain("2 done items: 2 attributed to a merge of their own branch, 0 unknown.")
+    expect(text).toContain("  CHANGELOG.md: 2 items, 1 of 2 with reviews took more than one round\n    inspect t-p: 2 rounds")
+    expect(text).toContain("    compare t-q: 1 round")
+    expect(text).toContain("nothing here judges a model or a reviewer")
+    const json = JSON.parse((await at("patterns", "--json", "--at", tip)).out)
+    expect([json.schema, json.version, json.paths[0].key, json.paths[0].compare.id]).toEqual(["atelier.patterns", 1, "CHANGELOG.md", "t-q"])
+    await expect(at("patterns", "--top", "0")).rejects.toThrow("--top takes a positive whole number")
+    await expect(at("patterns", "extra")).rejects.toThrow()
+  } finally {
+    g.dispose()
+  }
+})

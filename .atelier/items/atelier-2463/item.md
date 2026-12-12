@@ -62,7 +62,7 @@ An agent can now land an item's, a mission's or a backlog branch with `atelier-n
 
 ### Evidence
 
-Run in `ts/`: `bun run typecheck` passes. `bun test` gives 208 pass, 0 fail across 12 files, without `ATELIER_BASELINE`; CI runs it with the baseline. The delivery tests are `packages/delivery/test/merge.test.ts`, 18 tests on disposable repositories, and the CLI test is the last one in `packages/cli/test/cli.test.ts`.
+Run in `ts/`: `bun run typecheck` passes. `bun test` gives 229 pass, 0 fail across 14 files after merging master, without `ATELIER_BASELINE`; CI runs it with the baseline. The delivery tests are `packages/delivery/test/merge.test.ts`, 18 tests on disposable repositories, and the CLI test is the last one in `packages/cli/test/cli.test.ts`.
 
 1. One typed value for every kind of branch.
    - The backlog test files, closes and drops on one branch and lands.
