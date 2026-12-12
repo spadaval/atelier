@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gz5j
 title: 'Port the remaining record operations: set, drop, plan amendments, deferred findings, the lead''s override and the round cap'
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Add30f13f-a8af-4a7f-b464-e4deb81d1afc%3Adelegate-task%3A8781316b-c7d2-48e2-985e-448b9a2a024a
 ready: null
 trivial: null
 caused_by: null
