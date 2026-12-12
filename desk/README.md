@@ -6,8 +6,9 @@ motion across their repositories, stopping a mission, and reading results
 each mission's page, each item's page, what is proposed, what is in motion,
 what is disputed, the inbox and T3 Code's live threads. It reads everything
 from the API that `atelier-desk` serves ([the
-API](../docs/architecture/desk.md)), and sends the human's two actions there:
-the stop of a proposed plan, and a planning session. It runs no server of
+API](../docs/architecture/desk.md)), and sends the human's actions there:
+the stop of a mission, the go-ahead for a proposed plan (on the TypeScript
+service only), and a planning session. It runs no server of
 its own.
 
 It is React with Vite and react-router, Markdown through react-markdown,

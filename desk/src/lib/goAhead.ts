@@ -27,3 +27,26 @@ export type Authorization = {
 
 /** A mission page as the TypeScript service gives it: with `authorization` for a proposed plan. */
 export type MissionPageNext = MissionPage & { authorization?: Authorization | null };
+
+const STATE: Record<string, string> = {
+  covered: "Your go-ahead covers the plan as it stands.",
+  missing: "It has no go-ahead from you yet.",
+  stale: "Your go-ahead was for an earlier version: the plan changed since.",
+  unchecked: "Whether a go-ahead covers it was not checked.",
+  "not needed": "It needs no go-ahead.",
+  "earlier rule": "It merged before go-aheads were recorded.",
+};
+
+/** One sentence on where a plan's go-ahead stands. */
+export function goAheadWords(a: Authorization): string {
+  return STATE[a.go_ahead] ?? `Its go-ahead is ${a.go_ahead}.`;
+}
+
+/** What the plan still owes, the human's own first, each with who resolves it. */
+export function owedLines(a: Authorization): { text: string; yours: boolean }[] {
+  const yours = (o: Owed) => o.resolver === "human";
+  return [...a.owed].sort((x, y) => Number(yours(y)) - Number(yours(x))).map((o) => ({ text: o.message, yours: yours(o) }));
+}
+
+/** Whether the page offers the go-ahead: the service can record one and the plan does not already have one that covers it. */
+export const offersGoAhead = (a: Authorization | null | undefined): a is Authorization => !!a && a.can_record && a.go_ahead !== "covered";

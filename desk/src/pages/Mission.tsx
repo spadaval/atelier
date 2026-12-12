@@ -7,7 +7,7 @@ import type { ItemRow } from "../api/ItemRow";
 import type { MissionPage } from "../api/MissionPage";
 import type { MissionRow } from "../api/MissionRow";
 import type { MissionsResponse } from "../api/MissionsResponse";
-import { PlanningSession, StopControl } from "../components/Actions";
+import { GoAheadControl, PlanningSession, StopControl } from "../components/Actions";
 import { AgentsCard, Identity } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
 import { ItemLine } from "../components/ItemLine";
@@ -361,6 +361,7 @@ function MissionView({ repo, id }: { repo: string; id: string }) {
                 <Markdown text={outcome.markdown} from={from} docHref={docHref} />
               </div>
             ) : null}
+            <GoAheadControl repo={repo} page={page} />
             <StopControl repo={repo} page={page} />
             {m.state === "proposed" || m.state === "open" ? <PlanningSession repo={repo} mission={m.id} /> : null}
           </header>
