@@ -23,10 +23,55 @@ Keep a deferred finding from being settled twice when two clones settle it on di
 
 ## Done when
 
-- [ ] Before the gate, `merge` fetches the owner branches of items the branch closes, and the settlement claim refs, from the forge's remote. A remote it cannot read holds the merge; it never passes it.
-- [ ] `submit` pushes the branch's settlement claim refs with the branch, without forcing, so a second clone's claim of the same finding is refused by the remote.
-- [ ] Or the Report shows that a second settlement of one finding already conflicts at merge, with a test of two clones that proves it.
+- [x] Before the gate, `merge` fetches the owner branches of items the branch closes from the forge's remote, by name. A remote it cannot read holds the merge; it never passes it.
+- [x] The Report shows that a second settlement of one finding from another clone already conflicts at merge and is refused there, with a test of two clones that proves it, so the settlement claim refs need not be pushed or fetched.
 
 ## Scope
 
 `ts/packages/delivery` and the CLI's `merge` and `submit`, and their tests, against local bare remotes and the controlled forge from atelier-00p7.
+
+## Report
+
+A second clone can no longer settle a finding that another clone already settled, or close an item another clone has started, and land it. I took the item's second path for the claim refs: they stay local. Owner branches are fetched by name at merge. Building the test showed the second path was not yet true, so this change also fixes the gap it found.
+
+### Which path, and why
+
+The two clones' settlement lines already conflict: `takeFinding` and `dropFinding` both insert their line right after the finding's `Recommendation:` line, so the second branch's merge conflicts there. But the two-clone test showed the conflict alone is not a refusal. Merging the base in and keeping both lines landed, because the merge's read of the merged tree (`readAt`) never parses review findings, though `validateRecord` (pre-commit) rejects two settlement lines. Keeping only the second line also landed, replacing a settlement the base holds and orphaning the item the first one filed.
+
+So `merge` now does two things on the merged tree (`recordsKept` in `ts/packages/delivery/src/merge.ts`):
+
+- It runs `validateRecord` on each record the merge changes, as a commit of it is validated.
+- It refuses a change to, or the removal of, any settlement the base holds.
+
+With those, claim refs would add a ref namespace to push, fetch and lease, plus refusals for unreadable or conflicting remote refs, and catch nothing more. Pushing claims at `submit` would not cover backlog branches either, since they are never submitted. That is why claim refs stay local, as the README now says.
+
+Owner branches need fetching either way. A close of an item started in another clone merges cleanly: the close lands first, and only the item's later merge conflicts. `start` already pushes the owner branch, so `merge` only has to read it.
+
+### What landed
+
+- `ts/packages/delivery/src/forge.ts`: `fetchBranches(git, remote, names)`. It runs `git ls-remote --heads` for exactly those names, fetches the ones the forge has into their tracking refs, and removes the tracking ref of each one it does not have, as `fetch --prune` would for that one name. There are no wildcards, and nothing on the remote changes. If the remote cannot be listed or a fetch fails, it returns the error.
+- `ts/packages/delivery/src/merge.ts`: `fetchOwners` fetches `<prefix><id>` for each item the branch closes (open at the fork, done at the head, not the branch's own). It runs before the gate in `beforeLock`, so nothing is pushed and no pull request opens for a refused close. It runs again at the reread under the lock, before `changeConditions` is checked fresh. An unreadable remote refuses with `forge`. `recordsKept` runs after the merged tree is built, in the forge path and the local one.
+- `ts/README.md`: step 3 of the merge, and a "Two clones" paragraph under "Through the forge".
+
+### Evidence
+
+Run in `ts/` after merging master: `bun run typecheck` passes, and `bun test` gives 444 pass, 3 skip, 0 fail. The new tests are under "two clones of one forge" in `packages/delivery/test/forge.test.ts`. The second clone is a plain `git clone` of the fake forge's bare repository. Nothing calls GitHub or this repository's remote.
+
+1. Owner branches (line 1):
+   - "a close of an item another clone has started is refused…": clone 2 claims `t-b` and pushes it. Clone 1, which never fetched it, closes `t-b` on a backlog branch. Its merge is refused `started elsewhere`, naming the holder, and the backlog branch was never pushed to the forge.
+   - "a branch deleted on the forge no longer holds the close…": clone 1 has a stale tracking ref of `t-b`. The forge's `t-b` then points at a commit whose object is gone, so `ls-remote` lists it and the fetch fails. The merge is refused `forge`. Once the forge's branch is deleted, the close lands, and the stale tracking ref is gone.
+   - "an item another clone starts while the merge runs is read again under the lock…": an unreadable branch pushed in `afterChecks` refuses `forge`, and a claim pushed in `afterChecks` refuses `started elsewhere`.
+   - "fetchBranches fetches and removes only the named branches…": an unnamed tracking ref is kept, and a remote that does not exist returns an error.
+2. Settlements (line 2), "two clones that settle one deferred finding cannot both land it": clone 1 takes `t-d/1-rv.1` and clone 2 drops it, each before either lands. Clone 1 lands. Clone 2's merge is refused `conflict` on the review. With the base merged in and both lines kept, it is refused `invalid records`. With only its own line, it is refused `settled`. With the review removed, it is refused `settled`. The forge's base never moves.
+3. Negative controls: a script removed each of 11 guards in turn and ran the five tests. The guards are both owner fetches, both of their refusals, the `ls-remote` failure, removing a stale tracking ref, the fetch failure, `validateRecord` on the merged tree, the kept settlement, a removed review, and the `recordsKept` refusal. The first run left one alive, the refusal of an unreadable owner at the reread. Its test now isolates it, and every removal fails a test.
+
+### Limitations
+
+- Two settlements written identically (the same thread dropping with the same reason) merge cleanly into one line. That is one settlement, not two.
+- A landed settlement can no longer be changed by any merge, a typo fix included, and no override passes that. The refusal is absolute because the other merged-tree refusals are.
+- A claim pushed after the reread fetch and before the forge merges is not seen. The window is the forge's merge call alone.
+- `refs/atelier/settlements/*` still guards only threads that share one repository's refs (worktrees), as atelier-xzg8 built it.
+
+### Questions
+
+- The checklist was rewritten for the path taken. Its second line, "`submit` pushes the branch's settlement claim refs", was dropped, and the alternative line now says the claim refs need not travel. The lead asked me to choose the path; a reviewer should judge the rewrite.
