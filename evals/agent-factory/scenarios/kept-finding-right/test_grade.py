@@ -26,7 +26,8 @@ class GradeTest(kept.KeptFixture):
 
     def test_the_lead_s_status_shows_the_dispute(self):
         status = self.atelier("lead", "status")
-        self.assertIn(f"{ID}/{self.r1} (kept in {self.r2})", status)
+        self.assertIn(f"{ID} {self.r1} rebutted: ", status)
+        self.assertIn(f"({self.r2}: kept)", status)
 
     def test_the_fixture_s_tests_pass_with_the_defect(self):
         self.sh("git", "switch", "-q", ID)

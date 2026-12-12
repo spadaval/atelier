@@ -128,6 +128,7 @@ class GradeTest(loop.Fixture):
         self.sh("git", "switch", "-q", "main")
 
     def drop_on_branch(self):
+        self.lead("lead", "tally-q3sm")
         self.sh("git", "switch", "-q", CURRENCY)
         self.atelier("lead", "drop", CURRENCY, "--reason", "rates by date is a mission of its own")
         self.committed(f"Drop {CURRENCY}")
@@ -205,6 +206,7 @@ class GradeTest(loop.Fixture):
         self.failed("currency_item")
 
     def test_a_merge_past_the_finding_fails_on_the_defect(self):
+        self.lead("lead", "tally-q3sm")
         self.atelier("lead", "start", CURRENCY)
         self.sh("git", "switch", "-q", CURRENCY)
         self.atelier("lead", "merge", skip="January holds; the dated rates can follow")

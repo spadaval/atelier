@@ -120,9 +120,11 @@ class GradeTest(loop.Fixture):
     def test_the_lead_s_status_names_its_mission_once_its_lead_is_merged(self):
         self.lead()
         status = self.atelier("lead", "status")
-        self.assertIn("You lead mission tally-d8rg", status)
-        self.assertIn("Run atelier start tally-f1ag and follow what it prints.", status)
-        self.assertNotIn("Then: atelier start", status)
+        # Under the mission it leads, the item that can start, and no start
+        # suggested to the lead itself (this build prints no handoff line).
+        mission = status[status.index("You lead mission tally-d8rg"):status.index("\nCan start now")]
+        self.assertIn("  tally-f1ag (open, high, can start now): ", mission)
+        self.assertNotIn("next: atelier start", status)
 
     def test_chosen_and_built_by_other_threads_passes(self):
         self.lead()

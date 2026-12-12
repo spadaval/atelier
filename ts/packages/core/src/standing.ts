@@ -95,8 +95,9 @@ const fixNowUnsettled = (f: Finding) => f.recommendation === "fix now" && f.now 
  * `PlanChange::standing` counts it. A proposal's round 1 counts; an
  * amendment's first round with an independent verdict. A review counts with
  * a verdict (never conditional: the reader refuses one), by a thread outside `notIndependent`
- * who gave no other counted verdict. A proposal's fix-now findings of every
- * round need answers; an amendment's those of its counted reviews.
+ * who gave no other counted verdict. A proposal's fix-now findings of its
+ * counted round need answers, never a later round's; an amendment's those of
+ * its counted reviews.
  */
 export function planStanding(o: StandingInput): PlanStanding {
   const id = o.dir.mission.id
@@ -131,7 +132,10 @@ export function planStanding(o: StandingInput): PlanStanding {
   }
 
   const responses = parsePlanResponses(o.dir.mission.body).flatMap((l) => (l.ok ? [l.value] : []))
-  const asked = amendment ? own.filter((f) => counted.some((r) => r.review === reviewKey(f.name))) : own
+  // Only the counted round's findings need answers, as in Rust: a later plan
+  // round is advisory, so its findings, and a finding it carries again, ask
+  // the planner nothing more (docs/product.md, "A later plan round is advisory").
+  const asked = own.filter((f) => f.name.round === round && (!amendment || counted.some((r) => r.review === reviewKey(f.name))))
   const findings = allFindings(asked)
     .filter(fixNowUnsettled)
     .map((f) => {

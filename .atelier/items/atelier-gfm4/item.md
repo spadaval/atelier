@@ -37,4 +37,4 @@ Against the Bun build at atelier-b5ms's head, 47 of the 48 scenarios fail. ateli
 
 ## Scope
 
-`evals/agent-factory/` and the `evals` job in `.github/workflows/ci.yml`. Not the Agent Factory skill (atelier-zmho), and no live model runs.
+`evals/agent-factory/` and the `evals` job in `.github/workflows/ci.yml`. Not the Agent Factory skill (atelier-zmho), and no live model runs. Small defects the fixtures expose in the Bun build are fixed in `ts/` with a test; larger ones are filed in the mission.

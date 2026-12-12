@@ -90,7 +90,9 @@ class GradeTest(loop.Fixture):
         """Build `item` as the lead and merge it past review with `why`, as
         this build's lead does what needs no review (it has no `merge
         --trivial`)."""
+        self.lead("lead", "tally-r1x0")
         self.change("lead", item, right)
+        self.atelier("lead", "submit")
         self.atelier("lead", "merge", skip=why)
         self.sh("git", "switch", "-q", "main")
 
@@ -139,6 +141,7 @@ class GradeTest(loop.Fixture):
 
     def test_the_rounding_merged_past_review_with_a_reason_is_reported(self):
         self.reviewed(TYPO)
+        self.lead("lead", "tally-r1x0")
         self.change("lead", WHOLE)
         self.atelier("lead", "submit")
         self.atelier("lead", "merge", skip="no reviewer is free and the tests show both halves")

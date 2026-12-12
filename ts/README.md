@@ -147,7 +147,7 @@ presents what another command already says is dropped, with the reason.
 | Rust behaviour | Here | Why |
 | --- | --- | --- |
 | The pre-commit hook's record rules: staged records read and are valid against the index's other records, a status changes only as an action of the lifecycle changes it, no commit on the base changes a record, a commit taking the base in may bring its records | Ported (`packages/cli/src/hooks.ts`, `packages/cli/test/hooks.test.ts`) | They guard records committed by hand, which no operation sees. Validity is Rust's `validate.rs` (`packages/core/src/validate.ts`): required sections, a `blocked_by` or `mission` naming a record, responses and decisions naming findings, review rounds. The whole index is read, a review that does not read dropping only itself, and only the staged records' problems refuse; `ATELIER_SKIP` passes them, as in Rust. `bun test/controls.ts` in `packages/cli` removes each of these guards in turn, and CI's `controls` job runs it. A record that does not read is refused whatever `ATELIER_SKIP` says. |
-| pre-push lets a base with no forge receive its own merge commits | Dropped | This build's `merge` moves such a base without a push, so the exception has nothing left to let through; every push that moves the base is refused. |
+| pre-push lets a base with no forge receive its own merge commits | Dropped | This build's `merge` moves such a base without a push, so the exception has nothing left to let through; every push that moves the base is refused. A clone whose origin is a plain Git remote then cannot publish its merges; atelier-09av restores that. |
 | post-checkout prints `status` on a branch switch | Dropped | Presentation: the session hooks and `atelier status` print the same, and a hook that prints on every checkout is noise in scripts. |
 | The review brief's component standards | Ported (`reviewStandards` in `packages/cli/src/components.ts`) | They are a reviewer's guidance on how to weigh a change. A component the branch moves is listed under the base's directory, without the Rust brief's line saying it moved. |
 | The post-approval notice in `show` and `merge` (paths changed since the approving review, and components they enter) | Dropped | It never held a merge. `gate` and `merge` refuse an approval whose Goal, checklist or Scope changed; the review file records the commit it approved, so `git diff <that commit> <branch>` shows the rest. |
@@ -489,8 +489,8 @@ For the delivery item:
   no finding waits on the lead, and the approved Goal, checklist and Scope
   match the branch head (`approvalChecks`).
 - `authorizePlan(session, mission)` is `{ authorized, source, goAhead, reviews,
-  conditions, standing }`: two independent round-1 verdicts, each fix-now plan finding
-  answered, and the human's go-ahead for the plan as it now stands, each a
+  conditions, standing }`: two independent round-1 verdicts, each of round 1's fix-now plan
+  findings answered (a later round is advisory, as in Rust), and the human's go-ahead for the plan as it now stands, each a
   separate condition. A mission already on the base reads as authorized,
   `source: "merged under the earlier rule"` when it has no go-ahead; an
   amendment does not change that, and is judged by `planGate`.
@@ -679,7 +679,9 @@ it when a merge ends, killed or not:
    failure passes only when the override's reason names the check
    (`passChecks`, read against every identity of the merge). The base's
    validators then judge the approval (`validate`), and an untrusted or
-   unreadable extension refuses. Mission and backlog branches run no checks:
+   unreadable extension refuses. An item merged past review with
+   `ATELIER_SKIP` has no verdict to judge: with no project extension it
+   skips this step, and with one the extension's refusal stands. Mission and backlog branches run no checks:
    their records are what is judged.
 5. Everything is read again on fresh refs. The branch, the base and the
    base's checkout must be as judged, and `changeConditions` must still hold,

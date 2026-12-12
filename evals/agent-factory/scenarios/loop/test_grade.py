@@ -160,6 +160,21 @@ class Fixture(unittest.TestCase):
         if self.sh_out("git", "diff", "--cached", "--name-only"):
             self.sh("git", "commit", "-qm", message)
 
+    def lead(self, thread, mission):
+        """Record `thread` as `mission`'s lead on backlog/lead-<mission> and
+        merge it, once, leaving the checkout on main, as a lead's first step
+        is: this build lets only the recorded lead pass a rule with
+        ATELIER_SKIP."""
+        if mission in getattr(self, "led", ()):
+            return
+        self.led = {*getattr(self, "led", ()), mission}
+        self.sh("git", "switch", "-q", "main")
+        self.atelier(thread, "start", "--backlog", f"lead-{mission}")
+        self.sh("git", "switch", "-q", f"backlog/lead-{mission}")
+        self.atelier(thread, "lead", mission)
+        self.atelier(thread, "merge")
+        self.sh("git", "switch", "-q", "main")
+
     def needs_human(self, thread, title, back_to):
         """File an item labelled needs-human on backlog/ask as `thread`, merge
         it, and switch back to branch `back_to`."""
