@@ -87,3 +87,6 @@ Commands run here:
 - Regressions: core's "a question raised on a started item's branch, not on the base, is answered there and stops waiting" (claim, then `set` the label on the branch). The Desk's HTTP test of the same case checks that the answer is pushed to `origin/t-w1` on the implementer's commit. That record reads in TS `parseDecisions` and in the Rust `atelier check`, and after the fetch the page shows `needs_human: false` and `can_answer: false`. Another Desk test refuses a branch the forge lacks.
 - Controls: 3 new Desk guards in `test/controls.ts` and 2 core guards were removed one at a time. All 23 answer guards, core's and the Desk's, are caught.
 
+### Responses
+
+- 1-zcwu.1: fixed in b15193ca3e36e38dad42d30617a07fb0c9dd046d
