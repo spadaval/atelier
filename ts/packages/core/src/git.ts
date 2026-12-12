@@ -69,26 +69,46 @@ export class Git {
   }
 
   /**
-   * The commit the ref `name` (spelled in full) points at, or undefined when
-   * there is no such ref. A ref whose target Git cannot read as a commit is
-   * an error, never absent: a corrupt or missing object must not pass for a
-   * branch that does not exist.
+   * Every ref under `prefix` with its target and, for a symbolic ref, what it
+   * names. Git leaves a broken ref out of the listing with only a warning;
+   * here a broken ref is an error that names it, never an absent one.
+   */
+  listRefs(prefix: string): Effect.Effect<{ name: string; target: string; symref: string }[], GitError> {
+    const git = this
+    return Effect.gen(function* () {
+      const r = yield* git.exec(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", prefix])
+      const broken = r.stderr.split("\n").find((l) => /ignoring (broken|dangling)/.test(l))
+      if (r.code !== 0 || broken) return yield* Effect.fail(new GitError({ args: ["for-each-ref", prefix], message: broken?.replace(/^warning: /, "") ?? (r.stderr.trim() || `git for-each-ref exited ${r.code}`) }))
+      return decoder
+        .decode(r.stdout)
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => {
+          const [name = "", target = "", symref = ""] = l.split("\0")
+          return { name, target, symref }
+        })
+    })
+  }
+
+  /**
+   * The commit the ref `name` (spelled in full) points at, or undefined only
+   * when there is no such ref. A ref Git cannot read (malformed contents, a
+   * symbolic ref to nothing, or a target that is not a readable commit) is
+   * an error that names it: it must not pass for a branch that does not exist.
    */
   ref(name: string): Effect.Effect<string | undefined, GitError> {
     const git = this
     return Effect.gen(function* () {
-      const listed = (yield* git.text(["for-each-ref", "--format=%(refname)%00%(objectname)", name])).split("\n").map((l) => l.split("\0"))
-      const target = listed.find(([n]) => n === name)?.[1]
-      if (!target) return undefined
+      const target = (yield* git.listRefs(name)).find((r) => r.name === name)?.target
+      if (!target) {
+        const sym = yield* git.exec(["symbolic-ref", "-q", name])
+        if (sym.code === 0) return yield* Effect.fail(new GitError({ args: ["symbolic-ref", name], message: `${name} is a symbolic ref to ${decoder.decode(sym.stdout).trim()}, which does not exist` }))
+        return undefined
+      }
       const r = yield* git.exec(["cat-file", "-e", `${target}^{commit}`])
       if (r.code !== 0) return yield* Effect.fail(new GitError({ args: ["cat-file", "-e", target], message: `${name} points at ${target}, which this clone cannot read as a commit` }))
       return target
     })
-  }
-
-  /** Full names of the refs matching `pattern`, such as `refs/remotes/*\/HEAD`. */
-  refNames(pattern: string): Effect.Effect<string[], GitError> {
-    return this.text(["for-each-ref", "--format=%(refname)", pattern]).pipe(Effect.map((t) => t.split("\n").filter(Boolean)))
   }
 
   /**

@@ -45,6 +45,25 @@ function lose(f: Fixture, sha: string) {
   rmSync(join(f.dir, ".git/objects", sha.slice(0, 2), sha.slice(2)))
 }
 
+/** master on the forge is one commit ahead of local master, adding item t-b2. */
+function ahead(fetch: "remote" | "direct", localHasForge = true, remote = "origin") {
+  const forge = FORGE.replace('"origin"', `"${remote}"`)
+  const f = fixture(localHasForge ? PLAIN + forge : PLAIN)
+  f.git("config", "--local", "atelier.base", "master")
+  const path = bare(f)
+  const local = f.git("rev-parse", "master")
+  if (!localHasForge) f.write(".atelier/config.toml", PLAIN + forge)
+  f.item("t-b2")
+  const tip = f.commit("Newer on the forge")
+  Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: f.dir })
+  f.git("reset", "-q", "--hard", local)
+  if (fetch === "remote") {
+    f.git("remote", "add", remote, path)
+    f.git("fetch", "-q", remote)
+  } else f.git("fetch", "-q", path, `refs/heads/master:refs/remotes/${remote}/master`)
+  return { f, tip, path }
+}
+
 describe("a branch cannot change what the session selects", () => {
   test.each([
     ["the base's name", PLAIN.replace('base_branch = "master"', 'base_branch = "t-a1"')],
@@ -112,29 +131,54 @@ describe("a branch cannot change what the session selects", () => {
 })
 
 describe("the fetched base counts", () => {
-  /** master on the forge is one commit ahead of local master, adding item t-b2. */
-  function ahead(fetch: "remote" | "direct", localHasForge = true) {
-    const f = fixture(localHasForge ? PLAIN + FORGE : PLAIN)
-    f.git("config", "--local", "atelier.base", "master")
-    const path = bare(f)
-    const local = f.git("rev-parse", "master")
-    if (!localHasForge) f.write(".atelier/config.toml", PLAIN + FORGE)
-    f.item("t-b2")
-    const tip = f.commit("Newer on the forge")
-    Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: f.dir })
-    f.git("reset", "-q", "--hard", local)
-    if (fetch === "remote") {
-      f.git("remote", "add", "origin", path)
-      f.git("fetch", "-q", "origin")
-    } else f.git("fetch", "-q", path, "refs/heads/master:refs/remotes/origin/master")
-    return { f, tip }
-  }
-
   test.each(["remote", "direct"] as const)("a forge tip ahead of the local base is used (fetched by %s)", async (how) => {
     const { f, tip } = ahead(how)
     const v = await open(f)
     expect(v.baseTip).toBe(tip)
     expect(v.items.some((i) => i.id === "t-b2" && i.base)).toBe(true)
+  })
+
+  test.each(["remote", "direct"] as const)("a forge whose remote name holds a slash still counts (fetched by %s)", async (how) => {
+    const { f, tip } = ahead(how, true, "team/origin")
+    expect(f.git("rev-parse", "refs/remotes/team/origin/master")).toBe(tip)
+    const b = await base(f)
+    expect(b.tip).toBe(tip)
+    expect(b.forge).toBe("team/origin")
+  })
+
+  test.each(["saved", "fetched into without saving"])("a remote whose name holds a slash names the base through its HEAD (%s)", async (how) => {
+    const f = fixture(PLAIN + FORGE.replace('"origin"', '"team/origin"'))
+    const path = bare(f, "team-origin")
+    Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: f.dir })
+    if (how === "saved") {
+      f.git("remote", "add", "team/origin", path)
+      f.git("fetch", "-q", "team/origin")
+      f.git("remote", "set-head", "team/origin", "master")
+    } else {
+      f.git("fetch", "-q", path, "refs/heads/master:refs/remotes/team/origin/master")
+      f.git("symbolic-ref", "refs/remotes/team/origin/HEAD", "refs/remotes/team/origin/master")
+    }
+    f.git("checkout", "-q", "-b", "t-a1")
+    const b = await base(f)
+    expect(b.branch).toBe("master")
+    expect(b.namedBy).toBe("forge")
+    expect(b.anchored).toBe(true)
+  })
+
+  test("a remote's branch whose name ends in the base's is not taken for another remote's copy", async () => {
+    const { f, path } = ahead("remote")
+    const local = f.git("rev-parse", "master")
+    f.git("checkout", "-q", "-b", "feature/master")
+    f.write(".atelier/config.toml", "not = [valid\n")
+    const stray = f.commit("A feature branch with a configuration that does not parse")
+    Bun.spawnSync(["git", "push", "-q", path, "feature/master"], { cwd: f.dir })
+    f.git("fetch", "-q", "origin")
+    f.git("checkout", "-q", "master")
+    expect(f.git("rev-parse", "refs/remotes/origin/feature/master")).toBe(stray)
+    const b = await base(f)
+    expect(b.tip).not.toBe(stray)
+    expect(b.tip).not.toBe(local)
+    expect(b.forge).toBe("origin")
   })
 
   test("a local base from before the forge was adopted cannot hide the forge's tip", async () => {
@@ -167,6 +211,19 @@ describe("what cannot be read is refused, never taken for absent", () => {
     lose(f, tip)
     expect(f.git("rev-parse", "refs/remotes/origin/master")).toBe(tip)
     expect(await refusal(f)).toContain(`refs/remotes/origin/master points at ${tip}, which this clone cannot read as a commit`)
+  })
+
+  test("a tracking ref with malformed contents refuses the repository, naming it", async () => {
+    const { f } = ahead("remote")
+    f.write(".git/refs/remotes/origin/master", "not a commit\n")
+    expect(await refusal(f)).toContain("refs/remotes/origin/master")
+  })
+
+  test("a tracking ref that points at a ref that does not exist refuses the repository, naming it", async () => {
+    const { f } = ahead("remote")
+    rmSync(join(f.dir, ".git/refs/remotes/origin/master"))
+    f.git("symbolic-ref", "refs/remotes/origin/master", "refs/remotes/origin/gone")
+    expect(await refusal(f)).toContain("refs/remotes/origin/master is a symbolic ref to refs/remotes/origin/gone, which does not exist")
   })
 
   test("a remote-tracking copy that does not exist is simply absent", async () => {

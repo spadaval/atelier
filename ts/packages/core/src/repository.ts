@@ -274,14 +274,18 @@ export function readConfig(git: Git, commit: string): Effect.Effect<Config, GitE
 export function resolveBase(git: Git): Effect.Effect<Base, GitError | ConfigError> {
   return Effect.gen(function* () {
     const fail = (m: string) => Effect.fail(new ConfigError(m))
+    // Remotes are found by name and by their refs at any depth, since a remote's name may hold a slash and a fetch need not save it.
+    const remoteRefs = yield* git.listRefs("refs/remotes/")
+    const remotes = new Set(lines(new TextDecoder().decode((yield* git.exec(["remote"])).stdout)))
+    for (const r of remoteRefs) if (r.name.endsWith("/HEAD")) remotes.add(r.name.slice("refs/remotes/".length, -"/HEAD".length))
     let branch = lines(new TextDecoder().decode((yield* git.exec(["config", "--local", "--get", BASE_KEY])).stdout))[0]
     let namedBy: BaseNamedBy = "clone config"
     if (!branch) {
       const heads = new Set<string>()
-      for (const ref of yield* git.refNames("refs/remotes/*/HEAD")) {
-        const r = yield* git.exec(["symbolic-ref", "-q", ref])
+      for (const remote of remotes) {
+        const r = yield* git.exec(["symbolic-ref", "-q", `refs/remotes/${remote}/HEAD`])
         const target = new TextDecoder().decode(r.stdout).trim()
-        const prefix = ref.slice(0, -"HEAD".length)
+        const prefix = `refs/remotes/${remote}/`
         if (r.code === 0 && target.startsWith(prefix)) heads.add(target.slice(prefix.length))
       }
       if (heads.size > 1) return yield* fail(`this clone's remotes name different default branches (${[...heads].join(", ")}); name the base with \`git config --local ${BASE_KEY} <branch>\``)
@@ -295,20 +299,24 @@ export function resolveBase(git: Git): Effect.Effect<Base, GitError | ConfigErro
         namedBy = "checkout"
       }
     }
+    // A ref under a known remote belongs to it (`origin/feature/master` is origin's branch, not remote `origin/feature`); any other ref ending in the base names a remote that was fetched into without being saved.
+    const known = [...remotes]
+    for (const r of remoteRefs) {
+      const name = r.name.slice("refs/remotes/".length)
+      if (known.some((k) => name.startsWith(`${k}/`))) continue
+      if (name.endsWith(`/${branch}`)) remotes.add(name.slice(0, -(branch.length + 1)))
+    }
     const local = yield* git.ref(`refs/heads/${branch}`)
+    const localConfig = local ? yield* readConfig(git, local) : undefined
+    if (localConfig?.forgeRemote) remotes.add(localConfig.forgeRemote)
     const copies: { remote: string; tip: string }[] = []
-    for (const ref of yield* git.refNames(`refs/remotes/*/${branch}`)) {
-      const remote = ref.slice("refs/remotes/".length, -(branch.length + 1))
-      if (remote.includes("/")) continue
-      const tip = yield* git.ref(ref)
+    for (const remote of [...remotes].filter(Boolean).sort()) {
+      const tip = yield* git.ref(`refs/remotes/${remote}/${branch}`)
       if (tip) copies.push({ remote, tip })
     }
     if (!local && !copies.length) return yield* fail(`the base branch ${branch} (named by the ${namedBy}) does not exist in this clone`)
     const forges = new Set<string>()
-    if (local) {
-      const c = yield* readConfig(git, local)
-      if (c.forgeRemote && copies.some((x) => x.remote === c.forgeRemote)) forges.add(c.forgeRemote)
-    }
+    if (localConfig?.forgeRemote && copies.some((x) => x.remote === localConfig.forgeRemote)) forges.add(localConfig.forgeRemote)
     for (const copy of copies) {
       const text = yield* git.file(copy.tip, ".atelier/config.toml")
       if (text === undefined) continue

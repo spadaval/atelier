@@ -38,15 +38,15 @@ Every reader now takes the base from one function, `resolveBase` in `@atelier/co
 ### What landed
 
 - `ts/packages/core/src/repository.ts`: `resolveBase(git)` returns a `Base`: `branch`, `tip`, `config`, `namedBy` (`clone config`, `forge` or `checkout`), `anchored` and `forge`. `openRepository` uses it, and the `RepositoryView` gains `base`. `configCommit` is now the base tip. `readConfig` tells an absent configuration from an unreadable one. The old `baseTip` helper, which read the configuration at HEAD, is gone.
-- `ts/packages/core/src/git.ts`: `Git.ref` (a ref's commit, undefined only when the ref does not exist, an error when its target cannot be read), `Git.refNames` and `Git.file` (undefined only when the tree lacks the file).
+- `ts/packages/core/src/git.ts`: `Git.ref` (a ref's commit, undefined only when the ref does not exist; an error naming the ref when its contents are malformed, it is a symbolic ref to nothing, or its target cannot be read), `Git.listRefs` (fails on a ref Git would skip as broken) and `Git.file` (undefined only when the tree lacks the file).
 - No exported signature changed. `openRepository`, `openSession` and `readConfig` keep theirs, and `RepositoryView` only gains an optional field.
 
 ### Evidence for Done when
 
-Run in `ts/`: `bun run typecheck` passes. `ATELIER_BASELINE=<Rust 0.11.0 debug build> bun test` gives 98 pass, 0 fail. 16 of them are in the new `packages/core/test/base.test.ts`.
+Run in `ts/`: `bun run typecheck` passes. `ATELIER_BASELINE=<Rust 0.11.0 debug build> bun test` gives 105 pass, 0 fail. 23 of them are in the new `packages/core/test/base.test.ts`.
 
-1. One resolution that reads the base's name and slug from its tip and every ref directly. Tests: checking out a branch that edits the base's name, the slug, the branch prefix or the forge leaves `baseTip`, `configCommit` and `config` as the base's (four cases). The remotes' default branch names the base when the clone's config does not. With nothing naming it, the base is the checkout's and reports `anchored: false`. A forge tip ahead of the local base is used whether it was fetched through a saved remote or straight into `refs/remotes/origin/master` with no saved remote. A local base from before the project adopted a forge cannot hide the forge's tip. A local base strictly ahead is used.
-2. Missing and unreadable are told apart and fail closed. A fetched base tip whose commit object is gone refuses the repository, and the error names the ref and the commit. A remote-tracking copy that does not exist is simply absent. A base configuration the tree lists but Git cannot read refuses, on the local copy and on the forge's copy. Remotes naming different default branches, and a base whose own configuration names another base, are refused.
+1. One resolution that reads the base's name and slug from its tip and every ref directly. Tests: checking out a branch that edits the base's name, the slug, the branch prefix or the forge leaves `baseTip`, `configCommit` and `config` as the base's (four cases). The remotes' default branch names the base when the clone's config does not. With nothing naming it, the base is the checkout's and reports `anchored: false`. A forge tip ahead of the local base is used whether it was fetched through a saved remote or straight into `refs/remotes/origin/master` with no saved remote. Both also hold for a remote named `team/origin`, and such a remote's `HEAD` names the base whether or not the remote is saved. A remote's branch `feature/master` is origin's branch, not a copy of `master` on a remote `origin/feature`, so a broken configuration on it does not refuse the repository. A local base from before the project adopted a forge cannot hide the forge's tip. A local base strictly ahead is used.
+2. Missing and unreadable are told apart and fail closed. A fetched base tip whose commit object is gone refuses the repository, and the error names the ref and the commit. A tracking ref with malformed contents, and one that is a symbolic ref to a ref that does not exist, refuse the repository and name the ref. A remote-tracking copy that does not exist is simply absent. A base configuration the tree lists but Git cannot read refuses, on the local copy and on the forge's copy. Remotes naming different default branches, and a base whose own configuration names another base, are refused.
 3. Controls. Each guard was removed in turn, and the base tests were run:
    - configuration read from the checkout's HEAD: 5 fail;
    - `atelier.base` ignored: 5;
@@ -57,11 +57,29 @@ Run in `ts/`: `bun run typecheck` passes. `ATELIER_BASELINE=<Rust 0.11.0 debug b
    - an unreadable ref read as absent: 1;
    - an unreadable file read as absent: 2;
    - a base whose configuration names another base accepted: 1;
-   - the local base always used: 3.
-4. Real histories. `bun scripts/compare.ts --baseline <Rust 0.11.0>` on read-only mirrors shows 0 differences in each of the six repositories: atelier at 14f250954 (343 items, 434 refs), astromech at 0a5afbeed (286), buildbook at 1883ca7dd (158), cosplay-studio at e92456daf (38), demiurge at d2543f8da (90) and life-on-rails at cd6606260 (129).
+   - the local base always used: 3;
+   - malformed tracking refs ignored, as `for-each-ref` does: 1;
+   - dangling symbolic tracking refs ignored: 1;
+   - remotes whose names hold a slash skipped: 2;
+   - refs under a known remote attributed to a longer unsaved remote: 1;
+   - remote `HEAD`s found only through saved remotes: 1.
+4. Real histories, rerun after the round-1 fixes. `bun scripts/compare.ts --baseline <Rust 0.11.0>` on read-only mirrors shows 0 differences in each of the six repositories: atelier at 14f250954 (343 items, 434 refs), astromech at 0a5afbeed (286), buildbook at 1883ca7dd (158), cosplay-studio at e92456daf (38), demiurge at d2543f8da (90) and life-on-rails at cd6606260 (129).
+
+### Round 1
+
+Review 1-3ar0 asked for two fixes, both made in one commit.
+
+- 1-3ar0.1: a malformed or dangling tracking ref was dropped by `git for-each-ref` and read as absent, so the local base was used. `Git.listRefs` now fails on Git's "ignoring broken ref" warning, and `Git.ref` asks `git symbolic-ref` about a name it cannot list, failing when it names a ref that does not exist.
+- 1-3ar0.2: copies were found with a one-component glob and remote names holding `/` were skipped. Remotes now come from `git remote`, from every `refs/remotes/**/HEAD`, from any tracking ref ending in the base's name that no known remote owns, and from the local base's forge. Each copy is then read by its exact name.
 
 ### Limitations
 
 - When nothing outside the branches names the base (no `atelier.base`, no remote default branch), the checkout's configuration still names it, as before, and `Base.anchored` is false. Readers that need trusted policy must refuse then; atelier-svrd does. Requiring an anchor for every read would break `status` in a fresh `git init` repository.
 - A ref whose commit cannot be read fails with a `GitError` that names it, not a `ConfigError`. Both refuse the open.
+- Git lists a dangling symbolic ref nowhere, so an unsaved remote whose only copy of the base is a dangling symbolic ref is not found. A saved remote, or the forge the base names, is looked up by name and refused.
 - `scripts/history.ts` and `scripts/replay.ts` still read configuration per historical revision, which is right for replaying history.
+
+### Responses
+
+- 1-3ar0.1: fixed in 2c1115a635c789cee965bb16371aea75a69c16db
+- 1-3ar0.2: fixed in 2c1115a635c789cee965bb16371aea75a69c16db
