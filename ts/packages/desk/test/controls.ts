@@ -9,17 +9,18 @@
 // no test fails when it is removed. Before any guard is removed, every file
 // named must be an existing `*.test.ts`, and each distinct set of files a
 // guard names must pass when run exactly as the guard runs it. A guard
-// counts as caught only when its run exits 1 and Bun names at least one
-// failed test (`failedTests` in failures.ts), so a runner error (such as a
-// filter that matches no test file), an error outside any test (such as a
-// module that does not load), a `beforeAll` or `afterAll` hook that throws,
-// top-level or inside suites (`(fail) outer > (unnamed)`), or a signal is
-// never a catch. Each guard's text must match its
+// counts as caught only when its run exits 1 and Bun's JUnit report records
+// at least one named test failing (`failedTests` in failures.ts), so a
+// runner error (such as a filter that matches no test file), an error
+// outside any test (such as a module that does not load), a `beforeAll` or
+// `afterAll` hook that throws at any depth, an exception message that reads
+// like a failed test, or a signal is never a catch. Each guard's text must match its
 // source exactly once.
 // Guards run one at a time: each edits the shared source tree.
 //
 //   bun test/controls.ts        (from ts/packages/desk)
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { failedTests } from "./failures.ts"
 
@@ -119,16 +120,22 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a first look tells nothing", "src/news.ts", "const events = was ? this.compare(repo, was, missions) : []", "const events = this.compare(repo, was ?? { proposed: [], agreed: [] }, missions)", [NEWS]],
   ["news kept across a restart", "src/news.ts", "this.state = loaded(path)", "this.state = loaded(null)", [NEWS]],
   ["no news from a repository with an unread record", "src/server.ts", "const seen = await this.whole(name)\n        .then(() => this.read(", "const seen = await Promise.resolve()\n        .then(() => this.read(", [NEWS]],
-  ["no hook counted as a failed test", "test/failures.ts", '    .filter((name) => name.split(" > ").at(-1) !== "(unnamed)")\n', "", [FAILURES]],
+  ["no hook counted as a failed test", "test/failures.ts", '    if (test !== "(unnamed)") out.push(test)', "    out.push(test)", [FAILURES]],
+  ["only a test case with a failure counted", "test/failures.ts", '    if (name === undefined || !/<(failure|error)\\b/.test(m[2] ?? "")) continue', "    if (name === undefined) continue", [FAILURES]],
 ]
 
 const missed: string[] = []
 
-/** Runs `tests` as every guard does: exit status, and how many tests Bun names as failed. */
+const reports = mkdtempSync(join(tmpdir(), "desk-controls-"))
+process.on("exit", () => rmSync(reports, { recursive: true, force: true }))
+
+/** Runs `tests` as every guard does: exit status, and how many named tests Bun's JUnit report records as failed (failures.ts). */
 function runTests(tests: readonly string[]): { code: number | null; failed: number } {
-  const p = Bun.spawnSync(["bun", "test", "--bail", ...tests], { cwd: here, stdout: "pipe", stderr: "pipe" })
-  const out = p.stdout.toString() + p.stderr.toString()
-  return { code: p.exitCode, failed: failedTests(out).length }
+  const report = join(reports, "report.xml")
+  rmSync(report, { force: true })
+  const p = Bun.spawnSync(["bun", "test", "--bail", "--reporter=junit", `--reporter-outfile=${report}`, ...tests], { cwd: here, stdout: "ignore", stderr: "ignore" })
+  // No report, as when a module does not load, records no test failing.
+  return { code: p.exitCode, failed: existsSync(report) ? failedTests(readFileSync(report, "utf8")).length : 0 }
 }
 
 /** Whether a run is a test failing: exit 1 with at least one test named failed. Never a runner error, an error outside a test or a signal. */
