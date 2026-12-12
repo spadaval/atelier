@@ -9,9 +9,10 @@ labels: []
 priority: medium
 blocked_by:
 - atelier-2463
-- atelier-9gat
-- atelier-g9pl
-- atelier-3dnm
+- atelier-78a5
+- atelier-c63p
+- atelier-femt
+- atelier-uzmq
 implementers: []
 ready: null
 trivial: null
