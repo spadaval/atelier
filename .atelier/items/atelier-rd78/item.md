@@ -41,3 +41,9 @@ The documents now say what the built `atelier` does, and the Rust comparison che
 5. `docs/upgrade.md`'s Not tested list adds the `handoff-guard` test, which CI skips because the tool is not installed there. It passed on this host (`bun test packages/cli/test/integration.test.ts -t handoff-guard`).
 
 Checks run here: `bun run typecheck`, `bun test packages/core` (172 pass), `bun test packages/cli/test/dogfood.test.ts packages/cli/test/forms.test.ts` (18 pass), and `ts/dist/atelier check`.
+
+### Responses
+
+- 1-zgey.1: fixed in fa9bbaec347e634319132c254eab3354775a83f2
+- 1-zgey.2: fixed in fa9bbaec347e634319132c254eab3354775a83f2
+- 1-zgey.3: fixed in fa9bbaec347e634319132c254eab3354775a83f2
