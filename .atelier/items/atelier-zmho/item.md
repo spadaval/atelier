@@ -4,11 +4,10 @@ schema_version: 3
 id: atelier-zmho
 title: Rewrite the Agent Factory skill for the Bun tool's commands once hosts run it
 status: open
-mission: atelier-lbf7
+mission: null
 labels: []
 priority: medium
 blocked_by:
-- atelier-k2if
 - atelier-en75
 implementers: []
 ready: null
