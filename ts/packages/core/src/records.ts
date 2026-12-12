@@ -158,6 +158,10 @@ export interface Config {
   readonly baseBranch: string
   readonly branchPrefix: string
   readonly forgeRemote: string | null
+  /** The forge's provider, `github` the only one known, when a forge is named. */
+  readonly forgeProvider: string | null
+  /** The CI workflow an item's merge waits for on the forge, if any. */
+  readonly ciWorkflow: string | null
 }
 
 // ---------------------------------------------------------------- parsing
@@ -306,6 +310,8 @@ export function parseConfig(path: string, text: string): Config {
     baseBranch: c.base_branch,
     branchPrefix: c.branch_prefix ?? "",
     forgeRemote: c.forge?.remote ?? null,
+    forgeProvider: c.forge?.provider ?? null,
+    ciWorkflow: c.forge?.ci_workflow ?? null,
   }
 }
 

@@ -153,9 +153,10 @@ test("submit pushes the item's branch to the forge's remote, and merge lands a b
     const sent = await at(g.dir, "me", "submit")
     expect([sent.code, sent.out]).toEqual([0, expect.stringContaining("and pushed it to origin.")])
     expect(Bun.spawnSync(["git", "rev-parse", "t-p"], { cwd: g.dir + "-origin.git", stdout: "pipe" }).stdout.toString().trim()).toBe(g.git("rev-parse", "t-p"))
-    // This forge's base merges through the forge, which merge does not drive yet.
+    // Its remote is a local path, which names no repository on GitHub: submit says so, and merge refuses.
+    expect(sent.out).toContain("It has no pull request: the forge remote origin has URL")
     const refused = await at(g.dir, "me", "merge")
-    expect([refused.code, refused.out]).toEqual([1, expect.stringContaining("merges through its forge")])
+    expect([refused.code, refused.out]).toEqual([1, expect.stringContaining("names no GitHub repository")])
 
     h.git("config", "atelier.base", "master")
     h.item("t-o").commit()
@@ -197,6 +198,53 @@ test("patterns words the analysis, prints the same account with --json, and refu
     expect([json.schema, json.version, json.paths[0].key, json.paths[0].compare.id]).toEqual(["atelier.patterns", 1, "CHANGELOG.md", "t-q"])
     await expect(at("patterns", "--top", "0")).rejects.toThrow("--top takes a positive whole number")
     await expect(at("patterns", "extra")).rejects.toThrow()
+  } finally {
+    g.dispose()
+  }
+})
+
+test("with a forge, submit opens the pull request, and merge refuses failed CI, exits 3 while the forge holds it, then lands through the forge", async () => {
+  const { GitHubForge } = await import("@atelier/core")
+  const { FakeGitHub } = await import("../../delivery/test/fake-forge.ts")
+  const { openReview, verdict } = await import("@atelier/core")
+  const { detached, ok, withBody, writeFile } = await import("../../core/test/harness.ts")
+  const g = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\n\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n')
+  try {
+    const bare = g.dir + "-origin.git"
+    Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "master", bare])
+    const gh = new FakeGitHub(bare)
+    g.git("remote", "add", "origin", gh.url)
+    g.git("config", `url.${bare}.insteadOf`, gh.url)
+    g.git("config", "atelier.base", "master")
+    g.item("t-p").commit()
+    g.git("push", "-q", "origin", "master")
+    const deps = { forge: new GitHubForge(gh.transport) }
+    const at = (who: string, ...args: string[]) => Effect.runPromise(run([...args, "--repo", g.dir], { T3CODE_THREAD_ID: who }, deps))
+    expect((await at("me", "start", "t-p")).code).toBe(0)
+    const p = ".atelier/items/t-p/item.md"
+    g.git("switch", "-q", "t-p")
+    g.write(p, g.git("show", `t-p:${p}`).replace("- [ ] It works.", "- [x] It works.") + "\n\n## Report\n\nDone.\n").commit("Build")
+    const sent = await at("me", "submit")
+    expect([sent.code, sent.out]).toEqual([0, expect.stringContaining("and pushed it to origin. Its pull request is #1")])
+    expect(gh.pulls.map((x) => [x.head, x.state])).toEqual([["t-p", "OPEN"]])
+    g.git("switch", "-q", "master")
+    const wt = detached(g, "t-p")
+    await ok(wt, "reviewer", (s) => openReview(s, "t-p"))
+    const r = g.git("log", "-1", "--format=", "--name-only", "--diff-filter=A", "t-p", "--", ".atelier/items/t-p/reviews/").split("\n").find((x) => x.includes("/reviews/1-"))!
+    writeFile(wt, r, withBody(g, "t-p", r, "## Summary\n\nRead it.\n"))
+    await ok(wt, "reviewer", (s) => verdict(s, "t-p", "approve"))
+    const head = g.git("rev-parse", "t-p")
+    gh.run("t-p", head, "completed", "failure")
+    const failed = await at("me", "merge", "t-p")
+    expect([failed.code, failed.out]).toEqual([1, expect.stringContaining("CI ci.yml failed on")])
+    ;(gh.runs[0] as { conclusion: string | null }).conclusion = "success"
+    gh.holdup = { mergeStateStatus: "BEHIND" }
+    const behind = await at("me", "merge", "t-p")
+    expect([behind.code, behind.out, gh.pulls[0]!.state]).toEqual([3, expect.stringContaining("up to date with master"), "OPEN"])
+    gh.holdup = null
+    const merged = await at("me", "merge", "t-p")
+    expect([merged.code, merged.out]).toEqual([0, expect.stringContaining("The forge merged pull request #1")])
+    expect(g.git("rev-parse", "master")).toBe(gh.tip("master")!)
   } finally {
     g.dispose()
   }
