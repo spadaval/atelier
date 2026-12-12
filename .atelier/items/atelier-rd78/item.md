@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-rd78
 title: 'Close the gaps the final verification found: stale doc claims and what the parity comparison covers'
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
