@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-00p7
 title: 'Merge through the forge: pull requests, CI on the head, the forge''s merge and publish'
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -124,3 +124,5 @@ The cause of both was guessing from the filesystem what Git would overwrite. `in
 - 1-2jte.3: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
 - 1-2jte.4: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
 - 1-2jte.5: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
+- 2-ntcc.1: fixed in c193b8e6b814f84aec8619ff9a64e098f358c618
+- 2-ntcc.6: fixed in c193b8e6b814f84aec8619ff9a64e098f358c618
