@@ -6,9 +6,13 @@
 // Each guard runs only the files that cover it, not the whole suite, so the
 // run costs about one file per guard rather than guards x suite. This cannot
 // pass falsely: a guard that names the wrong file fails the control, since
-// no test fails when it is removed; and before any guard is removed every
-// file named must exist and pass, so a missing or already failing file
-// catches nothing. Each guard's text must match its source exactly once.
+// no test fails when it is removed. Before any guard is removed, every file
+// named must be an existing `*.test.ts`, and each distinct set of files a
+// guard names must pass when run exactly as the guard runs it. A guard
+// counts as caught only when its run exits 1 and Bun reports at least one
+// failed test, so a runner error (such as a filter that matches no test
+// file) or a signal is never a catch. Each guard's text must match its
+// source exactly once.
 // Guards run one at a time: each edits the shared source tree.
 //
 //   bun test/controls.ts        (from ts/packages/desk)
@@ -100,11 +104,27 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
 ]
 
 const missed: string[] = []
-const named = [...new Set(guards.flatMap((g) => g[4]))].sort()
-for (const t of named)
-  if (!existsSync(join(here, t))) missed.push(`${t} is named by a guard and does not exist`)
-if (!missed.length && Bun.spawnSync(["bun", "test", ...named], { cwd: here, stdout: "ignore", stderr: "ignore" }).exitCode !== 0)
-  missed.push(`${named.join(", ")} fail with every guard in place, so they would catch anything`)
+
+/** Runs `tests` as every guard does: exit status, and how many tests Bun reports failed (null where it printed no count). */
+function runTests(tests: readonly string[]): { code: number | null; failed: number | null } {
+  const p = Bun.spawnSync(["bun", "test", "--bail", ...tests], { cwd: here, stdout: "pipe", stderr: "pipe" })
+  const out = p.stdout.toString() + p.stderr.toString()
+  // Bun prints `(fail) <test>` for each failed test; a full run ends `N fail`, one cut short `Bailed out after N failure`.
+  const summary = /^\s*(\d+) fail$/m.exec(out) ?? /^Bailed out after (\d+) failures?$/m.exec(out)
+  const listed = out.match(/^\(fail\) /gm)?.length ?? 0
+  return { code: p.exitCode, failed: summary ? Math.max(Number(summary[1]), listed) : listed || null }
+}
+
+/** Whether a run is a test failing: exit 1 with at least one failed test reported. Never a runner error or a signal. */
+const testFailed = (r: { code: number | null; failed: number | null }) => r.code === 1 && r.failed !== null && r.failed > 0
+
+for (const t of new Set(guards.flatMap((g) => g[4])))
+  if (!t.endsWith(".test.ts") || !existsSync(join(here, t))) missed.push(`${t} is named by a guard and is not an existing *.test.ts file`)
+if (!missed.length)
+  for (const key of new Set(guards.map((g) => JSON.stringify(g[4])))) {
+    const r = runTests(JSON.parse(key))
+    if (r.code !== 0 || r.failed !== 0) missed.push(`${JSON.parse(key).join(", ")} do not pass with every guard in place (exit ${r.code}, ${r.failed ?? "no"} failed), so they would catch anything`)
+  }
 if (missed.length) {
   console.error(missed.join("\n"))
   process.exit(1)
@@ -125,7 +145,7 @@ for (const [name, rel, guarded, removed, tests] of guards) {
   writeFileSync(file, text.replace(guarded, removed))
   let failed: boolean
   try {
-    failed = Bun.spawnSync(["bun", "test", "--bail", ...tests], { cwd: here, stdout: "ignore", stderr: "ignore" }).exitCode !== 0
+    failed = testFailed(runTests(tests))
   } finally {
     writeFileSync(file, text)
   }
