@@ -20,16 +20,16 @@ created_at: 2026-12-12T03:52:38.129976678Z
 
 ## Goal
 
-Let an agent land a reviewed result safely, locally and through the configured forge.
+Let an agent land a reviewed result safely on a base with no forge, judged from one typed description of what its branch changes, with the base's own checks and policy. Landing through the configured forge is atelier-00p7.
 
 ## Done when
 
-- [ ] Exercise setup, worktrees, branch claims, submit, review, integration and cleanup with real temporary Git remotes and interrupted operations. Keep existing work safe when base or head moves.
-- [ ] Run the affected checks on the intended tree using trusted policy. Demonstrate failures for changed requirements, unresolved conditions, conflicts, policy substitution, failed checks and stale CI. Verify a successful retry after the cause is fixed.
-- [ ] Exercise the forge adapter with a controlled transport, including head identity, pushes, PR and CI outcomes. Test the assembled workflow from creation to closure and document intentional compatibility differences.
-- [ ] Cover atelier-hlvq and atelier-cpfn. Switch root merge checks to tested Bun equivalents before Rust removal, while the old checks can still run. Preserve full CI on active Rust code.
-- [ ] Describe the records a branch changes as one typed value (raw status, effective base status and owner for each) and use it for every kind of delivery, backlog and plan branches included. A branch cannot finish another started item or close a newly claimed one, while it may still file, close or drop other records, and the check runs again on fresh refs after the merge checks. A mission branch is refused until the shared plan standing passes, the human's go-ahead included.
+- [ ] Describe the records a branch changes as one typed value (raw status, effective base status and owner for each) and use it for every kind of delivery, backlog and plan branches included. A branch cannot finish another started item or close a newly claimed one, while it may still file, close or drop other records, and the check runs again on fresh refs after the merge checks. A mission branch is refused until the shared plan standing passes, the human's go-ahead included, and a branch that amends an agreed plan until `planGate` passes.
+- [ ] Land an item's, a mission's or a backlog branch on a base with no forge: the merged tree from `git merge-tree`, the base's root merge checks on it, the base's validators on an item's approval, the base moved by compare-and-swap, and the merged branch cleaned up. Exercise it with disposable repositories and local bare remotes, including interrupted operations and a head or base that moves while the checks run, and keep existing work safe. `submit` pushes the item's branch to the forge's remote, never forcing.
+- [ ] Run the affected checks on the intended tree using trusted policy. Demonstrate failures for changed requirements, unresolved conditions, conflicts, policy substitution and failed checks. Verify a successful retry after the cause is fixed. Each refusal has a test that fails when its guard is removed.
+- [ ] Cover atelier-cpfn: a file name that is not UTF-8 merges with an item, or is named when it refuses.
+- [ ] File the rest of the original item in atelier-lbf7: the forge adapter, stale CI (atelier-hlvq), settlement refs and `publish` (atelier-00p7); setup, worktrees and prune (atelier-65c9); the Bun merge checks, CI routing, the `ts/` descriptor and component-scoped checks (atelier-szn3).
 
 ## Scope
 
-Use existing credentials only through established project tools. No live changes to external projects for tests.
+Use existing credentials only through established project tools. No live changes to external projects for tests. Delivery through a forge, setup and prune, and the check switch are the items filed above.
