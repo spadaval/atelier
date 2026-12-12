@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-6tem
 title: Record a lead's override and hold round 3 for the lead's ruling in the new CLI
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
