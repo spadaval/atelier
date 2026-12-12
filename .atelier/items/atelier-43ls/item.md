@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-43ls
 title: Ship the Bun build as atelier and atelier-desk, with its install and release paths
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: high
