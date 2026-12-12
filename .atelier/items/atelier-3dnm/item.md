@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-3dnm
 title: Have Pi read identity and role from structured status, and carry guidance pointers in status --json
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -75,4 +75,3 @@ All of these are in `pi-extension/`, and are listed in its README under "Until t
 - A thread that reviews one item and implements another, in a checkout of neither, counts as an implementer and may edit. The text path did the same, since implementer lines print first.
 - The edit block is still a nudge: `bash` can write files.
 - Nothing installed was changed. The global Pi extension still points at whatever checkout it was installed from.
-
