@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-7wah
 title: Deliver planning, review, checkpoint, stewardship and gardening guidance through the latest workflow and a minimal discovery skill
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-svrd
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Adfd0b7ae-c174-43ae-9944-4cf45f5aac28%3Adelegate-task%3A3a795f96-6e2b-4c12-b57a-8e7779ba63ad
 ready: null
 trivial: null
 caused_by: null
