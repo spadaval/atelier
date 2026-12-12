@@ -529,7 +529,10 @@ it when a merge ends, killed or not:
    the human, passes rules with `ATELIER_SKIP`. A proposed plan has no lead,
    so only the human can pass its rules.
 3. `git merge-tree` builds the merged tree, and a conflict refuses. Every
-   record of the merged tree must read.
+   record of the merged tree must read, and each record the merge changes
+   must pass the same validation as a commit of it, findings included. A
+   deferred finding's settlement that the base holds never changes or goes
+   (atelier-kv6l).
 4. Every merge validates the merged tree's component descriptors, and an
    item's branch runs the merge checks `select` chooses (see [Component
    checks](#component-checks)): the root `[[merge_check]]`s of the base's
@@ -600,6 +603,19 @@ With a forge, `merge` runs in two halves:
    refuses. CI is read once more. Then the forge merges the pull request as
    a merge commit with the merge's message and trailers, with
    `--match-head-commit` on the judged head.
+
+Two clones (atelier-kv6l). Before the gate, in both halves, `merge`
+fetches the owner branch of each item the branch closes from the forge's
+remote, by name (`fetchBranches`: `git ls-remote` of those names, a fetch
+of the ones the forge has, and the tracking ref removed for the ones it has
+not). So a close of an item another clone has started is refused, and a
+remote that cannot be read holds the merge. Settlement claim refs
+(`refs/atelier/settlements/<item>/<finding>`) stay in the clone that wrote
+them and are never pushed or fetched: two clones that settle one finding
+each insert their line after the same `Recommendation:` line, so the second
+merge conflicts. Keeping both lines leaves a finding the validator rejects,
+and keeping only the second replaces a settlement the base holds, so both
+refuse at merge.
 
 CI counts only for the branch's head (atelier-hlvq): a run counts when it
 ran on the head, or on an earlier commit the head differs from only under
