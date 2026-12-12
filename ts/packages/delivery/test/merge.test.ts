@@ -4,10 +4,10 @@
 // attempt, once the cause is fixed, lands.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Git, branchChanges, claim, close, drop, file, itemPath, openReview, openSession, recordGoAhead, plan, submit, verdict } from "@atelier/core"
-import { LOCK_FILE, type Merged, merge, pushBranch } from "../src/index.ts"
+import { JOURNAL_FILE, LOCK_FILE, type Merged, merge, pushBranch, tryLock, withLock } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody, work } from "../../core/test/harness.ts"
 
@@ -324,6 +324,74 @@ describe("the final move", () => {
     expect(f.git("status", "--porcelain")).toBe("")
   })
 
+  test("the base's checkout cannot switch branches while it takes the merge's files, and one that switched first is left as it was", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const before = f.git("rev-parse", "master")
+    f.git("branch", "notes", before)
+    let tried: { code: number; err: string } | undefined
+    const a = await landed(f, IMPL, "t-a", {
+      whileCheckoutLocked: () => {
+        const r = Bun.spawnSync(["git", "switch", "-q", "notes"], { cwd: f.dir })
+        tried = { code: r.exitCode, err: r.stderr.toString() }
+      },
+    })
+    expect(tried!.code).not.toBe(0)
+    expect(tried!.err).toContain("index.lock")
+    expect(f.git("symbolic-ref", "HEAD")).toBe("refs/heads/master")
+    expect(f.git("rev-parse", "HEAD")).toBe(a.commit!)
+    expect(f.git("status", "--porcelain")).toBe("")
+    expect(existsSync(join(f.dir, "ok.txt"))).toBe(true)
+    expect(f.git("rev-parse", "notes")).toBe(before)
+
+    // Switched once the ref moved but before the checkout was locked: the checkout keeps its branch, index and files.
+    await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
+    const mid = f.git("rev-parse", "master")
+    f.git("branch", "-f", "notes", mid)
+    const b = await landed(f, IMPL, "t-b", { afterBaseMoved: () => void f.git("switch", "-q", "notes") })
+    expect(f.git("symbolic-ref", "HEAD")).toBe("refs/heads/notes")
+    expect(f.git("rev-parse", "notes")).toBe(mid)
+    expect(f.git("status", "--porcelain")).toBe("")
+    expect(existsSync(join(f.dir, "b.txt"))).toBe(false)
+    expect(b.cleanup.join("\n")).toContain("no longer has master out")
+    expect(existsSync(join(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"), JOURNAL_FILE))).toBe(false)
+  })
+
+  test("a merge killed after the base ref moved is finished by the next, keeping work done since", async () => {
+    const f = fixture()
+    f.write("notes.md", "mine\n").commit("A file someone edits")
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const journal = join(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"), JOURNAL_FILE)
+    const killed = await Effect.runPromise(Effect.exit(merge(f.dir, IMPL, { branch: "t-a", afterBaseMoved: () => { throw new Error("killed") } })))
+    expect(killed._tag).toBe("Failure")
+    const moved = f.git("rev-parse", "master")
+    expect(f.git("show", `${moved}:ok.txt`)).toBe("ok")
+    // The checkout has the new HEAD but the old index and files: ok.txt reads as a staged deletion.
+    expect(f.git("status", "--porcelain")).toContain("D  ok.txt")
+    expect(existsSync(journal)).toBe(true)
+
+    // Work in the way holds the merge, and the journal stays.
+    writeFileSync(join(f.dir, "ok.txt"), "in the way\n")
+    const blocked = await refusedLeaving(f, IMPL, "t-a")
+    expect(blocked.reasons).toEqual(["refused:dirty"])
+    expect(blocked.message).toContain("interrupted merge")
+    expect(existsSync(journal)).toBe(true)
+    expect(f.git("branch", "--list", "t-a")).not.toBe("")
+
+    Bun.spawnSync(["rm", join(f.dir, "ok.txt")])
+    writeFileSync(join(f.dir, "notes.md"), "mine, edited since\n")
+    const again = await attempt(f, IMPL, "t-a")
+    if (!again.ok) throw new Error(again.message)
+    expect(again.value.commit).toBe(null)
+    expect(again.value.cleanup.join("\n")).toContain("Finished an interrupted merge")
+    expect(f.git("rev-parse", "master")).toBe(moved)
+    expect(readFileSync(join(f.dir, "ok.txt"), "utf8")).toBe("ok\n")
+    expect(f.git("status", "--porcelain")).toBe("M notes.md")
+    expect(readFileSync(join(f.dir, "notes.md"), "utf8")).toBe("mine, edited since\n")
+    expect(existsSync(journal)).toBe(false)
+    expect(f.git("branch", "--list", "t-a")).toBe("")
+  })
+
   test("a file the move would overwrite in the base's checkout refuses before the base moves", async () => {
     const f = fixture()
     await approved(f, "t-a", { "ok.txt": "ok\n", "b.txt": "B\n" })
@@ -489,25 +557,26 @@ describe("interruptions and the base", () => {
     const f = fixture()
     await approved(f, "t-a", { "ok.txt": "ok\n" })
     const common = f.git("rev-parse", "--path-format=absolute", "--git-common-dir")
-    // A process ID no live process has.
+    const lock = join(common, LOCK_FILE)
+    // A merge checkout a killed merge left, named for a process ID no live process has.
     const dead = 4_000_000
-    writeFileSync(join(common, LOCK_FILE), String(dead))
     f.git("worktree", "add", "-q", "--detach", join(common, `atelier-next-merge-${dead}`), "master")
-    writeFileSync(join(common, LOCK_FILE), String(process.pid === 1 ? 2 : 1))
-    const held = await attempt(f, IMPL, "t-a", { lockWait: 300 })
-    expect(held.ok ? "" : held.message).toContain("holds")
-    writeFileSync(join(common, LOCK_FILE), String(dead))
-    await landed(f, IMPL, "t-a")
-    expect(existsSync(join(common, `atelier-next-merge-${dead}`))).toBe(false)
-    expect(existsSync(join(common, LOCK_FILE))).toBe(false)
-
-    // A lock a killed writer left empty, or garbled, has no owner and is taken over.
-    for (const text of ["", "garbled"]) {
-      await approved(f, `t-${text ? "g" : "e"}`, { "ok.txt": "ok\n", [`${text || "empty"}.txt`]: "x\n" })
-      writeFileSync(join(common, LOCK_FILE), text)
-      await landed(f, IMPL, `t-${text ? "g" : "e"}`, { lockWait: 300 })
-      expect(existsSync(join(common, LOCK_FILE))).toBe(false)
+    // A live holder keeps every other merge out, whatever the file says: empty, garbled, or naming a dead process.
+    const holder = tryLock(lock)!
+    expect(holder).toBeNumber()
+    for (const text of ["", "garbled", String(dead)]) {
+      writeFileSync(lock, text)
+      const held = await attempt(f, IMPL, "t-a", { lockWait: 300 })
+      expect(held.ok ? "" : held.message).toContain("holds")
+      expect(f.git("branch", "--list", "t-a")).not.toBe("")
     }
+    closeSync(holder)
+    // A holder that was killed holds nothing: the system released its lock.
+    const child = Bun.spawn(["bun", "-e", `import { tryLock } from ${JSON.stringify(join(import.meta.dir, "../src/lock.ts"))}; if (tryLock(${JSON.stringify(lock)}) === undefined) process.exit(2); process.kill(process.pid, "SIGKILL")`])
+    expect(await child.exited).not.toBe(2)
+    expect(child.signalCode).toBe("SIGKILL")
+    await landed(f, IMPL, "t-a", { lockWait: 300 })
+    expect(existsSync(join(common, `atelier-next-merge-${dead}`))).toBe(false)
 
     // Landed by hand, as when a merge was killed after moving the base: run again, it only cleans up.
     await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
@@ -515,6 +584,20 @@ describe("interruptions and the base", () => {
     const again = await attempt(f, IMPL, "t-b")
     expect(again.ok && again.value.commit).toBe(null)
     expect(f.git("branch", "--list", "t-b")).toBe("")
+  })
+
+  test("two merges' locked sections never overlap", async () => {
+    const f = fixture()
+    const spans: [number, number][] = []
+    const body = Effect.promise(async () => {
+      const start = performance.now()
+      await Bun.sleep(150)
+      spans.push([start, performance.now()])
+    })
+    await Promise.all([1, 2, 3].map(() => Effect.runPromise(withLock(new Git(f.dir), body, 5_000))))
+    spans.sort((x, y) => x[0] - y[0])
+    expect(spans.length).toBe(3)
+    for (let i = 1; i < spans.length; i++) expect(spans[i]![0]).toBeGreaterThanOrEqual(spans[i - 1]![1])
   })
 
   test("a base nothing outside the branches names, or one merged through a forge, refuses", async () => {

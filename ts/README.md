@@ -482,7 +482,9 @@ base copy included) stay allowed.
 
 `merge(dir, caller, { branch?, skip?, env? })` in `@atelier/delivery`, and
 `atelier-next merge [<branch>]`, land a branch on a base with no forge. All of
-it runs under a lock in the common Git directory:
+it runs under an exclusive `flock` on `atelier-merge.lock` in the common Git
+directory, the same lock the installed Rust tool takes. The system releases
+it when a merge ends, killed or not:
 
 1. The base must be anchored outside the branches (`atelier.base` or a
    remote's default branch), so its policy can be trusted. A base whose
@@ -514,14 +516,18 @@ it runs under a lock in the common Git directory:
    <branch>` and any `Atelier-Skip` trailers. `update-ref` moves the base by
    compare-and-swap against the commit the checks judged, so a base that
    moved meanwhile refuses. A checkout that still has the base out (which
-   must be clean) then takes the new files with `git read-tree -m -u`; a file
-   that would overwrite refuses before the base moves. The merged branch is
+   must be clean) then takes the new files with `git read-tree -m -u`, holding
+   that checkout's `index.lock` so no Git command there switches branches
+   meanwhile. A file that would be overwritten refuses before the base moves.
+   A journal in the common Git directory records the move until the checkout
+   has the files. The merged branch is
    deleted unless a checkout holds work on it. A clean checkout of it is left
    detached at the merged head.
 
 A refusal writes nothing. Run again after an interruption, `merge` removes a
-lock with no live owner or a merge checkout that a dead process left, and
-finishes the cleanup of an Atelier branch that already landed; it never
+merge checkout that a dead process left, brings the base's checkout to the
+files of a move the journal records (keeping work done since, or refusing
+while work is in the way), and finishes the cleanup of an Atelier branch that already landed; it never
 deletes any other branch. Exit status is 0 when it merged or had nothing
 left to do, 1 for a refusal, and 3 when another live merge holds the lock.
 

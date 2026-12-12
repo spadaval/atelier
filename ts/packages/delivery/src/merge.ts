@@ -19,14 +19,14 @@
 //    an item's approval (`validate`).
 // 6. Read everything again on fresh refs: the branch, the base and the
 //    checkouts must be what was judged, and the change rules hold again.
-// 7. Move the base ref by compare-and-swap against the commit judged; a
-//    checkout that still has the base out then takes the new files. Delete
-//    the merged branch where nothing would be stranded. Only an Atelier
-//    branch is ever deleted.
+// 7. Write a journal, move the base ref by compare-and-swap against the
+//    commit judged, and have a checkout that still has the base out take the
+//    new files under its own index lock. Delete the merged branch where
+//    nothing would be stranded. Only an Atelier branch is ever deleted.
 //
 // A refusal writes nothing, so the base is as it was and a later attempt
-// starts from scratch. Run again after an interruption, it finishes the
-// cleanup of a branch that already landed.
+// starts from scratch. Run again after an interruption, it first finishes a
+// move the journal records, then the cleanup of a branch that already landed.
 import { Effect } from "effect"
 import {
   type BranchChanges,
@@ -55,6 +55,8 @@ import { Git, GitError, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
 import { type CheckOutcome, ChecksUnreadable, type MergeCheck, parseMergeChecks, runChecks, selectChecks, sweep, commonDir } from "./checks.ts"
 import { Locked, withLock } from "./lock.ts"
+import { closeSync, copyFileSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 
 export interface MergeOptions {
   /** The branch to merge; the checkout's when absent. */
@@ -67,6 +69,10 @@ export interface MergeOptions {
   readonly afterChecks?: () => void | Promise<void>
   /** For tests: run after the final reread and the merge commit, just before the base moves. */
   readonly beforeMove?: () => void | Promise<void>
+  /** For tests: run once the base ref moved, before its checkout takes the files; a throw here stands for a killed merge. */
+  readonly afterBaseMoved?: () => void | Promise<void>
+  /** For tests: run while the base's checkout is locked and checked, just before it takes the files. */
+  readonly whileCheckoutLocked?: () => void | Promise<void>
   /** How long to wait for another merge's lock, in milliseconds. */
   readonly lockWait?: number
 }
@@ -207,20 +213,121 @@ function cleanup(git: Git, branch: string, head: string, baseRef: string) {
   })
 }
 
-/** Whether the checkout at `path` has `branch` out. */
-function hasOut(path: string, branch: string) {
-  return new Git(path).exec(["symbolic-ref", "-q", "HEAD"]).pipe(Effect.map((r) => r.code === 0 && new TextDecoder().decode(r.stdout).trim() === `refs/heads/${branch}`))
+/** What a move of the base writes before it starts, so a merge killed part way is finished by the next one. */
+interface Journal {
+  readonly base: string
+  readonly from: string
+  readonly to: string
+  readonly checkout: string | null
+}
+
+export const JOURNAL_FILE = "atelier-next-merge.journal"
+
+function readJournal(path: string): Journal | undefined {
+  if (!existsSync(path)) return undefined
+  return JSON.parse(readFileSync(path, "utf8")) as Journal
+}
+
+function writeJournal(path: string, j: Journal) {
+  writeFileSync(`${path}.new`, JSON.stringify(j))
+  renameSync(`${path}.new`, path)
+}
+
+function dropJournal(path: string) {
+  rmSync(path, { force: true })
+}
+
+/** Whether the checkout took the files, and what to say about it. */
+interface Followed {
+  readonly done: boolean
+  readonly said: readonly string[]
+}
+
+/**
+ * Brings the files and index of the base's checkout at `checkout` from
+ * `from` to `to`, once the base ref is at `to`. It holds the checkout's own
+ * `index.lock`, the lock every Git command there takes before it changes the
+ * index or switches branches, from checking that the checkout still has the
+ * base out at `to` until the new index is in place. So a checkout that
+ * switched away is left exactly as it is, and none can switch midway.
+ * `git read-tree -m -u` writes to a copy of the index, which then replaces
+ * it; it refuses to overwrite work, and then nothing in the checkout changes.
+ */
+function follow(checkout: string, base: string, from: string, to: string, during?: () => void | Promise<void>): Effect.Effect<Followed, GitError> {
+  return Effect.gen(function* () {
+    const left = { done: true, said: [`${checkout} no longer has ${base} out at ${to.slice(0, 12)}, so it was left as it was.`] }
+    if (!existsSync(checkout)) return left
+    const wt = new Git(checkout)
+    const index = (yield* wt.text(["rev-parse", "--path-format=absolute", "--git-path", "index"])).trim()
+    const lock = `${index}.lock`
+    const next = `${index}.atelier-next`
+    try {
+      closeSync(openSync(lock, "wx", 0o644))
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e
+      return { done: false, said: [`another Git command holds ${lock}`] }
+    }
+    return yield* Effect.gen(function* () {
+      const sym = yield* wt.exec(["symbolic-ref", "-q", "HEAD"])
+      const at = yield* wt.commit("HEAD")
+      if (sym.code !== 0 || new TextDecoder().decode(sym.stdout).trim() !== `refs/heads/${base}` || at !== to) return left
+      if (during) yield* Effect.promise(async () => during())
+      rmSync(next, { force: true })
+      if (existsSync(index)) copyFileSync(index, next)
+      const r = yield* wt.exec(["read-tree", "-m", "-u", from, to], undefined, { GIT_INDEX_FILE: next })
+      if (r.code !== 0) return { done: false, said: [r.stderr.trim() || `git read-tree exited ${r.code}`] }
+      renameSync(next, index)
+      return { done: true, said: [] as string[] }
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          rmSync(next, { force: true })
+          rmSync(lock, { force: true })
+        }),
+      ),
+    )
+  })
+}
+
+/**
+ * Finishes a move a killed merge left: the base ref moved, and its checkout
+ * may not have taken the files. Refuses, and keeps the journal, while the
+ * checkout cannot take them; says what it did otherwise.
+ */
+function recover(git: Git, common: string) {
+  return Effect.gen(function* () {
+    const path = join(common, JOURNAL_FILE)
+    const j = readJournal(path)
+    if (!j) return [] as string[]
+    const tip = yield* git.ref(`refs/heads/${j.base}`)
+    // The base never moved, or moved on since: nothing of that merge is left to finish.
+    if (tip !== j.to || !j.checkout) {
+      dropJournal(path)
+      return []
+    }
+    const f = yield* follow(j.checkout, j.base, j.from, j.to)
+    if (!f.done)
+      return yield* no(
+        refusal(
+          "dirty",
+          "implementer",
+          `an interrupted merge moved ${j.base} to ${j.to.slice(0, 12)}, but its checkout ${j.checkout} still has the files of ${j.from.slice(0, 12)} (${f.said.join("; ")}): put away the work in the way, then run the merge again to finish it`,
+        ),
+      )
+    dropJournal(path)
+    return f.said.length ? [...f.said] : [`Finished an interrupted merge: ${j.checkout} now has the files of ${j.base} at ${j.to.slice(0, 12)}.`]
+  })
 }
 
 /**
  * Moves `base` from `from`, the commit every check judged, to `to`. The ref
  * moves by compare-and-swap against `from`, so a base that moved meanwhile
- * refuses instead of losing a commit. A checkout of the base then has its
- * files brought from `from` to `to`, only while it still has the base out:
- * one that switched branches is left alone, and no other branch moves.
- * Returns what it said about the checkout.
+ * refuses instead of losing a commit. A checkout of the base then takes the
+ * files (`follow`). A journal written first lets the next merge finish this
+ * one if it is killed after the ref moved. Returns what it said about the
+ * checkout.
  */
-function move(git: Git, base: string, from: string, to: string, checkout: string | null, before?: () => void | Promise<void>) {
+function move(git: Git, common: string, base: string, from: string, to: string, checkout: string | null, hooks: Pick<MergeOptions, "beforeMove" | "afterBaseMoved" | "whileCheckoutLocked">) {
   return Effect.gen(function* () {
     const ref = `refs/heads/${base}`
     // Files the move would overwrite refuse it before anything is written, as `git merge --ff-only` would.
@@ -228,14 +335,23 @@ function move(git: Git, base: string, from: string, to: string, checkout: string
       const r = yield* new Git(checkout).exec(["read-tree", "-m", "-u", "-n", from, to])
       if (r.code !== 0) return yield* no(refusal("dirty", "implementer", `moving ${base} in its checkout ${checkout} would overwrite files there: ${r.stderr.trim()}`))
     }
-    if (before) yield* Effect.promise(async () => before())
+    if (hooks.beforeMove) yield* Effect.promise(async () => hooks.beforeMove!())
+    const journal = join(common, JOURNAL_FILE)
+    writeJournal(journal, { base, from, to, checkout })
     const r = yield* git.exec(["update-ref", "-m", `atelier merge`, ref, to, from])
-    if (r.code !== 0) return yield* no(refusal("moved", "implementer", `${base} is no longer at ${from.slice(0, 12)}, where the merge was judged (${r.stderr.trim()}): nothing was merged; run the merge again`))
-    if (!checkout) return []
-    if (!(yield* hasOut(checkout, base))) return [`${checkout} no longer has ${base} out, so its files were left as they were.`]
-    const u = yield* new Git(checkout).exec(["read-tree", "-m", "-u", from, to])
-    if (u.code !== 0) return [`${base} moved, but its checkout ${checkout} could not take the new files (${u.stderr.trim()}): run git read-tree -m -u ${from} ${to} there.`]
-    return []
+    if (r.code !== 0) {
+      dropJournal(journal)
+      return yield* no(refusal("moved", "implementer", `${base} is no longer at ${from.slice(0, 12)}, where the merge was judged (${r.stderr.trim()}): nothing was merged; run the merge again`))
+    }
+    if (hooks.afterBaseMoved) yield* Effect.promise(async () => hooks.afterBaseMoved!())
+    if (!checkout) {
+      dropJournal(journal)
+      return []
+    }
+    const f = yield* follow(checkout, base, from, to, hooks.whileCheckoutLocked)
+    if (!f.done) return [`${base} moved, but its checkout ${checkout} has not taken the new files yet (${f.said.join("; ")}): put away the work in the way, and the next merge finishes it.`]
+    dropJournal(journal)
+    return [...f.said]
   })
 }
 
@@ -265,8 +381,10 @@ function land(dir: string, caller: string, options: MergeOptions) {
     const config = s.view.config
     const base = config.baseBranch
     const baseRef = `refs/heads/${base}`
-    // Under the lock, what a killed merge left is removed first.
-    yield* sweep(g, yield* commonDir(g))
+    // Under the lock, what a killed merge left is removed or finished first.
+    const common = yield* commonDir(g)
+    yield* sweep(g, common)
+    const recovered = yield* recover(g, common)
     if (!s.view.base?.anchored)
       return yield* no(
         refusal(
@@ -287,7 +405,7 @@ function land(dir: string, caller: string, options: MergeOptions) {
     // Landed already, as after an interruption between the move and the cleanup.
     if (yield* g.isAncestor(head, s.view.baseTip)) {
       const done = yield* cleanup(g, branch, head, baseRef)
-      return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], cleanup: done, said: `${branch} has already merged into ${base}.` } satisfies Merged
+      return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], cleanup: [...recovered, ...done], said: `${branch} has already merged into ${base}.` } satisfies Merged
     }
     const changes = yield* branchChanges(g, s.view, branch, head)
     const judged = yield* gate(s, changes)
@@ -359,8 +477,8 @@ function land(dir: string, caller: string, options: MergeOptions) {
     if (standing.length) return yield* no(...standing)
 
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, passed))).trim()
-    const landed = yield* move(g, base, s.view.baseTip, commit, bc?.path ?? null, options.beforeMove)
-    const done = [...landed, ...(yield* cleanup(g, branch, head, baseRef))]
+    const landed = yield* move(g, common, base, s.view.baseTip, commit, bc?.path ?? null, options)
+    const done = [...recovered, ...landed, ...(yield* cleanup(g, branch, head, baseRef))]
     const ran = outcomes.length ? `${outcomes.filter((x) => x.passed).length} of ${outcomes.length} merge checks passed${failed.length ? `; ${failed.map((f) => f.id).join(", ")} failed and the override passed ${failed.length === 1 ? "it" : "them"}` : ""}.` : checks.length ? "No merge check watches what changed." : `${CONFIG_PATH} names no merge check.`
     return {
       action,
