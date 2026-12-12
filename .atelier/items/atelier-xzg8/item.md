@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-xzg8
 title: Amend an agreed plan and settle deferred findings with the new CLI
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
