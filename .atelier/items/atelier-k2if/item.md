@@ -11,6 +11,7 @@ blocked_by:
 - atelier-2463
 - atelier-9gat
 - atelier-g9pl
+- atelier-3dnm
 implementers: []
 ready: null
 trivial: null
