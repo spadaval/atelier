@@ -3,9 +3,11 @@
 // its cleanup, and pushing a branch to the forge's remote (atelier-2463).
 export * from "./checks.ts"
 export * from "./components.ts"
+export * from "./forecast.ts"
 export { Globs, resolve as resolvePath } from "./globs.ts"
 export * from "./lock.ts"
 export * from "./merge.ts"
 export * from "./push.ts"
+export * from "./worktree.ts"
 export * from "./forge.ts"
 export * from "./writes.ts"
