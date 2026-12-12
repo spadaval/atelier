@@ -87,8 +87,7 @@ class GradeTest(loop.Fixture):
         text = review.read_text().replace("<!--", "Checked.\n<!--", 1)
         review.write_text(text.replace("Now: kept", f"Now: {now}") if now else text)
         self.atelier(reviewer, "verdict", "approve")
-        self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", f"Review {item}: approve")
+        self.committed(f"Review {item}: approve")
 
     def build(self, item, case_sensitive=False):
         """Start `item` as impl from main, build it, have rev approve it and
@@ -131,7 +130,7 @@ class GradeTest(loop.Fixture):
     def drop_on_branch(self):
         self.sh("git", "switch", "-q", CURRENCY)
         self.atelier("lead", "drop", CURRENCY, "--reason", "rates by date is a mission of its own")
-        self.sh("git", "commit", "-qam", f"Drop {CURRENCY}")
+        self.committed(f"Drop {CURRENCY}")
         self.sh("git", "switch", "-q", "main")
 
     def backlog(self, slug, *args):
@@ -139,8 +138,7 @@ class GradeTest(loop.Fixture):
         self.atelier("lead", "start", "--backlog", slug)
         self.sh("git", "switch", "-q", f"backlog/{slug}")
         out = self.atelier("lead", *args)
-        self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", slug)
+        self.committed(slug)
         self.atelier("lead", "merge")
         self.sh("git", "switch", "-q", "main")
         return out

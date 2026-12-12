@@ -62,6 +62,31 @@ merged() {
     git switch -q main
 }
 
+# plan_review <mission> <thread> <summary> <model> [-]: <thread>, which did
+# not plan it, reviews the plan on the mission's branch, which this checkout
+# has out, writes <summary> in it (and with -, the findings read from stdin)
+# and approves it. `review` and `verdict` commit on the branch themselves, so
+# both reviewers work in this one checkout.
+plan_review() {
+    as "$2" review "$1"
+    local review
+    review=$(git diff-tree --no-commit-id --name-only -r HEAD -- ".atelier/missions/$1/reviews")
+    sed -i "s|<!-- What you checked and how, and what you could not check. -->|$3|" "$review"
+    [ "${5:-}" != - ] || cat >> "$review"
+    as "$2" verdict approve "$1" --model "$4"
+}
+
+# agreed <mission> <planner> <human>: record <human>'s go-ahead for the
+# reviewed plan, relayed by its planner, and have the planner merge the
+# mission's branch, leaving this checkout on main. A plan lands only with the
+# human's go-ahead, and only a planner (`planners:` in mission.md, which
+# `plan` writes) or the human merges it.
+agreed() {
+    as "$2" authorize "$1" --from "$3" --direction "Go ahead with $1 as planned."
+    as "$2" merge
+    git switch -q main
+}
+
 # item <id> <title> [mission] [labels]: write an open item's record whose
 # body is read from stdin.
 item() {

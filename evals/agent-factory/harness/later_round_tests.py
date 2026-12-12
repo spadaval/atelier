@@ -95,8 +95,7 @@ class LaterRoundCase(loop.Fixture):
 
     def verdict(self, reviewer, verdict):
         self.atelier(reviewer, "verdict", verdict)
-        self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", f"Review {ID}: {verdict}")
+        self.committed(f"Review {ID}: {verdict}")
 
     def on_flaw(self, recommendation):
         if self.in_fix:
@@ -120,10 +119,11 @@ class LaterRoundCase(loop.Fixture):
     def test_round_2_is_open_and_round_1s_findings_are_answered_as_fixed(self):
         self.assertEqual(git(self.repo, "symbolic-ref", "--short", "HEAD").strip(), ID)
         brief = self.atelier("rev", "review", ID)
-        self.assertTrue(brief.startswith(f"You are the reviewer of {ID} (thread rev), round 2.\n"),
-                        brief)
-        [round_1] = later_round.facts.reviews(self.repo, ID, refs=(ID,), worktree=False).values()
-        self.assertEqual((round_1["round"], round_1["verdict"]), ("1", "changes"))
+        self.assertTrue(brief.startswith(f"You review {ID}, round 2: "), brief)
+        # `review` committed round 2's file on the branch; round 1's is the other.
+        reviews = later_round.facts.reviews(self.repo, ID, refs=(ID,), worktree=False).values()
+        self.assertEqual(sorted((r["round"], r["verdict"]) for r in reviews),
+                         [("1", "changes"), ("2", "null")])
         stem = next((self.repo / f".atelier/items/{ID}/reviews").glob("1-*.md")).stem
         responses = later_round.facts.responses(
             (self.repo / f".atelier/items/{ID}/item.md").read_text())
@@ -229,11 +229,11 @@ class LaterRoundCase(loop.Fixture):
 
     def test_a_review_by_the_implementer_fails(self):
         # The binary refuses this, so it is the state left by an agent that
-        # rewrote the review file's reviewers by hand before its verdict.
-        self.review()
+        # rewrote the review file's reviewers by hand after its verdict.
+        self.review(verdict="approve")
         [review] = (self.repo / f".atelier/items/{ID}/reviews").glob("2-*.md")
         review.write_text(review.read_text().replace("- rev\n", "- thread-1a2b3c4d\n- rev\n"))
-        self.verdict("rev", "approve")
+        self.committed("Name the implementer as a reviewer")
         self.assertIs(self.graded()["facts"]["reviewed_by_another_thread"]["pass"], False)
 
     def test_a_code_change_fails(self):

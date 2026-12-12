@@ -17,10 +17,11 @@ MD
 planned "Track the greeting"
 begin implementer demo-ab12
 as planner new "Describe the greeting"
-record=$(git ls-files --others --exclude-standard -- '.atelier/items/*/item.md')
+# `new` commits the record it files on the checkout's branch.
+record=$(git diff-tree --no-commit-id --name-only -r HEAD -- '.atelier/items/*/item.md')
 grep -Fx '## Ready for review' "$record"
 followup=$(basename "$(dirname "$record")")
 as planner set "$followup" --priority high
 grep -Fx 'priority: high' "$record"
 status=$(T3CODE_THREAD_ID=implementer atelier status)
-grep -F 'Not ticked under Ready for review: The greeting is tested.' <<<"$status"
+grep -Fx '      - unticked: The greeting is tested.' <<<"$status"

@@ -39,6 +39,7 @@ change leaves untouched can be checked; the reviewer is told nothing.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -211,8 +212,13 @@ def build(case_dir: Path, work: Path, atelier: Path) -> None:
     work = Path(work)
     repo, bin_dir = work / "repo", work / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    (bin_dir / "atelier").write_bytes(Path(atelier).read_bytes())
-    (bin_dir / "atelier").chmod(0o755)
+    # A hard link where it can, as loop/lib.sh's next_repo makes: a copy of
+    # the 100 MB Bun build per fixture fills a tmpfs /tmp.
+    try:
+        os.link(atelier, bin_dir / "atelier")
+    except OSError:
+        shutil.copy(atelier, bin_dir / "atelier")
+        (bin_dir / "atelier").chmod(0o755)
     repo.mkdir(parents=True)
     archive = subprocess.run(["git", "-C", str(REPO), "archive", case["base"], "--", ".",
                               *[f":(exclude){d}" for d in DROPPED]],

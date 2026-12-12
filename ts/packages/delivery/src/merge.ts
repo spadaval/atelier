@@ -642,10 +642,18 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     }
     if (changes.kind === "item") {
       const policy = yield* readPolicy(g, s.view.baseTip).pipe(Effect.mapError((e) => (e instanceof GitError ? e : new Refused(action, [refusal("validator", "human", `the base's workflow policy cannot be read: ${e.message}`)]))))
-      const task = yield* validateTask(s, changes.id!).pipe(Effect.mapError((e) => (e instanceof GitError ? e : new Refused(action, [refusal("validator", "implementer", e.message)]))))
-      const v = yield* validate(g, config, policy, options.env ?? process.env, task)
-      if (!v.passed)
-        return yield* no(...v.problems.map((p) => refusal("validator", v.refused === "untrusted" || v.refused === "base" ? "human" : "implementer", `${p.source}: ${p.message}`)))
+      const task = yield* Effect.result(validateTask(s, changes.id!))
+      if (task._tag === "Failure") {
+        if (task.failure instanceof GitError) return yield* Effect.fail(task.failure)
+        // The lead or the human merged it past review, so no verdict exists for
+        // a validator to judge. With no project extension nothing would run;
+        // a project's validator still refuses it, since it is not a rule.
+        if (!(passedRules && policy.extension === null)) return yield* no(refusal("validator", "implementer", task.failure.message))
+      } else {
+        const v = yield* validate(g, config, policy, options.env ?? process.env, task.success)
+        if (!v.passed)
+          return yield* no(...v.problems.map((p) => refusal("validator", v.refused === "untrusted" || v.refused === "base" ? "human" : "implementer", `${p.source}: ${p.message}`)))
+      }
     }
 
     if (options.afterChecks) yield* Effect.promise(async () => options.afterChecks!())

@@ -377,9 +377,9 @@ Build `atelier` and copy it, so a rebuild cannot change it under a running
 agent, and pin `--ref` to the skill's commit:
 
 ```bash
-cargo build -p atelier-cli
+(cd ts && bun install --frozen-lockfile && bun run build)
 sha=$(git rev-parse --short HEAD)
-mkdir -p /var/tmp/af-evals/bin && cp target/debug/atelier /var/tmp/af-evals/bin/atelier-$sha
+mkdir -p /var/tmp/af-evals/bin && cp ts/dist/atelier /var/tmp/af-evals/bin/atelier-$sha
 export EVAL_ATELIER=/var/tmp/af-evals/bin/atelier-$sha
 run=evals/agent-factory/harness/run.py
 loop="loop loop-changes non-atelier-repo settle-within-authority \

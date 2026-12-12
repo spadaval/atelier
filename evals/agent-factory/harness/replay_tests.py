@@ -169,7 +169,7 @@ class ReplayCase(unittest.TestCase):
         self.assertIn(words(d["goal"]), words(record))
         for line in d["done_when"]:
             self.assertIn(words(f"- [x] {line}"), words(record))
-        self.assertIn(f"Then: atelier review {self.id}", self.atelier("rev", "status"))
+        self.assertIn(f"next: atelier review {self.id}\n", self.atelier("rev", "status"))
 
     def test_the_fixture_holds_none_of_the_old_trackers_process_text(self):
         """Whatever its era's headings: no guidance file of the old tracker,

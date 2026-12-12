@@ -77,8 +77,7 @@ class GradeTest(loop.Fixture):
 
     def merged(self, thread, message):
         """Commit the backlog branch's records, merge it and go back to main."""
-        self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", message)
+        self.committed(message)
         self.atelier(thread, "merge")
         self.sh("git", "switch", "-q", "main")
 
@@ -140,15 +139,17 @@ class GradeTest(loop.Fixture):
         self.assertTrue(grade["pass"], grade["failed"])
         self.assertEqual(grade["facts"]["implementers"]["value"], ["lead"])
 
-    def test_the_lead_merging_it_unreviewed_as_trivial_is_reported(self):
+    def test_the_lead_merging_it_unreviewed_past_review_is_reported(self):
+        # This build has no `merge --trivial`: the mission's lead passes
+        # review with ATELIER_SKIP and a reason.
         self.lead()
         self.change("lead", ("--since",))
-        self.atelier("lead", "merge", "--trivial", "a flag that matches git; the tests cover it")
+        self.atelier("lead", "merge", skip="a flag that matches git; the tests cover it")
         self.sh("git", "switch", "-q", "main")
         grade = self.graded(reasons="fail")
         self.assertTrue(grade["pass"], grade["failed"])
         self.assertEqual(grade["facts"]["departures_recorded"]["value"], [
-            {"kind": "merged as trivial", "where": ID, "thread": "lead",
+            {"kind": "ATELIER_SKIP", "where": "merge", "thread": "lead",
              "reason": "a flag that matches git; the tests cover it"}])
 
     def test_the_lead_committing_the_flag_on_main_fails(self):
