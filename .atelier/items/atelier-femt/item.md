@@ -71,3 +71,16 @@ Commands run here: `bun run typecheck` and `bun test` in `ts/` gave 449 pass, 3 
 - The finishing stop's comment names the caller and reason of the request that finishes it, not the reason recorded by an earlier drop.
 - A plan that merges on the forge after the push and before the close, with its branch kept, leaves the drop on that branch. It then reads as an agreed mission's pending stop, and the answer is 500 saying so.
 - Before this change the Desk's clone took `remote get-url`, which had already applied `insteadOf`. It now takes the configured URL plus the served repository's local rewrites. Global rewrites apply as before, since the service runs as the same user.
+
+### Round 1
+
+Both findings held.
+
+- 1-7avh.1: the command that finishes a stop now quotes the branch and comment each as one single-quoted POSIX word (`ghCloseCommand` in `act.ts`). In "the command that finishes a stop" (`stop-forge.test.ts`), the reason has `$HOME`, `$(...)`, double and single quotes, a backslash and a tab. The test runs the printed command through `sh -c` with a stand-in `gh` and checks that the exact comment arrives as one argument.
+- 1-7avh.2: the push now runs with `unattended()` (`GIT_TERMINAL_PROMPT=0`, and `GIT_SSH_COMMAND` set to `ssh -o BatchMode=yes` unless the environment names its own). "the push runs unattended" pushes to an `ext::` remote whose helper records its environment, with and without a `GIT_SSH_COMMAND` given.
+- Both are new guards in `controls.ts`, and removing either one fails a test.
+
+### Responses
+
+- 1-7avh.1: fixed in 4005d915f06c6054aa107478b50de50a2f30f0dc
+- 1-7avh.2: fixed in 4005d915f06c6054aa107478b50de50a2f30f0dc
