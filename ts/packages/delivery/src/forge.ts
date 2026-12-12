@@ -121,6 +121,31 @@ export function fetchBranch(git: Git, remote: string, branch: string): Effect.Ef
   return git.exec(["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]).pipe(Effect.map((r) => (r.code === 0 ? null : r.stderr.trim() || `git fetch exited ${r.code}`)))
 }
 
+/**
+ * Brings this clone's tracking copy of each named branch to what `remote`
+ * holds now, by name and never by pattern: fetched where the remote has the
+ * branch, and the tracking ref removed where it has none. Nothing on the
+ * remote changes. The error's text when the remote cannot be read.
+ */
+export function fetchBranches(git: Git, remote: string, branches: readonly string[]): Effect.Effect<string | null, GitError> {
+  return Effect.gen(function* () {
+    if (!branches.length) return null
+    const listed = yield* git.exec(["ls-remote", "--heads", remote, ...branches.map((b) => `refs/heads/${b}`)])
+    if (listed.code !== 0) return listed.stderr.trim() || `git ls-remote exited ${listed.code}`
+    const there = new Set(
+      new TextDecoder()
+        .decode(listed.stdout)
+        .split("\n")
+        .map((l) => l.split("\t")[1] ?? ""),
+    )
+    const present = branches.filter((b) => there.has(`refs/heads/${b}`))
+    for (const b of branches) if (!present.includes(b)) yield* git.exec(["update-ref", "-d", `refs/remotes/${remote}/${b}`])
+    if (!present.length) return null
+    const r = yield* git.exec(["fetch", "--quiet", "--no-tags", remote, ...present.map((b) => `+refs/heads/${b}:refs/remotes/${remote}/${b}`)])
+    return r.code === 0 ? null : r.stderr.trim() || `git fetch exited ${r.code}`
+  })
+}
+
 // ------------------------------------------------------------------ CI
 
 /** Where CI stands for one head. */
