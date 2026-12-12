@@ -222,7 +222,11 @@ answered it has `Answer by <thread>: <answer>`, and then, for a finding,
 `Outcome: defer` or `Outcome: no action`, which settles that finding: it is
 no longer open, and with `defer` it is deferred. An `Outcome:` without a
 `Finding:` and an answer is refused. An unanswered entry waits on nothing.
-No command writes an entry, and since atelier-v958 neither does the Desk.
+No Rust command writes an entry, and since atelier-v958 neither does the
+Rust Desk. In the TypeScript replacement, core's `answerQuestion`
+(atelier-r56m) writes one, with no finding and no outcome, for the human's
+answer to an item labelled `needs-human`, and removes the label in the same
+commit; the TypeScript Desk records it from the item's page.
 
 ### `missions/<id>/mission.md`
 

@@ -3,10 +3,11 @@ import type { ActionResponse } from "../api/ActionResponse";
 import type { ApiError } from "../api/ApiError";
 import type { SessionRequest } from "../api/SessionRequest";
 import type { SessionResponse } from "../api/SessionResponse";
+import type { AnswerAction } from "../served";
 import type { AuthorizeAction } from "./goAhead";
 
-/** What `POST /api/action` takes: the stop both services know, and the go-ahead only the TypeScript service takes. */
-export type DeskAction = ActionRequest | ({ action: "authorize" } & AuthorizeAction);
+/** What `POST /api/action` takes: the stop both services know, and the go-ahead and the answer only the TypeScript service takes. */
+export type DeskAction = ActionRequest | ({ action: "authorize" } & AuthorizeAction) | ({ action: "answer" } & AnswerAction);
 
 /** The header the server requires on an action or a session; a page of another site cannot send it. */
 export const APP_HEADER = "x-atelier-desk";
@@ -18,6 +19,11 @@ export function stopRequest(repo: string, mission: string, reason: string): Acti
 /** The human's go-ahead for the plan at `commit`, the commit the page showed them. */
 export function authorizeRequest(repo: string, mission: string, commit: string, direction: string): DeskAction {
   return { action: "authorize", repo, id: mission, commit, direction };
+}
+
+/** The human's answer to an item that waits on them, in their own words on one line. */
+export function answerRequest(repo: string, item: string, words: string): DeskAction {
+  return { action: "answer", repo, id: item, words };
 }
 
 export function sessionRequest(repo: string, mission: string): SessionRequest {

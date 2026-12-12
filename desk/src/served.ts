@@ -94,6 +94,15 @@ export type MissionPageServed = {
   can_authorize?: boolean;
 };
 
+/** `POST /api/action` with `action: "answer"`, which only this service takes: the human's answer to an item labelled needs-human, in one line (atelier-r56m). */
+export type AnswerAction = { repo: string; id: string; words: string };
+
+/** The served additions to an item's page. */
+export type ItemPageServed = {
+  /** Whether the Desk can record the human's answer from the page: the item waits on them and the Desk can publish to the forge (atelier-r56m). */
+  can_answer?: boolean;
+};
+
 export type ServedItemRow = ItemRow & ItemRowServed;
 export type ServedMissionRow = MissionRow & MissionRowServed;
 export type ServedPlanStanding = PlanStanding & PlanStandingServed;

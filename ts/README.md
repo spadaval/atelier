@@ -427,6 +427,39 @@ commit. `relayed by` names the thread that recorded it on the human's explicit
 direction, and is absent when the human ran the command. A thread cannot name
 itself as `<whom>`, and a thread that reviewed the plan cannot record one.
 
+### The answer record
+
+`answerQuestion(session, id, words, { from?, onto? })` (`answer` in the
+item's checklist; `answer` alone names a finding's answer in
+`findings.ts`) records the human's answer to an item labelled
+`needs-human` that is not finished. It adds an entry to the item's
+`## Decisions`, the section the removed `escalate` wrote, which both the
+TypeScript and the Rust readers read, and removes the label from `labels`,
+in one commit:
+
+```
+## Decisions
+
+### <date>: <the item's title>
+
+Answer by <whom>: <their words>
+Relayed by <thread>
+```
+
+The human (`human`) records it under the name `from` gives, `human` by
+default, with no `Relayed by` line; the Desk names its configured caller.
+A thread records it only to relay the human's words, naming them with
+`from`, and the entry names it on `Relayed by`, a line both readers pass
+over. A thread naming no one, or itself, is refused: it would answer as
+itself. It is written where `set` writes: the item's own branch when that
+is the checkout's, else `onto` or `backlog/answer-<id>`, which changes a
+started item's base copy. It is refused for words or a name that are not
+one line (a name with `: ` would not read back), an item not found,
+finished or not labelled `needs-human`, on the branch it would be written
+on too, so a second answer on the same branch is refused. An earlier
+Decisions entry is kept. The item is then open like any other: it no
+longer waits on the human once that branch lands.
+
 ### The lead's override
 
 The lead of the work's mission, or the human (`--thread human`), passes the
@@ -876,8 +909,8 @@ between its commit and its push.
 
 ### The human's actions
 
-`POST /api/action` (`src/act.ts`, atelier-c63p) takes a stop and a
-go-ahead. [On the TypeScript
+`POST /api/action` (`src/act.ts`, atelier-c63p and atelier-r56m) takes a
+stop, a go-ahead and an answer. [On the TypeScript
 service](../docs/architecture/desk.md#on-the-typescript-service) gives the
 requests, the answers and what each writes. In short:
 
@@ -889,19 +922,24 @@ requests, the answers and what each writes. In short:
   past it. A proposed plan's page carries `can_authorize`, and its own plan
   change's served standing (atelier-uzmq) carries the `head` the go-ahead
   would be for, beside where its go-ahead stands and what it still owes.
+- `answer` records the human's answer to an item labelled `needs-human`
+  with core's `answerQuestion` (The answer record, above) on
+  `backlog/answer-<id>`, whose landing is delivery's. An item's page
+  carries `can_answer` where the item waits on the human and the service
+  can publish.
 - Each runs in the Desk's own clone, fetched from the forge first, never in
   a served checkout, and is published through `ForgeWrites` (`src/forge.ts`):
   a push without force, and for a stopped plan its pull request closed.
   `GitHubForge` has no writes until atelier-femt, so the service refuses
-  both actions, changing nothing, and the page offers neither.
-- The Desk's sessions run as core's `human`; a go-ahead names the
-  configured `caller` as whose direction it is, with no relay. No identity
+  every action, changing nothing, and the pages offer none.
+- The Desk's sessions run as core's `human`; a go-ahead or an answer names
+  the configured `caller` as whose it is, with no relay. No identity
   is read from a request.
 - Actions run one at a time. A refusal changes nothing.
 
 On a single-user host, any local process that can reach the Desk on
 loopback, or run the CLI with `--thread human`, can record the human's
-go-ahead or a stop. The header and Origin checks keep out browsers and
+go-ahead, answer or stop. The header and Origin checks keep out browsers and
 other sites, not local agents. Whether these need a confirmation such a
 process cannot produce is the human's decision, atelier-kmb9.
 
@@ -934,8 +972,9 @@ Where it differs from the Rust service on purpose:
   forge writes it is always false, and `stop_commands` still say how to
   stop a mission by hand.
 - A refused action's answer also carries core's `conditions`, a proposed
-  plan's page `can_authorize`, and a plan change's standing the `head` its
-  go-ahead would be for; the Rust service gives none of these.
+  plan's page `can_authorize`, an item's page `can_answer`, and a plan
+  change's standing the `head` its go-ahead would be for; the Rust service
+  gives none of these.
 - An item's `ready` is null, and an item review's post-approval comparison
   (`changed_since`, `comparison_conflicts`, `comparison_error`) is not
   made, since core has no such comparison yet.

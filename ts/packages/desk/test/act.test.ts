@@ -11,6 +11,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { Fixture, reviewText } from "../../core/test/fixture.ts"
+import { rustCheck } from "../../core/test/harness.ts"
 import { cloneDir } from "../src/act.ts"
 import { parseConfig } from "../src/config.ts"
 import type { Forge, ForgeWrites } from "../src/forge.ts"
@@ -457,5 +458,142 @@ describe("only the app acts, with a well-formed request", () => {
     expect((await post(d, { ...stopOf(repo), repo: "elsewhere" })).status).toBe(404)
     expect((await post(d, { ...stopOf(repo), repo: `../${repo}` })).status).toBe(404)
     expect(snapshot(f, bare)).toBe(before)
+  })
+})
+
+/** `served()` with item t-h1 waiting on the human, t-h2 done though still labelled, pushed and fetched. */
+function servedQuestion() {
+  const s = served()
+  s.f.item("t-h1", { title: "Pick a name", labels: ["needs-human"] }).item("t-h2", { status: "done", labels: ["needs-human"] }).commit("Ask")
+  s.f.git("push", "-q", "origin", "master")
+  s.f.git("fetch", "-q", "origin")
+  return s
+}
+
+async function itemPage(d: Desk, repo: string, id: string): Promise<any> {
+  const r = await d.handle(new Request(`http://localhost/api/repos/${repo}/items/${id}`, { headers: new Headers({ host: "localhost:3780" }) }))
+  return r.json()
+}
+
+const itemOn = (bare: string, branch: string, id: string) => sh(bare, "show", `${branch}:.atelier/items/${id}/item.md`)
+
+describe("the answer", () => {
+  test("the human's answer is a Decisions entry under the configured caller, with the label removed in the same commit, pushed on a backlog branch", async () => {
+    const { f, bare } = servedQuestion()
+    const { d, state } = desk(f.dir, { caller: "ada" })
+    const repo = basename(f.dir)
+    expect((await itemPage(d, repo, "t-h1")).can_answer).toBe(true)
+    const base = sh(bare, "rev-parse", "master")
+    const before = { head: f.git("rev-parse", "HEAD"), heads: f.git("for-each-ref", "refs/heads"), status: f.git("status", "--porcelain", "--untracked-files=all") }
+
+    const r = await post(d, { action: "answer", repo, id: "t-h1", words: "Call it Loom." })
+    expect(r.status).toBe(200)
+    expect(r.body.result).toBe("done")
+    expect(r.body.paths).toEqual([".atelier/items/t-h1/item.md"])
+    expect(r.body.text).toContain("Pushed backlog/answer-t-h1 to origin.")
+    const tip = sh(bare, "rev-parse", "backlog/answer-t-h1")
+    expect(r.body.commit).toBe(tip)
+    expect(sh(bare, "rev-parse", "backlog/answer-t-h1^")).toBe(base)
+    expect(sh(bare, "rev-parse", "master")).toBe(base)
+    const record = itemOn(bare, "backlog/answer-t-h1", "t-h1")
+    expect(record).toContain("labels: []")
+    expect(record).toMatch(/\n## Decisions\n\n### \d{4}-\d\d-\d\d: Pick a name\n\nAnswer by ada: Call it Loom\.$/)
+    expect(record).not.toContain("Relayed by")
+
+    // Written in the Desk's own clone, never in the served checkout.
+    expect(sh(cloneDir(state, repo), "rev-parse", "refs/heads/backlog/answer-t-h1")).toBe(tip)
+    expect(f.git("rev-parse", "HEAD")).toBe(before.head)
+    expect(f.git("for-each-ref", "refs/heads")).toBe(before.heads)
+    expect(f.git("status", "--porcelain", "--untracked-files=all")).toBe(before.status)
+
+    // The base still asks until that branch lands; a second answer is refused by core, on the branch as the forge has it.
+    const again = await post(d, { action: "answer", repo, id: "t-h1", words: "No, Weft." })
+    expect(again.body.result).toBe("refused")
+    expect(again.body.conditions).toEqual([expect.objectContaining({ kind: "refused", reason: "wrong status", message: "t-h1 is not labelled needs-human on backlog/answer-t-h1: its question is answered there already" })])
+    expect(again.body.rules).toEqual([again.body.conditions[0].message])
+    expect(sh(bare, "rev-parse", "backlog/answer-t-h1")).toBe(tip)
+    // The branch as the forge has it reads in the Rust tool too, where ATELIER_BASELINE names one.
+    await rustCheck(f, ["origin/backlog/answer-t-h1"])
+  })
+
+  test("an answer the forge's branch moved past between the fetch and the push is refused by the push, and the forge keeps the other commit", async () => {
+    const { f, bare } = servedQuestion()
+    const other = elsewhere(bare)
+    let moved = ""
+    const { d } = desk(f.dir, {
+      beforeWrite: async () => {
+        sh(other, "checkout", "-q", "-b", "backlog/answer-t-h1", "origin/master")
+        sh(other, "commit", "-q", "--allow-empty", "-m", "Someone else's change")
+        sh(other, "push", "-q", "origin", "backlog/answer-t-h1")
+        moved = sh(other, "rev-parse", "HEAD")
+      },
+    })
+    const r = await post(d, { action: "answer", repo: basename(f.dir), id: "t-h1", words: "Yes." })
+    expect(r.status).toBe(500)
+    expect(r.body.error).toContain("was not pushed, so nothing is published")
+    expect(sh(bare, "rev-parse", "backlog/answer-t-h1")).toBe(moved)
+  })
+
+  const cases: [string, (repo: string) => unknown, string, { writes?: null }?][] = [
+    ["empty words", (repo) => ({ action: "answer", repo, id: "t-h1", words: " " }), "An answer needs your words, on one line"],
+    ["words of two lines", (repo) => ({ action: "answer", repo, id: "t-h1", words: "Yes.\nNo." }), "An answer needs your words, on one line"],
+    ["an unknown item", (repo) => ({ action: "answer", repo, id: "t-zz", words: "Yes." }), "No item t-zz"],
+    ["a mission, not an item", (repo) => ({ action: "answer", repo, id: "t-m1", words: "Yes." }), "No item t-m1"],
+    ["an item not labelled needs-human", (repo) => ({ action: "answer", repo, id: "t-a1", words: "Yes." }), "t-a1 does not wait on you: it is open and not labelled needs-human"],
+    ["a finished item", (repo) => ({ action: "answer", repo, id: "t-h2", words: "Yes." }), "t-h2 does not wait on you: it is done and finished"],
+    ["no forge writes", (repo) => ({ action: "answer", repo, id: "t-h1", words: "Yes." }), "atelier-femt", { writes: null }],
+  ]
+  for (const [what, body, says, o = {}] of cases)
+    test(`${what} is refused, changing nothing`, async () => {
+      const { f, bare } = servedQuestion()
+      const { d } = desk(f.dir, o.writes === null ? { writes: null } : {})
+      const before = snapshot(f, bare)
+      const r = await post(d, body(basename(f.dir)))
+      expect(r.status).toBe(200)
+      expect(r.body.result).toBe("refused")
+      expect(r.body.text).toContain(says)
+      expect(snapshot(f, bare)).toBe(before)
+    })
+
+  test("a repository with no forge remote is refused", async () => {
+    const f = new Fixture()
+    cleanup.push(() => f.dispose())
+    f.item("t-h1", { labels: ["needs-human"] }).commit("Ask")
+    const { d } = desk(f.dir)
+    const heads = f.git("for-each-ref")
+    const r = await post(d, { action: "answer", repo: basename(f.dir), id: "t-h1", words: "Yes." })
+    expect(r.body.result).toBe("refused")
+    expect(r.body.text).toContain("names no forge remote")
+    expect(f.git("for-each-ref")).toBe(heads)
+    expect((await itemPage(d, basename(f.dir), "t-h1")).can_answer).toBe(false)
+  })
+
+  test("the page offers the answer only for an item that waits on the human, where the Desk can publish", async () => {
+    const { f } = servedQuestion()
+    const repo = basename(f.dir)
+    const { d } = desk(f.dir)
+    expect((await itemPage(d, repo, "t-a1")).can_answer).toBe(false)
+    expect((await itemPage(d, repo, "t-h2")).can_answer).toBe(false)
+    const { d: unpublishing } = desk(f.dir, { writes: null })
+    expect((await itemPage(unpublishing, repo, "t-h1")).can_answer).toBe(false)
+  })
+
+  test("only the app answers, with a well-formed request", async () => {
+    const { f, bare } = servedQuestion()
+    const { d } = desk(f.dir)
+    const repo = basename(f.dir)
+    const body = { action: "answer", repo, id: "t-h1", words: "Yes." }
+    const before = snapshot(f, bare)
+    expect((await post(d, body, { "content-type": "application/json" })).status).toBe(403)
+    expect((await post(d, body, { [APP_HEADER]: "1", "content-type": "application/json", origin: "https://evil.example" })).status).toBe(403)
+    expect((await post(d, body, { [APP_HEADER]: "1" }, "GET")).status).toBe(405)
+    expect((await post(d, body, { [APP_HEADER]: "1", "content-type": "application/json" }, "PUT")).status).toBe(405)
+    expect((await post(d, { ...body, from: "ada" })).status).toBe(422)
+    expect((await post(d, { ...body, caller: "human" })).status).toBe(422)
+    expect((await post(d, { action: "answer", repo, id: "t-h1" })).status).toBe(422)
+    expect((await post(d, { ...body, id: "--upload-pack=x" })).status).toBe(400)
+    expect((await post(d, { ...body, repo: "elsewhere" })).status).toBe(404)
+    expect(snapshot(f, bare)).toBe(before)
+    expect((await post(d, body, { [APP_HEADER]: "1", "content-type": "application/json", origin: "http://localhost:5173" })).body.result).toBe("done")
   })
 })

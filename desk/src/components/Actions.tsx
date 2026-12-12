@@ -1,9 +1,9 @@
-import { CircleCheck, MessagesSquare, OctagonX, ThumbsUp, TriangleAlert } from "lucide-react";
+import { CircleCheck, MessageSquareReply, MessagesSquare, OctagonX, ThumbsUp, TriangleAlert } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import type { ActionResponse } from "../api/ActionResponse";
 import type { MissionPage } from "../api/MissionPage";
 import type { SessionResponse } from "../api/SessionResponse";
-import { action, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
+import { action, answerRequest, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
 import { goAheadView, offersGoAhead, planStanding, type GoAheadForm, type GoAheadPage } from "../lib/goAhead";
 import { reloadAll } from "../lib/api";
 import { proposalWords } from "../lib/plan";
@@ -283,6 +283,72 @@ export function GoAheadControl({ repo, page }: { repo: string; page: GoAheadPage
         done={(text, commit) => (
           <>
             <b>Your go-ahead is recorded{commit ? ` as ${shortCommit(commit)}` : ""}.</b>
+            <p className="action-text">{text}</p>
+          </>
+        )}
+      />
+    </div>
+  );
+}
+
+/**
+ * The human's answer to an item labelled needs-human. Where the service can
+ * record one (`can_answer`, the TypeScript service only), the Desk writes it
+ * into the item's Decisions with the human's name, removes the label on a
+ * backlog branch and pushes that branch; the item stops waiting on them once
+ * it merges. A page from the Rust service serves no `can_answer`, and shows
+ * nothing here.
+ */
+export function AnswerControl({ repo, item, canAnswer }: { repo: string; item: string; canAnswer: boolean }) {
+  const [sent, setSent] = useState<Sent<ActionResponse>>({ state: "idle" });
+  const [words, setWords] = useState("");
+  const id = useId();
+  const answered = sent.state === "answered" && sent.response.result === "done";
+  if (!canAnswer && sent.state === "idle") return null;
+  const sending = sent.state === "sending";
+  const send = async () => {
+    setSent({ state: "sending" });
+    const result = await action(answerRequest(repo, item, words.trim()));
+    if (succeeded(result)) await reloadAll();
+    setSent(result);
+  };
+  return (
+    <div className="go-note" data-testid="answer">
+      {!answered && canAnswer && (sent.state === "idle" || sent.state === "failed" || sent.state === "answered") ? (
+        <div className="row action-bar">
+          <button type="button" className="btn" onClick={() => setSent({ state: "confirming" })}>
+            <MessageSquareReply size={14} aria-hidden /> Answer this question
+          </button>
+        </div>
+      ) : null}
+      {sent.state === "confirming" || sending ? (
+        <form
+          className="answer-form"
+          aria-label="Answer this question"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (words.trim() !== "" && !sending) void send();
+          }}
+        >
+          <label htmlFor={`${id}-words`}>Your answer, in one line. It is written into the item's Decisions with your name.</label>
+          <input id={`${id}-words`} className="field" type="text" autoFocus value={words} disabled={sending} onChange={(event) => setWords(event.target.value)} />
+          <p className="muted">The Desk removes the needs-human label on a backlog branch and pushes it. The item stops waiting on you once that branch merges.</p>
+          <div className="row">
+            <button type="submit" className="btn primary" disabled={words.trim() === "" || sending}>
+              {sending ? "Recording…" : "Yes, record it"}
+            </button>
+            <button type="button" className="btn ghost" disabled={sending} onClick={() => setSent({ state: "idle" })}>
+              Not yet
+            </button>
+          </div>
+        </form>
+      ) : null}
+      <ActionOutcome
+        sent={sent}
+        refusedTitle="The answer was refused."
+        done={(text, commit) => (
+          <>
+            <b>Your answer is recorded{commit ? ` as ${shortCommit(commit)}` : ""}.</b>
             <p className="action-text">{text}</p>
           </>
         )}

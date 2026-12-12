@@ -1,18 +1,19 @@
 // The human's actions from the Desk (`POST /api/action`): the stop of a
-// mission and the go-ahead for a proposed plan. Each runs `@atelier/core`'s
-// own operation (`drop`, `recordGoAhead`) in the Desk's own clone of the
+// mission, the go-ahead for a proposed plan and the answer to an item that
+// waits on the human. Each runs `@atelier/core`'s own operation (`drop`,
+// `recordGoAhead`, `answerQuestion`) in the Desk's own clone of the
 // served repository, never in a served checkout, then publishes the commit
 // through the forge's writes (`ForgeWrites`). The served repository is only
 // read and fetched.
 //
 // The Desk acts for the human. Its sessions run as core's `human`, the
-// identity core gives the human's authority, and a go-ahead names the
-// configured `caller` as whose direction it records, with no relay. No
+// identity core gives the human's authority, and a go-ahead or an answer
+// names the configured `caller` as whose it is, with no relay. No
 // identity is read from a request. A request reaches this module only from
 // the Desk's own app (the header and Origin checks in server.ts); on a
 // single-user host those checks keep out browsers and other sites, not a
 // local process that can reach loopback (atelier-kmb9).
-import { type Condition, type Done, HUMAN, Refused, WriteRefused, authorizePlan, drop, openSession, recordBranch, recordGoAhead, type Session, unagreed } from "@atelier/core"
+import { type Condition, type Done, HUMAN, Refused, WriteRefused, answerQuestion, authorizePlan, drop, openSession, recordBranch, recordGoAhead, type Session, unagreed, waitsOnHuman } from "@atelier/core"
 import { Effect } from "effect"
 import { existsSync, mkdirSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -22,7 +23,7 @@ import { bounded, type ForgeWrites } from "./forge.ts"
 const GIT_LIMIT = 120_000
 
 /** A request the Desk's app sends to `POST /api/action`. */
-export type ActionBody = Api.ActionRequest | ({ action: "authorize" } & Api.AuthorizeAction)
+export type ActionBody = Api.ActionRequest | ({ action: "authorize" } & Api.AuthorizeAction) | ({ action: "answer" } & Api.AnswerAction)
 
 /** What an action answers: the app's `ActionResponse`, and on a refusal core's conditions, whole. */
 export type ActionAnswer = Api.ActionResponse | (Extract<Api.ActionResponse, { result: "refused" }> & { conditions: readonly Condition[] })
@@ -33,6 +34,7 @@ export class Malformed extends Error {}
 const FIELDS: Record<string, readonly string[]> = {
   stop: ["action", "repo", "id", "reason"],
   authorize: ["action", "repo", "id", "commit", "direction"],
+  answer: ["action", "repo", "id", "words"],
 }
 
 /** `value` as an action request, or `Malformed` naming what is wrong: an unknown action, a missing or extra field, or a field that is not a string. */
@@ -62,7 +64,7 @@ export interface Acting {
   readonly name: string
   /** The Desk's state directory; its clones are under `work-next/`. */
   readonly state: string
-  /** The configured caller: whose direction a go-ahead records. */
+  /** The configured caller: whose direction a go-ahead records, and whose answer. */
   readonly caller: string
   /** The forge remote the served repository's base names. */
   readonly remote: string | null
@@ -252,6 +254,37 @@ export async function authorize(at: Acting, id: string, commit: string, directio
   const after = await run(openSession(clone, HUMAN).pipe(Effect.flatMap((x) => authorizePlan(x, id))))
   const owed = after.ok ? after.value.conditions.map((c) => `- ${c.message}`) : []
   return { ...answer, text: answer.text + (owed.length ? `Still owed before it can merge:\n${owed.join("\n")}\n` : "Nothing else is owed: the plan is authorized.\n") }
+}
+
+/**
+ * Records the human's answer to item `id`, which waits on them, with core's
+ * `answerQuestion` under the configured caller, on the backlog branch
+ * `backlog/answer-<id>` as the forge has it, then pushes that branch for
+ * delivery to land. Refused, changing nothing, when the words are not one
+ * line, the item is not found, finished or not labelled `needs-human` as
+ * this Desk read it or as the forge has it now, or the repository names no
+ * forge remote.
+ */
+export async function answer(at: Acting, id: string, words: string): Promise<ActionAnswer> {
+  if (!oneLine(words)) return refused("An answer needs your words, on one line. Nothing changed.")
+  const i = at.session.work.item(id)
+  if (!i) return refused(`No item ${id} is found on the base or on a branch. Nothing changed.`)
+  if (!waitsOnHuman(i.dir.item)) return refused(`${id} does not wait on you: it is ${i.dir.item.status.replace("_", " ")} and ${i.dir.item.labels.includes("needs-human") ? "finished" : "not labelled needs-human"}. Nothing changed.`)
+  const remote = at.remote
+  if (!remote) return refused(`This repository names no forge remote, so the Desk cannot publish an answer to ${id}. Nothing changed.`, "Answer it in the thread that asked, or record it in a checkout of the repository.")
+  const blocked = unpublished(at)
+  if (blocked) return blocked
+  const config = at.session.view.config
+  const clone = await prepareClone(at, remote, config.baseBranch)
+  const target = `${config.branchPrefix}backlog/answer-${id}`
+  await trackForge(clone, remote, target)
+  await at.beforeWrite?.(clone)
+  const opened = await run(openSession(clone, HUMAN))
+  if (!opened.ok) return answerFor(opened.error)
+  // Core checks the item again as the forge has it: answered there already, finished or no longer waiting is its refusal.
+  const recorded = await run(answerQuestion(opened.value, id, words, { from: at.caller, onto: target }))
+  if (!recorded.ok) return answerFor(recorded.error)
+  return publish(at, clone, remote, recorded.value, null)
 }
 
 /** A refusal when `caller` reviewed mission `m`'s plan, which a go-ahead it records would then cover. */

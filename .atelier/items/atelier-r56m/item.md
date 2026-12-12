@@ -23,11 +23,61 @@ Let the human answer an item labelled `needs-human` from the Desk, so their answ
 
 ## Done when
 
-- [ ] A core `answer(session, id, words)` operation writes the human's answer to a needs-human item as a Decisions entry that both the TypeScript and the Rust readers accept, and removes the `needs-human` label in the same commit, on a branch that will merge. It is refused for an item that is not labelled `needs-human` or is finished, for empty or multi-line words, and for a caller other than the human.
-- [ ] `POST /api/action` with `action: answer` calls it in the Desk's own clone under the configured caller, as atelier-c63p's go-ahead does, and the Desk's item page offers the control when the service can act.
-- [ ] The same authority tests as the go-ahead, each with a control that fails when its guard is removed: a missing app header, a foreign `Origin`, the wrong method, an unknown repository or record, an item in the wrong state, a moved branch, and core's `Refused` passed through with its conditions.
-- [ ] `docs/architecture/desk.md` and `ts/README.md` describe the action and the record it writes.
+- [x] A core `answer(session, id, words)` operation writes the human's answer to a needs-human item as a Decisions entry that both the TypeScript and the Rust readers accept, and removes the `needs-human` label in the same commit, on a branch that will merge. It is refused for an item that is not labelled `needs-human` or is finished, for empty or multi-line words, and for a caller other than the human.
+- [x] `POST /api/action` with `action: answer` calls it in the Desk's own clone under the configured caller, as atelier-c63p's go-ahead does, and the Desk's item page offers the control when the service can act.
+- [x] The same authority tests as the go-ahead, each with a control that fails when its guard is removed: a missing app header, a foreign `Origin`, the wrong method, an unknown repository or record, an item in the wrong state, a moved branch, and core's `Refused` passed through with its conditions.
+- [x] `docs/architecture/desk.md` and `ts/README.md` describe the action and the record it writes.
 
 ## Scope
 
 The TypeScript service, `@atelier/core` and the Desk app. The Rust service stays as it is until atelier-k2if.
+
+## Report
+
+The human can now answer an item labelled `needs-human` from its page in the TypeScript Desk. Core's new `answerQuestion` writes the answer as a `## Decisions` entry and removes the label in the same commit. The Desk runs it in its own clone and pushes `backlog/answer-<id>`. As with the stop and the go-ahead, the installed `GitHubForge` has no writes until atelier-femt, so on a real host the action is refused and the page does not offer it.
+
+### What changed
+
+- `ts/packages/core/src/planning.ts`: `answerQuestion(session, id, words, { from?, onto? })`, next to `set`, whose branch choice it shares. It is called `answerQuestion` and not `answer`, because `@atelier/core` already exports `answer` (a finding's answer, `findings.ts`). The entry is `### <date>: <item title>` then `Answer by <whom>: <words>`, which is the shape `parseDecisions` (TS) and `records::body::decisions` (Rust) read. The entry is read back before the commit.
+- `ts/packages/desk/src/act.ts`: the `answer` action (`{action, repo, id, words}`). It runs under core's `human`, with the configured caller as `from`, on `backlog/answer-<id>` as the forge has that branch.
+- `ts/packages/desk/src/server.ts`: routes the action, and the item page sets `can_answer` for an item that waits on the human where the service can publish.
+- `desk/src/served.ts` (`AnswerAction`, `ItemPageServed`), `desk/src/lib/actions.ts` (`answerRequest`), `desk/src/components/Actions.tsx` (`AnswerControl`) and `desk/src/pages/Item.tsx`: an answer form under the item's title. A page from the Rust service has no `can_answer` and shows nothing.
+- Docs: `docs/architecture/desk.md` (On the TypeScript service: the request, what `answer` writes, `can_answer`, a row in the table), `ts/README.md` (The answer record, The human's actions) and `docs/design.md`, whose "No command writes an entry" was no longer true.
+
+### Evidence for each line
+
+1. Core, `ts/packages/core/test/answer.test.ts`, with every branch checked by the Rust `atelier check` after each test (`checkAndDispose`):
+   - The human's answer is one commit on the base's tip, changing only `item.md`. The label is gone and other labels are kept. `parseDecisions` reads the entry back. The base still waits until the branch lands, and once it is merged the item does not.
+   - With no name the entry says `human`, and an earlier Decisions entry is kept.
+   - A thread with no name, or naming itself, is refused. A thread naming the human is recorded with `Relayed by <thread>`.
+   - Refused, changing no ref: empty or two-line words, a name with `: ` or two lines, an unknown item, an item not labelled (its message), a finished item (its message), and the base as the branch.
+   - A second answer on a branch where the label is already gone is refused.
+   - A started item's base copy is answered on a backlog branch, and the message says so.
+2. The Desk, `ts/packages/desk/test/act.test.ts`, describe "the answer":
+   - The action writes `Answer by ada: …` with no relay under `caller = "ada"`, pushes `backlog/answer-t-h1` on the forge's base and leaves the base alone. The commit is in `<state>/work-next/<repo>`, and the served checkout's HEAD, branches and status are unchanged.
+   - The pushed branch passes the Rust `atelier check` (`rustCheck` on `origin/backlog/answer-t-h1`).
+   - The page offers `can_answer` for a waiting item, and not for an item that is not labelled, a done item, a Desk with no forge writes, or a repository with no forge remote.
+3. Authority tests, each refusal checked to change neither the forge, the served refs nor the checkout:
+   - A missing header and a foreign `Origin` are 403. GET and PUT are 405.
+   - A `from` or `caller` field, or a missing `words`, is 422. A bad ID is 400. An unknown repository is 404.
+   - An unknown item, a mission ID, an item not labelled and a finished item are refused.
+   - Empty or two-line words, no forge writes and no forge remote are refused.
+   - A moved branch: a commit pushed to `backlog/answer-t-h1` between the fetch and the push makes the push fail (500), and the forge keeps the other commit.
+   - Core's `Refused` is passed through: a second answer is refused with core's `wrong status` condition whole, and `rules` holds its message.
+   - Negative controls: 8 new guards in `test/controls.ts`. Each was removed in turn against `act.test.ts` and caught. Core's 10 guards were checked the same way, ad hoc, against `answer.test.ts`, and all were caught.
+4. Docs: as listed above.
+
+Commands run here:
+
+- `bun run typecheck` and `bun test` from `ts/` with `ATELIER_BASELINE` set to a Rust 0.11.0 build: 427 pass, 0 fail.
+- `pnpm typecheck`, `pnpm test` (89 pass) and `pnpm build` in `desk/`.
+- Left to CI: the full `bun test/controls.ts` run (about 45 minutes here), `pnpm e2e`, the extension's Chrome run and the Rust jobs.
+
+### Choices and limits
+
+- Relay: the checklist says core refuses "a caller other than the human". The lead's brief also asks that an agent relaying the human's words be recorded as a relay, as the go-ahead is. Core does both. A thread that names no one, or names itself, is refused. A thread that names the human is recorded on a `Relayed by <thread>` line, which both readers pass over. The Desk never relays. No CLI command exposes `answerQuestion`, since none was asked for.
+- The question in the entry's heading is the item's title, because a needs-human item records no separate question. The date is the session's.
+- Until the backlog branch merges, the base still labels the item, so the page still offers the form. A second answer is then refused by core, on the branch as the forge has it.
+- Landing `backlog/answer-<id>` is delivery's, as with an agreed mission's stop. No pull request is opened for it.
+- On a single-user host, any local process that can reach the Desk can answer as the human, as with the go-ahead and the stop (atelier-kmb9).
+

@@ -9,7 +9,7 @@ import { openSession } from "@atelier/core"
 import { Effect } from "effect"
 import { existsSync, statSync } from "node:fs"
 import { join, normalize, sep } from "node:path"
-import { type ActionAnswer, type ActionBody, type Acting, Malformed, authorize, parseAction, stop } from "./act.ts"
+import { type ActionAnswer, type ActionBody, type Acting, Malformed, answer as answerItem, authorize, parseAction, stop } from "./act.ts"
 import type * as Api from "./api.ts"
 import { type Config, repositories, repository } from "./config.ts"
 import { Fetches, originIdentity, remoteOf } from "./fetch.ts"
@@ -324,7 +324,7 @@ export class Desk {
   /**
    * `POST /api/action` and `POST /api/sessions`: only from the Desk's own
    * app (its header, and an Origin, when there is one, this Desk answers
-   * to). An action is a stop or a go-ahead (act.ts), a session a planning
+   * to). An action is a stop, a go-ahead or an answer (act.ts), a session a planning
    * thread in T3 Code. Each is tracked from arrival, so `close` waits for it.
    */
   private async acting(request: Request, path: string): Promise<Response> {
@@ -346,7 +346,7 @@ export class Desk {
   }
 
   /**
-   * `POST /api/action`: a stop or a go-ahead (act.ts), run one at a time.
+   * `POST /api/action`: a stop, a go-ahead or an answer (act.ts), run one at a time.
    * A body that is not JSON is 400 (415 when not sent as JSON), one that is
    * not an action's shape 422, an ID that is not an ID 400 and an unknown
    * repository 404; a refusal is 200 with `result: "refused"`.
@@ -399,7 +399,7 @@ export class Desk {
       session: r.s,
       ...(this.options.beforeWrite ? { beforeWrite: this.options.beforeWrite } : {}),
     }
-    const answer = a.action === "stop" ? await stop(at, a.id, a.reason) : await authorize(at, a.id, a.commit, a.direction)
+    const answer = a.action === "stop" ? await stop(at, a.id, a.reason) : a.action === "answer" ? await answerItem(at, a.id, a.words) : await authorize(at, a.id, a.commit, a.direction)
     if (answer.result === "done" && at.remote) {
       // The served repository sees the push at once, so the page reads it.
       const { github } = this.remote(a.repo)
@@ -540,10 +540,10 @@ export class Desk {
     return found
   }
 
-  private async item(name: string, id: string): Promise<Api.ItemPage> {
+  private async item(name: string, id: string): Promise<Api.ItemPage & Api.ItemPageServed> {
     checkId(id)
     const dir = this.served(name)
-    const found = await this.read(name, dir, `item ${id}`, async (r) => ({ page: (await read.itemPage(r, id)) ?? null, own: r.s.view.config.branchPrefix + id, unread: read.problems(r, id) }))
+    const found = await this.read(name, dir, `item ${id}`, async (r) => ({ page: (await read.itemPage(r, id)) ?? null, own: r.s.view.config.branchPrefix + id, unread: read.problems(r, id), forge: r.s.view.config.forgeRemote }))
     if (found.unread) throw new Failure(500, found.unread)
     if (!found.page) throw missing(`No item ${id} is on the base or on a branch.`)
     const p = found.page
@@ -554,7 +554,8 @@ export class Desk {
     const ended = p.row.status === "done" || p.row.status === "dropped"
     const branch = p.row.branch?.name ?? (ended ? found.own : null)
     p.pull_request = branch ? this.pullRequest(name, branch) : null
-    return p
+    // The answer goes on a backlog branch the Desk makes, so only the forge's writes are needed.
+    return { ...p, can_answer: p.row.needs_human && !ended && this.canPublish(dir, found.forge, null) }
   }
 
   private async inbox(): Promise<Api.InboxResponse> {
