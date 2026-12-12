@@ -1,0 +1,51 @@
+#!/usr/bin/env bun
+// `atelier-desk-next --config <file>`: serves the Desk on the shared
+// TypeScript model until interrupted, from the same configuration file as
+// the Rust `atelier-desk`. It prints the line the extension's fixture reads,
+// `atelier-desk-next: built from <commit>, serving on http://<address>`.
+import { ConfigProblem, loadConfig } from "./config.ts"
+import { GitHubForge } from "./forge.ts"
+import { Desk, keepFetching } from "./server.ts"
+
+declare const ATELIER_DESK_BUILT_FROM: string | undefined
+
+/** The commit this service was built from: fixed at build time, else this source checkout's HEAD. */
+function builtFrom(): string {
+  if (typeof ATELIER_DESK_BUILT_FROM === "string") return ATELIER_DESK_BUILT_FROM
+  const r = Bun.spawnSync(["git", "-C", import.meta.dir, "rev-parse", "HEAD"], { stdout: "pipe", stderr: "ignore" })
+  return r.exitCode === 0 ? r.stdout.toString().trim() : "unknown"
+}
+
+const args = process.argv.slice(2)
+if (args.length !== 2 || args[0] !== "--config") {
+  console.error("usage: atelier-desk-next --config <file>")
+  process.exit(2)
+}
+let config
+try {
+  config = loadConfig(args[1]!)
+} catch (e) {
+  console.error(`atelier-desk-next: ${e instanceof ConfigProblem ? e.message : e instanceof Error ? e.message : String(e)}`)
+  process.exit(1)
+}
+const desk = new Desk(config, { forge: new GitHubForge(config.gh), builtFrom: builtFrom() })
+const servers = config.listen.map((at) => {
+  try {
+    return Bun.serve({ hostname: at.hostname, port: at.port, fetch: (request) => desk.handle(request) })
+  } catch (e) {
+    console.error(`atelier-desk-next: cannot listen on ${at.hostname}:${at.port}: ${e instanceof Error ? e.message : String(e)}`)
+    process.exit(1)
+  }
+})
+for (const s of servers) {
+  const host = s.hostname?.includes(":") ? `[${s.hostname}]` : s.hostname
+  console.error(`atelier-desk-next: built from ${desk.options.builtFrom}, serving on http://${host}:${s.port}`)
+}
+const stopFetching = keepFetching(desk)
+const stop = () => {
+  stopFetching()
+  for (const s of servers) s.stop(true)
+  process.exit(0)
+}
+process.on("SIGINT", stop)
+process.on("SIGTERM", stop)

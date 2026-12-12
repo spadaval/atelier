@@ -107,6 +107,9 @@ jobs:
         working-directory: ts
         env:
           ATELIER_BASELINE: ${{ github.workspace }}/target/debug/atelier
+      # Each guard of the Desk service makes a test fail when removed.
+      - run: bun test/controls.ts
+        working-directory: ts/packages/desk
       - run: bun run build
         working-directory: ts
       - run: ts/dist/atelier-next check --repo . --at HEAD
@@ -182,7 +185,9 @@ jobs:
   # against an atelier-desk and the Desk's app built from this commit,
   # serving a repository the tests write. A change to the Desk that breaks
   # the extension fails here. Its release script's test runs here too, since
-  # that test builds the extension's bundle.
+  # that test builds the extension's bundle. The tests run twice: against
+  # the Rust atelier-desk, and against the TypeScript service in
+  # ts/packages/desk (atelier-desk-next), which replaces it at atelier-k2if.
   extension:
     needs: changes
     if: needs.changes.outputs.extension == 'true'
@@ -219,3 +224,15 @@ jobs:
       - run: node t3-extension/run-tests.mjs
         env:
           BROWSER: /usr/bin/google-chrome
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: ts/.bun-version
+      - run: bun install --frozen-lockfile
+        working-directory: ts
+      - run: bun run --cwd packages/desk build
+        working-directory: ts
+      - name: The extension's tests against atelier-desk-next
+        run: node t3-extension/run-tests.mjs
+        env:
+          BROWSER: /usr/bin/google-chrome
+          ATELIER_DESK: ${{ github.workspace }}/ts/dist/atelier-desk-next

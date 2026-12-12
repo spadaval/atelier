@@ -1,0 +1,321 @@
+// Contract tests: the Desk service over real Git repositories built from
+// scratch, with a forge that answers from memory. Each refusal has a test
+// that fails when its guard is removed.
+import { afterEach, describe, expect, test } from "bun:test"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { basename, join } from "node:path"
+import { Fixture } from "../../core/test/fixture.ts"
+import { parseConfig } from "../src/config.ts"
+import type { Forge } from "../src/forge.ts"
+import { APP_HEADER, Desk } from "../src/server.ts"
+
+const cleanup: (() => void)[] = []
+afterEach(() => {
+  for (const c of cleanup.splice(0)) c()
+})
+
+function fixture(): Fixture {
+  const f = new Fixture()
+  cleanup.push(() => f.dispose())
+  return f
+}
+
+const forge: Forge = { listPullRequests: async () => [], checks: async () => [] }
+
+function desk(dirs: string[], extra: Record<string, unknown> = {}): Desk {
+  return new Desk(parseConfig({ caller: "human", repos: dirs, fetch_seconds: 0, ...extra }, "/nowhere/desk.toml"), { forge, builtFrom: "test" })
+}
+
+async function get(d: Desk, path: string, init: RequestInit & { host?: string } = {}): Promise<{ status: number; body: any; headers: Headers }> {
+  const headers = new Headers(init.headers)
+  if (!headers.has("host")) headers.set("host", init.host ?? "localhost:3780")
+  const r = await d.handle(new Request(`http://localhost${path}`, { ...init, headers }))
+  const text = await r.text()
+  let body: unknown = text
+  try {
+    body = JSON.parse(text)
+  } catch {}
+  return { status: r.status, body, headers: r.headers }
+}
+
+const name = (f: Fixture) => basename(f.dir)
+const ticked = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\nIt works.\n"
+
+/** A repository with a mission of two items, one of them in review with a review asking for changes, and an item waiting on a human. */
+function project(): Fixture {
+  const f = fixture()
+  f.mission("t-m1", { lead: "lead", body: "## Why\n\nBecause.\n\n## Plan\n\nTwo items.\n\n## Outcome\n\nDone.\n" })
+    .item("t-a1", { mission: "t-m1" })
+    .item("t-b2", { mission: "t-m1", blocked_by: ["t-a1"] })
+    .item("t-h3", { labels: ["needs-human"], body: "## Goal\n\nAsk.\n\n## Decisions\n\n### Which colour?\n\nAnswer by human: Blue.\n\n## Ready for review\n\n- [ ] Asked.\n" })
+    .commit("Plan t-m1")
+  f.git("checkout", "-q", "-b", "t-a1")
+  f.item("t-a1", { mission: "t-m1", status: "in_review", implementers: ["impl"], body: ticked }).commit("Submit t-a1")
+  f.review("t-a1", "1-r1vw", { round: 1, reviewer: "rev", verdict: "changes", body: "## Summary\n\nNearly.\n\n## Finding 1: It breaks on empty input\n\nRecommendation: fix now\n\nAn empty list throws.\n" }).commit("Review t-a1")
+  f.git("checkout", "-q", "master")
+  return f
+}
+
+describe("reading", () => {
+  test("the project view counts what waits, and names the caller and the build", async () => {
+    const f = project()
+    const { status, body } = await get(desk([f.dir]), "/api/repos")
+    expect(status).toBe(200)
+    expect(body.caller).toBe("human")
+    expect(body.built_from).toBe("test")
+    const [repo] = body.repos
+    expect(repo).toMatchObject({ name: basename(f.dir), base: "master", base_tip: f.git("rev-parse", "master"), error: null, waiting: 1 })
+  })
+
+  test("a mission page lists its items, sections and stop commands, and acts for no one", async () => {
+    const f = project()
+    const { status, body } = await get(desk([f.dir]), `/api/repos/${basename(f.dir)}/missions/t-m1`)
+    expect(status).toBe(200)
+    expect(body.mission).toMatchObject({ id: "t-m1", state: "open", lead: "lead" })
+    // The mission's own sections in the Rust order; others, such as Plan, are not shown.
+    expect(body.sections.map((s: { heading: string }) => s.heading)).toEqual(["Why", "Outcome"])
+    expect(body.items.map((i: { id: string }) => i.id).sort()).toEqual(["t-a1", "t-b2"])
+    expect(body.can_stop).toBe(false)
+    expect(body.stop_commands.length).toBeGreaterThan(0)
+  })
+
+  test("an item read from its branch shows its review, findings and the blocker it holds", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    const { status, body } = await get(d, `/api/repos/${basename(f.dir)}/items/t-a1`)
+    expect(status).toBe(200)
+    expect(body.row).toMatchObject({ id: "t-a1", status: "in_review" })
+    expect(body.read_from).not.toBe("base")
+    expect(body.done_when).toEqual([{ ticked: true, text: "It works." }])
+    expect(body.report).toContain("It works.")
+    expect(body.reviews).toHaveLength(1)
+    expect(body.reviews[0]).toMatchObject({ round: 1, verdict: "changes" })
+    expect(body.reviews[0].findings).toHaveLength(1)
+    expect(body.reviews[0].findings[0]).toMatchObject({ name: "1-r1vw.1", open: true })
+    expect(JSON.stringify(body.reviews[0].findings[0])).toContain("It breaks on empty input")
+    const b2 = (await get(d, `/api/repos/${basename(f.dir)}/items/t-b2`)).body
+    expect(b2.row.startable).toBe(false)
+    expect(b2.blocked_by).toEqual(["t-a1"])
+  })
+
+  test("an item waiting on a human is in the inbox, says why it cannot start, and shows its decision", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    const inbox = (await get(d, "/api/inbox")).body
+    const items = inbox.repos[0].needs_human.flatMap((g: { items: { id: string }[] }) => g.items)
+    expect(items.map((i: { id: string }) => i.id)).toEqual(["t-h3"])
+    const page = (await get(d, `/api/repos/${basename(f.dir)}/items/t-h3`)).body
+    expect(page.row.needs_human).toBe(true)
+    expect(page.row.cannot_start.join(" ")).toContain("needs-human")
+    expect(JSON.stringify(page.decisions)).toContain("Which colour?")
+    expect(JSON.stringify(page.decisions)).toContain("Blue.")
+  })
+
+  test("a mission proposed on a branch is listed as proposed and read from its branch", async () => {
+    const f = project()
+    f.git("checkout", "-q", "-b", "t-p9")
+    f.mission("t-p9", { status: "draft" }).item("t-q8", { mission: "t-p9" }).commit("Propose t-p9")
+    f.git("checkout", "-q", "master")
+    const d = desk([f.dir])
+    const repos = (await get(d, "/api/repos")).body.repos
+    expect(repos[0].proposed).toBe(1)
+    const proposed = (await get(d, "/api/proposed")).body.repos[0]
+    expect(JSON.stringify(proposed.plans)).toContain("t-p9")
+    const page = (await get(d, `/api/repos/${basename(f.dir)}/missions/t-p9`)).body
+    expect(page.mission).toMatchObject({ id: "t-p9", state: "proposed", branch: "t-p9" })
+    expect(page.items.map((i: { id: string }) => i.id)).toEqual(["t-q8"])
+  })
+
+  test("a record that does not read is the repository's error and its page's, and the others still read", async () => {
+    const f = project()
+    f.write(".atelier/items/t-z0/item.md", "---\nnot: a record\n---\n").commit("Break t-z0")
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    const repo = (await get(d, "/api/repos")).body.repos[0]
+    expect(repo.error).toContain(".atelier/items/t-z0/item.md")
+    expect((await get(d, "/api/inbox")).body.repos[0].error).toContain("t-z0")
+    const bad = await get(d, `/api/repos/${name}/items/t-z0`)
+    expect(bad.status).toBe(500)
+    expect(bad.body.error).toContain(".atelier/items/t-z0/item.md")
+    expect((await get(d, `/api/repos/${name}/items/t-a1`)).status).toBe(200)
+  })
+
+  test("a list of a repository's records is refused while one does not read, rather than shown short", async () => {
+    const f = project()
+    f.write(".atelier/items/t-z0/item.md", "---\nnot: a record\n---\n").commit("Break t-z0")
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    for (const path of [`/api/repos/${name}/missions`, `/api/repos/${name}/missions?done=true`, `/api/launch?repo=${name}`, `/api/roadmap?repo=${name}`]) {
+      const r = await get(d, path)
+      expect(r.status, path).toBe(500)
+      expect(r.body.error, path).toContain(".atelier/items/t-z0/item.md")
+    }
+  })
+
+  test("a review whose body does not read is the repository's error and its item's, not a missing item", async () => {
+    const f = project()
+    f.item("t-r5").review("t-r5", "1-bad0", { round: 1, reviewer: "rev", verdict: "changes", body: "## Summary\n\nNo.\n\n## Finding 1: Broken\n\nRecommendation: typo\n" }).commit("Review t-r5 badly")
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    expect((await get(d, "/api/repos")).body.repos[0].error).toContain("t-r5")
+    const page = await get(d, `/api/repos/${name}/items/t-r5`)
+    expect(page.status).toBe(500)
+    expect(page.body.error).toContain("t-r5")
+    expect((await get(d, `/api/repos/${name}/items/t-b2`)).status).toBe(200)
+  })
+
+  test("a branch that only adds an item to an unagreed plan is a change to that plan", async () => {
+    const f = project()
+    f.mission("t-d4", { status: "draft" }).commit("Draft t-d4")
+    f.git("checkout", "-q", "-b", "t-e5")
+    f.item("t-e5", { mission: "t-d4" }).commit("Add t-e5 to t-d4")
+    f.git("checkout", "-q", "master")
+    const d = desk([f.dir])
+    const plans = (await get(d, "/api/proposed")).body.repos[0].plans
+    const plan = plans.find((p: { mission: { id: string } }) => p.mission.id === "t-d4")
+    expect(plan?.standing).toMatchObject({ branch: "t-e5" })
+    const page = (await get(d, `/api/repos/${name(f)}/missions/t-d4`)).body
+    expect(page.plan_changes.map((c: { branch: string }) => c.branch)).toEqual(["t-e5"])
+  })
+
+  test("a repository that does not open is reported in the list, beside one that does", async () => {
+    const good = project()
+    const broken = fixture()
+    broken.write(".atelier/config.toml", "schema_version = 3\nsurprise = true\n").commit("Break the configuration")
+    const { status, body } = await get(desk([good.dir, broken.dir]), "/api/repos")
+    expect(status).toBe(200)
+    expect(body.repos[0].error).toBeNull()
+    expect(body.repos[1].name).toBe(basename(broken.dir))
+    expect(body.repos[1].error).toBeTruthy()
+  })
+
+  test("a document is read from the base, and a path out of the repository is refused", async () => {
+    const f = project()
+    f.write("docs/guide.md", "# Guide\n").commit("Add a guide")
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    const doc = await get(d, `/api/repos/${name}/doc?path=docs/guide.md`)
+    expect(doc.status).toBe(200)
+    expect(JSON.stringify(doc.body)).toContain("# Guide")
+    for (const path of ["../outside.md", "docs/../../outside.md", ".atelier/config.toml"]) {
+      const r = await get(d, `/api/repos/${name}/doc?path=${encodeURIComponent(path)}`)
+      expect(r.status).toBe(400)
+    }
+    expect((await get(d, `/api/repos/${name}/doc?path=docs/guide.md&at=HEAD`)).status).toBe(400)
+  })
+})
+
+describe("moving refs", () => {
+  test("a commit and a new branch between two requests are read with no restart, and an unchanged repository is not read again", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    const first = (await get(d, `/api/repos/${name}/items/t-b2`)).body
+    expect(first.row.priority).toBe("medium")
+    const built = d.built
+    await get(d, `/api/repos/${name}/items/t-b2`)
+    expect(d.built).toBe(built)
+
+    f.item("t-b2", { mission: "t-m1", blocked_by: ["t-a1"], priority: "high" }).commit("Raise t-b2")
+    const second = (await get(d, `/api/repos/${name}/items/t-b2`)).body
+    expect(second.row.priority).toBe("high")
+    expect(second.commit).toBe(f.git("rev-parse", "master"))
+    expect(d.built).toBe(built + 1)
+
+    f.git("branch", "t-b2")
+    f.git("checkout", "-q", "t-b2")
+    f.item("t-b2", { mission: "t-m1", blocked_by: ["t-a1"], priority: "high", status: "building", implementers: ["impl"] }).commit("Start t-b2")
+    f.git("checkout", "-q", "master")
+    const third = (await get(d, `/api/repos/${name}/items/t-b2`)).body
+    expect(third.row.status).toBe("building")
+  })
+})
+
+describe("refusals", () => {
+  test("a host this Desk does not answer to is refused, on the app's files and the API alike", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    expect((await get(d, "/api/repos", { host: "evil.example:3780" })).status).toBe(403)
+    expect((await get(d, "/", { host: "evil.example" })).status).toBe(403)
+    expect((await get(d, "/api/repos", { host: "127.0.0.1:3780" })).status).toBe(200)
+  })
+
+  test("an action or a session is refused without the app's header or with a foreign Origin, and refused as not done with them", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    const post = (path: string, headers: Record<string, string>) => get(d, path, { method: "POST", headers, body: "{}" })
+    expect((await post("/api/action", {})).status).toBe(403)
+    expect((await post("/api/sessions", {})).status).toBe(403)
+    expect((await post("/api/action", { [APP_HEADER]: "1", origin: "https://evil.example" })).status).toBe(403)
+    expect((await post("/api/action", { [APP_HEADER]: "1", origin: "null" })).status).toBe(403)
+    const action = await post("/api/action", { [APP_HEADER]: "1", origin: "http://localhost:5173" })
+    expect(action.status).toBe(501)
+    expect(action.body.error).toContain("atelier-c63p")
+    const session = await post("/api/sessions", { [APP_HEADER]: "1" })
+    expect(session.status).toBe(501)
+    expect(session.body.error).toContain("atelier-78a5")
+    expect((await get(d, "/api/action", { headers: { [APP_HEADER]: "1" } })).status).toBe(405)
+  })
+
+  test("a request value that is not an ID, a number or a served repository is refused before anything runs", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    expect((await get(d, `/api/repos/${name}/items/--upload-pack=x`)).status).toBe(400)
+    expect((await get(d, `/api/repos/${name}/missions/T-M1`)).status).toBe(400)
+    expect((await get(d, "/api/records/nope")).status).toBe(400)
+    expect((await get(d, `/api/checks?repo=${name}&pr=1;id`)).status).toBe(400)
+    expect((await get(d, "/api/repos/elsewhere/missions")).status).toBe(404)
+    expect((await get(d, `/api/repos/${name}/items/t-nope`)).status).toBe(404)
+  })
+
+  test("a repository name that leaves a root is not served, though the path it names is a repository", async () => {
+    const f = project()
+    const root = mkdtempSync(join(tmpdir(), "desk-root-"))
+    cleanup.push(() => rmSync(root, { recursive: true, force: true }))
+    const d = desk([], { roots: [root] })
+    const r = await get(d, `/api/repos/..%2F${basename(f.dir)}/missions`)
+    expect(r.status).toBe(404)
+  })
+
+  test("a known route answers only GET, and an unknown one is not found", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    const r = await get(d, "/api/repos", { method: "POST" })
+    expect(r.status).toBe(405)
+    expect(r.headers.get("allow")).toBe("GET,HEAD")
+    expect((await get(d, "/api/nothing")).status).toBe(404)
+  })
+
+  test("T3 Code reads as unavailable rather than failing: unconfigured, or configured and not read yet", async () => {
+    const f = project()
+    const threads = await get(desk([f.dir]), "/api/threads")
+    expect(threads.status).toBe(200)
+    expect(threads.body).toMatchObject({ threads: [], t3: { reachable: false } })
+    expect(threads.body.t3.error).toContain("no [t3] table")
+    const configured = desk([f.dir], { t3: { command: "/nowhere/t3", url: "http://127.0.0.1:1" } })
+    for (const path of ["/api/threads", "/api/inbox", `/api/repos/${basename(f.dir)}/items/t-a1`, `/api/repos/${basename(f.dir)}/missions/t-m1`]) {
+      const r = await get(configured, path)
+      expect(r.status).toBe(200)
+      expect(r.body.t3).toMatchObject({ reachable: false })
+      expect(r.body.t3.error).toContain("atelier-78a5")
+    }
+  })
+})
+
+describe("the app", () => {
+  test("its files are served from the configured directory, and a page path falls back to index.html", async () => {
+    const f = project()
+    const app = mkdtempSync(join(tmpdir(), "desk-app-"))
+    cleanup.push(() => rmSync(app, { recursive: true, force: true }))
+    writeFileSync(join(app, "index.html"), "<p>desk</p>")
+    writeFileSync(join(app, "main.js"), "1")
+    const d = desk([f.dir], { app })
+    expect((await get(d, "/main.js")).body).toBe(1)
+    expect((await get(d, "/missions/t-m1")).body).toBe("<p>desk</p>")
+    writeFileSync(`${app}-secret.md`, "secret")
+    cleanup.push(() => rmSync(`${app}-secret.md`, { force: true }))
+    expect((await get(d, `/..%2F${basename(app)}-secret.md`)).body).toBe("<p>desk</p>")
+  })
+})

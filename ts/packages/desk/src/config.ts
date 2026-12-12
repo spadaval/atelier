@@ -1,0 +1,213 @@
+// The Desk's configuration file, read as the Rust service reads it
+// (crates/atelier-desk/src/config.rs), and the repositories it serves. The
+// same file serves either service: an unknown key is refused, as Rust's
+// `deny_unknown_fields` refuses it, so a typo is never silently ignored.
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
+import { homedir } from "node:os"
+import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path"
+
+export const FETCH_SECONDS = 300
+export const DEFAULT_PORT = 3780
+export const SESSION_MESSAGE =
+  "Start a planning session for mission {mission} in this repository ({repo}). Load the Agent Factory skill (/agent-factory) and plan {mission} with me: read the mission and its documents, then work with me on its plan."
+
+export interface T3Config {
+  readonly command: string
+  readonly url: string
+  readonly sessionMessage: string
+}
+
+export interface Config {
+  /** The name the human acts under; every view is computed for it. */
+  readonly caller: string
+  readonly repos: readonly string[]
+  readonly roots: readonly string[]
+  readonly fetchSeconds: number
+  readonly state: string
+  readonly url: string | null
+  readonly gh: string
+  /** `host:port` pairs to listen on. */
+  readonly listen: readonly { readonly hostname: string; readonly port: number }[]
+  readonly hosts: readonly string[]
+  readonly app: string | null
+  readonly embedOrigins: readonly string[]
+  /** Read and kept, so a Rust configuration loads; this service does not call T3 Code yet (atelier-78a5). */
+  readonly t3: T3Config | null
+  /** Read and kept; news and notification are atelier-78a5's. */
+  readonly notify: { readonly command: readonly string[] } | null
+}
+
+export class ConfigProblem extends Error {}
+
+const TOP = new Set(["caller", "repos", "roots", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "t3", "notify"])
+const T3_KEYS = new Set(["command", "url", "session_message"])
+const NOTIFY_KEYS = new Set(["command"])
+
+/** `path` with `~/` as the home directory, and a relative path read from `here`. */
+function resolve(here: string, path: string): string {
+  if (path === "~") return homedir()
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2))
+  return isAbsolute(path) ? path : resolvePath(here, path)
+}
+
+/**
+ * Whether `origin` is `scheme://host[:port]` with no path, and not `*` or
+ * `null`, which would let any page read what the Desk posts.
+ */
+export function isOrigin(origin: string): boolean {
+  const at = origin.indexOf("://")
+  if (at <= 0) return false
+  const scheme = origin.slice(0, at)
+  const rest = origin.slice(at + 3)
+  return /^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme) && /^[A-Za-z0-9.:[\]-]+$/.test(rest)
+}
+
+/** `host:port`, `[v6]:port` or `v4:port`, as Rust's `SocketAddr` reads it. */
+function socket(text: string, file: string): { hostname: string; port: number } {
+  const m = /^(\[[^\]]+\]|[0-9.]+):(\d{1,5})$/.exec(text)
+  const port = m ? Number(m[2]) : NaN
+  if (!m || port > 65535) throw new ConfigProblem(`${file}: listen holds ${JSON.stringify(text)}, which is not an address such as 127.0.0.1:3780`)
+  return { hostname: m[1]!.replace(/^\[|\]$/g, ""), port }
+}
+
+function strings(value: unknown, key: string, file: string): string[] {
+  if (!Array.isArray(value) || value.some((v) => typeof v !== "string")) throw new ConfigProblem(`${file}: ${key} is not a list of strings`)
+  return value as string[]
+}
+
+function text(value: unknown, key: string, file: string): string {
+  if (typeof value !== "string") throw new ConfigProblem(`${file}: ${key} is not a string`)
+  return value
+}
+
+function unknownKeys(table: Record<string, unknown>, known: Set<string>, where: string, file: string) {
+  const extra = Object.keys(table).filter((k) => !known.has(k))
+  if (extra.length) throw new ConfigProblem(`${file}: ${where} has the unknown key${extra.length > 1 ? "s" : ""} ${extra.join(", ")}`)
+}
+
+/** Reads the configuration at `file`. */
+export function loadConfig(file: string): Config {
+  let source: string
+  try {
+    source = readFileSync(file, "utf8")
+  } catch (e) {
+    throw new ConfigProblem(`cannot read the configuration ${file}: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  let raw: Record<string, unknown>
+  try {
+    raw = Bun.TOML.parse(source) as Record<string, unknown>
+  } catch (e) {
+    throw new ConfigProblem(`${file} is not a Desk configuration: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  return parseConfig(raw, file)
+}
+
+export function parseConfig(raw: Record<string, unknown>, file: string): Config {
+  const here = dirname(resolvePath(file))
+  unknownKeys(raw, TOP, "the configuration", file)
+  if (raw.caller === undefined) throw new ConfigProblem(`${file} is not a Desk configuration: it has no caller`)
+  const caller = text(raw.caller, "caller", file)
+  const repos = strings(raw.repos ?? [], "repos", file).map((p) => resolve(here, p))
+  const roots = strings(raw.roots ?? [], "roots", file).map((p) => resolve(here, p))
+  if (!repos.length && !roots.length) throw new ConfigProblem(`${file} names no repository and no root`)
+  const fetchSeconds = raw.fetch_seconds === undefined ? FETCH_SECONDS : raw.fetch_seconds
+  if (typeof fetchSeconds !== "number" || !Number.isInteger(fetchSeconds) || fetchSeconds < 0) throw new ConfigProblem(`${file}: fetch_seconds is not a whole number of seconds`)
+  const embedOrigins = strings(raw.embed_origins ?? [], "embed_origins", file)
+  for (const origin of embedOrigins)
+    if (!isOrigin(origin)) throw new ConfigProblem(`${file}: embed_origins holds ${JSON.stringify(origin)}, which is not an origin such as \`t3code://app\` or \`https://host:port\``)
+  let t3: T3Config | null = null
+  if (raw.t3 !== undefined) {
+    const table = raw.t3 as Record<string, unknown>
+    if (typeof table !== "object" || table === null) throw new ConfigProblem(`${file}: [t3] is not a table`)
+    unknownKeys(table, T3_KEYS, "[t3]", file)
+    if (table.command === undefined || table.url === undefined) throw new ConfigProblem(`${file}: a [t3] table needs both command and url`)
+    t3 = {
+      command: resolve(here, text(table.command, "t3.command", file)),
+      url: text(table.url, "t3.url", file),
+      sessionMessage: table.session_message === undefined ? SESSION_MESSAGE : text(table.session_message, "t3.session_message", file),
+    }
+  }
+  let notify: Config["notify"] = null
+  if (raw.notify !== undefined) {
+    const table = raw.notify as Record<string, unknown>
+    unknownKeys(table, NOTIFY_KEYS, "[notify]", file)
+    const command = strings(table.command ?? [], "notify.command", file)
+    if (!command.length) throw new ConfigProblem(`${file}: [notify] command names no program`)
+    if (command[0]!.startsWith("~/")) command[0] = resolve(here, command[0]!)
+    notify = { command }
+  }
+  return {
+    caller,
+    repos,
+    roots,
+    fetchSeconds,
+    state: resolve(here, raw.state === undefined ? "~/.cache/atelier-desk" : text(raw.state, "state", file)),
+    url: raw.url === undefined ? null : text(raw.url, "url", file),
+    gh: raw.gh === undefined ? "gh" : text(raw.gh, "gh", file),
+    listen: raw.listen === undefined ? [{ hostname: "127.0.0.1", port: DEFAULT_PORT }] : strings(raw.listen, "listen", file).map((s) => socket(s, file)),
+    hosts: raw.hosts === undefined ? ["localhost", "127.0.0.1", "[::1]"] : strings(raw.hosts, "hosts", file),
+    app: raw.app === undefined ? null : resolve(here, text(raw.app, "app", file)),
+    embedOrigins,
+    t3,
+    notify,
+  }
+}
+
+/**
+ * Whether `dir` is the root of a Git checkout whose `HEAD` holds an
+ * Atelier configuration. The checkout's files are not read.
+ */
+export function isRepository(dir: string): boolean {
+  if (!existsSync(join(dir, ".git"))) return false
+  const r = Bun.spawnSync(["git", "-C", dir, "cat-file", "-e", "HEAD:.atelier/config.toml"], { stdout: "ignore", stderr: "ignore" })
+  return r.exitCode === 0
+}
+
+export interface Served {
+  readonly name: string
+  readonly dir: string
+  /** Why it is not served: another repository has its name. */
+  readonly error: string | null
+}
+
+/** Every repository served: those of `repos` in order, then each root's children by name. */
+export function repositories(config: Config): Served[] {
+  const dirs = [...config.repos]
+  for (const root of config.roots) {
+    let children: string[]
+    try {
+      children = readdirSync(root).map((c) => join(root, c)).sort()
+    } catch {
+      continue
+    }
+    dirs.push(...children.filter((d) => isDirectory(d) && isRepository(d)))
+  }
+  const found: Served[] = []
+  for (const dir of dirs) {
+    const name = basename(dir)
+    if (!name) continue
+    const first = found.find((f) => f.name === name)
+    found.push({ name, dir, error: first ? `${first.dir} already serves a repository named ${name}` : null })
+  }
+  return found
+}
+
+function isDirectory(path: string) {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+/** The directory of the repository served as `name`, if one is. */
+export function repository(config: Config, name: string): string | null {
+  if (!name || /[/\\]/.test(name) || name === "." || name === "..") return null
+  const listed = config.repos.find((d) => basename(d) === name)
+  if (listed) return listed
+  for (const root of config.roots) {
+    const dir = join(root, name)
+    if (isRepository(dir)) return dir
+  }
+  return null
+}

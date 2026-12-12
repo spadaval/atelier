@@ -92,6 +92,10 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
     ("t3-extension-release-test", &[EXTENSION], &[]),
     ("t3-extension-test", &[EXTENSION], &[]),
     ("cli", &[CLI], &["atelier-cli:fmt"]),
+    ("ts-desk", &[EXTENSION], &[]),
+    ("ts-core", &[EXTENSION], &[]),
+    ("ts-lockfile", &[EXTENSION], &[]),
+    ("ts-cli", &[], &[]),
     ("eval-scenario", &[EVALS], &[]),
     ("skill-reference", &[EVALS], &[]),
 ];
@@ -142,6 +146,10 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("ci-jobs-script", "extension", CI_ITSELF),
     ("ci-jobs-script", "evals", CI_ITSELF),
     ("other-workflow", "rust", CI_ITSELF),
+    ("ts-desk", "rust", TS_RIDES_RUST),
+    ("ts-core", "rust", TS_RIDES_RUST),
+    ("ts-lockfile", "rust", TS_RIDES_RUST),
+    ("ts-cli", "rust", TS_RIDES_RUST),
 ];
 
 const UNDESCRIBED_CRATE: &str =
@@ -149,6 +157,8 @@ const UNDESCRIBED_CRATE: &str =
 const NO_RUST_READS_IT: &str = "no Rust code or test reads this path";
 const EVALS_STAGE_THE_SKILL: &str =
     "the evals' harness tests stage the skill from this repository, and CI runs them only when evals/ changes";
+const TS_RIDES_RUST: &str =
+    "CI's ts job rides the rust route until ts/ has a descriptor of its own; no Rust component reads ts/";
 const CI_ITSELF: &str =
     "CI runs every job when its own workflow or routing changes; that is CI's rule, not a component's";
 

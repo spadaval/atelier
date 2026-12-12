@@ -83,6 +83,10 @@ expect true false true false t3-extension-release-script scripts/t3-extension-re
 expect true false true false t3-extension-release-test scripts/t3-extension-release.test.sh
 expect false false true false t3-extension-test t3-extension/test-extension.mjs
 expect true false false false cli crates/atelier-cli/src/main.rs
+expect true false true false ts-desk ts/packages/desk/src/server.ts
+expect true false true false ts-core ts/packages/core/src/view.ts
+expect true false true false ts-lockfile ts/bun.lock
+expect true false false false ts-cli ts/packages/cli/src/main.ts
 expect false false false true eval-scenario evals/agent-factory/scenarios/x/setup.sh evals/agent-factory/README.md
 expect false false false false skill-reference skills/agent-factory/roles/implementer.md
 
