@@ -132,7 +132,8 @@ describe("drop", () => {
     expect(await refused(f.dir, OTHER, (s) => drop(s, "t-c", " "))).toEqual(["refused:invalid input"])
     expect(await refused(f.dir, OTHER, (s) => drop(s, "t-c", "a\nb"))).toEqual(["refused:invalid input"])
     expect(await refused(f.dir, OTHER, (s) => drop(s, "t-done", "late"))).toEqual(["refused:wrong status"])
-    expect(await refused(f.dir, OTHER, (s) => drop(s, "t-done/1-ab.1", "later"))).toEqual(["refused:invalid input"])
+    // A finding's name settles a deferred finding (deferred.test.ts); t-done has none.
+    expect(await refused(f.dir, OTHER, (s) => drop(s, "t-done/1-ab.1", "later"))).toEqual(["refused:not found"])
     f.write(".atelier/items/t-c/item.md", f.git("show", "master:.atelier/items/t-c/item.md") + "\n\n## Report\n\nNotes so far.\n").commit("Report")
     const d = await ok(f.dir, OTHER, (s) => drop(s, "t-c", "Superseded by t-b"))
     const c = itemOn(f, d.written!.branch, "t-c")

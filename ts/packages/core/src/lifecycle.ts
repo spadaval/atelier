@@ -47,7 +47,9 @@ import {
   sameFinding,
   sameReview,
 } from "./records.ts"
-import { ConfigError, type RepositoryView, named, openRepository, recordBranch, statusOnBase } from "./repository.ts"
+import { amendmentVerdict, openAmendmentReview, recordAmendmentGoAhead, respondAmendment } from "./amendment.ts"
+import { type GoAheadCheck, PLAN_SECTIONS, type PlanStanding, agreedStanding, proposalStanding } from "./standing.ts"
+import { ConfigError, type RepositoryView, countedMission, missionProposed, named, openRepository, recordBranch, statusOnBase } from "./repository.ts"
 
 // ------------------------------------------------------------ sessions
 
@@ -111,7 +113,7 @@ export function openSession(dir: string, caller: string, options: SessionOptions
     const view = yield* openRepository(dir)
     const git = new Git(view.root)
     const head = yield* headConditions(git, view)
-    const work = new Work(view, head)
+    const work = new Work(view, head, yield* goAheadChecks(git, view))
     const probe = new Git(dir)
     const branch = yield* probe.exec(["symbolic-ref", "-q", "--short", "HEAD"]).pipe(Effect.map((r) => (r.code === 0 ? new TextDecoder().decode(r.stdout).trim() : null)))
     const root = (yield* probe.text(["rev-parse", "--show-toplevel"])).trim()
@@ -124,6 +126,19 @@ export function openSession(dir: string, caller: string, options: SessionOptions
       now: options.now ?? (() => new Date().toISOString()),
       suffix: options.suffix ?? randomSuffix,
     }
+  })
+}
+
+/** For each plan not yet agreed, its go-ahead lines read against Git, so the orientation shows where its go-ahead stands. */
+function goAheadChecks(git: Git, view: RepositoryView): Effect.Effect<Map<string, GoAheadCheck>, GitError> {
+  return Effect.gen(function* () {
+    const out = new Map<string, GoAheadCheck>()
+    for (const l of view.missions) {
+      const c = countedMission(l)
+      if (!c || !unagreed({ proposed: missionProposed(l), dir: c.record, located: l })) continue
+      out.set(l.id, yield* checkGoAhead(git, c.record.path, c.record.mission.body))
+    }
+    return out
   })
 }
 
@@ -366,7 +381,7 @@ function draft(s: Session, branch: string, path: string): string | undefined {
  * its review: a reviewer works in a detached checkout of its own, which a
  * commit to the branch does not update. A file already there is left alone.
  */
-function place(s: Session, path: string, text: string) {
+export function place(s: Session, path: string, text: string) {
   const full = join(s.checkout.root, path)
   if (existsSync(full)) return
   mkdirSync(dirname(full), { recursive: true })
@@ -482,7 +497,7 @@ function branchNames(s: Session) {
 }
 
 /** A new ID no record or branch this clone can see holds, nor a record directory of the caller's checkout. */
-function newId(s: Session) {
+export function newId(s: Session) {
   return Effect.gen(function* () {
     const local: string[] = []
     for (const kind of ["items", "missions"]) {
@@ -544,7 +559,6 @@ export function file(s: Session, o: NewItem): Effect.Effect<Done, OperationError
 // ------------------------------------------------- plan authorization
 
 /** The sections of a plan a go-ahead covers: a change to one needs another. */
-export const PLAN_SECTIONS = ["Why", "Outcome", "Success criteria", "Scope", "Authority"] as const
 export const AUTHORIZATION_HEADING = "Authorization"
 
 /** The human's go-ahead for a plan, one line under `## Authorization` in mission.md. */
@@ -577,6 +591,22 @@ export function parseGoAheads(body: string): Read<GoAhead>[] {
 
 const planOf = (body: string) => PLAN_SECTIONS.map((h) => md.normalizeMarkdown(md.section(body, 2, h) ?? ""))
 
+/**
+ * The latest of `goAheads` that covers the plan `body` holds: given at a
+ * commit whose Why, Outcome, Success criteria, Scope and Authority read as
+ * `body`'s do. Null when an edit to one of them since leaves it open again.
+ */
+export function coveringGoAhead(git: Git, path: string, body: string, goAheads: readonly GoAhead[]): Effect.Effect<GoAhead | null, GitError> {
+  return Effect.gen(function* () {
+    const now = JSON.stringify(planOf(body))
+    for (const g of goAheads.toReversed()) {
+      const then = (yield* git.commit(g.commit)) ? yield* git.show(g.commit, path) : undefined
+      if (then !== undefined && JSON.stringify(planOf(edit.bodyOf(then))) === now) return g
+    }
+    return null
+  })
+}
+
 export interface PlanAuthorization {
   readonly mission: string
   readonly authorized: boolean
@@ -586,6 +616,8 @@ export interface PlanAuthorization {
   /** Independent round-1 plan reviews with a verdict, by reviewers who did not plan it. */
   readonly reviews: readonly { readonly review: string; readonly reviewer: string | null; readonly verdict: Verdict | null; readonly independent: boolean }[]
   readonly conditions: readonly Condition[]
+  /** The plan's standing, which the orientation and the delivery item read too; null for an unknown mission. */
+  readonly standing: PlanStanding | null
 }
 
 /**
@@ -599,7 +631,7 @@ export interface PlanAuthorization {
 export function authorizePlan(s: Session, id: string): Effect.Effect<PlanAuthorization, GitError> {
   return Effect.gen(function* () {
     const m = s.work.mission(id)
-    const none = { mission: id, authorized: false, source: null, goAhead: null, reviews: [] }
+    const none = { mission: id, authorized: false, source: null, goAhead: null, reviews: [], standing: null }
     if (!m) return { ...none, conditions: [refusal("not found", "planner", `no mission ${id} on the base or any branch this clone has`)] }
     const mission = m.dir.mission
     const planners = mission.planners
@@ -607,48 +639,34 @@ export function authorizePlan(s: Session, id: string): Effect.Effect<PlanAuthori
       const reviewer = r.review.reviewers.at(-1) ?? null
       return { review: reviewKey(r.name), reviewer, verdict: r.review.verdict, independent: reviewer !== null && !planners.includes(reviewer) && !r.review.reviewers.some((x) => planners.includes(x)) }
     })
-    const goAheads = parseGoAheads(mission.body)
-    const valid = goAheads.flatMap((g) => (g.ok ? [g.value] : []))
     if (!unagreed(m)) {
       if (mission.status === "dropped") return { ...none, reviews, conditions: [refusal("wrong status", "planner", `mission ${id} is dropped`)] }
-      const g = valid.at(-1) ?? null
-      return { mission: id, authorized: true, source: g ? "go-ahead" : "merged under the earlier rule", goAhead: g, reviews, conditions: [] }
+      const g = parseGoAheads(mission.body).flatMap((x) => (x.ok ? [x.value] : [])).at(-1) ?? null
+      return { mission: id, authorized: true, source: g ? "go-ahead" : "merged under the earlier rule", goAhead: g, reviews, conditions: [], standing: agreedStanding(m.dir, g) }
     }
+    const check = yield* checkGoAhead(s.git, m.dir.path, mission.body)
+    const standing = proposalStanding(m.dir, m.source === "base" ? null : m.source, check)
     const conditions: Condition[] = []
     if (mission.status === "dropped") conditions.push(refusal("wrong status", "planner", `mission ${id} is dropped on its branch`))
-    const round1 = m.dir.reviews.filter((r) => r.name.round === 1)
-    for (const r of round1) {
-      const reviewer = r.review.reviewers.at(-1)
-      if (reviewer && r.review.reviewers.some((x) => planners.includes(x)))
-        conditions.push(refusal("planner reviews", "reviewer", `plan review ${reviewKey(r.name)} is by ${reviewer}, who planned ${id}, so it does not count`))
-    }
-    const counted = new Set(reviews.filter((r) => r.review.startsWith("1-") && r.verdict !== null && r.independent).map((r) => r.reviewer))
-    if (counted.size < 2)
-      conditions.push(refusal("too few plan reviews", "reviewer", `round 1 has ${counted.size} independent verdict${counted.size === 1 ? "" : "s"} and needs two, by threads that did not plan ${id}: run atelier-next review ${id} in two such threads`))
-    for (const f of m.facts.unanswered())
-      conditions.push(refusal("plan finding unanswered", "planner", `plan finding ${findingKey(f.name)} has no answer: ${f.title}`))
-    for (const g of goAheads) if (!g.ok) conditions.push(refusal("invalid input", "planner", g.message))
-    let covering: GoAhead | null = null
-    const now = planOf(mission.body)
-    for (const g of valid.toReversed()) {
-      const then = (yield* s.git.commit(g.commit)) ? yield* s.git.show(g.commit, m.dir.path) : undefined
-      if (then !== undefined && JSON.stringify(planOf(edit.bodyOf(then))) === JSON.stringify(now)) {
-        covering = g
-        break
-      }
-    }
-    if (!covering)
-      conditions.push(
-        valid.length
-          ? refusal("stale go-ahead", "human", `the plan changed since the human's go-ahead at ${valid.at(-1)!.commit.slice(0, 12)}: ${PLAN_SECTIONS.join(", ")} must be as it was; ask the human again`, true)
-          : refusal("no go-ahead", "human", `the human has not given a go-ahead for ${id}'s plan: once they direct it, record it with atelier-next authorize ${id} --from <whom> --direction '<their words>'`, true),
-      )
-    return { mission: id, authorized: conditions.length === 0, source: conditions.length === 0 ? "go-ahead" : null, goAhead: covering, reviews, conditions }
+    conditions.push(...standing.requirements)
+    const authorized = conditions.length === 0
+    return { mission: id, authorized, source: authorized ? "go-ahead" : null, goAhead: standing.goAhead.covering, reviews, conditions, standing }
+  })
+}
+
+/** The go-ahead lines of a plan, read against Git: whether one covers the plan `body` holds. */
+export function checkGoAhead(git: Git, path: string, body: string): Effect.Effect<GoAheadCheck, GitError> {
+  return Effect.gen(function* () {
+    const lines = parseGoAheads(body)
+    const valid = lines.flatMap((g) => (g.ok ? [g.value] : []))
+    return { covering: yield* coveringGoAhead(git, path, body, valid), given: valid.length, invalid: lines.flatMap((g) => (g.ok ? [] : [g.message])) }
   })
 }
 
 export interface GoAheadInput {
   readonly mission: string
+  /** For an agreed mission, the backlog branch whose amendment it covers. */
+  readonly branch?: string
   /** Whose direction it records; `human` where they are not named. */
   readonly from: string
   /** The human's words. */
@@ -666,7 +684,7 @@ export function recordGoAhead(s: Session, o: GoAheadInput): Effect.Effect<Done, 
     const action = "authorize"
     const m = s.work.mission(o.mission)
     if (!m) return yield* refuse(action, refusal("not found", "planner", `no mission ${o.mission} on the base or any branch this clone has`))
-    if (!unagreed(m)) return yield* refuse(action, refusal("agreed", "planner", `mission ${o.mission} is already agreed on the base; a change to it is an amendment`))
+    if (!unagreed(m)) return yield* recordAmendmentGoAhead(s, o)
     if (m.dir.mission.status === "dropped") return yield* refuse(action, refusal("wrong status", "planner", `mission ${o.mission} is dropped`))
     const from = o.from.trim()
     const direction = o.direction.trim()
@@ -874,7 +892,7 @@ function branchItem(s: Session): string | undefined {
 // ----------------------------------------------------------------- review
 
 /** The carried findings a new review of round `n` starts with: each open fix-now finding of earlier rounds. */
-function template(findings: readonly Finding[], open: (f: Finding) => boolean, answers: (f: Finding) => string | undefined, waitsOnLead: (f: Finding) => boolean): string {
+export function template(findings: readonly Finding[], open: (f: Finding) => boolean, answers: (f: Finding) => string | undefined, waitsOnLead: (f: Finding) => boolean): string {
   let text = "\n## Summary\n\n<!-- What you checked and how, and what you could not check. -->\n"
   let n = 0
   for (const f of findings.filter(open)) {
@@ -912,11 +930,11 @@ function suffixFor(s: Session, taken: readonly ReviewFile[], round: number): str
  * file names every holder. An implementer never reviews its own item; a
  * planner never reviews its plan.
  */
-export function openReview(s: Session, id: string): Effect.Effect<Done, OperationError> {
+export function openReview(s: Session, id: string, onto?: string): Effect.Effect<Done, OperationError> {
   return Effect.gen(function* () {
     const action = "review"
     const m = s.work.mission(id)
-    if (m && !s.work.item(id)) return yield* openPlanReview(s, id)
+    if (m && !s.work.item(id)) return yield* unagreed(m) ? openPlanReview(s, id) : openAmendmentReview(s, id, onto)
     const i = s.work.item(id)
     const f = s.work.facts(id, s.caller)
     if (!i || !f) return yield* refuse(action, refusal("not found", "planner", `no item or mission ${id} on the base or any branch this clone has`))
@@ -1096,10 +1114,11 @@ const stripComments = (body: string) => body.replace(/<!--[\s\S]*?-->/g, "")
  * wrote it, checked as the reader reads a review, and committed with the
  * item's new status in one commit.
  */
-export function verdict(s: Session, id: string, v: Verdict, model?: string): Effect.Effect<Done, OperationError> {
+export function verdict(s: Session, id: string, v: Verdict, model?: string, onto?: string): Effect.Effect<Done, OperationError> {
   return Effect.gen(function* () {
     const action = `verdict ${v}`
-    if (s.work.mission(id) && !s.work.item(id)) return yield* planVerdict(s, id, v, model)
+    const m = s.work.mission(id)
+    if (m && !s.work.item(id)) return yield* unagreed(m) ? planVerdict(s, id, v, model) : amendmentVerdict(s, id, v, model, onto)
     const i = s.work.item(id)
     const f = s.work.facts(id, s.caller)
     if (!i || !f) return yield* refuse(action, refusal("not found", "planner", `no item or mission ${id} on the base or any branch this clone has`))
@@ -1127,7 +1146,7 @@ export function verdict(s: Session, id: string, v: Verdict, model?: string): Eff
   })
 }
 
-function readDraft(s: Session, action: string, on: OnBranch, held: ReviewFile) {
+export function readDraft(s: Session, action: string, on: OnBranch, held: ReviewFile) {
   return Effect.gen(function* () {
     const text = onDisk(s, held.path) ?? (yield* readAt(s, action, on.tip, held.path))
     return yield* Effect.try({
@@ -1182,7 +1201,7 @@ export type Answer =
  * the verdict. On a proposed plan, a planner or its lead answers a plan
  * finding under `## Plan responses`.
  */
-export function respond(s: Session, findingName: string, answer: Answer, on?: string): Effect.Effect<Done, OperationError> {
+export function respond(s: Session, findingName: string, answer: Answer, on?: string, onto?: string): Effect.Effect<Done, OperationError> {
   return Effect.gen(function* () {
     const action = "respond"
     const name = yield* Effect.try({ try: () => parseFindingName(findingName), catch: (e) => new Refused(action, [refusal("invalid input", "implementer", (e as Error).message)]) })
@@ -1191,7 +1210,8 @@ export function respond(s: Session, findingName: string, answer: Answer, on?: st
     const text = (x: string) => x.trim()
     if (answer.kind !== "fixed" && (!text(answer.kind === "rebutted" ? answer.fact : answer.reason) || /[\n\r]/.test(answer.kind === "rebutted" ? answer.fact : answer.reason)))
       return yield* refuse(action, refusal("invalid input", "implementer", "an answer's reason or fact is one line of text"))
-    if (s.work.mission(id) && !s.work.item(id)) return yield* respondPlan(s, id, name, answer)
+    const m = s.work.mission(id)
+    if (m && !s.work.item(id)) return yield* unagreed(m) ? respondPlan(s, id, name, answer) : respondAmendment(s, id, name, answer, onto)
     const i = s.work.item(id)
     const f = s.work.facts(id, s.caller)
     if (!i || !f) return yield* refuse(action, refusal("not found", "planner", `no item ${id}`))
@@ -1227,7 +1247,6 @@ function respondPlan(s: Session, id: string, name: FindingName, answer: Answer):
   return Effect.gen(function* () {
     const action = "respond"
     const m = s.work.mission(id)!
-    if (!unagreed(m)) return yield* refuse(action, refusal("agreed", "planner", `mission ${id} is agreed; answer its plan findings on a backlog branch with the Rust tool until amendments are ported`))
     if (!m.dir.mission.planners.includes(s.caller) && m.dir.mission.lead !== s.caller)
       return yield* refuse(action, refusal("not holder", "planner", `only a planner of ${id} or its lead answers its plan findings`))
     if (answer.kind === "rebutted" || answer.kind === "not built") return yield* refuse(action, refusal("invalid input", "planner", "a plan finding is answered fixed or declined"))

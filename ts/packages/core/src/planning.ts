@@ -12,6 +12,7 @@
 // then never merge.
 import { Effect } from "effect"
 import { type Condition, STARTED, holder, refusal } from "./actions.ts"
+import { dropFinding } from "./deferred.ts"
 import * as edit from "./edit.ts"
 import {
   type Done,
@@ -225,8 +226,8 @@ function missionBranch(s: Session, action: string, m: MissionEntry, verb: string
 export function drop(s: Session, id: string, reason: string, onto?: string): Effect.Effect<Done, OperationError> {
   return Effect.gen(function* () {
     const action = "drop"
-    if (id.includes("/")) return yield* refuse(action, refusal("invalid input", "planner", `${id} names a finding; settling a deferred finding is not ported yet (atelier-xzg8)`))
     if (!oneLine(reason)) return yield* refuse(action, refusal("invalid input", "planner", "a drop gives its reason, on one line"))
+    if (id.includes("/")) return yield* dropFinding(s, id, reason, onto ?? defaultBranch(s, "drop", id.slice(0, id.indexOf("/"))))
     const why = reason.trim()
     if (s.work.mission(id) && !s.work.item(id)) return yield* dropMission(s, id, why, onto)
     const i = s.work.item(id)

@@ -89,6 +89,9 @@ export type Reason =
   | "no go-ahead"
   | "stale go-ahead"
   | "branch"
+  | "no amendment"
+  | "settled"
+  | "not deferred"
 
 export function refusal(reason: Reason, resolver: Resolver, message: string, decision = false): Condition {
   return { kind: "refused", reason, resolver, decision, message }
