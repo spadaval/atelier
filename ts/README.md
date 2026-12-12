@@ -30,7 +30,9 @@ landing through a forge is atelier-00p7.
   See [Guidance and extensions](#guidance-and-extensions).
 - `packages/delivery` (`@atelier/delivery`): landing reviewed work
   (atelier-2463). The merge (`merge.ts`), the base's merge checks
-  (`checks.ts`), the merge lock (`lock.ts`) and pushing a branch
+  (`checks.ts`), component descriptors and which checks a merge selects
+  (`components.ts`, with globset's globs in `globs.ts`; atelier-wee0), the
+  merge lock (`lock.ts`) and pushing a branch
   (`push.ts`). It reads `branchChanges` and the gates from core and the
   validators from the workflow package. See [Delivery](#delivery).
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
@@ -528,12 +530,16 @@ it when a merge ends, killed or not:
    so only the human can pass its rules.
 3. `git merge-tree` builds the merged tree, and a conflict refuses. Every
    record of the merged tree must read.
-4. An item's branch runs the root `[[merge_check]]`s of the base's own
-   `.atelier/config.toml`, read at the base tip. A check runs when it has no
-   `paths`, when a changed path matches them, or when the configuration
-   changes. Checks run with `sh -c` from their `cwd`, in a detached checkout
-   of the merge commit inside the Git directory. A failure passes only when
-   the override's reason names the check (`passChecks`). The base's
+4. Every merge validates the merged tree's component descriptors, and an
+   item's branch runs the merge checks `select` chooses (see [Component
+   checks](#component-checks)): the root `[[merge_check]]`s of the base's
+   own `.atelier/config.toml`, read at the base tip, and with `components =
+   true` there, the checks of each component the change touches. A root
+   check runs when it has no `paths`, when a changed path matches them, or
+   when the configuration changes. Checks run with `sh -c` from their `cwd`,
+   in a detached checkout of the merge commit inside the Git directory. A
+   failure passes only when the override's reason names the check
+   (`passChecks`, read against every identity of the merge). The base's
    validators then judge the approval (`validate`), and an untrusted or
    unreadable extension refuses. Mission and backlog branches run no checks:
    their records are what is judged.
@@ -566,9 +572,87 @@ failed push leaves the submit standing and says why. Opening the pull request
 is atelier-00p7's.
 
 Not yet here: the forge's merge, CI, pull requests and `publish`
-(atelier-00p7); `setup` and `prune` (atelier-65c9); component-scoped checks
-(atelier-wee0). The merged tree's component descriptors are not validated
-yet, and `--trivial` is not ported.
+(atelier-00p7); `setup` and `prune` (atelier-65c9). `--trivial` is not
+ported.
+
+### Component checks
+
+A repository that sets `components = true` gets the Rust tool's diff-scoped
+component checks from `merge` (atelier-wee0); docs/product.md's Components
+section is the contract. `select(git, policy, baseTip, merged, changed)` in
+`@atelier/delivery` is the one answer, ported from
+`crates/atelier-core/src/components`:
+
+- What judges a merge comes from the base core resolves, never from the
+  branch. The `components` setting and the root checks are read from the
+  base tip's `.atelier/config.toml`, so a branch that turns components off
+  is still judged by them. A component the merged tree still holds by the
+  same name in the same directory runs the base tip's descriptor, whatever
+  the branch did to its copy, so editing a descriptor cannot relax or drop
+  the checks that judge it.
+- As in Rust, the merged tree's descriptor runs for a component the branch
+  adds, moves (keeping its name) or renames in place. A base component that
+  no component of the merged tree has the name of, deleted or renamed, runs
+  none of its checks: `Merged.gone`, `said` and the merge commit name it.
+  Whether a branch may do that is atelier-w3cd's decision, not made here.
+- The paths are `git diff --no-renames --ignore-submodules=none` between the
+  base tip and the merged tree, so a submodule pointer that `.gitmodules` or
+  local configuration hides still counts. A component is touched by a path
+  in its directory or its positive `watch` globs and in no `!` exclusion, or
+  by its own descriptor. A check runs where a touched path also matches its
+  `paths`, when it has them. A change to `.atelier/config.toml` selects every
+  check, and one to a descriptor every check of that component.
+- Every merge, records branches and `components` off included, validates
+  the merged tree's descriptors, so two branches that each add a component
+  named `ui` cannot both land. With `components` on, the base tip's must
+  validate too. A descriptor that does not parse, is not a regular file, has
+  a path that is not UTF-8, or breaks a rule (a slug name no other component
+  has, globs that compile and can match, a `cwd` and documents inside the
+  repository, documents that exist, no empty command, no check named
+  `setup`, distinct identities) is a refusal no override passes: the merged
+  tree's for the implementer, the base's for the human. Git failing is an
+  error. Neither is ever read as no components.
+- Bun's TOML reader gives `3.0` and `3` as one number, so `toml.ts` reads
+  how the top-level `schema_version` is spelled from the document's tokens
+  (quoted and escaped keys, multi-line strings, arrays and inline tables
+  skipped whole), and a float is refused as Rust refuses it.
+- Two identities that read the same on one line, across the root checks,
+  component checks and setups, refuse before any check runs.
+- On one checkout of the merge commit, the root checks run in the config's
+  order, then each component by name: its `setup` commands once, in its
+  directory, then its checks. A setup that fails stops its component's
+  checks, which are recorded as not run (`notRun`); the failure is
+  `<component>:setup` and only a reason naming that passes it. A `cwd` that
+  is missing, or leads out of the merged tree through a link, fails by name.
+  With nothing selected no checkout is made.
+
+`test/components.test.ts` ports the Rust unit and selection tests and pins
+globset's matching; where CI sets `ATELIER_BASELINE`, it also compares
+`select` with the Rust `atelier affected <base> <head>` for 22 globs over 22
+paths and for edits, moves, deletions, renames, setups and a configuration
+change. `test/scoped-checks.test.ts` ports `scoped_checks.rs` through
+`merge`.
+
+Intended differences from the Rust tool:
+
+- No descriptor cache. Rust caches each tree's components in
+  `atelier-components-cache.json` in the Git directory; here they are read
+  from Git on each merge, and that file is neither read nor written.
+- A descriptor's problem names its field (`merge_check 2`, `review`), not
+  the TOML line serde reports, and type errors are worded more plainly. The
+  unknown field, missing field, unknown variant and schema version messages
+  match.
+- A changed path whose name is not UTF-8 is matched as core names it, with
+  its bad bytes written `\xNN`, where Rust decodes them as U+FFFD. Its
+  component's directory matches in both.
+- All selected checks run before the refusal, which lists every failure;
+  Rust stops at the first failure a reason does not name.
+
+Not ported here: validating descriptors in `check` and the pre-commit hook
+(`in_checkout`, `in_index`), the forecast in `status` and `affected`, the
+review brief's component standards and the post-approval notice
+(`touch.rs`), `show`'s and `log --component`'s component lines, and the
+0.10.0 wording a policy without these extensions keeps.
 
 ## Guidance and extensions
 
