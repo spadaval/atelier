@@ -110,6 +110,18 @@ function settled(action: string, l: { name: FindingName; path: string; text: str
 }
 
 /**
+ * The finding an item was taken from, as `takeFinding` writes it: the
+ * first line of its Goal. Null for any other item, including one that
+ * quotes that line later, in a code example or in another section.
+ */
+export function takenFrom(itemText: string): { readonly finding: string; readonly review: string } | null {
+  const goal = md.sections(edit.bodyOf(itemText), 2).find((x) => x.heading === "Goal")
+  const first = goal?.content.split("\n").find((l) => l.trim() !== "")
+  const m = first ? /^Taken from deferred finding ([^\s,]+), in (\S+):$/.exec(first) : null
+  return m ? { finding: m[1]!, review: m[2]! } : null
+}
+
+/**
  * `new --from <item>/<finding>`: a new open item made from a deferred
  * finding of a done item, and the finding marked taken into it, in one
  * commit on a branch that will merge. Its Goal names the finding and its

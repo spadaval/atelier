@@ -8,8 +8,8 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { ForgeError, Git, GitHubForge, claim, drop, file, githubRepository, itemPath, openReview, submit, verdict } from "@atelier/core"
-import { type Merged, catchUp, judgeCi, merge, pullRequestText, share } from "../src/index.ts"
+import { ForgeError, Git, GitHubForge, claim, close, drop, takeFinding, file, githubRepository, itemPath, openReview, submit, verdict } from "@atelier/core"
+import { type Merged, catchUp, fetchBranches, judgeCi, merge, pullRequestText, share } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody } from "../../core/test/harness.ts"
 import { FakeGitHub } from "./fake-forge.ts"
@@ -72,7 +72,7 @@ type Result = { ok: true; value: Merged } | { ok: false; tag: string; reasons: s
 
 const options = (gh: FakeGitHub, more: Parameters<typeof merge>[2] = {}): Parameters<typeof merge>[2] => ({ forge: new GitHubForge(gh.transport), ciWait: 200, ciPoll: 40, lockedAnswer: 5_000, ...more })
 
-async function attempt(f: Fixture, gh: FakeGitHub, caller: string, branch: string, more: Parameters<typeof merge>[2] = {}): Promise<Result> {
+async function attempt(f: { readonly dir: string }, gh: FakeGitHub, caller: string, branch: string, more: Parameters<typeof merge>[2] = {}): Promise<Result> {
   const r = await Effect.runPromise(Effect.result(merge(f.dir, caller, { branch, ...options(gh, more) })))
   if (r._tag === "Success") return { ok: true, value: r.success }
   const e = r.failure as { _tag?: string; conditions?: readonly { kind: string; reason?: string }[]; message: string }
@@ -733,5 +733,243 @@ describe("round 3's findings", () => {
     rmSync(join(l.dir, "cache"), { recursive: true })
     expect((await Effect.runPromise(Effect.result(merge(l.dir, IMPL, { branch: "t-a" }))))._tag).toBe("Success")
     expect(readFileSync(join(l.dir, "cache/a.txt"), "utf8")).toBe("new tracked content\n")
+  })
+})
+
+// atelier-kv6l: two clones of one forge. The second clone is a plain `git
+// clone` of the forge's bare repository, reached through the same URL.
+describe("two clones of one forge", () => {
+  /** A second clone of the forge `gh` stands for, configured as `f` is. */
+  function secondClone(f: Fixture, gh: FakeGitHub) {
+    const dir = `${f.dir}-wt-second`
+    const run = (cwd: string, ...args: string[]) => {
+      const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" })
+      if (!p.success) throw new Error(`git ${args.join(" ")}: ${p.stderr.toString()}`)
+      return p.stdout.toString().trim()
+    }
+    run(f.dir, "clone", "-q", "--config", `url.${gh.bare}.insteadOf=${gh.url}`, gh.url, dir)
+    for (const [k, v] of [["user.name", "Second"], ["user.email", "second@atelier.invalid"], ["commit.gpgsign", "false"], ["atelier.base", "master"]]) run(dir, "config", k!, v!)
+    return { dir, git: (...args: string[]) => run(dir, ...args) }
+  }
+
+  test("a close of an item another clone has started is refused, since merge reads the item's branch from the forge by name", async () => {
+    const { f, gh } = forged()
+    f.item("t-b", { mission: "t-m" }).commit("File t-b")
+    f.git("push", "-q", "origin", "master")
+    const second = secondClone(f, gh)
+    await ok(second.dir, IMPL, (s) => claim(s, "t-b"))
+    second.git("push", "-q", "origin", "t-b")
+    // This clone has not fetched t-b, so close itself cannot see the claim.
+    await ok(f.dir, LEAD, (s) => close(s, "t-b", "Not needed", "backlog/close-b"))
+    const r = await held(f, gh, LEAD, "backlog/close-b", "Refused")
+    expect(r.reasons).toEqual(["refused:started elsewhere"])
+    expect(r.message).toContain(`held by ${IMPL}`)
+    expect(gh.tip("backlog/close-b")).toBeNull()
+  })
+
+  test("a branch deleted on the forge no longer holds the close, and a branch the forge cannot serve holds it", async () => {
+    const { f, gh } = forged()
+    f.item("t-b", { mission: "t-m" }).commit("File t-b")
+    f.git("push", "-q", "origin", "master")
+    const second = secondClone(f, gh)
+    await ok(second.dir, IMPL, (s) => claim(s, "t-b"))
+    second.git("push", "-q", "origin", "t-b")
+    await ok(f.dir, LEAD, (s) => close(s, "t-b", "Not needed", "backlog/close-b"))
+    // This clone then saw t-b started, and the other clone gave it up and deleted its branch unmerged.
+    f.git("fetch", "-q", "origin", "+refs/heads/t-b:refs/remotes/origin/t-b")
+    second.git("push", "-q", "origin", "--delete", "t-b")
+    // A forge branch whose commit the forge cannot serve is unreadable: the merge holds rather than judging the close without it.
+    second.git("commit", "-q", "--allow-empty", "-m", "Lost")
+    second.git("push", "-q", "origin", "HEAD:refs/heads/t-b")
+    const lost = second.git("rev-parse", "HEAD")
+    rmSync(join(gh.bare, "objects", lost.slice(0, 2), lost.slice(2)))
+    const r = await held(f, gh, LEAD, "backlog/close-b", "Refused")
+    expect(r.reasons).toEqual(["refused:forge"])
+    expect(r.message).toContain("t-b")
+    gh.git("update-ref", "-d", "refs/heads/t-b")
+    await landed(f, gh, LEAD, "backlog/close-b")
+    expect(f.git("for-each-ref", "refs/remotes/origin/t-b")).toBe("")
+  })
+
+  test("two clones that settle one deferred finding cannot both land it: the second conflicts, and keeping both settlements is unreadable", async () => {
+    const { f, gh } = forged()
+    const rv = ".atelier/items/t-d/reviews/1-rv.md"
+    f.item("t-d", { status: "done", implementers: [IMPL] })
+    f.review("t-d", "1-rv", { round: 1, reviewer: REVIEWER, verdict: "approve", body: "## Summary\n\nLooked.\n\n## Finding 1: Cache the index\nRecommendation: defer\n\nIt is slow.\n" })
+    f.commit("Done t-d")
+    f.git("push", "-q", "origin", "master")
+    const second = secondClone(f, gh)
+    // Each clone settles the finding before either lands, so neither sees the other's claim ref.
+    const taken = await ok(f.dir, LEAD, (s) => takeFinding(s, "t-d/1-rv.1", { title: "Cache the index", branch: "backlog/take-cache" }))
+    await ok(second.dir, LEAD, (s) => drop(s, "t-d/1-rv.1", "Fast enough", "backlog/drop-cache"))
+    await landed(f, gh, LEAD, "backlog/take-cache")
+    // The second clone's merge reads the forge's base, where the finding is settled, and its settlement line conflicts there.
+    const tip = gh.tip("master")
+    const r = await attempt(second, gh, LEAD, "backlog/drop-cache")
+    expect(r.ok ? [] : r.reasons).toEqual(["refused:conflict"])
+    expect(r.ok ? "" : r.message).toContain(rv)
+    // Brought up to date by keeping both settlements, the review no longer reads, and the merge refuses it.
+    second.git("checkout", "-q", "backlog/drop-cache")
+    expect(Bun.spawnSync(["git", "merge", "-q", "origin/master"], { cwd: second.dir }).success).toBe(false)
+    const both = second.git("show", `origin/master:${rv}`).replace(`Taken: ${taken.id} by ${LEAD}\n`, `Taken: ${taken.id} by ${LEAD}\nDropped by ${LEAD}: Fast enough\n`)
+    writeFileSync(join(second.dir, rv), both + "\n")
+    second.git("add", rv)
+    second.git("commit", "-q", "--no-edit")
+    const again = await attempt(second, gh, LEAD, "backlog/drop-cache")
+    expect(again.ok ? [] : again.reasons).toEqual(["refused:invalid records"])
+    // Keeping only its own settlement replaces the landed one, which refuses too.
+    writeFileSync(join(second.dir, rv), both.replace(`Taken: ${taken.id} by ${LEAD}\n`, "") + "\n")
+    second.git("commit", "-q", "-am", "Keep the drop")
+    const replaced = await attempt(second, gh, LEAD, "backlog/drop-cache")
+    expect(replaced.ok ? [] : replaced.reasons).toEqual(["refused:settled"])
+    // So does removing the review that holds it.
+    second.git("rm", "-q", rv)
+    second.git("commit", "-q", "-m", "Remove the review")
+    const removed = await attempt(second, gh, LEAD, "backlog/drop-cache")
+    expect(removed.ok ? [] : removed.reasons).toEqual(["refused:settled"])
+    expect(gh.tip("master")).toBe(tip)
+  })
+
+  test("an item another clone starts while the merge runs is read again under the lock, and the close refuses", async () => {
+    const { f, gh } = forged()
+    f.item("t-b", { mission: "t-m" }).commit("File t-b")
+    f.git("push", "-q", "origin", "master")
+    const second = secondClone(f, gh)
+    await ok(f.dir, LEAD, (s) => close(s, "t-b", "Not needed", "backlog/close-b"))
+    // A branch the forge cannot serve, pushed while the checks ran, holds the merge.
+    const unread = await held(f, gh, LEAD, "backlog/close-b", "Refused", {
+      afterChecks: () => {
+        second.git("commit", "-q", "--allow-empty", "-m", "Lost")
+        second.git("push", "-q", "origin", "HEAD:refs/heads/t-b")
+        const lost = second.git("rev-parse", "HEAD")
+        rmSync(join(gh.bare, "objects", lost.slice(0, 2), lost.slice(2)))
+      },
+    })
+    expect(unread.reasons).toEqual(["refused:forge"])
+    gh.git("update-ref", "-d", "refs/heads/t-b")
+    second.git("update-ref", "-d", "refs/remotes/origin/t-b")
+    second.git("reset", "-q", "--hard", "origin/master")
+    const r = await held(f, gh, LEAD, "backlog/close-b", "Refused", {
+      afterChecks: async () => {
+        await ok(second.dir, IMPL, (s) => claim(s, "t-b"))
+        second.git("push", "-q", "origin", "t-b")
+      },
+    })
+    expect(r.reasons).toEqual(["refused:started elsewhere"])
+  })
+
+  test("fetchBranches fetches and removes only the named branches, and says when the remote cannot be read", async () => {
+    const { f, gh } = forged()
+    const second = secondClone(f, gh)
+    second.git("push", "-q", "origin", "master:refs/heads/t-x", "master:refs/heads/t-y")
+    f.git("update-ref", "refs/remotes/origin/t-gone", "master")
+    f.git("update-ref", "refs/remotes/origin/t-kept", "master")
+    const g = new Git(f.dir)
+    expect(await Effect.runPromise(fetchBranches(g, "origin", ["t-x", "t-gone"]))).toBeNull()
+    expect(f.git("for-each-ref", "--format=%(refname)", "refs/remotes/origin/t-*").split("\n")).toEqual(["refs/remotes/origin/t-kept", "refs/remotes/origin/t-x"])
+    expect(await Effect.runPromise(fetchBranches(g, "nowhere", ["t-x"]))).toEqual(expect.stringContaining("nowhere"))
+  })
+
+  test("a diverged local copy of the owner branch that leaves the item open does not hide the other clone's claim (1-gexo.1)", async () => {
+    const { f, gh } = forged()
+    f.item("t-b", { mission: "t-m" }).commit("File t-b")
+    f.git("push", "-q", "origin", "master")
+    const second = secondClone(f, gh)
+    await ok(f.dir, LEAD, (s) => close(s, "t-b", "Not needed", "backlog/close-b"))
+    f.git("branch", "t-b", "master")
+    commitOn(f, "t-b", { ".atelier/items/t-b/notes.md": "Local notes\n" }, "Notes on t-b")
+    await ok(second.dir, IMPL, (s) => claim(s, "t-b"))
+    second.git("push", "-q", "origin", "t-b")
+    const r = await held(f, gh, LEAD, "backlog/close-b", "Refused")
+    expect(r.reasons).toEqual(["refused:started elsewhere"])
+    expect(r.message).toContain(`held by ${IMPL}`)
+    expect(gh.tip("backlog/close-b")).toBeNull()
+  })
+
+  test("an owner branch whose record does not read holds the close, on the forge already or pushed while the checks run (1-gexo.2)", async () => {
+    const { f, gh } = forged()
+    f.item("t-b", { mission: "t-m" }).commit("File t-b")
+    f.git("push", "-q", "origin", "master")
+    const second = secondClone(f, gh)
+    await ok(f.dir, LEAD, (s) => close(s, "t-b", "Not needed", "backlog/close-b"))
+    await ok(second.dir, IMPL, (s) => claim(s, "t-b"))
+    const breakOwner = () => {
+      second.git("checkout", "-q", "t-b")
+      writeFileSync(join(second.dir, itemPath("t-b")), second.git("show", `HEAD:${itemPath("t-b")}`).replace("status: building", "status: broken") + "\n")
+      second.git("commit", "-q", "-am", "Unreadable")
+      second.git("push", "-q", "origin", "t-b")
+    }
+    // Pushed while the checks run, before which the forge had no t-b.
+    const during = await held(f, gh, LEAD, "backlog/close-b", "Refused", { afterChecks: breakOwner })
+    expect(during.reasons).toEqual(["refused:invalid records"])
+    // Already on the forge: refused before the close's branch moves again.
+    const before = await held(f, gh, LEAD, "backlog/close-b", "Refused")
+    expect(before.reasons).toEqual(["refused:invalid records"])
+    expect(before.message).toContain("does not read")
+  })
+
+  test("a take that lost the conflict cannot land its item by keeping the winning line (1-gexo.3)", async () => {
+    const { f, gh } = forged()
+    const rv = ".atelier/items/t-d/reviews/1-rv.md"
+    f.item("t-d", { status: "done", implementers: [IMPL] })
+    f.review("t-d", "1-rv", { round: 1, reviewer: REVIEWER, verdict: "approve", body: "## Summary\n\nLooked.\n\n## Finding 1: Cache the index\nRecommendation: defer\n\nIt is slow.\n" })
+    f.commit("Done t-d")
+    f.git("push", "-q", "origin", "master")
+    const second = secondClone(f, gh)
+    await ok(f.dir, LEAD, (s) => takeFinding(s, "t-d/1-rv.1", { title: "Cache once", branch: "backlog/take-one" }))
+    const two = await ok(second.dir, LEAD, (s) => takeFinding(s, "t-d/1-rv.1", { title: "Cache twice", branch: "backlog/take-two" }))
+    await landed(f, gh, LEAD, "backlog/take-one")
+    const tip = gh.tip("master")
+    second.git("fetch", "-q", "origin")
+    second.git("checkout", "-q", "backlog/take-two")
+    expect(Bun.spawnSync(["git", "merge", "-q", "origin/master"], { cwd: second.dir }).success).toBe(false)
+    writeFileSync(join(second.dir, rv), second.git("show", `origin/master:${rv}`) + "\n")
+    second.git("add", rv)
+    second.git("commit", "-q", "--no-edit")
+    const r = await attempt(second, gh, LEAD, "backlog/take-two")
+    expect(r.ok ? [] : r.reasons).toEqual(["refused:settled"])
+    expect(r.ok ? "" : r.message).toContain(`remove ${two.id}`)
+    expect(gh.tip("master")).toBe(tip)
+    // With its item removed, the branch has nothing left to bring, and lands.
+    second.git("rm", "-q", "-r", `.atelier/items/${two.id}`)
+    second.git("commit", "-q", "-m", `Remove ${two.id}`)
+    const after = await attempt(second, gh, LEAD, "backlog/take-two")
+    expect(after.ok).toBe(true)
+    expect(gh.git("ls-tree", "--name-only", "master", `.atelier/items/${two.id}`)).toBe("")
+  })
+
+  test("a merged local copy of the owner branch hides no unmerged claim on the forge, before the gate or pushed while the checks run (2-ezac.1)", async () => {
+    for (const during of [false, true]) {
+      const { f, gh } = forged()
+      f.item("t-b", { mission: "t-m" }).commit("File t-b")
+      f.git("push", "-q", "origin", "master")
+      const second = secondClone(f, gh)
+      await ok(second.dir, IMPL, (s) => claim(s, "t-b"))
+      if (!during) second.git("push", "-q", "origin", "t-b")
+      // This clone's own t-b is the base itself, so merged; the forge's copy diverges from it.
+      f.write(".atelier/items/t-b/notes.md", "Base notes\n").commit("Notes on the base")
+      f.git("push", "-q", "origin", "master")
+      f.git("branch", "t-b", "master")
+      await ok(f.dir, LEAD, (s) => close(s, "t-b", "Not needed", "backlog/close-b"))
+      const r = await held(f, gh, LEAD, "backlog/close-b", "Refused", during ? { afterChecks: () => void second.git("push", "-q", "origin", "t-b") } : {})
+      expect(r.reasons).toEqual(["refused:started elsewhere"])
+      expect(r.message).toContain(`held by ${IMPL}`)
+      if (!during) expect(gh.tip("backlog/close-b")).toBeNull()
+    }
+  })
+
+  test("an ordinary item that quotes the taken-from line in a code example or another section is not a take (2-ezac.4)", async () => {
+    const { f, gh } = forged()
+    const line = "Taken from deferred finding t-d/1-rv.1, in .atelier/items/t-d/reviews/1-rv.md:"
+    f.git("branch", "backlog/document-parser")
+    await ok(f.dir, LEAD, (s) => file(s, { title: "Document the syntax", mission: "t-m", branch: "backlog/document-parser" }))
+    const fenced = await ok(f.dir, LEAD, (s) => file(s, { title: "Document the parser", mission: "t-m", branch: "backlog/document-parser" }))
+    const elsewhere = await ok(f.dir, LEAD, (s) => file(s, { title: "Note the source", mission: "t-m", branch: "backlog/document-parser" }))
+    const goal = (id: string, text: string) => {
+      const p = itemPath(id)
+      return { [p]: f.git("show", `backlog/document-parser:${p}`).replace("## Goal\n", `## Goal\n\n${text}\n`) + "\n" }
+    }
+    commitOn(f, "backlog/document-parser", { ...goal(fenced.id, `\`\`\`md\n${line}\n\`\`\``), ...goal(elsewhere.id, `Read the source.\n\n${line}`) }, "Examples")
+    await landed(f, gh, LEAD, "backlog/document-parser")
   })
 })
