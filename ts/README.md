@@ -109,7 +109,22 @@ bun scripts/replay.ts <repo>...   # exit 1 if any control is not refused as inte
 CI's `ts` job runs the install, type check, tests (with the Rust `atelier` built
 from the same commit as the baseline), the build, and `check` on this
 repository's records. It uploads that baseline binary as the `atelier-baseline`
-artifact.
+artifact. `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/`
+reads from outside it (`skills/agent-factory/`, `desk/src/api/`,
+`pi-extension/`), the Rust crates and workspace files its parity test builds,
+`.atelier/config.toml`, the CI workflow or that script. `ts/atelier-component.toml`
+names the same paths in its `watch`.
+
+This repository's root merge checks (`.atelier/config.toml`) include two for
+`ts/`: `bun install --frozen-lockfile` with `bun.lock` present, and the same
+install followed by `bun run typecheck`. They run on the merged tree, which has
+no `node_modules`, so each installs from the lockfile itself.
+`packages/delivery/test/repository-checks.test.ts` runs them on a copy of this
+checkout and on a mismatched manifest, a missing lockfile and type errors. The
+Cargo checks stay beside them until the Rust workspace is removed: they fail in
+a tree without `Cargo.toml`, so atelier-k2if drops them from `config.toml` in
+one merge while the workspace is still there, and removes the workspace in a
+later merge, which the base's Bun checks alone then judge.
 
 ## The shared contract
 
@@ -626,7 +641,7 @@ Differences from the Rust `atelier merge` through a forge:
 
 Not yet here: settlement claim refs (atelier-kv6l); `publish` and the test
 from creation to closure (atelier-tjyv); `setup` and `prune`
-(atelier-65c9); component-scoped checks (atelier-szn3). The merged tree's
+(atelier-65c9); component-scoped checks (atelier-wee0). The merged tree's
 component descriptors are not validated yet, and `--trivial` is not ported.
 
 ## Guidance and extensions

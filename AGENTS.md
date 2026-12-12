@@ -140,13 +140,16 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   in CI on the pull request (`.github/workflows/ci.yml`), and that run gates
   the merge. CI skips the Rust jobs when a change touches only tracker
   records, Markdown outside `crates/`, the Desk's app outside
-  `desk/src/api/`, and the T3 Code extension (`scripts/ci-jobs.sh` holds the
-  rule). CI's jobs are `rust` (lints, the build, tests and `atelier check`),
-  `desk` (the Desk's app) and `extension` (the T3 Code extension's tests
-  against `atelier-desk` and its app built from the same commit, and its
-  release script's test); each runs only for the paths that script names
-  for it.
-- Each of the six subsystems has an `atelier-component.toml`: what its tests
+  `desk/src/api/`, the T3 Code extension, `ts/` and `pi-extension/`
+  (`scripts/ci-jobs.sh` holds the rule). CI's jobs are `rust` (lints, the
+  build, tests and `atelier check`), `desk` (the Desk's app), `extension`
+  (the T3 Code extension's tests against `atelier-desk` and its app built
+  from the same commit, and its release script's test), `evals` and `ts`
+  (the TypeScript replacement and Pi's extension); each runs only for the
+  paths that script names for it.
+- The root merge checks in `.atelier/config.toml` run `cargo` and `bun` on
+  the merged tree of every item's merge, so the host that merges needs both.
+- Each of the seven subsystems has an `atelier-component.toml`: what its tests
   read beyond its directory (`watch`), its fast merge checks, and how a
   reviewer should weigh a change to it. This repository has not set
   `components = true` yet (`atelier-oz72`), so they add no merge check or
