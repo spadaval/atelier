@@ -77,10 +77,21 @@ export type GoAheadMark = {
 
 /** The served additions to a plan change's standing. */
 export type PlanStandingServed = {
+  /** The branch's tip the standing was read at: the plan commit a go-ahead given from the page covers (atelier-c63p). */
+  head?: string;
   /** The human's go-ahead, which a plan needs before it merges. */
   go_ahead?: GoAheadMark;
   /** Each requirement still outstanding, each naming who resolves it; the go-ahead's is the human's decision. */
   requirements?: Condition[];
+};
+
+/** `POST /api/action` with `action: "authorize"`, which only this service takes: the human's go-ahead for the plan at `commit`, the commit the page showed them (atelier-c63p). */
+export type AuthorizeAction = { repo: string; id: string; commit: string; direction: string };
+
+/** The served additions to a mission's page. */
+export type MissionPageServed = {
+  /** Whether the Desk can record the human's go-ahead for this proposed plan from the page: it can publish to the forge, and the plan's branch is there (atelier-c63p). */
+  can_authorize?: boolean;
 };
 
 export type ServedItemRow = ItemRow & ItemRowServed;

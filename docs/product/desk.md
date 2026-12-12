@@ -212,9 +212,20 @@ once it is published (docs/design.md, Where each command writes):
   that `atelier submit` and `atelier merge` carry. Those live in
   `atelier-cli`, and the Desk runs no `atelier` binary (ADR 0032), so until
   atelier-yclc moves them into the core the Desk offers no stop action here: the
-  page gives the commands. A stop someone has written is shown as not
+  page gives the commands. The TypeScript service (atelier-c63p) writes the
+  drop on a backlog branch in its clone and pushes it, and landing that
+  branch is delivery's. A stop someone has written is shown as not
   published yet, naming its branch, until that branch merges, and then as
   stopped.
+
+## Giving the go-ahead
+
+On the TypeScript service, a proposed plan's page says where the human's
+go-ahead stands and what the plan still owes before it can merge, the
+human's own decision first. They give the go-ahead there with their words,
+for the plan as the page shows it: if the plan has changed since, it is
+refused and they read it again. It is written into the plan under their
+name, as `atelier authorize` writes it.
 
 ## Being told
 

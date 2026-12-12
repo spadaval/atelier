@@ -822,9 +822,9 @@ round, and for each path or component an item to inspect and one to compare.
 service until atelier-k2if. It serves every `GET` route of
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
 `desk/src/api/`, which its code type-checks against, with T3 Code's threads
-joined to them, and starts planning sessions (`POST /api/sessions`). It
-does not act on records yet: `POST /api/action` (the stop) is atelier-c63p's
-and atelier-femt's.
+joined to them, and starts planning sessions (`POST /api/sessions`).
+`POST /api/action` stops a mission and records the human's go-ahead for a
+proposed plan (below); publishing them to the forge is atelier-femt's.
 
 Build it and run it with the Rust service's configuration file:
 
@@ -839,8 +839,9 @@ the Rust service runs, give this one a copy of the file with another
 `listen` address. It serves until SIGINT or SIGTERM.
 
 It reads every key the Rust service reads, as it does. Of `state` it uses
-only `news.json`, which it shares the Rust service's format for; nothing
-here writes a stop's clone yet. A key neither service knows is refused.
+`news.json`, which it shares the Rust service's format for, and
+`work-next/`, its clones for the human's actions, apart from the Rust
+service's `work/`. A key neither service knows is refused.
 
 T3 Code (`[t3]`) is read as the Rust service reads it
 (`docs/architecture/desk.md`, `GET /api/threads` and `POST /api/sessions`):
@@ -868,8 +869,41 @@ file, and a commit is 40 hexadecimal digits. Only values that pass reach a
 command line: Git is given refs after `--end-of-options`, and `gh` runs
 from an argument list with no shell, no prompt and a time limit. `POST`
 routes answer only the Desk's own app (the `x-atelier-desk: 1` header, and
-an Origin, when there is one, that the Desk answers to), and are refused
-for now with 501.
+an Origin, when there is one, that the Desk answers to). Each `POST` is
+tracked from its arrival until it answers: stopping the service refuses new
+ones with 503 and waits for those, so a stop never cuts off an action
+between its commit and its push.
+
+### The human's actions
+
+`POST /api/action` (`src/act.ts`, atelier-c63p) takes a stop and a
+go-ahead. [On the TypeScript
+service](../docs/architecture/desk.md#on-the-typescript-service) gives the
+requests, the answers and what each writes. In short:
+
+- `stop` drops a mission with core's `drop`: a proposed plan on its own
+  branch, an agreed mission on `backlog/drop-<id>`, whose landing is
+  delivery's.
+- `authorize` records the human's go-ahead with core's `recordGoAhead` for
+  the plan commit the page showed, refused once the plan's branch has moved
+  past it. A proposed plan's page carries `can_authorize`, and its own plan
+  change's served standing (atelier-uzmq) carries the `head` the go-ahead
+  would be for, beside where its go-ahead stands and what it still owes.
+- Each runs in the Desk's own clone, fetched from the forge first, never in
+  a served checkout, and is published through `ForgeWrites` (`src/forge.ts`):
+  a push without force, and for a stopped plan its pull request closed.
+  `GitHubForge` has no writes until atelier-femt, so the service refuses
+  both actions, changing nothing, and the page offers neither.
+- The Desk's sessions run as core's `human`; a go-ahead names the
+  configured `caller` as whose direction it is, with no relay. No identity
+  is read from a request.
+- Actions run one at a time. A refusal changes nothing.
+
+On a single-user host, any local process that can reach the Desk on
+loopback, or run the CLI with `--thread human`, can record the human's
+go-ahead or a stop. The header and Origin checks keep out browsers and
+other sites, not local agents. Whether these need a confirmation such a
+process cannot produce is the human's decision, atelier-kmb9.
 
 A response is kept while the repository's `HEAD` and the tips of its local
 and remote-tracking branches are unchanged, with the session that read it;
@@ -895,8 +929,13 @@ Where it differs from the Rust service on purpose:
 - A news event's `at` ends in `Z` too, and a planning thread's
   `clientRequestId` uses a high-resolution clock rather than nanoseconds
   since the epoch.
-- `can_stop` is always false; `stop_commands` still say how to stop a
-  mission by hand.
+- `can_stop` is true for an agreed mission as well as a proposed plan,
+  where the service can publish (atelier-c63p); until atelier-femt gives it
+  forge writes it is always false, and `stop_commands` still say how to
+  stop a mission by hand.
+- A refused action's answer also carries core's `conditions`, a proposed
+  plan's page `can_authorize`, and a plan change's standing the `head` its
+  go-ahead would be for; the Rust service gives none of these.
 - An item's `ready` is null, and an item review's post-approval comparison
   (`changed_since`, `comparison_conflicts`, `comparison_error`) is not
   made, since core has no such comparison yet.
@@ -934,4 +973,5 @@ A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a
 blind checkout. The Desk service's actions, T3 Code threads and news
-belong to atelier-c63p, atelier-femt and atelier-78a5.
+belong to atelier-femt (publishing to the forge) and atelier-78a5;
+answering a needs-human question from the Desk is atelier-r56m's.
