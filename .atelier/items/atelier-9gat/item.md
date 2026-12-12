@@ -10,6 +10,7 @@ priority: medium
 blocked_by:
 - atelier-2463
 - atelier-gz5j
+- atelier-vl73
 implementers: []
 ready: null
 trivial: null
@@ -27,6 +28,7 @@ Keep the human view of decisions and progress working on the same model as the C
 - [ ] Preserve supported human actions, T3 integration and the existing clients. Test authority and failure cases and exercise the Desk and extension on the new backend.
 - [ ] Document how to run the replacement. Account for existing service configuration, privacy and session handling.
 - [ ] Test a stop request through to record and forge state, human questions and unresolved decisions. Preserve the pages needed by installed clients until atelier-yy4j is resolved.
+- [ ] Desk, the T3 extension and Pi take plan standing, next actions, how an item ended, proposals and branch ownership from the shared model (atelier-vl73) instead of deriving them. Desk no longer says a plan proceeds without the human's go-ahead, T3 says merged only where a merge is established, a proposal on a backlog branch shows its reason, and Pi reads identity and role from structured output.
 
 ## Scope
 
