@@ -22,6 +22,38 @@ export interface Blob {
 }
 
 const decoder = new TextDecoder()
+const strictDecoder = new TextDecoder("utf-8", { fatal: true })
+
+/** A path as Git names it, and whether its bytes are UTF-8 (when not, `path` writes each bad byte `\xNN`). */
+export interface ChangedPath {
+  readonly path: string
+  readonly utf8: boolean
+}
+
+/** A NUL-separated listing of paths, each decoded strictly, or escaped where it is not UTF-8. */
+export function pathNames(bytes: Uint8Array): ChangedPath[] {
+  const out: ChangedPath[] = []
+  let start = 0
+  for (let i = 0; i <= bytes.length; i++) {
+    if (i < bytes.length && bytes[i] !== 0) continue
+    const name = bytes.subarray(start, i)
+    start = i + 1
+    if (!name.length) continue
+    try {
+      out.push({ path: strictDecoder.decode(name), utf8: true })
+    } catch {
+      out.push({ path: escaped(name), utf8: false })
+    }
+  }
+  return out
+}
+
+/** `bytes` as text, each byte outside printable ASCII written `\xNN`, and `\` doubled. */
+function escaped(bytes: Uint8Array): string {
+  let s = ""
+  for (const b of bytes) s += b >= 0x20 && b < 0x7f ? (b === 0x5c ? "\\\\" : String.fromCharCode(b)) : `\\x${b.toString(16).padStart(2, "0")}`
+  return s
+}
 
 export class Git {
   constructor(readonly root: string) {}
@@ -169,6 +201,17 @@ export class Git {
     return this.text(["diff", "--name-only", "-z", "--no-renames", `${base}...${tip}`, "--", ...paths]).pipe(
       Effect.map((out) => out.split("\0").filter(Boolean)),
     )
+  }
+
+  /**
+   * Every path that differs between the commits `from` and `to`, whatever
+   * its bytes. A name that is not UTF-8 is never decoded into another one:
+   * it comes back with `utf8: false` and its bad bytes written `\xNN`, so a
+   * caller can name it in a refusal or treat it as a path it cannot read,
+   * and an unrelated odd name does not break the listing (atelier-cpfn).
+   */
+  changedPaths(from: string, to: string): Effect.Effect<ChangedPath[], GitError> {
+    return this.run(["diff", "--name-only", "-z", "--no-renames", from, to]).pipe(Effect.map(pathNames))
   }
 
   /** The text of `path` at `commit`, if it exists. */

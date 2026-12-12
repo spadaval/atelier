@@ -1,0 +1,7 @@
+// @atelier/delivery: landing reviewed work. The merge gate over what a
+// branch changes, the base's checks on the merged tree, the merge itself and
+// its cleanup, and pushing a branch to the forge's remote (atelier-2463).
+export * from "./checks.ts"
+export * from "./lock.ts"
+export * from "./merge.ts"
+export * from "./push.ts"

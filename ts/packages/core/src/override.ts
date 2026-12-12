@@ -53,7 +53,7 @@ export interface Overridden {
  */
 export function isRule(c: Condition): boolean {
   if (c.kind === "refused")
-    return !["not found", "invalid input", "branch", "behind", "stale", "invalid review", "no writeup", "proposed"].includes(c.reason)
+    return !["not found", "invalid input", "branch", "behind", "stale", "invalid review", "no writeup", "proposed", "code", "conflict", "moved", "invalid records", "validator", "unfinished"].includes(c.reason)
   return !["malformed response", "no branch", "branch exists"].includes(c.kind)
 }
 
@@ -89,6 +89,9 @@ export function override(scope: OverrideScope, conditions: readonly Condition[])
           : `this work has no mission, so only the human may pass a rule with ${SKIP_VARIABLE}`,
       ),
     )
+  // A decision that is the human's, such as the go-ahead for a plan, is passed by the human alone: the lead's authority does not stand in for it.
+  const human = scope.caller === HUMAN ? [] : conditions.filter((c) => c.resolver === "human" && c.decision)
+  if (human.length) out.push(refusal("not lead", "human", `only the human may pass ${human.map((c) => `"${oneLine(c.message)}"`).join(", ")}, which waits on the human's decision`, true))
   const fixed = conditions.filter((c) => !isRule(c))
   if (fixed.length) out.push(refusal("not a rule", "lead", `${SKIP_VARIABLE} passes only a rule, and ${fixed.map((c) => `"${oneLine(c.message)}"`).join(", ")} is not one`))
   if (out.length > conditions.length) return { refused: out }

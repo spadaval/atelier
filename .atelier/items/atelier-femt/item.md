@@ -7,7 +7,9 @@ status: open
 mission: atelier-lbf7
 labels: []
 priority: medium
-blocked_by: [atelier-c63p, atelier-2463]
+blocked_by:
+- atelier-c63p
+- atelier-00p7
 implementers: []
 ready: null
 trivial: null
