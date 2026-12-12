@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gfm4
 title: Run the Agent Factory evals' fixtures on the Bun atelier in CI
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-b5ms
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A082dea13-6a92-4ff0-9776-f58781068526%3Adelegate-task%3A22b5d797-6dcb-42b7-af7f-9f31d4c0c47e
 ready: null
 trivial: null
 caused_by: null
