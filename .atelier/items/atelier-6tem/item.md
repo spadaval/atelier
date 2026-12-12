@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-6tem
 title: Record a lead's override and hold round 3 for the lead's ruling in the new CLI
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-gz5j
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A66eaf391-6cfe-4fa5-9c0f-fae109757699%3Adelegate-task%3A8a16f313-b97a-4652-9c60-3900846c01e0
 ready: null
 trivial: null
 caused_by: null
