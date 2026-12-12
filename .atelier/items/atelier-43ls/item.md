@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-43ls
 title: Ship the Bun build as atelier and atelier-desk, with its install and release paths
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A33f611fb-c6c4-400e-afb7-4cd69884814a%3Adelegate-task%3A00a12b4e-8db4-462c-9304-d1c8cacf5c6b
 ready: null
 trivial: null
 caused_by: null
