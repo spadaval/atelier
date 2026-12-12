@@ -3,9 +3,16 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "bin": { "atelier-next": "./src/main.ts" },
+  "bin": {
+    "atelier-next": "./src/main.ts"
+  },
   "scripts": {
     "build": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/main.ts --outfile ../../dist/atelier-next"
   },
-  "dependencies": { "@atelier/core": "workspace:*", "@atelier/workflow": "workspace:*", "effect": "4.2.1" }
+  "dependencies": {
+    "@atelier/core": "workspace:*",
+    "@atelier/delivery": "workspace:*",
+    "@atelier/workflow": "workspace:*",
+    "effect": "4.2.1"
+  }
 }
