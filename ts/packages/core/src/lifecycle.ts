@@ -284,7 +284,14 @@ export function backlogBranch(s: Session, action: string, name: string) {
  * old `draft` on the base, which the Rust reader also counts as unagreed.
  * Its changes belong on its own branch, and its review is a plan review.
  */
-export const unagreed = (m: { readonly proposed: boolean; readonly dir: MissionDir }) => m.proposed || m.dir.mission.status === "draft"
+export function unagreed(m: { readonly proposed: boolean; readonly dir: MissionDir; readonly located: { readonly base: MissionDir | undefined } }): boolean {
+  if (m.proposed) return true
+  // Agreement is the base's to say: an old draft there stays unagreed while
+  // its own branch already reads open, as the Rust `submit` writes it.
+  const base = m.located.base?.mission.status
+  if (base === "done" || base === "dropped") return false
+  return base === "draft" || (base === undefined && m.dir.mission.status === "draft")
+}
 
 /** Where a branch is: what an Atelier branch name says it is for. */
 export type BranchKind = "backlog" | "item" | "mission"
@@ -602,7 +609,7 @@ export function authorizePlan(s: Session, id: string): Effect.Effect<PlanAuthori
     })
     const goAheads = parseGoAheads(mission.body)
     const valid = goAheads.flatMap((g) => (g.ok ? [g.value] : []))
-    if (!m.proposed && mission.status !== "draft") {
+    if (!unagreed(m)) {
       if (mission.status === "dropped") return { ...none, reviews, conditions: [refusal("wrong status", "planner", `mission ${id} is dropped`)] }
       const g = valid.at(-1) ?? null
       return { mission: id, authorized: true, source: g ? "go-ahead" : "merged under the earlier rule", goAhead: g, reviews, conditions: [] }
@@ -715,6 +722,11 @@ export function claim(s: Session, id: string): Effect.Effect<Done, OperationErro
     const status = i.dir.item.status
     if (status === "open") {
       if (i.proposed) return yield* refuse("start", refusal("proposed", "planner", `${id} is proposed on ${i.source}: it starts once that branch merges`))
+      // Its mission must be agreed on the base, as Rust's start reads it, not
+      // only open on a plan branch that has not merged.
+      const mission = i.dir.item.mission ? s.work.mission(i.dir.item.mission) : undefined
+      if (mission && unagreed(mission))
+        return yield* refuse("start", { kind: "mission not open", id: mission.dir.mission.id, status: "draft", resolver: "planner", decision: false, message: `its mission ${mission.dir.mission.id} is not agreed: its plan merges before its items start` })
       const blocking = unmet("start", f)
       if (blocking.length) {
         if (blocking.some((x) => x.kind === "branch exists")) {

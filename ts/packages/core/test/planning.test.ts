@@ -5,7 +5,7 @@
 // ATELIER_BASELINE names one.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { type Session, claim, claimNew, close, drop, file, mergeGate, openReview, parseItem, parseMission, plan, set, submit } from "../src/index.ts"
+import { type Session, authorizePlan, claim, claimNew, close, drop, file, mergeGate, openReview, parseItem, parseMission, plan, recordGoAhead, set, submit } from "../src/index.ts"
 import { Fixture, missionText } from "./fixture.ts"
 import { commitOn, ok, refused, run, rustCheck, withBody, work } from "./harness.ts"
 
@@ -312,20 +312,27 @@ describe("round 1 review of atelier-gz5j", () => {
     expect(f.git("show", `origin/t-a:.atelier/items/${filed}/item.md`)).toContain("New fetched title")
   })
 
-  test("a legacy draft mission on the base is unagreed: its changes go on its own branch", async () => {
-    const f = setup()
-    f.mission("t-old", { status: "draft", planners: [PLANNER], body: PLAN })
-    f.item("t-d", { mission: "t-old" })
-    f.commit("An old draft")
-    f.onBranch("t-old", (x) => x.write(".atelier/missions/t-old/mission.md", missionText("t-old", { status: "draft", planners: [PLANNER], body: PLAN.replace("It works.", "It works well.") })))
-    expect(await refused(f.dir, PLANNER, (s) => set(s, "t-old", { title: "Old" }, "backlog/edit-old"))).toEqual(["refused:branch"])
-    expect((await ok(f.dir, PLANNER, (s) => set(s, "t-old", { title: "Old" }))).written!.branch).toBe("t-old")
-    expect(await refused(f.dir, PLANNER, (s) => set(s, "t-d", { mission: null }, "backlog/move-old"))).toEqual(["refused:proposed"])
-    await ok(f.dir, PLANNER, (s) => set(s, "t-d", { mission: null }, "t-old"))
-    expect(await refused(f.dir, PLANNER, (s) => set(s, "t-b", { mission: "t-old" }, "backlog/move-old"))).toEqual(["refused:proposed"])
-    // Its plan is reviewed as a plan, not refused as agreed.
-    await ok(f.dir, OTHER, (s) => openReview(s, "t-old"))
-    expect(await refused(f.dir, PLANNER, (s) => drop(s, "t-old", "no", "backlog/drop-old"))).toEqual(["refused:branch"])
-    expect((await ok(f.dir, PLANNER, (s) => drop(s, "t-old", "Superseded"))).written!.branch).toBe("t-old")
-  })
+  for (const onBranch of ["draft", "open"] as const) {
+    test(`a legacy draft mission on the base is unagreed, with ${onBranch} on its own branch: its changes go there`, async () => {
+      const f = setup()
+      f.mission("t-old", { status: "draft", planners: [PLANNER], body: PLAN })
+      f.item("t-d", { mission: "t-old" })
+      f.commit("An old draft")
+      f.onBranch("t-old", (x) => x.write(".atelier/missions/t-old/mission.md", missionText("t-old", { status: onBranch, planners: [PLANNER], body: PLAN.replace("It works.", "It works well.") })))
+      expect(await refused(f.dir, PLANNER, (s) => set(s, "t-old", { title: "Old" }, "backlog/edit-old"))).toEqual(["refused:branch"])
+      expect((await ok(f.dir, PLANNER, (s) => set(s, "t-old", { title: "Old" }))).written!.branch).toBe("t-old")
+      expect(await refused(f.dir, PLANNER, (s) => set(s, "t-d", { mission: null }, "backlog/move-old"))).toEqual(["refused:proposed"])
+      expect(await refused(f.dir, IMPL, (s) => claim(s, "t-d"))).toEqual(["mission not open"])
+      await ok(f.dir, PLANNER, (s) => set(s, "t-d", { mission: null }, "t-old"))
+      expect(await refused(f.dir, PLANNER, (s) => set(s, "t-b", { mission: "t-old" }, "backlog/move-old"))).toEqual(["refused:proposed"])
+      // Its plan is reviewed as a plan, the human's go-ahead can be recorded,
+      // and it does not read as authorized under the earlier rule.
+      await ok(f.dir, OTHER, (s) => openReview(s, "t-old"))
+      await ok(f.dir, LEAD, (s) => recordGoAhead(s, { mission: "t-old", from: "human", direction: "Go on" }))
+      expect((await ok(f.dir, LEAD, (s) => authorizePlan(s, "t-old"))).source).toBeNull()
+      expect(await refused(f.dir, PLANNER, (s) => drop(s, "t-old", "no", "backlog/drop-old"))).toEqual(["refused:branch"])
+      expect((await ok(f.dir, PLANNER, (s) => drop(s, "t-old", "Superseded"))).written!.branch).toBe("t-old")
+    })
+  }
+
 })
