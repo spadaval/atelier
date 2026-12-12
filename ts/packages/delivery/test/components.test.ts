@@ -112,6 +112,11 @@ describe("descriptors", () => {
     }
   })
 
+  test("a schema version written as a floating-point number is refused, as Rust's reader refuses it", () => {
+    for (const v of ["3.0", "3e0", "3.0 # three"]) expect(problems([], [["ui/atelier-component.toml", `schema_version = ${v}\nname = "ui"\n`]])[0]).toContain("is not an integer")
+    for (const v of ["3", "+3", "0x3", "3 # three"]) valid([], [["ui/atelier-component.toml", `schema_version = ${v}\nname = "ui"\n`]])
+  })
+
   test("a descriptor at the root is refused", () => {
     const found = problems([], [["atelier-component.toml", 'schema_version = 3\nname = "a"\n']])
     expect(found).toHaveLength(1)
@@ -525,6 +530,19 @@ describe("selection in a repository", () => {
     const s = await chosen(repo, CONFIG, base, head)
     expect(picked(s)).toEqual([["ui:web", "ui-v2:tests"], ["rust", "api:tests"]])
     expect(s.gone).toEqual([])
+  })
+
+  test("a floating-point schema version refuses a merge's selection, and a leading U+FEFF stays in a component's directory", async () => {
+    const { repo, base } = repository()
+    put(repo, "web/atelier-component.toml", 'schema_version = 3.0\nname = "web"\n')
+    const floating = commit(repo, "web")
+    expect(((await selection(repo, CONFIG, base, floating)) as Invalid).problems.map(problemLine)).toEqual(["web/atelier-component.toml: schema_version: invalid type: 3.0 is not an integer"])
+    sh(repo, "switch", "-q", "--detach", base)
+    put(repo, "\uFEFFweb/atelier-component.toml", 'schema_version = 3\nname = "web"\n[[merge_check]]\nname = "t"\nrun = "true"\n')
+    const added = commit(repo, "web")
+    const s = await chosen(repo, CONFIG, base, added)
+    expect(s.components.map((c) => [c.name, c.dir, c.checks.map((x) => x.cwd)])).toEqual([["web", "\uFEFFweb", ["\uFEFFweb"]]])
+    expect(s.changed).toEqual(["\uFEFFweb/atelier-component.toml"])
   })
 
   test("a descriptor that is a symbolic link, or whose path is not UTF-8, is a problem and never skipped", async () => {

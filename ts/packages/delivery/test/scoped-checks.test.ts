@@ -308,6 +308,16 @@ describe("failures by name", () => {
     expect(r.message).toContain("merge check `ui:out` (true) failed on the merged tree: its directory ui/link leads outside the merged tree")
   })
 
+  test("a component whose directory starts with U+FEFF runs its checks there", async () => {
+    const f = fixture({ base: (f) => f.write("\uFEFFweb/atelier-component.toml", descriptor("web") + check("t", "test -f page.html")) })
+    await approved(f, "t-a", { "\uFEFFweb/page.html": "<p>\n" })
+    const m = await landed(f, IMPL, "t-a")
+    expect(outcomes(m)).toEqual([
+      ["root", "passed"],
+      ["web:t", "passed"],
+    ])
+  })
+
   test("a submodule pointer hidden by .gitmodules still selects its component", async () => {
     const f = fixture({
       base: (f) => {

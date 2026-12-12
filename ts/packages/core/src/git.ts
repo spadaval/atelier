@@ -22,7 +22,8 @@ export interface Blob {
 }
 
 const decoder = new TextDecoder()
-const strictDecoder = new TextDecoder("utf-8", { fatal: true })
+// A path keeps a leading U+FEFF: in a file name it is part of the name, not a byte-order mark.
+const strictDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 /** A path as Git names it, and whether its bytes are UTF-8 (when not, `path` writes each bad byte `\xNN`). */
 export interface ChangedPath {
