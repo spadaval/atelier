@@ -638,7 +638,11 @@ export function submit(s: Session, id?: string): Effect.Effect<Done, OperationEr
     if (holder(f) !== s.caller) return yield* refuse(action, refusal("not holder", "implementer", `${target} is held by ${holder(f) ?? "nobody"}, and only its holder submits it`))
     if (!["building", "changes_requested", "approved"].includes(dir.item.status))
       return yield* refuse(action, refusal("wrong status", "implementer", `${target} is ${dir.item.status.replace("_", " ")}`))
-    const blocking = unmet("submit", f)
+    // A checklist with no line claims nothing a reviewer can check.
+    const blocking = [
+      ...(f.item.checklist().length ? [] : [refusal("no checklist", "implementer", `${target}'s ${md.CHECKLIST_HEADING} has no line: write the claims a reviewer checks, and tick each one you verified`)]),
+      ...unmet("submit", f),
+    ]
     if (blocking.length) return yield* refuse(action, ...blocking)
     const files: FileChange[] = [{ path: itemPath(target), text: edit.setFront(text, { status: "in_review" }), drafted: text }]
     const left = uncommittedElsewhere(s, on.branch, `.atelier/items/${target}/`)

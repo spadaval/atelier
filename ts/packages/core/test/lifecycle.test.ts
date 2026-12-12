@@ -19,6 +19,7 @@ import {
   submit,
   verdict,
 } from "../src/index.ts"
+import { replay } from "../../../scripts/replay.ts"
 import { Fixture } from "./fixture.ts"
 import { commitOn, detached, ok, refused, run, withBody, work, writeFile } from "./harness.ts"
 
@@ -250,7 +251,11 @@ describe("a mission from plan to close", () => {
     const end = await work(root)
     expect(end.mission(M)!.dir.mission.status).toBe("done")
     expect(end.problems).toEqual([])
-    await rustCheck(f, ["master"])
+    // The verdicts recorded here replay through the same rule, and each control is refused.
+    const replayed = await Effect.runPromise(replay(root))
+    expect([replayed.verdicts, replayed.accepted, replayed.refused]).toEqual([2, { changes: 1, approve: 1 }, {}])
+    for (const c of Object.values(replayed.controls)) expect(c.refusedAsIntended).toBe(c.run)
+    await rustCheck(f, f.git("branch", "--format=%(refname:short)").split("\n"))
   }, 60_000)
 })
 
@@ -403,4 +408,65 @@ describe("plan authorization controls", () => {
     // A self-review and a go-ahead for a commit this clone lacks: neither counts.
     expect(a.conditions.map((c) => (c.kind === "refused" ? c.reason : c.kind))).toEqual(["planner reviews", "too few plan reviews", "stale go-ahead"])
   })
+})
+
+describe("the historical replay", () => {
+  test("flags a verdict whose recorded status the rule would not set", async () => {
+    const f = fixture()
+    f.item("t-a").commit()
+    const reviewed = f.onBranch("t-a", (x) => x.item("t-a", { status: "in_review", implementers: [IMPL], body: "## Goal\n\nA.\n\n## Ready for review\n\n- [x] A.\n\n## Report\n\nA.\n" }))
+    f.git("checkout", "-q", "t-a")
+    // An approval recorded with the status of a request for changes.
+    f.review("t-a", "1-abcd", { round: 1, reviewer: REVIEWER, verdict: "approve", body: summary })
+    f.item("t-a", { status: "changes_requested", implementers: [IMPL], body: "## Goal\n\nA.\n\n## Ready for review\n\n- [x] A.\n\n## Report\n\nA.\n" })
+    f.commit("Review t-a, round 1: approve")
+    f.git("checkout", "-q", "master")
+    f.merge("t-a")
+    void reviewed
+    const r = await Effect.runPromise(replay(f.dir))
+    expect([r.verdicts, r.accepted, r.refused]).toEqual([1, {}, { "status approved where the record shows changes_requested": 1 }])
+  })
+})
+
+describe("malformed inputs", () => {
+  test("each is refused with a reason and nothing is written", async () => {
+    const f = fixture()
+    const root = f.dir
+    const S = (await ok(root, IMPL, (s) => claimNew(s, "Malformed"))).id
+    const p = `.atelier/items/${S}/item.md`
+    commitOn(f, S, { [p]: withBody(f, S, p, "## Goal\n\nM.\n\n## Ready for review\n\n- [x] M.\n\n## Report\n\nM.\n") })
+    await ok(root, IMPL, (s) => submit(s, S))
+    const wt = detached(f, S)
+    await ok(wt, REVIEWER, (s) => openReview(s, S))
+    const r = reviewFile(f, "items", S, S, 1)
+    const before = f.git("rev-parse", S)
+
+    // A finding heading the reader refuses.
+    draftReview(f, wt, S, r, summary + "\n## Finding one: Broken\nRecommendation: fix now\n")
+    expect(await refused(wt, REVIEWER, (s) => verdict(s, S, "changes"))).toEqual(["refused:invalid review"])
+    // A recommendation that is not one of the three.
+    draftReview(f, wt, S, r, summary + "\n## Finding 1: Broken\nRecommendation: urgent\n")
+    expect(await refused(wt, REVIEWER, (s) => verdict(s, S, "changes"))).toEqual(["refused:invalid review"])
+    // Front matter the reviewer re-pointed at another commit.
+    const committed = f.git("show", `${S}:${r}`) + "\n"
+    writeFile(wt, r, committed.replace(/^commit: .*$/m, `commit: ${"b".repeat(40)}`).replace("<!-- What you checked and how, and what you could not check. -->", "Read it."))
+    expect(await refused(wt, REVIEWER, (s) => verdict(s, S, "approve"))).toEqual(["refused:invalid review"])
+    // Front matter that does not parse.
+    writeFile(wt, r, "---\nschema: atelier.review\n---\n")
+    expect(await refused(wt, REVIEWER, (s) => verdict(s, S, "approve"))).toEqual(["refused:invalid review"])
+
+    expect(await refused(root, IMPL, (s) => respond(s, "not-a-finding", { kind: "fixed" }, S))).toEqual(["refused:invalid input"])
+    expect(await refused(root, IMPL, (s) => respond(s, "1-abcd.1", { kind: "rebutted", fact: "  " }, S))).toEqual(["refused:invalid input"])
+    expect(await refused(root, IMPL, (s) => claim(s, "t-nope"))).toEqual(["refused:not found"])
+    expect(await refused(root, IMPL, (s) => openReview(s, "t-nope"))).toEqual(["refused:not found"])
+    expect(await refused(root, PLANNER, (s) => file(s, { title: "On the base", branch: "master" }))).toEqual(["refused:branch"])
+    expect(await refused(root, PLANNER, (s) => file(s, { title: "Bad mission", branch: "backlog/x", mission: "t-none" }))).toEqual(["refused:not found"])
+    expect(await refused(root, PLANNER, (s) => file(s, { title: "Bad backlog", branch: "backlog/Not A Slug" }))).toEqual(["refused:invalid input"])
+    expect(await refused(root, PLANNER, (s) => close(s, S, "not open"))).toEqual(["refused:wrong status"])
+    const M = (await ok(root, PLANNER, (s) => plan(s, "M"))).id
+    expect(await refused(root, PLANNER, (s) => recordGoAhead(s, { mission: M, from: "human", direction: "" }))).toEqual(["refused:invalid input"])
+    expect(await refused(root, PLANNER, (s) => recordGoAhead(s, { mission: M, from: "human", direction: "two\nlines" }))).toEqual(["refused:invalid input"])
+    expect(await refused(root, PLANNER, (s) => lead(s, M))).toEqual(["refused:proposed"])
+    expect(f.git("rev-parse", S)).toBe(before)
+  }, 30_000)
 })

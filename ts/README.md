@@ -1,9 +1,12 @@
 # Atelier in TypeScript and Effect
 
 The replacement for the Rust tracker (mission atelier-lbf7) is built here, beside
-the current CLI, until the cutover. This first slice reads Atelier's v3 records
-from Git and tells a thread what it holds and what to do next, from one typed
-model that every client reads. It writes nothing.
+the current CLI, until the cutover. It reads Atelier's v3 records from Git and
+tells a thread what it holds and what to do next, from one typed model that
+every client reads (atelier-9i5w). Its lifecycle operations plan, authorize,
+lead, claim, submit, review, give verdicts, answer findings and close, each
+committing one record change to the right branch (atelier-8ich). It pushes
+nothing and merges nothing: that is the delivery item, atelier-2463.
 
 ## Layout
 
@@ -11,11 +14,16 @@ model that every client reads. It writes nothing.
   (`records.ts`, `markdown.ts`), findings and responses (`findings.ts`), Git
   (`git.ts`), where each record is read from (`repository.ts`), what a thread
   does next (`actions.ts`), and the orientation every client renders
-  (`orientation.ts`). Its entry point is `src/index.ts`.
+  (`orientation.ts`). The write side: record editing (`edit.ts`), new IDs
+  (`ids.ts`), the compare-and-swap commit (`commit.ts`) and the operations
+  (`lifecycle.ts`). Its entry point is `src/index.ts`.
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
   core decided (`src/render.ts`).
 - `scripts/`: `compare.ts` and `parity.ts` compare the reader with a Rust
-  `atelier` binary; `history.ts` reads every revision of a repository's base.
+  `atelier` binary; `history.ts` reads every revision of a repository's base;
+  `replay.ts` replays every recorded item verdict through the verdict rule,
+  with negative controls; `mirror.ts` makes the read-only temporary copy the
+  comparisons read.
 
 Bun 1.4.5 (`.bun-version`), Effect 4.2.1 and TypeScript 7.0.2 are pinned in
 `bun.lock`.
@@ -32,10 +40,33 @@ bun run build            # dist/atelier-next, a standalone executable
 bun packages/cli/src/main.ts status --repo ..
 ```
 
-`atelier-next status | show <id> | list [--done] | check`, each with `--json`,
-`--repo DIR`, `--at REV` (one revision, as the base, without branches) and
-`--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
-harness variables, as the Rust CLI reads it).
+Reading, which writes nothing: `atelier-next status | show <id> | list [--done]
+| check | gate <item> | authorize <mission>`. Each takes `--json`, `--repo DIR`
+and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
+harness variables, as the Rust CLI reads it); the first four also take `--at
+REV` (one revision, as the base, without branches).
+
+Changing, each committing to one branch and pushing nothing:
+
+| Command | Operation | Writes on |
+| --- | --- | --- |
+| `plan "<title>"` | `plan` | a new branch `<mission>` |
+| `new "<title>" [--in M] [--branch B] [--blocked-by IDS] [--priority P]` | `file` | the checkout's branch or `--branch`, never the base |
+| `authorize <mission> --from WHOM --direction "<words>"` | `recordGoAhead` | the mission's branch |
+| `lead <mission> [--branch B]` | `lead` | `backlog/lead-<mission>` or `--branch` |
+| `start <id>`, `start --new "<title>" [--in M]` | `claim`, `claimNew` | a new branch `<id>`, or the item's branch for a take-over |
+| `submit [<id>]` | `submit` | the item's branch |
+| `review <id>` | `openReview` | the item's or mission's branch |
+| `verdict approve\|conditional\|changes [<id>] [--model M]` | `verdict` | the item's or mission's branch |
+| `respond <finding> --fixed [COMMIT] \| --rebutted F \| --not-built R \| --declined R [--on ID]` | `respond` | the item's or mission's branch |
+| `close <id> ["<result>"] [--branch B]` | `close` | `backlog/close-<id>` or `--branch` |
+
+A command exits 0 when it acted, 1 when it was refused (nothing changed; with
+`--json`, `{refused, conditions}`), and 2 on a usage error. `submit` prints the
+reviewer's task as `Task: <line>`: give that line, and nothing else, to a
+thread that did not write the change. `status` names each role in the words
+the session hooks and Pi's extension read (`You are the implementer of <id>`,
+`You are the reviewer of <id>`, `You lead mission <id>: <title>`).
 
 Comparisons, read-only. Each source repository is mirrored into a temporary
 directory first:
@@ -43,6 +74,7 @@ directory first:
 ```sh
 bun scripts/compare.ts --baseline <atelier binary> <repo>...
 bun scripts/history.ts <repo>...
+bun scripts/replay.ts <repo>...   # exit 1 if any control is not refused as intended
 ```
 
 CI's `ts` job runs the install, type check, tests (with the Rust `atelier` built
@@ -77,12 +109,98 @@ interpret records themselves.
 - `work.missionView(id, caller)` is a mission with its items, plan reviews,
   unanswered plan findings, disputes and whether it can close.
 
-Bump `ORIENTATION_VERSION` for any change a client could notice.
+Bump `ORIENTATION_VERSION` for any change a client could notice. It is 2:
+version 2 added the `verdict conditional` action, the condition kinds
+`uncarried`, `requirements changed`, `fix before verdict` and `refused` (with a
+`reason`), and `atelier-next` as the command name in `next`.
+
+## Operations
+
+`openSession(dir, caller)` reads the repository for one caller, with what each
+approved item's branch head adds to its approval, and the checkout the command
+runs in. Every operation takes the session and returns an `Effect` of a `Done`
+(`{ action, id, written, said, task? }`) or fails with one of:
+
+- `Refused { action, conditions }`: the caller may not act, and each
+  `Condition` names who resolves it (`resolver`) and whether it waits on a
+  decision (`decision`). Nothing was written.
+- `WriteRefused { reason: "moved" | "exists" | "dirty" | "invalid" }`: the
+  branch moved after it was read, another thread created it first, a checkout
+  of the branch holds an uncommitted change to a file the commit writes, or
+  the record would not read. Nothing was written.
+
+`written` is `{ branch, before, commit, synced }`. The commit is built from the
+branch's tip in a private index and the branch moves by `git update-ref` from
+the tip the operation read (or from nothing, to create it), so of two threads
+that read the same state one wins and the other is refused. A checkout that
+has the branch out gets the changed files; the files another thread was
+editing are never overwritten. Every record written is read back by the
+strict reader first. Pushing `written.commit` is the delivery item's.
+
+The rules each operation checks:
+
+- `plan`: anyone; the caller becomes the mission's planner. IDs never repeat
+  one any record, branch or record directory has, on the base, local or
+  fetched branches (atelier-jk0s).
+- `file` (`new`): never on the base; the mission and blockers must exist.
+- `claim`: an open item that is not proposed, its blockers done, its mission
+  agreed, and no branch for it; otherwise a take-over of a started item, by
+  anyone but its current holder or its round's reviewer, appended to
+  `implementers`.
+- `submit`: the holder; a checklist with at least one line, every line ticked,
+  a Report, an answer to each open finding. An uncommitted Report in the
+  holder's checkout is taken.
+- `openReview`: never a thread that implemented the item or planned the
+  mission. A held review with no verdict is taken over, as after an
+  interruption. A plan has round 1 until two reviewers give verdicts, then one
+  round at a time; a round-1 reviewer gives one of its two verdicts.
+- `verdict` (`judgeVerdict` for items): the review's holder, never an
+  implementer; the front matter as `review` wrote it; a written Summary; no
+  code changed since the reviewed commit; and the verdict agrees with the
+  findings (`changes` needs an open fix-now finding of its own, `conditional`
+  one of its own and none uncarried, `approve` none open). A plan has no
+  conditional approval.
+- `respond`: the item's holder answers an open finding; a fix is a commit of
+  the branch since it left the base, and a condition's fix a commit after its
+  conditional verdict. A plan finding is answered `fixed` or `declined` by a
+  planner or the lead.
+- `lead`: an agreed, open mission. `close`: a mission by its lead or a planner,
+  every item done or dropped and its Result written; or an open item, with its
+  result.
+
+For the delivery item:
+
+- `mergeGate(session, item)` is `{ ok, branch, tip, approval, conditions }`:
+  the item is approved, the caller holds it or leads its mission, every
+  condition of a conditional approval is fixed in a commit after the verdict,
+  no finding waits on the lead, and the approved Goal, checklist and Scope
+  match the branch head (`approvalChecks`).
+- `authorizePlan(session, mission)` is `{ authorized, source, goAhead, reviews,
+  conditions }`: two independent round-1 verdicts, each fix-now plan finding
+  answered, and the human's go-ahead for the plan as it now stands, each a
+  separate condition. A mission already on the base reads as authorized,
+  `source: "merged under the earlier rule"` when it has no go-ahead.
+
+### The go-ahead record
+
+The human's go-ahead is a line under `## Authorization` in `mission.md`, on the
+mission's branch, which the Rust reader accepts as an ordinary section:
+
+```
+- Go-ahead from <whom> for the plan at <commit>, relayed by <thread>, <time>: <their words>
+```
+
+`<commit>` is the branch's tip when it was recorded. It covers the plan while
+Why, Outcome, Success criteria, Scope and Authority read as they did at that
+commit. `relayed by` names the thread that recorded it on the human's explicit
+direction, and is absent when the human ran the command. A thread cannot name
+itself as `<whom>`, and a thread that reviewed the plan cannot record one.
 
 ## Not yet here
 
-Writing records, the lifecycle commands, merge and forge delivery, Desk's API
-and workflows belong to later items of the mission. `next` reads the record
-alone: it does not compare the approved requirements with the branch head or
-check that a conditional fix's commit follows the verdict, which the Rust CLI
-does on the item's checkout.
+Pushing, pull requests, merge checks, the merge itself and fetching belong to
+atelier-2463; `next` still prints `atelier merge`, the installed tracker's.
+Drops, `set`, deferred-finding settlement, amendments to an agreed plan,
+`ATELIER_SKIP` and the brief's components section are not ported. A plan
+review's brief points at `git show <commit>:<path>` instead of preparing a
+blind checkout. Desk's API and workflows belong to later items.

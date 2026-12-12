@@ -79,6 +79,7 @@ export type Reason =
   | "stale"
   | "invalid review"
   | "no writeup"
+  | "no checklist"
   | "invalid input"
   | "not lead"
   | "item open"
