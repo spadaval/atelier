@@ -7,12 +7,10 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { authorizePlan, claim, file, openReview, openSession, plan, planGate, recordGoAhead, respond, verdict } from "../src/index.ts"
 import { Fixture, reviewText } from "./fixture.ts"
-import { commitOn, detached, ok, refused, rustCheck, withBody, work, writeFile } from "./harness.ts"
+import { checkAndDispose, commitOn, detached, ok, refused, rustCheck, withBody, work, writeFile } from "./harness.ts"
 
 const fixtures: Fixture[] = []
-afterEach(() => {
-  for (const f of fixtures.splice(0)) f.dispose()
-})
+afterEach(() => checkAndDispose(fixtures))
 
 const PLANNER = "planner"
 const LEAD = "lead-thread"
@@ -54,7 +52,6 @@ const reasons = (cs: readonly { kind: string; reason?: string }[]) => cs.map((c)
 const gate = async (f: Fixture, branch: string) => ok(f.dir, LEAD, (s) => planGate(s, branch))
 /** The review file a `review` just committed. */
 const reviewPath = (f: Fixture, commit: string) => f.git("show", "--name-only", "--format=", commit).split("\n").find((p) => p.includes("/reviews/"))!
-const branches = (f: Fixture) => f.git("branch", "--format=%(refname:short)").split("\n").filter(Boolean)
 
 describe("an amendment of an agreed plan", () => {
   test("needs one independent verdict, an answer to each fix-now finding, and the human's go-ahead for a changed Scope", async () => {
@@ -128,7 +125,6 @@ describe("an amendment of an agreed plan", () => {
     g = await gate(f, B)
     expect([g.ok, g.amendments[0]!.standing.goAhead.state]).toEqual([true, "covered"])
 
-    await rustCheck(f, branches(f))
   })
 
   test("the amender's own verdict never counts, and a counted review covers the amendment", async () => {
@@ -157,13 +153,11 @@ describe("an amendment of an agreed plan", () => {
       [`${reviews}/2-base.md`]: reviewText({ round: 2, reviewer: REV, verdict: "approve" }).replace("a".repeat(40), base),
       [`${reviews}/2-gone.md`]: reviewText({ round: 2, reviewer: REV2, verdict: "approve" }).replace("a".repeat(40), outside),
       [`${reviews}/2-miss.md`]: reviewText({ round: 2, reviewer: "missing", verdict: "approve" }).replace("a".repeat(40), "f".repeat(40)),
-      [`${reviews}/2-cond.md`]: reviewText({ round: 2, reviewer: "conditional", verdict: "conditional" }).replace("a".repeat(40), tip),
     }, "Reviews that do not count")
     g = await gate(f, B)
     expect(reasons(g.conditions)).toEqual(["too few plan reviews", "no go-ahead"])
     expect(g.amendments[0]!.standing.reviews.map((r) => [r.review, r.notCounted])).toEqual([
       ["2-base", `reviewed ${base.slice(0, 12)}, which does not hold the amendment`],
-      ["2-cond", "is conditional, which a plan review cannot be"],
       ["2-gone", `reviewed ${outside.slice(0, 12)}, which is not in the branch's history`],
       ["2-lead", `is by ${LEAD}, who is not independent of the plan`],
       ["2-miss", `reviewed ${"f".repeat(12)}, which this clone does not have`],
@@ -204,6 +198,7 @@ describe("an amendment of an agreed plan", () => {
     // With one backlog branch changing the mission, a blind reviewer need not name it; with two, it must.
     const wt = detached(f, B)
     expect(await refused(wt, REV, (s) => openReview(s, M))).toEqual(["refused:branch"])
+    await rustCheck(f, ["backlog/notes"])
     f.git("branch", "-D", "backlog/notes")
     const opened = await ok(wt, REV, (s) => openReview(s, M))
     expect(opened.written!.branch).toBe(B)
@@ -215,7 +210,6 @@ describe("an amendment of an agreed plan", () => {
     await ok(f.dir, LEAD, (s) => respond(s, name, { kind: "declined", reason: "The directory is the link" }, M, B))
     g = await gate(f, B)
     expect([g.ok, g.amendments[0]!.standing.findings]).toEqual([true, [{ finding: name, title: "Link it from the mission", answer: "declined: The directory is the link" }]])
-    await rustCheck(f, branches(f))
   })
 
   test("an item's branch does not amend an agreed plan, and a finished mission is not amended", async () => {
@@ -270,6 +264,5 @@ describe("plan standing", () => {
     ;({ a, planned } = await both())
     expect([a.authorized, reasons(a.conditions), a.standing!.goAhead.state]).toEqual([false, ["stale go-ahead"], "stale"])
     expect(planned.standing).toEqual(a.standing!)
-    await rustCheck(f, branches(f))
   })
 })

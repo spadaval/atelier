@@ -243,10 +243,17 @@ The rules each operation checks:
   anyone settles a deferred finding of a done item (`defer`, by its
   recommendation or a decision, and not carried later) once, on a branch
   that will merge and holds the item's review. It is refused once settled on
-  the base, that branch or any other unmerged branch. The settlement is
+  the base, that branch or any other unmerged branch, a diverged branch's
+  local and remote-tracking copies both counted. The settlement is
   `Taken: <item> by <thread>` or `Dropped by <thread>: <reason>` right after
   the finding's Recommendation line; a taken finding's new item quotes it in
-  its Goal, in the same commit.
+  its Goal, in the same commit. The commit also moves the claim ref
+  `refs/atelier/settlements/<item>/<finding>` in the same atomic update as
+  its branch (`Claim` in `commit.ts`), so of two threads that read the
+  finding unsettled, the second is refused (`WriteRefused` `claimed`). A
+  claim whose commit no branch holds, its branch deleted unmerged, is
+  replaced. Claim refs are local: clones that do not share refs are not
+  protected, and Rust's `settle` does not make them.
 - `lead`: an agreed, open mission. `close`: a mission by its lead or a planner,
   every item of it done or dropped, those proposed on any branch included,
   where the closing branch adds or changes one, with the status and mission

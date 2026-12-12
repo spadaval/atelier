@@ -75,6 +75,10 @@ function assemble(commit: string, blobs: readonly { path: string; text: string }
         const mission = parseMission(path, text)
         if (mission.id !== group.id)
           throw new RecordProblem({ file: path, field: "id", message: `\`${mission.id}\` is not its directory's name, ${group.id}` })
+        // As Rust's validate.rs: only an item's review is conditional.
+        const conditional = reviews.find((r) => r.review.verdict === "conditional")
+        if (conditional)
+          throw new RecordProblem({ file: conditional.path, field: "verdict", message: "conditional, which only an item's review gives: a plan review approves or asks for changes" })
         missions.set(group.id, { path, mission, reviews })
       }
     } catch (e) {
@@ -121,6 +125,8 @@ interface Tip {
   readonly remote: boolean
   readonly merged: boolean
   readonly diverged: boolean
+  /** Where the branch diverged: the tip of its other copy, local or remote-tracking, which was not chosen. */
+  readonly other?: string
 }
 
 /** A copy of a record on a branch. */
@@ -131,6 +137,8 @@ export interface BranchCopy<R> {
   readonly merged: boolean
   readonly remote: boolean
   readonly diverged: boolean
+  /** Where the branch diverged: the tip of its other copy, which `record` was not read from. */
+  readonly other?: string
   /** Undefined where the branch removes it, or the copy did not read. */
   readonly record: R | undefined
   readonly problem?: Problem
@@ -314,6 +322,7 @@ function readBranches(git: Git, root: string, config: Config, head: string, base
           merged: x.merged,
           remote: isRemote,
           diverged,
+          ...(diverged ? { other: (isRemote ? local : remote)!.tip } : {}),
         })
         if (local && !remote) return t(local, false, false)
         if (!local && remote) return t(remote, true, false)
@@ -331,6 +340,8 @@ function readBranches(git: Git, root: string, config: Config, head: string, base
       const tip = yield* tipOf(pair)
       if (tip.merged) continue
       const paths = yield* git.changedSince(base, tip.tip, [".atelier/items", ".atelier/missions"])
+      // A diverged branch changes what either of its copies changes.
+      if (tip.other) paths.push(...(yield* git.changedSince(base, tip.other, [".atelier/items", ".atelier/missions"])))
       const own = pair.named.kind === "record" ? pair.named.id : undefined
       const ids = new Set<string>()
       for (const path of paths) {
@@ -370,7 +381,7 @@ function readBranches(git: Git, root: string, config: Config, head: string, base
                 }),
               )
             if ((yield* droppedAt(pair.remote.tip)) && !(yield* droppedAt(tip.tip)))
-              tip = { tip: pair.remote.tip, remote: true, merged: pair.remote.merged, diverged: true }
+              tip = { tip: pair.remote.tip, remote: true, merged: pair.remote.merged, diverged: true, other: tip.tip }
           }
           let record: R | undefined
           let problem: Problem | undefined
@@ -380,7 +391,7 @@ function readBranches(git: Git, root: string, config: Config, head: string, base
             problem = s.problems[0]
             if (problem) problems.push(problem)
           }
-          branch = { name: shown(pair.name, tip.remote), tip: tip.tip, merged: tip.merged, remote: tip.remote, diverged: tip.diverged, record, problem }
+          branch = { name: shown(pair.name, tip.remote), tip: tip.tip, merged: tip.merged, remote: tip.remote, diverged: tip.diverged, ...(tip.other ? { other: tip.other } : {}), record, problem }
         }
         const elsewhere: BranchCopy<R>[] = []
         for (const on of touching) {
@@ -394,6 +405,7 @@ function readBranches(git: Git, root: string, config: Config, head: string, base
             merged: false,
             remote: on.tip.remote,
             diverged: on.tip.diverged,
+            ...(on.tip.other ? { other: on.tip.other } : {}),
             record: pick(s),
             problem,
           })

@@ -94,7 +94,7 @@ const fixNowUnsettled = (f: Finding) => f.recommendation === "fix now" && f.now 
  * The standing of a proposed plan or an amendment, as Rust's
  * `PlanChange::standing` counts it. A proposal's round 1 counts; an
  * amendment's first round with an independent verdict. A review counts with
- * a verdict that is not conditional, by a thread outside `notIndependent`
+ * a verdict (never conditional: the reader refuses one), by a thread outside `notIndependent`
  * who gave no other counted verdict. A proposal's fix-now findings of every
  * round need answers; an amendment's those of its counted reviews.
  */
@@ -188,7 +188,6 @@ export function planStanding(o: StandingInput): PlanStanding {
 function notCounted(file: ReviewFile, notIndependent: ReadonlySet<string>, prior: readonly StandingReview[]): string | null {
   const v = file.review.verdict
   if (v === null) return "has no verdict"
-  if (v === "conditional") return "is conditional, which a plan review cannot be"
   const by = file.review.reviewers.at(-1)
   if (!by?.trim()) return "names no reviewer"
   const not = file.review.reviewers.find((r) => notIndependent.has(r))

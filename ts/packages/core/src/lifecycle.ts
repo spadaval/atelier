@@ -22,7 +22,7 @@ import {
   unmet,
   verdictConditions,
 } from "./actions.ts"
-import { type Change, type FileChange, type Written, WriteRefused, commitChange } from "./commit.ts"
+import { type Change, type Claim, type FileChange, type Written, WriteRefused, commitChange } from "./commit.ts"
 import * as edit from "./edit.ts"
 import { ItemFacts, type ItemDir, type MissionDir, type ReviewFile, allFindings } from "./findings.ts"
 import { Git, GitError } from "./git.ts"
@@ -393,8 +393,8 @@ function readAt(s: Session, action: string, commit: string, path: string) {
   })
 }
 
-export function write(s: Session, on: OnBranch, files: FileChange[], message: string): Effect.Effect<Written, GitError | WriteRefused> {
-  const change: Change = on.expected === null ? { branch: on.branch, expected: null, from: on.tip, files, message } : { branch: on.branch, expected: on.expected, files, message }
+export function write(s: Session, on: OnBranch, files: FileChange[], message: string, claims: readonly Claim[] = []): Effect.Effect<Written, GitError | WriteRefused> {
+  const change: Change = on.expected === null ? { branch: on.branch, expected: null, from: on.tip, files, message, claims } : { branch: on.branch, expected: on.expected, files, message, claims }
   return commitChange(s.git, change)
 }
 

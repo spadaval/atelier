@@ -6,11 +6,13 @@
 // Rust writes it. Ported from `settle` in crates/atelier-cli/src/plan.rs
 // and `settle_refusals` in crates/atelier-core/src/actions.rs.
 import { Effect } from "effect"
+import type { Claim } from "./commit.ts"
 import { refusal } from "./actions.ts"
 import * as edit from "./edit.ts"
 import { isDeferred } from "./findings.ts"
 import { type Done, type NewItem, type OnBranch, type OperationError, type Session, Refused, itemPath, merging, newId, refuse, write } from "./lifecycle.ts"
 import * as md from "./markdown.ts"
+import { readAt } from "./repository.ts"
 import { type Finding, type FindingName, type Settlement, findingKey, findingText, parseFindingName, parseFindings, parseReview, reviewKey, sameFinding } from "./records.ts"
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
@@ -38,16 +40,41 @@ function locate(s: Session, action: string, name: string, branch: string) {
     if (!isDeferred(finding, i.facts.findings, i.facts.decisions))
       return yield* refuse(action, refusal("not deferred", "planner", `${name} is not deferred, by its recommendation or a later decision, so there is nothing to settle`))
     // Once: a settlement on any unmerged branch, the one written on included, counts too.
+    // A diverged branch counts with both copies, local and remote-tracking.
     for (const c of i.located.elsewhere) {
-      const other = settledIn(c.record?.reviews.flatMap((r) => safeFindings(r.path, r.name, r.review.body)) ?? [], parsed)
-      if (other) return yield* refuse(action, refusal("settled", "planner", `${name} is already ${settledWords(other)} on ${c.name}, which has not merged`))
+      const copies = [c.record, ...(c.other ? [(yield* readAt(s.git, c.other, { kind: "items", id })).items.get(id)] : [])]
+      for (const copy of copies) {
+        const other = settledIn(copy?.reviews.flatMap((r) => safeFindings(r.path, r.name, r.review.body)) ?? [], parsed)
+        if (other) return yield* refuse(action, refusal("settled", "planner", `${name} is already ${settledWords(other)} on ${c.name}${copy === c.record ? "" : "'s other copy"}, which has not merged`))
+      }
     }
+    const claim = yield* settlementClaim(s, action, id, parsed)
     const on = yield* merging(s, action, branch)
     const path = `.atelier/items/${id}/reviews/${reviewKey(parsed.review)}.md`
     const text = yield* s.git.show(on.tip, path)
     if (text === undefined)
       return yield* refuse(action, refusal("branch", "planner", `${on.branch} does not have ${path}: it left the base before ${id}'s review landed, so merge the base into it first`))
-    return { id, finding, name: parsed, on, path, text }
+    return { id, finding, name: parsed, on, path, text, claim }
+  })
+}
+
+/**
+ * The claim a settlement of finding `name` of item `id` makes: the ref
+ * `refs/atelier/settlements/<item>/<finding>`, moved to the settling commit
+ * in the same update as its branch. Two threads that read the finding
+ * unsettled and settle it on different branches cannot both win, since
+ * the second finds the ref moved. A claim whose commit no branch holds any
+ * more, as when its branch was deleted unmerged, is stale and is replaced.
+ */
+function settlementClaim(s: Session, action: string, id: string, name: FindingName) {
+  return Effect.gen(function* () {
+    const key = `${id}/${findingKey(name)}`
+    const ref = `refs/atelier/settlements/${key}`
+    const at = (yield* s.git.commit(ref)) ?? null
+    const taken = `another thread settled ${key} at the same time, on another branch: run status again to see where`
+    if (at && (yield* s.git.text(["for-each-ref", "--count=1", `--contains=${at}`, "refs/heads/", "refs/remotes/"])).trim())
+      return yield* refuse(action, refusal("settled", "planner", `${key} is already settled by commit ${at.slice(0, 12)}, which a branch holds: run status again to see where`))
+    return { ref, expected: at, taken } satisfies Claim
   })
 }
 
@@ -108,7 +135,7 @@ export function takeFinding(s: Session, name: string, o: NewItem): Effect.Effect
       .join("\n")
     const body = edit.ITEM_BODY.replace("## Goal\n", `## Goal\n\nTaken from deferred finding ${name}, in ${l.path}:\n\n${quoted}\n`)
     const text = edit.newItemText({ id, title: o.title.trim(), mission, status: "open", implementers: [], blockedBy: o.blockedBy, priority: o.priority, createdAt: s.now(), body })
-    const written = yield* write(s, l.on as OnBranch, [{ path: itemPath(id), text }, { path: l.path, text: review }], `Take finding ${name} into ${id}`)
+    const written = yield* write(s, l.on as OnBranch, [{ path: itemPath(id), text }, { path: l.path, text: review }], `Take finding ${name} into ${id}`, [l.claim])
     return { action, id, written, said: `Filed ${id} from ${name} on ${l.on.branch}, and marked the finding taken. Both reach the base with that branch's merge.` }
   })
 }
@@ -119,7 +146,7 @@ export function dropFinding(s: Session, name: string, reason: string, branch: st
     const action = "drop"
     const l = yield* locate(s, action, name, branch)
     const review = yield* settled(action, l, `Dropped by ${s.caller}: ${reason.trim()}`)
-    const written = yield* write(s, l.on as OnBranch, [{ path: l.path, text: review }], `Drop finding ${name}`)
+    const written = yield* write(s, l.on as OnBranch, [{ path: l.path, text: review }], `Drop finding ${name}`, [l.claim])
     return { action, id: name, written, said: `Dropped finding ${name} on ${l.on.branch}: ${reason.trim()}. It counts once that branch lands.` }
   })
 }
