@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-c63p
 title: 'Desk human actions on the TypeScript service: stop and plan go-ahead, record half'
-status: approved
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
