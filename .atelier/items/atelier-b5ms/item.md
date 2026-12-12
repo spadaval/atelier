@@ -51,3 +51,5 @@ Each Rust behaviour on the list is now ported or dropped with a reason in `ts/RE
 - 1-e7uf.2: fixed in a30cdde7773df7ea43f271bfe4c99ded3032e173
 - 1-e7uf.3: fixed in a30cdde7773df7ea43f271bfe4c99ded3032e173
 - 1-e7uf.4: fixed in a30cdde7773df7ea43f271bfe4c99ded3032e173
+- 2-dtnf.2: fixed in 22fe4401a71bf9e090fa2d9dbfce3715cd1c0e3f
+- 2-dtnf.5: fixed in 22fe4401a71bf9e090fa2d9dbfce3715cd1c0e3f
