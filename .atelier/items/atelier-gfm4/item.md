@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gfm4
 title: Run the Agent Factory evals' fixtures on the Bun atelier in CI
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
