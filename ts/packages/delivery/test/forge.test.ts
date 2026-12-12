@@ -6,7 +6,7 @@
 // fixed, lands.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { existsSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { ForgeError, Git, GitHubForge, claim, drop, file, githubRepository, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { type Merged, judgeCi, merge, pullRequestText, share } from "../src/index.ts"
@@ -55,7 +55,7 @@ function reviewPath(f: Fixture, id: string, round: number) {
 async function approved(f: Fixture, id: string, files: Record<string, string>) {
   f.item(id, { mission: "t-m" })
   f.commit(`File ${id}`)
-  f.git("push", "-q", "origin", "master")
+  if (f.git("remote").split("\n").includes("origin")) f.git("push", "-q", "origin", "master")
   await ok(f.dir, IMPL, (s) => claim(s, id))
   const p = itemPath(id)
   commitOn(f, id, { ...files, [p]: withBody(f, id, p, body) }, `Build ${id}`)
@@ -608,5 +608,90 @@ describe("round 1's findings", () => {
     const tie = await runs({ created_at: "2026-01-01T01:00:00+01:00" })
     expect((await Effect.runPromise(judgeCi(new Git(f.dir), tie, head))).kind).toBe("failed")
     expect((await Effect.runPromise(judgeCi(new Git(f.dir), [{ id: 3, headSha: head, status: "completed", conclusion: "success", url: "", createdAt: "" }], head))).kind).toBe("unreadable")
+  })
+})
+
+describe("round 2's findings", () => {
+  /** Commits on `branch` whatever `change` does to a checkout of it, and returns the new head. */
+  function change(f: Fixture, branch: string, what: (wt: string) => void): string {
+    const wt = `${f.dir}-wt-${Math.random().toString(36).slice(2, 8)}`
+    f.git("worktree", "add", "-q", wt, branch)
+    what(wt)
+    const g = (...a: string[]) => Bun.spawnSync(["git", "-c", "user.name=F", "-c", "user.email=f@atelier.invalid", ...a], { cwd: wt })
+    g("add", "-A")
+    g("commit", "-q", "-m", "Change")
+    g("switch", "-q", "--detach")
+    return f.git("rev-parse", branch)
+  }
+  const odd = (dir: string) => Buffer.concat([Buffer.from(join(dir, "private-")), Buffer.from([0xff]), Buffer.from(".txt")])
+  function local() {
+    const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}`)
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    f.mission("t-m", { lead: LEAD }).commit("Agree t-m")
+    return f
+  }
+  const localMerge = (f: Fixture) => Effect.runPromise(Effect.result(merge(f.dir, IMPL, { branch: "t-a" })))
+
+  test("an ignored file whose name is not UTF-8 is never overwritten, through the forge or without one (2-ntcc.1)", async () => {
+    const { f, gh } = forged()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const head = change(f, "t-a", (wt) => writeFileSync(odd(wt), "new tracked content\n"))
+    gh.run("t-a", head, "completed", "success")
+    writeFile(f.dir, ".git/info/exclude", "private-*\n")
+    writeFileSync(odd(f.dir), "existing local data\n")
+    const local0 = f.git("rev-parse", "master")
+    const m = await attempt(f, gh, IMPL, "t-a")
+    if (!m.ok) throw new Error(m.message)
+    expect(readFileSync(odd(f.dir), "utf8")).toBe("existing local data\n")
+    expect(f.git("rev-parse", "master")).toBe(local0)
+    expect(m.value.cleanup.join("\n")).toContain("its checkout holds private-\\xff.txt")
+
+    const l = local()
+    await approved(l, "t-a", { "ok.txt": "ok\n" })
+    change(l, "t-a", (wt) => writeFileSync(odd(wt), "new tracked content\n"))
+    writeFile(l.dir, ".git/info/exclude", "private-*\n")
+    writeFileSync(odd(l.dir), "existing local data\n")
+    const before = l.git("rev-parse", "master")
+    const no = await localMerge(l)
+    expect(no._tag === "Failure" && (no.failure as Error).message).toContain("holds private-\\xff.txt, untracked or ignored")
+    expect([l.git("rev-parse", "master"), readFileSync(odd(l.dir), "utf8")]).toEqual([before, "existing local data\n"])
+    rmSync(odd(l.dir))
+    expect((await localMerge(l))._tag).toBe("Success")
+  })
+
+  test("a clean tracked file replaced by a directory, and a directory by a file, land through both paths (2-ntcc.6)", async () => {
+    for (const forge of [true, false]) {
+      const { f, gh } = forge ? forged() : { f: local(), gh: null }
+      f.write("cache", "tracked file\n").write("dir/a.txt", "tracked a\n").commit("Track cache and dir")
+      if (gh) f.git("push", "-q", "origin", "master")
+      await approved(f, "t-a", { "ok.txt": "ok\n" })
+      const head = change(f, "t-a", (wt) => {
+        rmSync(join(wt, "cache"))
+        mkdirSync(join(wt, "cache"))
+        writeFileSync(join(wt, "cache/part.txt"), "part\n")
+        rmSync(join(wt, "dir"), { recursive: true })
+        writeFileSync(join(wt, "dir"), "now a file\n")
+      })
+      if (gh) {
+        gh.run("t-a", head, "completed", "success")
+        await landed(f, gh, IMPL, "t-a")
+      } else expect((await localMerge(f))._tag).toBe("Success")
+      expect([readFileSync(join(f.dir, "cache/part.txt"), "utf8"), readFileSync(join(f.dir, "dir"), "utf8"), f.git("status", "--porcelain")]).toEqual(["part\n", "now a file\n", ""])
+    }
+  })
+
+  test("an untracked file inside a directory the merge turns into a file is kept, and the move held (2-ntcc.6)", async () => {
+    const f = local()
+    f.write("dir/a.txt", "tracked a\n").commit("Track dir")
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    change(f, "t-a", (wt) => {
+      rmSync(join(wt, "dir"), { recursive: true })
+      writeFileSync(join(wt, "dir"), "now a file\n")
+    })
+    writeFile(f.dir, "dir/notes.txt", "mine\n")
+    const no = await localMerge(f)
+    expect(no._tag === "Failure" && (no.failure as Error).message).toContain("holds dir/notes.txt")
+    expect(readFileSync(join(f.dir, "dir/notes.txt"), "utf8")).toBe("mine\n")
   })
 })

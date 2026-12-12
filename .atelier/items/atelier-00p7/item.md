@@ -50,7 +50,7 @@ Let `atelier-next merge` land work in a repository whose base merges through its
 
 ### Evidence
 
-Run in `ts/`: `bun run typecheck` passes, and `bun test` gives 357 pass, 1 skip, 0 fail after merging master. The forge tests are `packages/delivery/test/forge.test.ts` (28 tests). They run against `packages/delivery/test/fake-forge.ts`, a `gh` transport over a local bare repository reached as `https://github.com/t/t.git` through `insteadOf`. Nothing calls GitHub.
+Run in `ts/`: `bun run typecheck` passes, and `bun test` gives 408 pass, 3 skip, 0 fail after merging master. The forge tests are `packages/delivery/test/forge.test.ts` (31 tests). They run against `packages/delivery/test/fake-forge.ts`, a `gh` transport over a local bare repository reached as `https://github.com/t/t.git` through `insteadOf`. Nothing calls GitHub.
 
 1. The forge adapter and the forge's merge (checklist line 1):
    - "an approved item is pushed, gets a pull request…": the pull request is opened with the item's title. `gh pr merge` gets `--match-head-commit` with the judged head, and the forge's merge commit has the base and head as parents and ends with `Atelier-Merge: t-a`. The local base and checkout catch up, and the branch is deleted on the forge, from the tracking refs and here.
@@ -105,6 +105,12 @@ All five findings held, and the reviewer's reproductions failed as described. Ea
 - 1-2jte.5: a run without a readable RFC 3339 `created_at` is a `ForgeError`, runs are ordered by the time they name, and `judgeCi` calls a run without a time unreadable.
 
 Negative controls were run again over 47 guards, the 35 earlier ones and the new ones. The first pass missed three. The time-ordering test could not tell text order from time order, and it now does. Reading the forge after the fetch was masked by the comparison under the lock, and the unfetched-policy case now isolates it. A check that the forge's base holds the head before closing anything was redundant with finding the landing merge, so I removed it. With those, every guard's removal fails a test.
+
+### Round 2
+
+Both findings held. 2-ntcc.1: the round 1 guard checked each path with `lstat` on Git's display name, which is escaped for a name that is not UTF-8, so it looked for a different file and let the ignored one be overwritten. 2-ntcc.6: it asked only whether something existed at the path, so a clean tracked file the merge turns into a directory, or the reverse, counted as being in the way.
+
+The cause of both was guessing from the filesystem what Git would overwrite. `inTheWay` now asks Git: it reads `git status --porcelain=v1 -z --ignored=traditional --untracked-files=all` in the base's checkout and holds the base only when an untracked or ignored path is at, under or above a path the merge changes (`git diff --name-only -z --no-renames`). Both lists are compared as raw bytes. Tracked paths never appear there, so Git replaces them as it does without the guard. Tests under "round 2's findings" in `forge.test.ts` cover an ignored file with byte `0xff` in its name through the forge and without one, clean replacements in both directions through both paths, and an untracked file inside a directory the merge turns into a file, which is held. The reviewer's reproductions in `/tmp/atelier-00p7-round2-review.test.ts` pass, except its control asserting the old guard's `["cache"]`, which now correctly returns nothing. The controls script removed each of the guard's 8 conditions in turn, and every removal failed a test.
 
 ### New items
 

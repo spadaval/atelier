@@ -7,41 +7,33 @@
 // tracking its path, as `git merge` does unless given
 // `--no-overwrite-ignore`. A file Git ignores is still someone's work, so the
 // move is held while one stands in the way.
+//
+// Git names what is untracked or ignored, and what the move changes, as
+// bytes: a name need not be UTF-8, so the two are compared byte for byte and
+// only shown escaped. Tracked files are Git's own to replace.
 import { Effect } from "effect"
-import { lstatSync } from "node:fs"
-import { join } from "node:path"
-import { type Git, type GitError, pathNames } from "@atelier/core"
+import { Git, type GitError, pathNames } from "@atelier/core"
+
+/** NUL-separated names as byte strings (one character per byte), so names that are not UTF-8 compare exactly. */
+const names = (out: Uint8Array) => Buffer.from(out).toString("latin1").split("\0").filter(Boolean)
 
 /**
- * The paths in the checkout that has `base` out which moving it from `from`
- * to `to` would overwrite or remove: a file or directory where `to` adds a
- * path `from` lacks, or a file where `to` needs a directory. Tracked work is
- * Git's to refuse; this finds what Git would not protect. Empty with no
- * checkout of the base.
+ * The untracked or ignored paths in the checkout that has `base` out which
+ * moving it from `from` to `to` would overwrite or remove: one the move adds
+ * a file at, one where the move needs a directory, and one inside a directory
+ * the move turns into a file. Each is shown as `pathNames` shows it. Empty
+ * with no checkout of the base.
  */
 export function inTheWay(git: Git, base: string, from: string, to: string): Effect.Effect<string[], GitError> {
   return Effect.gen(function* () {
     const checkout = (yield* git.worktrees()).find((w) => w.branch === base)
     if (!checkout) return []
-    const added = pathNames(yield* git.run(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", from, to])).map((p) => p.path)
-    const hit = new Set<string>()
-    for (const path of added) {
-      const parts = path.split("/")
-      for (let i = 1; i <= parts.length; i++) {
-        const prefix = parts.slice(0, i).join("/")
-        let isDir: boolean
-        try {
-          isDir = lstatSync(join(checkout.path, prefix)).isDirectory()
-        } catch {
-          break
-        }
-        // The path itself, of any kind; or a file where a directory has to be.
-        if (i === parts.length || !isDir) {
-          hit.add(prefix)
-          break
-        }
-      }
-    }
-    return [...hit].sort()
+    const changed = names(yield* git.run(["diff", "--name-only", "-z", "--no-renames", from, to]))
+    if (!changed.length) return []
+    // Every untracked and ignored file, one by one, even inside an ignored directory.
+    const status = names(yield* new Git(checkout.path).run(["status", "--porcelain=v1", "-z", "--ignored=traditional", "--untracked-files=all"]))
+    const loose = status.filter((row) => row.startsWith("?? ") || row.startsWith("!! ")).map((row) => row.slice(3))
+    const hit = loose.filter((u) => changed.some((c) => c === u || c.startsWith(u + "/") || u.startsWith(c + "/")))
+    return hit.map((u) => pathNames(Buffer.from(u + "\0", "latin1"))[0]!.path).sort()
   })
 }

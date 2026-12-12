@@ -628,8 +628,11 @@ After the forge's merge, `merge` fetches the base and moves the local base
 forward to it by the same leased push into this repository, so Git updates
 a clean checkout of it and leaves a changed one alone. Git would overwrite a
 file it ignores where the merge starts tracking that path, so an untracked
-or ignored file or directory in the way, or a file where the merge needs a
-directory, leaves the base behind with a message. A merge without a forge
+or ignored path, as `git status --ignored` lists it, that the merge's
+changed paths touch, at, under or above it, leaves the base behind with a
+message. Names are compared as bytes, so a name that is not UTF-8 is
+guarded too. A tracked path the merge replaces, a file by a directory or a
+directory by a file, is Git's to replace and passes. A merge without a forge
 refuses for the same reason. It closes the open pull request of each item
 whose drop the landing merge on the forge's base brought, read from that
 merge commit, so a rerun after a kill closes them too. It deletes the branch on the
