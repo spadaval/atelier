@@ -71,8 +71,8 @@ Reading (writes nothing):
   list --deferred | --disputed [--mission M]
                                  instead, unsettled deferred findings of done items, or what is disputed
   check [--staged]               records that do not read, and component descriptors in the checkout
-                                 that do not validate; with --staged, only the index's descriptors, as
-                                 the pre-commit hook checks them; exit 1 if any
+                                 that do not validate; with --staged, only the index's descriptors,
+                                 which the pre-commit hook checks with the staged records; exit 1 if any
 ${AFFECTED_HELP}
   gate <ID> | gate <BRANCH>      whether an approved item, or a branch's plan changes, may merge, and what holds it
   authorize <MISSION>            whether a plan is authorized, and who owes what
