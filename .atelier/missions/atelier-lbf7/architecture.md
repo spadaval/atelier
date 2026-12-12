@@ -22,7 +22,7 @@ The existing scenario fixtures, history and disposable Git repositories are sour
 
 A plan is authorized when two independent round-1 verdicts exist, each fix-now finding is answered, and the human's go-ahead covers the plan as it stands. The go-ahead is a line under `## Authorization` in `mission.md` naming who gave it, the plan commit, the relaying thread if any, and the time. An edit to Why, Outcome, Success criteria, Scope or Authority after that commit needs a new one. A mission merged before this rule reads as authorized under the earlier rule. `lead` checks only that the mission is agreed. The go-ahead is enforced where a mission becomes agreed: atelier-2463 refuses to merge a mission branch until `authorizePlan` passes.
 
-atelier-gz5j ports the operations atelier-8ich left: `set`, `drop`, plan amendments, deferred findings, the lead's recorded override and the round cap.
+Three items port the operations atelier-8ich left: atelier-gz5j (`set`, `drop`, `close` of an open item), atelier-xzg8 (plan amendments and deferred findings) and atelier-6tem (the lead's recorded override and the round cap).
 
 ## Cross the build boundary in order
 
