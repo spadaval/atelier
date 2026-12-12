@@ -86,3 +86,21 @@ Run in `ts/`: `bun run typecheck` passes, and `bun test` gives 183 pass, 1 skip,
 ### Questions
 
 - None that blocked the work. One for the lead: should `ts/` get a component descriptor (with `atelier-oz72`/atelier-2463), so this report and diff-scoped checks name it? For now, every change under `ts/` falls in the 93 items under `(no component)`, beside `docs/` and other undescribed paths.
+
+### Round 1
+
+All three findings held. I reproduced each one, fixed it at its cause, and added a regression test in the `round 1 review of atelier-kw1a` block of `patterns.test.ts`. Against the round-1 code all four new tests fail. With the fix, `bun test` gives 187 pass, 1 skip, 0 fail, and the type check passes.
+
+- 1-az74.1: the account now has `unread`, the item records at the base tip that do not read, with file, field and message. The text leads with "Incomplete: ..." when it is not empty. Test: a review whose verdict is broken after its merge is listed, both live and at the re-run's `--at`.
+- 1-az74.2: `carriedBy` reads each changed item record with `parseItem` at the merge and at its first parent, so `status: approved`, `"approved"` and `'approved'` give the same attribution (t-j and t-k both unattributed). A changed record that does not read at the merge now leaves the carrying item unattributed, with that reason, instead of being ignored.
+- 1-az74.3: the re-run reproduces what is read from the base, and the docs now say only that. Each `bearsOn` entry names where it was read (`from`: `base` or the unmerged branch) and the `commit`. The text marks a branch suggestion as `<id> (on <branch> at <commit>)` and says such suggestions are live. Test: an open item on unmerged `backlog/garden` is named with its branch and tip, and the `--at` re-run gives the same account apart from that live suggestion.
+
+Controls, with each guard removed in turn: not reporting unread records fails 1 test, ignoring an unreadable carried record fails 1, reading the status with the old line regex fails 2, and calling every suggestion `base` fails 1. The ten earlier controls still fail 1 to 4 tests each.
+
+Real history at `a0d991ea9` reads as before: 141 done, 136 attributed, 5 unknown, nothing unread, baseline 79 of 136. On the current master `36a6e47d0`, the live suggestions come from `base`, `atelier-7wah` and `atelier-kw1a`, each labelled.
+
+### Responses
+
+- 1-az74.1: fixed in 1db2794395aac57e7bf7f6dbdc025a854c0414a5
+- 1-az74.2: fixed in 1db2794395aac57e7bf7f6dbdc025a854c0414a5
+- 1-az74.3: fixed in 1db2794395aac57e7bf7f6dbdc025a854c0414a5

@@ -424,8 +424,11 @@ round, and for each path or component an item to inspect and one to compare.
   first-parent history brought in, against that merge's first parent, with
   records left out. A done item with no such merge (closed with a result,
   carried on another branch, or delivered before merges named branches), with
-  more than one, or whose merge also made another item done, is listed as
-  unattributed with its reason and counts nowhere.
+  more than one, or whose merge also made another item done or changed an item
+  record that does not read there, is listed as unattributed with its reason
+  and counts nowhere. Statuses are read with the record reader. An item record
+  that does not read at the base tip is listed under `unread`, and the text
+  leads with "Incomplete" while any is.
 - Review rounds are those recorded at the item's merge. An item with none is
   counted in no share. The baseline is the share of attributed items with
   reviews that needed more than one round. A row is marked above baseline
@@ -436,9 +439,12 @@ round, and for each path or component an item to inspect and one to compare.
   then the nearest merge in time. Each names its merge and the merge's first
   parent. Components are the directories of the `atelier-component.toml`
   descriptors at the base tip.
-- Every run prints the command that reads exactly the same state again
-  (`--at <tip>`). Each row has an evidence paragraph and the open items whose
-  title or body names the path or component (`bearsOn`). Follow-up uses
+- Every run prints the command that reads the same base again (`--at <tip>`),
+  which reproduces every count, item and commit. Each row has an evidence
+  paragraph and the open items whose title or body names the path or
+  component (`bearsOn`). Each names where it was read (`from`, `base` or an
+  unmerged branch) and the `commit`. A branch suggestion is live, so the
+  re-run does not reproduce it. Follow-up uses
   existing items: add the evidence to one of those, or file one with
   `atelier new` and put the evidence under its Goal.
 - A count of rounds says how a review went, not why. Nothing here judges a
