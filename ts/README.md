@@ -5,9 +5,10 @@ the current CLI, until the cutover. It reads Atelier's v3 records from Git and
 tells a thread what it holds and what to do next, from one typed model that
 every client reads (atelier-9i5w). Its lifecycle operations plan, authorize,
 lead, claim, submit, review, give verdicts, answer findings and close
-(atelier-8ich), set fields and drop work (atelier-gz5j), and record a lead's
-override and ruling at the round cap (atelier-6tem), each committing one
-record change to the right branch. It pushes
+(atelier-8ich), set fields and drop work (atelier-gz5j), record a lead's
+override and ruling at the round cap (atelier-6tem), and amend an agreed
+plan and settle deferred findings (atelier-xzg8), each committing one record
+change to the right branch. It pushes
 nothing and merges nothing: that is the delivery item, atelier-2463.
 
 ## Layout
@@ -18,9 +19,11 @@ nothing and merges nothing: that is the delivery item, atelier-2463.
   does next (`actions.ts`), and the orientation every client renders
   (`orientation.ts`). The write side: record editing (`edit.ts`), new IDs
   (`ids.ts`), the compare-and-swap commit (`commit.ts`) and the operations
-  (`lifecycle.ts`, with `set` and `drop` in `planning.ts`). The lead's override,
-check naming and rulings (`override.ts`), and `rule` and the history view
-(`rulings.ts`). Its entry point is `src/index.ts`.
+  (`lifecycle.ts`, with `set` and `drop` in `planning.ts`, amendments of an
+  agreed plan in `amendment.ts`, deferred findings in `deferred.ts`), and a
+  plan's standing (`standing.ts`). The lead's override, check naming and
+  rulings (`override.ts`), and `rule` and the history view (`rulings.ts`).
+  Its entry point is `src/index.ts`.
 - `packages/workflow` (`@atelier/workflow`): guidance, briefs and validators
   from the bundled workflows and a project's trusted extension (atelier-svrd).
   See [Guidance and extensions](#guidance-and-extensions).
@@ -48,7 +51,7 @@ bun packages/cli/src/main.ts status --repo ..
 ```
 
 Reading, which writes nothing: `atelier-next status | show <id> | list [--done]
-| check | gate <item> | authorize <mission> | log [<id>]`. Each takes `--json`, `--repo DIR`
+| check | gate <item>|<branch> | authorize <mission> | log [<id>]`. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
 harness variables, as the Rust CLI reads it); the first four also take `--at
 REV` (one revision, as the base, without branches).
@@ -59,16 +62,18 @@ Changing, each committing to one branch and pushing nothing:
 | --- | --- | --- |
 | `plan "<title>"` | `plan` | a new branch `<mission>` |
 | `new "<title>" [--in M] [--branch B] [--blocked-by IDS] [--priority P]` | `file` | the checkout's branch or `--branch`, never the base |
-| `authorize <mission> --from WHOM --direction "<words>"` | `recordGoAhead` | the mission's branch |
+| `new "<title>" --from <item>/<finding> [as above]` | `takeFinding` | as `new` |
+| `authorize <mission> --from WHOM --direction "<words>" [--branch B]` | `recordGoAhead` | the mission's branch; for an agreed mission, the amendment's backlog branch |
 | `lead <mission> [--branch B]` | `lead` | `backlog/lead-<mission>` or `--branch` |
 | `start <id>`, `start --new "<title>" [--in M]` | `claim`, `claimNew` | a new branch `<id>`, or the item's branch for a take-over |
 | `submit [<id>]` | `submit` | the item's branch |
-| `review <id>` | `openReview` | the item's or mission's branch |
-| `verdict approve\|conditional\|changes [<id>] [--model M]` | `verdict` | the item's or mission's branch |
-| `respond <finding> --fixed [COMMIT] \| --rebutted F \| --not-built R \| --declined R [--on ID]` | `respond` | the item's or mission's branch |
+| `review <id> [--branch B]` | `openReview` | the item's or mission's branch; for an agreed mission, the amendment's backlog branch |
+| `verdict approve\|conditional\|changes [<id>] [--model M] [--branch B]` | `verdict` | as `review` |
+| `respond <finding> --fixed [COMMIT] \| --rebutted F \| --not-built R \| --declined R [--on ID] [--branch B]` | `respond` | as `review` |
 | `close <id> ["<result>"] [--branch B]` | `close` | `backlog/close-<id>` or `--branch`: a backlog branch for a mission, any branch that will merge for an open item |
 | `set <id> [--title T] [--priority P] [--labels A,B] [--mission M] [--blocked-by IDS] [--caused-by C] [--branch B]` | `set` | an item: `--branch`, else the checkout's Atelier branch, else `backlog/set-<id>`; an agreed mission a backlog branch, a proposed one its own |
 | `drop <id> --reason "<why>" [--branch B]` | `drop` | as `set`; a started item's own branch drops its working copy, any other its base copy |
+| `drop <item>/<finding> --reason "<why>" [--branch B]` | `dropFinding` | `--branch`, else the checkout's Atelier branch, else `backlog/drop-<item>` |
 | `rule <id> fix\|reshape --reason "<why>"` | `rule` | the item's branch |
 
 `ATELIER_SKIP="<reason>"` in front of `start`, `close` or `gate` is the lead's
@@ -140,8 +145,11 @@ interpret records themselves.
 - `work.missionView(id, caller)` is a mission with its items, plan reviews,
   unanswered plan findings, disputes and whether it can close.
 
-Bump `ORIENTATION_VERSION` for any change a client could notice. It is 3:
-version 3 added the condition kind `round cap` (an item whose round at the
+Bump `ORIENTATION_VERSION` for any change a client could notice. It is 4:
+version 4 added `deferred` (a done item's deferred findings nobody settled) to
+each `Entry` and the orientation, and `standing` to each `Planned`, whose
+`firstRoundVerdicts` now counts independent verdicts only. Version 3 added
+the condition kind `round cap` (an item whose round at the
 cap asked for changes, until its ruling) and the reasons `not a rule`,
 `check failed` and `not reshaped`; a round-cap decision on an item with no
 mission is the human's. Before that,
@@ -233,6 +241,40 @@ The rules each operation checks:
   plan's drop returns `leftBehind`: each other item its branch adds or
   changes, local or as fetched (the forge's copy first where it is ahead),
   with the command that carries it over.
+- An amendment of an agreed plan (`amendment.ts`): a backlog branch that
+  changes, since it left the base, the mission's Why, Outcome, Success
+  criteria, Scope or Authority, or a plan file of its directory (anything
+  there but `mission.md`, `notes.md`, `architecture.md`, `decisions.md` and
+  reviews). Its own reviews are those its branch adds; reviews on the base
+  belong to earlier changes. `review`, `verdict`, `respond` and `authorize`
+  on an agreed mission act on the amendment's branch: `--branch`, else the
+  checkout's backlog branch, else the one local backlog branch that changes
+  the mission. Its lead, a planner or the human may amend the plan, so none
+  of them reviews an amendment, and the amender's own verdict is refused
+  whoever of them wrote it. One verdict counts: not conditional, by an
+  independent thread that gave no other counted verdict, of a commit in the
+  branch's history that held the amendment. Its fix-now findings are
+  answered `fixed` (a commit of the branch since it left the base) or
+  `declined` by a planner or the lead. An amendment that changes a section
+  the go-ahead covers needs the human's go-ahead for the plan as the branch
+  holds it, recorded on that branch; an edit to notes, the Result or the
+  front matter is no amendment, and one to a plan file needs a review but no
+  go-ahead.
+- `takeFinding` (`new --from`) and `dropFinding` (`drop <item>/<finding>`):
+  anyone settles a deferred finding of a done item (`defer`, by its
+  recommendation or a decision, and not carried later) once, on a branch
+  that will merge and holds the item's review. It is refused once settled on
+  the base, that branch or any other unmerged branch, a diverged branch's
+  local and remote-tracking copies both counted. The settlement is
+  `Taken: <item> by <thread>` or `Dropped by <thread>: <reason>` right after
+  the finding's Recommendation line; a taken finding's new item quotes it in
+  its Goal, in the same commit. The commit also moves the claim ref
+  `refs/atelier/settlements/<item>/<finding>` in the same atomic update as
+  its branch (`Claim` in `commit.ts`), so of two threads that read the
+  finding unsettled, the second is refused (`WriteRefused` `claimed`). A
+  claim whose commit no branch holds, its branch deleted unmerged, is
+  replaced. Claim refs are local: clones that do not share refs are not
+  protected, and Rust's `settle` does not make them.
 - `lead`: an agreed, open mission. `close`: a mission by its lead or a planner,
   every item of it done or dropped, those proposed on any branch included,
   where the closing branch adds or changes one, with the status and mission
@@ -248,10 +290,27 @@ For the delivery item:
   no finding waits on the lead, and the approved Goal, checklist and Scope
   match the branch head (`approvalChecks`).
 - `authorizePlan(session, mission)` is `{ authorized, source, goAhead, reviews,
-  conditions }`: two independent round-1 verdicts, each fix-now plan finding
+  conditions, standing }`: two independent round-1 verdicts, each fix-now plan finding
   answered, and the human's go-ahead for the plan as it now stands, each a
   separate condition. A mission already on the base reads as authorized,
-  `source: "merged under the earlier rule"` when it has no go-ahead.
+  `source: "merged under the earlier rule"` when it has no go-ahead; an
+  amendment does not change that, and is judged by `planGate`.
+- `planGate(session, branch)` is `{ ok, branch, tip, amendments, conditions }`:
+  the plan changes a branch holds may merge. An agreed mission's plan
+  changes only on a backlog branch, with its amendment's verdict, answers and
+  go-ahead; an item's or another branch that changes one is refused. The
+  delivery item asks it of every branch, beside `mergeGate` for an item and
+  `authorizePlan` for a proposed plan's own branch. `atelier-next gate`
+  shows both for an item, and `planGate` for any other branch.
+- A plan's standing (`PlanStanding`, `standing.ts`) is the one value
+  `authorizePlan`, the orientation's `planning` and an amendment's gate
+  share: the independent verdicts it has of those it needs, its reviews with
+  why any does not count, its pending reviews, its fix-now findings with
+  their answers, the go-ahead (`covered`, `missing`, `stale`, `unchecked`,
+  `not needed` or `earlier rule`) with the sections it must cover, and each
+  outstanding requirement as a `Condition`, the go-ahead's being the human's
+  decision. `openSession` reads each proposed plan's go-ahead against Git;
+  a `Work` made from `openRepository` alone shows it `unchecked`.
 
 ### The go-ahead record
 
@@ -444,13 +503,14 @@ the wrong shape (`refused: "broken"`) never passes.
 
 Pushing, pull requests, merge checks, the merge itself and fetching belong to
 atelier-2463; `next` still prints `atelier merge`, the installed tracker's.
-Deferred-finding settlement (including `drop <item>/<finding>`) and
-amendments to an agreed plan are atelier-xzg8's. `ATELIER_SKIP` reaches only
+`ATELIER_SKIP` reaches only
 `start`, a mission's `close` and the merge gate; the other operations refuse
 as before. `log` lists record commits with their subjects, not the Rust log's
-derived actions, summary or filters. The brief's components section is not ported. The history view
-`procedure/garden` would use is atelier-kw1a's; until it lands the procedure
-says to count by hand.
+derived actions, summary or filters. The orientation does not list open
+amendments or the amendment reviews a thread holds: a reviewer names the
+mission and the branch. The brief's components section is not ported. The
+history view `procedure/garden` would use is atelier-kw1a's; until it lands
+the procedure says to count by hand.
 A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a

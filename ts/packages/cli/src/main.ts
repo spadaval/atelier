@@ -12,6 +12,7 @@ import {
   type Done,
   type Entry,
   type MissionView,
+  type NewItem,
   type Orientation,
   type Overridden,
   SKIP_VARIABLE,
@@ -35,12 +36,14 @@ import {
   openReview,
   openSession,
   plan,
+  planGate,
   readable,
   recordGoAhead,
   respond,
   rule,
   set,
   submit,
+  takeFinding,
   verdict,
 } from "@atelier/core"
 import { render } from "./render.ts"
@@ -53,31 +56,35 @@ Reading (writes nothing):
   show <ID>                      one item or mission, with where it was read from
   list [--done]                  every open (or finished) item by mission
   check                          records that do not read; exit 1 if any
-  gate <ID>                      whether an approved item may merge, and what holds it
+  gate <ID> | gate <BRANCH>      whether an approved item, or a branch's plan changes, may merge, and what holds it
   authorize <MISSION>            whether a plan is authorized, and who owes what
   log [<ID>]                     each commit that changed records, newest first, with each override
 
 Changing (each commits to one branch and pushes nothing):
   plan "<title>"                 a new mission on its own branch, planned by you
-  new "<title>" [--in MISSION] [--branch B] [--blocked-by IDS] [--priority P]
-                                 an open item, filed on a branch that will merge
-  authorize <MISSION> --from WHOM --direction "<words>"
-                                 record the human's go-ahead for the plan as it stands
+  new "<title>" [--in MISSION] [--branch B] [--blocked-by IDS] [--priority P] [--from ITEM/FINDING]
+                                 an open item, filed on a branch that will merge; --from takes
+                                 a done item's deferred finding into it
+  authorize <MISSION> --from WHOM --direction "<words>" [--branch B]
+                                 record the human's go-ahead for the plan as it stands, or for
+                                 an agreed plan's amendment on backlog branch B
   lead <MISSION> [--branch B]    lead an agreed mission (on a backlog branch)
   start <ID> | start --new "<title>" [--in MISSION]
                                  start an item on its branch, or take one over
   submit [<ID>]                  send your item to review
-  review <ID>                    open this round's review of an item or a plan
-  verdict approve|conditional|changes [<ID>] [--model M]
+  review <ID> [--branch B]       open this round's review of an item, a plan, or an agreed
+                                 plan's amendment on backlog branch B
+  verdict approve|conditional|changes [<ID>] [--model M] [--branch B]
                                  record your verdict with the review you wrote
-  respond <FINDING> --fixed [COMMIT] | --rebutted "<fact>" | --not-built "<reason>" | --declined "<reason>" [--on ID]
+  respond <FINDING> --fixed [COMMIT] | --rebutted "<fact>" | --not-built "<reason>" | --declined "<reason>" [--on ID] [--branch B]
                                  answer one finding
   close <ID> ["<result>"] [--branch B]
                                  close an agreed mission, or an open item with its result
   set <ID> [--title T] [--priority P] [--labels A,B] [--mission M] [--blocked-by IDS] [--caused-by C] [--branch B]
                                  change an item's or mission's fields; "" clears a list or an optional field
   drop <ID> --reason "<why>" [--branch B]
-                                 end an item or mission that will not be done
+                                 end an item or mission that will not be done, or drop a done
+                                 item's deferred finding, named ITEM/FINDING
   rule <ID> fix|reshape --reason "<why>"
                                  as its mission's lead, rule on an item whose round at the cap asked for changes
 
@@ -172,7 +179,14 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     if (READS.includes(command) && !(command === "authorize" && (values.from !== undefined || values.direction !== undefined))) {
       if (command === "gate") {
         yield* usage(1)
-        const g = mergeGate(s, args[0]!)
+        // An item's gate, with what its branch changes of a plan; or any other branch's plan changes.
+        if (!s.work.item(args[0]!)) {
+          const p = yield* planGate(s, args[0]!)
+          return { out: print(p, () => (p.ok ? `${p.branch} may merge as far as plans go${p.amendments.length ? `: it amends ${p.amendments.map((a) => a.mission).join(", ")}` : ""}.` : `${p.branch} may not merge yet:\n${conditions(p.conditions)}`)), code: p.ok ? 0 : 1 }
+        }
+        const m = mergeGate(s, args[0]!)
+        const p = yield* planGate(s, m.branch)
+        const g = { ...m, ok: m.ok && (p.ok || p.tip === null), conditions: [...m.conditions, ...(p.tip === null ? [] : p.conditions)] }
         const may = () => `${args[0]} may merge from ${g.branch} at ${g.tip?.slice(0, 12)}, ${g.overridden ? `past what held it, by ${g.overridden.by}'s override:\n${skipped(g.overridden)}` : `approved by ${g.approval}.`}`
         return { out: print(g, () => (g.ok ? may() : `${args[0]} may not merge yet:\n${conditions(g.conditions)}`)), code: g.ok ? 0 : 1 }
       }
@@ -213,7 +227,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         break
       case "new":
         yield* usage(1)
-        op = file(s, {
+        op = (values.from !== undefined ? (o: NewItem) => takeFinding(s, values.from!, o) : (o: NewItem) => file(s, o))({
           title: args[0]!,
           mission: values.in ?? null,
           ...(values.branch ? { branch: values.branch } : {}),
@@ -224,7 +238,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       case "authorize":
         yield* usage(1)
         if (values.from === undefined || values.direction === undefined) return yield* Effect.fail(new UsageError("authorize records a go-ahead with both --from and --direction"))
-        op = recordGoAhead(s, { mission: args[0]!, from: values.from, direction: values.direction })
+        op = recordGoAhead(s, { mission: args[0]!, from: values.from, direction: values.direction, ...(values.branch ? { branch: values.branch } : {}) })
         break
       case "lead":
         yield* usage(1)
@@ -245,7 +259,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         break
       case "review":
         yield* usage(1)
-        op = openReview(s, args[0]!)
+        op = openReview(s, args[0]!, values.branch)
         break
       case "verdict": {
         yield* usage(1, 2)
@@ -253,14 +267,14 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         if (v !== "approve" && v !== "conditional" && v !== "changes") return yield* Effect.fail(new UsageError("a verdict is approve, conditional or changes"))
         const id = args[1] ?? heldReview(s)
         if (!id) return yield* Effect.fail(new UsageError("you hold no open review, or several: name the item or mission after the verdict"))
-        op = verdict(s, id, v, values.model)
+        op = verdict(s, id, v, values.model, values.branch)
         break
       }
       case "respond": {
         yield* usage(1)
         const a = answer()
         if (!a) return yield* Effect.fail(new UsageError("respond takes one of --fixed [COMMIT], --rebutted, --not-built or --declined"))
-        op = respond(s, args[0]!, a, values.on)
+        op = respond(s, args[0]!, a, values.on, values.branch)
         break
       }
       case "close":

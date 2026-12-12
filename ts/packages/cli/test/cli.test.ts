@@ -13,7 +13,7 @@ const cli = (...args: string[]) => Effect.runPromise(run([...args, "--repo", f.d
 test("status --json is the versioned orientation for the caller", async () => {
   const { out, code } = await cli("status", "--json")
   const o = JSON.parse(out)
-  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 3, "me", 0])
+  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 4, "me", 0])
   expect(o.held.map((e: { id: string }) => e.id)).toEqual(["t-b"])
   expect(o.startable.map((e: { id: string }) => e.id)).toEqual(["t-a"])
   expect(o.problems.length).toBe(1)
@@ -54,6 +54,28 @@ test("set and drop parse their flags, clear with an empty value, and exit 1 when
     const d = await at("drop", "t-y", "--reason", "Not wanted")
     expect([d.code, d.out]).toEqual([0, expect.stringContaining("Dropped t-y on backlog/drop-t-y: Not wanted.")])
     expect((await at("drop", "t-y", "--reason", "Again", "--branch", "backlog/drop-t-y")).code).toBe(1)
+  } finally {
+    g.dispose()
+  }
+})
+
+test("new --from takes a deferred finding, and gate judges a branch's plan changes", async () => {
+  const g = new Fixture()
+  try {
+    g.item("t-d", { status: "done" })
+    g.review("t-d", "1-rv", { round: 1, reviewer: "rev", verdict: "approve", body: "## Summary\n\nOK.\n\n## Finding 1: Later\nRecommendation: defer\n\nSome day.\n" })
+    g.mission("t-m", { lead: "lead", planners: ["planner"], body: "## Why\n\nBecause.\n\n## Scope\n\nThis.\n" }).commit()
+    const at = (...args: string[]) => Effect.runPromise(run([...args, "--repo", g.dir], { T3CODE_THREAD_ID: "me" }))
+    expect((await at("status")).out).toContain("Deferred findings of done items nobody has settled (1)")
+    const n = await at("new", "Do it later", "--from", "t-d/1-rv.1", "--branch", "backlog/later", "--json")
+    expect([n.code, JSON.parse(n.out).written.branch]).toEqual([0, "backlog/later"])
+    expect((await at("new", "Again", "--from", "t-d/1-rv.1", "--branch", "backlog/later")).code).toBe(1)
+    g.git("checkout", "-q", "-b", "backlog/amend")
+    g.mission("t-m", { lead: "lead", planners: ["planner"], body: "## Why\n\nBecause.\n\n## Scope\n\nThis and that.\n" }).commit("Amend")
+    g.git("checkout", "-q", "master")
+    const gate = await at("gate", "backlog/amend")
+    expect([gate.code, gate.out]).toEqual([1, expect.stringContaining("has no independent verdict")])
+    expect((await at("gate", "backlog/later")).code).toBe(0)
   } finally {
     g.dispose()
   }
