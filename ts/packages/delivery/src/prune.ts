@@ -212,7 +212,7 @@ function inventory(dir: string, options: PruneOptions, apply: boolean) {
     // The checkouts killed merges left, judged by what Git shows of them now.
     const trees = yield* checkouts(e.git)
     const protect = [e.invoking, e.root].filter((p): p is string => p !== undefined)
-    if (apply) lines.push(...(yield* sweep(e.git, e.common, protect)))
+    if (apply) lines.push(...(yield* sweep(e.git, e.common, protect, options.beforeRemove)))
     else
       for (const l of yield* leftovers(e.git, e.common, protect)) {
         worktrees.push({ path: l.path, removed: !l.kept, ...(l.kept ? { kept: l.kept } : {}) })

@@ -68,6 +68,7 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["the current checkout among leftovers", "src/worktrees.ts", 'if (protect.some((p) => within(p, w.path) || within(p, real(w.path) ?? w.path))) return "current checkout"', ""],
   ["an unregistered leftover", "src/worktrees.ts", '        out.push({ path, kept: "Git has not registered it', '        if (false) out.push({ path, kept: "Git has not registered it'],
   ["unsaved work in a leftover", "src/worktrees.ts", "    if (d.unsaved.length) return d.unsaved.join(\", \")\n    return undefined\n  })\n}\n\n/** Removes", "    return undefined\n  })\n}\n\n/** Removes"],
+  ["a leftover judged again before it goes", "src/worktrees.ts", "      const why = yield* leftoverHeld(w, guard)\n", "      const why = undefined\n"],
   ["only a merge's registrations", "src/worktrees.ts", "      if (!isMergeCheckout(w, common)) continue\n      const kept", "      const kept"],
   // setup.
   ["a hooks path outside the clone", "src/setup.ts", "if (!within(hooks, common)) {", "if (false) {"],

@@ -227,6 +227,46 @@ describe("a checkout Git never finished making", () => {
     expect((await run(sweep(new Git(f.dir), common(f.dir), [left])))[0]).toContain("current checkout")
   })
 
+  test("work begun in a leftover after it was judged keeps it, while unchanged ones still go", async () => {
+    const f = new Fixture()
+    f.write(".gitignore", ".env\n").commit("Ignore .env")
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    const dir = common(f.dir)
+    const [env, commit, clean] = [4200, 4201, 4202].map((n) => join(dir, `atelier-next-merge-${n}`)) as [string, string, string]
+    for (const p of [env, commit, clean]) f.git("worktree", "add", "-q", "--detach", p, "master")
+    let recovered = ""
+    // Run after every candidate was judged, just before each goes: recovery begun meanwhile.
+    const meanwhile = (path: string) => {
+      if (path === env) writeFileSync(join(env, ".env"), "RECOVERY=unsaved\n")
+      if (path === commit) {
+        writeFileSync(join(commit, "recovered.txt"), "recovered\n")
+        gitIn(commit, "add", "recovered.txt")
+        gitIn(commit, "-c", "user.name=X", "-c", "user.email=x@x.invalid", "commit", "-q", "-m", "Recovered")
+        recovered = gitIn(commit, "rev-parse", "HEAD")
+      }
+    }
+    const said = await run(sweep(new Git(f.dir), dir, [f.dir], meanwhile))
+    expect(said).toContain(`Kept ${env}, which a killed merge left: ignored local file .env. Remove it by hand once nothing there is wanted.`)
+    expect(said).toContain(`Kept ${commit}, which a killed merge left: it holds a commit no branch has (${recovered.slice(0, 12)}). Remove it by hand once nothing there is wanted.`)
+    expect(said).toContain(`Removed ${clean}, which a killed merge left.`)
+    expect(readFileSync(join(env, ".env"), "utf8")).toBe("RECOVERY=unsaved\n")
+    expect(gitIn(commit, "rev-parse", "HEAD")).toBe(recovered)
+    expect(existsSync(clean)).toBe(false)
+  })
+
+  test("prune --apply judges a leftover again before removing it", async () => {
+    const f = new Fixture()
+    f.write(".gitignore", ".env\n").commit("Ignore .env")
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    const left = join(common(f.dir), "atelier-next-merge-4203")
+    f.git("worktree", "add", "-q", "--detach", left, "master")
+    const p = await run(prune(f.dir, { apply: true, home: `${f.dir}-wt-home`, beforeRemove: (path) => path === left && writeFileSync(join(left, ".env"), "X=1\n") }))
+    expect(p.said).toContain(`Kept ${left}, which a killed merge left: ignored local file .env.`)
+    expect(existsSync(join(left, ".env"))).toBe(true)
+  })
+
   test("only a merge's registration whose directory is gone is dropped; a user's stays registered", async () => {
     const f = new Fixture()
     fixtures.push(f)
