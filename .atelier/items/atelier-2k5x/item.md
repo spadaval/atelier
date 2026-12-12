@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-2k5x
 title: Validate component descriptors in check and pre-commit, and forecast scoped checks in status and affected, with the new CLI
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -54,4 +54,3 @@ Limitations:
 - Scope: the review brief's component standards (`touch.rs`) and `show`/`log --component` are not ported. None of them judges a merge, so the cutover does not need them to keep its guarantees. atelier-k2if decides whether to port or drop each.
 
 Question for the lead: the brief said validation in `check` reads committed revisions, while this item's checklist asks for the checkout as it stands, untracked files included, as Rust's `in_checkout` does. I followed the checklist. `check --at REV` reads a committed revision. If you meant plain `check` to read only commits, the change is small: `checkDescriptors` takes a `Where`.
-
