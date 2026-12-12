@@ -1,17 +1,37 @@
 // One account of the work, for a thread and for a mission: what each item is,
 // who it waits on, what the caller holds and does next, and which decisions
 // are unresolved. Every client renders this; none reinterprets the records.
-import { type Action, COMMAND, type Condition, type Facts, STARTED, roundCap, holder, holds, needs, next, reviewing, round, unmet } from "./actions.ts"
+import {
+  type Action,
+  COMMAND,
+  type Condition,
+  type Facts,
+  type MissionFact,
+  NEEDS_HUMAN,
+  STARTED,
+  isFinished,
+  missionBegun,
+  roundCap,
+  holder,
+  holds,
+  needs,
+  next,
+  pendingReview,
+  reviewing,
+  round,
+  unmet,
+  waitsOnHuman,
+} from "./actions.ts"
+import { type Ending, UNKNOWN_ENDING } from "./endings.ts"
 import { ItemFacts, MissionFacts, type ItemDir, type MissionDir } from "./findings.ts"
 import * as md from "./markdown.ts"
 import { type ItemStatus, type MissionStatus, type Priority, PRIORITY_ORDER, type Problem, findingKey, reviewKey } from "./records.ts"
-import { type Located, type RepositoryView, counted, countedMission, itemProposed, missionProposed } from "./repository.ts"
+import { type Located, type Named, type RepositoryView, counted, countedMission, itemProposed, missionProposed, named, unagreed } from "./repository.ts"
 import { type GoAheadCheck, type PlanStanding, proposalStanding } from "./standing.ts"
 
-export const NEEDS_HUMAN = "needs-human"
 export const ORIENTATION_SCHEMA = "atelier.orientation"
 /** Bumped on any change a client could notice. */
-export const ORIENTATION_VERSION = 4
+export const ORIENTATION_VERSION = 5
 
 /** Why an open item can or cannot start, in the order they are checked. */
 export type Readiness = "startable" | "needs human" | "blocked" | "mission inactive" | "proposed" | "branch exists"
@@ -57,7 +77,18 @@ export interface Entry {
   readonly malformed: readonly string[]
   /** For a done item: its deferred findings nobody has taken into an item or dropped, named `<item>/<finding>`. */
   readonly deferred: readonly { readonly finding: string; readonly title: string }[]
+  /** Labelled needs-human and not finished: a person's decision is open, so implementation is not recommended (`waitsOnHuman`). */
+  readonly waitsOnHuman: boolean
+  /**
+   * For a done item: how it ended, where the base's history establishes it
+   * (`endings`), else `unknown`, as where the history was not read. Done is
+   * the recorded result, not acceptance. Null for any other status.
+   */
+  readonly ended: Ending | null
 }
+
+/** What a checkout's branch belongs to (`Work.ofBranch`). */
+export type BranchRecord = { readonly kind: "item"; readonly id: string } | { readonly kind: "mission"; readonly id: string } | { readonly kind: "backlog"; readonly slug: string }
 
 export interface MissionSummary {
   readonly id: string
@@ -69,6 +100,8 @@ export interface MissionSummary {
   readonly lead: string | null
   readonly planners: readonly string[]
   readonly labels: readonly string[]
+  /** Whether its work has begun: an item of it, not proposed elsewhere, is started or done (`missionBegun`). */
+  readonly begun: boolean
 }
 
 export interface Disputes {
@@ -170,6 +203,8 @@ export class Work {
     readonly head: ReadonlyMap<string, readonly Condition[]> = new Map(),
     /** For a proposed plan, its go-ahead lines read against Git (`checkGoAhead`), where they were. */
     readonly goAheads: ReadonlyMap<string, GoAheadCheck> = new Map(),
+    /** For a done item, how its history says it ended (`endings`), where it was read. */
+    readonly endings: ReadonlyMap<string, Ending> = new Map(),
   ) {
     this.problems = [...view.problems]
     const all = view.items.flatMap((located) => {
@@ -209,6 +244,40 @@ export class Work {
     return this.missions.find((m) => m.dir.mission.id === id)
   }
 
+  /**
+   * A mission as an item's actions read it: its status as counted (null when
+   * no record is found, as `mission_of` reads it), and whether it is agreed
+   * on the base (`unagreed`).
+   */
+  missionFact(id: string): MissionFact {
+    const m = this.mission(id)
+    return { id, status: m?.dir.mission.status ?? null, agreed: m ? !unagreed(m) : false }
+  }
+
+  /**
+   * The record a checkout's branch belongs to, by the branch convention and
+   * its prefix (`named`): an item or mission this repository has, or a
+   * backlog branch. Undefined for the base, another branch, or a record
+   * branch whose record is not found.
+   */
+  ofBranch(branch: string | null | undefined): BranchRecord | undefined {
+    if (!branch || branch === this.view.config.baseBranch) return undefined
+    const n: Named | undefined = named(this.view.config, branch)
+    if (!n) return undefined
+    if (n.kind === "backlog") return n
+    if (this.item(n.id)) return { kind: "item", id: n.id }
+    if (this.mission(n.id)) return { kind: "mission", id: n.id }
+    return undefined
+  }
+
+  /** The items and missions whose open review `caller` holds. */
+  reviewsHeld(caller: string): string[] {
+    return [
+      ...this.items.filter((i) => i.dir.item.status === "in_review" && i.dir.reviews.some((r) => r.review.verdict === null && r.review.reviewers.at(-1) === caller)).map((i) => i.dir.item.id),
+      ...this.missions.filter((m) => m.dir.reviews.some((r) => r.review.verdict === null && r.review.reviewers.at(-1) === caller)).map((m) => m.dir.mission.id),
+    ]
+  }
+
   facts(id: string, caller: string): Facts | undefined {
     const i = this.item(id)
     if (!i) return undefined
@@ -218,8 +287,8 @@ export class Work {
       item: i.facts,
       branch: i.located.branch !== undefined,
       blockers: item.blockedBy.map((b) => ({ id: b, status: this.statuses.get(b) ?? null })),
-      // As `mission_of` reads it: the mission's record that counts, or null when none is found.
-      mission: item.mission ? { id: item.mission, status: mission?.dir.mission.status ?? null } : null,
+      mission: item.mission ? this.missionFact(item.mission) : null,
+      ...(i.proposed ? { proposed: { on: i.source } } : {}),
       lead: mission?.dir.mission.lead ?? null,
       caller,
       ...(this.head.has(id) ? { head: this.head.get(id)! } : {}),
@@ -238,6 +307,7 @@ export class Work {
     const role = isHolder ? "implementer" : file ? "reviewer" : missionLead === caller ? "lead" : null
     const fixes = item.status === "approved" ? needsOfApproval(f) : []
     const asked = item.status === "changes_requested" ? Math.max(0, ...i.dir.reviews.map((r) => r.name.round)) : null
+    const pending = pendingReview(f)
     return {
       id,
       title: item.title,
@@ -251,15 +321,17 @@ export class Work {
       holder: holder(f),
       holds: isHolder,
       role,
-      readiness: item.status === "open" ? readiness(i.proposed, item.labels, action ? unmet(action, f) : []) : null,
-      round: item.status === "in_review" ? round(f).number : asked,
-      reviewer: item.status === "in_review" ? (round(f).review?.review.reviewers.at(-1) ?? null) : null,
+      readiness: item.status === "open" ? readiness(i.proposed, item.labels, unmet("start", f)) : null,
+      round: pending?.round ?? asked,
+      reviewer: pending?.reviewer ?? null,
       next: action ? { action, command: command(action, id), unmet: unmet(action, f) } : null,
       needs: needs(f),
       fixes,
       decisions: decisions(i.facts, f, asked),
       malformed: STARTED.includes(item.status) ? i.facts.malformedResponses() : [],
       deferred: i.facts.unsettled().map((x) => ({ finding: `${item.id}/${findingKey(x.name)}`, title: x.title })),
+      waitsOnHuman: waitsOnHuman(item),
+      ended: item.status === "done" ? (this.endings.get(id) ?? UNKNOWN_ENDING) : null,
     }
   }
 
@@ -267,7 +339,8 @@ export class Work {
     const m = this.mission(id)
     if (!m) return undefined
     const mission = m.dir.mission
-    const started = this.items.some((i) => i.dir.item.mission === id && STARTED.includes(i.dir.item.status) && !i.proposed)
+    const own = this.items.filter((i) => i.dir.item.mission === id && !i.proposed)
+    const started = own.some((i) => STARTED.includes(i.dir.item.status))
     const state =
       mission.status === "done" || mission.status === "dropped"
         ? mission.status
@@ -285,6 +358,7 @@ export class Work {
       lead: mission.lead,
       planners: mission.planners,
       labels: mission.labels,
+      begun: missionBegun(own.map((i) => i.dir.item.status)),
     }
   }
 
@@ -352,7 +426,6 @@ export class Work {
       .filter((i) => i.dir.item.mission === id)
       .map((i) => this.entry(i.dir.item.id, caller)!)
       .sort(byLifecycle)
-    const finished = (s: ItemStatus) => s === "done" || s === "dropped"
     return {
       mission,
       items,
@@ -360,7 +433,7 @@ export class Work {
       planReviews: m.dir.reviews.map((r) => ({ review: reviewKey(r.name), round: r.name.round, reviewer: r.review.reviewers.at(-1) ?? null, verdict: r.review.verdict })),
       unanswered: m.facts.unanswered().map((f) => ({ finding: findingKey(f.name), title: f.title })),
       resultWritten: m.facts.resultWritten(),
-      closable: m.dir.mission.status === "open" && !m.proposed && items.every((i) => finished(i.status)) && m.facts.resultWritten(),
+      closable: m.dir.mission.status === "open" && !m.proposed && items.every((i) => isFinished(i.status)) && m.facts.resultWritten(),
     }
   }
 
@@ -408,8 +481,9 @@ export class Work {
       proposed: { items: entries.filter((e) => e.proposed), missions: summaries.filter((m) => m.state === "proposed") },
       missionsInProgress: summaries.filter((m) => m.state === "in progress"),
       deferred: this.items.flatMap((i) => i.facts.unsettled().map((x) => ({ item: i.dir.item.id, finding: `${i.dir.item.id}/${findingKey(x.name)}`, title: x.title }))),
+      // Dropped on the base: a drop only on the item's branch is in droppedOnBranch alone.
       droppedWhileStarted: this.items
-        .filter((i) => i.dir.item.status === "dropped" && i.located.branch !== undefined)
+        .filter((i) => i.dir.item.status === "dropped" && i.located.base?.item.status === "dropped" && i.located.branch !== undefined)
         .map((i) => ({ id: i.dir.item.id, title: i.dir.item.title, reason: i.facts.dropped() ?? null })),
       droppedOnBranch: this.view.items.flatMap((l) => {
         const b = l.branch
@@ -466,7 +540,7 @@ function needsOfApproval(f: Facts): Condition[] {
 function decisions(item: ItemFacts, f: Facts, asked: number | null): OpenDecision[] {
   const out: OpenDecision[] = []
   const status = item.item.status
-  if (status === "open" && item.item.labels.includes(NEEDS_HUMAN))
+  if (waitsOnHuman(item.item))
     out.push({ by: "human", kind: "needs-human label", message: "labelled needs-human: it waits on a human's answer" })
   if (STARTED.includes(status)) {
     for (const n of item.notBuilt())

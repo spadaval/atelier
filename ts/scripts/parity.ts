@@ -2,10 +2,16 @@
 // It compares, item by item: status, whether it is proposed, whether an open
 // item can start, waits on a human or is blocked, and its holder; then, for
 // every thread that holds an item or leads a mission, what `status` says it
-// holds and leads. The Rust binary reads the checkout's files where the
-// checkout is on a record's branch, so run this on a checkout of the base.
+// holds and leads. It also checks next actions: where the reader recommends
+// `start` with nothing unmet the baseline must say the item can start, and no
+// item is recommended with nothing unmet in a case its operation refuses (an
+// item proposed on another branch, one whose mission is not agreed, one that
+// waits on a person, a submit with no checklist line). A difference the
+// TypeScript reader makes on purpose is listed under `intended`, with why.
+// The Rust binary reads the checkout's files where the checkout is on a
+// record's branch, so run this on a checkout of the base.
 import { Effect } from "effect"
-import { Work, openRepository, type Entry } from "../packages/core/src/index.ts"
+import { Work, openRepository, type Entry, waitsOnHuman } from "../packages/core/src/index.ts"
 
 const IDENTITY = ["T3CODE_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "GROK_SESSION_ID"]
 const STARTED = ["building", "in_review", "changes_requested", "approved"]
@@ -57,7 +63,48 @@ export interface ParityReport {
   readonly reviews: number
   readonly problems: number
   readonly statusesCompared: number
+  /** Next actions checked: one per item for a reader holding nothing, and one per started item for its holder. */
+  readonly nextChecked: number
   readonly differences: readonly string[]
+  /** Differences from the baseline the TypeScript reader makes on purpose, each with why. */
+  readonly intended: readonly { readonly id: string; readonly what: string; readonly why: string }[]
+}
+
+/** The condition of an open item whose mission reads open but is not agreed on the base (a draft there), if it has one. */
+function unagreedOpen(e: Entry) {
+  const c = e.next?.unmet.find((x) => x.kind === "mission not open" && !x.agreed && x.status === "open")
+  return c?.kind === "mission not open" ? c : undefined
+}
+
+/**
+ * The record-dependent cases each operation refuses, read from the record
+ * itself and not from `unmet`: where the model recommends an action with
+ * nothing unmet in one of them, for a reader holding nothing (`e`) or for a
+ * started item's holder, it contradicts the operation.
+ */
+export function contradictions(work: Work, id: string, e: Entry): { checked: number; found: string[] } {
+  const i = work.item(id)!
+  const holder = e.holder && STARTED.includes(e.status) ? work.entry(id, e.holder)! : undefined
+  const found: string[] = []
+  let checked = 0
+  for (const x of [e, ...(holder ? [holder] : [])]) {
+    checked++
+    if (x.next === null || x.next.unmet.length) continue
+    const mission = i.dir.item.mission ? work.missionFact(i.dir.item.mission) : null
+    const action = x.next.action
+    const refusedBecause =
+      action === "start" && x.proposed
+        ? `it is proposed on ${x.source}`
+        : (action === "start" || action === "take over") && waitsOnHuman(i.dir.item)
+          ? "it waits on a person's decision (needs-human)"
+          : action === "start" && mission && (!mission.agreed || mission.status !== "open")
+            ? `its mission ${mission.id} is not agreed and open`
+            : action === "submit" && !i.facts.checklist().length
+              ? "its checklist has no line"
+              : null
+    if (refusedBecause) found.push(`${id} next for ${x === e ? "a reader" : "its holder"}: ${x.next.command} with nothing unmet, but ${refusedBecause}`)
+  }
+  return { checked, found }
 }
 
 export async function parity(dir: string, baseline: string): Promise<ParityReport> {
@@ -91,12 +138,37 @@ export async function parity(dir: string, baseline: string): Promise<ParityRepor
             : "other"
       const known = ["startable", "needs human", "blocked"]
       const tr = known.includes(e.readiness ?? "") ? e.readiness : "other"
-      if (rr !== tr) say(id, "readiness", e.readiness, r.flags.trim())
+      // An item of a mission agreed only on its branch: the next check below lists it as intended.
+      if (rr !== tr && !(rr === "startable" && unagreedOpen(e))) say(id, "readiness", e.readiness, r.flags.trim())
     }
     const held = /held by ([^,)]+)/.exec(r.flags)?.[1]
     if (held && held !== e.holder) say(id, "holder", e.holder, held)
   }
   for (const [id, r] of rust) if (!entries.has(id)) differences.push(`${id}: only the baseline lists it (${r.status})`)
+
+  // Next actions, for a reader holding nothing and for each started item's holder.
+  const intended: { id: string; what: string; why: string }[] = []
+  let nextChecked = 0
+  for (const i of work.items) {
+    const id = i.dir.item.id
+    const e = entries.get(id)!
+    const checked = contradictions(work, id, e)
+    nextChecked += checked.checked
+    differences.push(...checked.found)
+    const r = rust.get(id)
+    if (!r || e.status !== "open") continue
+    const tsStarts = e.next?.action === "start" && e.next.unmet.length === 0
+    const rsStarts = r.flags.includes("can start now")
+    if (tsStarts === rsStarts) continue
+    const unagreed = unagreedOpen(e)
+    if (!tsStarts && rsStarts && unagreed)
+      intended.push({
+        id,
+        what: `next: start once its mission ${unagreed.id} is agreed; baseline: can start now`,
+        why: `${unagreed.id} is a draft on the base and open only on its unmerged branch: Rust lists the item as startable while its own start refuses it; the reader reads agreement from the base, as start does (atelier-uct9)`,
+      })
+    else say(id, "next", e.next ? `${e.next.action}${e.next.unmet.length ? ` once ${e.next.unmet.length} condition(s) hold` : ""}` : null, r.flags.trim())
+  }
 
   const threads = new Set<string>()
   for (const e of entries.values()) if (e.holder && STARTED.includes(e.status) && !e.proposed) threads.add(e.holder)
@@ -127,6 +199,8 @@ export async function parity(dir: string, baseline: string): Promise<ParityRepor
     reviews: work.items.reduce((n, i) => n + i.dir.reviews.length, 0),
     problems: work.problems.length,
     statusesCompared: statuses,
+    nextChecked,
     differences,
+    intended,
   }
 }

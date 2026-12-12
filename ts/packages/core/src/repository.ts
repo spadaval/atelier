@@ -191,6 +191,20 @@ export function isProposed<R>(l: Located<R>, finished: (r: R) => boolean, ownBra
 export const itemProposed = (l: Located<ItemDir>) => isProposed(l, itemFinished, false)
 export const missionProposed = (l: Located<MissionDir>) => isProposed(l, missionFinished, true)
 
+/**
+ * Whether a mission's plan is not yet agreed: proposed on a branch, or an
+ * old `draft` on the base, which the Rust reader also counts as unagreed.
+ * Its changes belong on its own branch, and its review is a plan review.
+ */
+export function unagreed(m: { readonly proposed: boolean; readonly dir: MissionDir; readonly located: { readonly base: MissionDir | undefined } }): boolean {
+  if (m.proposed) return true
+  // Agreement is the base's to say: an old draft there stays unagreed while
+  // its own branch already reads open, as the Rust `submit` writes it.
+  const base = m.located.base?.mission.status
+  if (base === "done" || base === "dropped") return false
+  return base === "draft" || (base === undefined && m.dir.mission.status === "draft")
+}
+
 /** A started item reached the base only through its own merge, so on the base it reads as done. */
 export function onBase(dir: ItemDir): ItemDir {
   const status = statusOnBase(dir.item.status)
