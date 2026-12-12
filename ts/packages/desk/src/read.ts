@@ -38,6 +38,7 @@ import {
 } from "@atelier/core"
 import { Effect } from "effect"
 import type * as Api from "./api.ts"
+import type { Seen } from "./news.ts"
 
 const run = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e as Effect.Effect<A, never>)
 
@@ -876,6 +877,11 @@ export function index(r: Repo): Index {
   return { records, ties }
 }
 
+/** Every mission of one repository as the news observes it: proposed on a branch that has not merged, and agreed when the base holds it. */
+export function plans(r: Repo): Seen[] {
+  return r.s.work.missions.map((m) => ({ id: m.dir.mission.id, title: m.dir.mission.title, proposed: missionProposed(m.located), agreed: m.located.base !== undefined }))
+}
+
 /** What each identity holds in one repository's records. */
 export function holds(r: Repo): [string, Api.Hold][] {
   return index(r).ties.map(([identity, t]) => [identity, { repo: t.repo, kind: t.kind, id: t.id, role: t.role }])
@@ -954,19 +960,8 @@ export async function missionHistory(r: Repo, id: string): Promise<Api.MissionHi
 
 export const NO_FETCH: Api.FetchMark = { remote: null, at: null, error: null, every_seconds: 0 }
 
-/** What every response says of T3 Code until atelier-78a5 reads it. */
-export const T3_OFF: Api.T3State = {
-  reachable: false,
-  age_seconds: null,
-  error: "This Desk service does not read T3 Code's threads yet (atelier-78a5).",
-}
-
-/** T3 Code's state with no `[t3]` table, in the Rust service's words. */
-export const T3_UNCONFIGURED: Api.T3State = {
-  reachable: false,
-  age_seconds: null,
-  error: "T3 Code is not configured: the Desk's configuration has no [t3] table.",
-}
+/** T3 Code's state in a response before the server joins the last poll to it. */
+export const T3_OFF: Api.T3State = { reachable: false, age_seconds: null, error: null }
 
 /**
  * The records of the repository that do not read, as one line, or null when
