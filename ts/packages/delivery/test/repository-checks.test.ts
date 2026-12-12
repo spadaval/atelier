@@ -33,7 +33,7 @@ function sh(cwd: string, args: string[]): string {
 
 const g = (cwd: string, ...args: string[]) => sh(cwd, ["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args])
 
-/** What ts/ reads from outside it: the Desk's API types, the fields only its Desk service sends, and the skill its build embeds. */
+/** What ts/ reads from outside it: the Desk's API types, the fields and the go-ahead request only its Desk service sends and takes, and the skill its build embeds. */
 const READ = ["ts", "desk/src/api", "desk/src/served.ts", "skills/agent-factory"]
 
 /** A repository whose one commit holds this checkout's READ, as Git lists it, with `change` applied. */
