@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-g9pl
 title: Refuse a record operation while the checkout is in the middle of a merge, rebase or cherry-pick
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A846e0a8b-e103-488b-9b60-9ccf4ece2a9d%3Adelegate-task%3Aa4117264-dea0-49de-9c47-12168f1196fa
 ready: null
 trivial: null
 caused_by: null
