@@ -34,7 +34,7 @@ The TypeScript service, `@atelier/core` and the Desk app. The Rust service stays
 
 ## Report
 
-The human can now answer an item labelled `needs-human` from its page in the TypeScript Desk. Core's new `answerQuestion` writes the answer as a `## Decisions` entry and removes the label in the same commit. The Desk runs it in its own clone and pushes `backlog/answer-<id>`. As with the stop and the go-ahead, the installed `GitHubForge` has no writes until atelier-femt, so on a real host the action is refused and the page does not offer it.
+The human can now answer an item labelled `needs-human` from its page in the TypeScript Desk. Core's new `answerQuestion` writes the answer as a `## Decisions` entry and removes the label in the same commit. The Desk runs it in its own clone and pushes `backlog/answer-<id>`. It publishes through delivery's forge writes (atelier-femt, merged into this branch), with a push leased on the tip the clone read.
 
 ### What changed
 
@@ -106,4 +106,9 @@ Commands run here:
 - Here, the whole run took 336s, all 71 caught. Before the change, the full run here was on course for about 45 minutes (I stopped it after 6 guards).
 - The controls change got its own review (GPT-6.1 Sol). It found that any non-zero exit counted as a catch, including a runner error (a helper file named as a test: "filters did not match any test files") and a signal (`exitCode` null). The fix has three parts. A named file must be an existing `*.test.ts`. Each distinct set of files a guard names is first run exactly as the guard runs it, and must exit 0 with no failed test. A guard counts as caught only when its run exits 1 and Bun reports at least one failed test: `(fail)` lines, or `N fail`, or `Bailed out after N failure`. Checked here: a guard naming `test/t3-stand-in.ts` stops the run, a guard naming the wrong file is MISSED, and a real catch still counts. The whole run here: 318s, all 71 caught.
 - A re-review of that fix found that Bun's `N fail` and `Bailed out after N failure` also count an error outside any test, such as a module that does not load. A guard whose removal broke a module's syntax therefore counted as caught. Now only Bun's `(fail) <test>` entries count, so a guard is caught only when a named test fails. Checked here: such a syntax-breaking guard is reported not covered, while a real guard is still caught. The whole run here: all 71 caught.
+
+### Merging master after atelier-femt
+
+- atelier-femt landed the Desk's forge writes (a leased push in `packages/delivery/src/writes.ts`), 12 negative controls and `--bail` on the whole-suite controls run. In `controls.ts` this branch's per-file runner is kept, femt's 12 guards are added, and each names the file that fails without it. All 12 are `test/stop-forge.test.ts`, found the same way (removed one at a time, fastest file first). Its `--bail` on the whole suite is replaced by the per-file run. The two doc conflicts keep femt's text, with the answer added to the table (leased push) and to the no-writes sentence.
+- The answer test for a Desk without forge writes now expects femt's wording, "has no forge writes".
 

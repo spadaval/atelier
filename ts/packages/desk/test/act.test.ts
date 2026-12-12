@@ -1,7 +1,9 @@
 // The human's actions from the Desk, tested through to the record the forge
 // holds: a served repository with a bare remote as its forge, the Desk's
-// clone in a temporary state directory, and forge writes that push for real
-// (never forcing) and record the pull requests they close. Every refusal is
+// clone in a temporary state directory, and delivery's forge writes, which
+// push for real under a lease and close pull requests on a controlled forge
+// (`FakeGitHub`, a `gh` transport over the bare remote, reached as
+// https://github.com/t/t.git through `insteadOf`). Every refusal is
 // checked to change nothing: the remote's refs, the served repository's refs
 // and its checkout.
 import { afterEach, describe, expect, test } from "bun:test"
@@ -14,8 +16,15 @@ import { Fixture, reviewText } from "../../core/test/fixture.ts"
 import { rustCheck } from "../../core/test/harness.ts"
 import { cloneDir } from "../src/act.ts"
 import { parseConfig } from "../src/config.ts"
-import type { Forge, ForgeWrites } from "../src/forge.ts"
+import { type Forge, type ForgeWrites, GitHubForge, forgeWrites } from "../src/forge.ts"
+import { FakeGitHub } from "../../delivery/test/fake-forge.ts"
 import { APP_HEADER, Desk } from "../src/server.ts"
+
+// Every GitHub URL a Git command here might reach goes nowhere, unless a
+// repository's own longer `insteadOf` sends it to its bare remote.
+process.env.GIT_CONFIG_COUNT = "1"
+process.env.GIT_CONFIG_KEY_0 = "url./nonexistent/github/.insteadOf"
+process.env.GIT_CONFIG_VALUE_0 = "https://github.com/"
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -36,10 +45,22 @@ function temp(prefix: string): string {
 
 const PLAN = "## Why\n\nBecause.\n\n## Outcome\n\nDone.\n\n## Success criteria\n\nIt works.\n\n## Scope\n\nSmall.\n\n## Authority\n\nThe lead.\n"
 
-/** A served repository whose forge is a bare remote, with an agreed mission t-m1 and a proposed plan t-p9 pushed to the forge and fetched. */
-function served(): { f: Fixture; bare: string; plan: string } {
+/** The controlled forge of each served repository, by its directory. */
+const forges = new Map<string, FakeGitHub>()
+
+/**
+ * A served repository whose forge is a bare remote reached as GitHub's, with
+ * an agreed mission t-m1 and a proposed plan t-p9 pushed to the forge and
+ * fetched, and t-p9's pull request open there.
+ */
+function served(): { f: Fixture; bare: string; plan: string; gh: FakeGitHub } {
   const f = Fixture.withOrigin()
   cleanup.push(() => f.dispose())
+  const gh = new FakeGitHub(f.dir + "-origin.git")
+  f.git("remote", "set-url", "origin", gh.url)
+  f.git("config", `url.${gh.bare}.insteadOf`, gh.url)
+  forges.set(f.dir, gh)
+  cleanup.push(() => forges.delete(f.dir))
   f.mission("t-m1", { lead: "lead", body: PLAN }).item("t-a1", { mission: "t-m1" }).commit("Plan t-m1")
   f.git("push", "-q", "origin", "master")
   const plan = f.onBranch("t-p9", (x) => {
@@ -47,7 +68,8 @@ function served(): { f: Fixture; bare: string; plan: string } {
   })
   f.git("push", "-q", "origin", "t-p9")
   f.git("fetch", "-q", "origin")
-  return { f, bare: f.dir + "-origin.git", plan }
+  gh.open("t-p9")
+  return { f, bare: gh.bare, plan, gh }
 }
 
 /** A second clone of the forge, as another person or thread has it. */
@@ -60,27 +82,15 @@ function elsewhere(bare: string): string {
   return dir
 }
 
-interface Closed {
-  readonly branch: string
-  readonly comment: string
-}
+/** Delivery's forge writes on the controlled forge of the repository at `dir`. */
+const writes = (dir: string): ForgeWrites => forgeWrites(new GitHubForge(forges.get(dir)?.transport ?? (async () => ({ code: 1, stdout: "", stderr: "no forge here" }))))
 
-/** Forge writes that push with Git, never forcing, and record each pull request closed. */
-function writes(closed: Closed[]): ForgeWrites {
-  return {
-    push: async (dir, remote, branch) => {
-      sh(dir, "push", "--quiet", remote, `refs/heads/${branch}:refs/heads/${branch}`)
-    },
-    closePullRequest: async (_dir, branch, comment) => {
-      closed.push({ branch, comment })
-      return true
-    },
-  }
-}
+/** Each pull request on `gh`: its branch, state and comments. */
+const pulls = (gh: FakeGitHub) => gh.pulls.map((p) => ({ head: p.head, state: p.state, comments: p.comments }))
 
 function desk(dir: string, o: { caller?: string; writes?: ForgeWrites | null; beforeWrite?: (clone: string) => Promise<void> } = {}) {
   const state = temp("desk-state-")
-  const forge: Forge = { listPullRequests: async () => [], checks: async () => [], ...(o.writes === null ? {} : { writes: o.writes ?? writes([]) }) }
+  const forge: Forge = { listPullRequests: async () => [], checks: async () => [], ...(o.writes === null ? {} : { writes: o.writes ?? writes(dir) }) }
   const d = new Desk(parseConfig({ caller: o.caller ?? "human", repos: [dir], fetch_seconds: 0, state }, "/nowhere/desk.toml"), {
     forge,
     builtFrom: "test",
@@ -116,9 +126,8 @@ const missionOn = (bare: string, branch: string, id: string) => sh(bare, "show",
 
 describe("the stop", () => {
   test("a proposed plan is dropped on its branch in the Desk's clone, pushed and its pull request closed, and the served checkout is untouched", async () => {
-    const { f, bare, plan } = served()
-    const closed: Closed[] = []
-    const { d, state } = desk(f.dir, { writes: writes(closed) })
+    const { f, bare, plan, gh } = served()
+    const { d, state } = desk(f.dir)
     const repo = basename(f.dir)
     expect((await page(d, repo, "t-p9")).can_stop).toBe(true)
     const before = { head: f.git("rev-parse", "HEAD"), heads: f.git("for-each-ref", "refs/heads"), status: f.git("status", "--porcelain", "--untracked-files=all") }
@@ -129,7 +138,7 @@ describe("the stop", () => {
     expect(r.status).toBe(200)
     expect(r.body.result).toBe("done")
     expect(r.body.paths).toEqual([".atelier/missions/t-p9/mission.md"])
-    expect(r.body.text).toContain("closed its pull request")
+    expect(r.body.text).toContain("closed its pull request #1")
     const tip = sh(bare, "rev-parse", "t-p9")
     expect(r.body.commit).toBe(tip)
     expect(sh(bare, "rev-parse", "t-p9^")).toBe(plan)
@@ -137,7 +146,7 @@ describe("the stop", () => {
     const pushed = missionOn(bare, "t-p9", "t-p9")
     expect(pushed).toContain("status: dropped")
     expect(pushed).toContain("## Result\n\nDropped: Not now.")
-    expect(closed).toEqual([{ branch: "t-p9", comment: "Stopped from the Desk by human: Not now." }])
+    expect(pulls(gh)).toEqual([{ head: "t-p9", state: "CLOSED", comments: ["Stopped from the Desk by human: Not now."] }])
 
     // The record is the one core's own drop writes from the same plan.
     sh(other, "checkout", "-q", "t-p9")
@@ -156,9 +165,8 @@ describe("the stop", () => {
   })
 
   test("an agreed mission is dropped on a backlog branch that is pushed for delivery to land, and the base is left alone", async () => {
-    const { f, bare } = served()
-    const closed: Closed[] = []
-    const { d } = desk(f.dir, { writes: writes(closed) })
+    const { f, bare, gh } = served()
+    const { d } = desk(f.dir)
     const repo = basename(f.dir)
     const base = sh(bare, "rev-parse", "master")
     expect((await page(d, repo, "t-m1")).can_stop).toBe(true)
@@ -170,7 +178,7 @@ describe("the stop", () => {
     expect(pushed).toContain("status: dropped")
     expect(pushed).toContain("Dropped: Superseded.")
     expect(sh(bare, "rev-parse", "backlog/drop-t-m1^")).toBe(base)
-    expect(closed).toEqual([])
+    expect(pulls(gh)).toEqual([{ head: "t-p9", state: "OPEN", comments: [] }])
     const after = await page(d, repo, "t-m1")
     expect(after.mission.state).toBe("stop_pending")
     expect(after.stop_on).toBe("origin/backlog/drop-t-m1")
@@ -345,12 +353,12 @@ describe("refusals change nothing", () => {
     ["an item, not a mission", (_, repo) => ({ action: "stop", repo, id: "t-a1", reason: "Why." }), "No mission t-a1"],
     ["a mission stopped already", (_, repo) => ({ action: "stop", repo, id: "t-d0", reason: "Again." }), "stopped already", { setup: (f) => void f.mission("t-d0", { status: "dropped" }).commit("Drop t-d0") }],
     ["a done mission", (_, repo) => ({ action: "stop", repo, id: "t-e0", reason: "Late." }), "a finished mission is not stopped", { setup: (f) => void f.mission("t-e0", { status: "done" }).commit("Close t-e0") }],
-    ["no forge writes", (_, repo) => ({ action: "stop", repo, id: "t-p9", reason: "Why." }), "atelier-femt", { writes: null }],
+    ["no forge writes", (_, repo) => ({ action: "stop", repo, id: "t-p9", reason: "Why." }), "no forge writes", { writes: null }],
     ["empty words", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "" }), "A go-ahead needs your words, on one line"],
     ["words of two lines", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "Yes.\nNo." }), "A go-ahead needs your words, on one line"],
     ["a commit that is not a full ID", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan.slice(0, 12), direction: "Yes." }), "not the full ID"],
     ["a go-ahead for an agreed mission", (plan, repo) => ({ action: "authorize", repo, id: "t-m1", commit: plan, direction: "Yes." }), "not a proposed plan"],
-    ["a go-ahead with no forge writes", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "Yes." }), "atelier-femt", { writes: null }],
+    ["a go-ahead with no forge writes", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "Yes." }), "no forge writes", { writes: null }],
     ["a go-ahead for an unknown plan", (plan, repo) => ({ action: "authorize", repo, id: "t-zz", commit: plan, direction: "Yes." }), "No plan t-zz"],
     ["a caller who reviewed the plan", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "Yes." }), "reviewed t-p9's plan", { caller: "rev" }],
   ]
@@ -623,7 +631,7 @@ describe("the answer", () => {
     ["a mission, not an item", (repo) => ({ action: "answer", repo, id: "t-m1", words: "Yes." }), "No item t-m1"],
     ["an item not labelled needs-human", (repo) => ({ action: "answer", repo, id: "t-a1", words: "Yes." }), "t-a1 does not wait on you: it is open and not labelled needs-human"],
     ["a finished item", (repo) => ({ action: "answer", repo, id: "t-h2", words: "Yes." }), "t-h2 does not wait on you: it is done and finished"],
-    ["no forge writes", (repo) => ({ action: "answer", repo, id: "t-h1", words: "Yes." }), "atelier-femt", { writes: null }],
+    ["no forge writes", (repo) => ({ action: "answer", repo, id: "t-h1", words: "Yes." }), "has no forge writes", { writes: null }],
   ]
   for (const [what, body, says, o = {}] of cases)
     test(`${what} is refused, changing nothing`, async () => {

@@ -7,5 +7,5 @@
   "scripts": {
     "build": "bun src/build.ts"
   },
-  "dependencies": { "@atelier/core": "workspace:*", "effect": "4.2.1" }
+  "dependencies": { "@atelier/core": "workspace:*", "@atelier/delivery": "workspace:*", "effect": "4.2.1" }
 }

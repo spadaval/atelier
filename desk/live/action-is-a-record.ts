@@ -2,7 +2,7 @@
 // `atelier drop` leaves, and publishes it, as one command.
 //
 //   pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>]
-//       [--desk <atelier-desk binary>] [--app <built app>] [--differ] [--keep]
+//       [--desk <atelier-desk binary>] [--app <built app>] [--next] [--differ] [--keep]
 //
 // It works only on copies under a new scratch directory, which it removes
 // at the end (unless --keep). It makes a bare copy of <repository>'s base
@@ -24,6 +24,13 @@
 // fail: it shows the comparison can fail. The binaries default to this
 // checkout's builds (target/debug/atelier, target/release/atelier-desk or
 // else debug) and the app to desk/dist.
+//
+// --next runs the TypeScript service instead (default ts/dist/atelier-desk-next),
+// which names the repository on GitHub from the remote's URL: the served
+// clone's remote is https://github.com/scratch/<slug>.git, sent to the bare
+// copy by the clone's own `insteadOf`, every other GitHub URL is sent
+// nowhere, and the `gh` stand-in answers the pull request lookup and the
+// close by number that the service makes.
 
 import { chromium } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
@@ -32,7 +39,7 @@ import os from "node:os";
 import path from "node:path";
 
 const usage =
-  "usage: pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>] [--desk <atelier-desk binary>] [--app <built app>] [--differ] [--keep]";
+  "usage: pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>] [--desk <atelier-desk binary>] [--app <built app>] [--next] [--differ] [--keep]";
 const REASON = "Stopped by action-is-a-record, in a scratch copy";
 const IDENTITIES = ["T3CODE_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "GROK_SESSION_ID"];
 
@@ -52,13 +59,18 @@ function parseArgs(argv: string[]) {
     app: path.join(top, "desk/dist"),
     differ: false,
     keep: false,
+    next: false,
+    deskGiven: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const value = () => argv[++i] ?? fail(usage);
     if (a === "--by") o.by = value();
     else if (a === "--atelier") o.atelier = value();
-    else if (a === "--desk") o.desk = value();
+    else if (a === "--desk") {
+      o.desk = value();
+      o.deskGiven = true;
+    } else if (a === "--next") o.next = true;
     else if (a === "--app") o.app = value();
     else if (a === "--differ") o.differ = true;
     else if (a === "--keep") o.keep = true;
@@ -66,6 +78,7 @@ function parseArgs(argv: string[]) {
     else fail(usage);
   }
   if (!o.clone) fail(usage);
+  if (o.next && !o.deskGiven) o.desk = built("ts/dist/atelier-desk-next");
   if (!o.atelier || !existsSync(o.atelier)) fail("No new atelier binary: build it, or give --atelier <binary>");
   if (!o.desk || !existsSync(o.desk)) fail("No atelier-desk binary: build it, or give --desk <binary>");
   if (!existsSync(path.join(o.app, "index.html"))) fail(`No built app at ${o.app}: run pnpm build, or give --app <dir>`);
@@ -76,6 +89,8 @@ function parseArgs(argv: string[]) {
 function environment(thread?: string): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const name of IDENTITIES) delete env[name];
+  // No command here reaches GitHub: a repository's own longer insteadOf alone sends a GitHub URL anywhere.
+  Object.assign(env, { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "url./nonexistent/github/.insteadOf", GIT_CONFIG_VALUE_0: "https://github.com/" });
   if (thread) env.T3CODE_THREAD_ID = thread;
   return env;
 }
@@ -86,7 +101,12 @@ function run(cwd: string, command: string, args: string[], thread?: string): str
 
 const git = (cwd: string, ...args: string[]) => run(cwd, "git", args);
 
-/** The `gh` stand-in: one pull request for `branch`, open until `pr close`, which it records in `log`. */
+/**
+ * The `gh` stand-in: one pull request, #1, for `branch`, open until `pr
+ * close`, which it records in `log`. It answers `pr list` and `pr close
+ * <branch>` as the Rust service asks, and the REST lookup of the open pull
+ * request and `pr close 1 --repo ...` as the TypeScript service asks.
+ */
 function ghStandIn(dir: string, branch: string): { gh: string; log: string } {
   const gh = path.join(dir, "gh");
   const state = path.join(dir, "pr-state");
@@ -94,7 +114,7 @@ function ghStandIn(dir: string, branch: string): { gh: string; log: string } {
   writeFileSync(state, "OPEN");
   writeFileSync(
     gh,
-    `#!/bin/sh\ncase "$1 $2" in\n'pr list') printf '[{"number":1,"url":"https://forge.invalid/pull/1","state":"%s","headRefName":"${branch}"}]' "$(cat ${state})" ;;\n'pr close') printf '%s\\n' "$*" >> ${log}; printf CLOSED > ${state} ;;\n*) exit 1 ;;\nesac\n`,
+    `#!/bin/sh\ncase "$1 $2" in\n'pr list') printf '[{"number":1,"url":"https://forge.invalid/pull/1","state":"%s","headRefName":"${branch}"}]' "$(cat ${state})" ;;\n'pr close') printf '%s\\n' "$*" >> ${log}; printf CLOSED > ${state} ;;\n'api '*) if [ "$(cat ${state})" = OPEN ]; then printf '[{"number":1,"html_url":"https://forge.invalid/pull/1"}]'; else printf '[]'; fi ;;\n*) exit 1 ;;\nesac\n`,
     { mode: 0o755 },
   );
   return { gh, log };
@@ -177,6 +197,11 @@ async function main() {
     mkdirSync(path.dirname(served));
     execFileSync("git", ["clone", "-q", origin, served], { stdio: "ignore" });
     execFileSync("git", ["clone", "-q", origin, byCli], { stdio: "ignore" });
+    const github = `https://github.com/scratch/${slug}.git`;
+    if (o.next) {
+      git(served, "remote", "set-url", "origin", github);
+      git(served, "config", `url.${origin}.insteadOf`, github);
+    }
     for (const at of [served, byCli]) {
       git(at, "config", "user.name", "action-is-a-record");
       git(at, "config", "user.email", "action@localhost.invalid");
@@ -236,7 +261,8 @@ async function main() {
       };
       compare(file, read(origin, pushed), read(byCli, "HEAD"));
     }
-    compare("pull requests closed", readFileSync(log, "utf8").trim(), `pr close ${id} --comment Stopped from the Desk by ${o.by}: ${REASON}`);
+    const closedAs = o.next ? `pr close 1 --repo github.com/scratch/${slug}` : `pr close ${id}`;
+    compare("pull requests closed", readFileSync(log, "utf8").trim(), `${closedAs} --comment Stopped from the Desk by ${o.by}: ${REASON}`);
 
     // The page, loaded again, shows the plan stopped.
     await page.reload();
