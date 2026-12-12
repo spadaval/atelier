@@ -25,6 +25,7 @@ Make mission planning, assignment, review and completion real operations on dura
 - [ ] Exercise new and existing projects through an actual mission and a standalone item, including distinct plan authorization, lead, implementation and review responsibilities. Preserve intent, design, evidence, omissions and recoverable handoffs.
 - [ ] Persist independent review writeups and answers. Test changes, resubmission, prior findings, conditional approval, competing claims, wrong actors, stale submissions and unfinished outcomes. Show the next useful action to each agent.
 - [ ] Test historical decisions, malformed inputs and deliberate negative controls. Supply the commands and typed operations needed by the delivery and workflow items.
+- [ ] Exercise allocation on unmerged branches (atelier-jk0s), agent session hooks, Pi and the existing handoff-guard interface.
 
 ## Scope
 

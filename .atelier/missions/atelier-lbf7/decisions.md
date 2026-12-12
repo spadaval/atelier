@@ -17,3 +17,11 @@ Keep a small discovery skill. Commands assemble context and expose the same addr
 ## What survives
 
 Retain Git history, Markdown, the user outcomes of review, mission boundaries and human visibility. Remove redundant ceremony. Keep working readers for existing records and a documented path back from the cutover. Do not require a service to use the CLI. The agent harness still handles delegation.
+
+## Baseline and open work
+
+Pin the behavior comparison to the tree at 1870d1114. Record the actual binary version, refs and revisions behind each real history check. Use the new implementation for feature work on this mission. Limit our changes to the old stack to necessary fixes and transition support. Other missions can proceed independently. Before switching, check intervening changes on master and port the user-facing behavior that still applies.
+
+The approved items of atelier-osel that landed on master already count as done there. Its remaining atelier-yy4j depends on an installed extension. Preserve the pages that still serve installed clients and leave that deployment decision with its owner. The host adoption in atelier-ql64 remains separate. Validate the old record shapes and the existing integration points before any host update.
+
+Read outstanding bugs by subsystem. Turn applicable failures into regression cases for the responsible item, including allocation collisions (atelier-jk0s), incorrect CI head (atelier-hlvq) and path errors (atelier-cpfn). At cutover reconcile the remaining backlog against the new behavior. Update stale references, retain still-relevant goals and human decisions, and resolve only work proved complete or obsolete. Preserve the open decision about changing component policy in atelier-w3cd. This repository has components disabled. Switch its active root checks first, with independent review. Do not use component removal to bypass checks.

@@ -24,6 +24,7 @@ Give agents and human clients one reliable account of work in a Git repository.
 - [ ] An executable TypeScript and Effect CLI reads v3 item, mission and review records at committed revisions, including legacy checklists and merged states. It orients a thread on its own work and across a mission, with a structured interface for other clients.
 - [ ] Compare against the current tool on real project history and include reproducible fixtures for branch precedence, proposals, blockers, inactive missions, roles and invalid data. Distinguish unresolved decisions from readiness.
 - [ ] A locked Bun install, type check, tests and executable build run from a fresh checkout. Record the shared API and give downstream items a usable entry point.
+- [ ] Use the baseline in decisions.md and record binary versions and branch fixtures.
 
 ## Scope
 

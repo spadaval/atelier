@@ -22,7 +22,7 @@ Atelier is a Bun application with a shared TypeScript and Effect model. A new pr
 ## Success criteria
 
 - Compare item identities and states, blockers, human decisions and next actions on real v3 histories and on synthetic live branches. Explain differences. Read historical records without rewriting them.
-- In a disposable repository, start from setup and a proposed mission. Demonstrate independent plan review, assignment, implementation, request for changes, a second verdict, integration, verification and a mission result. Exercise a standalone item too. Demonstrate recovery from interruption, contention and a stale head. Verify the user can see and act on consequential decisions.
+- In a disposable repository, start from setup and a proposed mission. Demonstrate independent plan review, assignment, implementation, request for changes, a second verdict, integration, verification and a mission result. Exercise a standalone item too. Demonstrate recovery from interruption, contention and a stale head. Verify that plan authorization, changes requested, unresolved objections and human questions reach their decision makers and that the Desk stop action works.
 - Exercise the same tasks with no customization, the bundled latest workflow and a trusted project extension in the distributed build. Show where each instruction comes from. Confirm self-review, missing proof, unresolved objections and failed checks cannot silently pass. Confirm a proposed policy edit cannot relax its own review.
 - Demonstrate a design-first review, a planning fork with a spike, a mid-mission checkpoint and a gardening investigation that leads back from an observation to real work. The agent can choose procedures without a mandatory new tracker stage.
 - Verify the Desk and T3 client against the replacement backend and existing contracts. Run CI for the replacement, including the CLI, cross-repository history fixtures and a clean install outside the source tree. Rehearse a cutover and rollback on copies. Document intentional differences and untested paths.
@@ -30,7 +30,7 @@ Atelier is a Bun application with a shared TypeScript and Effect model. A new pr
 
 ## Scope
 
-Land an executable slice in atelier-9i5w. Develop live lifecycle operations in atelier-8ich, the methodology in atelier-svrd and the Desk service in atelier-9gat on that foundation. Integrate Git and forge delivery in atelier-2463. Complete the switch and remove the old implementation in atelier-k2if. Adapt these assignments as evidence arrives. Keep existing tools usable while the replacement develops.
+Land an executable slice in atelier-9i5w. Develop live lifecycle operations in atelier-8ich and the methodology in atelier-svrd in that order. Integrate Git and forge delivery in atelier-2463, then use those operations in the replacement Desk service in atelier-9gat. Complete the switch and remove the old implementation in atelier-k2if. Adapt these assignments as evidence arrives. Keep existing tools usable while the replacement develops.
 
 ## Authority
 

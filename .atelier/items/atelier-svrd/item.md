@@ -8,7 +8,7 @@ mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
-- atelier-9i5w
+- atelier-8ich
 implementers: []
 ready: null
 trivial: null

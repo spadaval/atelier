@@ -26,6 +26,7 @@ Make the TypeScript implementation the one Atelier users build, test and install
 - [ ] Remove superseded Rust components and obsolete guidance. Update hooks, CI, packaging, repository instructions, component descriptors and supported evaluations. Ensure development and release paths use the new implementation.
 - [ ] Rehearse clean installation and rollback on disposable checkouts, including historical data. Validate the complete mission and standalone paths, both workflows, extensions, Desk and T3 together without a Rust runtime or build dependency.
 - [ ] Record evidence and limitations, compatibility changes and upgrade instructions. Verify the old tool can land this change without weakening checks.
+- [ ] Reconcile outstanding Rust items and intervening work as decisions.md describes. Exercise Pi and session hooks. Include an upgrade path for pinned source installs such as atelier-pv58.
 
 ## Scope
 

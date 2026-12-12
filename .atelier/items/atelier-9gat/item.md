@@ -8,7 +8,7 @@ mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
-- atelier-9i5w
+- atelier-2463
 implementers: []
 ready: null
 trivial: null
@@ -25,6 +25,7 @@ Keep the human view of decisions and progress working on the same model as the C
 - [ ] Replace the Rust Desk service with TypeScript and Effect using the common model. Verify project, mission, item, review and decision views against real Git fixtures, including invalid and changing data.
 - [ ] Preserve supported human actions, T3 integration and the existing clients. Test authority and failure cases and exercise the Desk and extension on the new backend.
 - [ ] Document how to run the replacement. Account for existing service configuration, privacy and session handling.
+- [ ] Test a stop request through to record and forge state, human questions and unresolved decisions. Preserve the pages needed by installed clients until atelier-yy4j is resolved.
 
 ## Scope
 
