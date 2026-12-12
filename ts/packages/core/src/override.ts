@@ -53,7 +53,7 @@ export interface Overridden {
  */
 export function isRule(c: Condition): boolean {
   if (c.kind === "refused")
-    return !["not found", "invalid input", "branch", "behind", "stale", "invalid review", "no writeup", "proposed"].includes(c.reason)
+    return !["not found", "invalid input", "branch", "behind", "stale", "invalid review", "no writeup", "proposed", "code", "conflict", "moved", "invalid records", "validator"].includes(c.reason)
   return !["malformed response", "no branch", "branch exists"].includes(c.kind)
 }
 

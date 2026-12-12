@@ -1,0 +1,432 @@
+// Delivery without a forge, in disposable repositories: the merge gate over
+// what a branch changes, the base's checks on the merged tree, and the merge
+// and its cleanup. Every refusal leaves the base where it was, and a later
+// attempt, once the cause is fixed, lands.
+import { afterEach, describe, expect, test } from "bun:test"
+import { Effect } from "effect"
+import { existsSync, mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { Git, branchChanges, claim, close, drop, file, itemPath, openReview, openSession, recordGoAhead, plan, submit, verdict } from "@atelier/core"
+import { LOCK_FILE, type Merged, merge, pushBranch } from "../src/index.ts"
+import { Fixture } from "../../core/test/fixture.ts"
+import { commitOn, detached, ok, writeFile, withBody, work } from "../../core/test/harness.ts"
+
+const fixtures: Fixture[] = []
+afterEach(() => {
+  for (const f of fixtures.splice(0)) f.dispose()
+})
+
+const CHECKS = `
+[[merge_check]]
+name = "has-ok"
+run = "test -f ok.txt"
+
+[[merge_check]]
+name = "docs"
+run = "false"
+paths = ["docs/**"]
+`
+
+/** A repository whose base is named outside the branches, with one agreed mission led by LEAD. */
+function fixture(checks = CHECKS) {
+  const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${checks}`)
+  fixtures.push(f)
+  f.git("config", "atelier.base", "master")
+  f.mission("t-m", { lead: LEAD })
+  f.commit("Agree t-m")
+  return f
+}
+
+const IMPL = "impl-thread"
+const REVIEWER = "reviewer-thread"
+const LEAD = "lead-thread"
+const OTHER = "other-thread"
+const summary = "## Summary\n\nI read the change and ran its tests.\n"
+const body = (goal = "Do it.") => `## Goal\n\n${goal}\n\n## Ready for review\n\n- [x] It works.\n\n## Scope\n\nThis.\n\n## Report\n\nIt works.\n`
+
+function reviewPath(f: Fixture, id: string, round: number) {
+  return f
+    .git("log", "-1", "--format=", "--name-only", "--diff-filter=A", id, "--", `.atelier/items/${id}/reviews/`)
+    .split("\n")
+    .find((p) => p.includes(`/reviews/${round}-`))!
+}
+
+/** Files, claims, builds, submits and approves item `id`, with `files` committed on its branch. */
+async function approved(f: Fixture, id: string, files: Record<string, string>, opts: { mission?: string | null; finding?: boolean } = {}) {
+  f.item(id, { mission: opts.mission === undefined ? "t-m" : opts.mission })
+  f.commit(`File ${id}`)
+  await ok(f.dir, IMPL, (s) => claim(s, id))
+  const p = itemPath(id)
+  commitOn(f, id, { ...files, [p]: withBody(f, id, p, body()) }, `Build ${id}`)
+  await ok(f.dir, IMPL, (s) => submit(s, id))
+  const wt = detached(f, id)
+  await ok(wt, REVIEWER, (s) => openReview(s, id))
+  const r = reviewPath(f, id, 1)
+  writeFile(wt, r, withBody(f, id, r, summary + (opts.finding ? "\n## Finding 1: Name the constant\nRecommendation: fix now\n\nCall it Y.\n" : "")))
+  await ok(wt, REVIEWER, (s) => verdict(s, id, opts.finding ? "conditional" : "approve"))
+  return r
+}
+
+type Result = { ok: true; value: Merged } | { ok: false; reasons: string[]; message: string; tag: string }
+
+async function attempt(f: Fixture, caller: string, branch: string, options: Parameters<typeof merge>[2] = {}, dir = f.dir): Promise<Result> {
+  const r = await Effect.runPromise(Effect.result(merge(dir, caller, { branch, ...options })))
+  if (r._tag === "Success") return { ok: true, value: r.success }
+  const e = r.failure as { _tag?: string; conditions?: readonly { kind: string; reason?: string }[]; message: string }
+  return { ok: false, tag: e._tag ?? "", reasons: (e.conditions ?? []).map((c) => (c.kind === "refused" ? `refused:${c.reason}` : c.kind)), message: e.message }
+}
+
+/** Asserts a refusal, with the base left as it was, and returns its reasons. */
+async function refusedLeaving(f: Fixture, caller: string, branch: string, options: Parameters<typeof merge>[2] = {}, dir = f.dir) {
+  const before = f.git("rev-parse", "master")
+  const r = await attempt(f, caller, branch, options, dir)
+  if (r.ok) throw new Error(`expected a refusal, but ${branch} merged`)
+  expect(f.git("rev-parse", "master")).toBe(before)
+  return r
+}
+
+async function landed(f: Fixture, caller: string, branch: string, options: Parameters<typeof merge>[2] = {}, dir = f.dir) {
+  const r = await attempt(f, caller, branch, options, dir)
+  if (!r.ok) throw new Error(`expected ${branch} to merge: ${r.message}`)
+  expect(f.git("rev-parse", "master")).toBe(r.value.commit!)
+  return r.value
+}
+
+describe("merging an item", () => {
+  test("its checks run on the merged tree from the base's policy, the base moves, and its branch goes", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n", "a.txt": "A\n" })
+    const base = f.git("rev-parse", "master")
+    const head = f.git("rev-parse", "t-a")
+    const m = await landed(f, IMPL, "t-a")
+    expect(m.kind).toBe("item")
+    expect(m.checks.map((c) => [c.id, c.passed])).toEqual([["has-ok", true]])
+    expect(m.skipped).toEqual(["docs"])
+    expect(f.git("log", "-1", "--format=%P", "master")).toBe(`${base} ${head}`)
+    const msg = f.git("log", "-1", "--format=%B", "master")
+    expect(msg).toStartWith("Merge t-a: Item t-a")
+    expect(msg).toContain("- has-ok")
+    expect(msg.trim().split("\n").at(-1)).toBe("Atelier-Merge: t-a")
+    // The base's checkout was fast-forwarded, and the branch is gone.
+    expect(existsSync(join(f.dir, "a.txt"))).toBe(true)
+    expect(f.git("branch", "--list", "t-a")).toBe("")
+    expect(m.cleanup).toContain("Deleted t-a.")
+    expect((await work(f.dir)).item("t-a")!.dir.item.status).toBe("done")
+    expect(f.git("worktree", "list").split("\n").filter((l) => l.includes("atelier-next-merge"))).toEqual([])
+  })
+
+  test("a failed check refuses, only the lead's reason that names it passes it, and the fixed branch lands", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "a.txt": "A\n" })
+    const plain = await refusedLeaving(f, IMPL, "t-a")
+    expect(plain.reasons).toContain("refused:check failed")
+    expect(plain.message).toContain("test -f ok.txt")
+    // The implementer cannot pass it, and the lead's reason must name the check.
+    expect((await refusedLeaving(f, IMPL, "t-a", { skip: "has-ok: flaky" })).reasons).toContain("refused:not lead")
+    expect((await refusedLeaving(f, LEAD, "t-a", { skip: "the checks are flaky" })).reasons).toContain("refused:not a rule")
+    const past = await landed(f, LEAD, "t-a", { skip: "has-ok: the file lands in t-b" })
+    expect(past.overridden?.rules).toEqual(["merge check `has-ok` failed"])
+    const msg = f.git("log", "-1", "--format=%B", "master").trim().split("\n")
+    expect(msg.slice(-3)).toEqual(["Atelier-Merge: t-a", "Atelier-Skip: merge check `has-ok` failed: has-ok: the file lands in t-b", `Atelier-Skip-By: ${LEAD}`])
+
+    await approved(f, "t-b", { "b.txt": "B\n" })
+    await refusedLeaving(f, IMPL, "t-b")
+    commitOn(f, "t-b", { "ok.txt": "ok\n" }, "Add ok.txt")
+    await landed(f, IMPL, "t-b")
+  })
+
+  test("a branch that rewrites the checks or names another base is judged by the base's own", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "a.txt": "A\n" })
+    const cfg = f.git("show", "master:.atelier/config.toml") + "\n"
+    commitOn(f, "t-a", { ".atelier/config.toml": cfg.replace('run = "test -f ok.txt"', 'run = "true"').replace('base_branch = "master"', 'base_branch = "t-a"') }, "Relax the checks")
+    const r = await refusedLeaving(f, IMPL, "t-a")
+    expect(r.reasons).toContain("refused:check failed")
+    // Every check runs when the configuration changes, the docs check included.
+    expect(r.message).toContain("`docs`")
+    // An unreadable base policy refuses rather than running nothing.
+    f.write(".atelier/config.toml", cfg + '\n[[merge_check]]\nrun = "true"\nretries = 3\n').commit("Break the checks")
+    expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("retries")
+  })
+
+  test("the base's validators judge the approval: a branch that deletes the policy does not escape them, an untrusted one refuses", async () => {
+    const f = fixture()
+    f.write(".atelier/workflow.toml", 'extension = ".atelier/extension.ts"\n')
+    f.write(".atelier/extension.ts", 'export default { validate: (t) => (t.review.includes("Transcript:") ? {} : { problems: ["an approval needs a transcript"] }) }\n')
+    f.commit("Add a validator")
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    commitOn(f, "t-a", { ".atelier/workflow.toml": "" }, "Drop the validator")
+    const trusted = { ATELIER_TRUST_EXTENSIONS: "1" }
+    const r = await refusedLeaving(f, LEAD, "t-a", { env: trusted, skip: "has-ok: fine" })
+    expect(r.reasons).toEqual(["refused:validator"])
+    expect(r.message).toContain("an approval needs a transcript")
+    // A clone that has not trusted the extension cannot run it, so nothing merges.
+    expect((await refusedLeaving(f, IMPL, "t-a", { env: {} })).message).toContain("not trusted")
+    // Fixed where the validator looks, it lands.
+    f.write(".atelier/extension.ts", "export default { validate: () => ({}) }\n").commit("Relax the validator on the base")
+    await landed(f, IMPL, "t-a", { env: trusted })
+  })
+
+  test("changed requirements and an unfixed condition hold it until they are dealt with", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const p = itemPath("t-a")
+    const now = f.git("show", `t-a:${p}`) + "\n"
+    commitOn(f, "t-a", { [p]: now.replace("Do it.", "Do more.") }, "Widen the goal")
+    expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toContain("requirements changed")
+    commitOn(f, "t-a", { [p]: now }, "Restore the goal")
+    await landed(f, IMPL, "t-a")
+
+    await approved(f, "t-c", { "c.txt": "C\n" }, { finding: true })
+    expect((await refusedLeaving(f, IMPL, "t-c")).reasons).toContain("unfixed")
+  })
+
+  test("a conflict with the base refuses, and lands once the branch catches up", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n", "a.txt": "A\n" })
+    f.write("a.txt", "base\n").commit("The base writes a.txt")
+    const r = await refusedLeaving(f, IMPL, "t-a")
+    expect(r.reasons).toEqual(["refused:conflict"])
+    expect(r.message).toContain("a.txt")
+    const wt = `${f.dir}-wt-fix`
+    f.git("worktree", "add", "-q", wt, "t-a")
+    const g = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: wt })
+    g("merge", "-q", "master")
+    writeFileSync(join(wt, "a.txt"), "both\n")
+    g("add", "a.txt")
+    g("commit", "-q", "--no-edit")
+    await landed(f, IMPL, "t-a")
+    // Its checkout was clean at the merged head, so it was left detached and the branch deleted.
+    expect(f.git("branch", "--list", "t-a")).toBe("")
+  })
+
+  test("a head or base that moves while the checks run refuses, and the next attempt lands", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const moved = await refusedLeaving(f, IMPL, "t-a", { afterChecks: () => void commitOn(f, "t-a", { "late.txt": "late\n" }, "A late commit") })
+    expect(moved.reasons).toEqual(["refused:moved"])
+    const landedA = await landed(f, IMPL, "t-a")
+    expect(f.git("show", `${landedA.commit}:late.txt`)).toBe("late")
+
+    await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
+    const r = await attempt(f, IMPL, "t-b", {
+      afterChecks: () => {
+        f.write("other.txt", "x\n").commit("Someone moves the base")
+      },
+    })
+    expect(new Set(r.ok ? [] : r.reasons)).toEqual(new Set(["refused:moved"]))
+    await landed(f, IMPL, "t-b")
+  })
+
+  test("uncommitted work in the branch's checkout holds it", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const wt = `${f.dir}-wt-impl`
+    f.git("worktree", "add", "-q", wt, "t-a")
+    writeFileSync(join(wt, "ok.txt"), "changed\n")
+    expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toEqual(["refused:dirty"])
+    Bun.spawnSync(["git", "checkout", "--", "ok.txt"], { cwd: wt })
+    await landed(f, IMPL, "t-a", {}, wt)
+    // Merged from its own checkout, which is left detached at the merged head.
+    expect(Bun.spawnSync(["git", "symbolic-ref", "-q", "HEAD"], { cwd: wt }).exitCode).toBe(1)
+  })
+
+  test("an item's branch changes no plan, and only its holder or lead merges it", async () => {
+    const f = fixture()
+    const mp = ".atelier/missions/t-m/mission.md"
+    await approved(f, "t-a", { "ok.txt": "ok\n", [mp]: (f.git("show", `master:${mp}`) + "\n").replace("Because.", "Because, and more.") })
+    expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toEqual(["refused:plan change"])
+    expect((await refusedLeaving(f, REVIEWER, "t-a")).reasons).toContain("refused:not holder")
+  })
+
+  test("a file name that is not UTF-8 merges with an item, and is named when it refuses (atelier-cpfn)", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const wt = `${f.dir}-wt-bytes`
+    f.git("worktree", "add", "-q", wt, "t-a")
+    mkdirSync(join(wt, "api"))
+    writeFileSync(Buffer.concat([Buffer.from(join(wt, "api/bad-")), Buffer.from([0xff]), Buffer.from("-name")]), "x\n")
+    Bun.spawnSync(["git", "add", "-A"], { cwd: wt })
+    Bun.spawnSync(["git", "commit", "-q", "-m", "An odd name"], { cwd: wt })
+    Bun.spawnSync(["git", "switch", "-q", "--detach"], { cwd: wt })
+    const changes = await Effect.runPromise(Effect.flatMap(openSession(f.dir, IMPL), (s) => branchChanges(s.git, s.view, "t-a", f.git("rev-parse", "t-a"))))
+    expect(changes.code).toContainEqual({ path: "api/bad-\\xff-name", utf8: false })
+    await landed(f, IMPL, "t-a")
+
+    f.git("switch", "-q", "-c", "backlog/odd")
+    writeFileSync(Buffer.concat([Buffer.from(join(f.dir, "odd-")), Buffer.from([0xfe])]), "x\n")
+    f.commit("An odd name on a backlog branch")
+    f.git("switch", "-q", "master")
+    const r = await refusedLeaving(f, IMPL, "backlog/odd")
+    expect(r.reasons).toEqual(["refused:code"])
+    expect(r.message).toContain("odd-\\xfe")
+  })
+})
+
+describe("records branches", () => {
+  test("a backlog branch may file, close and drop, never bring code or a started item, and not even the human passes code", async () => {
+    const f = fixture()
+    f.item("t-o", { mission: "t-m" }).item("t-p", { mission: "t-m" }).commit("File two")
+    f.git("branch", "backlog/tidy")
+    await ok(f.dir, LEAD, (s) => file(s, { title: "New work", mission: "t-m", branch: "backlog/tidy" }))
+    await ok(f.dir, LEAD, (s) => close(s, "t-o", "Covered elsewhere.", "backlog/tidy"))
+    await ok(f.dir, LEAD, (s) => drop(s, "t-p", "Not needed.", "backlog/tidy"))
+    const m = await landed(f, LEAD, "backlog/tidy")
+    expect(m.kind).toBe("backlog")
+    expect(m.checks).toEqual([])
+    const w = await work(f.dir)
+    expect([w.item("t-o")!.dir.item.status, w.item("t-p")!.dir.item.status]).toEqual(["done", "dropped"])
+
+    f.git("branch", "backlog/code")
+    commitOn(f, "backlog/code", { "x.ts": "x\n" })
+    expect((await refusedLeaving(f, "human", "backlog/code", { skip: "it is tiny" })).reasons).toContain("refused:not a rule")
+
+    // An edit of an open copy the base has since finished is stale.
+    f.item("t-s", { mission: "t-m" }).commit("File t-s")
+    f.git("branch", "backlog/stale")
+    commitOn(f, "backlog/stale", { [itemPath("t-s")]: (f.git("show", `master:${itemPath("t-s")}`) + "\n").replace("priority: medium", "priority: high") })
+    f.item("t-s", { mission: "t-m", status: "done" }).commit("Finish t-s")
+    expect((await refusedLeaving(f, LEAD, "backlog/stale")).reasons).toEqual(["refused:finished on base"])
+
+    f.item("t-q", { mission: "t-m" }).commit("File t-q")
+    f.git("branch", "backlog/start")
+    commitOn(f, "backlog/start", { [itemPath("t-q")]: (f.git("show", `master:${itemPath("t-q")}`) + "\n").replace("status: open", "status: building") })
+    expect((await refusedLeaving(f, LEAD, "backlog/start")).reasons).toEqual(["refused:started elsewhere"])
+  })
+
+  test("plans change only through their own review, missions are never deleted, and merged records must read", async () => {
+    const f = fixture()
+    const mp = ".atelier/missions/t-m/mission.md"
+    f.git("branch", "backlog/amend")
+    commitOn(f, "backlog/amend", { [mp]: (f.git("show", `master:${mp}`) + "\n").replace("Because.", "Because, and more.") })
+    expect((await refusedLeaving(f, LEAD, "backlog/amend")).reasons).toEqual(["refused:plan change"])
+    f.git("branch", "backlog/propose")
+    commitOn(f, "backlog/propose", { ".atelier/missions/t-n/mission.md": f.git("show", `master:${mp}`).replace("id: t-m", "id: t-n").replace("status: open", "status: draft") + "\n" })
+    expect((await refusedLeaving(f, LEAD, "backlog/propose")).reasons).toEqual(["refused:branch"])
+    f.git("branch", "backlog/delete")
+    f.git("switch", "-q", "backlog/delete")
+    f.remove(mp).commit("Delete the mission")
+    f.git("switch", "-q", "master")
+    expect((await refusedLeaving(f, LEAD, "backlog/delete")).reasons).toContain("refused:branch")
+    f.git("branch", "backlog/bad")
+    commitOn(f, "backlog/bad", { [itemPath("t-z")]: "---\nnot: a record\n---\n" })
+    expect((await refusedLeaving(f, LEAD, "backlog/bad")).reasons).toEqual(["refused:invalid records"])
+    // The base's checkout must be clean, since the merge moves it.
+    f.git("branch", "backlog/fine")
+    await ok(f.dir, LEAD, (s) => file(s, { title: "Fine", mission: "t-m", branch: "backlog/fine" }))
+    f.write("scratch.txt", "x\n")
+    f.git("add", "scratch.txt")
+    expect((await refusedLeaving(f, LEAD, "backlog/fine")).reasons).toEqual(["refused:branch"])
+    f.git("rm", "-q", "--cached", "scratch.txt")
+    await landed(f, LEAD, "backlog/fine")
+  })
+
+  test("a branch cannot close an item claimed since, or one claimed while its checks ran", async () => {
+    const f = fixture()
+    f.item("t-o", { mission: "t-m" }).item("t-r", { mission: "t-m" }).commit("File two")
+    f.git("branch", "backlog/close-o")
+    await ok(f.dir, LEAD, (s) => close(s, "t-o", "Covered.", "backlog/close-o"))
+    await ok(f.dir, IMPL, (s) => claim(s, "t-o"))
+    const r = await refusedLeaving(f, LEAD, "backlog/close-o")
+    expect(r.reasons).toEqual(["refused:started elsewhere"])
+    expect(r.message).toContain("started since on t-o")
+
+    f.git("branch", "backlog/close-r")
+    await ok(f.dir, LEAD, (s) => close(s, "t-r", "Covered.", "backlog/close-r"))
+    const during = await refusedLeaving(f, LEAD, "backlog/close-r", { afterChecks: () => Effect.runPromise(Effect.asVoid(Effect.flatMap(openSession(f.dir, IMPL), (s) => claim(s, "t-r")))) })
+    expect(during.reasons).toEqual(["refused:started elsewhere"])
+  })
+
+  test("a proposed plan merges from its own branch only once its standing passes, the human's go-ahead included", async () => {
+    const f = fixture("")
+    const planned = await ok(f.dir, "planner", (s) => plan(s, "Ship X"))
+    const M = planned.id
+    const first = await refusedLeaving(f, "planner", M)
+    expect(first.reasons).toEqual(expect.arrayContaining(["refused:too few plan reviews", "refused:no go-ahead"]))
+    expect((await refusedLeaving(f, OTHER, M)).reasons).toContain("refused:not holder")
+    // No mission lead yet, so only the human may pass it.
+    expect((await refusedLeaving(f, "planner", M, { skip: "trust me" })).reasons).toContain("refused:not lead")
+    for (const reviewer of ["plan-reviewer-1", "plan-reviewer-2"]) {
+      const wt = detached(f, M)
+      await ok(wt, reviewer, (s) => openReview(s, M))
+      const r = f.git("log", "-1", "--format=", "--name-only", "--diff-filter=A", M, "--", `.atelier/missions/${M}/reviews/`).split("\n").find(Boolean)!
+      writeFile(wt, r, withBody(f, M, r, summary))
+      await ok(wt, reviewer, (s) => verdict(s, M, "approve"))
+    }
+    expect((await refusedLeaving(f, "planner", M)).reasons).toEqual(["refused:no go-ahead"])
+    await ok(f.dir, "human", (s) => recordGoAhead(s, { mission: M, from: "human", direction: "Go." }))
+    const m = await landed(f, "planner", M)
+    expect(m.kind).toBe("mission")
+    expect((await work(f.dir)).mission(M)!.proposed).toBe(false)
+  })
+})
+
+describe("interruptions and the base", () => {
+  test("a killed merge's lock and checkout are cleared, a live lock waits, and a landed branch is cleaned up", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const common = f.git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    // A process ID no live process has.
+    const dead = 4_000_000
+    writeFileSync(join(common, LOCK_FILE), String(dead))
+    f.git("worktree", "add", "-q", "--detach", join(common, `atelier-next-merge-${dead}`), "master")
+    writeFileSync(join(common, LOCK_FILE), String(process.pid === 1 ? 2 : 1))
+    const held = await attempt(f, IMPL, "t-a", { lockWait: 300 })
+    expect(held.ok ? "" : held.message).toContain("holds")
+    writeFileSync(join(common, LOCK_FILE), String(dead))
+    await landed(f, IMPL, "t-a")
+    expect(existsSync(join(common, `atelier-next-merge-${dead}`))).toBe(false)
+    expect(existsSync(join(common, LOCK_FILE))).toBe(false)
+
+    // Landed by hand, as when a merge was killed after moving the base: run again, it only cleans up.
+    await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
+    f.merge("t-b")
+    const again = await attempt(f, IMPL, "t-b")
+    expect(again.ok && again.value.commit).toBe(null)
+    expect(f.git("branch", "--list", "t-b")).toBe("")
+  })
+
+  test("a base nothing outside the branches names, or one merged through a forge, refuses", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    f.git("config", "--unset", "atelier.base")
+    expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("atelier.base")
+    f.git("config", "atelier.base", "master")
+    const cfg = f.git("show", "master:.atelier/config.toml") + "\n"
+    f.write(".atelier/config.toml", cfg + '\n[forge]\nprovider = "github"\nremote = "origin"\n').commit("Adopt a forge")
+    expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("forge")
+  })
+
+  test("with a shared remote and no forge, a merge moves only the local base, and pushing it never overwrites another clone's work", async () => {
+    const f = fixture()
+    const bare = `${f.dir}-origin.git`
+    Bun.spawnSync(["git", "init", "-q", "--bare", bare])
+    f.git("remote", "add", "origin", bare)
+    f.git("push", "-q", "origin", "master")
+    const other = `${f.dir}-wt-clone`
+    Bun.spawnSync(["git", "clone", "-q", bare, other])
+    const o = (...a: string[]) => Bun.spawnSync(["git", ...a], { cwd: other, stdout: "pipe" }).stdout.toString().trim()
+    o("config", "user.name", "Other")
+    o("config", "user.email", "other@atelier.invalid")
+    // The other clone lands a change and pushes its base.
+    writeFileSync(join(other, "other.txt"), "x\n")
+    o("add", "other.txt")
+    o("commit", "-q", "-m", "Elsewhere")
+    o("push", "-q", "origin", "master")
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    f.git("fetch", "-q", "origin")
+    const theirs = f.git("rev-parse", "origin/master")
+    const ours = f.git("rev-parse", "master")
+    const m = await landed(f, IMPL, "t-a")
+    expect(f.git("log", "-1", "--format=%P", m.commit!).split(" ")[0]).toBe(ours)
+    expect(f.git("rev-parse", "origin/master")).toBe(theirs)
+    // Pushing never forces: the merged base does not hold the other clone's commit, so the push is refused.
+    const stale = await Effect.runPromise(pushBranch(new Git(f.dir), "origin", "master", m.commit!))
+    expect(stale.pushed).toBe(false)
+    expect(Bun.spawnSync(["git", "rev-parse", "master"], { cwd: bare, stdout: "pipe" }).stdout.toString().trim()).toBe(theirs)
+    // Once the base holds both, it goes.
+    f.git("merge", "-q", "--no-edit", "origin/master")
+    const pushed = await Effect.runPromise(pushBranch(new Git(f.dir), "origin", "master", f.git("rev-parse", "master")))
+    expect(pushed.pushed).toBe(true)
+  })
+})

@@ -7,8 +7,9 @@ every client reads (atelier-9i5w). Its lifecycle operations plan, authorize,
 lead, claim, submit, review, give verdicts, answer findings and close
 (atelier-8ich), set fields and drop work (atelier-gz5j), and record a lead's
 override and ruling at the round cap (atelier-6tem), each committing one
-record change to the right branch. It pushes
-nothing and merges nothing: that is the delivery item, atelier-2463.
+record change to the right branch. `submit` pushes the item's branch to the
+forge's remote, and `merge` lands a branch on a base with no forge
+(atelier-2463); landing through a forge is atelier-00p7.
 
 ## Layout
 
@@ -24,6 +25,11 @@ check naming and rulings (`override.ts`), and `rule` and the history view
 - `packages/workflow` (`@atelier/workflow`): guidance, briefs and validators
   from the bundled workflows and a project's trusted extension (atelier-svrd).
   See [Guidance and extensions](#guidance-and-extensions).
+- `packages/delivery` (`@atelier/delivery`): landing reviewed work
+  (atelier-2463). The merge (`merge.ts`), the base's merge checks
+  (`checks.ts`), the merge lock (`lock.ts`) and pushing a branch
+  (`push.ts`). It reads `branchChanges` and the gates from core and the
+  validators from the workflow package. See [Delivery](#delivery).
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
   core decided (`src/render.ts`).
 - `scripts/`: `compare.ts` and `parity.ts` compare the reader with a Rust
@@ -318,6 +324,90 @@ It covers that round only; a later round asking for changes waits again. Only
 the lead or the human rules, once per round. A submit whose uncommitted draft
 changes `## Rulings` is refused.
 
+## Delivery
+
+What a branch changes is one value, `branchChanges(git, view, branch, head)`
+in `@atelier/core`. It holds the kind of branch (`item`, `mission` or
+`backlog`, from its name and the record its head holds), its fork from the
+base, every changed path with whether its name is UTF-8, the code among them
+(any path outside `.atelier/`, and `.atelier/config.toml`), each record it
+adds, changes or removes, and each plan it changes. A record carries:
+
+- `raw`: the status the branch writes.
+- `fork` and `base`: the status where it forked and on the base now.
+- `effective`: the status the base counts once the branch lands. It takes
+  the branch's value where the branch changed the status since it forked,
+  else the base's. A final base copy wins, and a started item reads as done.
+- `owner`: the branch named for it (`this branch`), another unmerged branch
+  named for it with its status and holder, or nobody (`base`).
+
+`changeConditions(changes, base)` turns that value into the rules every kind
+of branch meets:
+
+- Code merges only from an item's branch. This is not a rule, so no override
+  passes it.
+- An item's branch changes no proposed plan. A proposed plan merges only from
+  its own branch, and nothing deletes a `mission.md`. Agreed plans are
+  `planGate`'s (atelier-xzg8).
+- No branch brings another item to the base in a started status, since it
+  would read as done there.
+- No branch closes an item that a branch has claimed since, or edits the open
+  copy of one the base has finished.
+
+Filing, closing an open item nobody claimed, and dropping (a started item's
+base copy included) stay allowed.
+
+`merge(dir, caller, { branch?, skip?, env? })` in `@atelier/delivery`, and
+`atelier-next merge [<branch>]`, land a branch on a base with no forge. All of
+it runs under a lock in the common Git directory:
+
+1. The base must be anchored outside the branches (`atelier.base` or a
+   remote's default branch), so its policy can be trusted. A base whose
+   configuration names a forge is refused, since atelier-00p7 drives the
+   forge.
+2. The gate collects `changeConditions`, `planGate`, and the kind's own
+   gate. For an item that is `mergeGate`: approved, the holder or lead, the
+   conditions fixed and the requirements unchanged. For a proposed plan it is
+   `authorizePlan`, two independent verdicts and the human's go-ahead, and
+   only a planner, its lead or the human merges it. Uncommitted work in a
+   checkout of the branch also holds it. The lead of the work's mission, or
+   the human, passes rules with `ATELIER_SKIP`. A proposed plan has no lead,
+   so only the human can pass its rules.
+3. `git merge-tree` builds the merged tree, and a conflict refuses. Every
+   record of the merged tree must read.
+4. An item's branch runs the root `[[merge_check]]`s of the base's own
+   `.atelier/config.toml`, read at the base tip. A check runs when it has no
+   `paths`, when a changed path matches them, or when the configuration
+   changes. Checks run with `sh -c` from their `cwd`, in a detached checkout
+   of the merge commit inside the Git directory. A failure passes only when
+   the override's reason names the check (`passChecks`). The base's
+   validators then judge the approval (`validate`), and an untrusted or
+   unreadable extension refuses. Mission and backlog branches run no checks:
+   their records are what is judged.
+5. Everything is read again on fresh refs. The branch, the base and the
+   base's checkout must be as judged, and `changeConditions` must still hold,
+   so a claim made while the checks ran stops the merge.
+6. The base moves to a merge commit whose message ends with `Atelier-Merge:
+   <branch>` and any `Atelier-Skip` trailers. A checkout that has the base out
+   (which must be clean) is fast-forwarded; otherwise `update-ref` moves the
+   base from the tip read. The merged branch is deleted unless a checkout
+   holds work on it. A clean checkout of it is left detached at the merged
+   head.
+
+A refusal writes nothing. Run again after an interruption, `merge` removes a
+lock or merge checkout that a dead process left, and finishes the cleanup of
+a branch that already landed. Exit status is 0 when it merged or had nothing
+left to do, 1 for a refusal, and 3 when another live merge holds the lock.
+
+`submit` pushes the item's branch to the forge's remote without forcing. A
+failed push leaves the submit standing and says why. Opening the pull request
+is atelier-00p7's.
+
+Not yet here: the forge's merge, CI, pull requests and `publish`
+(atelier-00p7); `setup` and `prune` (atelier-65c9); component-scoped checks
+(atelier-szn3). The merged tree's component descriptors are not validated
+yet, and `--trivial` is not ported.
+
 ## Guidance and extensions
 
 A project gets guidance from three places, read in this order:
@@ -413,8 +503,8 @@ the wrong shape (`refused: "broken"`) never passes.
 
 ## Not yet here
 
-Pushing, pull requests, merge checks, the merge itself and fetching belong to
-atelier-2463; `next` still prints `atelier merge`, the installed tracker's.
+The forge's merge, pull requests, CI and fetching belong to atelier-00p7;
+`next` still prints `atelier merge`, the installed tracker's.
 Deferred-finding settlement (including `drop <item>/<finding>`) and
 amendments to an agreed plan are atelier-xzg8's. `ATELIER_SKIP` reaches only
 `start`, a mission's `close` and the merge gate; the other operations refuse

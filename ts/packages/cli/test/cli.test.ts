@@ -81,3 +81,35 @@ test("ATELIER_SKIP passes the lead's start past a blocker, log prints it, and ru
     g.dispose()
   }
 })
+
+test("submit pushes the item's branch to the forge's remote, and merge lands a branch on a base with no forge", async () => {
+  const g = Fixture.withOrigin()
+  const h = new Fixture()
+  try {
+    g.item("t-p").commit()
+    g.git("push", "-q", "origin", "master")
+    const at = (dir: string, who: string, ...args: string[]) => Effect.runPromise(run([...args, "--repo", dir], { T3CODE_THREAD_ID: who }))
+    expect((await at(g.dir, "me", "start", "t-p")).code).toBe(0)
+    const p = ".atelier/items/t-p/item.md"
+    g.git("switch", "-q", "t-p")
+    g.write(p, g.git("show", `t-p:${p}`).replace("- [ ] It works.", "- [x] It works.") + "\n\n## Report\n\nDone.\n").commit("Build")
+    const sent = await at(g.dir, "me", "submit")
+    expect([sent.code, sent.out]).toEqual([0, expect.stringContaining("and pushed it to origin.")])
+    expect(Bun.spawnSync(["git", "rev-parse", "t-p"], { cwd: g.dir + "-origin.git", stdout: "pipe" }).stdout.toString().trim()).toBe(g.git("rev-parse", "t-p"))
+    // This forge's base merges through the forge, which merge does not drive yet.
+    const refused = await at(g.dir, "me", "merge")
+    expect([refused.code, refused.out]).toEqual([1, expect.stringContaining("merges through its forge")])
+
+    h.git("config", "atelier.base", "master")
+    h.item("t-o").commit()
+    h.git("branch", "backlog/close-o")
+    expect((await at(h.dir, "me", "close", "t-o", "Covered.", "--branch", "backlog/close-o")).code).toBe(0)
+    const merged = await at(h.dir, "me", "merge", "backlog/close-o", "--json")
+    expect([merged.code, JSON.parse(merged.out).kind]).toEqual([0, "backlog"])
+    expect(h.git("branch", "--list", "backlog/close-o")).toBe("")
+    expect((await at(h.dir, "me", "merge", "backlog/none")).code).toBe(1)
+  } finally {
+    g.dispose()
+    h.dispose()
+  }
+})
