@@ -2,25 +2,36 @@
 // and its clients, the Desk app and the T3 Code extension. The service is
 // typed against them, but a type check of the code cannot see a value that
 // reaches JSON through a cast, a spread or `any`. This test reads every route
-// the clients use from a repository with something on each page, writes each
-// JSON answer as a literal of its declared type, and type-checks that file:
+// the clients use from a repository with something on each page, and posts
+// each kind of answer an action and a session give, then writes each JSON
+// answer as a literal of its declared type, and type-checks that file:
 // a missing field, a field of the wrong type, or a field the types do not
 // declare (TypeScript's excess property check on literals) fails it.
 import { afterAll, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { HUMAN, rollupChecks } from "@atelier/core"
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { Fixture, itemText } from "../../core/test/fixture.ts"
+import { FakeGitHub } from "../../delivery/test/fake-forge.ts"
 import { parseConfig } from "../src/config.ts"
-import type { Forge } from "../src/forge.ts"
+import { type Forge, GitHubForge, forgeWrites } from "../src/forge.ts"
 import { APP_HEADER, Desk } from "../src/server.ts"
+import { StandIn, thread } from "./t3-stand-in.ts"
+
+// The served repository's forge is a bare remote reached as GitHub's; no URL reaches GitHub itself.
+process.env.GIT_CONFIG_COUNT = "1"
+process.env.GIT_CONFIG_KEY_0 = "url./nonexistent/github/.insteadOf"
+process.env.GIT_CONFIG_VALUE_0 = "https://github.com/"
 
 const TS = resolve(import.meta.dir, "../../..")
 const API = resolve(TS, "packages/desk/src/api.ts")
 
 const scratch: string[] = []
 const fixtures: Fixture[] = []
+const standIns: StandIn[] = []
 afterAll(() => {
+  for (const t of standIns.splice(0)) t.dispose()
   for (const f of fixtures.splice(0)) f.dispose()
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
@@ -71,9 +82,15 @@ async function get(d: Desk, path: string): Promise<{ status: number; body: unkno
   return { status: r.status, body: await r.json() }
 }
 
-async function post(d: Desk, body: unknown): Promise<{ status: number; body: unknown }> {
-  const r = await d.handle(new Request("http://localhost/api/action", { method: "POST", headers: { host: "localhost:3780", [APP_HEADER]: "1", "content-type": "application/json" }, body: JSON.stringify(body) }))
+async function post(d: Desk, body: unknown, path = "/api/action"): Promise<{ status: number; body: unknown }> {
+  const r = await d.handle(new Request(`http://localhost${path}`, { method: "POST", headers: { host: "localhost:3780", [APP_HEADER]: "1", "content-type": "application/json" }, body: JSON.stringify(body) }))
   return { status: r.status, body: await r.json() }
+}
+
+function temp(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix))
+  scratch.push(dir)
+  return dir
 }
 
 /** Every route the clients read, with the type each answer has. */
@@ -112,8 +129,7 @@ function routes(repo: string): [string, string][] {
 
 /** Type-checks `answers` as literals of their types; the compiler's output, empty when they hold. */
 function typecheck(answers: { path: string; type: string; body: unknown }[]): string {
-  const dir = mkdtempSync(join(tmpdir(), "desk-contract-"))
-  scratch.push(dir)
+  const dir = temp("desk-contract-")
   const lines = [`import type * as Api from ${JSON.stringify(API)}`, ...answers.map((a, i) => `// ${a.path}\nexport const answer${i}: Api.${a.type} = ${JSON.stringify(a.body, null, 1)}`)]
   writeFileSync(join(dir, "answers.ts"), lines.join("\n\n") + "\n")
   writeFileSync(
@@ -146,6 +162,67 @@ describe("the service's answers and desk/src/api/", () => {
       const page = answers.find((a) => a.path.endsWith("/items/t-r6"))!.body as { ready: unknown }
       expect(page.ready).toEqual({ by: "human", at: "2026-11-09T01:04:26.826682230Z" })
       expect(typecheck(answers)).toBe("")
+    },
+    120_000,
+  )
+
+  test(
+    "an action done and one core refuses, a pull request's checks, a thread and a session are values of their declared types",
+    async () => {
+      // A served repository whose forge holds proposed plans t-p9, which the human reviewed, and t-p8, with its pull request open.
+      const f = Fixture.withOrigin()
+      fixtures.push(f)
+      const gh = new FakeGitHub(f.dir + "-origin.git")
+      f.git("remote", "set-url", "origin", gh.url)
+      f.git("config", `url.${gh.bare}.insteadOf`, gh.url)
+      f.mission("t-m1", { lead: "lead", body: plan }).commit("Plan t-m1")
+      f.git("push", "-q", "origin", "master")
+      f.onBranch("t-p9", (x) => x.mission("t-p9", { body: plan }).planReview("t-p9", "1-h1vw", { round: 1, reviewer: HUMAN, verdict: "approve" }))
+      f.onBranch("t-p8", (x) => x.mission("t-p8", { body: plan }))
+      f.git("push", "-q", "origin", "t-p9", "t-p8")
+      f.git("fetch", "-q", "origin")
+      gh.open("t-p8")
+      // T3 Code knows one thread, and a project rooted at the repository.
+      const t3 = new StandIn()
+      standIns.push(t3)
+      t3.threads = [thread("impl", "running", { pullRequests: [{ repository: "o/r", number: 7, url: "https://forge/7", state: "OPEN" }] })]
+      const link = join(t3.dir, "checkout")
+      symlinkSync(f.dir, link)
+      t3.projects = [{ id: "p-repo", workspaceRoot: link, deletedAt: null }]
+      const forge: Forge = {
+        listPullRequests: async () => [],
+        checks: async () => rollupChecks({ statusCheckRollup: [{ name: "ts", conclusion: "SUCCESS" }, { context: "extension", state: "PENDING" }] }),
+        writes: forgeWrites(new GitHubForge(gh.transport)),
+      }
+      const config = parseConfig({ caller: "ada", repos: [f.dir], fetch_seconds: 0, state: temp("desk-state-"), t3: { command: t3.command, url: t3.url } }, "/nowhere/desk.toml")
+      const d = new Desk(config, { forge, builtFrom: "test" })
+      try {
+        const repo = basename(f.dir)
+        const answers: { path: string; type: string; body: unknown }[] = []
+        const refused = await post(d, { action: "authorize", repo, id: "t-p9", commit: f.git("rev-parse", "t-p9"), direction: "Yes." })
+        expect(refused.body).toMatchObject({ result: "refused", conditions: [{ kind: "refused", reason: "self review" }] })
+        answers.push({ path: "POST /api/action authorize, refused by core", type: "ActionResponse", body: refused.body })
+        const done = await post(d, { action: "stop", repo, id: "t-p8", reason: "Not now." })
+        expect(done.body).toMatchObject({ result: "done" })
+        answers.push({ path: "POST /api/action stop, done", type: "ActionResponse", body: done.body })
+        for (const [path, type] of [
+          [`/api/checks?repo=${encodeURIComponent(repo)}&pr=1`, "ChecksResponse"],
+          ["/api/thread?id=impl", "ThreadInfo"],
+          ["/api/thread?id=impl&full=1", "ThreadInfo"],
+        ] as const) {
+          const { status, body } = await get(d, path)
+          expect([path, status]).toEqual([path, 200])
+          answers.push({ path, type, body })
+        }
+        const session = await post(d, { repo, mission: "t-m1" }, "/api/sessions")
+        expect(session.body).toMatchObject({ result: "started" })
+        answers.push({ path: "POST /api/sessions, started", type: "SessionResponse", body: session.body })
+        const sessionRefused = await post(d, { repo, mission: "t-x0" }, "/api/sessions")
+        answers.push({ path: "POST /api/sessions, unknown mission", type: "ApiError", body: sessionRefused.body })
+        expect(typecheck(answers)).toBe("")
+      } finally {
+        await d.threads.close()
+      }
     },
     120_000,
   )

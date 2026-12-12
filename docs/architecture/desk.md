@@ -1357,9 +1357,10 @@ remote. The item page's `can_answer` is true for an item that waits on the human
 service can publish, and for a started item where the forge has its branch, and the app then offers an answer form under the
 item's title.
 
-The answer is the `ActionResponse` above. A refusal by core's operation
-carries `conditions` too, core's `Condition` values whole, with `rules`
-their messages. A refusal changes nothing: neither the forge, the served
+The answer is the `ActionResponse` above. A refusal carries `conditions`,
+the conditions core's operation refused it for in the API's `Condition`
+shape, with `rules` their messages; both are empty when the Desk refused it
+before core ran. A refusal changes nothing: neither the forge, the served
 repository's refs nor its checkout. A push the forge refuses, or one that
 loses its lease, is `500`: the commit is in the Desk's clone only, nothing is
 published, and the next action starts from the forge again. Stopping the service refuses a new action with 503

@@ -50,14 +50,20 @@ Desk service and CLI. Built from this commit, they need the Bun
   file, `crates/atelier-desk/tests/types.rs` (the ts-rs export check) is
   deleted, and `ts/packages/desk/src/api.ts` re-exports the types with a
   note that the service owns them. `ts/packages/desk/test/contract.test.ts`
-  builds a fixture repository, reads about thirty routes (every one the
-  clients call, plus a refused stop and a malformed action), writes each
+  builds a fixture repository and reads every route the clients call,
+  then posts an action core refuses (with its `conditions`), a stop that is
+  done, a refused stop, a malformed action and a started session, and reads
+  a pull request's checks and a thread from a T3 Code stand-in. It writes each
   JSON answer as a literal of its declared type and type-checks it with
   `tsc`; a control test shows an extra field, a missing field and a
   wrong-typed field each fail. It found a real disagreement:
   `InMotion.age_seconds` was declared `bigint`, while the service sends a
   number, hidden by an `as unknown as bigint` cast in `server.ts`. Both are
-  fixed.
+  fixed. Review round 1 found a second: a refusal by core carried
+  `conditions`, which `ActionResponse` did not declare. It is now declared,
+  always sent (empty when the Desk refused before core ran) and served in
+  the API's `Condition` shape rather than core's whole value; the contract
+  test fails without the declaration.
 - Differences, closed or kept. `docs/product/desk.md` has a new section,
   "Where the TypeScript service differs", and `ts/README.md`'s list matches
   it.
@@ -82,6 +88,9 @@ Desk service and CLI. Built from this commit, they need the Bun
   cargo: it runs `bun install` and `bun scripts/build.ts atelier-desk` in
   `ts/`, builds the Desk app and the extension, and runs
   `t3-extension/run-tests.mjs` once against `ts/dist/atelier-desk`.
+  `scripts/t3-extension-release.test.sh` now fails a Bun Desk change
+  instead of a Rust one, and a new case checks a Rust Desk change no longer
+  counts as testing the extension.
   `scripts/ci-jobs.sh` no longer routes Rust paths to `extension` or
   `desk/src/api/` to Rust; `scripts/ci-jobs.test.sh` and the CASES in
   `crates/atelier-cli/tests/dogfood_components.rs` match, and the three

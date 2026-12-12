@@ -18,6 +18,7 @@ import { Effect } from "effect"
 import { existsSync, mkdirSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type * as Api from "./api.ts"
+import { apiCondition } from "./condition.ts"
 import { bounded, type ForgeWrites } from "./forge.ts"
 
 const GIT_LIMIT = 120_000
@@ -25,8 +26,8 @@ const GIT_LIMIT = 120_000
 /** A request the Desk's app sends to `POST /api/action`. */
 export type ActionBody = Api.ActionRequest
 
-/** What an action answers: the app's `ActionResponse`, and on a refusal core's conditions, whole. */
-export type ActionAnswer = Api.ActionResponse | (Extract<Api.ActionResponse, { result: "refused" }> & { conditions: readonly Condition[] })
+/** What an action answers: the app's `ActionResponse`. */
+export type ActionAnswer = Api.ActionResponse
 
 /** A request that does not have the shape of an action: 422, as the Rust service answers it. */
 export class Malformed extends Error {}
@@ -50,8 +51,7 @@ export function parseAction(value: unknown): ActionBody {
 
 /** A refusal that changed nothing. */
 export function refused(text: string, next: string | null = null, conditions: readonly Condition[] = []): ActionAnswer {
-  const answer = { result: "refused" as const, rules: conditions.map((c) => c.message), text, next }
-  return conditions.length ? { ...answer, conditions } : answer
+  return { result: "refused", rules: conditions.map((c) => c.message), conditions: conditions.map(apiCondition), text, next }
 }
 
 const oneLine = (text: string) => text.trim() !== "" && !/[\n\r]/.test(text)

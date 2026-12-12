@@ -832,6 +832,7 @@ export const answers = {
   stopRefused: {
     result: "refused",
     rules: [],
+    conditions: [],
     text: "This repository names no forge remote, so a stop of atelier-k9rf is published by committing the drop on its branch in the planner's checkout. Nothing changed.",
     next: "There: atelier drop atelier-k9rf --reason \"<why>\", then commit it.",
   },

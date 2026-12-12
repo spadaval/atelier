@@ -6,7 +6,6 @@
 // T3 extension read (desk/src/api/), as the Rust service's read.rs did.
 import {
   type BranchCopy,
-  type Condition,
   type Entry,
   type Facts,
   type Finding,
@@ -41,6 +40,7 @@ import {
 } from "@atelier/core"
 import { Effect } from "effect"
 import type * as Api from "./api.ts"
+import { apiCondition } from "./condition.ts"
 import type { Seen } from "./news.ts"
 
 const run = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e as Effect.Effect<A, never>)
@@ -133,14 +133,13 @@ export async function itemRow(r: Repo, e: Entry): Promise<Api.ItemRow> {
  * (desk/src/api/ItemRow.ts), so the clients read them instead of deriving them.
  */
 function served(r: Repo, e: Entry, facts: Facts | undefined): Pick<Api.ItemRow, "started" | "waits_on_human" | "ended" | "next" | "decisions" | "proposal"> {
-  const condition = (c: Condition): Api.Condition => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })
   const proposedOn = e.proposed ? facts?.proposed?.on : undefined
   const reason = facts && e.status === "open" ? unmet("start", facts).find((c) => c.kind === "refused" && c.reason === "proposed")?.message : undefined
   return {
     started: isStarted(e.status),
     waits_on_human: e.waitsOnHuman,
     ended: e.ended ? { ...e.ended } : null,
-    next: e.next ? { action: e.next.action, command: e.next.command, unmet: e.next.unmet.map(condition) } : null,
+    next: e.next ? { action: e.next.action, command: e.next.command, unmet: e.next.unmet.map(apiCondition) } : null,
     decisions: e.decisions.map((d) => ({ ...d })),
     proposal: proposedOn && reason ? { branch: proposedOn, reason } : null,
   }

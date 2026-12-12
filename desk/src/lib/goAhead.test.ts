@@ -50,7 +50,7 @@ describe("the go-ahead form across page updates", () => {
   });
 
   it("shows a refusal only for the plan it was refused for", () => {
-    const refused = { state: "answered" as const, for: a1, response: { result: "refused" as const, rules: [], text: "Moved.", next: null } };
+    const refused = { state: "answered" as const, for: a1, response: { result: "refused" as const, rules: [], conditions: [], text: "Moved.", next: null } };
     expect(goAheadView(refused, a1, true).result).toBe(true);
     expect(goAheadView(refused, b1, true).result).toBe(false);
     expect(goAheadView({ state: "failed", for: a1, error: "No." }, b1, true).result).toBe(false);
