@@ -54,7 +54,7 @@ export interface Written {
 
 /** Why a write was refused; nothing was changed. */
 export class WriteRefused extends Data.TaggedError("WriteRefused")<{
-  readonly reason: "moved" | "exists" | "dirty" | "invalid" | "claimed"
+  readonly reason: "moved" | "exists" | "dirty" | "invalid" | "claimed" | "unfinished"
   readonly message: string
 }> {}
 
@@ -101,6 +101,7 @@ export function commitChange(git: Git, change: Change): Effect.Effect<Written, G
       return yield* new WriteRefused({ reason: "moved", message: `branch ${change.branch} moved from ${change.expected.slice(0, 12)} to ${now ? now.slice(0, 12) : "nothing"} after it was read; read it again and repeat the command` })
 
     const trees = yield* git.worktrees()
+    yield* refuseUnfinished(trees, change.branch)
     const out = trees.filter((t) => t.branch === change.branch)
     for (const t of out) yield* refuseDirty(t.path, parent, change.files)
 
@@ -183,4 +184,48 @@ function refuseDirty(path: string, parent: string, files: readonly FileChange[])
       }
     }
   })
+}
+
+/**
+ * Refuses when a checkout has the branch in the middle of a merge, rebase,
+ * `git am`, cherry-pick, revert or bisect. Moving the branch then would put
+ * the record commit under the operation: a merge would be concluded on top of
+ * it with a tree that may not hold it, and a rebase or bisect would reset the
+ * branch over it when it finished. A rebase and a bisect detach HEAD, so
+ * their branch is read from Git's state for them, not from the worktree list.
+ */
+function refuseUnfinished(trees: readonly { path: string; branch: string | null }[], branch: string) {
+  return Effect.gen(function* () {
+    for (const t of trees) {
+      if (t.branch !== null && t.branch !== branch) continue
+      if (!existsSync(t.path)) continue
+      const dir = (yield* new Git(t.path).text(["rev-parse", "--absolute-git-dir"])).trim()
+      const state = unfinishedIn(dir, t.branch)
+      if (!state || state.branch !== branch) continue
+      return yield* new WriteRefused({
+        reason: "unfinished",
+        message: `${t.path} has ${branch} in the middle of ${state.what}, so nothing was written; ${state.finish === state.abort ? `end it with \`${state.finish}\`` : `finish it with \`${state.finish}\` or abort it with \`${state.abort}\``}, then repeat the command`,
+      })
+    }
+  })
+}
+
+/** The unfinished operation in the worktree whose Git directory is `dir`, and the branch it is on. */
+function unfinishedIn(dir: string, head: string | null): { what: string; branch: string | null; finish: string; abort: string } | undefined {
+  const has = (name: string) => existsSync(join(dir, name))
+  const read = (name: string) => (has(name) ? readFileSync(join(dir, name), "utf8").trim() : "")
+  const named = (ref: string) => (ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : null)
+  for (const d of ["rebase-merge", "rebase-apply"]) {
+    if (!has(d)) continue
+    if (has(`${d}/applying`)) return { what: "a `git am`", branch: head, finish: "git am --continue", abort: "git am --abort" }
+    return { what: "a rebase", branch: named(read(`${d}/head-name`)), finish: "git rebase --continue", abort: "git rebase --abort" }
+  }
+  if (has("MERGE_HEAD")) return { what: "a merge", branch: head, finish: "git commit", abort: "git merge --abort" }
+  if (has("CHERRY_PICK_HEAD")) return { what: "a cherry-pick", branch: head, finish: "git cherry-pick --continue", abort: "git cherry-pick --abort" }
+  if (has("REVERT_HEAD")) return { what: "a revert", branch: head, finish: "git revert --continue", abort: "git revert --abort" }
+  if (has("BISECT_START")) {
+    const start = read("BISECT_START")
+    return { what: "a bisect", branch: named(start) ?? (start || null), finish: "git bisect reset", abort: "git bisect reset" }
+  }
+  return undefined
 }
