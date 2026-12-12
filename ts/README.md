@@ -136,7 +136,27 @@ otherwise refuses it, exit 2, naming what to run instead.
 | `log [<id>] --all` | Mapped: this build always prints every record change; `--all` prints them oldest first. |
 | `log --summary`, `--since T`, `--until T` | Refused: `log [<id>]`, `list --done` and `patterns`. |
 | `merge --trivial "<why>"` | Refused: have it reviewed (`submit`), or, as the mission's lead or the human, pass the rules with `ATELIER_SKIP="<why>" atelier merge`. |
-| `check --hook pre-commit\|pre-push\|post-checkout` (what the Git hooks run) | Kept, with a part of the Rust rules: see [Setting up a clone](#setting-up-a-clone-and-pruning-landed-work-atelier-65c9). |
+| `check --hook pre-commit\|pre-push\|post-checkout` (what the Git hooks run) | Kept, with the Rust rules except where [Setting up a clone](#setting-up-a-clone-and-pruning-landed-work-atelier-65c9) says otherwise. |
+
+### Behaviours ported or dropped at the cutover (atelier-b5ms)
+
+What the Rust tool did that this build first lacked, and what became of it.
+A behaviour that guards a record or a merge is ported; one that only
+presents what another command already says is dropped, with the reason.
+
+| Rust behaviour | Here | Why |
+| --- | --- | --- |
+| The pre-commit hook's record rules: staged records read and are valid against the index's other records, a status changes only as an action of the lifecycle changes it, no commit on the base changes a record, a commit taking the base in may bring its records | Ported (`packages/cli/src/hooks.ts`, `packages/cli/test/hooks.test.ts`) | They guard records committed by hand, which no operation sees. Validity is Rust's `validate.rs` (`packages/core/src/validate.ts`): required sections, a `blocked_by` or `mission` naming a record, responses and decisions naming findings, review rounds. The whole index is read, a review that does not read dropping only itself, and only the staged records' problems refuse; `ATELIER_SKIP` passes them, as in Rust. `bun test/controls.ts` in `packages/cli` removes each of these guards in turn, and CI's `controls` job runs it. A record that does not read is refused whatever `ATELIER_SKIP` says. |
+| pre-push lets a base with no forge receive its own merge commits | Dropped | This build's `merge` moves such a base without a push, so the exception has nothing left to let through; every push that moves the base is refused. |
+| post-checkout prints `status` on a branch switch | Dropped | Presentation: the session hooks and `atelier status` print the same, and a hook that prints on every checkout is noise in scripts. |
+| The review brief's component standards | Ported (`reviewStandards` in `packages/cli/src/components.ts`) | They are a reviewer's guidance on how to weigh a change. A component the branch moves is listed under the base's directory, without the Rust brief's line saying it moved. |
+| The post-approval notice in `show` and `merge` (paths changed since the approving review, and components they enter) | Dropped | It never held a merge. `gate` and `merge` refuse an approval whose Goal, checklist or Scope changed; the review file records the commit it approved, so `git diff <that commit> <branch>` shows the rest. |
+| `show`'s component line and `log --component` | Dropped | Presentation: `atelier affected [<base> [<head>]]` names the components a change touches, and `log <id>` lists an item's record commits. |
+| `log --summary`, `--since`, `--until` | Dropped (refused, naming the replacement) | Presentation of history `log [<id>]`, `list --done` and `patterns` give. |
+| `log --all` | Mapped | `log` always prints every record change; `--all` prints them oldest first. |
+| `list --deferred`, `--disputed`, `--startable` | Kept | They find work that waits on someone (`packages/cli/test/forms.test.ts`). |
+| A configuration or record whose `schema_version` is `3.0`, or a configuration without one | Refused, as the Rust tool refuses it (`packages/core/test/reader.test.ts`) | serde reads the version as an unsigned integer and has no default for it; Bun's TOML and YAML readers had read `3.0` as 3. |
+| The Agent Factory evals' fixtures | Split to its own item | See the Report of atelier-b5ms: the fixtures drive the Rust tool's command forms and output, and moving them is its own change. |
 
 Reading, which writes nothing: `atelier status | show <id> | list [--done]
 | check [--staged] | gate <item>|<branch> | authorize <mission> | log [<id>] |
@@ -1016,11 +1036,10 @@ Intended differences from the Rust tool:
 - All selected checks run before the refusal, which lists every failure;
   Rust stops at the first failure a reason does not name.
 
-Not ported here: the review brief's component standards and the
-post-approval notice (`touch.rs`), `show`'s and `log --component`'s component
-lines, and the 0.10.0 wording a policy without these extensions keeps. None
-of them judges a merge, so whether each is ported or dropped is
-atelier-k2if's call.
+The review brief's component standards are ported; the post-approval notice
+(`touch.rs`) and `show`'s and `log --component`'s component lines are
+dropped. [Behaviours ported or dropped at the
+cutover](#behaviours-ported-or-dropped-at-the-cutover-atelier-b5ms) says why.
 
 ### Descriptors in `check`, and the forecast
 
@@ -1059,11 +1078,9 @@ setup command.
 
 Differences from the Rust tool:
 
-- `check --staged` is only the pre-commit hook's descriptor rule. The hook's
-  entry point and its record rules (staged records, status changes, records
-  committed on the base) are not ported: installed hooks run the Rust
-  tracker until the cutover (atelier-65c9), and atelier-k2if ports or
-  replaces the rest.
+- `check --staged` is only the pre-commit hook's descriptor rule. The hook
+  itself, `check --hook pre-commit`, also judges the staged records, the
+  status changes they make, and records committed on the base.
 - A descriptor the checkout cannot read, and one unmerged in the index, are
   problems by name, where Rust stops with an error.
 - `check`'s descriptor problems are not passed by `ATELIER_SKIP`: `check`
@@ -1087,11 +1104,17 @@ changes nothing. The hooks run whichever `atelier` is first on PATH
 (`TRACKER` in `setup.ts`): on a host, the installed Rust tool until the
 cutover, whose `check --hook` holds the rules. This build's `check --hook`
 (`packages/cli/src/hooks.ts`, atelier-43ls) keeps a clone it set up working
-with a part of them: pre-commit checks the descriptors the index holds, as
-`check --staged` does, but not the staged records; pre-push refuses any push
-that moves the base, where the Rust tool lets a base with no forge receive
-its own merge commits; post-checkout prints nothing, where the Rust tool
-prints `status` on a branch switch. Each then runs the clone's own
+with the same rules, except as [Behaviours ported or dropped at the
+cutover](#behaviours-ported-or-dropped-at-the-cutover-atelier-b5ms) says:
+pre-commit refuses staged records that do not read or are not valid against
+the index's other records, component descriptors
+in the index that do not validate, a status changed as no action changes it
+(unless the commit takes the base in and brings the base's record), and a
+record changed in a commit on the base; pre-push refuses any push that
+moves the base, where the Rust tool lets a base with no forge receive its
+own merge commits; post-checkout prints nothing, where the Rust tool prints
+`status` on a branch switch. `ATELIER_SKIP="<reason>"` passes every rule
+but a record that does not read or a descriptor that does not validate. Each then runs the clone's own
 `<name>.local` with Git's arguments and input, as the Rust tool does:
 directly, and through `/bin/sh` only when the kernel will not execute it
 (a script with no `#!` line). A hook the
@@ -1152,12 +1175,16 @@ is kept, and a directory with a merge checkout's name that Git has not
 registered is kept, since nothing says what in it is saved. Only these
 registrations are dropped when their directory is gone: a user's checkout on
 a disk that is not mounted stays registered. `bun test/controls.ts`, from
-`packages/delivery`, removes each guard of `setup` and `prune` in turn and
-fails unless a test fails without it; `--texts` only checks, in seconds,
-that each guard's text is still in its file once. It takes about nine minutes, so CI does
-not run it: run it by hand after changing `setup.ts`, `worktrees.ts` or
-`prune.ts`, with `ATELIER_BASELINE` set to an installed Rust `atelier` for the
-parity tests.
+`packages/delivery`, removes each guard of `setup`, `prune`, the merge's
+cleanup and `publish` (atelier-tjyv's guards, first run by a script that was
+not committed) in turn, and fails unless a test fails without it. Each guard
+names the test files that cover it, and only those run, judged by Bun's
+JUnit report as `packages/desk/test/controls.ts` judges its own
+(`test/run-controls.ts`); `--texts` only checks, in seconds, that each
+guard's text is still in its file once. CI's `controls` job runs it. One
+publish guard has no control: the branch check in `unwritable`, since land
+and bare publish each read the checkout's branch just before it, and only a
+switch between the two reads reaches it.
 
 Four choices differ from the Rust tool on purpose, each the more cautious:
 
@@ -1506,9 +1533,7 @@ against the Rust one.
 as before. `log` lists record commits with their subjects, not the Rust log's
 derived actions, summary or filters. The orientation does not list open
 amendments or the amendment reviews a thread holds: a reviewer names the
-mission and the branch. The brief's components section is not ported. The
-history view `procedure/garden` would use is atelier-kw1a's; until it lands
-the procedure says to count by hand.
+mission and the branch.
 A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a

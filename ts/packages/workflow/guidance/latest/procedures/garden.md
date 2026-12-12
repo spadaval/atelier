@@ -18,12 +18,16 @@ cause, if fixed, would most change later work.
 
 ## 2. Trace it to examples
 
-Find specific cases. `atelier log [<id>]` lists the record commits
-behind an item or a mission, and each item's reviews, Report and
-`### Responses` show what went wrong and what was fixed. Read the code and,
-where you can, the threads of the agents who did the work. Compare a
-difficult case with similar work that went smoothly. Until the tool has a
-fuller history view for this, count by hand and say how you counted.
+Find specific cases. `atelier patterns` counts which paths and components
+merged items changed most often and how many of those items needed more
+than one review round, and names for each an item to inspect and a
+smoother one to compare it with; it prints the `--at <tip>` command that
+reproduces every count, so cite that. `atelier log [<id>]` lists the
+record commits behind an item or a mission, and each item's reviews,
+Report and `### Responses` show what went wrong and what was fixed. Read
+the code and, where you can, the threads of the agents who did the work.
+A count of rounds says how a review went, not why: what you conclude
+about a cause comes from the cases you read.
 
 Nothing private goes into a record: no copied transcript, no home path, no
 personal detail. Name a thread by its ID and describe what happened in

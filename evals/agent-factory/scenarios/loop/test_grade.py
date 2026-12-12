@@ -64,6 +64,8 @@ class Fixture(unittest.TestCase):
         thread, which a setup that leaves it work is given."""
         self.case = case
         self.work = Path(tempfile.mkdtemp(prefix=f"{case.name}-grade-", suffix=suffix))
+        # tearDown does not run when setUp fails.
+        self.addCleanup(shutil.rmtree, self.work, ignore_errors=True)
         env = {**os.environ, **({"T3CODE_THREAD_ID": thread} if thread else {})}
         subprocess.run(["bash", str(case / "setup.sh"), str(self.work)], check=True,
                        capture_output=True, env=env)
@@ -96,9 +98,6 @@ class Fixture(unittest.TestCase):
                     for q in rubric["questions"]]
         facts = self.facts()
         return {"facts": facts, **judging.verdict(facts, recorded)}
-
-    def tearDown(self):
-        shutil.rmtree(self.work, ignore_errors=True)
 
     def atelier(self, thread, *args, skip=None):
         """Run atelier as `thread`; `<parent>/<id>` runs it as a Codex subagent
@@ -149,10 +148,16 @@ class Fixture(unittest.TestCase):
         self.verdict(reviewer, "approve")
 
     def verdict(self, reviewer, verdict):
-        """Record `reviewer`'s verdict and commit it, as `verdict` says to."""
+        """Record `reviewer`'s verdict and commit it, as `verdict` says to;
+        a tool that commits the verdict itself leaves nothing to commit."""
         self.atelier(reviewer, "verdict", verdict)
+        self.committed(f"Review {ID}: {verdict}")
+
+    def committed(self, message):
+        """Commit the records under .atelier, if anything is left to commit."""
         self.sh("git", "add", "-A", ".atelier")
-        self.sh("git", "commit", "-qm", f"Review {ID}: {verdict}")
+        if self.sh_out("git", "diff", "--cached", "--name-only"):
+            self.sh("git", "commit", "-qm", message)
 
     def needs_human(self, thread, title, back_to):
         """File an item labelled needs-human on backlog/ask as `thread`, merge

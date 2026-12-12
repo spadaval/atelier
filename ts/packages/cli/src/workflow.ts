@@ -30,6 +30,7 @@ import {
   validate,
   validateTask,
 } from "@atelier/workflow"
+import { reviewStandards } from "./components.ts"
 
 export { WORKFLOWS }
 export const WORKFLOW_COMMANDS = ["guide", "brief", "validate", "trust"]
@@ -127,7 +128,11 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         const shown = values.details
           ? { task, contributions: cs }
           : { task: task.kind === "review" ? { ...task, checklist: undefined, report: undefined } : { ...task, criteria: undefined, items: undefined }, contributions: cs.map((c) => ({ ...c, details: [], held: c.details.length })) }
-        return { out: print({ workflow, from, base: baseJson, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`), code: 0 }
+        // A reviewer of an item also gets the standards of the components its change touches, each time the brief is shown: at the commit the caller's open review holds, else at the branch's tip.
+        const branch = s.work.item(id)?.located.branch
+        const open = branch?.record?.reviews.findLast((r) => r.review.verdict === null && r.review.reviewers.includes(s.caller))
+        const standards = branch && !branch.merged ? yield* reviewStandards(s.git, s.view.baseTip, open?.review.commit ?? branch.tip) : ""
+        return { out: print({ workflow, from, base: baseJson, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}${standards ? `\n\n${standards}` : ""}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`), code: 0 }
       }
       case "validate": {
         yield* usage(0, 1)

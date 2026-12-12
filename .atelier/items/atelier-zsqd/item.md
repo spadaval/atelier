@@ -11,6 +11,7 @@ blocked_by:
 - atelier-43ls
 - atelier-dmqp
 - atelier-b5ms
+- atelier-gfm4
 - atelier-nuag
 implementers: []
 ready: null

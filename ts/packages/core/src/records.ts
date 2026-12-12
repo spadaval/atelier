@@ -90,7 +90,7 @@ const ReviewFront = S.Struct({
 })
 
 const Config = S.Struct({
-  schema_version: S.optionalKey(S.Literal(3)),
+  schema_version: S.Literal(3),
   slug: S.String,
   base_branch: S.String,
   branch_prefix: S.optionalKey(S.String),
@@ -200,7 +200,12 @@ function parseFront(front: string): unknown {
   visit(doc, {
     Pair(_, pair) {
       const key = isScalar(pair.key) ? pair.key.value : undefined
-      if (typeof key === "string" && NUMBERS.has(key)) return visit.SKIP
+      if (typeof key === "string" && NUMBERS.has(key)) {
+        // serde reads these as unsigned integers, so `3.0` or `3e0` is not one: keep the text, which the schema refuses.
+        const v = pair.value
+        if (isScalar(v) && typeof v.value === "number" && !(v.type === "PLAIN" && v.source !== undefined && /^[0-9]+$/.test(v.source))) v.value = v.source ?? String(v.value)
+        return visit.SKIP
+      }
       return undefined
     },
     Scalar(_, node) {
@@ -297,6 +302,67 @@ export function parseReview(path: string, text: string): Review {
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
+/**
+ * The source text of the value of the top-level TOML key `key`, as
+ * written. Bun's TOML reader does not say whether a number was written as
+ * an integer, which the Rust tool's reader requires. Each top-level pair is
+ * found by stepping over comments, strings of every kind, and arrays and
+ * inline tables that span lines, up to the first table header; its key, in
+ * whatever spelling (bare, quoted, escaped), is decoded by Bun's reader
+ * itself. Called only on text Bun's reader has already accepted.
+ */
+function topLevelSource(text: string, key: string): string | undefined {
+  let i = 0
+  const n = text.length
+  // Steps over the string opening at `i`, of any of TOML's four kinds.
+  const string = () => {
+    const q = text[i]!
+    const triple = text.startsWith(q.repeat(3), i)
+    i += triple ? 3 : 1
+    while (i < n) {
+      if (q === '"' && text[i] === "\\") i += 2
+      else if (triple ? text.startsWith(q.repeat(3), i) : text[i] === q) {
+        i += triple ? 3 : 1
+        // A multi-line string may end in up to two more quotes of its own.
+        while (triple && text[i] === q) i++
+        return
+      } else i++
+    }
+  }
+  while (i < n) {
+    while (i < n && /[ \t\r\n]/.test(text[i]!)) i++
+    if (i >= n || text[i] === "[") return undefined
+    if (text[i] === "#") {
+      while (i < n && text[i] !== "\n") i++
+      continue
+    }
+    const keyStart = i
+    while (i < n && text[i] !== "=") text[i] === '"' || text[i] === "'" ? string() : i++
+    const keyText = text.slice(keyStart, i)
+    i++
+    while (i < n && (text[i] === " " || text[i] === "\t")) i++
+    const valueStart = i
+    let depth = 0
+    let valueEnd = -1
+    while (i < n) {
+      const c = text[i]!
+      if (c === '"' || c === "'") string()
+      else if (c === "#") {
+        if (depth === 0 && valueEnd < 0) valueEnd = i
+        while (i < n && text[i] !== "\n") i++
+      } else if (c === "\n" && depth === 0) break
+      else {
+        if (c === "[" || c === "{") depth++
+        else if (c === "]" || c === "}") depth--
+        i++
+      }
+    }
+    const decoded = Bun.TOML.parse(`${keyText} = 0`) as Record<string, unknown>
+    if (Object.keys(decoded).length === 1 && decoded[key] === 0) return text.slice(valueStart, valueEnd < 0 ? i : valueEnd).trim()
+  }
+  return undefined
+}
+
 export function parseConfig(path: string, text: string): Config {
   let raw: unknown
   try {
@@ -304,6 +370,10 @@ export function parseConfig(path: string, text: string): Config {
   } catch (e) {
     throw new RecordProblem({ file: path, field: "toml", message: errorText(e) })
   }
+  // Bun's TOML reads `3.0` as the number 3; the Rust tool reads the version as an integer and refuses a float.
+  const version = topLevelSource(text, "schema_version")
+  if (version !== undefined && !/^\+?[0-9_]+$/.test(version))
+    throw new RecordProblem({ file: path, field: "schema_version", message: `schema version ${version} is not 3, the only one this tool reads: write schema_version = 3` })
   const result = S.decodeUnknownResult(Config, strict)(raw)
   if (Result.isFailure(result)) throw new RecordProblem({ file: path, field: "config", message: result.failure.message })
   const c = result.success

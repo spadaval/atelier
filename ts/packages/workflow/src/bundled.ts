@@ -11,6 +11,8 @@ import garden from "../../../../skills/agent-factory/procedures/garden.md" with 
 import checkpoint from "../../../../skills/agent-factory/procedures/checkpoint.md" with { type: "text" }
 import backlog from "../../../../skills/agent-factory/procedures/backlog.md" with { type: "text" }
 import readiness from "../../../../skills/agent-factory/procedures/readiness.md" with { type: "text" }
+import latestImplementer from "../guidance/latest/roles/implementer.md" with { type: "text" }
+import latestReviewer from "../guidance/latest/roles/reviewer.md" with { type: "text" }
 import latestLead from "../guidance/latest/roles/lead.md" with { type: "text" }
 import latestPlanner from "../guidance/latest/roles/planner.md" with { type: "text" }
 import productManager from "../guidance/latest/roles/product-manager.md" with { type: "text" }
@@ -52,6 +54,9 @@ const own = (kind: Kind, name: string, text: string) => doc(kind, name, text, `t
 
 /** `latest`'s own documents. One at the address of a default document replaces it. */
 const LATEST_DOCUMENTS: readonly Document[] = [
+  // The default's implementer and reviewer name the Rust tool's commands, which the skill keeps until hosts install this build (atelier-zmho).
+  own("role", "implementer", latestImplementer),
+  own("role", "reviewer", latestReviewer),
   own("role", "lead", latestLead),
   own("role", "planner", latestPlanner),
   own("role", "product-manager", productManager),

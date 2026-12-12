@@ -5,9 +5,9 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { closeSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import { Git, GitHubForge } from "@atelier/core"
-import { OWNERSHIP_FILE, PUBLISH_LOCK, type Published, type PublishOptions, merge, publish, tryLock } from "../src/index.ts"
+import { OWNERSHIP_FILE, PUBLISH_LOCK, type Published, type PublishOptions, finalRead, merge, publish, tryLock } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { FakeGitHub } from "./fake-forge.ts"
 
@@ -266,6 +266,49 @@ describe("publish --resume reads Git and the forge again", () => {
     expect(branches(f, "backlog/*")).toEqual([branch])
   })
 
+  test("an ownership record of another schema is not publish's, and the checkout is kept", async () => {
+    const { f, gh } = forged()
+    const branch = "backlog/publish-set-abe"
+    const path = join(common(f), "atelier-publish-set-abe")
+    f.git("worktree", "add", "-q", "-b", branch, path, "master")
+    const dir = Bun.spawnSync(["git", "rev-parse", "--absolute-git-dir"], { cwd: path }).stdout.toString().trim()
+    writeFileSync(join(dir, OWNERSHIP_FILE), JSON.stringify({ schema: "something.else", branch }))
+    const r = await attempt(f.dir, LEAD, { resume: branch }, gh)
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.message).toContain("its publish ownership record does not read")
+    expect(existsSync(path)).toBe(true)
+  })
+
+  test("the last read before removal keeps a checkout in the middle of a Git operation, or at a commit the base does not hold", async () => {
+    const f = local()
+    const branch = "backlog/publish-set-abf"
+    const path = join(common(f), "atelier-publish-set-abf")
+    f.git("worktree", "add", "-q", "-b", branch, path, "master")
+    const g = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: path }).stdout.toString().trim()
+    const admin = g("rev-parse", "--absolute-git-dir")
+    writeFileSync(join(admin, OWNERSHIP_FILE), JSON.stringify({ schema: "atelier.publish", branch }))
+    const git = new Git(f.dir)
+    const read = async () => Effect.runPromise(finalRead(git, path, branch, f.git("rev-parse", "master")))
+    expect("remove" in (await read())).toBe(true)
+    writeFileSync(join(admin, "MERGE_HEAD"), f.git("rev-parse", "master") + "\n")
+    expect(await read()).toEqual({ keep: `${path} is in the middle of a Git operation (MERGE_HEAD)` })
+    Bun.spawnSync(["rm", join(admin, "MERGE_HEAD")])
+    g("commit", "-q", "--allow-empty", "-m", "beyond the base")
+    expect(await read()).toEqual({ keep: `${path} holds ${g("rev-parse", "HEAD").slice(0, 12)}, which the base does not` })
+  })
+
+  test("a checkout under the Git directory that is not publish's own is refused, whatever branch it has out", async () => {
+    const { f, gh } = forged()
+    const path = join(common(f), "someones-checkout")
+    f.git("worktree", "add", "-q", "-b", "backlog/theirs", path, "master")
+    const r = await attempt(f.dir, LEAD, { resume: "backlog/theirs" }, gh)
+    expect(r.ok).toBe(false)
+    if (r.ok) return
+    expect(r.message).toContain(`${path} is a private checkout with no publish ownership of backlog/theirs`)
+    expect(f.git("rev-parse", "backlog/theirs")).toBe(f.git("rev-parse", "master"))
+  })
+
   test("a private checkout another publish holds is refused with exit 3's Locked, and lands once it is free", async () => {
     const { f, gh } = forged()
     gh.holdup = { mergeStateStatus: "BLOCKED", reviewDecision: "REVIEW_REQUIRED" }
@@ -439,6 +482,30 @@ ${scope}`
     expect(landed).toContain("Do it.\n\n## Ready")
     expect(landed.endsWith("## Scope\n\nThis.\n")).toBe(true)
     expect(branches(f, "backlog/*")).toEqual([])
+  })
+
+  test("a batch is all staged or all unstaged, and no record is both", async () => {
+    const { f, gh } = forged()
+    const wt = `${f.dir}-wt-staging`
+    f.git("worktree", "add", "-q", "-b", "backlog/staging", wt, "master")
+    const [a, b] = [".atelier/items/t-n/item.md", ".atelier/items/t-o/item.md"]
+    for (const [p, id] of [[a, "t-n"], [b, "t-o"]] as const) {
+      mkdirSync(join(wt, dirname(p)), { recursive: true })
+      writeFileSync(join(wt, p), newItem(id, "\n## Scope\n\nThis.\n"))
+    }
+    const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: wt })
+    git("add", a)
+    const partly = await attempt(wt, LEAD, {}, gh)
+    expect(partly.ok).toBe(false)
+    if (partly.ok) return
+    expect(partly.message).toContain(`stage ${b} or put it aside before publishing the staged batch`)
+    git("add", b)
+    writeFileSync(join(wt, a), newItem("t-n", "\n## Scope\n\nThat.\n"))
+    const both = await attempt(wt, LEAD, {}, gh)
+    expect(both.ok).toBe(false)
+    if (both.ok) return
+    expect(both.message).toContain(`${a} has both staged and unstaged changes`)
+    expect(f.git("rev-parse", "backlog/staging")).toBe(f.git("rev-parse", "master"))
   })
 
   test("2-kbbr.4: a record the branch added and the batch deletes lands with the rest in one call", async () => {

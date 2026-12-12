@@ -9,7 +9,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { VERSION } from "@atelier/core"
 import { Fixture } from "../../core/test/fixture.ts"
-import { UsageError, run } from "../src/main.ts"
+import { documents } from "@atelier/workflow"
+import { COMMANDS, UsageError, run } from "../src/main.ts"
 
 const f = new Fixture()
 afterAll(() => f.dispose())
@@ -173,3 +174,12 @@ test("check --hook runs a kept hook as Git does: a native executable or a script
     rmSync(tools, { recursive: true, force: true })
   }
 }, 60_000)
+
+test("every command the latest workflow's own guidance names is one this build has", () => {
+  const own = documents("latest").filter((d) => d.file.startsWith("ts/packages/workflow/guidance/latest/"))
+  expect(own.map((d) => `${d.kind}/${d.name}`)).toContain("role/implementer")
+  expect(own.map((d) => `${d.kind}/${d.name}`)).toContain("role/reviewer")
+  const named = new Set(own.flatMap((d) => [...d.text.matchAll(/`atelier\s+([a-z][a-z-]*)/g)].map((m) => m[1]!)))
+  expect([...named].filter((c) => !COMMANDS.includes(c))).toEqual([])
+  expect(named.has("patterns")).toBe(true)
+})
