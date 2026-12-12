@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-09av
 title: Let a base with a plain Git remote and no forge publish its Atelier merges
-status: in_review
+status: changes_requested
 mission: atelier-lbf7
 labels: []
 priority: medium
