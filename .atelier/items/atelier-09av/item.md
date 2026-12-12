@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-09av
 title: Let a base with a plain Git remote and no forge publish its Atelier merges
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -61,3 +61,7 @@ Limitations:
 - A merge killed between writing the record and moving the base leaves a record of a commit that never landed. It is a merge judged onto its own first parent, so passing it later would publish a merge the gate accepted.
 - A shallow clone cannot publish the base without `git fetch --unshallow` or `ATELIER_SKIP`, and a remote tip the clone has not fetched must be fetched first.
 - Not run locally: the full `ts` suite and `e2e.test.ts`, which CI runs.
+
+### Responses
+
+- 1-vmvf.1: fixed in 86fdd89c46718783dad6a4f5fb84efc08c1723dc
