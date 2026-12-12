@@ -338,22 +338,41 @@ function bodyOrNothing(text: string): string | undefined {
 }
 
 /**
- * The items a branch at `tip` adds or changes against the base: the copies
- * its merge would land. A copy that does not read is left to `check`.
+ * The items a branch at `tip` adds or changes against the base, with the
+ * `status` and `mission` its merge would leave: as Git merges, a field the
+ * branch changed since it forked from the base takes the branch's value, and
+ * one it left alone keeps the base's, however the base has moved since. A
+ * finished item on the base stays finished, as the reader counts it. A copy
+ * that does not read is left to `check`.
  */
 function deliveredItems(s: Session, tip: string) {
   return Effect.gen(function* () {
-    const changed = (yield* s.git.text(["diff", "--name-only", "-z", "--no-renames", `${s.view.baseTip}...${tip}`, "--", ".atelier/items/"]))
+    const fork = (yield* s.git.text(["merge-base", s.view.baseTip, tip])).trim()
+    const changed = (yield* s.git.text(["diff", "--name-only", "-z", "--no-renames", fork, tip, "--", ".atelier/items/"]))
       .split("\0")
       .filter((p) => /^\.atelier\/items\/[^/]+\/item\.md$/.test(p))
-    if (!changed.length) return [] as Item[]
-    const blobs = yield* s.git.blobs(tip, changed, () => true)
-    return blobs.flatMap((b) => {
-      try {
-        return [parseItem(b.path, b.text)]
-      } catch {
-        return []
-      }
+    if (!changed.length) return [] as { id: string; status: string; mission: string | null; onBase: boolean }[]
+    const read = (blobs: readonly { path: string; text: string }[]) =>
+      new Map(
+        blobs.flatMap((b) => {
+          try {
+            return [[b.path, parseItem(b.path, b.text)] as const]
+          } catch {
+            return []
+          }
+        }),
+      )
+    const theirs = read(yield* s.git.blobs(tip, changed, () => true))
+    const before = read(yield* s.git.blobs(fork, changed, () => true))
+    const base = read(yield* s.git.blobs(s.view.baseTip, changed, () => true))
+    return changed.flatMap((path) => {
+      const t = theirs.get(path)
+      if (!t) return []
+      const was = before.get(path)
+      const now = base.get(path)
+      const pick = <K extends "status" | "mission">(k: K): Item[K] => (now && was && t[k] === was[k] ? now[k] : t[k])
+      const finished = now && (now.status === "done" || now.status === "dropped")
+      return [{ id: t.id, status: finished ? now.status : pick("status"), mission: pick("mission"), onBase: now !== undefined }]
     })
   })
 }
@@ -1170,14 +1189,14 @@ export function close(s: Session, id: string, result?: string, onto?: string): E
       // Every item of the mission counts, as the mission view counts it:
       // one only proposed on a branch is agreed by the merge that lands it
       // and would leave a done mission with open work. Where the closing
-      // branch itself adds or changes an item, its own copy is the one that
-      // lands with the close, whatever copy another branch holds.
+      // branch itself adds or changes an item, what its merge leaves counts,
+      // whatever copy another branch holds.
       const delivered = yield* deliveredItems(s, on.tip)
       const statuses = new Map<string, { status: string; where: string | null }>()
       for (const i of s.work.items.filter((x) => x.dir.item.mission === id))
         statuses.set(i.dir.item.id, { status: i.dir.item.status, where: i.proposed ? i.source : null })
       for (const it of delivered) {
-        if (it.mission === id) statuses.set(it.id, { status: it.status, where: on.branch })
+        if (it.mission === id) statuses.set(it.id, { status: it.status, where: it.onBase ? null : on.branch })
         else statuses.delete(it.id)
       }
       for (const [item, x] of [...statuses].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))

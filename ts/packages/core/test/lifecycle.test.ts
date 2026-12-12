@@ -468,6 +468,37 @@ describe("round 2 review of atelier-8ich", () => {
   })
 })
 
+describe("round 3 review of atelier-8ich", () => {
+  const goal = (f: Fixture, branch: string, id: string) =>
+    commitOn(f, branch, { [`.atelier/items/${id}/item.md`]: withBody(f, branch, `.atelier/items/${id}/item.md`, "## Goal\n\nSaid more clearly.\n") }, "Clarify the goal")
+  const closing = (f: Fixture) => f.mission("t-m", { planners: [PLANNER], lead: LEAD, body: PLAN.replace("## Result\n", "## Result\n\nX works.\n") })
+
+  test("a branch that edits only an item's Goal does not undo the base's newer assignment of it to the mission", async () => {
+    const f = fixture()
+    closing(f).item("t-i").commit()
+    f.git("branch", "backlog/close-m")
+    goal(f, "backlog/close-m", "t-i")
+    // The base assigns the item to the mission after the branch forked.
+    f.item("t-i", { mission: "t-m" }).commit("Put t-i in t-m")
+    const before = f.git("rev-parse", "backlog/close-m")
+    const why = await run(f.dir, PLANNER, (s) => close(s, "t-m", undefined, "backlog/close-m"))
+    expect(why.ok).toBe(false)
+    expect((why as unknown as { error: { conditions: readonly { message: string }[] } }).error.conditions.map((c) => c.message)).toEqual(["t-i is open"])
+    expect(f.git("rev-parse", "backlog/close-m")).toBe(before)
+  })
+
+  test("a branch that edits only an item's Goal does not undo the base's newer completion of it", async () => {
+    const f = fixture()
+    closing(f).item("t-i", { mission: "t-m" }).commit()
+    f.git("branch", "backlog/close-m")
+    goal(f, "backlog/close-m", "t-i")
+    f.git("branch", "backlog/finish-i")
+    f.merge((await ok(f.dir, PLANNER, (s) => close(s, "t-i", "Covered elsewhere.", "backlog/finish-i"))).written!.branch)
+    expect((await work(f.dir)).item("t-i")!.dir.item.status).toBe("done")
+    await ok(f.dir, PLANNER, (s) => close(s, "t-m", undefined, "backlog/close-m"))
+  })
+})
+
 describe("allocation", () => {
   test("a new ID is never one an unmerged branch adds, local or fetched (atelier-jk0s)", async () => {
     const f = Fixture.withOrigin()

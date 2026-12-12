@@ -174,7 +174,8 @@ The rules each operation checks:
   planner or the lead.
 - `lead`: an agreed, open mission. `close`: a mission by its lead or a planner,
   every item of it done or dropped, those proposed on any branch included,
-  with the closing branch's own copy counting where it adds or changes one,
+  where the closing branch adds or changes one, with the status and mission
+  its merge would leave (a field the branch did not change keeps the base's),
   and its Result written; or an open item, with its
   result.
 
