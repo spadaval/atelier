@@ -2,7 +2,7 @@
 // from crates/atelier-core/src/actions.rs (`next`, `unmet`) and conditional.rs,
 // for reading: the record alone, with no checkout.
 import { type ItemFacts, waitsOnLead, answer, chain, isOpen } from "./findings.ts"
-import { type Finding, type FindingName, type ItemStatus, type MissionStatus, findingKey, sameFinding, sameReview } from "./records.ts"
+import { type Decision, type Finding, type FindingName, type ItemStatus, type MissionStatus, type Response, findingKey, sameFinding, sameReview } from "./records.ts"
 import type { ReviewFile } from "./findings.ts"
 
 export type Action =
@@ -12,6 +12,7 @@ export type Action =
   | "review"
   | "verdict changes"
   | "verdict approve"
+  | "verdict conditional"
   | "merge"
 
 /** The command each action runs, after `atelier`. */
@@ -22,6 +23,7 @@ export const COMMAND: Record<Action, string> = {
   review: "review",
   "verdict changes": "verdict changes",
   "verdict approve": "verdict approve",
+  "verdict conditional": "verdict conditional",
   merge: "merge",
 }
 
@@ -54,7 +56,43 @@ export type Condition = { readonly resolver: Resolver; readonly decision: boolea
   | { readonly kind: "waits on lead"; readonly finding: string; readonly title: string; readonly reason: string }
   | { readonly kind: "no approval" }
   | { readonly kind: "malformed response"; readonly message: string }
+  | { readonly kind: "uncarried"; readonly finding: string; readonly title: string }
+  | { readonly kind: "requirements changed"; readonly sections: readonly string[]; readonly reviewed: string }
+  | { readonly kind: "fix before verdict"; readonly finding: string; readonly commit: string; readonly verdict: string | null }
+  | { readonly kind: "refused"; readonly reason: Reason }
 )
+
+/**
+ * Why a lifecycle operation is refused when no finer condition says it: the
+ * caller is not the one who may act, the record is in the wrong state, or
+ * what it was given does not hold.
+ */
+export type Reason =
+  | "not found"
+  | "wrong status"
+  | "not holder"
+  | "self review"
+  | "planner reviews"
+  | "proposed"
+  | "agreed"
+  | "behind"
+  | "stale"
+  | "invalid review"
+  | "no writeup"
+  | "no checklist"
+  | "invalid input"
+  | "not lead"
+  | "item open"
+  | "no result"
+  | "too few plan reviews"
+  | "plan finding unanswered"
+  | "no go-ahead"
+  | "stale go-ahead"
+  | "branch"
+
+export function refusal(reason: Reason, resolver: Resolver, message: string, decision = false): Condition {
+  return { kind: "refused", reason, resolver, decision, message }
+}
 
 const c = {
   blocked: (id: string, status: ItemStatus | null): Condition => ({
@@ -112,6 +150,13 @@ export interface Facts {
   readonly mission: { readonly id: string; readonly status: MissionStatus | null } | null
   readonly lead: string | null
   readonly caller: string
+  /**
+   * What the item's branch head adds to an approval's conditions: approved
+   * requirements changed since, or a condition's fix that does not follow
+   * its verdict (`approvalChecks` in lifecycle.ts). Absent where nobody read
+   * the branch's history.
+   */
+  readonly head?: readonly Condition[]
 }
 
 export const holder = (f: Facts) => f.item.item.implementers.at(-1) ?? null
@@ -152,11 +197,13 @@ function blocksVerdict(f: Facts, finding: Finding, findings: readonly Finding[] 
 
 /** What an approved item still needs from its record: each open condition of a conditional approval. */
 export function approvedRequirements(f: Facts): Condition[] {
-  return f.item.terms().flatMap(({ finding, answer }): Condition[] => {
+  const late = (key: string) => (f.head ?? []).filter((x) => x.kind === "fix before verdict" && x.finding === key)
+  const changed = (f.head ?? []).filter((x) => x.kind === "requirements changed")
+  return [...changed, ...f.item.terms().flatMap(({ finding, answer }): Condition[] => {
     const key = findingKey(finding.name)
     switch (answer.kind) {
       case "fixed":
-        return []
+        return late(key)
       case "not built":
         return [c.waitsOnLead(finding, answer.reason)]
       case "none":
@@ -187,10 +234,10 @@ export function approvedRequirements(f: Facts): Condition[] {
           },
         ]
     }
-  })
+  })]
 }
 
-const requiresResubmit = (x: Condition) => x.kind === "unticked" || x.kind === "condition rebutted"
+const requiresResubmit = (x: Condition) => x.kind === "unticked" || x.kind === "condition rebutted" || x.kind === "requirements changed"
 
 /** The action the caller would run next on the item, if any. */
 export function next(f: Facts): Action | null {
@@ -259,24 +306,12 @@ export function unmet(action: Action, f: Facts): Condition[] {
         out.push({ kind: "former implementer", resolver: "reviewer", decision: false, message: "you have implemented it, so you cannot review it" })
       return out
     case "verdict changes":
-    case "verdict approve": {
+    case "verdict approve":
+    case "verdict conditional": {
       const file = reviewing(f)
       if (!file) return out
       out.push(...malformed(f))
-      const seen = item.findings.filter((x) => sameReview(x.name.review, file.name) || x.name.review.round < file.name.round)
-      for (const x of seen) {
-        if (!sameReview(x.name.review, file.name)) continue
-        const settled = (name: FindingName) =>
-          item.decisions.some((d) => sameFinding(d.finding, name) && d.outcome !== null) ||
-          seen.some((y) => sameFinding(y.name, name) && y.decided !== null)
-        if (x.decided !== null || (x.was && settled(x.was)))
-          out.push({ kind: "decided", finding: findingKey(x.name), resolver: "reviewer", decision: false, message: `finding ${findingKey(x.name)} carries a legacy decision` })
-      }
-      const open = seen.filter((x) => blocksVerdict(f, x, seen))
-      if (action === "verdict changes") {
-        if (!open.some((x) => sameReview(x.name.review, file.name)))
-          out.push({ kind: "no open finding", resolver: "reviewer", decision: false, message: "your review has no open fix-now finding" })
-      } else out.push(...open.map((x) => c.openFinding(x, "open finding")))
+      out.push(...verdictConditions(action, file, item.findings, item.decisions, item.responses))
       return out
     }
     case "merge": {
@@ -297,4 +332,42 @@ export function needs(f: Facts): Condition[] {
   const theirs: Facts = { ...f, caller: h }
   const action = next(theirs)
   return action ? unmet(action, theirs) : malformed(f)
+}
+
+/**
+ * What a verdict in `file` needs, given every finding, decision and response
+ * of its item or mission, as Rust's `verdict` reads it: `changes` an open
+ * fix-now finding of the file's own; `conditional` one of its own and none
+ * open from earlier rounds that it does not carry; `approve` none open among
+ * the file's and earlier rounds'. A finding answered `not built` waits on the
+ * lead and counts for neither. Another file of the same round is another
+ * reviewer's, working blind, so what it carries closes nothing here.
+ */
+export function verdictConditions(
+  action: "verdict changes" | "verdict approve" | "verdict conditional",
+  file: ReviewFile,
+  findings: readonly Finding[],
+  decisions: readonly Decision[],
+  responses: readonly Response[],
+): Condition[] {
+  const out: Condition[] = []
+  const seen = findings.filter((x) => sameReview(x.name.review, file.name) || x.name.review.round < file.name.round)
+  for (const x of seen) {
+    if (!sameReview(x.name.review, file.name)) continue
+    const settled = (name: FindingName) =>
+      decisions.some((d) => sameFinding(d.finding, name) && d.outcome !== null) || seen.some((y) => sameFinding(y.name, name) && y.decided !== null)
+    if (x.decided !== null || (x.was && settled(x.was)))
+      out.push({ kind: "decided", finding: findingKey(x.name), resolver: "reviewer", decision: false, message: `finding ${findingKey(x.name)} carries a legacy decision` })
+  }
+  const open = seen.filter((x) => isOpen(x, seen, decisions) && waitsOnLead(x.name, seen, responses) === undefined)
+  const own = open.filter((x) => sameReview(x.name.review, file.name))
+  const noOpen: Condition = { kind: "no open finding", resolver: "reviewer", decision: false, message: "your review has no open fix-now finding" }
+  if (action === "verdict changes") {
+    if (!own.length) out.push(noOpen)
+  } else if (action === "verdict conditional") {
+    if (!own.length) out.push(noOpen)
+    for (const x of open.filter((y) => !sameReview(y.name.review, file.name)))
+      out.push({ kind: "uncarried", finding: findingKey(x.name), title: x.title, resolver: "reviewer", decision: false, message: `fix-now finding ${findingKey(x.name)} of an earlier round is open and your review does not carry it: ${x.title}` })
+  } else out.push(...open.map((x) => c.openFinding(x, "open finding")))
+  return out
 }

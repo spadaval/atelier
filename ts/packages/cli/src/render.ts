@@ -1,5 +1,5 @@
 // Text for a person or an agent. It only words what @atelier/core decided.
-import type { Condition, Entry, MissionSummary, MissionView, Orientation, Problem } from "@atelier/core"
+import type { Condition, Entry, MissionSummary, MissionView, Orientation, PlanAuthorization, Problem } from "@atelier/core"
 
 const status = (s: string) => s.replace("_", " ")
 
@@ -58,6 +58,20 @@ function problemLines(ps: readonly Problem[]): string[] {
 export const render = {
   status(o: Orientation): string {
     const out: string[] = [`You are ${o.caller}. Read ${o.repository.base} at ${o.repository.baseTip.slice(0, 12)}${o.repository.branches ? " and this clone's branches" : " alone"}.`]
+    // One line per role, in the words the session hooks and Pi's extension read.
+    for (const e of o.held) out.push(`You are the implementer of ${e.id} (thread ${o.caller}).`)
+    for (const e of o.reviewing) out.push(`You are the reviewer of ${e.id} (thread ${o.caller}).`)
+    for (const r of o.reviewingPlans)
+      out.push(
+        `You are the reviewer of ${r.mission.id} (thread ${o.caller}), its plan, round ${r.round}.`,
+        `  Review file: ${r.path}, of the plan at ${r.commit.slice(0, 12)}`,
+        `  next: write its Summary and findings, then ${r.command}. atelier-next review ${r.mission.id} prints the brief again.`,
+      )
+    for (const p of o.planning) {
+      out.push(`You planned mission ${p.mission.id} (proposed, on ${p.mission.source}): ${p.mission.title}`)
+      out.push(`  Round 1 verdicts: ${p.firstRoundVerdicts} of 2.${p.pending.length ? ` Open: ${p.pending.map((x) => `${x.review} by ${x.reviewer ?? "?"}`).join(", ")}.` : ""}`)
+      out.push(`  next: ${p.next.message}${p.next.command ? `:\n    ${p.next.command}` : "."}`)
+    }
     if (o.held.length) {
       out.push("You hold:")
       for (const e of o.held) out.push(line(e), ...nextLines(e, "    "))
@@ -67,13 +81,13 @@ export const render = {
       for (const e of o.reviewing) out.push(line(e), ...nextLines(e, "    "))
     }
     for (const v of o.led) {
-      out.push(`You lead ${missionLine(v.mission)}`)
+      out.push(`You lead mission ${v.mission.id}: ${v.mission.title}`, `  ${missionLine(v.mission)}`)
       for (const e of v.items) out.push(line(e), ...e.decisions.map((d) => `    decision owed by the ${d.by}: ${d.message}`))
       const ds = disputes(v, "    ")
       if (ds.length) out.push("  Disputed:", ...ds)
-      if (v.closable) out.push(`  Every item is finished and the Result is written: atelier close ${v.mission.id}`)
+      if (v.closable) out.push(`  Every item is finished and the Result is written: atelier-next close ${v.mission.id}`)
     }
-    if (!o.held.length && !o.reviewing.length && !o.led.length) out.push("You hold nothing.")
+    if (!o.held.length && !o.reviewing.length && !o.reviewingPlans.length && !o.planning.length && !o.led.length) out.push("You hold nothing.")
     out.push(`Can start now (${o.startable.length}):`, ...o.startable.slice(0, 5).map((e) => line(e)))
     if (o.startable.length > 5) out.push(`  and ${o.startable.length - 5} more: atelier-next list`)
     if (o.cannotStart.length) out.push(`Cannot start yet (${o.cannotStart.length}):`, ...o.cannotStart.map((e) => line(e)))
@@ -107,7 +121,7 @@ export const render = {
     for (const e of v.items) out.push(line(e))
     const ds = disputes(v, "    ")
     if (ds.length) out.push("  Disputed:", ...ds)
-    if (v.closable) out.push(`  Ready to close: atelier close ${v.mission.id}`)
+    if (v.closable) out.push(`  Ready to close: atelier-next close ${v.mission.id}`)
     return out.join("\n")
   },
 
@@ -120,6 +134,16 @@ export const render = {
       for (const e of entries.filter((x) => (x.mission ?? "") === id).sort((a, b) => (a.id < b.id ? -1 : 1))) out.push(line(e))
     }
     return out.join("\n") || "Nothing."
+  },
+
+  authorization(a: PlanAuthorization): string {
+    if (a.authorized)
+      return a.source === "go-ahead" && a.goAhead
+        ? `${a.mission}'s plan is authorized: ${a.goAhead.from} gave the go-ahead for it at ${a.goAhead.commit.slice(0, 12)}${a.goAhead.relayedBy ? `, relayed by ${a.goAhead.relayedBy}` : ""}: ${a.goAhead.direction}`
+        : `${a.mission}'s plan is authorized: it merged under the earlier rule, with no recorded go-ahead.`
+    const out = [`${a.mission}'s plan is not authorized yet:`, ...conditions(a.conditions, "  ")]
+    for (const r of a.reviews) out.push(`  plan review ${r.review}: ${r.verdict ?? "no verdict yet"} by ${r.reviewer ?? "?"}${r.independent ? "" : " (planned it, so it does not count)"}`)
+    return out.join("\n")
   },
 
   problems(ps: readonly Problem[]): string {

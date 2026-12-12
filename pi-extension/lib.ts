@@ -120,14 +120,15 @@ export function groundTruth(cwd: string, branch: string, ledMission: string | nu
   const itemPath = join(cwd, ".atelier", "items", branch, "item.md");
   if (branch && existsSync(itemPath)) {
     const item = readFileSync(itemPath, "utf8");
-    const left = unticked(section(item, "Done when"));
+    // The checklist is `## Ready for review`; records from before it was renamed keep `## Done when`.
+    const left = unticked(section(item, "Ready for review") || section(item, "Done when"));
     return clip(
       [
         `You hold item ${branch}: ${title(item)}`,
         `Goal:\n${section(item, "Goal") || "(not written yet)"}`,
         left.length > 0
-          ? `Done when lines still unticked:\n${left.join("\n")}`
-          : "Every Done when line is ticked, or none is written yet.",
+          ? `Checklist lines still unticked:\n${left.join("\n")}`
+          : "Every checklist line is ticked, or none is written yet.",
       ].join("\n\n"),
       6000,
     );

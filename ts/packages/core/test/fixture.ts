@@ -1,7 +1,7 @@
 // Disposable Git repositories holding Atelier records, for tests. Each is
 // built from scratch in a temporary directory, so a test is reproducible
 // anywhere Git runs.
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -142,6 +142,10 @@ export class Fixture {
     return this.write(`.atelier/items/${item}/reviews/${name}.md`, reviewText(spec))
   }
 
+  planReview(mission: string, name: string, spec: ReviewSpec): this {
+    return this.write(`.atelier/missions/${mission}/reviews/${name}.md`, reviewText(spec))
+  }
+
   commit(message = "Change records"): string {
     this.git("add", "-A")
     this.git("commit", "-q", "--allow-empty", "-m", message)
@@ -164,6 +168,9 @@ export class Fixture {
   }
 
   dispose() {
+    const parent = dirname(this.dir)
+    const stem = this.dir.slice(parent.length + 1) + "-wt-"
+    for (const name of readdirSync(parent)) if (name.startsWith(stem)) rmSync(join(parent, name), { recursive: true, force: true })
     rmSync(this.dir, { recursive: true, force: true })
     rmSync(this.dir + "-origin.git", { recursive: true, force: true })
   }
