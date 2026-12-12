@@ -87,13 +87,24 @@ Each of the eight fix-now findings has a regression test, in the `round 1 review
 
 Further controls on the new guards: accepting any commit as the base's tip fails 2 tests, ignoring the forge's tip 1, and skipping the CLI's base-mismatch check 2. Findings 9 and 10 are deferred, as recommended: 9 to atelier-7wah's wiring of `review`, 10 to the owner of the `ts` CI route.
 
+### Round 2
+
+Round 2 found that the fix for 1-1hnl.1 still trusted the local base's configuration to say whether there is a forge, and that validation used the checkout's choice of item copy with the base's diff. The cause was the same in each case: two readers of "the base". The session read the base through the checkout's configuration, and the policy read it through its own. The fix makes the base one resolved thing and refuses a session that disagrees with it.
+
+- 2-s788.1 and 2-s788.9: `effectiveBase` reads every copy of the base branch, local and on each remote. A remote whose copy names that remote as its forge is the forge. A local base from before forge adoption therefore cannot hide the fetched rule. A configuration Git cannot read, or copies that name different forges, return a problem. Validation is refused then.
+- 2-s788.10: `validateTask(session, base, id, verdict?)` refuses a session whose configuration differs from the base's own (base branch, branch prefix, forge), or that reads the base at another tip. Only then do the session's item copy, review, tip and merge state match what the policy governs. An item checkout from before forge adoption is refused, whether its item merged on the forge or its forge copy moved ahead. The round-1 test of an old checkout now expects this refusal instead of the rule.
+- 2-s788.11: `effectiveBase` returns a base, `none` or a problem. `trust` records `atelier.base` only on `none`. On a problem it writes nothing at all, including trust, and reports the problem.
+- 2-s788.12 (deferred, fixed anyway): the prefixed-branch test's marker now lives inside the fixture's `.git`.
+
+Against the round-2 code the four new tests fail. With the fix, `bun test` gives 112 pass, 0 fail. Controls: taking the forge from the local copy only fails 1 test, and skipping the session check fails 2. Two controls survive because a later guard is equivalent. Reading an unreadable local config as "no forge" is still caught when the tip's configuration is read. A write of `atelier.base` on a problem is unreachable after the refusal before it.
+
 ### Limitations and departures
 
 - CI gap, not fixed here: `scripts/ci-jobs.sh` skips the `ts` job for a change that touches only Markdown outside `crates/`. That includes `skills/agent-factory/*.md`, which the build now embeds, and `ts/packages/workflow/guidance/`. Renaming or deleting one of those files alone would break `bun run build` without CI noticing. Content edits are harmless. Fixing it means a new `ci-jobs.test.sh` case plus the matching row in the Rust dogfood test. The `ts` route is atelier-2463's or atelier-k2if's to settle, so it is left to them.
 - An extension is one module. Relative and package imports fail, by design: only the base's named file is copied out. It runs in-process with full privileges. The loader checks its answers' shape and isolates nothing.
 - `validate` reads the latest review as committed on the item's branch. A reviewer's uncommitted draft is not read. Nothing calls `validate` automatically: atelier-2463 wires it into the merge, and `verdict` does not call it yet.
 - `status` does not yet point at a role's guidance. Wiring the commands that know the task to their guidance is atelier-7wah's. Only `review` prints `Brief: atelier-next brief <id>`.
-- Trust is per clone and keyed by the repository's slug, as the lead ruled. A worktree shares its clone's config. The base anchor relies on the forge remote's default branch or the clone's `atelier.base`. A repository whose checkout config names a different forge remote has no anchor, so it is refused rather than trusted.
+- Trust is per clone and keyed by the repository's slug, as the lead ruled. A worktree shares its clone's config. The base anchor relies on the forge remote's default branch or the clone's `atelier.base`. `validate` must run from a checkout whose configuration matches the base's: an item branch from before a config change is refused until it is brought up to date.
 
 ### Responses
 
@@ -105,3 +116,7 @@ Further controls on the new guards: accepting any commit as the base's tip fails
 - 1-1hnl.6: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
 - 1-1hnl.7: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
 - 1-1hnl.8: fixed in 116d18b9edfa27fb93a0d0f8900da8d074aa19f3
+- 2-s788.1: fixed in e2ea9a19600db3b83e6725421463ec397aeb1255
+- 2-s788.9: fixed in e2ea9a19600db3b83e6725421463ec397aeb1255
+- 2-s788.10: fixed in e2ea9a19600db3b83e6725421463ec397aeb1255
+- 2-s788.11: fixed in e2ea9a19600db3b83e6725421463ec397aeb1255
