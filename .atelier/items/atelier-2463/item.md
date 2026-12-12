@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-2463
 title: Land reviewed work safely with Git, scoped checks and forge integration
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
