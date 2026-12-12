@@ -49,7 +49,9 @@ The Bun build is now `atelier` and `atelier-desk`, installable into a directory 
 | Form | What the Bun tool does |
 | --- | --- |
 | `-V`, `--version`, `help` | Kept |
-| `status`, `show`, `check`, `setup [claude\|codex]`, `start <id>`, `start --new`, `submit`, `publish …`, `prune [--apply]`, `merge` | Kept |
+| `status`, `show`, `check`, `setup [claude\|codex]`, `start <id>`, `start --new`, `submit` of an item, `publish …`, `prune [--apply]`, `merge` | Kept |
+| `submit` on a mission's branch, or `submit <mission>` | Refused, naming the replacement: push the branch, then two threads that did not plan it each run `atelier review <mission>` |
+| `submit` on a backlog branch | Refused, naming `atelier publish` |
 | `start --mission "<title>"` | Mapped to `plan "<title>"` |
 | `start --backlog <slug>` | Kept: makes `backlog/<slug>` at the base's tip, refuses a taken slug; pushes nothing, where Rust pushed it as a claim |
 | `new`, `set`, `drop`, `close`, `lead`, `review`, `verdict`, `respond` | Kept, but each commits its change itself and prints the commit, where Rust left the commit to the caller; a following `git commit` finds nothing to commit |
@@ -72,3 +74,8 @@ The Bun build is now `atelier` and `atelier-desk`, installable into a directory 
 ### Outside the listed scope
 
 Changed because the rename or CI routing required it: `docs/` (the executable's name in `product.md`, `product/agent-factory.md` and `architecture/desk.md`, and one decision row in `design.md`), `desk/live/action-is-a-record.ts`, `desk/src/served.ts` and `pi-extension/test.mjs` (names only, no fallback logic), `t3-extension/atelier-component.toml` and `crates/atelier-cli/tests/dogfood_components.rs` (the extension job now also runs for `ts/scripts/build.ts`, which builds the Desk it tests, and the dogfood test lists the two new `ci-jobs.test.sh` cases).
+
+### Responses
+
+- 1-s6ib.1: fixed in 54727e70be2f62d2e45e46d1fcaa602063fc5ee9
+- 1-s6ib.2: fixed in 54727e70be2f62d2e45e46d1fcaa602063fc5ee9
