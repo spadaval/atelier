@@ -163,14 +163,14 @@ configuration file's directory; that holds for `t3.command` and the program
 of `notify.command` too. When two repositories have the same name, the first
 is served and the second is listed with an error.
 
-The app's TypeScript types are generated from `src/api.rs` into
-`desk/src/api/`, one file per type, and committed. The test
-`the_committed_typescript_types_are_current` fails when they differ, and
-writes them again when run with `ATELIER_UPDATE_TYPES=1`:
-
-```console
-$ cd next && ATELIER_UPDATE_TYPES=1 cargo nextest run -p atelier-desk --test types
-```
+The app's TypeScript types are in `desk/src/api/`, one file per type,
+written by hand. The Bun Desk service (`ts/packages/desk`) owns them since
+atelier-dmqp: it is typed against them, and its test
+`test/contract.test.ts` reads every route the clients use and type-checks
+each JSON answer as a literal of its declared type, so a field missing, of
+the wrong type or not declared fails it. Until then `ts-rs` generated them
+from the Rust service's `src/api.rs`; the Rust service no longer sends what
+they declare, and atelier-zsqd removes it.
 
 ## Running it as a service
 
@@ -676,7 +676,7 @@ kept whole.
 
 ## Routes
 
-All responses are JSON, typed for the app with `ts-rs`. Times are RFC 3339
+All responses are JSON, typed for the app in `desk/src/api/`. Times are RFC 3339
 strings, and enums are their record names, such as `in_review`. A refused
 `Host` is `403`, an ID that does not validate or a document path that
 leaves the root is `400`, an unknown repository, record or route is `404`,
@@ -1245,9 +1245,8 @@ done so its pages show the result.
 { "action": "answer", "repo": "atelier", "id": "atelier-xxxx", "words": "One line." }
 ```
 
-The request types are `ActionRequest` (the stop, generated),
-`AuthorizeAction` and `AnswerAction` (written by hand in
-`desk/src/served.ts`, since the Rust service has neither action). A field an action does not take, such as
+The request type is `ActionRequest`: a `StopAction`, an `AuthorizeAction`
+or an `AnswerAction`, each with its `action`. A field an action does not take, such as
 a caller, is `422`. The caller is never in the request.
 
 Who acts. The Desk acts for the human: its sessions run as core's `human`,
@@ -1329,15 +1328,13 @@ the form is open, it closes the form, sends nothing, and offers the go-ahead
 again for the plan as it now stands. The answer's `text` ends with what the plan still
 owes before it can merge, from `authorizePlan` on the pushed branch.
 
-The mission page of a proposed plan has `can_authorize`
-(`MissionPageServed` in `desk/src/served.ts`): true where the service can
+The mission page of a proposed plan has `can_authorize`: true where the service can
 publish the go-ahead. Where the go-ahead stands comes from one place, the
 served standing of the plan's own plan change (`plan_changes`, the entry on
 the mission's branch that is not an amendment; atelier-uzmq): `go_ahead`,
 `requirements` still owed, and `head`, the plan commit a go-ahead now would
 be for. The app offers the go-ahead where `can_authorize` is true and the
-standing waits for one. A page from the Rust service has none of these and
-offers no go-ahead.
+standing waits for one.
 
 **`answer`** records the human's answer to an item that waits on them
 (labelled `needs-human` and not finished) with core's `answerQuestion`
@@ -1356,11 +1353,9 @@ unknown item, an item that does not wait on the human, a started item
 whose branch is not on the forge as last fetched, an item whose answer
 belongs on another branch as the forge has it now (claimed or merged since
 the served repository last fetched), and a repository with no forge
-remote. The item page's `can_answer` (`ItemPageServed` in
-`desk/src/served.ts`) is true for an item that waits on the human where the
+remote. The item page's `can_answer` is true for an item that waits on the human where the
 service can publish, and for a started item where the forge has its branch, and the app then offers an answer form under the
-item's title. A page from the Rust service has no `can_answer` and offers
-none.
+item's title.
 
 The answer is the `ActionResponse` above. A refusal by core's operation
 carries `conditions` too, core's `Condition` values whole, with `rules`

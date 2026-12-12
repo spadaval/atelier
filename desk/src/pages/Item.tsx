@@ -2,7 +2,6 @@ import { CircleCheck, Square } from "lucide-react";
 import { Link, useParams } from "react-router";
 import type { ItemPage } from "../api/ItemPage";
 import type { MissionPage } from "../api/MissionPage";
-import type { ItemPageServed } from "../served";
 import { AnswerControl } from "../components/Actions";
 import { AgentsCard, Identity } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
@@ -16,7 +15,7 @@ import { dateTime, shortCommit, shortDate, statusName, statusTitle } from "../li
 
 const pillTone: Record<string, string> = { building: "run", in_review: "review", changes_requested: "bad", approved: "ok", done: "ok" };
 
-function ItemDetail({ repo, page }: { repo: string; page: ItemPage & ItemPageServed }) {
+function ItemDetail({ repo, page }: { repo: string; page: ItemPage }) {
   const { row } = page;
   const from = recordPath.item(row.id);
   // A Markdown file the item links to opens in its mission's Documents tab.
@@ -42,7 +41,7 @@ function ItemDetail({ repo, page }: { repo: string; page: ItemPage & ItemPageSer
             ))}
           </ul>
         ) : null}
-        <AnswerControl repo={repo} item={row.id} canAnswer={page.can_answer === true} />
+        <AnswerControl repo={repo} item={row.id} canAnswer={page.can_answer} />
 
         {page.goal ? (
           <section className="prose-sect">

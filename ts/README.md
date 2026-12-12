@@ -1440,18 +1440,20 @@ A response is kept while the repository's `HEAD` and the tips of its local
 and remote-tracking branches are unchanged, with the session that read it;
 a commit or a fetch between two requests builds it again, with no restart.
 
-It adds the shared model's facts to three response types, each field
-optional (`desk/src/served.ts`, atelier-uzmq): an item's row carries
-`started`, `waits_on_human`, `ended`, `next` with its `unmet` conditions,
-`decisions` and a proposal's `branch` and `reason`; a mission's row carries
-`begun`; a plan change's standing carries the human's `go_ahead` (its state,
-the sections it covers and the line that covers them) and the
-`requirements` still owed. The Desk app and the T3 extension read these
-instead of their own copies of the stage predicates, and fall back to those
-copies when a field is absent, as from the Rust service. atelier-k2if folds
-the fields into the response types and removes the fallbacks.
+The response types are this service's (`desk/src/api/`, atelier-dmqp),
+re-exported by `src/api.ts`, and `test/contract.test.ts` fails when a
+response and its type disagree. They carry the shared model's facts
+(atelier-uzmq): an item's row has `started`, `waits_on_human`, `ended`,
+`next` with its `unmet` conditions, `decisions` and a proposal's `branch`
+and `reason`; a mission's row has `begun`; a plan change's standing has the
+human's `go_ahead` (its state, the sections it covers and the line that
+covers them), the `requirements` still owed and the `head` a go-ahead
+would be for. The Desk app and the T3 extension read these and keep no
+copy of the stage predicates.
 
-Where it differs from the Rust service on purpose:
+Where it differs from the Rust service on purpose. [Where the TypeScript
+service differs](../docs/product/desk.md#where-the-typescript-service-differs)
+gives the reason for each difference a client can see:
 
 - A needs-human item reads as not startable, with a `cannot_start` line, as
   core decides (atelier-vl73), so the launch and motion pages do not offer
@@ -1474,9 +1476,10 @@ Where it differs from the Rust service on purpose:
   plan's page `can_authorize`, an item's page `can_answer`, and a plan
   change's standing the `head` its go-ahead would be for; the Rust service
   gives none of these.
-- An item's `ready` is null, and an item review's post-approval comparison
-  (`changed_since`, `comparison_conflicts`, `comparison_error`) is not
-  made, since core has no such comparison yet.
+- An item review's post-approval comparison (`changed_since`,
+  `comparison_conflicts`, `comparison_error`) is not made, since core has no
+  such comparison yet; whether to port it is atelier-b5ms's call. An item's
+  `ready` is read from its record, as the Rust service reads it.
 - A mission history's `action` is its commit subject's first word, and
   `passed_over` is empty: core's history skips a version that does not
   read without naming it.

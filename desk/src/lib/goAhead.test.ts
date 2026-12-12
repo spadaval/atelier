@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { MissionPage } from "../api/MissionPage";
-import type { ServedPlanStanding } from "../served";
-import { goAheadView, offersGoAhead, planStanding, type GoAheadPage } from "./goAhead";
+import type { PlanStanding } from "../api/PlanStanding";
+import { goAheadView, offersGoAhead, planStanding } from "./goAhead";
 
 const human = { kind: "refused", reason: "no go-ahead", resolver: "human" as const, decision: true, message: "the human's go-ahead" };
-const standing = (more: Partial<ServedPlanStanding> = {}): ServedPlanStanding =>
-  ({ branch: "t-p9", amendment: false, round: 1, reviews: [], counted: 0, required: 2, fixed: 0, declined: [], unanswered: [], changed: [], ready: false, head: "a".repeat(40), go_ahead: { state: "missing", covers: ["Why"], covering: null }, requirements: [human], ...more }) as ServedPlanStanding;
-const page = (s: ServedPlanStanding[], more: Partial<GoAheadPage> = {}): GoAheadPage =>
-  ({ mission: { id: "t-p9", state: "proposed", branch: "t-p9" }, plan_changes: s, can_authorize: true, ...more }) as unknown as GoAheadPage;
+const standing = (more: Partial<PlanStanding> = {}): PlanStanding =>
+  ({ branch: "t-p9", amendment: false, round: 1, reviews: [], counted: 0, required: 2, fixed: 0, declined: [], unanswered: [], changed: [], ready: false, head: "a".repeat(40), go_ahead: { state: "missing", covers: ["Why"], covering: null }, requirements: [human], ...more }) as PlanStanding;
+const page = (s: PlanStanding[], more: Partial<MissionPage> = {}): MissionPage =>
+  ({ mission: { id: "t-p9", state: "proposed", branch: "t-p9" }, plan_changes: s, can_authorize: true, ...more }) as unknown as MissionPage;
 
 describe("the go-ahead's source", () => {
   it("is the served standing of the plan's own branch, read at its head", () => {
@@ -15,9 +15,8 @@ describe("the go-ahead's source", () => {
     expect(planStanding(page([standing({ branch: "t-other" }), own]))).toBe(own);
   });
 
-  it("is absent on a page from a service that serves no go-ahead or head, and on a plan that is not proposed", () => {
-    expect(planStanding(page([standing({ go_ahead: undefined })]))).toBeNull();
-    expect(planStanding(page([standing({ head: undefined })]))).toBeNull();
+  it("is absent on a plan that is not proposed, and where no change is on the plan's own branch", () => {
+    expect(planStanding(page([standing({ branch: "t-other" })]))).toBeNull();
     expect(planStanding({ ...page([standing()]), mission: { id: "t-p9", state: "open", branch: null } } as unknown as MissionPage)).toBeNull();
   });
 
@@ -25,7 +24,6 @@ describe("the go-ahead's source", () => {
     const s = standing();
     expect(offersGoAhead(page([s]), s)).toBe(true);
     expect(offersGoAhead(page([s], { can_authorize: false }), s)).toBe(false);
-    expect(offersGoAhead(page([s], { can_authorize: undefined }), s)).toBe(false);
     const covered = standing({ go_ahead: { state: "covered", covers: ["Why"], covering: null }, requirements: [] });
     expect(offersGoAhead(page([covered]), covered)).toBe(false);
   });

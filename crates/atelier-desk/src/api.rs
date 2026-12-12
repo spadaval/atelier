@@ -1,6 +1,8 @@
 //! The JSON each route returns (docs/architecture/desk.md, Responses).
-//! The app's TypeScript types are generated from these with `ts-rs` into
-//! `desk/src/api/`, one file per type.
+//! The app's TypeScript types in `desk/src/api/` were generated from these
+//! with `ts-rs` until atelier-dmqp. The Bun Desk service
+//! (`ts/packages/desk`) owns them now, and this crate goes with the Rust
+//! workspace (atelier-zsqd).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;

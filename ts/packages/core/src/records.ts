@@ -117,6 +117,8 @@ export interface Item {
   readonly blockedBy: readonly string[]
   /** Every thread that has held the item, oldest first. The last holds it. */
   readonly implementers: readonly string[]
+  /** Who readied it to start, and when: written by the Rust tool's `ready`, read and never written here. */
+  readonly ready: { readonly by: string; readonly at: string } | null
   readonly trivial: string | null
   readonly causedBy: string | null
   readonly createdAt: string
@@ -256,6 +258,7 @@ export function parseItem(path: string, text: string): Item {
     priority: f.priority,
     blockedBy: f.blocked_by,
     implementers: f.implementers,
+    ready: f.ready ? { by: f.ready.by, at: f.ready.at } : null,
     trivial: f.trivial ?? null,
     causedBy: f.caused_by ?? null,
     createdAt: f.created_at,

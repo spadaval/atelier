@@ -1,28 +1,22 @@
-// The human's go-ahead on a proposed plan from the Desk, which only the
-// TypeScript Desk service takes (atelier-c63p). Where the go-ahead stands and
-// what the plan still owes come from the plan's served standing
-// (`served.ts`, atelier-uzmq): one source, core's plan standing. A page from
-// the Rust service has none of these, and the app offers no go-ahead.
+// The human's go-ahead on a proposed plan from the Desk (atelier-c63p).
+// Where the go-ahead stands and what the plan still owes come from the
+// plan's standing (atelier-uzmq): one source, core's plan standing.
 import type { ActionResponse } from "../api/ActionResponse";
 import type { MissionPage } from "../api/MissionPage";
-import type { MissionPageServed, ServedPlanStanding } from "../served";
+import type { PlanStanding } from "../api/PlanStanding";
 import { waitsForGoAhead } from "./plan";
 
-export type { AuthorizeAction } from "../served";
+export type { AuthorizeAction } from "../api/AuthorizeAction";
 
-/** A proposed plan's page as the TypeScript service gives it. */
-export type GoAheadPage = MissionPage & MissionPageServed;
-
-/** The standing of the proposed plan the page is read from, where the service serves its go-ahead and the commit it was read at. */
-export function planStanding(page: MissionPage): (ServedPlanStanding & { head: string }) | null {
+/** The standing of the proposed plan the page is read from. */
+export function planStanding(page: MissionPage): PlanStanding | null {
   if (page.mission.state !== "proposed") return null;
-  const s: ServedPlanStanding | undefined = page.plan_changes.find((x) => !x.amendment && x.branch === page.mission.branch);
-  return s?.go_ahead && s.head ? (s as ServedPlanStanding & { head: string }) : null;
+  return page.plan_changes.find((x) => !x.amendment && x.branch === page.mission.branch) ?? null;
 }
 
 /** Whether the page offers the go-ahead: the service can record one, and the plan's merge waits on it. */
-export function offersGoAhead(page: GoAheadPage, s: ServedPlanStanding | null): boolean {
-  return !!s && page.can_authorize === true && waitsForGoAhead(s);
+export function offersGoAhead(page: MissionPage, s: PlanStanding | null): boolean {
+  return !!s && page.can_authorize && waitsForGoAhead(s);
 }
 
 /**

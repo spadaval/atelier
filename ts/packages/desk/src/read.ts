@@ -130,10 +130,10 @@ export async function itemRow(r: Repo, e: Entry): Promise<Api.ItemRow> {
 
 /**
  * The fields this service adds to an item's row from core's entry
- * (desk/src/served.ts), so the clients read them instead of deriving them.
+ * (desk/src/api/ItemRow.ts), so the clients read them instead of deriving them.
  */
-function served(r: Repo, e: Entry, facts: Facts | undefined): Api.ItemRowServed {
-  const condition = (c: Condition): Api.ServedCondition => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })
+function served(r: Repo, e: Entry, facts: Facts | undefined): Pick<Api.ItemRow, "started" | "waits_on_human" | "ended" | "next" | "decisions" | "proposal"> {
+  const condition = (c: Condition): Api.Condition => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })
   const proposedOn = e.proposed ? facts?.proposed?.on : undefined
   const reason = facts && e.status === "open" ? unmet("start", facts).find((c) => c.kind === "refused" && c.reason === "proposed")?.message : undefined
   return {
@@ -633,6 +633,8 @@ export async function missionPage(r: Repo, id: string): Promise<Api.MissionPage 
     threads,
     t3: T3_OFF,
     fetched: NO_FETCH,
+    // Set by the server, which knows whether it can publish a go-ahead.
+    can_authorize: false,
   }
 }
 
@@ -655,7 +657,7 @@ export async function itemPage(r: Repo, id: string): Promise<Api.ItemPage | unde
     mission: item.mission,
     blocked_by: [...item.blockedBy],
     implementers: [...item.implementers],
-    ready: null,
+    ready: item.ready && { by: item.ready.by, at: item.ready.at },
     trivial: item.trivial,
     caused_by: item.causedBy,
     created_at: item.createdAt,
@@ -685,6 +687,8 @@ export async function itemPage(r: Repo, id: string): Promise<Api.ItemPage | unde
     t3: T3_OFF,
     fetched: NO_FETCH,
     pull_request: null,
+    // Set by the server, which knows whether it can publish an answer.
+    can_answer: false,
   }
 }
 

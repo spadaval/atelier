@@ -23,7 +23,7 @@ import { bounded, type ForgeWrites } from "./forge.ts"
 const GIT_LIMIT = 120_000
 
 /** A request the Desk's app sends to `POST /api/action`. */
-export type ActionBody = Api.ActionRequest | ({ action: "authorize" } & Api.AuthorizeAction) | ({ action: "answer" } & Api.AnswerAction)
+export type ActionBody = Api.ActionRequest
 
 /** What an action answers: the app's `ActionResponse`, and on a refusal core's conditions, whole. */
 export type ActionAnswer = Api.ActionResponse | (Extract<Api.ActionResponse, { result: "refused" }> & { conditions: readonly Condition[] })

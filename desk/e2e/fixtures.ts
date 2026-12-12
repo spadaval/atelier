@@ -42,7 +42,7 @@ const commit = "2116defdde63afdadad2dddead0945cb50c21c42";
 export const now = Date.parse("2026-11-13T15:00:00Z");
 /** The time `seconds` before `now`, as RFC 3339. */
 const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();
-const at = "2026-11-11T03:50:46+00:00";
+const at = "2026-11-11T03:50:46Z";
 /** T3 Code read 4 seconds ago. */
 const t3: T3State = { reachable: true, age_seconds: 4, error: null };
 /** T3 Code never read: these pages say threads are unavailable. */
@@ -116,8 +116,25 @@ const z4crAgents: Agent[] = [
   { identity: "planner-thread", role: "planner", item: null, thread: null },
 ];
 
+/**
+ * An item's row. The model's facts the service reads from core (`started`,
+ * `waits_on_human`, `ended`, `next`, `decisions`) follow from the rest
+ * unless `more` gives them: an open item that cannot start has a `start`
+ * whose unmet conditions are its `cannot_start` lines, and a needs-human
+ * item that is not finished owes the human a decision.
+ */
 function row(id: string, title: string, status: ItemRow["status"], more: Partial<ItemRow> = {}): ItemRow {
+  const needsHuman = more.needs_human ?? false;
+  const finished = status === "done" || status === "dropped";
+  const cannot = more.cannot_start ?? [];
+  const unmet = cannot.map((message) => ({ kind: "blocked", resolver: "blocker" as const, decision: false, message }));
   return {
+    started: ["building", "in_review", "changes_requested", "approved"].includes(status),
+    waits_on_human: needsHuman && !finished,
+    ended: status === "done" ? { how: "merged", commit, branch: id } : null,
+    next: status === "open" && !needsHuman ? { action: "start", command: `atelier start ${id}`, unmet: more.startable ? [] : unmet } : null,
+    decisions: needsHuman && !finished ? [{ by: "human", kind: "question", message: `${id} waits on your answer.` }] : [],
+    proposal: null,
     id,
     title,
     status,
@@ -155,6 +172,7 @@ function mission(id: string, title: string, state: MissionRow["state"], items: I
     lead: null,
     created_at: at,
     in_progress: state === "open" && items.some((i) => ["building", "in_review", "changes_requested", "approved"].includes(i.status)),
+    begun: state !== "proposed" && items.some((i) => i.status !== "open" && i.status !== "dropped"),
     counts: counts(items),
     waiting: items.filter((i) => i.needs_human).map((i) => i.id),
     branch: state === "proposed" ? `origin/${id}` : null,
@@ -171,7 +189,11 @@ export const z4crItems: ItemRow[] = [
   row("atelier-e05n", "Show the agents working on a mission and its items", "open", { priority: "medium", startable: true }),
   row("atelier-h3hl", "Let the human start a planning session from a page", "open", { priority: "medium", startable: true }),
   row("atelier-va99", "Install the Desk as a service on this host, on converted clones", "open", { priority: "medium", startable: true }),
-  row("atelier-qxmr", "Point the Desk at the live repositories after this host's cutover", "open", { priority: "low", branch: { merged: false, name: "origin/backlog/desk-cutover" } }),
+  row("atelier-qxmr", "Point the Desk at the live repositories after this host's cutover", "open", {
+    priority: "low",
+    branch: { merged: false, name: "origin/backlog/desk-cutover" },
+    proposal: { branch: "origin/backlog/desk-cutover", reason: "origin/backlog/desk-cutover merges" },
+  }),
   row("atelier-psjw", "Move the actions and repository access into atelier-core", "open", {
     blockers: [{ id: "atelier-uwxy", status: "building" }],
     waiting_on: ["atelier-uwxy"],
@@ -210,6 +232,7 @@ export const z4cr: MissionPage = {
   round: { round: 2, reviews: [{ name: "plan-r2", reviewer: "codex-reviewer-2", model: "gpt-6.1-sol", verdict: "approve" }] },
   stop_on: null,
   can_stop: false,
+  can_authorize: false,
   stop_commands: stopCommands("atelier-z4cr"),
   fetched,
   documents: [
@@ -221,7 +244,7 @@ export const z4cr: MissionPage = {
   t3,
   // An amendment of the agreed plan, on a backlog branch: its one review is in, and one finding has no answer.
   plan_changes: [
-    {
+    owed({
       branch: "origin/backlog/amend-z4cr",
       amendment: true,
       round: 3,
@@ -236,7 +259,7 @@ export const z4cr: MissionPage = {
       unanswered: [{ name: "3-am3d.3", title: "Say who runs the cutover" }],
       changed: ["its Scope"],
       ready: false,
-    },
+    }),
   ],
   plan_reviews: [
     {
@@ -342,8 +365,23 @@ export const z4cr: MissionPage = {
   ],
 };
 
+/**
+ * A plan change's standing with what the service reads from core: the
+ * branch's `head`, a go-ahead from the human that covers the plan as it
+ * stands, and a requirement for each review and answer the counts say are
+ * missing.
+ */
+function owed(s: Omit<PlanStanding, "head" | "go_ahead" | "requirements">): PlanStanding {
+  const requirements: PlanStanding["requirements"] = [
+    ...(s.counted < s.required ? [{ kind: "refused", resolver: "reviewer" as const, decision: false, message: `It needs ${s.required - s.counted} more independent review.`, reason: "too few plan reviews" }] : []),
+    ...s.unanswered.map((f) => ({ kind: "refused", resolver: "planner" as const, decision: false, message: `Finding ${f.name} has no answer.`, reason: "plan finding unanswered" })),
+  ];
+  const head = "295a000000000000000000000000000000000000";
+  return { ...s, head, go_ahead: { state: "covered", covers: ["Why", "Outcome", "Scope"], covering: { from: "ada", commit: head, relayed_by: null, at, direction: "Go ahead." } }, requirements };
+}
+
 /** atelier-295u's first round: both verdicts count, one finding is fixed and one waits for its planner's answer. */
-const round295u: PlanStanding = {
+const round295u: PlanStanding = owed({
   branch: "origin/atelier-295u",
   amendment: false,
   round: 1,
@@ -358,13 +396,13 @@ const round295u: PlanStanding = {
   unanswered: [{ name: "1-bbbb.2", title: "The checklist has no owner" }],
   changed: [],
   ready: false,
-};
+});
 /** A plan no reviewer has read, and an amendment whose one review is in with nothing to answer. */
-const unreviewed = (branch: string): PlanStanding => ({ ...round295u, branch, reviews: [], counted: 0, fixed: 0, unanswered: [] });
+const unreviewed = (branch: string): PlanStanding => owed({ ...round295u, branch, reviews: [], counted: 0, fixed: 0, unanswered: [] });
 /** A first round split between approve and changes, with every finding answered: it can merge. */
-const readySplit: PlanStanding = { ...round295u, branch: "origin/atelier-pr0x", fixed: 1, declined: [{ name: "1-bbbb.2", title: "The checklist has no owner", reason: "The lead owns it" }], unanswered: [], ready: true };
+const readySplit: PlanStanding = owed({ ...round295u, branch: "origin/atelier-pr0x", fixed: 1, declined: [{ name: "1-bbbb.2", title: "The checklist has no owner", reason: "The lead owns it" }], unanswered: [], ready: true });
 /** A change to an agreed plan on a started item's branch: reviewed, and refused by `merge` there all the same. */
-const onItemBranch: PlanStanding = {
+const onItemBranch: PlanStanding = owed({
   ...unreviewed("origin/atelier-u1ko"),
   amendment: true,
   round: 2,
@@ -372,8 +410,8 @@ const onItemBranch: PlanStanding = {
   required: 1,
   reviews: [{ name: "2-u1ko", reviewer: "codex-reviewer", verdict: "approve", not_counted: null }],
   refused: "It is on the branch of item atelier-u1ko, and an item's branch changes no plan: `atelier merge` refuses it there, whatever its reviews. An amendment goes on a backlog branch.",
-};
-const amendment: PlanStanding = { ...unreviewed("origin/atelier-g6rp"), amendment: true, counted: 1, required: 1, ready: true, reviews: [{ name: "4-g6rp", reviewer: "codex-reviewer", verdict: "approve", not_counted: null }], round: 4 };
+});
+const amendment: PlanStanding = owed({ ...unreviewed("origin/atelier-g6rp"), amendment: true, counted: 1, required: 1, ready: true, reviews: [{ name: "4-g6rp", reviewer: "codex-reviewer", verdict: "approve", not_counted: null }], round: 4 });
 
 /** atelier-295u's plan: proposed on its branch, with a pull request and a split first round. */
 export const planPr = { number: 412, url: "https://github.com/spadaval/atelier/pull/412", state: "OPEN" };
@@ -414,6 +452,7 @@ for (const [id, title, state, items, more] of otherMissions) {
         : null,
     stop_on: state === "stop_pending" ? "origin/backlog/stop-atelier-st0p" : null,
     can_stop: proposed,
+    can_authorize: false,
     stop_commands: state === "open" ? stopCommands(id) : [],
     fetched,
     documents: [],
@@ -473,6 +512,7 @@ function itemPage(r: ItemRow, more: Partial<ItemPage>): ItemPage {
     t3,
     fetched,
     pull_request: null,
+    can_answer: false,
     ...more,
   };
 }
@@ -879,6 +919,7 @@ export class World {
   }
 
   private action(request: ActionRequest): ActionResponse {
+    if (request.action !== "stop") return answers.stopRefused;
     if (request.id === "atelier-pr0x") {
       // Pushed, and its pull request is still open.
       const page = this.missionPages["atelier-pr0x"];
