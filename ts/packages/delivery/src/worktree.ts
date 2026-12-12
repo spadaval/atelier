@@ -14,11 +14,28 @@ import { Catalog, type Problem, type Read, byFile, isDescriptor, scan } from "./
 const NOT_A_FILE = "the descriptor is not a regular file"
 const UNNAMED = "the descriptor's path is not UTF-8, so no component can be read from it: rename its directory"
 
-/** The paths of a NUL-separated listing that are UTF-8, and a problem for each descriptor among the rest. */
-function listed(bytes: Uint8Array): { files: Set<string>; unnamed: Problem[] } {
+/** The entries of a NUL-separated listing, each as its bytes, so two names are compared before either is decoded for display. */
+function rawEntries(bytes: Uint8Array): Uint8Array[] {
+  const out: Uint8Array[] = []
+  let start = 0
+  for (let i = 0; i <= bytes.length; i++) {
+    if (i < bytes.length && bytes[i] !== 0) continue
+    if (i > start) out.push(bytes.subarray(start, i))
+    start = i + 1
+  }
+  return out
+}
+
+/** A lossless key for a path's bytes. */
+const key = (name: Uint8Array) => Buffer.from(name).toString("latin1")
+
+/** The paths among `names` that are UTF-8, and a problem for each descriptor among the rest. */
+function listed(names: readonly Uint8Array[]): { files: Set<string>; unnamed: Problem[] } {
   const files = new Set<string>()
   const unnamed: Problem[] = []
-  for (const name of pathNames(bytes)) {
+  for (const raw of names) {
+    const [name] = pathNames(raw)
+    if (!name) continue
     if (name.utf8) files.add(name.path)
     else if (isDescriptor(name.path)) unnamed.push({ file: name.path, field: "", message: UNNAMED })
   }
@@ -31,7 +48,12 @@ function together(scanned: Catalog | Problem[], unnamed: readonly Problem[]): Ca
   return byFile([...unnamed, ...(scanned instanceof Catalog ? [] : scanned)])
 }
 
-/** The root of the checkout `git` runs in, where `ls-files` names paths from. */
+// Every listing runs where the caller runs, never from the root, so a
+// relative `GIT_INDEX_FILE` names the index it named for the caller; the
+// `:/` pathspec and `--full-name` list the whole checkout from its root.
+const WHOLE = ["--full-name", "--", ":/"]
+
+/** The root of the checkout `git` runs in, where `ls-files --full-name` names paths from. */
 function toplevel(git: Git): Effect.Effect<string, GitError> {
   return git.text(["rev-parse", "--show-toplevel"]).pipe(Effect.map((t) => t.trim()))
 }
@@ -45,11 +67,10 @@ function toplevel(git: Git): Effect.Effect<string, GitError> {
 export function catalogInCheckout(git: Git): Effect.Effect<Catalog | Problem[], GitError> {
   return Effect.gen(function* () {
     const root = yield* toplevel(git)
-    const at = new Git(root)
-    const all = listed(yield* at.run(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]))
-    const deleted = new Set(pathNames(yield* at.run(["ls-files", "-z", "--deleted"])).map((p) => p.path))
-    const files = new Set([...all.files].filter((p) => !deleted.has(p)))
-    const unnamed = all.unnamed.filter((p) => !deleted.has(p.file))
+    // Tracked and deleted is subtracted by its bytes, before any name is decoded or escaped.
+    const deleted = new Set(rawEntries(yield* git.run(["ls-files", "-z", "--deleted", ...WHOLE])).map(key))
+    const present = rawEntries(yield* git.run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", ...WHOLE])).filter((n) => !deleted.has(key(n)))
+    const { files, unnamed } = listed(present)
     const read = (path: string): Read => {
       const full = join(root, path)
       try {
@@ -73,8 +94,7 @@ export function catalogInCheckout(git: Git): Effect.Effect<Catalog | Problem[], 
  */
 export function catalogInIndex(git: Git): Effect.Effect<Catalog | Problem[], GitError> {
   return Effect.gen(function* () {
-    const at = new Git(yield* toplevel(git))
-    const listing = yield* at.run(["ls-files", "-z", "--cached", "--stage"])
+    const listing = yield* git.run(["ls-files", "-z", "--cached", "--stage", ...WHOLE])
     // Each entry is `<mode> <object> <stage>\t<path>`; an unmerged path has an entry for each stage.
     const entries = new Map<string, { mode: string; oid: string; stage: string }[]>()
     const unnamed: Problem[] = []
@@ -101,7 +121,7 @@ export function catalogInIndex(git: Git): Effect.Effect<Catalog | Problem[], Git
       const [only] = staged
       if (staged.length !== 1 || only!.stage !== "0") contents.set(path, { problem: "the descriptor is unmerged in the index: resolve its conflict and stage it" })
       else if (only!.mode !== "100644" && only!.mode !== "100755") contents.set(path, { problem: NOT_A_FILE })
-      else contents.set(path, { bytes: yield* at.run(["cat-file", "blob", only!.oid]) })
+      else contents.set(path, { bytes: yield* git.run(["cat-file", "blob", only!.oid]) })
     }
     return together(
       scan(new Set(entries.keys()), (p) => contents.get(p)!),

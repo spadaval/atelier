@@ -6,7 +6,7 @@
 // compared with what `merge` then runs.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { mkdirSync, symlinkSync } from "node:fs"
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { claim, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { merge } from "@atelier/delivery"
@@ -130,6 +130,44 @@ describe("check reads the checkout's descriptors, check --staged the index's, ch
     const problems: { file: string; message: string }[] = JSON.parse(c.out).descriptors.problems
     expect(problems.map((p) => p.file)).toEqual(["docs/atelier-component.toml", "link/atelier-component.toml"])
     expect(problems[1]!.message).toBe("the descriptor is not a regular file")
+  })
+
+  test("check --staged reads the index a relative GIT_INDEX_FILE names as Git itself resolves it, from the root or a subdirectory (1-9rjb.1)", async () => {
+    const f = base()
+    f.write("api/atelier-component.toml", descriptor("Bad"))
+    f.git("add", "api")
+    const saved = process.env.GIT_INDEX_FILE
+    const gitLists = (dir: string) => Bun.spawnSync(["git", "ls-files", "--full-name", "--", ":/api"], { cwd: dir, env: { ...process.env } }).stdout.toString().trim()
+    try {
+      // Git resolves a relative GIT_INDEX_FILE from the checkout's root, wherever it runs, so `.git/index` names the index from api/ too.
+      for (const [dir, index] of [[f.dir, ".git/index"], [join(f.dir, "api"), ".git/index"], [join(f.dir, "api"), "../.git/index"]] as const) {
+        process.env.GIT_INDEX_FILE = index
+        const c = await cliIn(dir, "check", "--staged")
+        const listed = gitLists(dir).includes("api/atelier-component.toml")
+        // Whatever index Git reads there is the one validated: the broken descriptor fails exactly where Git lists it.
+        expect([dir, index, c.code]).toEqual([dir, index, listed ? 1 : 0])
+        if (listed) expect(c.out).toContain("api/atelier-component.toml: name:")
+      }
+      process.env.GIT_INDEX_FILE = ".git/index"
+      expect((await cliIn(join(f.dir, "api"), "check", "--staged")).code).toBe(1)
+    } finally {
+      if (saved === undefined) delete process.env.GIT_INDEX_FILE
+      else process.env.GIT_INDEX_FILE = saved
+    }
+  })
+
+  test("a deleted path whose name reads like a non-UTF-8 one hides no descriptor (1-9rjb.2)", async () => {
+    const f = base()
+    // Literal backslash, x, f, f: the escaped display of the byte 0xff.
+    f.write("bad-\\xff/atelier-component.toml", descriptor("bad"))
+    f.commit("Add bad")
+    rmSync(join(f.dir, "bad-\\xff"), { recursive: true })
+    const odd = Buffer.concat([Buffer.from(f.dir + "/bad-"), Buffer.from([0xff])])
+    mkdirSync(odd)
+    writeFileSync(Buffer.concat([odd, Buffer.from("/atelier-component.toml")]), "not toml")
+    const c = await cli(f, "check")
+    expect(c.code).toBe(1)
+    expect(c.out).toContain("bad-\\xff/atelier-component.toml: the descriptor's path is not UTF-8, so no component can be read from it: rename its directory")
   })
 
   test("check --staged refuses --at, since it reads the index", async () => {
