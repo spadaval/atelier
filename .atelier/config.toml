@@ -2,11 +2,30 @@ schema_version = 3
 slug = "atelier"
 base_branch = "master"
 
+# The Cargo checks stay until the Rust workspace is removed (atelier-k2if).
+# They fail in a tree without Cargo.toml, so they are dropped in a merge of
+# their own, while the workspace is still there, before the merge that
+# removes it.
 [[merge_check]]
 run = "cargo fmt -- --check"
 
 [[merge_check]]
 run = "cargo metadata --locked --format-version 1 > /dev/null"
+
+# The TypeScript replacement in ts/ (mission atelier-lbf7): its lockfile
+# agrees with its manifests, and it typechecks. Each installs from ts/bun.lock
+# itself, since the merged tree has no node_modules, and needs no network
+# once Bun's cache holds the locked packages. The installed atelier 0.10.0
+# reads only `run` here, so they change directory themselves and run on
+# every item's merge, which takes about two seconds. ts/ also typechecks the
+# Desk's API types in desk/src/api/.
+# ts/packages/delivery/test/repository-checks.test.ts runs them.
+[[merge_check]]
+# A frozen install with no lockfile at all passes, so the first asks for it.
+run = "cd ts && test -f bun.lock && bun install --frozen-lockfile"
+
+[[merge_check]]
+run = "cd ts && bun install --frozen-lockfile && bun run typecheck"
 
 [forge]
 provider = "github"
