@@ -66,3 +66,8 @@ All still run against a live Rust tool when `ATELIER_BASELINE` names one; CI set
 - Rollback: `git revert` of this merge restores the workspace. To check that records the Bun tool writes still read in 0.10.0, run the retired tests with `ATELIER_BASELINE="$(command -v atelier)"` on a host that still has it (`ts/parity/README.md`).
 - The cutover kit and any Rust install from source must run from 694df136d (above). The installed 0.10.0 can still merge: it reads only `run` merge checks, and none needs Cargo.
 - Upgrade notes: the repository no longer holds the Rust source, and CI no longer uploads an `atelier-baseline` artifact.
+
+### Responses
+
+- 1-x8nf.1: fixed in 435519c7e2f9c3240fa548e6aa7ec2a793d9c06c
+- 1-x8nf.2: fixed in 435519c7e2f9c3240fa548e6aa7ec2a793d9c06c
