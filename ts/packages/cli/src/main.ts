@@ -11,6 +11,7 @@ import {
   type Answer,
   type Condition,
   type Done,
+  type Fields,
   type MissionView,
   type NewItem,
   type Orientation,
@@ -48,7 +49,7 @@ import {
   verdict,
 } from "@atelier/core"
 import type { Forge } from "@atelier/core"
-import { NotYet, merge, pullRequestText, share } from "@atelier/delivery"
+import { NotYet, type PublishCommand, Unfinished, merge, publish, pullRequestText, share } from "@atelier/delivery"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
@@ -97,6 +98,11 @@ Delivering:
   merge [<BRANCH>]               land an item's, mission's or backlog branch (the checkout's by default) once its
                                  gate holds and the base's checks pass on the merged tree: with a forge, by the
                                  forge's merge of its pull request once CI passes on its head (exit 3: not yet)
+  publish lead <MISSION> | publish set <ID> [set's flags] | publish drop <ID> --reason "<why>" | publish close <ID> "<result>"
+                                 write one record change on a backlog branch of its own, in a private checkout,
+                                 and merge it as merge does
+  publish [--resume <BRANCH>]    commit the records a backlog branch's checkout holds and merge it; or finish a
+                                 publish that stopped, reading again where its branch is
 
 ${WORKFLOW_HELP}
 
@@ -120,7 +126,7 @@ export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
 const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns"]
-const DELIVERY = ["merge"]
+const DELIVERY = ["merge", "publish"]
 /** Every command `atelier-next` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY]
 
@@ -173,6 +179,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             "caused-by": { type: "string" },
             reason: { type: "string" },
             top: { type: "string" },
+            resume: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
@@ -203,6 +210,37 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
       if (e instanceof NotYet) return { out: print({ notYet: e.action, conditions: e.conditions }, () => e.message), code: 3 }
       if (e instanceof Error && (e as { _tag?: string })._tag === "Locked") return { out: print({ refused: "merge", locked: e.message }, () => `\`merge\` refused; nothing changed.\n- ${e.message}`), code: 3 }
+      return yield* Effect.fail(e)
+    }
+    if (command === "publish") {
+      const list = (x: string) => x.split(",").map((y) => y.trim()).filter(Boolean)
+      let c: PublishCommand | undefined
+      const [sub, id, ...rest] = args
+      if (sub === undefined) c = undefined
+      else if (id === undefined) return yield* Effect.fail(new UsageError(HELP))
+      else if (sub === "lead" && !rest.length) c = { kind: "lead", id }
+      else if (sub === "set" && !rest.length) c = { kind: "set", id, fields: fieldsOf(values, list) }
+      else if (sub === "drop" && !rest.length) {
+        if (values.reason === undefined) return yield* Effect.fail(new UsageError("drop gives its reason with --reason \"<why>\", on one line"))
+        c = { kind: "drop", id, reason: values.reason }
+      } else if (sub === "close" && rest.length <= 1) c = { kind: "close", id, ...(rest[0] !== undefined ? { result: rest[0] } : {}) }
+      else return yield* Effect.fail(new UsageError(HELP))
+      if (values.branch !== undefined) return yield* Effect.fail(new UsageError("publish makes its own branch, or names one with --resume: --branch does not apply"))
+      const r = yield* Effect.result(
+        publish(values.repo, caller, { ...(c ? { command: c } : {}), ...(values.resume ? { resume: values.resume } : {}), skip: env[SKIP_VARIABLE], env, ...(deps.forge ? { forge: deps.forge } : {}), ...(values.json ? {} : { say: (line: string) => process.stderr.write(line + "\n") }) }),
+      )
+      if (r._tag === "Success") {
+        const p = r.success
+        const o = p.merged?.overridden
+        return { out: print(p, () => [p.said, o ? `Passed by ${o.by}'s override, which the merge commit records:\n${skipped(o)}` : "", ...p.cleanup].filter(Boolean).join("\n")), code: 0 }
+      }
+      const e = r.failure
+      const stopped = e instanceof Unfinished ? e.stopped : e
+      const resume = e instanceof Unfinished ? { branch: e.branch, checkout: e.checkout } : {}
+      const notYet = stopped instanceof NotYet || (stopped instanceof Error && (stopped as { _tag?: string })._tag === "Locked")
+      const text = e instanceof Error && (e as { _tag?: string })._tag === "Locked" ? `\`publish\` refused; nothing changed.\n- ${e.message}` : (e as Error).message
+      if (stopped instanceof Refused || stopped instanceof NotYet || stopped instanceof WriteRefused || notYet)
+        return { out: print({ refused: "publish", ...("conditions" in stopped ? { conditions: stopped.conditions } : { message: (stopped as Error).message }), ...resume }, () => text), code: notYet ? 3 : 1 }
       return yield* Effect.fail(e)
     }
     const s: Session = yield* openSession(values.repo, caller, { skip: env[SKIP_VARIABLE] })
@@ -317,19 +355,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       case "set": {
         yield* usage(1)
         const list = (x: string) => x.split(",").map((y) => y.trim()).filter(Boolean)
-        op = set(
-          s,
-          args[0]!,
-          {
-            ...(values.title !== undefined ? { title: values.title } : {}),
-            ...(values.priority !== undefined ? { priority: values.priority } : {}),
-            ...(values.labels !== undefined ? { labels: list(values.labels) } : {}),
-            ...(values.mission !== undefined ? { mission: values.mission.trim() || null } : {}),
-            ...(values["blocked-by"] !== undefined ? { blockedBy: list(values["blocked-by"]) } : {}),
-            ...(values["caused-by"] !== undefined ? { causedBy: values["caused-by"].trim() || null } : {}),
-          },
-          values.branch,
-        )
+        op = set(s, args[0]!, fieldsOf(values, list), values.branch)
         break
       }
       case "rule": {
@@ -385,6 +411,19 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     if (e instanceof WriteRefused) return { out: print({ refused: command, write: e.reason, message: e.message }, () => `\`${command}\` refused; nothing changed.\n- ${e.message}`), code: 1 }
     return yield* Effect.fail(e)
   })
+}
+
+/** `set`'s fields from its flags; an empty value clears a list or an optional field. */
+function fieldsOf(values: Record<string, string | boolean | undefined>, list: (x: string) => string[]): Fields {
+  const str = (k: string) => (typeof values[k] === "string" ? (values[k] as string) : undefined)
+  return {
+    ...(str("title") !== undefined ? { title: str("title")! } : {}),
+    ...(str("priority") !== undefined ? { priority: str("priority")! } : {}),
+    ...(str("labels") !== undefined ? { labels: list(str("labels")!) } : {}),
+    ...(str("mission") !== undefined ? { mission: str("mission")!.trim() || null } : {}),
+    ...(str("blocked-by") !== undefined ? { blockedBy: list(str("blocked-by")!) } : {}),
+    ...(str("caused-by") !== undefined ? { causedBy: str("caused-by")!.trim() || null } : {}),
+  }
 }
 
 /** The seats `status` names for the caller, each with its record; `unassigned` when it holds none. */
