@@ -662,6 +662,16 @@ describe("round 3 review of atelier-svrd", () => {
     }
   })
 
+  test("7: first-time trust refuses a base whose own configuration does not parse, and writes nothing", async () => {
+    const r = repo({ anchor: "none" })
+    r.f.git("checkout", "-q", "master")
+    r.f.write(".atelier/config.toml", "not = [valid\n")
+    r.f.commit("Break the base's configuration")
+    r.f.git("checkout", "-q", "t-a1")
+    expect((await r.sh(REV, "trust")).code).not.toBe(0)
+    for (const key of ["atelier.base", "atelier.trust"]) expect(Bun.spawnSync(["git", "config", "--local", "--get", key], { cwd: r.f.dir }).exitCode).toBe(1)
+  })
+
   test("6: when only the checkout names the base, guide says its guidance is not trusted policy", async () => {
     const r = repo({ anchor: "none" })
     const g = await r.sh(REV, "guide")
