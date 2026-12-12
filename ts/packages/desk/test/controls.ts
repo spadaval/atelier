@@ -30,7 +30,7 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a go-ahead's commit", "src/act.ts", "if (!/^[0-9a-f]{40}$/.test(commit)) return refused(", "if (false) return refused("],
   ["a go-ahead for an unknown plan", "src/act.ts", "if (!m || at.session.work.item(id)) return refused(`No plan", "if (false) return refused(`No plan"],
   ["a go-ahead only for a proposed plan", "src/act.ts", 'if (!unagreed(m) || m.dir.mission.status === "dropped")\n    return refused(', "if (false)\n    return refused("],
-  ["a go-ahead from a caller who reviewed the plan", "src/act.ts", "if (m.dir.reviews.some((r) => r.review.reviewers.includes(at.caller)))", "if (false)"],
+  ["a go-ahead from a caller who reviewed the plan, as the forge has it", "src/act.ts", "  if (fresh) return fresh\n", ""],
   ["a go-ahead for the plan commit read", "src/act.ts", "  if (tip !== commit)\n", "  if (false)\n"],
   ["a plan merged since the fetch, on a go-ahead", "src/act.ts", "if (!there || !unagreed(there)) return refused(", "if (false) return refused("],
   ["core's refusal passed through", "src/act.ts", "if (error instanceof Refused) return refused(", "if (false) return refused("],

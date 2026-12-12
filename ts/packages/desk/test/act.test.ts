@@ -10,7 +10,7 @@ import { Effect } from "effect"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, reviewText } from "../../core/test/fixture.ts"
 import { cloneDir } from "../src/act.ts"
 import { parseConfig } from "../src/config.ts"
 import type { Forge, ForgeWrites } from "../src/forge.ts"
@@ -264,6 +264,26 @@ describe("the go-ahead", () => {
     expect(r.body.result).toBe("refused")
     expect(r.body.text).toContain("moved since you read it")
     expect(snapshot(f, bare)).toBe(before)
+  })
+
+  test("a go-ahead by a caller whose review is only on the forge, not yet fetched, is refused for the plan as the forge has it", async () => {
+    const { f, bare } = served()
+    const other = elsewhere(bare)
+    sh(other, "checkout", "-q", "t-p9")
+    const review = join(other, ".atelier/missions/t-p9/reviews/1-adav.md")
+    Bun.spawnSync(["mkdir", "-p", join(other, ".atelier/missions/t-p9/reviews")])
+    await Bun.write(review, reviewText({ round: 1, reviewer: "ada", verdict: "approve" }))
+    sh(other, "add", "-A")
+    sh(other, "commit", "-q", "-m", "ada reviews t-p9")
+    sh(other, "push", "-q", "origin", "t-p9")
+    const current = sh(other, "rev-parse", "HEAD")
+    const { d } = desk(f.dir, { caller: "ada" })
+    const before = snapshot(f, bare)
+    const r = await post(d, { action: "authorize", repo: basename(f.dir), id: "t-p9", commit: current, direction: "Yes." })
+    expect(r.body.result).toBe("refused")
+    expect(r.body.text).toContain("ada reviewed t-p9's plan")
+    expect(snapshot(f, bare)).toBe(before)
+    expect(missionOn(bare, "t-p9", "t-p9")).not.toContain("Go-ahead")
   })
 
   test("a go-ahead the forge moved past after the page was read, between the fetch and the write, is refused by the push", async () => {

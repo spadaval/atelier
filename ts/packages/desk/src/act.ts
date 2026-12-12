@@ -220,8 +220,6 @@ export async function authorize(at: Acting, id: string, commit: string, directio
   if (!m || at.session.work.item(id)) return refused(`No plan ${id} is found on the base or on a branch. Nothing changed.`)
   if (!unagreed(m) || m.dir.mission.status === "dropped")
     return refused(`Mission ${id} is not a proposed plan, so the Desk records no go-ahead for it. Nothing changed.`, m.dir.mission.status === "open" ? "A change to an agreed plan is an amendment, authorized with atelier authorize --branch in a checkout." : null)
-  if (m.dir.reviews.some((r) => r.review.reviewers.includes(at.caller)))
-    return refused(`${at.caller} reviewed ${id}'s plan, so this Desk, acting as ${at.caller}, cannot also record the go-ahead for it. Nothing changed.`)
   const remote = at.remote
   if (!remote) return refused(`This repository names no forge remote, so the Desk cannot publish a go-ahead for ${id}. Nothing changed.`, `In a checkout of the repository: atelier authorize ${id} --from <you> --direction "<words>".`)
   const blocked = unpublished(at)
@@ -243,6 +241,9 @@ export async function authorize(at: Acting, id: string, commit: string, directio
   const s = opened.value
   const there = s.work.mission(id)
   if (!there || !unagreed(there)) return refused(`Mission ${id} merged since this Desk last fetched, so it is no longer a proposed plan. Nothing changed.`, "Read the page again.")
+  // Core acts as `human` and checks that identity; the configured caller is this Desk's to check, on the plan the go-ahead covers.
+  const fresh = reviewedBy(at.caller, id, there)
+  if (fresh) return fresh
   const recorded = await run(recordGoAhead(s, { mission: id, from: at.caller, direction }))
   if (!recorded.ok) return answerFor(recorded.error)
   const answer = await publish(at, clone, remote, recorded.value, null)
@@ -251,6 +252,12 @@ export async function authorize(at: Acting, id: string, commit: string, directio
   const after = await run(openSession(clone, HUMAN).pipe(Effect.flatMap((x) => authorizePlan(x, id))))
   const owed = after.ok ? after.value.conditions.map((c) => `- ${c.message}`) : []
   return { ...answer, text: answer.text + (owed.length ? `Still owed before it can merge:\n${owed.join("\n")}\n` : "Nothing else is owed: the plan is authorized.\n") }
+}
+
+/** A refusal when `caller` reviewed mission `m`'s plan, which a go-ahead it records would then cover. */
+function reviewedBy(caller: string, id: string, m: { readonly dir: { readonly reviews: readonly { readonly review: { readonly reviewers: readonly string[] } }[] } }): ActionAnswer | null {
+  if (!m.dir.reviews.some((r) => r.review.reviewers.includes(caller))) return null
+  return refused(`${caller} reviewed ${id}'s plan, so this Desk, acting as ${caller}, cannot also record the go-ahead for it. Nothing changed.`)
 }
 
 /** Pushes the branch core wrote, closes its pull request when `close` gives the comment, and says what happened. */
