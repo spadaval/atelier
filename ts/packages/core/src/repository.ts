@@ -35,7 +35,7 @@ function problemOf(e: unknown, file: string): Problem {
 }
 
 /** Builds the records of `blobs`, keeping each one that reads and a problem for each that does not. */
-function assemble(commit: string, blobs: readonly { path: string; text: string }[]): Snapshot {
+function assemble(commit: string, blobs: readonly { path: string; text: string }[], conditionalUnread = true): Snapshot {
   const groups = new Map<string, { kind: Kind; id: string; main?: { path: string; text: string }; reviews: { path: string; stem: string; text: string }[] }>()
   for (const blob of blobs) {
     const m = RECORD.exec(blob.path)
@@ -76,7 +76,7 @@ function assemble(commit: string, blobs: readonly { path: string; text: string }
         if (mission.id !== group.id)
           throw new RecordProblem({ file: path, field: "id", message: `\`${mission.id}\` is not its directory's name, ${group.id}` })
         // As Rust's validate.rs: only an item's review is conditional.
-        const conditional = reviews.find((r) => r.review.verdict === "conditional")
+        const conditional = conditionalUnread && reviews.find((r) => r.review.verdict === "conditional")
         if (conditional)
           throw new RecordProblem({ file: conditional.path, field: "verdict", message: "conditional, which only an item's review gives: a plan review approves or asks for changes" })
         missions.set(group.id, { path, mission, reviews })
@@ -92,6 +92,16 @@ function assemble(commit: string, blobs: readonly { path: string; text: string }
 export function readAt(git: Git, commit: string, only?: { kind: Kind; id: string }): Effect.Effect<Snapshot, GitError> {
   const paths = only ? [`.atelier/${only.kind}/${only.id}`] : [".atelier/items", ".atelier/missions"]
   return git.blobs(commit, paths, (p) => RECORD.test(p)).pipe(Effect.map((blobs) => assemble(commit, blobs)))
+}
+
+/**
+ * The records at `commit` as `validate` judges them: as `readAt` reads
+ * them, except that a mission with a conditional plan review is kept, as
+ * the Rust tool keeps it, so that `validate` reports the review and still
+ * judges the mission.
+ */
+export function readForValidation(git: Git, commit: string): Effect.Effect<Snapshot, GitError> {
+  return git.blobs(commit, [".atelier/items", ".atelier/missions"], (p) => RECORD.test(p)).pipe(Effect.map((blobs) => assemble(commit, blobs, false)))
 }
 
 // ------------------------------------------------------------ branches

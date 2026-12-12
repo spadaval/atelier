@@ -2,9 +2,9 @@
  * What is wrong with a set of records read together, as Rust's
  * `records/validate.rs` judges it: what reading one record alone cannot
  * see, such as a `blocked_by` naming no item, or a response naming no
- * finding. Reading (`readAt`) already refused what does not parse, a
- * record whose ID is not its directory's name, and a conditional plan
- * review. The pre-commit hook reports these for the records a commit
+ * finding, or a conditional plan review. Reading (`readForValidation`)
+ * already refused what does not parse and a record whose ID is not its
+ * directory's name. The pre-commit hook reports these for the records a commit
  * changes, judged against every record the index holds.
  */
 import { type Decision, type Finding, type FindingName, type Problem, type Response, findingKey, parseDecisions, parseFindings, parsePlanResponses, parseResponses } from "./records.ts"
@@ -20,6 +20,8 @@ export function validate(items: ReadonlyMap<string, ItemDir>, missions: Readonly
     const { mission } = dir
     if (section(mission.body, 2, "Outcome") === undefined) problems.push({ file: dir.path, field: "Outcome", message: "the mission has no `## Outcome` section" })
     const named = reviews(dir.reviews, [], [], problems)
+    for (const r of dir.reviews)
+      if (r.review.verdict === "conditional") problems.push({ file: r.path, field: "verdict", message: "conditional, which only an item's review gives: a plan review approves or asks for changes" })
     for (const r of parsePlanResponses(mission.body)) {
       if (r.ok && !named(r.value.finding))
         problems.push({ file: dir.path, field: "Plan responses", message: `\`${findingKey(r.value.finding)}\` names no finding of this mission's plan reviews` })

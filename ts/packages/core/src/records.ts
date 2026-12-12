@@ -303,24 +303,62 @@ export function parseReview(path: string, text: string): Review {
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
 /**
- * The source text of the value of the top-level TOML key `key`, bare or
- * quoted, as written: the lines before the first table header, outside
- * multi-line strings. Bun's TOML reader does not say whether a number was
- * written as an integer, which the Rust tool's reader requires.
+ * The source text of the value of the top-level TOML key `key`, as
+ * written. Bun's TOML reader does not say whether a number was written as
+ * an integer, which the Rust tool's reader requires. Each top-level pair is
+ * found by stepping over comments, strings of every kind, and arrays and
+ * inline tables that span lines, up to the first table header; its key, in
+ * whatever spelling (bare, quoted, escaped), is decoded by Bun's reader
+ * itself. Called only on text Bun's reader has already accepted.
  */
 function topLevelSource(text: string, key: string): string | undefined {
-  const pair = new RegExp(`^[ \\t]*(?:${key}|"${key}"|'${key}')[ \\t]*=[ \\t]*([^\\s#]+)`)
-  let open: string | undefined
-  for (const line of text.split("\n")) {
-    if (open === undefined) {
-      if (/^[ \t]*\[/.test(line)) return undefined
-      const m = pair.exec(line)
-      if (m) return m[1]
+  let i = 0
+  const n = text.length
+  // Steps over the string opening at `i`, of any of TOML's four kinds.
+  const string = () => {
+    const q = text[i]!
+    const triple = text.startsWith(q.repeat(3), i)
+    i += triple ? 3 : 1
+    while (i < n) {
+      if (q === '"' && text[i] === "\\") i += 2
+      else if (triple ? text.startsWith(q.repeat(3), i) : text[i] === q) {
+        i += triple ? 3 : 1
+        // A multi-line string may end in up to two more quotes of its own.
+        while (triple && text[i] === q) i++
+        return
+      } else i++
     }
-    for (const quote of line.match(/"""|'''/g) ?? []) {
-      if (open === undefined) open = quote
-      else if (open === quote) open = undefined
+  }
+  while (i < n) {
+    while (i < n && /[ \t\r\n]/.test(text[i]!)) i++
+    if (i >= n || text[i] === "[") return undefined
+    if (text[i] === "#") {
+      while (i < n && text[i] !== "\n") i++
+      continue
     }
+    const keyStart = i
+    while (i < n && text[i] !== "=") text[i] === '"' || text[i] === "'" ? string() : i++
+    const keyText = text.slice(keyStart, i)
+    i++
+    while (i < n && (text[i] === " " || text[i] === "\t")) i++
+    const valueStart = i
+    let depth = 0
+    let valueEnd = -1
+    while (i < n) {
+      const c = text[i]!
+      if (c === '"' || c === "'") string()
+      else if (c === "#") {
+        if (depth === 0 && valueEnd < 0) valueEnd = i
+        while (i < n && text[i] !== "\n") i++
+      } else if (c === "\n" && depth === 0) break
+      else {
+        if (c === "[" || c === "{") depth++
+        else if (c === "]" || c === "}") depth--
+        i++
+      }
+    }
+    const decoded = Bun.TOML.parse(`${keyText} = 0`) as Record<string, unknown>
+    if (Object.keys(decoded).length === 1 && decoded[key] === 0) return text.slice(valueStart, valueEnd < 0 ? i : valueEnd).trim()
   }
   return undefined
 }

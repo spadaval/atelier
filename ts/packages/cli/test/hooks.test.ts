@@ -89,6 +89,23 @@ test("a staged record is judged against the others, as Rust's validate judges it
     reset()
     f.git("clean", "-qfd")
 
+    // A conditional plan review is refused, and a mission holding one is still judged.
+    const outcome = "## Outcome\n\nDone.\n"
+    f.mission("t-m", { body: outcome })
+    f.git("add", "-A")
+    f.git("commit", "-qm", "A mission", "--no-verify")
+    f.planReview("t-m", "1-abcd", { round: 1, reviewer: "r", verdict: "conditional" })
+    f.git("add", "-A")
+    r = await hook()
+    expect(r.out).toContain(".atelier/missions/t-m/reviews/1-abcd.md: verdict: conditional, which only an item's review gives")
+    f.git("commit", "-qm", "A conditional plan review", "--no-verify")
+    f.mission("t-m", { body: "## Why\n\nBecause.\n" })
+    f.git("add", "-A")
+    r = await hook()
+    expect(r.out).toContain(".atelier/missions/t-m/mission.md: Outcome: the mission has no `## Outcome` section")
+    expect(r.out).not.toContain("1-abcd")
+    reset()
+
     // A record the commit leaves alone is not this commit's problem, even when a staged one is judged against it.
     f.item("t-a", { blocked_by: ["t-gone"] })
     f.git("add", "-A")

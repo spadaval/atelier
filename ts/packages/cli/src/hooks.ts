@@ -20,7 +20,7 @@
 // - post-checkout prints nothing and never fails; the Rust tool prints
 //   `status` on a branch switch (dropped: ts/README.md says why).
 import { Effect } from "effect"
-import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readAt, readConfig, resolveBase, validate, validateRecord } from "@atelier/core"
+import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readConfig, readForValidation, resolveBase, validate, validateRecord } from "@atelier/core"
 import { readFileSync } from "node:fs"
 import { HOOKS, hooksDir, runs } from "@atelier/delivery"
 import { join } from "node:path"
@@ -115,7 +115,7 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     // Every record the index holds, read together, so a staged record is judged against the others; only the staged records' problems are this commit's.
     const tree = yield* git.exec(["write-tree"])
     if (tree.code === 0) {
-      const snap = yield* readAt(git, decoder.decode(tree.stdout).trim())
+      const snap = yield* readForValidation(git, decoder.decode(tree.stdout).trim())
       for (const p of validate(snap.items, snap.missions)) if (staged.has(p.file)) invalid.push(`  ${p.file}: ${p.field}: ${p.message}`)
     }
     const d = yield* checkDescriptors(git, { kind: "index" })

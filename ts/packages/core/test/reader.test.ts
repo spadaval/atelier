@@ -66,6 +66,12 @@ describe("records", () => {
     // Text inside a multi-line string is no key.
     expect(parseConfig("c", config(`schema_version = 3\nbranch_prefix = """\nschema_version = 3.0\n"""\n`)).baseBranch).toBe("main")
     expect(() => parseConfig("c", config(`branch_prefix = '''\nx\n'''\n"schema_version" = 3.0\n`))).toThrow("schema version")
+    // An escaped key is the same key, and quotes in a comment open no string.
+    expect(() => parseConfig("c", config(`"\\u0073chema_version" = 3.0\n`))).toThrow("schema version")
+    expect(() => parseConfig("c", config(`# a """ in a comment\nschema_version = 3.0\n`))).toThrow("schema version")
+    expect(parseConfig("c", config(`# a """ in a comment\nschema_version = 3 # and ''' here\n`)).baseBranch).toBe("main")
+    // An escaped quote does not end a string.
+    expect(() => parseConfig("c", config(`branch_prefix = "a\\"b"\nschema_version = 3.0\n`))).toThrow("schema version")
     // The Rust tool has no default for it.
     expect(() => parseConfig("c", config(""))).toThrow()
     const item = (version: string) =>
