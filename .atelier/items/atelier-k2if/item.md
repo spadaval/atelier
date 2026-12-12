@@ -108,3 +108,7 @@ A host can now move to the Bun build with a documented path back, and the move i
 - Pi ran as its library on Node, not inside Pi. The Desk's stop was not rehearsed here, only the answer. The stop is covered by `packages/desk/test/act.test.ts`.
 - Pi needs a Node that runs TypeScript. This host's `/usr/bin/node` (22.22) is built without it, so the rehearsal uses the first `node` on the caller's PATH.
 - The rehearsal's merge check uses only `run`, which 0.10.0 needs. A project whose `config.toml` uses `name`, `cwd` or `paths` cannot roll back to 0.10.0, as `docs/upgrade.md` says.
+
+### Responses
+
+- 1-xvki.1: fixed in 57b72ffcf9221ffadb72cd0174c1cc715e6e8f3b
