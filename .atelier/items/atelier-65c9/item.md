@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-65c9
 title: Set up clones, manage worktrees and prune landed branches with the new CLI
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -46,9 +46,9 @@ Evidence, per checklist line:
 - Setup: `test/setup.test.ts` runs in a clone of a local bare remote (`test/clone.ts`). It covers the three hooks written once for every worktree, a second run that changes nothing, a non-executable hook of Atelier's, kept hooks (executable, not executable, a symbolic link), a taken `<name>.local`, a run stopped after the move, `core.hooksPath` outside the clone, the CLI's exit codes, and the harness merge (other hooks kept, an older setup's handler replaced, a new file, five unreadable shapes, a symbolic link, codex). With `ATELIER_BASELINE` set, two clones from the same start (kept hooks, an unsorted settings file with a control character and non-ASCII text) get identical bytes from the Rust `setup` and from ours. Each tool's second run on the other's output changes nothing, and the installed pre-commit hook refuses a broken record. I ran it against the installed `atelier 0.10.0`; CI runs it against the build from the same commit.
 - Prune: `test/prune.test.ts` keeps, each with its reason: the main and current checkouts, locked, under `~/.t3/worktrees` and `~/.cache`, private to another command, missing (still registered after `--apply`), moved, unlinked, unmerged branch, detached outside the base, in use by a process, mid-bisect, `.env`, a changed file, an untracked file, an assume-unchanged file, and a branch a stopped rebase reserves. It removes clean checkouts of a landed branch and a detached one with ignored build output, and deletes five kinds of landed branch (done, dropped, started on base, done mission, merged backlog). It keeps an open item's branch, a mission's open branch, `backlog/active`, `t3/` branches (including with `branch_prefix = "t3/"`), a symbolic branch and an unmerged one. Five tests change the checkout or branch between the judgment and the removal. The others cover the refusal with an unanchored base, the lock (exit 3, nothing removed), the CLI, and `afterMerge` leaving every checkout and the branch a reviewer has out.
 - Interrupted: `test/interrupted.test.ts` SIGKILLs a real `atelier-next merge` while its check runs. The base is unchanged and its checkout is left. That checkout is kept while the orphaned check process still works there, kept with an untracked file, and kept with a commit no branch has. Once clean, the next merge removes it and lands. A checkout Git left locked `initializing` is removed by either tool's name; a deliberate lock, a lost `.git` link or a bisect keeps it. A user checkout whose tracked files were partly deleted, as a killed `git worktree remove` leaves it, is removed. With a changed file too it is kept, and with its `.git` gone it is kept.
-- Controls: `bun test/controls.ts` removes each guard in turn, and a test fails for every one of the 66 (run after the round-2 fix).
+- Controls: `bun test/controls.ts` removes each guard in turn, and a test fails for every one of the 67 (run after the round-3 fix).
 
-Typecheck, `bun test` in `packages/delivery` (76 pass) and `packages/cli` (16 pass) pass locally after merging master.
+Typecheck, `bun test` in `packages/delivery` (125 pass, 4 skipped without `ATELIER_BASELINE`) and `packages/cli` (16 pass) pass locally after merging master.
 
 Differences from the Rust tool, on purpose:
 
@@ -80,6 +80,14 @@ All five round-1 findings held when I reproduced them, and each was fixed with a
 
 Finding 6 held: the sweep judged every leftover, then removed each on that earlier judgment, so work begun in one while the others were judged was lost. Each candidate is now judged again, from its current registration, just before Git removes it, and Git's force comes from that fresh judgment (`sweep` in `worktrees.ts`). This is the rule `prune` already applied to users' checkouts. Tests: an ignored `.env` and a recovery commit made in two leftovers after they were judged both survive the shared sweep, while an unchanged one beside them is removed, and `prune --apply` keeps one that gained a `.env` the same way. The new guard's control is in `test/controls.ts`. A window of a few Git commands remains between the last judgment and the removal, as for any check-then-act on a working tree.
 
+### Round 3 fix
+
+Finding 2 held, and with the six before it, it was one defect: removal was decided from an earlier or partial read of the checkout. Now exactly one function makes the final read of a checkout and returns either the reason to keep it or the complete instruction to remove it, force flag included, and the removal uses nothing else. For a killed merge's checkout that is `judgeLeftover` in `worktrees.ts`, which `sweep` calls just before `removeCheckout`. For a user's checkout it is `last` in `prune.ts`, which reads the registration again and passes it with a fresh process listing to the same `judge` the preview uses. The old `leftoverHeld` and `remove` are gone. Force is never chosen from a missing tracked file alone: any untracked, changed or ignored local file other than build output keeps the checkout, whatever else is true of it. The after-merge cleanup removes no checkout; it deletes only branches, after reading the checkouts and reserved branches again, with a compare-and-swap on the tip it judged.
+
+Regressions (`test/interrupted.test.ts`): an ignored `.env` and a missing `saved.txt` plus an untracked `recovery.txt` written just before the last read both keep their checkouts, while one with only a missing tracked file is removed. A leftover switched to a branch after it was judged is kept, and a user's checkout that gains untracked work beside a missing tracked file just before removal is kept. The new guards' controls are in `test/controls.ts`.
+
+The window between that one read and Git's own removal remains: a process can still write into the checkout in the few milliseconds between `git status` and `git worktree remove`, and that write would be lost. Closing it would need Git to remove only what it just inspected, which it cannot do.
+
 ### Responses
 
 - 1-j8b0.1: fixed in 3f753b8eb3d850a5983162dca933e58bdda09d48
@@ -88,3 +96,4 @@ Finding 6 held: the sweep judged every leftover, then removed each on that earli
 - 1-j8b0.4: fixed in 3f753b8eb3d850a5983162dca933e58bdda09d48
 - 1-j8b0.5: fixed in 3f753b8eb3d850a5983162dca933e58bdda09d48
 - 2-tpqm.6: fixed in b6e33cc10a649e9b616ff8d522350a7587102fcc
+- 3-cibw.2: fixed in 1a798f6f4a79a4e16e5e8d49c99ab83b8163933e
