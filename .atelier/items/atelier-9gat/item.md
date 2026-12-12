@@ -9,6 +9,7 @@ labels: []
 priority: medium
 blocked_by:
 - atelier-2463
+- atelier-gz5j
 implementers: []
 ready: null
 trivial: null
