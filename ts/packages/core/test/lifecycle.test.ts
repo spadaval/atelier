@@ -110,9 +110,9 @@ describe("a mission from plan to close", () => {
     const r1 = reviewFile(f, "missions", M, M, 1)
     // A fresh read tells the plan's reviewer and its planner what each holds and does next.
     const asReviewer = (await work2(wt1, REVIEWER1)).orient(REVIEWER1)
-    expect(asReviewer.reviewingPlans.map((r) => [r.mission.id, r.round, r.path, r.command])).toEqual([[M, 1, r1, `atelier-next verdict approve|changes ${M}`]])
+    expect(asReviewer.reviewingPlans.map((r) => [r.mission.id, r.round, r.path, r.command])).toEqual([[M, 1, r1, `atelier verdict approve|changes ${M}`]])
     const asPlanner = (await work2(root, PLANNER)).orient(PLANNER).planning
-    expect(asPlanner.map((p) => [p.mission.id, p.firstRoundVerdicts, p.pending.length, p.next.command])).toEqual([[M, 0, 1, `In ${root}, run atelier-next review ${M} and follow what it prints.`]])
+    expect(asPlanner.map((p) => [p.mission.id, p.firstRoundVerdicts, p.pending.length, p.next.command])).toEqual([[M, 0, 1, `In ${root}, run atelier review ${M} and follow what it prints.`]])
     draftReview(f, wt1, M, r1, summary + "\n## Finding 1: Scope leaves out Y\nRecommendation: fix now\n\nSay why Y is left out.\n")
     // The plan has no conditional approval, and approve disagrees with an open finding.
     expect(await refused(wt1, REVIEWER1, (s) => verdict(s, M, "conditional"))).toEqual(["refused:invalid input"])
@@ -191,7 +191,7 @@ describe("a mission from plan to close", () => {
     writeFile(wtI, ipath, withBody(f, A, ipath, "## Goal\n\nBuild A.\n\n## Ready for review\n\n- [x] A works.\n\n## Scope\n\nA only.\n\n## Report\n\nA works: a.txt exists.\n"))
     expect(await refused(root, IMPL2, (s) => submit(s, A))).toEqual(["refused:not holder"])
     const submitted = await ok(wtI, IMPL, (s) => submit(s))
-    expect(submitted.task).toBe(`In ${wtI}, run atelier-next review ${A} and follow what it prints.`)
+    expect(submitted.task).toBe(`In ${wtI}, run atelier review ${A} and follow what it prints.`)
     expect(Bun.spawnSync(["git", "status", "--porcelain"], { cwd: wtI }).stdout.toString()).toBe("")
 
     // Review: the implementer cannot review its own item.

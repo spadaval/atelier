@@ -110,7 +110,7 @@ jobs:
         working-directory: ts/packages/desk
       - run: bun run build
         working-directory: ts
-      - run: ts/dist/atelier-next check --repo . --at HEAD
+      - run: ts/dist/atelier check --repo . --at HEAD
       # Pi's extension reads `status --json`, which this job builds and tests.
       # Its tests run on Node against a stand-in for Pi and need tmux.
       - uses: actions/setup-node@v6
@@ -185,7 +185,8 @@ jobs:
   # the extension fails here. Its release script's test runs here too, since
   # that test builds the extension's bundle. The tests run twice: against
   # the Rust atelier-desk, and against the TypeScript service in
-  # ts/packages/desk (atelier-desk-next), which replaces it at atelier-k2if.
+  # ts/packages/desk (built as ts/dist/atelier-desk), which replaces it at
+  # atelier-k2if.
   extension:
     needs: changes
     if: needs.changes.outputs.extension == 'true'
@@ -227,10 +228,10 @@ jobs:
           bun-version-file: ts/.bun-version
       - run: bun install --frozen-lockfile
         working-directory: ts
-      - run: bun run --cwd packages/desk build
+      - run: bun scripts/build.ts atelier-desk
         working-directory: ts
-      - name: The extension's tests against atelier-desk-next
+      - name: The extension's tests against the TypeScript atelier-desk
         run: node t3-extension/run-tests.mjs
         env:
           BROWSER: /usr/bin/google-chrome
-          ATELIER_DESK: ${{ github.workspace }}/ts/dist/atelier-desk-next
+          ATELIER_DESK: ${{ github.workspace }}/ts/dist/atelier-desk

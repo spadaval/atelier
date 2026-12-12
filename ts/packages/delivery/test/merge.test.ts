@@ -112,7 +112,7 @@ describe("merging an item", () => {
     expect(f.git("branch", "--list", "t-a")).toBe("")
     expect(m.cleanup).toContain("Deleted t-a.")
     expect((await work(f.dir)).item("t-a")!.dir.item.status).toBe("done")
-    expect(f.git("worktree", "list").split("\n").filter((l) => l.includes("atelier-next-merge"))).toEqual([])
+    expect(f.git("worktree", "list").split("\n").filter((l) => l.includes("atelier-merge"))).toEqual([])
   })
 
   test("a failed check refuses, only the lead's reason that names it passes it, and the fixed branch lands", async () => {

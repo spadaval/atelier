@@ -16,10 +16,10 @@ and proposals.
   follow-up items that missions left to check a result after release. Say
   what you observed and where another agent can check it.
 - **Make the case.** For an opportunity or a problem, work through
-  `atelier-next guide procedure/planning` far enough to know whether it
+  `atelier guide procedure/planning` far enough to know whether it
   matters. Bring the human the consequential choices with a
   recommendation, and keep the evidence that could change it.
-- **Keep the backlog worth working from** with `atelier-next guide
+- **Keep the backlog worth working from** with `atelier guide
   procedure/backlog`.
 - **Follow up on what shipped.** A done item records what was built, not
   that it worked for anyone. When a mission or item named a later check,

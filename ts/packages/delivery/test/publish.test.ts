@@ -129,7 +129,7 @@ describe("publish with a record command", () => {
     const r = await attempt(f.dir, LEAD, { command: { kind: "close", id: "t-m" } }, gh)
     expect(r.ok).toBe(false)
     if (r.ok) return
-    expect(r.message).toContain("then `atelier-next publish` from its checkout")
+    expect(r.message).toContain("then `atelier publish` from its checkout")
     expect(privateCheckouts(f)).toEqual([])
   })
 
@@ -152,7 +152,7 @@ describe("publish --resume reads Git and the forge again", () => {
     expect(r.ok).toBe(false)
     if (r.ok) return
     expect([r.tag, r.inner]).toEqual(["Unfinished", "NotYet"])
-    expect(r.message).toContain(`Resume with \`atelier-next publish --resume ${r.branch}\``)
+    expect(r.message).toContain(`Resume with \`atelier publish --resume ${r.branch}\``)
     expect(r.checkout && existsSync(r.checkout)).toBe(true)
     // Another clone lands a commit on the forge meanwhile.
     const other = `${f.dir}-wt-other`

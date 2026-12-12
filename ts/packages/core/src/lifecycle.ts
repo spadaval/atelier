@@ -325,6 +325,38 @@ export function backlogBranch(s: Session, action: string, name: string) {
   })
 }
 
+/**
+ * `start --backlog <slug>`, the installed Rust tool's form: makes the branch
+ * `backlog/<slug>` at the base's tip, with no commit, for record changes tied
+ * to no item or mission. It refuses a slug that is taken here or on the
+ * forge's remote. Unlike the Rust tool it pushes nothing; the branch reaches
+ * the forge with `publish` or `merge`. Every operation that writes on a
+ * backlog branch also makes it when missing (`--branch backlog/<slug>`).
+ */
+export function startBacklog(s: Session, slug: string): Effect.Effect<Done, OperationError> {
+  return Effect.gen(function* () {
+    const action = "start --backlog"
+    const config = s.view.config
+    const branch = `${config.branchPrefix}backlog/${slug}`
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) return yield* refuse(action, refusal("invalid input", "planner", `\`${slug}\` is not a slug: lowercase letters and digits in words joined by single hyphens`))
+    const forge = config.forgeRemote ? yield* s.git.commit(`refs/remotes/${config.forgeRemote}/${branch}`) : undefined
+    if ((yield* s.git.commit(`refs/heads/${branch}`)) || forge)
+      return yield* refuse(action, refusal("branch", "planner", `branch ${branch} exists ${forge ? `on ${config.forgeRemote}` : "in this clone"}: pick another slug, or work on that branch`))
+    // The empty old value makes Git refuse if another thread made it since.
+    const made = yield* s.git.exec(["update-ref", "-m", `atelier start --backlog ${slug}`, `refs/heads/${branch}`, s.view.baseTip, ""])
+    if (made.code !== 0) return yield* refuse(action, refusal("branch", "planner", `branch ${branch} was made by another thread first: pick another slug`))
+    return {
+      action,
+      id: branch,
+      written: null,
+      said: [
+        `Made branch ${branch} at ${config.baseBranch}'s tip ${s.view.baseTip.slice(0, 12)}, for record changes tied to no item or mission. Nothing was pushed.`,
+        `Work there (git switch ${branch}, or git worktree add <dir> ${branch}). new, set, drop, close and lead commit their change on it themselves; then run \`atelier publish\` there to land it.`,
+      ].join("\n"),
+    }
+  })
+}
+
 /** Where a branch is: what an Atelier branch name says it is for. */
 export type BranchKind = "backlog" | "item" | "mission"
 
@@ -539,7 +571,7 @@ export function plan(s: Session, title: string): Effect.Effect<Done, OperationEr
       action: "plan",
       id,
       written,
-      said: `Planned mission ${id} on branch ${branch}. Write its Why, Outcome, Success criteria, Scope and Authority there, file its items with \`atelier-next new --in ${id}\`, and have two threads that did not plan it review it.`,
+      said: `Planned mission ${id} on branch ${branch}. Write its Why, Outcome, Success criteria, Scope and Authority there, file its items with \`atelier new --in ${id}\`, and have two threads that did not plan it review it.`,
     }
   })
 }
@@ -816,7 +848,7 @@ export function claimNew(s: Session, title: string, mission: string | null = nul
 
 /** The task given to a reviewer: the only words another thread needs to start. */
 export function reviewerTask(id: string, root: string): string {
-  return `In ${root}, run atelier-next review ${id} and follow what it prints.`
+  return `In ${root}, run atelier review ${id} and follow what it prints.`
 }
 
 /**
@@ -857,7 +889,7 @@ export function submit(s: Session, id?: string): Effect.Effect<Done, OperationEr
       return yield* refuse(action, refusal("invalid input", "implementer", `the uncommitted ${itemPath(target)} changes ${kept.join(", ")}, which only Atelier's commands set: restore ${kept.length > 1 ? "them" : "it"} and submit again`))
     // The lead's rulings are the lead's record: a draft cannot write one.
     if (md.normalizeMarkdown(md.section(was.body, 2, RULINGS_HEADING) ?? "") !== md.normalizeMarkdown(md.section(dir.item.body, 2, RULINGS_HEADING) ?? ""))
-      return yield* refuse(action, refusal("invalid input", "implementer", `the uncommitted ${itemPath(target)} changes its ## ${RULINGS_HEADING}, which only the lead's \`atelier-next rule\` writes: restore it and submit again`))
+      return yield* refuse(action, refusal("invalid input", "implementer", `the uncommitted ${itemPath(target)} changes its ## ${RULINGS_HEADING}, which only the lead's \`atelier rule\` writes: restore it and submit again`))
     const f: Facts = { ...s.work.facts(target, s.caller)!, item: new ItemFacts(dir) }
     const blocking = unmet("submit", f)
     if (blocking.length) return yield* refuse(action, ...blocking)
@@ -1025,7 +1057,7 @@ function brief(s: Session, dir: ItemDir, file: ReviewFile, path: string, commit:
   // What to read about the item, and in what order, is the workflow's brief
   // (`@atelier/workflow`), which the CLI prints after this.
   parts.push(
-    `Write your review in ${path}: a Summary of what you checked and how, and a \`## Finding <n>: <title>\` with \`Recommendation: fix now | defer | no action\` for each problem. Then run atelier-next verdict approve|conditional|changes ${item.id}. It commits the file and the item's status together.`,
+    `Write your review in ${path}: a Summary of what you checked and how, and a \`## Finding <n>: <title>\` with \`Recommendation: fix now | defer | no action\` for each problem. Then run atelier verdict approve|conditional|changes ${item.id}. It commits the file and the item's status together.`,
   )
   return parts.join("\n\n")
 }
@@ -1064,7 +1096,7 @@ function openPlanReview(s: Session, id: string): Effect.Effect<Done, OperationEr
 
 function planBrief(dir: MissionDir, path: string, commit: string): string {
   const parts = [`You review the plan of mission ${dir.mission.id}: ${dir.mission.title}`, `Read it as it was at ${commit.slice(0, 12)}, not as later commits change it: git show ${commit}:${dir.path}, and the items it files there. Form your own view before you read other reviews.`]
-  parts.push(`Write your review in ${path}: a Summary and a \`## Finding <n>: <title>\` with \`Recommendation:\` for each problem. Then run atelier-next verdict approve|changes ${dir.mission.id}.`)
+  parts.push(`Write your review in ${path}: a Summary and a \`## Finding <n>: <title>\` with \`Recommendation:\` for each problem. Then run atelier verdict approve|changes ${dir.mission.id}.`)
   return parts.join("\n\n")
 }
 
@@ -1110,7 +1142,7 @@ export function judgeVerdict(o: VerdictInput): VerdictJudgement {
   if (a.verdict !== null) out.push(refusal("invalid review", "reviewer", `${reviewKey(file.name)} already has a verdict`))
   if (!md.written(stripComments(b.body), "Summary")) out.push(refusal("no writeup", "reviewer", `${file.path} has no Summary of what you checked and how`))
   if (o.moved.length)
-    out.push(refusal("stale", "reviewer", `the branch changed ${o.moved.slice(0, 3).join(", ")}${o.moved.length > 3 ? " and more" : ""} since the commit you reviewed, ${b.commit.slice(0, 12)}: run atelier-next review ${item.id} again to review the change`))
+    out.push(refusal("stale", "reviewer", `the branch changed ${o.moved.slice(0, 3).join(", ")}${o.moved.length > 3 ? " and more" : ""} since the commit you reviewed, ${b.commit.slice(0, 12)}: run atelier review ${item.id} again to review the change`))
   const facts = new ItemFacts(o.dir)
   const action = o.verdict === "approve" ? "verdict approve" : o.verdict === "conditional" ? "verdict conditional" : "verdict changes"
   const bad = facts.malformedResponses()
@@ -1138,7 +1170,7 @@ export function verdict(s: Session, id: string, v: Verdict, model?: string, onto
     const on = yield* ownBranch(s, action, id, i.located, true)
     const committed = round(f).review
     const held = reviewing(f)
-    if (!committed) return yield* refuse(action, refusal("wrong status", "reviewer", `${id} has no review open: run atelier-next review ${id} first`))
+    if (!committed) return yield* refuse(action, refusal("wrong status", "reviewer", `${id} has no review open: run atelier review ${id} first`))
     if (!held) return yield* refuse(action, refusal("not holder", "reviewer", `round ${committed.name.round}'s review of ${id} is held by ${committed.review.reviewers.at(-1) ?? "nobody"}, not you`))
     const drafted = yield* readDraft(s, action, on, held)
     const moved = yield* codeChanged(s, held.review.commit, on.tip)
@@ -1153,7 +1185,7 @@ export function verdict(s: Session, id: string, v: Verdict, model?: string, onto
       v === "approve"
         ? "to merge"
         : v === "conditional"
-          ? "to make each fix your review holds open in a later commit and answer it with atelier-next respond, with no second round"
+          ? "to make each fix your review holds open in a later commit and answer it with atelier respond, with no second round"
           : "to answer your open findings and submit again"
     return { action, id, written, said: `Recorded your ${v} verdict on ${id}, round ${held.name.round}. It is back with its implementer, ${who}, ${then}. Your review is done: say so to whoever started you, and stop.` }
   })
@@ -1179,7 +1211,7 @@ function planVerdict(s: Session, id: string, v: Verdict, model?: string): Effect
     const m = s.work.mission(id)!
     if (v === "conditional") return yield* refuse(action, refusal("invalid input", "reviewer", "a plan is approved or sent back for changes; it has no conditional approval"))
     const held = m.dir.reviews.find((r) => r.review.verdict === null && r.review.reviewers.at(-1) === s.caller)
-    if (!held) return yield* refuse(action, refusal("not holder", "reviewer", `you hold no open review of ${id}'s plan: run atelier-next review ${id} first`))
+    if (!held) return yield* refuse(action, refusal("not holder", "reviewer", `you hold no open review of ${id}'s plan: run atelier review ${id} first`))
     if (m.dir.mission.planners.includes(s.caller) || held.review.reviewers.some((r) => m.dir.mission.planners.includes(r)))
       return yield* refuse(action, refusal("planner reviews", "reviewer", `a thread that planned ${id} cannot review its plan`))
     const on = yield* ownBranch(s, action, id, m.located, true)

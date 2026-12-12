@@ -102,7 +102,7 @@ describe("news", () => {
     } finally {
       console.error = error
     }
-    expect(logged).toEqual(["atelier-desk-next: the notify command failed for demo demo-p1: mail is down"])
+    expect(logged).toEqual(["atelier-desk: the notify command failed for demo demo-p1: mail is down"])
     expect(news.recent()).toHaveLength(1)
   })
 })

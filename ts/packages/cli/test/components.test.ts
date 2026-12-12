@@ -313,14 +313,14 @@ describe("affected", () => {
   test("affected with nothing to forecast says so", async () => {
     const f = base()
     const nothing = await cli(f, "affected")
-    expect(nothing).toEqual({ out: `Nothing to forecast: HEAD (${short(f, "HEAD")}) is already in master, so merging it changes nothing. \`atelier-next affected <base> [<head>]\` compares two revisions.`, code: 0 })
+    expect(nothing).toEqual({ out: `Nothing to forecast: HEAD (${short(f, "HEAD")}) is already in master, so merging it changes nothing. \`atelier affected <base> [<head>]\` compares two revisions.`, code: 0 })
     f.git("checkout", "-q", "--detach")
     expect(await cli(f, "affected")).toEqual(nothing)
     f.git("switch", "-q", "-c", "backlog/notes")
     f.write("notes.txt", "x\n")
     f.commit("Notes")
     expect(await cli(f, "affected")).toEqual({
-      out: "Nothing to forecast: backlog/notes holds record changes alone, which `atelier merge` lands with its records checked and no merge check run. `atelier-next affected <base> [<head>]` compares two revisions.",
+      out: "Nothing to forecast: backlog/notes holds record changes alone, which `atelier merge` lands with its records checked and no merge check run. `atelier affected <base> [<head>]` compares two revisions.",
       code: 0,
     })
   })
@@ -328,12 +328,12 @@ describe("affected", () => {
   test("affected between revisions refuses rather than answer empty", async () => {
     const f = base()
     await started(f, "t-a", { "ui/file": "ui\n", "api2/atelier-component.toml": descriptor("api") + check("tests", "true") })
-    expect(await cli(f, "affected", "nowhere")).toEqual({ out: "`atelier-next affected` refused: `nowhere` names no commit in this clone.", code: 1 })
+    expect(await cli(f, "affected", "nowhere")).toEqual({ out: "`atelier affected` refused: `nowhere` names no commit in this clone.", code: 1 })
     // A revision is never read as an option.
-    expect(await Effect.runPromise(run(["affected", "--repo", f.dir, "--", "--output=x"], { T3CODE_THREAD_ID: IMPL }))).toEqual({ out: "`atelier-next affected` refused: `--output=x` names no commit in this clone.", code: 1 })
+    expect(await Effect.runPromise(run(["affected", "--repo", f.dir, "--", "--output=x"], { T3CODE_THREAD_ID: IMPL }))).toEqual({ out: "`atelier affected` refused: `--output=x` names no commit in this clone.", code: 1 })
     const invalid = await cli(f, "affected", "master", "t-a")
     expect(invalid.code).toBe(1)
-    expect(invalid.out).toStartWith("`atelier-next affected` refused: merged into master, the branch leaves component descriptors or merge checks that are not valid:\n")
+    expect(invalid.out).toStartWith("`atelier affected` refused: merged into master, the branch leaves component descriptors or merge checks that are not valid:\n")
     expect(invalid.out).toContain("api2/atelier-component.toml")
     // The forecast refuses on the same descriptors.
     f.git("switch", "-q", "t-a")

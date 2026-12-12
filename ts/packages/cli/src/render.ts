@@ -1,5 +1,5 @@
 // Text for a person or an agent. It only words what @atelier/core decided.
-import { type Condition, type Ending, type Entry, type MissionSummary, type MissionView, type Orientation, type PlanAuthorization, type Problem, blockerSatisfied, isFinished } from "@atelier/core"
+import { type Condition, type Disputes, type Ending, type Entry, type MissionSummary, type MissionView, type Orientation, type PlanAuthorization, type Problem, blockerSatisfied, isFinished } from "@atelier/core"
 
 const status = (s: string) => s.replace("_", " ")
 
@@ -54,8 +54,7 @@ function missionLine(m: MissionSummary) {
   return `Mission ${m.id} (${m.state}${m.lead ? `, led by ${m.lead}` : ""}${m.source !== "base" ? `, on ${m.source}` : ""}): ${m.title}`
 }
 
-function disputes(v: MissionView, indent: string): string[] {
-  const d = v.disputes
+function disputes(d: Disputes, indent: string): string[] {
   const out: string[] = []
   for (const r of d.rebuttals)
     out.push(`${indent}${r.item} ${r.finding} rebutted: ${r.fact}${r.judged.length ? ` (${r.judged.map((j) => `${j.by}: ${j.judged}`).join("; ")})` : " (not judged yet)"}`)
@@ -80,7 +79,7 @@ export const render = {
       out.push(
         `You are the reviewer of ${r.mission.id} (thread ${o.caller}), its plan, round ${r.round}.`,
         `  Review file: ${r.path}, of the plan at ${r.commit.slice(0, 12)}`,
-        `  next: write its Summary and findings, then ${r.command}. atelier-next review ${r.mission.id} prints the brief again.`,
+        `  next: write its Summary and findings, then ${r.command}. atelier review ${r.mission.id} prints the brief again.`,
       )
     for (const p of o.planning) {
       out.push(`You planned mission ${p.mission.id} (proposed, on ${p.mission.source}): ${p.mission.title}`)
@@ -98,13 +97,13 @@ export const render = {
     for (const v of o.led) {
       out.push(`You lead mission ${v.mission.id}: ${v.mission.title}`, `  ${missionLine(v.mission)}`)
       for (const e of v.items) out.push(line(e), ...e.decisions.map((d) => `    decision owed by the ${d.by}: ${d.message}`))
-      const ds = disputes(v, "    ")
+      const ds = disputes(v.disputes, "    ")
       if (ds.length) out.push("  Disputed:", ...ds)
-      if (v.closable) out.push(`  Every item is finished and the Result is written: atelier-next close ${v.mission.id}`)
+      if (v.closable) out.push(`  Every item is finished and the Result is written: atelier close ${v.mission.id}`)
     }
     if (!o.held.length && !o.reviewing.length && !o.reviewingPlans.length && !o.planning.length && !o.led.length) out.push("You hold nothing.")
     out.push(`Can start now (${o.startable.length}):`, ...o.startable.slice(0, 5).map((e) => line(e)))
-    if (o.startable.length > 5) out.push(`  and ${o.startable.length - 5} more: atelier-next list`)
+    if (o.startable.length > 5) out.push(`  and ${o.startable.length - 5} more: atelier list`)
     if (o.cannotStart.length) out.push(`Cannot start yet (${o.cannotStart.length}):`, ...o.cannotStart.map((e) => line(e)))
     if (o.waitingOnHuman.length) out.push("Waiting on a human:", ...o.waitingOnHuman.map((e) => line(e)))
     if (o.started.length) out.push("Held by other threads:", ...o.started.map((e) => line(e)))
@@ -116,9 +115,9 @@ export const render = {
     if (o.droppedOnBranch.length) out.push("Dropped on their branch, still open on the base:", ...o.droppedOnBranch.map((d) => `  ${d.id}: ${d.title}`))
     if (o.deferred.length)
       out.push(
-        `Deferred findings of done items nobody has settled (${o.deferred.length}); take one into an item with atelier-next new "<title>" --from <finding>, or drop it with atelier-next drop <finding> --reason "<why>":`,
+        `Deferred findings of done items nobody has settled (${o.deferred.length}); take one into an item with atelier new "<title>" --from <finding>, or drop it with atelier drop <finding> --reason "<why>":`,
         ...o.deferred.slice(0, 5).map((d) => `  ${d.finding}: ${d.title}`),
-        ...(o.deferred.length > 5 ? [`  and ${o.deferred.length - 5} more: atelier-next status --json lists them`] : []),
+        ...(o.deferred.length > 5 ? [`  and ${o.deferred.length - 5} more: atelier status --json lists them`] : []),
       )
     if (o.problems.length) out.push(`Records that do not read (${o.problems.length}), left out above:`, ...problemLines(o.problems))
     return out.join("\n")
@@ -142,9 +141,9 @@ export const render = {
     for (const r of v.planReviews) out.push(`  plan review ${r.review}: ${r.verdict ?? "no verdict yet"} by ${r.reviewer ?? "?"}`)
     for (const u of v.unanswered) out.push(`  plan finding ${u.finding} has no answer: ${u.title}`)
     for (const e of v.items) out.push(line(e))
-    const ds = disputes(v, "    ")
+    const ds = disputes(v.disputes, "    ")
     if (ds.length) out.push("  Disputed:", ...ds)
-    if (v.closable) out.push(`  Ready to close: atelier-next close ${v.mission.id}`)
+    if (v.closable) out.push(`  Ready to close: atelier close ${v.mission.id}`)
     return out.join("\n")
   },
 
@@ -167,6 +166,17 @@ export const render = {
     const out = [`${a.mission}'s plan is not authorized yet:`, ...conditions(a.conditions, "  ")]
     for (const r of a.reviews) out.push(`  plan review ${r.review}: ${r.verdict ?? "no verdict yet"} by ${r.reviewer ?? "?"}${r.independent ? "" : " (planned it, so it does not count)"}`)
     return out.join("\n")
+  },
+
+  /** `list --disputed`: what waits on a judgment, across every mission or one. */
+  disputed(d: Disputes): string {
+    const lines = disputes(d, "  ")
+    return lines.length ? ["Disputed:", ...lines].join("\n") : "Nothing is disputed."
+  },
+
+  /** `list --deferred`: each done item's deferred finding nobody has taken into an item or dropped. */
+  deferred(found: readonly { finding: string; title: string }[]): string {
+    return found.length ? ["Deferred findings of done items that nobody has settled:", ...found.map((d) => `  ${d.finding}: ${d.title}`)].join("\n") : "No deferred finding is unsettled."
   },
 
   problems(ps: readonly Problem[]): string {

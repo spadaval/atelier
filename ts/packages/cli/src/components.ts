@@ -154,7 +154,7 @@ const short = (c: string) => c.slice(0, 7)
  */
 export function affected(s: Session, base?: string, head?: string): Effect.Effect<Affected, GitError> {
   return Effect.gen(function* () {
-    const refused = (why: string): Affected => ({ refused: "affected", message: `\`atelier-next affected\` refused: ${why}` })
+    const refused = (why: string): Affected => ({ refused: "affected", message: `\`atelier affected\` refused: ${why}` })
     const git = s.git
     if (base === undefined) {
       const baseName = s.view.config.baseBranch
@@ -165,9 +165,9 @@ export function affected(s: Session, base?: string, head?: string): Effect.Effec
       // The branch's kind is `merge`'s own answer, so the two cannot disagree: a records branch runs no merge check.
       const kind = branch ? yield* deliveryKind(git, s.view, branch, at) : undefined
       if (kind && kind.kind !== "item")
-        return { nothing: `Nothing to forecast: ${branch} holds record changes alone, which \`atelier merge\` lands with its records checked and no merge check run. \`atelier-next affected <base> [<head>]\` compares two revisions.` }
+        return { nothing: `Nothing to forecast: ${branch} holds record changes alone, which \`atelier merge\` lands with its records checked and no merge check run. \`atelier affected <base> [<head>]\` compares two revisions.` }
       if (yield* git.isAncestor(at, s.view.baseTip))
-        return { nothing: `Nothing to forecast: HEAD (${short(at)}) is already in ${baseName}, so merging it changes nothing. \`atelier-next affected <base> [<head>]\` compares two revisions.` }
+        return { nothing: `Nothing to forecast: HEAD (${short(at)}) is already in ${baseName}, so merging it changes nothing. \`atelier affected <base> [<head>]\` compares two revisions.` }
       const policy = yield* basePolicy(git, s.view.baseTip)
       if ("unreadable" in policy) return refused(`${policy.unreadable}.`)
       const f = yield* forecast(git, policy, s.view.baseTip, at)

@@ -4,7 +4,8 @@ description = "The T3 Code extension, which shows the Desk inside T3 Code, relea
 lifecycle = "production"
 # Its tests run against an atelier-desk and its app built from the same
 # commit, and test its release script. They run too against the TypeScript
-# Desk service in ts/packages/desk, which serves ts/packages/core's views.
+# Desk service in ts/packages/desk, which serves ts/packages/core's views
+# and is built by ts/scripts/build.ts.
 watch = [
     "desk/**",
     "crates/atelier-desk/**",
@@ -14,6 +15,7 @@ watch = [
     "rust-toolchain.toml",
     "ts/packages/desk/**",
     "ts/packages/core/**",
+    "ts/scripts/build.ts",
     "ts/package.json",
     "ts/bun.lock",
     "ts/.bun-version",

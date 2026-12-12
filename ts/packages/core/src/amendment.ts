@@ -132,7 +132,7 @@ export function amendment(s: Session, id: string, on: { branch: string; tip: str
     const snap = yield* readAt(s.git, on.tip, { kind: "missions", id })
     const there = snap.missions.get(id)
     const base = s.work.mission(id)?.located.base
-    const commands = { review: `atelier-next review ${id} --branch ${on.branch}`, authorize: `atelier-next authorize ${id} --branch ${on.branch} --from <whom> --direction '<their words>'` }
+    const commands = { review: `atelier review ${id} --branch ${on.branch}`, authorize: `atelier authorize ${id} --branch ${on.branch} --from <whom> --direction '<their words>'` }
     if (!there) {
       const dir: MissionDir = base ?? { path: missionPath(id), mission: { id, title: id, planners: [], lead: null, body: "" } as never, reviews: [] }
       const standing = planStanding({ kind: "amendment", dir: { ...dir, reviews: [] }, branch: on.branch, reviews: [], notIndependent: new Set([HUMAN]), covers: [], goAhead: null, commands })
@@ -243,7 +243,7 @@ function amendmentBrief(a: Amendment, path: string, commit: string): string {
     `You review an amendment of mission ${id}'s agreed plan, on ${a.branch}: ${a.dir.mission.title}`,
     `It changes ${describe(a.diff)}. Read the change with git diff ${a.fork} ${commit} -- ${missionDir(id)}, and the plan as it stands with git show ${commit}:${missionPath(id)}.`,
     "This review judges that change, as a thread that did not write it. A finding in a part of the agreed plan that did not change blocks only if it is a serious defect: record that one as `fix now`, and any other as `defer`.",
-    `Write your review in ${path} on ${a.branch}: a Summary and a \`## Finding <n>: <title>\` with \`Recommendation:\` for each problem. Then run atelier-next verdict approve|changes ${id} --branch ${a.branch}.`,
+    `Write your review in ${path} on ${a.branch}: a Summary and a \`## Finding <n>: <title>\` with \`Recommendation:\` for each problem. Then run atelier verdict approve|changes ${id} --branch ${a.branch}.`,
   ].join("\n\n")
 }
 
@@ -254,7 +254,7 @@ export function amendmentVerdict(s: Session, id: string, v: Verdict, model?: str
     if (v === "conditional") return yield* refuse(action, refusal("invalid input", "reviewer", "a plan is approved or sent back for changes; it has no conditional approval"))
     const { on, amendment: a } = yield* amendmentOn(s, action, id, onto)
     const held = a.dir.reviews.find((r) => r.review.verdict === null && r.review.reviewers.at(-1) === s.caller)
-    if (!held) return yield* refuse(action, refusal("not holder", "reviewer", `you hold no open review of the amendment of ${id}'s plan on ${on.branch}: run atelier-next review ${id} --branch ${on.branch} first`))
+    if (!held) return yield* refuse(action, refusal("not holder", "reviewer", `you hold no open review of the amendment of ${id}'s plan on ${on.branch}: run atelier review ${id} --branch ${on.branch} first`))
     const may = amenders(s.work.mission(id)!.located.base, a.dir)
     const amender = held.review.reviewers.find((r) => may.has(r))
     if (amender) return yield* refuse(action, refusal("self review", "reviewer", `${amender} may amend ${id}'s plan (its lead, a planner or the human), so its verdict on an amendment of it is its own`))

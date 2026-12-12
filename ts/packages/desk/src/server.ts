@@ -811,7 +811,7 @@ export function keepFetching(desk: Desk): () => void {
   const every = (desk.config.fetchSeconds || 300) * 1000
   const loop = async () => {
     if (stopped) return
-    await desk.fetchAll().catch((e) => console.error(`atelier-desk-next: fetching failed: ${e instanceof Error ? e.message : String(e)}`))
+    await desk.fetchAll().catch((e) => console.error(`atelier-desk: fetching failed: ${e instanceof Error ? e.message : String(e)}`))
     if (!stopped) timer = setTimeout(loop, every)
   }
   void loop()

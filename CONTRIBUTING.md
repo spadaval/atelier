@@ -20,4 +20,22 @@ the review approves and CI passes. Pull requests are not opened or merged by
 hand. Dependency update pull requests are welcome, but they still go through
 an item before merge.
 
+## Building and testing
+
+Atelier is being rewritten in TypeScript on Bun in `ts/` (mission
+atelier-lbf7), beside the Rust workspace in `crates/`, which hosts still run.
+From `ts/`, with Bun 1.4.5:
+
+```console
+$ bun install --frozen-lockfile
+$ bun run typecheck
+$ bun test
+$ bun run build                              # ts/dist/atelier and ts/dist/atelier-desk
+$ bun scripts/install.ts --prefix <dir>      # both, into <dir>/bin, and nothing else
+```
+
+`ts/README.md` says what each covers. The Rust workspace builds and tests
+with `cargo build` and `cargo nextest run` until it is removed. CI runs both
+on every pull request that needs them (`scripts/ci-jobs.sh`).
+
 What the tool does is in the [product specification](docs/product.md).

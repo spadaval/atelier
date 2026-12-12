@@ -1,7 +1,10 @@
 # Atelier in TypeScript and Effect
 
-The replacement for the Rust tracker (mission atelier-lbf7) is built here, beside
-the current CLI, until the cutover. It reads Atelier's v3 records from Git and
+The replacement for the Rust tracker (mission atelier-lbf7) is built here as
+two executables with the names the hooks, the Desk's service and the clients
+call, `atelier` and `atelier-desk` (atelier-43ls). Hosts keep the installed
+Rust tool until the cutover; install this one into a directory of your own
+choosing (see [Build, install and release](#build-install-and-release)). It reads Atelier's v3 records from Git and
 tells a thread what it holds and what to do next, from one typed model that
 every client reads (atelier-9i5w). Its lifecycle operations plan, authorize,
 lead, claim, submit, review, give verdicts, answer findings and close
@@ -38,13 +41,15 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   its checkouts (`worktrees.ts`) and pruning landed work (`prune.ts`,
   atelier-65c9). It reads `branchChanges` and the gates from core and the
   validators from the workflow package. See [Delivery](#delivery).
-- `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
+- `packages/cli` (`@atelier/cli`): `atelier`, which only words what the
   core decided (`src/render.ts`).
-- `packages/desk` (`@atelier/desk`): `atelier-desk-next`, the Desk's HTTP
+- `packages/desk` (`@atelier/desk`): `atelier-desk`, the Desk's HTTP
   service on the shared model (atelier-9gat). It serves the Rust
   `atelier-desk`'s reading routes in the shapes of `desk/src/api/`. See
   [The Desk service](#the-desk-service).
-- `scripts/`: `compare.ts` and `parity.ts` compare the reader with a Rust
+- `scripts/`: `build.ts` builds both executables and `install.ts` installs
+  them (see [Build, install and release](#build-install-and-release));
+  `compare.ts` and `parity.ts` compare the reader with a Rust
   `atelier` binary; `history.ts` reads every revision of a repository's base;
   `replay.ts` replays every recorded item verdict through the verdict rule,
   with negative controls; `mirror.ts` makes the read-only temporary copy the
@@ -61,11 +66,77 @@ From `ts/`:
 bun install --frozen-lockfile
 bun run typecheck
 bun test                 # set ATELIER_BASELINE=<atelier binary> to also compare with it
-bun run build            # dist/atelier-next, a standalone executable
+bun run build            # dist/atelier and dist/atelier-desk, standalone executables
 bun packages/cli/src/main.ts status --repo ..
 ```
 
-Reading, which writes nothing: `atelier-next status | show <id> | list [--done]
+## Build, install and release
+
+`bun run build` runs `scripts/build.ts`, which compiles `atelier` (from
+`packages/cli/src/main.ts`) and `atelier-desk` (from
+`packages/desk/src/main.ts`) with `bun build --compile` into `dist/`.
+`atelier-desk` has the commit it is built from fixed in it. `bun
+scripts/build.ts atelier-desk --target bun-linux-arm64 --outdir <dir>` builds
+one executable for another platform. Both print the version in
+`ts/package.json`, the one place it is kept: `atelier --version` (or `-V`)
+prints `atelier <version>`, and `atelier-desk --version` prints
+`atelier-desk <version>`.
+
+To install both from a checkout, from `ts/`:
+
+```sh
+bun scripts/install.ts --prefix <dir>   # installs <dir>/bin/atelier and <dir>/bin/atelier-desk
+```
+
+It installs the locked dependencies, builds, and replaces each executable in
+`<dir>/bin` with one rename. `--prefix` has no default, so it changes no
+global installation, PATH or service; put `<dir>/bin` ahead of the Rust
+tool's directory on PATH to use it. `packages/cli/test/install.test.ts`
+installs into a temporary prefix outside the source tree and runs the
+installed `atelier`'s `setup`, `status` and `check`, a commit, a refused
+commit, a branch push and a refused push of the base in a disposable
+repository, with a PATH where that prefix alone provides `atelier`.
+`desk/service/install.sh` builds and installs the Desk's service from this
+build.
+
+`.github/workflows/v-release.yml` releases a tag `v<version>`. It builds
+both executables for `linux-x64`, `linux-arm64`, `darwin-arm64` and
+`darwin-x64` with `scripts/build.ts`, runs both executables' `--version`
+on each runner that can (`darwin-x64` is cross-compiled and checked as a
+Mach-O x86_64 executable), and packs each target as
+`atelier-<version>-<os>-<arch>.tar.gz` with a SHA-256 checksum. On a tag it
+refuses one whose version is not `ts/package.json`'s, then publishes the
+archives as the tag's release. On a pull request that changes `ts/` or the
+workflow, and when started by hand, it builds and checks the archives as the
+run's artifacts and publishes nothing. The Rust release through cargo-dist,
+with its `dist-workspace.toml`, is gone.
+
+## The Rust tool's command forms
+
+The Agent Factory skill, `AGENTS.md` and the session hooks name the
+installed Rust tool's (0.10.0) commands, and keep naming them until hosts
+install this build (atelier-en75, then atelier-zmho). Where this build's
+commands differ, it accepts the old form when it means the same thing and
+otherwise refuses it, exit 2, naming what to run instead.
+`packages/cli/test/forms.test.ts` runs each.
+
+| Rust form | Here |
+| --- | --- |
+| `status`, `show <id>`, `check`, `setup [claude\|codex]`, `start <id>`, `start --new "<title>"`, `submit`, `publish …`, `prune [--apply]`, `merge` | Kept. |
+| `-V`, `--version`, `help` | Kept: `atelier <version>`, and the help. |
+| `start --mission "<title>"` | Mapped to `plan "<title>"`: a new mission on its own branch. |
+| `start --backlog <slug>` | Kept: makes `backlog/<slug>` at the base's tip and refuses a slug taken here or on the forge. It pushes nothing, where the Rust tool pushed the branch as a claim; `publish` or `merge` pushes it. Any `--branch backlog/<slug>` also makes the branch. |
+| `new "<title>" [--in M] [--from F]`, `set <fields> <id>`, `drop <id> --reason R`, `close <id> ["<result>"]`, `lead <mission>`, `review <id>`, `verdict <v> [--model M]`, `respond <f> --fixed\|--rebutted\|--not-built\|--declined` | Kept, but each commits its record change on the branch itself and prints that commit, where the Rust tool wrote the files in the checkout and left the commit to the caller. There is nothing left to commit; a `git commit` after it finds nothing staged. |
+| `new --mission` | Refused, as the Rust tool refused it: `plan "<title>"`. |
+| `respond <f> … --mission M` | Mapped to `--on M`. |
+| `list --startable`, `--blocked`, `--needs-human`, `--mine`, `--proposed`, `--mission M`, `--label L`, `--done` | Kept: each narrows the list. |
+| `list --deferred`, `list --disputed [--mission M]` | Kept: unsettled deferred findings of done items, and what is disputed. |
+| `log [<id>] --all` | Mapped: this build always prints every record change; `--all` prints them oldest first. |
+| `log --summary`, `--since T`, `--until T` | Refused: `log [<id>]`, `list --done` and `patterns`. |
+| `merge --trivial "<why>"` | Refused: have it reviewed (`submit`), or, as the mission's lead or the human, pass the rules with `ATELIER_SKIP="<why>" atelier merge`. |
+| `check --hook pre-commit\|pre-push\|post-checkout` (what the Git hooks run) | Kept, with a part of the Rust rules: see [Setting up a clone](#setting-up-a-clone-and-pruning-landed-work-atelier-65c9). |
+
+Reading, which writes nothing: `atelier status | show <id> | list [--done]
 | check [--staged] | gate <item>|<branch> | authorize <mission> | log [<id>] |
 patterns | affected [<base> [<head>]]`. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
@@ -135,7 +206,7 @@ merge, which the base's Bun checks alone judge. Until then CI's Rust job runs
 
 ## The shared contract
 
-Clients read `@atelier/core`, or `atelier-next <command> --json`, and do not
+Clients read `@atelier/core`, or `atelier <command> --json`, and do not
 interpret records themselves.
 
 - `openRepository(dir, { at? })` returns an `Effect` of a `RepositoryView`:
@@ -170,7 +241,7 @@ interpret records themselves.
   human, what other threads hold, what is proposed, and problems. Given the
   caller's checkout, `checkout` is its branch and the record that branch
   belongs to (`work.ofBranch`); otherwise null. `guidance` is null from the
-  model; `atelier-next status --json` fills it with the commands its text
+  model; `atelier status --json` fills it with the commands its text
   prints under `Guidance`, per role: `{ workflow, from, seats: [{ seat, id,
   commands }] }`, or `{ error }` when the policy cannot be read.
 - `work.entry(id, caller)` is one item as an `Entry`. `readiness` says whether
@@ -256,7 +327,8 @@ cap asked for changes, until its ruling) and the reasons `not a rule`,
 mission is the human's. Before that,
 version 2 added the `verdict conditional` action, the condition kinds
 `uncarried`, `requirements changed`, `fix before verdict` and `refused` (with a
-`reason`), and `atelier-next` as the command name in `next`, and `reviewingPlans` and
+`reason`), and the CLI's own name as the command name in `next` (`atelier`
+until atelier-43ls, `atelier` since), and `reviewingPlans` and
 `planning`: the plan reviews the caller holds, and the proposed missions it
 planned with what each waits on.
 
@@ -405,7 +477,7 @@ For the delivery item:
   changes only on a backlog branch, with its amendment's verdict, answers and
   go-ahead; an item's or another branch that changes one is refused. The
   delivery item asks it of every branch, beside `mergeGate` for an item and
-  `authorizePlan` for a proposed plan's own branch. `atelier-next gate`
+  `authorizePlan` for a proposed plan's own branch. `atelier gate`
   shows both for an item, and `planGate` for any other branch.
 - A plan's standing (`PlanStanding`, `standing.ts`) is the one value
   `authorizePlan`, the orientation's `planning` and an amendment's gate
@@ -480,7 +552,7 @@ Atelier-Skip: <rule>: <reason>
 Atelier-Skip-By: <thread>
 ```
 
-The Rust `atelier log` and `atelier-next log [<id>]` print each one as `skip
+The Rust `atelier log` and this build's `atelier log [<id>]` print each one as `skip
 <rule>: <reason> (by <thread>)`. An empty reason, a caller who does not lead
 the mission, and a refusal that is no rule (a record not found, proposed or
 unreadable, bad input, a branch to write on, a stale or unwritten review) are
@@ -552,7 +624,7 @@ Filing, closing an open item nobody claimed, and dropping (a started item's
 base copy included) stay allowed.
 
 `merge(dir, caller, { branch?, skip?, env?, forge? })` in `@atelier/delivery`,
-and `atelier-next merge [<branch>]`, land a branch: on a base with no forge by
+and `atelier merge [<branch>]`, land a branch: on a base with no forge by
 moving the local base, and through the forge where the base's configuration
 names one (see "Through the forge" below). All of the judging runs under an exclusive `flock` on `atelier-merge.lock` in the common Git
 directory, the same lock the installed Rust tool takes. The system releases
@@ -728,7 +800,7 @@ Not yet here: `--trivial` is not ported.
 ### Publish (atelier-tjyv)
 
 `publish(dir, caller, { command?, resume?, ... })` in `@atelier/delivery`,
-and `atelier-next publish`, land backlog records in one command, through the
+and `atelier publish`, land backlog records in one command, through the
 same `merge` as every other branch.
 
 - `publish lead <MISSION>`, `publish set <ID> [set's flags]`, `publish drop
@@ -830,12 +902,12 @@ The Rust tool is the reference. These differences are intended:
     atelier-65c9's.
   - Exit 3 means not yet: CI, the forge's protection, or a held merge or
     publish lock. Every stop that leaves a branch prints `Resume with
-    atelier-next publish --resume <BRANCH>`.
+    atelier publish --resume <BRANCH>`.
 
 ### From creation to closure (atelier-tjyv)
 
 `packages/cli/test/e2e.test.ts` runs the assembled workflow through
-`atelier-next` built with `bun build --compile`, against a controlled forge:
+`atelier` built with `bun build --compile`, against a controlled forge:
 a `gh` on the CLI's `PATH` (`packages/cli/test/fake-gh.ts`) that answers as
 `FakeGitHub` does over a local bare repository, keeping its state in a JSON
 file that the test edits to act as CI and the forge's protection. Each role
@@ -955,7 +1027,7 @@ atelier-k2if's call.
 `worktree.rs` and `forecast` in `select.rs`. Nothing here runs a check or a
 setup command.
 
-- `atelier-next check` validates every descriptor in the checkout as it
+- `atelier check` validates every descriptor in the checkout as it
   stands, tracked or untracked and not ignored, as `in_checkout` does: a
   tracked one deleted there is gone, and a review document deleted there
   breaks its descriptor. `check --staged` validates every descriptor the
@@ -998,26 +1070,34 @@ Differences from the Rust tool:
   where Rust forecasts the checked-out item from `HEAD`. It does not list
   the forge's steps after the checks, as Rust's `status` does.
 - A refusal of `affected` is printed on standard output with exit status 1,
-  as every `atelier-next` refusal is, where Rust writes it to standard
+  as every `atelier` refusal is, where Rust writes it to standard
   error.
 
 ### Setting up a clone and pruning landed work (atelier-65c9)
 
-`atelier-next setup` writes the three Git hooks (`pre-commit`, `pre-push`,
+`atelier setup` writes the three Git hooks (`pre-commit`, `pre-push`,
 `post-checkout`) into the hooks directory every worktree shares, and
 `setup claude` and `setup codex` merge the harness's session hooks into
 `.claude/settings.json` and `.codex/hooks.json`. Each writes the same bytes
 the Rust `atelier setup` writes, keys of a settings file sorted as that tool
 writes them, so either tool's `setup` finds the other's work its own and
-changes nothing. Until the cutover the hooks run the installed `atelier`
-(`TRACKER` in `setup.ts`): its `check --hook` holds the rules. A hook the
+changes nothing. The hooks run whichever `atelier` is first on PATH
+(`TRACKER` in `setup.ts`): on a host, the installed Rust tool until the
+cutover, whose `check --hook` holds the rules. This build's `check --hook`
+(`packages/cli/src/hooks.ts`, atelier-43ls) keeps a clone it set up working
+with a part of them: pre-commit checks the descriptors the index holds, as
+`check --staged` does, but not the staged records; pre-push refuses any push
+that moves the base, where the Rust tool lets a base with no forge receive
+its own merge commits; post-checkout prints nothing, where the Rust tool
+prints `status` on a branch switch. Each then runs the clone's own
+`<name>.local` with Git's arguments and input, as the Rust tool does. A hook the
 clone already has moves to `<name>.local`; where that name is taken, or
 `core.hooksPath` points outside the shared Git directory, or a settings file
 does not read (a `null` where hooks belong included) or is a link,
 nothing changes and the refusal says what to do. The test compares both tools byte for byte when `ATELIER_BASELINE` is
 set.
 
-`atelier-next prune` lists what it would remove and why it keeps the rest;
+`atelier prune` lists what it would remove and why it keeps the rest;
 `--apply` removes it, under the merge lock, and only once something outside
 the branches names the base. It removes the clean checkouts of landed Atelier
 branches, clean detached checkouts at commits the base holds, the checkouts
@@ -1129,7 +1209,7 @@ extension loads, and `validate` is refused. `trust` records `atelier.base`
 only then, and never replaces a base the clone or its remotes name.
 
 An extension runs with the user's full privileges, so a clone runs it only
-once someone has trusted it: `atelier-next trust` records the repository's
+once someone has trusted it: `atelier trust` records the repository's
 slug as `atelier.trust` in the clone's local Git config, and `trust
 --revoke` removes it. CI opts in with `ATELIER_TRUST_EXTENSIONS=1`. Nothing
 committed trusts anything, so a fresh clone of an unfamiliar repository
@@ -1214,7 +1294,7 @@ the wrong shape (`refused: "broken"`) never passes.
 
 ## Patterns in delivered work
 
-`atelier-next patterns [--top N] [--at REV]` is the gardener's history and
+`atelier patterns [--top N] [--at REV]` is the gardener's history and
 change analysis (atelier-kw1a). It reports which paths and components merged
 items changed most often, how many of those items needed more than one review
 round, and for each path or component an item to inspect and one to compare.
@@ -1253,9 +1333,10 @@ round, and for each path or component an item to inspect and one to compare.
 
 ## The Desk service
 
-`atelier-desk-next` serves the Desk's app and the T3 Code extension from
-`@atelier/core`, beside the Rust `atelier-desk`, which stays the installed
-service until atelier-k2if. It serves every `GET` route of
+`atelier-desk` serves the Desk's app and the T3 Code extension from
+`@atelier/core`. `desk/service/install.sh` installs it as the host's service
+(atelier-43ls); hosts that have not run it since keep the Rust
+`atelier-desk`. It serves every `GET` route of
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
 `desk/src/api/`, which its code type-checks against, with T3 Code's threads
 joined to them, and starts planning sessions (`POST /api/sessions`).
@@ -1265,9 +1346,9 @@ proposed plan (below), and publishes both to the forge.
 Build it and run it with the Rust service's configuration file:
 
 ```sh
-bun run --cwd packages/desk build     # writes dist/atelier-desk-next
-dist/atelier-desk-next --config ~/.config/atelier-desk/config.toml
-# atelier-desk-next: built from <commit>, serving on http://127.0.0.1:3780
+bun scripts/build.ts atelier-desk     # writes dist/atelier-desk
+dist/atelier-desk --config ~/.config/atelier-desk/config.toml
+# atelier-desk: built from <commit>, serving on http://127.0.0.1:3780
 ```
 
 `bun packages/desk/src/main.ts --config <file>` runs it from source. While

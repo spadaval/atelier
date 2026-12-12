@@ -97,7 +97,7 @@ function trackerBin({ orientation, text }) {
   return bin;
 }
 
-/** An orientation as `atelier-next status --json` prints it, version 6, with only the fields the extension reads. */
+/** An orientation as `atelier status --json` prints it, version 6, with only the fields the extension reads. */
 function orientation({ caller = "t1", branch, record, held = [], reviewing = [], reviewingPlans = [], led = [], version = 6 }) {
   return {
     schema: "atelier.orientation",

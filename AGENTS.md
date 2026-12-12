@@ -119,8 +119,12 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 
 ## Command References
 
-- Installed CLI: `atelier`, installed from this tree with `cargo install
-  --path crates/atelier-cli --locked`.
+- Installed CLI: `atelier`. Hosts run the Rust 0.10.0 build until the
+  cutover (atelier-en75), installed from this tree with `cargo install
+  --path crates/atelier-cli --locked`; the workflow above uses its commands.
+  The Bun build installs with `bun scripts/install.ts --prefix <dir>` from
+  `ts/`, into `<dir>/bin` alone. It accepts those commands or refuses them
+  naming the replacement (`ts/README.md`, "The Rust tool's command forms").
 - The Desk's app: `desk/` (`pnpm test`, `pnpm e2e`; see `desk/README.md`).
 - The T3 Code extension: `t3-extension/`. Its sources in `src/` build into
   `dist/custom.js` with `pnpm install && pnpm build`; `pnpm watch --outDir
@@ -129,9 +133,12 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `node t3-extension/run-tests.mjs`, run that build in Chrome against a Desk
   built from this checkout (set `DESK` and `BROWSER`; see
   `t3-extension/README.md`).
-- The TypeScript replacement in progress (mission atelier-lbf7): `ts/`, with
-  `bun install --frozen-lockfile`, `bun run typecheck`, `bun test` and
-  `bun run build` there; see `ts/README.md`. CI's `ts` job runs them.
+- The TypeScript replacement (mission atelier-lbf7): `ts/`, with `bun
+  install --frozen-lockfile`, `bun run typecheck`, `bun test` and `bun run
+  build` there. The build writes `ts/dist/atelier` and
+  `ts/dist/atelier-desk`; see `ts/README.md`. CI's `ts` job runs them, and
+  `.github/workflows/v-release.yml` builds both for Linux and macOS on a
+  pull request that changes `ts/`, publishing only on a `v*` tag.
 - Formatting: `cargo fmt -- --check`
 - Lints: `cargo clippy --all-targets -- -D warnings`
 - Rust tests: `cargo nextest run`

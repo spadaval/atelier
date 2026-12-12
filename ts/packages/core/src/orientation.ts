@@ -152,7 +152,7 @@ export interface Planned {
  * Where the guidance for each role the caller holds is, as commands to run as
  * printed; `seat` is `unassigned` for a caller that holds nothing. The model
  * does not read the workflow, so `Work.orient` leaves it null and the client
- * that reads the policy (`atelier-next status`) fills it in. A policy that
+ * that reads the policy (`atelier status`) fills it in. A policy that
  * cannot be read is an `error`, never a failed orientation.
  */
 export type OrientationGuidance =
@@ -520,7 +520,7 @@ export class Work {
 }
 
 /** The executable that runs the lifecycle commands until the cutover renames it. */
-export const CLI = "atelier-next"
+export const CLI = "atelier"
 
 /**
  * The command for `action`. `start`, `review` and the verdicts name the

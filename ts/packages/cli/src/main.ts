@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// atelier-next: the TypeScript replacement's CLI. Each command prints text for
+// atelier: the TypeScript replacement's CLI. Each command prints text for
 // a person or agent, or with --json the same account other clients read. The
 // lifecycle commands commit their record change to the right branch;
 // `submit` also pushes the branch to the forge's remote and opens its pull
@@ -11,6 +11,7 @@ import {
   type Answer,
   type Condition,
   type Done,
+  type Entry,
   type Fields,
   type MissionView,
   type NewItem,
@@ -23,7 +24,9 @@ import {
   Refused,
   Work,
   WriteRefused,
+  NEEDS_HUMAN,
   authorizePlan,
+  blockerSatisfied,
   claim,
   claimNew,
   close,
@@ -50,25 +53,30 @@ import {
   verdict,
 } from "@atelier/core"
 import type { Forge } from "@atelier/core"
+import { VERSION, startBacklog } from "@atelier/core"
 import { NotYet, PruneRefused, type PublishCommand, Unfinished, merge, prune, publish, pullRequestText, setupHarness, setupHooks, share } from "@atelier/delivery"
 import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts } from "./components.ts"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
+import { isHook, runHook } from "./hooks.ts"
 
-const HELP = `atelier-next: Atelier's work from Git, and the commands that change it.
+const HELP = `atelier: Atelier's work from Git, and the commands that change it.
 
 Reading (writes nothing):
   status                         what the caller holds and does next, and the backlog
   show <ID>                      one item or mission, with where it was read from
-  list [--done]                  every open (or finished) item by mission
+  list [--done] [--startable] [--blocked] [--needs-human] [--mine] [--proposed] [--mission M] [--label L]
+                                 every open (or finished) item by mission; each flag given narrows it
+  list --deferred | --disputed [--mission M]
+                                 instead, unsettled deferred findings of done items, or what is disputed
   check [--staged]               records that do not read, and component descriptors in the checkout
                                  that do not validate; with --staged, only the index's descriptors, as
                                  the pre-commit hook checks them; exit 1 if any
 ${AFFECTED_HELP}
   gate <ID> | gate <BRANCH>      whether an approved item, or a branch's plan changes, may merge, and what holds it
   authorize <MISSION>            whether a plan is authorized, and who owes what
-  log [<ID>]                     each commit that changed records, newest first, with each override
+  log [<ID>] [--all]             each commit that changed records, newest first (--all: oldest first), with each override
 ${PATTERNS_HELP}
 
 Changing (each commits to one branch and pushes nothing):
@@ -82,6 +90,8 @@ Changing (each commits to one branch and pushes nothing):
   lead <MISSION> [--branch B]    lead an agreed mission (on a backlog branch)
   start <ID> | start --new "<title>" [--in MISSION]
                                  start an item on its branch, or take one over
+  start --backlog <SLUG>         make the branch backlog/<SLUG> at the base's tip, for record changes
+                                 tied to no item or mission (any --branch backlog/<SLUG> also makes it)
   submit [<ID>]                  send your item to review
   review <ID> [--branch B]       open this round's review of an item, a plan, or an agreed
                                  plan's amendment on backlog branch B
@@ -121,6 +131,11 @@ Options:
   --thread ID      act as this thread (default: from T3CODE_THREAD_ID and the harness variables)
   --json           print the structured account instead of text
   -h, --help
+  -V, --version
+
+The installed Rust tool's forms that differ are kept, mapped or refused with
+their replacement: \`start --mission "<title>"\` is \`plan "<title>"\`, and
+\`respond --mission M\` is \`--on M\`. ts/README.md lists each.
 
 ATELIER_SKIP="<reason>" in front of start, close, gate or merge passes the rules in
 its way, as the lead of the work's mission or the human, and the commit
@@ -136,7 +151,7 @@ export class UsageError extends Error {}
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
 const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns", "affected"]
 const DELIVERY = ["merge", "publish", "setup", "prune"]
-/** Every command `atelier-next` has: guidance that names another is stale. */
+/** Every command `atelier` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY]
 
 /** `--fixed` with no commit after it means HEAD. */
@@ -151,10 +166,17 @@ export interface Deps {
   readonly forge?: Forge
   readonly ciWait?: number
   readonly ciPoll?: number
+  /** What Git gives a pre-push hook on its standard input. */
+  readonly stdin?: () => Promise<string>
 }
+
+/** A form of the installed Rust tool that this build does not have, refused with what to run instead. */
+const notHere = (form: string, instead: string) => new UsageError(`\`atelier ${form}\` is a form of the installed Rust tool that this build does not have: ${instead}`)
 
 export function run(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, deps: Deps = {}) {
   return Effect.gen(function* () {
+    // The Rust tool's `new --mission` takes no value, so it is caught before the parse.
+    if (argv[0] === "new" && argv.some((a) => a === "--mission" || a.startsWith("--mission="))) return yield* Effect.fail(notHere("new --mission", 'a mission is made on its own branch by `atelier plan "<title>"`'))
     const { values, positionals } = yield* Effect.try({
       try: () =>
         parseArgs({
@@ -193,12 +215,34 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             apply: { type: "boolean", default: false },
             resume: { type: "string" },
             staged: { type: "boolean", default: false },
+            version: { type: "boolean", short: "V", default: false },
+            backlog: { type: "string" },
+            all: { type: "boolean", default: false },
+            summary: { type: "boolean", default: false },
+            since: { type: "string" },
+            until: { type: "string" },
+            startable: { type: "boolean", default: false },
+            blocked: { type: "boolean", default: false },
+            "needs-human": { type: "boolean", default: false },
+            mine: { type: "boolean", default: false },
+            proposed: { type: "boolean", default: false },
+            label: { type: "string" },
+            deferred: { type: "boolean", default: false },
+            disputed: { type: "boolean", default: false },
+            trivial: { type: "string" },
+            hook: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
     })
-    if (values.help) return { out: HELP, code: 0 }
-    const [command = "status", ...args] = positionals
+    if (values.help || positionals[0] === "help") return { out: HELP, code: 0 }
+    if (values.version) return { out: `atelier ${VERSION}`, code: 0 }
+    let [command = "status", ...args] = positionals
+    // The Rust tool's `start --mission "<title>"` is this build's `plan "<title>"`.
+    if (command === "start" && values.mission !== undefined) {
+      if (args.length || values.new !== undefined || values.backlog !== undefined) return yield* Effect.fail(new UsageError(HELP))
+      ;[command, args] = ["plan", [values.mission]]
+    }
     if (!READS.includes(command) && !WRITES.includes(command) && !WORKFLOW_COMMANDS.includes(command) && !DELIVERY.includes(command)) return yield* Effect.fail(new UsageError(HELP))
     // Checked before anything acts, so a mistyped workflow never follows a write.
     if (values.workflow !== undefined && !(WORKFLOWS as readonly string[]).includes(values.workflow)) return yield* Effect.fail(new UsageError(`--workflow is ${WORKFLOWS.join(" or ")}`))
@@ -207,6 +251,15 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
     const usage = (n: number, m = n) => (args.length < n || args.length > m ? Effect.fail(new UsageError(HELP)) : Effect.void)
 
+    if (command === "check" && values.hook !== undefined) {
+      const hook = values.hook
+      if (!isHook(hook)) return yield* Effect.fail(new UsageError(`check --hook takes pre-commit, pre-push or post-checkout`))
+      return yield* runHook(hook, values.repo, args, env, deps.stdin ?? (() => Bun.stdin.text()))
+    }
+    if (command === "merge" && values.trivial !== undefined)
+      return yield* Effect.fail(notHere("merge --trivial", 'have the item reviewed (`atelier submit`), or, as its mission\'s lead or the human, pass the rules with `ATELIER_SKIP="<why>" atelier merge`'))
+    if (command === "log" && (values.summary || values.since !== undefined || values.until !== undefined))
+      return yield* Effect.fail(notHere(`log ${values.summary ? "--summary" : values.since !== undefined ? "--since" : "--until"}`, "`atelier log [<ID>]` prints each record change, `atelier list --done` what finished, and `atelier patterns` the history's patterns"))
     if (command === "patterns") return yield* runPatterns(args, values, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))
     if (command === "check" && values.staged) {
       // The pre-commit path: every descriptor the index holds, staged or not, since a change to one file can break another's.
@@ -219,7 +272,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
       // A revision's descriptors are read from its commit.
       const descriptors = command === "check" ? yield* checkDescriptors(new Git(values.repo), { kind: "revision", rev: view.configCommit }) : undefined
-      return yield* read(command, args, new Work(view), caller, values.done, print, usage, descriptors)
+      return yield* read(command, args, new Work(view), caller, listOptions(values), print, usage, descriptors)
     }
     if (command === "setup") {
       yield* usage(0, 1)
@@ -300,7 +353,9 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       }
       if (command === "log") {
         yield* usage(0, 1)
-        const logged = yield* history(s, args[0])
+        const newest = yield* history(s, args[0])
+        // The Rust tool's --all prints every one, oldest first; this build always prints every one.
+        const logged = values.all ? [...newest].reverse() : newest
         return { out: print(logged, () => logged.map(logLine).join("\n") || "No record has changed."), code: 0 }
       }
       if (command === "authorize") {
@@ -327,7 +382,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         return { out: print({ ...o, forecasts }, () => [render.status(o), ...checks, ...renderGuidance(o.guidance)].join("\n")), code: 0 }
       }
       const descriptors = command === "check" ? yield* checkDescriptors(new Git(s.checkout.root), { kind: "checkout" }) : undefined
-      return yield* read(command, args, s.work, caller, values.done, print, usage, descriptors)
+      return yield* read(command, args, s.work, caller, listOptions(values), print, usage, descriptors)
     }
 
     const answer = (): Answer | undefined =>
@@ -366,7 +421,11 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         op = lead(s, args[0]!, values.branch)
         break
       case "start":
-        if (values.new !== undefined) {
+        if (values.backlog !== undefined) {
+          if (values.new !== undefined) return yield* Effect.fail(new UsageError(HELP))
+          yield* usage(0)
+          op = startBacklog(s, values.backlog)
+        } else if (values.new !== undefined) {
           yield* usage(0)
           op = claimNew(s, values.new, values.in ?? null)
         } else {
@@ -395,7 +454,8 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         yield* usage(1)
         const a = answer()
         if (!a) return yield* Effect.fail(new UsageError("respond takes one of --fixed [COMMIT], --rebutted, --not-built or --declined"))
-        op = respond(s, args[0]!, a, values.on, values.branch)
+        // The Rust tool names the plan review's mission with --mission.
+        op = respond(s, args[0]!, a, values.on ?? values.mission, values.branch)
         break
       }
       case "close":
@@ -411,7 +471,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       case "rule": {
         yield* usage(2)
         const kind = args[1]
-        if (kind !== "fix" && kind !== "reshape") return yield* Effect.fail(new UsageError("a ruling is fix or reshape: to merge past it, run the merge with ATELIER_SKIP; to drop it, atelier-next drop"))
+        if (kind !== "fix" && kind !== "reshape") return yield* Effect.fail(new UsageError("a ruling is fix or reshape: to merge past it, run the merge with ATELIER_SKIP; to drop it, atelier drop"))
         if (values.reason === undefined) return yield* Effect.fail(new UsageError("rule gives its reason with --reason \"<why>\", on one line"))
         op = rule(s, args[0]!, kind, values.reason)
         break
@@ -448,7 +508,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
           d.overridden ? `Passed by ${d.overridden.by}'s override, which the commit records:\n${skipped(d.overridden)}` : "",
           where,
           d.task ? `Task: ${d.task}` : "",
-          command === "submit" ? `Its reviewer's brief: atelier-next brief ${d.id}` : "",
+          command === "submit" ? `Its reviewer's brief: atelier brief ${d.id}` : "",
           brief ? `\n${brief}` : "",
           guidance,
         ]
@@ -479,6 +539,48 @@ function fieldsOf(values: Record<string, string | boolean | undefined>, list: (x
   }
 }
 
+/** What `list` shows: open or finished work, narrowed by each flag given, as the Rust tool's flags narrow it. */
+interface ListOptions {
+  readonly done: boolean
+  readonly startable: boolean
+  readonly blocked: boolean
+  readonly needsHuman: boolean
+  readonly mine: boolean
+  readonly proposed: boolean
+  readonly mission: string | undefined
+  readonly label: string | undefined
+  readonly deferred: boolean
+  readonly disputed: boolean
+}
+
+function listOptions(v: Record<string, string | boolean | undefined>): ListOptions {
+  const str = (k: string) => (typeof v[k] === "string" ? (v[k] as string) : undefined)
+  return {
+    done: v.done === true,
+    startable: v.startable === true,
+    blocked: v.blocked === true,
+    needsHuman: v["needs-human"] === true,
+    mine: v.mine === true,
+    proposed: v.proposed === true,
+    mission: str("mission"),
+    label: str("label"),
+    deferred: v.deferred === true,
+    disputed: v.disputed === true,
+  }
+}
+
+function narrows(o: ListOptions, e: Entry): boolean {
+  return (
+    (!o.startable || e.readiness === "startable") &&
+    (!o.blocked || e.blockers.some((b) => !blockerSatisfied(b.status))) &&
+    (!o.needsHuman || e.labels.includes(NEEDS_HUMAN)) &&
+    (!o.mine || e.role !== null) &&
+    (!o.proposed || e.proposed) &&
+    (o.mission === undefined || e.mission === o.mission) &&
+    (o.label === undefined || e.labels.includes(o.label))
+  )
+}
+
 /** The seats `status` names for the caller, each with its record; `unassigned` when it holds none. */
 function seats(o: Orientation): Pointer[] {
   const out: Pointer[] = [
@@ -506,7 +608,7 @@ function read(
   args: readonly string[],
   work: Work,
   caller: string,
-  done: boolean,
+  list: ListOptions,
   print: (json: unknown, text: () => string) => string,
   usage: (n: number, m?: number) => Effect.Effect<void, UsageError>,
   descriptors?: DescriptorCheck,
@@ -535,7 +637,16 @@ function read(
       }
       case "list": {
         yield* usage(0)
-        const entries = work.items.map((i) => work.entry(i.dir.item.id, caller)!).filter((e) => isFinished(e.status) === done)
+        if (list.deferred && list.disputed) return yield* Effect.fail(new UsageError("list takes --deferred or --disputed, not both"))
+        if (list.disputed) {
+          const d = work.disputes(list.mission)
+          return { out: print({ disputes: d }, () => render.disputed(d)), code: 0 }
+        }
+        if (list.deferred) {
+          const found = work.items.flatMap((i) => (list.mission === undefined || i.dir.item.mission === list.mission ? work.entry(i.dir.item.id, caller)!.deferred : []))
+          return { out: print({ deferred: found }, () => render.deferred(found)), code: 0 }
+        }
+        const entries = work.items.map((i) => work.entry(i.dir.item.id, caller)!).filter((e) => isFinished(e.status) === list.done && narrows(list, e))
         const missions = work.missions.map((m) => work.summary(m.dir.mission.id)!)
         return { out: print({ items: entries, missions, problems: work.problems }, () => render.list(entries, missions)), code: 0 }
       }
@@ -557,7 +668,8 @@ function read(
 if (import.meta.main) {
   const result = await Effect.runPromise(Effect.result(run(Bun.argv.slice(2), process.env)))
   if (result._tag === "Success") {
-    console.log(result.success.out)
+    // A hook that passes says nothing, not even a blank line.
+    if (result.success.out) console.log(result.success.out)
     process.exitCode = result.success.code
   } else {
     const e = result.failure

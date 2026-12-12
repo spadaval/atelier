@@ -25,7 +25,7 @@
 // checkout's builds (target/debug/atelier, target/release/atelier-desk or
 // else debug) and the app to desk/dist.
 //
-// --next runs the TypeScript service instead (default ts/dist/atelier-desk-next),
+// --next runs the TypeScript service instead (default ts/dist/atelier-desk),
 // which names the repository on GitHub from the remote's URL: the served
 // clone's remote is https://github.com/scratch/<slug>.git, sent to the bare
 // copy by the clone's own `insteadOf`, every other GitHub URL is sent
@@ -78,7 +78,7 @@ function parseArgs(argv: string[]) {
     else fail(usage);
   }
   if (!o.clone) fail(usage);
-  if (o.next && !o.deskGiven) o.desk = built("ts/dist/atelier-desk-next");
+  if (o.next && !o.deskGiven) o.desk = built("ts/dist/atelier-desk");
   if (!o.atelier || !existsSync(o.atelier)) fail("No new atelier binary: build it, or give --atelier <binary>");
   if (!o.desk || !existsSync(o.desk)) fail("No atelier-desk binary: build it, or give --desk <binary>");
   if (!existsSync(path.join(o.app, "index.html"))) fail(`No built app at ${o.app}: run pnpm build, or give --app <dir>`);

@@ -9,7 +9,7 @@ the outcome itself, the limits under Authority, and any new commitment.
 
 ## Know the system first-hand
 
-`atelier-next status` shows what needs attention. Between those moments,
+`atelier status` shows what needs attention. Between those moments,
 pick the engineering question most likely to change what you do next: try
 the product, read the code behind a risky decision, or test the assumption
 the plan leans on most. Exercise the end-to-end path as soon as it exists.
@@ -42,12 +42,12 @@ needs the evidence.
    decision.
 
 You can split, shrink, reorder or drop items, and file new ones with
-`atelier-next new --in <mission>`, on a backlog branch or the item's own.
+`atelier new --in <mission>`, on a backlog branch or the item's own.
 
 ## Rule at the round cap at the cause
 
 An item whose third round asks for changes waits for your ruling
-(`atelier-next rule <id> fix|reshape --reason "<why>"`, a merge past it
+(`atelier rule <id> fix|reshape --reason "<why>"`, a merge past it
 with `ATELIER_SKIP`, or a drop). Read the findings of all rounds together
 before you rule. When each round found a new variant of one defect, the
 useful ruling is usually to fix the cause once, even if that means a small
@@ -64,7 +64,7 @@ between finished items and usable function, justify one sooner. The human
 or any agent can ask for one.
 
 Start a fresh thread, ideally from another lab, as the architect, and give
-it the mission ID and `atelier-next guide procedure/checkpoint`. Answer its
+it the mission ID and `atelier guide procedure/checkpoint`. Answer its
 assessment in `notes.md`: what changes, what stays, and why. A disagreement
 about a decision the human reserved goes to the human with both positions.
 Continuing unchanged is a valid outcome. A checkpoint adds no status and

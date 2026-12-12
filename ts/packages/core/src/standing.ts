@@ -227,6 +227,6 @@ export function proposalStanding(dir: MissionDir, branch: string | null, goAhead
     notIndependent: new Set(dir.mission.planners),
     covers: PLAN_SECTIONS,
     goAhead,
-    commands: { review: `atelier-next review ${id}`, authorize: `atelier-next authorize ${id} --from <whom> --direction '<their words>'` },
+    commands: { review: `atelier review ${id}`, authorize: `atelier authorize ${id} --from <whom> --direction '<their words>'` },
   })
 }

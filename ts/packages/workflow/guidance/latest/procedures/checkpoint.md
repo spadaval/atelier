@@ -18,9 +18,9 @@ the assessment.
    end, read the code behind it and check the most consequential claims.
    Separate what works, what fails and what is unknown. Sketch what you
    would keep, change or remove.
-3. **The history.** Only now read `atelier-next show <id>`, the plan's
+3. **The history.** Only now read `atelier show <id>`, the plan's
    other documents, `notes.md`, the item Reports and reviews, and
-   `atelier-next log <id>`. Check whether earlier constraints explain what
+   `atelier log <id>`. Check whether earlier constraints explain what
    surprised you and whether they still hold. Ask the lead about gaps the
    records cannot explain.
 

@@ -188,9 +188,9 @@ cosplay-studio. Everything it needs is in `desk/service/`:
 | `notify-mail.test.sh` | | Checks `notify-mail` against a `gog` stand-in; nothing is sent |
 | `install.sh` | | Builds, installs or updates, restarts and checks the service |
 | (written by `install.sh` once) | `~/.config/atelier-desk/config.toml` | The configuration |
-| (the release build) | `~/.local/share/atelier-desk/atelier-desk` | The server |
+| (the Bun build, `ts/dist/atelier-desk`) | `~/.local/share/atelier-desk/atelier-desk` | The server |
 | (`desk/dist`) | `~/.local/share/atelier-desk/app/` | The built app |
-| (the Desk's state) | `~/.cache/atelier-desk/news.json`, `~/.cache/atelier-desk/work/<repo>/` | What it has told of, and the clones it writes a stop in |
+| (the Desk's state) | `~/.cache/atelier-desk/news.json`, `~/.cache/atelier-desk/work-next/<repo>/` | What it has told of, and the clones it writes the human's actions in (`work/` was the Rust server's) |
 
 **The unit** starts at boot (`WantedBy=default.target`, with lingering
 enabled for the user) and has the limits of `atelier-serve.service`:
@@ -233,12 +233,15 @@ Once, from a clean checkout of the branch to install:
 $ desk/service/install.sh --caller ada
 ```
 
-`install.sh` builds `atelier-desk` (release, `-j
-4`, under a minute on this host) and the app, copies them and the wrapper
+`install.sh` builds `atelier-desk` from `ts/` with Bun (`bun scripts/build.ts
+atelier-desk`, a few seconds) and the app, copies them and the wrapper
 into `~/.local/share/atelier-desk/`, writes the configuration, installs and
 enables the unit, restarts it, and fails unless the server answers on
 loopback with the commit it was built from. It refuses a checkout with
 changes not committed, since the commit it reports would not mark them.
+Since atelier-43ls it installs the TypeScript service below in place of the
+Rust one. To go back, run `install.sh` from a checkout of a commit before
+that change, which builds the Rust server with Cargo.
 
 ### Update
 
@@ -271,7 +274,7 @@ to run them.
 
 ## The TypeScript service
 
-`atelier-desk-next` (`ts/packages/desk`, atelier-9gat) is the replacement
+`atelier-desk` built from `ts/packages/desk` (atelier-9gat), `ts/dist/atelier-desk`, is the replacement
 for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
 in the same shapes, type-checked against `desk/src/api/`, reads T3 Code's
@@ -1228,7 +1231,7 @@ Access).
 
 #### On the TypeScript service
 
-`atelier-desk-next` (`ts/packages/desk/src/act.ts`, atelier-c63p and
+The TypeScript `atelier-desk` (`ts/packages/desk/src/act.ts`, atelier-c63p and
 atelier-r56m) takes three actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
 `<state>/work-next/<repo>`, apart from the Rust service's `work/` so the two
 never share one, and publishes the commit through the forge's writes
@@ -1390,7 +1393,7 @@ refuses, a lost lease on a rewound plan branch and on a backlog branch that
 appeared, a branch with no pull request, a `gh` failure and the stop sent
 again, a plan merged on the forge with its branch deleted or kept, and a
 finish refused once the forge no longer holds the drop. `desk/live/action-is-a-record.ts
---next` runs the same stop through the built app against `atelier-desk-next`.
+--next` runs the same stop through the built app against the TypeScript `atelier-desk`.
 
 ### `POST /api/sessions`
 

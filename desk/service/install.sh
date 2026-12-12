@@ -4,7 +4,8 @@
 #
 #   desk/service/install.sh [--caller <name>]
 #
-# It builds atelier-desk (release, -j 4) and the app (pnpm build), copies
+# It builds atelier-desk, the Bun executable from ts/ (bun run build's
+# ts/scripts/build.ts), and the app (pnpm build), copies
 # them, the t3 wrapper and notify-mail to ~/.local/share/atelier-desk/, writes
 # ~/.config/atelier-desk/config.toml when it does not exist (which needs
 # --caller, the name the human acts under), installs the unit as
@@ -39,15 +40,13 @@ if [ ! -e "$config" ] && [ -z "$caller" ]; then
   exit 2
 fi
 
-# The Rust workspace is at the top of the repository.
-workspace=$top
 echo "Building atelier-desk at $commit"
-cargo build -j 4 --release -p atelier-desk --manifest-path "$workspace/Cargo.toml"
+(cd "$top/ts" && bun install --frozen-lockfile && bun scripts/build.ts atelier-desk)
 echo "Building the app"
 (cd "$top/desk" && pnpm install --frozen-lockfile && pnpm build)
 
 echo "Installing into $share"
-cp "$workspace/target/release/atelier-desk" "$share/atelier-desk.new"
+cp "$top/ts/dist/atelier-desk" "$share/atelier-desk.new"
 mv -f "$share/atelier-desk.new" "$share/atelier-desk"
 for tool in t3 notify-mail; do
   cp "$here/$tool" "$share/$tool.new"
