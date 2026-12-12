@@ -46,15 +46,15 @@ Evidence, per checklist line:
 - Setup: `test/setup.test.ts` runs in a clone of a local bare remote (`test/clone.ts`). It covers the three hooks written once for every worktree, a second run that changes nothing, a non-executable hook of Atelier's, kept hooks (executable, not executable, a symbolic link), a taken `<name>.local`, a run stopped after the move, `core.hooksPath` outside the clone, the CLI's exit codes, and the harness merge (other hooks kept, an older setup's handler replaced, a new file, five unreadable shapes, a symbolic link, codex). With `ATELIER_BASELINE` set, two clones from the same start (kept hooks, an unsorted settings file with a control character and non-ASCII text) get identical bytes from the Rust `setup` and from ours. Each tool's second run on the other's output changes nothing, and the installed pre-commit hook refuses a broken record. I ran it against the installed `atelier 0.10.0`; CI runs it against the build from the same commit.
 - Prune: `test/prune.test.ts` keeps, each with its reason: the main and current checkouts, locked, under `~/.t3/worktrees` and `~/.cache`, private to another command, missing (still registered after `--apply`), moved, unlinked, unmerged branch, detached outside the base, in use by a process, mid-bisect, `.env`, a changed file, an untracked file, an assume-unchanged file, and a branch a stopped rebase reserves. It removes clean checkouts of a landed branch and a detached one with ignored build output, and deletes five kinds of landed branch (done, dropped, started on base, done mission, merged backlog). It keeps an open item's branch, a mission's open branch, `backlog/active`, `t3/` branches (including with `branch_prefix = "t3/"`), a symbolic branch and an unmerged one. Five tests change the checkout or branch between the judgment and the removal. The others cover the refusal with an unanchored base, the lock (exit 3, nothing removed), the CLI, and `afterMerge` leaving every checkout and the branch a reviewer has out.
 - Interrupted: `test/interrupted.test.ts` SIGKILLs a real `atelier-next merge` while its check runs. The base is unchanged and its checkout is left. That checkout is kept while the orphaned check process still works there, kept with an untracked file, and kept with a commit no branch has. Once clean, the next merge removes it and lands. A checkout Git left locked `initializing` is removed by either tool's name; a deliberate lock, a lost `.git` link or a bisect keeps it. A user checkout whose tracked files were partly deleted, as a killed `git worktree remove` leaves it, is removed. With a changed file too it is kept, and with its `.git` gone it is kept.
-- Controls: `bun test/controls.ts` removes each of 58 guards in turn, and a test fails for every one ("Every one of the 58 guards is caught by a test.", run after merging master).
+- Controls: `bun test/controls.ts` removes each guard in turn, and a test fails for every one of the 65 (run after the round-1 fixes).
 
-Typecheck, `bun test` in `packages/delivery` (70 pass) and `packages/cli` (16 pass) pass locally after merging master.
+Typecheck, `bun test` in `packages/delivery` (74 pass) and `packages/cli` (16 pass) pass locally after merging master.
 
 Differences from the Rust tool, on purpose:
 
 - A tracked file that is only missing does not keep a checkout, since its commit holds it. Rust keeps it, which would strand a checkout a killed removal left. Such a removal is forced after a recheck.
 - A checkout a process on this host is using is kept (from `/proc`, else `lsof`; kept when neither can be read). Rust only spared the invoking one.
-- The merge's sweep no longer runs `git worktree prune`, which dropped the registration of any user checkout whose directory was gone. It also no longer force-removes a killed merge's checkout: one holding unsaved work is kept and said.
+- The merge's sweep no longer runs `git worktree prune`, which dropped the registration of any user checkout whose directory was gone. It no longer force-removes a killed merge's checkout: one holding unsaved work, a commit only it reaches, or the command's own directory is kept and said, and an unregistered directory with a merge checkout's name is kept rather than deleted.
 - `prune --apply` refuses when only the checkout's configuration names the base.
 - A private checkout in the Git directory other than a merge's (Rust's `publish` checkouts) is kept; `publish` is atelier-00p7's, which can add its ownership check.
 
@@ -65,3 +65,21 @@ Limitations:
 - A landed branch's checkout whose HEAD differs from the branch tip read moments earlier has no control either. It only matters in a race.
 - Floats such as `1.0` and integers above 2^53 in a settings file are written as JavaScript writes them, not as `serde_json` does.
 - `bun test/controls.ts` takes about nine minutes, so CI does not run it.
+
+### Round 1 fixes
+
+All five round-1 findings held when I reproduced them, and each was fixed with a regression test and a control. The cause they share: the sweep trusted a leftover's name and shape (merge-named, two parents, unregistered) as proof that its contents were the tool's own. It now judges the contents and Git's state every time.
+
+- Finding 1 (unregistered directory deleted): an unregistered merge-named directory is now kept with its reason, in the preview and by the sweep (`leftovers` in `worktrees.ts`). Test: "a directory with a merge checkout's name that Git has not registered is kept".
+- Finding 2 (two parents treated as disposable): a leftover is kept while its HEAD or HEAD's reflog reaches a commit no branch, remote-tracking branch or tag holds, unless that commit is the unchanged trial merge: two parents whose clean `git merge-tree` rebuilds the same tree (`stranded`, `trialMerge`). The amended merge is kept. The killed-merge test now also keeps a commit that is only in the reflog. I did not apply the reflog rule to users' checkouts, whose HEAD must already be on landed work. There, every `--amend` leaves a commit in the reflog, so the rule would keep nearly every real checkout.
+- Finding 3 (prune removes its own directory): `leftoverHeld` keeps a leftover holding the command's directory or repository. `prune` passes its own, and `merge`'s sweep defaults to the process's directory and the repository. Test: a `prune --apply` subprocess started inside a leftover keeps it.
+- Finding 4 (a base named like an item): `landed` excludes the configured base branch again. Test: base `t-done` with a done item `t-done`, detached main checkout, through preview, `--apply` and `afterMerge`.
+- Finding 5 (null hook containers): only an absent `hooks` or event list is defaulted (`Object.hasOwn`), so an explicit `null` meets the existing refusals. Both null forms were added to the refusal cases, which check the file is unchanged.
+
+### Responses
+
+- 1-j8b0.1: fixed in 3f753b8eb3d850a5983162dca933e58bdda09d48
+- 1-j8b0.2: fixed in 3f753b8eb3d850a5983162dca933e58bdda09d48
+- 1-j8b0.3: fixed in 3f753b8eb3d850a5983162dca933e58bdda09d48
+- 1-j8b0.4: fixed in 3f753b8eb3d850a5983162dca933e58bdda09d48
+- 1-j8b0.5: fixed in 3f753b8eb3d850a5983162dca933e58bdda09d48
