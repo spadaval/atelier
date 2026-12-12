@@ -38,6 +38,11 @@ const text = (value: string) => ({ content: [{ type: "text" as const, text: valu
 export default function (pi: ExtensionAPI) {
   let status = "";
   let standing: Standing | null = null;
+  // The branch the checkout had when `standing` was read: the role depends on it.
+  let readOn: string | null = null;
+
+  const currentBranch = async (ctx: ExtensionContext) =>
+    (await run("git", ["branch", "--show-current"], { cwd: ctx.cwd, timeoutMs: 5000 })).stdout.trim();
   let greeted = false;
   let turns = 0;
 
@@ -47,6 +52,8 @@ export default function (pi: ExtensionAPI) {
   // The text is what the model is shown. A tracker with no `--json` (the Rust
   // `atelier` until cutover) refuses it, and the facts are read from the text.
   async function readStatus(ctx: ExtensionContext) {
+    const branch = await currentBranch(ctx);
+    readOn = branch;
     const json = await run("atelier", ["status", "--json"], { cwd: ctx.cwd });
     const structured = json.code === 0 ? standingFromOrientation(json.stdout) : null;
     const result = await run("atelier", ["status"], { cwd: ctx.cwd });
@@ -55,7 +62,6 @@ export default function (pi: ExtensionAPI) {
       standing = structured;
       return;
     }
-    const branch = (await run("git", ["branch", "--show-current"], { cwd: ctx.cwd })).stdout.trim();
     standing = standingFromText(status, branch, process.env.T3CODE_THREAD_ID);
   }
 
@@ -187,6 +193,9 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("tool_call", async (event, ctx) => {
+    // A checkout switched by any means since status was read may belong to another
+    // record, where the thread has another role: read status again first.
+    if (tracked(ctx) && FILE_CHANGE_TOOLS.has(event.toolName) && (await currentBranch(ctx)) !== readOn) await readStatus(ctx);
     if (tracked(ctx) && standing?.role === "reviewer" && FILE_CHANGE_TOOLS.has(event.toolName)) {
       return {
         block: true,

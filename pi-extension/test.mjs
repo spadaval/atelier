@@ -411,6 +411,41 @@ test("with structured status, a prefixed branch finds its item and the reviewer'
   assert.match(pi.sent.at(-1).message.content, /The line prints for the first item/);
 });
 
+test("a checkout switched outside any atelier command moves the reviewer's restriction with it", async () => {
+  const dir = checkout("x/demo-2");
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], { cwd: dir, stdio: "ignore" });
+  git("add", "-A");
+  git("commit", "-q", "-m", "records");
+  git("branch", "x/demo-1");
+  // A tracker whose orientation follows the real checkout: t1 implements demo-2 and reviews demo-1.
+  const bin = mkdtempSync(join(tmpdir(), "pi-ext-bin-"));
+  for (const id of ["demo-1", "demo-2"]) {
+    const o = orientation({ branch: `x/${id}`, record: { kind: "item", id }, held: ["demo-2"], reviewing: ["demo-1"] });
+    writeFileSync(join(bin, `x-${id}.json`), JSON.stringify(o));
+  }
+  writeFileSync(
+    join(bin, "atelier"),
+    `#!/bin/sh\nb=$(git branch --show-current | tr / -)\ncase " $* " in *" --json "*) cat "${bin}/$b.json" ;; *) echo "You are the implementer of demo-2 (thread t1)." ;; esac\n`,
+  );
+  chmodSync(join(bin, "atelier"), 0o755);
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  const pi = await load();
+  const ctx = { cwd: dir };
+  await pi.fire("session_start", { reason: "startup" }, ctx);
+  await pi.fire("before_agent_start", {}, ctx);
+  const blocked = async () => [
+    (await pi.fire("tool_call", { toolName: "edit", input: {} }, ctx))?.block === true,
+    (await pi.fire("tool_call", { toolName: "write", input: {} }, ctx))?.block === true,
+  ];
+  assert.deepEqual(await blocked(), [false, false]);
+  // Switched behind the extension's back: no bash event, no atelier command, no reminder.
+  git("switch", "-q", "x/demo-1");
+  assert.deepEqual(await blocked(), [true, true]);
+  git("switch", "-q", "x/demo-2");
+  assert.deepEqual(await blocked(), [false, false]);
+  assert.equal(pi.sent.length, 0);
+});
+
 test("against the Rust tracker, which has no status --json, the text is read as before", async () => {
   const dir = checkout("demo-1");
   const bin = trackerBin({ orientation: null, text: "You are the reviewer of demo-1 (thread t1), round 1." });
