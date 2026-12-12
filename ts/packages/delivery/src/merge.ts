@@ -19,14 +19,15 @@
 //    an item's approval (`validate`).
 // 6. Read everything again on fresh refs: the branch, the base and the
 //    checkouts must be what was judged, and the change rules hold again.
-// 7. Write a journal, move the base ref by compare-and-swap against the
-//    commit judged, and have a checkout that still has the base out take the
-//    new files under its own index lock. Delete the merged branch where
-//    nothing would be stranded. Only an Atelier branch is ever deleted.
+// 7. Move the base with one Git push into this repository, leased on the
+//    commit judged, which Git applies to a clean checkout of the base itself
+//    (`move`). Delete the merged branch where nothing would be stranded. Only
+//    an Atelier branch is ever deleted.
 //
 // A refusal writes nothing, so the base is as it was and a later attempt
-// starts from scratch. Run again after an interruption, it first finishes a
-// move the journal records, then the cleanup of a branch that already landed.
+// starts from scratch. Run again after an interruption, it reads only where
+// the base is: at the judged commit it merges again, holding the merged
+// commit it cleans up, anywhere else its reread refuses.
 import { Effect } from "effect"
 import {
   type BranchChanges,
@@ -56,8 +57,6 @@ import { Git, GitError, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
 import { type CheckOutcome, ChecksUnreadable, type MergeCheck, parseMergeChecks, runChecks, selectChecks, sweep, commonDir } from "./checks.ts"
 import { Locked, withLock } from "./lock.ts"
-import { closeSync, copyFileSync, existsSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
 
 export interface MergeOptions {
   /** The branch to merge; the checkout's when absent. */
@@ -70,12 +69,6 @@ export interface MergeOptions {
   readonly afterChecks?: () => void | Promise<void>
   /** For tests: run after the final reread and the merge commit, just before the base moves. */
   readonly beforeMove?: () => void | Promise<void>
-  /** For tests: run once the base ref moved, before its checkout takes the files; a throw here stands for a killed merge. */
-  readonly afterBaseMoved?: () => void | Promise<void>
-  /** For tests: run while the base's checkout is locked and checked, just before it takes the files. */
-  readonly whileCheckoutLocked?: () => void | Promise<void>
-  /** For tests: run once the checkout's new index is in place, before the journal goes; a throw here stands for a killed merge. */
-  readonly afterIndexInstalled?: () => void | Promise<void>
   /** How long to wait for another merge's lock, in milliseconds. */
   readonly lockWait?: number
 }
@@ -239,194 +232,41 @@ function cleanup(git: Git, branch: string, head: string, baseRef: string) {
 }
 
 /**
- * What a move of the base writes before the ref moves, so the next merge can
- * tell what a merge killed part way left. `installing` is written just before
- * the checkout's new index replaces the old one.
+ * Moves `base` from `from`, the commit every check judged, to `to`, with
+ * one Git command: a push into this repository of `to` to the base's ref,
+ * leased on `from`, with `receive.denyCurrentBranch=updateInstead` given to
+ * the receiving side only, so no stored setting changes. Git then does
+ * what merge would otherwise have to: the lease is the compare-and-swap, so
+ * a base that moved refuses; the push names the base's ref, so a checkout
+ * that switched to another branch is never moved; and a checkout that has
+ * the base out is updated by Git itself, only when it is clean, the push
+ * being refused otherwise with the base unchanged. No hook runs.
  */
-interface Journal {
-  readonly base: string
-  readonly from: string
-  readonly to: string
-  readonly checkout: string | null
-  readonly phase: "moved" | "installing"
-}
-
-export const JOURNAL_FILE = "atelier-next-merge.journal"
-
-function readJournal(path: string): Journal | undefined {
-  if (!existsSync(path)) return undefined
-  return JSON.parse(readFileSync(path, "utf8")) as Journal
-}
-
-function writeJournal(path: string, j: Journal) {
-  writeFileSync(`${path}.new`, JSON.stringify(j))
-  renameSync(`${path}.new`, path)
-}
-
-function dropJournal(path: string) {
-  rmSync(path, { force: true })
-}
-
-/**
- * Runs `body` holding the checkout's own `index.lock`, the lock every Git
- * command there takes before it changes the index or switches branches, so
- * nothing in that checkout changes meanwhile. Gives "busy" while another Git
- * command holds it.
- */
-function underIndexLock<A, E>(checkout: string, body: (wt: Git, index: string) => Effect.Effect<A, E>): Effect.Effect<A | "busy", E | GitError> {
-  return Effect.gen(function* () {
-    const wt = new Git(checkout)
-    const index = (yield* wt.text(["rev-parse", "--path-format=absolute", "--git-path", "index"])).trim()
-    const lock = `${index}.lock`
-    try {
-      closeSync(openSync(lock, "wx", 0o644))
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e
-      return "busy" as const
-    }
-    return yield* body(wt, index).pipe(Effect.ensuring(Effect.sync(() => rmSync(lock, { force: true }))))
-  })
-}
-
-/** What the checkout `wt` has out: its branch, HEAD commit, and the tree its index holds (null while a conflict is unresolved). */
-function checkoutState(wt: Git, index: string) {
-  return Effect.gen(function* () {
-    const sym = yield* wt.exec(["symbolic-ref", "-q", "HEAD"])
-    const branch = sym.code === 0 ? new TextDecoder().decode(sym.stdout).trim() : null
-    const head = yield* wt.commit("HEAD")
-    const copy = `${index}.atelier-next-inspect`
-    rmSync(copy, { force: true })
-    if (existsSync(index)) copyFileSync(index, copy)
-    const w = yield* wt.exec(["write-tree"], undefined, { GIT_INDEX_FILE: copy })
-    rmSync(copy, { force: true })
-    const staged = w.code === 0 ? new TextDecoder().decode(w.stdout).trim() : null
-    return { branch, head, staged }
-  })
-}
-
-function treeOf(git: Git, commit: string) {
-  return git.text(["rev-parse", `${commit}^{tree}`]).pipe(Effect.map((t) => t.trim()))
-}
-
-/**
- * Brings the index and files of the checkout at `wt` from `from` to `to`.
- * `git read-tree -m -u` writes to a copy of the index, which then replaces
- * it; it refuses to overwrite work, and then nothing in the checkout changes.
- * Run holding the checkout's index lock.
- */
-function install(wt: Git, index: string, from: string, to: string, beforeSwap: () => void) {
-  return Effect.gen(function* () {
-    const next = `${index}.atelier-next`
-    return yield* Effect.gen(function* () {
-      rmSync(next, { force: true })
-      if (existsSync(index)) copyFileSync(index, next)
-      const r = yield* wt.exec(["read-tree", "-m", "-u", from, to], undefined, { GIT_INDEX_FILE: next })
-      if (r.code !== 0) return r.stderr.trim() || `git read-tree exited ${r.code}`
-      beforeSwap()
-      renameSync(next, index)
-      return null
-    }).pipe(Effect.ensuring(Effect.sync(() => rmSync(next, { force: true }))))
-  })
-}
-
-/**
- * Finishes or refuses what a killed merge left, judged by what the base's
- * checkout holds now, never by the journal alone:
- * - the base ref never moved, or the checkout is gone: nothing is left;
- * - the index holds exactly its HEAD's tree: nothing is staged, so nothing
- *   is missing or at stake, whatever moved since;
- * - the checkout has the base out at `to`, its index holds exactly `from`'s
- *   tree, and the journal says the new index was never being installed:
- *   that is the state the kill left, so the move is finished;
- * - anything else is staged work merge cannot tell from the interruption,
- *   so it refuses without touching it and keeps the journal.
- */
-function recover(git: Git, common: string) {
-  return Effect.gen(function* () {
-    const path = join(common, JOURNAL_FILE)
-    const j = readJournal(path)
-    if (!j) return [] as string[]
-    const tip = yield* git.ref(`refs/heads/${j.base}`)
-    if (tip === j.from || !j.checkout || !existsSync(j.checkout)) {
-      dropJournal(path)
-      return []
-    }
-    const checkout = j.checkout
-    const fromTree = yield* treeOf(git, j.from)
-    const outcome = yield* underIndexLock(checkout, (wt, index) =>
-      Effect.gen(function* () {
-        const now = yield* checkoutState(wt, index)
-        if (now.staged !== null && now.head && now.staged === (yield* treeOf(git, now.head))) return { ok: [] as string[] }
-        if (now.branch === `refs/heads/${j.base}` && now.head === j.to && now.staged === fromTree && j.phase === "moved") {
-          const failed = yield* install(wt, index, j.from, j.to, () => {})
-          if (failed === null) return { ok: [`Finished an interrupted merge: ${checkout} now has the files of ${j.base} at ${j.to.slice(0, 12)}.`] }
-          return { stuck: `it cannot take the merged files: ${failed}` }
-        }
-        return { stuck: `its index differs from its HEAD${now.head ? ` ${now.head.slice(0, 12)}` : ""}${now.staged === null ? " with a conflict unresolved" : ""}, and merge cannot tell that from what the interruption left` }
-      }),
-    )
-    if (outcome === "busy" || "stuck" in outcome) {
-      const paths = (yield* git.text(["diff", "--name-only", j.from, j.to])).split("\n").filter(Boolean)
-      const named = paths.slice(0, 10).join(" ") + (paths.length > 10 ? " ..." : "")
-      return yield* no(
-        refusal(
-          "dirty",
-          "implementer",
-          `an interrupted merge moved ${j.base} from ${j.from.slice(0, 12)} to ${j.to.slice(0, 12)}, and its checkout ${checkout} is not settled: ${outcome === "busy" ? "another Git command holds its index.lock (remove the file if no Git command is running)" : outcome.stuck}. If the staged changes are yours, commit or unstage them; if they are the interruption's, run \`git restore --source=HEAD --staged --worktree -- ${named}\` there. Merge goes on once nothing is staged against HEAD in that checkout`,
-        ),
-      )
-    }
-    dropJournal(path)
-    return outcome.ok
-  })
-}
-
-/**
- * Moves `base` from `from`, the commit every check judged, to `to`. The ref
- * moves by compare-and-swap against `from`, so a base that moved meanwhile
- * refuses instead of losing a commit. A checkout that still has the base out
- * at `to` then takes the files, under its own index lock, so none can switch
- * branches midway; one that switched away is left as it was. A journal
- * written first lets the next merge judge what a kill left (`recover`).
- * Returns what it said about the checkout.
- */
-function move(git: Git, common: string, base: string, from: string, to: string, checkout: string | null, hooks: Pick<MergeOptions, "beforeMove" | "afterBaseMoved" | "whileCheckoutLocked" | "afterIndexInstalled">) {
+function move(git: Git, base: string, from: string, to: string, beforeMove?: () => void | Promise<void>) {
   return Effect.gen(function* () {
     const ref = `refs/heads/${base}`
-    // Files the move would overwrite refuse it before anything is written, as `git merge --ff-only` would.
-    if (checkout) {
-      const r = yield* new Git(checkout).exec(["read-tree", "-m", "-u", "-n", from, to])
-      if (r.code !== 0) return yield* no(refusal("dirty", "implementer", `moving ${base} in its checkout ${checkout} would overwrite files there: ${r.stderr.trim()}`))
-    }
-    if (hooks.beforeMove) yield* Effect.promise(async () => hooks.beforeMove!())
-    const journal = join(common, JOURNAL_FILE)
-    const j: Journal = { base, from, to, checkout, phase: "moved" }
-    writeJournal(journal, j)
-    const r = yield* git.exec(["update-ref", "-m", `atelier merge`, ref, to, from])
-    if (r.code !== 0) {
-      dropJournal(journal)
-      return yield* no(refusal("moved", "implementer", `${base} is no longer at ${from.slice(0, 12)}, where the merge was judged (${r.stderr.trim()}): nothing was merged; run the merge again`))
-    }
-    if (hooks.afterBaseMoved) yield* Effect.promise(async () => hooks.afterBaseMoved!())
-    if (!checkout || !existsSync(checkout)) {
-      dropJournal(journal)
-      return []
-    }
-    const outcome = yield* underIndexLock(checkout, (wt, index) =>
-      Effect.gen(function* () {
-        const now = yield* checkoutState(wt, index)
-        if (now.branch !== ref || now.head !== to) return { left: true }
-        if (hooks.whileCheckoutLocked) yield* Effect.promise(async () => hooks.whileCheckoutLocked!())
-        const failed = yield* install(wt, index, from, to, () => writeJournal(journal, { ...j, phase: "installing" }))
-        if (failed !== null) return { failed }
-        if (hooks.afterIndexInstalled) yield* Effect.promise(async () => hooks.afterIndexInstalled!())
-        return { done: true }
-      }),
-    )
-    if (outcome === "busy" || "failed" in outcome)
-      return [`${base} moved, but its checkout ${checkout} has not taken the new files (${outcome === "busy" ? "another Git command holds its index.lock" : outcome.failed}); the next merge finishes or explains it.`]
-    dropJournal(journal)
-    return "left" in outcome ? [`${checkout} no longer has ${base} out at ${to.slice(0, 12)}, so it was left as it was.`] : []
+    if (beforeMove) yield* Effect.promise(async () => beforeMove())
+    const r = yield* git.exec([
+      "-c",
+      "core.hooksPath=/dev/null",
+      "push",
+      "--quiet",
+      "--porcelain",
+      "--no-verify",
+      "--receive-pack=git -c receive.denyCurrentBranch=updateInstead -c core.hooksPath=/dev/null receive-pack",
+      `--force-with-lease=${ref}:${from}`,
+      ".",
+      `${to}:${ref}`,
+    ])
+    if (r.code === 0) return
+    const why = (new TextDecoder().decode(r.stdout) + r.stderr)
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l && l !== "Done" && !l.startsWith("To ") && !l.startsWith("remote:") && !l.startsWith("error: failed to push"))
+      .join("; ")
+    const now = yield* git.ref(ref)
+    if (now !== from) return yield* no(refusal("moved", "implementer", `${base} is no longer at ${from.slice(0, 12)}, where the merge was judged (${why}): nothing was merged; run the merge again`))
+    return yield* no(refusal("dirty", "implementer", `Git would not update the checkout that has ${base} out, so ${base} was left at ${from.slice(0, 12)} (${why}): commit or put away what is there, then run the merge again`))
   })
 }
 
@@ -457,9 +297,7 @@ function land(dir: string, caller: string, options: MergeOptions) {
     const base = config.baseBranch
     const baseRef = `refs/heads/${base}`
     // Under the lock, what a killed merge left is removed or finished first.
-    const common = yield* commonDir(g)
-    yield* sweep(g, common)
-    const recovered = yield* recover(g, common)
+    yield* sweep(g, yield* commonDir(g))
     if (!s.view.base?.anchored)
       return yield* no(
         refusal(
@@ -480,7 +318,7 @@ function land(dir: string, caller: string, options: MergeOptions) {
     // Landed already, as after an interruption between the move and the cleanup.
     if (yield* g.isAncestor(head, s.view.baseTip)) {
       const done = yield* cleanup(g, branch, head, baseRef)
-      return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], cleanup: [...recovered, ...done], said: `${branch} has already merged into ${base}.` } satisfies Merged
+      return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], cleanup: done, said: `${branch} has already merged into ${base}.` } satisfies Merged
     }
     const changes = yield* branchChanges(g, s.view, branch, head)
     const judged = yield* gate(s, changes)
@@ -553,8 +391,8 @@ function land(dir: string, caller: string, options: MergeOptions) {
     if (standing.length) return yield* no(...standing)
 
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, passed))).trim()
-    const landed = yield* move(g, common, base, s.view.baseTip, commit, bc?.path ?? null, options)
-    const done = [...recovered, ...landed, ...(yield* cleanup(g, branch, head, baseRef))]
+    yield* move(g, base, s.view.baseTip, commit, options.beforeMove)
+    const done = yield* cleanup(g, branch, head, baseRef)
     const ran = outcomes.length ? `${outcomes.filter((x) => x.passed).length} of ${outcomes.length} merge checks passed${failed.length ? `; ${failed.map((f) => f.id).join(", ")} failed and the override passed ${failed.length === 1 ? "it" : "them"}` : ""}.` : checks.length ? "No merge check watches what changed." : `${CONFIG_PATH} names no merge check.`
     return {
       action,

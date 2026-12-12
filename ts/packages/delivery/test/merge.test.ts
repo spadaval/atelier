@@ -7,7 +7,7 @@ import { Effect } from "effect"
 import { closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Git, branchChanges, claim, close, drop, file, itemPath, openReview, openSession, recordGoAhead, plan, submit, verdict } from "@atelier/core"
-import { JOURNAL_FILE, LOCK_FILE, type Merged, merge, pushBranch, tryLock, withLock } from "../src/index.ts"
+import { LOCK_FILE, type Merged, merge, pushBranch, tryLock, withLock } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody, work } from "../../core/test/harness.ts"
 
@@ -314,7 +314,6 @@ describe("the final move", () => {
     expect(f.git("symbolic-ref", "HEAD")).toBe("refs/heads/notes")
     expect(f.git("status", "--porcelain")).toBe("")
     expect(existsSync(join(f.dir, "ok.txt"))).toBe(false)
-    expect(a.cleanup.join("\n")).toContain("no longer has master out")
 
     // A checkout that keeps the base out takes the new files.
     f.git("switch", "-q", "master")
@@ -324,148 +323,61 @@ describe("the final move", () => {
     expect(f.git("status", "--porcelain")).toBe("")
   })
 
-  test("the base's checkout cannot switch branches while it takes the merge's files, and one that switched first is left as it was", async () => {
+  test("Git moves a clean checkout of the base with it, linked or main, and refuses one that changed, leaving the base", async () => {
+    const f = fixture()
+    f.write("notes.md", "mine\n").commit("A file someone edits")
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
+    f.git("switch", "-q", "--detach")
+    const wt = `${f.dir}-wt-base`
+    f.git("worktree", "add", "-q", wt, "master")
+    const g = (...a: string[]) => new TextDecoder().decode(Bun.spawnSync(["git", ...a], { cwd: wt }).stdout).trim()
+    const a = await landed(f, IMPL, "t-a")
+    expect(g("rev-parse", "HEAD")).toBe(a.commit!)
+    expect(g("status", "--porcelain")).toBe("")
+    expect(readFileSync(join(wt, "ok.txt"), "utf8")).toBe("ok\n")
+
+    // A change staged, or made to a tracked file, after the reread: Git refuses, and the base and the change stay.
+    const staged = await refusedLeaving(f, IMPL, "t-b", { beforeMove: () => { writeFileSync(join(wt, "c.txt"), "c\n"); g("add", "c.txt") } })
+    expect(staged.reasons).toEqual(["refused:dirty"])
+    expect(staged.message).toContain("staged changes")
+    expect(g("status", "--porcelain")).toBe("A  c.txt")
+    g("rm", "-q", "--cached", "c.txt")
+    const edited = await refusedLeaving(f, IMPL, "t-b", { beforeMove: () => void writeFileSync(join(wt, "notes.md"), "mine, edited\n") })
+    expect(edited.reasons).toEqual(["refused:dirty"])
+    expect(g("status", "--porcelain")).toContain("M notes.md")
+    g("restore", "notes.md")
+    // An untracked file elsewhere is no change of Git's, and stays.
+    const b = await landed(f, IMPL, "t-b")
+    expect(g("rev-parse", "HEAD")).toBe(b.commit!)
+    expect(existsSync(join(wt, "b.txt")) && existsSync(join(wt, "c.txt"))).toBe(true)
+  })
+
+  test("a commit on the base's checkout just before the move fails the lease and is kept; a merge stopped before the move lands on retry", async () => {
     const f = fixture()
     await approved(f, "t-a", { "ok.txt": "ok\n" })
-    const before = f.git("rev-parse", "master")
-    f.git("branch", "notes", before)
-    let tried: { code: number; err: string } | undefined
-    const a = await landed(f, IMPL, "t-a", {
-      whileCheckoutLocked: () => {
-        const r = Bun.spawnSync(["git", "switch", "-q", "notes"], { cwd: f.dir })
-        tried = { code: r.exitCode, err: r.stderr.toString() }
+    let concurrent = ""
+    const r = await attempt(f, IMPL, "t-a", {
+      beforeMove: () => {
+        f.write("concurrent.txt", "N\n").commit("Concurrent")
+        concurrent = f.git("rev-parse", "master")
       },
     })
-    expect(tried!.code).not.toBe(0)
-    expect(tried!.err).toContain("index.lock")
-    expect(f.git("symbolic-ref", "HEAD")).toBe("refs/heads/master")
-    expect(f.git("rev-parse", "HEAD")).toBe(a.commit!)
+    expect(r.ok ? [] : r.reasons).toEqual(["refused:moved"])
+    expect(f.git("rev-parse", "master")).toBe(concurrent)
     expect(f.git("status", "--porcelain")).toBe("")
-    expect(existsSync(join(f.dir, "ok.txt"))).toBe(true)
-    expect(f.git("rev-parse", "notes")).toBe(before)
+    const a = await landed(f, IMPL, "t-a")
+    expect(f.git("merge-base", "--is-ancestor", concurrent, a.commit!)).toBe("")
 
-    // Switched once the ref moved but before the checkout was locked: the checkout keeps its branch, index and files.
+    // Stopped just before the move, as by a kill: the base is still the judged commit, and the retry lands.
     await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
-    const mid = f.git("rev-parse", "master")
-    f.git("branch", "-f", "notes", mid)
-    const b = await landed(f, IMPL, "t-b", { afterBaseMoved: () => void f.git("switch", "-q", "notes") })
-    expect(f.git("symbolic-ref", "HEAD")).toBe("refs/heads/notes")
-    expect(f.git("rev-parse", "notes")).toBe(mid)
+    const before = f.git("rev-parse", "master")
+    const stopped = await Effect.runPromise(Effect.exit(merge(f.dir, IMPL, { branch: "t-b", beforeMove: () => { throw new Error("killed") } })))
+    expect(stopped._tag).toBe("Failure")
+    expect(f.git("rev-parse", "master")).toBe(before)
     expect(f.git("status", "--porcelain")).toBe("")
-    expect(existsSync(join(f.dir, "b.txt"))).toBe(false)
-    expect(b.cleanup.join("\n")).toContain("no longer has master out")
-    expect(existsSync(join(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"), JOURNAL_FILE))).toBe(false)
-  })
-
-  test("a merge killed after the base ref moved is finished by the next, keeping work done since", async () => {
-    const f = fixture()
-    f.write("notes.md", "mine\n").commit("A file someone edits")
-    await approved(f, "t-a", { "ok.txt": "ok\n" })
-    const journal = join(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"), JOURNAL_FILE)
-    const killed = await Effect.runPromise(Effect.exit(merge(f.dir, IMPL, { branch: "t-a", afterBaseMoved: () => { throw new Error("killed") } })))
-    expect(killed._tag).toBe("Failure")
-    const moved = f.git("rev-parse", "master")
-    expect(f.git("show", `${moved}:ok.txt`)).toBe("ok")
-    // The checkout has the new HEAD but the old index and files: ok.txt reads as a staged deletion.
-    expect(f.git("status", "--porcelain")).toContain("D  ok.txt")
-    expect(existsSync(journal)).toBe(true)
-
-    // Work in the way holds the merge, and the journal stays.
-    writeFileSync(join(f.dir, "ok.txt"), "in the way\n")
-    const blocked = await refusedLeaving(f, IMPL, "t-a")
-    expect(blocked.reasons).toEqual(["refused:dirty"])
-    expect(blocked.message).toContain("interrupted merge")
-    expect(existsSync(journal)).toBe(true)
-    expect(f.git("branch", "--list", "t-a")).not.toBe("")
-
-    Bun.spawnSync(["rm", join(f.dir, "ok.txt")])
-    writeFileSync(join(f.dir, "notes.md"), "mine, edited since\n")
-    const again = await attempt(f, IMPL, "t-a")
-    if (!again.ok) throw new Error(again.message)
-    expect(again.value.commit).toBe(null)
-    expect(again.value.cleanup.join("\n")).toContain("Finished an interrupted merge")
-    expect(f.git("rev-parse", "master")).toBe(moved)
-    expect(readFileSync(join(f.dir, "ok.txt"), "utf8")).toBe("ok\n")
-    expect(f.git("status", "--porcelain")).toBe("M notes.md")
-    expect(readFileSync(join(f.dir, "notes.md"), "utf8")).toBe("mine, edited since\n")
-    expect(existsSync(journal)).toBe(false)
-    expect(f.git("branch", "--list", "t-a")).toBe("")
-  })
-
-  test("a commit on the base after an interrupted move is kept, and the stale checkout refuses until it is settled", async () => {
-    const f = fixture()
-    f.write("notes.md", "mine\n").commit("A file someone edits")
-    await approved(f, "t-a", { "ok.txt": "ok\n" })
-    const journal = join(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"), JOURNAL_FILE)
-    const killed = await Effect.runPromise(Effect.exit(merge(f.dir, IMPL, { branch: "t-a", afterBaseMoved: () => { throw new Error("killed") } })))
-    expect(killed._tag).toBe("Failure")
-    // Someone commits one file on the base, carrying the stale index: ok.txt is still staged as deleted.
-    writeFileSync(join(f.dir, "notes.md"), "mine, committed since\n")
-    f.git("commit", "-q", "--only", "-m", "Edit notes", "--", "notes.md")
-    const since = f.git("rev-parse", "master")
-    expect(f.git("show", `${since}:ok.txt`)).toBe("ok")
-    expect(f.git("status", "--porcelain")).toContain("D  ok.txt")
-    const r = await refusedLeaving(f, IMPL, "t-a")
-    expect(r.reasons).toEqual(["refused:dirty"])
-    expect(r.message).toContain("not settled")
-    expect(existsSync(journal)).toBe(true)
-    expect(f.git("branch", "--list", "t-a")).not.toBe("")
-    expect(f.git("status", "--porcelain")).toContain("D  ok.txt")
-    // The command the refusal names settles it, and the next merge only cleans up.
-    const fix = /`(git restore [^`]+)`/.exec(r.message)![1]!
-    expect(Bun.spawnSync(["sh", "-c", fix], { cwd: f.dir }).exitCode).toBe(0)
-    const again = await attempt(f, IMPL, "t-a")
-    if (!again.ok) throw new Error(again.message)
-    expect(again.value.commit).toBe(null)
-    expect(f.git("rev-parse", "master")).toBe(since)
+    await landed(f, IMPL, "t-b")
     expect(f.git("status", "--porcelain")).toBe("")
-    expect(readFileSync(join(f.dir, "ok.txt"), "utf8")).toBe("ok\n")
-    expect(existsSync(journal)).toBe(false)
-    expect(f.git("branch", "--list", "t-a")).toBe("")
-  })
-
-  test("a merge killed after the checkout took the files never replays them over work staged since", async () => {
-    const f = fixture()
-    await approved(f, "t-a", { "ok.txt": "ok\n" })
-    const journal = join(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"), JOURNAL_FILE)
-    const kill = { afterIndexInstalled: () => { throw new Error("killed") } }
-    expect((await Effect.runPromise(Effect.exit(merge(f.dir, IMPL, { branch: "t-a", ...kill }))))._tag).toBe("Failure")
-    expect(existsSync(journal)).toBe(true)
-    expect(f.git("status", "--porcelain")).toBe("")
-    // Left alone, the retry sees nothing staged and only cleans up.
-    const clean = await attempt(f, IMPL, "t-a")
-    if (!clean.ok) throw new Error(clean.message)
-    expect(clean.value.commit).toBe(null)
-    expect(existsSync(journal)).toBe(false)
-
-    await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
-    expect((await Effect.runPromise(Effect.exit(merge(f.dir, IMPL, { branch: "t-b", ...kill }))))._tag).toBe("Failure")
-    // The user deliberately stages a deletion of a merged file.
-    f.git("rm", "-q", "b.txt")
-    const r = await refusedLeaving(f, IMPL, "t-b")
-    expect(r.reasons).toEqual(["refused:dirty"])
-    expect(f.git("status", "--porcelain")).toBe("D  b.txt")
-    expect(existsSync(join(f.dir, "b.txt"))).toBe(false)
-    expect(existsSync(journal)).toBe(true)
-    // Committing it settles the checkout; the retry keeps that commit.
-    f.git("commit", "-q", "-m", "Remove b.txt")
-    const kept = f.git("rev-parse", "master")
-    const again = await attempt(f, IMPL, "t-b")
-    if (!again.ok) throw new Error(again.message)
-    expect(f.git("rev-parse", "master")).toBe(kept)
-    expect(existsSync(join(f.dir, "b.txt"))).toBe(false)
-    expect(existsSync(journal)).toBe(false)
-
-    // A reversal of the whole merge, staged after the new index was in place, looks just like a move never made: it refuses, and stays.
-    await approved(f, "t-c", { "ok.txt": "ok\n", "c.txt": "C\n" })
-    expect((await Effect.runPromise(Effect.exit(merge(f.dir, IMPL, { branch: "t-c", ...kill }))))._tag).toBe("Failure")
-    f.git("restore", "--source=master^1", "--staged", "--worktree", "--", ".")
-    const staged = f.git("status", "--porcelain")
-    expect(staged).toContain("c.txt")
-    const reversed = await refusedLeaving(f, IMPL, "t-c")
-    expect(reversed.reasons).toEqual(["refused:dirty"])
-    expect(f.git("status", "--porcelain")).toBe(staged)
-    expect(existsSync(join(f.dir, "c.txt"))).toBe(false)
   })
 
   test("a checkout with the base in the middle of a Git operation holds the merge, and no override passes it", async () => {
