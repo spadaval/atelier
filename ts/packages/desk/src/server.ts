@@ -100,6 +100,8 @@ export class Desk {
   /** Each repository's remote and whether its forge is GitHub's, as last read. */
   private readonly remotes = new Map<string, { remote: string | null; github: boolean }>()
   private readonly checks = new Map<string, { at: number; value: Api.ChecksResponse }>()
+  /** Planning sessions still starting, each holding an operating token until it ends. */
+  private readonly launching = new Set<Promise<unknown>>()
 
   constructor(
     readonly config: Config,
@@ -337,7 +339,24 @@ export class Desk {
     if (typeof b?.repo !== "string" || typeof b.mission !== "string") throw new Failure(422, "A session request is {repo, mission}, both strings.")
     checkId(b.mission)
     const page = await this.mission(b.repo, b.mission)
-    return startSession(this.config.t3, this.threads, this.served(b.repo), b.repo, b.mission, page.mission.title)
+    const started = startSession(this.config.t3, this.threads, this.served(b.repo), b.repo, b.mission, page.mission.title)
+    this.launching.add(started)
+    try {
+      return await started
+    } finally {
+      this.launching.delete(started)
+    }
+  }
+
+  /**
+   * Revokes every T3 Code token the Desk holds: it waits for each planning
+   * session still starting, whose own `finally` revokes its operating token,
+   * then revokes the read token. Each launch is bounded by the client's time
+   * limits, so this ends.
+   */
+  async close(): Promise<void> {
+    await Promise.allSettled([...this.launching])
+    await this.threads.close()
   }
 
   private route(path: string, url: URL, probe: boolean): (() => Promise<unknown>) | null {

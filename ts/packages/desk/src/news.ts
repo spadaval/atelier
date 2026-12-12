@@ -28,7 +28,8 @@ interface Known {
 }
 
 interface State {
-  seen: Record<string, Known>
+  /** By repository name. A Map, since a name such as `constructor` or `__proto__` is a key an object already has. */
+  seen: Map<string, Known>
   events: Api.NewsEvent[]
 }
 
@@ -37,14 +38,15 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 
 /** `state` as news.json holds it, or an empty state where it does not read. */
 function loaded(path: string | null): State {
-  if (!path) return { seen: {}, events: [] }
+  if (!path) return { seen: new Map(), events: [] }
   try {
-    const raw = JSON.parse(readFileSync(path, "utf8")) as Partial<State>
-    const seen: Record<string, Known> = {}
-    for (const [repo, k] of Object.entries(raw.seen ?? {})) seen[repo] = { proposed: sorted(k.proposed ?? []), agreed: sorted(k.agreed ?? []) }
-    return { seen, events: Array.isArray(raw.events) ? raw.events : [] }
+    const raw = JSON.parse(readFileSync(path, "utf8")) as { seen?: Record<string, Partial<Known>>; events?: unknown }
+    const seen = new Map<string, Known>()
+    // JSON.parse makes every key, `__proto__` too, an own property, which Object.entries lists.
+    for (const [repo, k] of Object.entries(raw.seen ?? {})) seen.set(repo, { proposed: sorted(k.proposed ?? []), agreed: sorted(k.agreed ?? []) })
+    return { seen, events: Array.isArray(raw.events) ? (raw.events as Api.NewsEvent[]) : [] }
   } catch {
-    return { seen: {}, events: [] }
+    return { seen: new Map(), events: [] }
   }
 }
 
@@ -94,10 +96,10 @@ export class News {
    */
   async observe(repo: string, missions: readonly Seen[]): Promise<Api.NewsEvent[]> {
     const now: Known = { proposed: sorted(missions.filter((m) => m.proposed).map((m) => m.id)), agreed: sorted(missions.filter((m) => m.agreed).map((m) => m.id)) }
-    const was = this.state.seen[repo]
+    const was = this.state.seen.get(repo)
     const events = was ? this.compare(repo, was, missions) : []
     const changed = !was || !same(was.proposed, now.proposed) || !same(was.agreed, now.agreed)
-    this.state.seen[repo] = now
+    this.state.seen.set(repo, now)
     this.state.events = [...[...events].reverse(), ...this.state.events].slice(0, KEPT)
     if (changed) this.save()
     for (const event of events) await this.send(event)
@@ -130,7 +132,8 @@ export class News {
     try {
       mkdirSync(dirname(this.path), { recursive: true })
       const partial = this.path.replace(/\.json$/, "") + ".json.partial"
-      writeFileSync(partial, JSON.stringify(this.state, null, 2))
+      // Object.fromEntries makes each name an own property, `__proto__` included, so the file keeps the Rust shape.
+      writeFileSync(partial, JSON.stringify({ seen: Object.fromEntries(this.state.seen), events: this.state.events }, null, 2))
       renameSync(partial, this.path)
     } catch (e) {
       console.error(`atelier-desk-next: cannot keep what it has told of in ${this.path}: ${e instanceof Error ? e.message : String(e)}`)

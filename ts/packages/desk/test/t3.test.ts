@@ -406,4 +406,43 @@ describe("the service", () => {
     printed.push(err, await new Response(child.stdout).text())
     expect(t3.log()).toEqual([`issue ${READ} sess-1`, "revoke sess-1"])
   })
+
+  test("stopped while a planning session is starting, it revokes that session's operating token before it exits", async () => {
+    const t3 = standIn()
+    const f = project()
+    t3.projects = [{ id: "p-repo", workspaceRoot: f.dir, deletedAt: null }]
+    let release = () => {}
+    t3.launchGate = new Promise((r) => (release = r))
+    const dir = mkdtempSync(join(tmpdir(), "desk-process-"))
+    cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
+    const config = join(dir, "desk.toml")
+    writeFileSync(config, `caller = "human"\nrepos = [${JSON.stringify(f.dir)}]\nfetch_seconds = 0\nstate = ${JSON.stringify(join(dir, "state"))}\nlisten = ["127.0.0.1:0"]\n\n[t3]\ncommand = ${JSON.stringify(t3.command)}\nurl = ${JSON.stringify(t3.url)}\n`)
+    const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), "--config", config], { stdout: "pipe", stderr: "pipe" })
+    cleanup.push(() => child.kill("SIGKILL"))
+    const reader = child.stderr.getReader()
+    let err = ""
+    while (!/serving on (\S+)\n/.test(err)) {
+      const { value, done } = await reader.read()
+      if (done) break
+      err += new TextDecoder().decode(value)
+    }
+    const url = /serving on (\S+)\n/.exec(err)![1]!
+    const session = fetch(`${url}/api/sessions`, { method: "POST", headers: { [APP_HEADER]: "1", "content-type": "application/json" }, body: JSON.stringify({ repo: basename(f.dir), mission: "t-m1" }) }).catch(() => null)
+    for (let i = 0; i < 100 && !t3.log().includes(`issue ${OPERATE} sess-2`); i++) await Bun.sleep(50)
+    expect(t3.log()).toContain(`issue ${OPERATE} sess-2`)
+    child.kill("SIGTERM")
+    // The launch answers after the signal; the service must still be there to revoke its token.
+    await Bun.sleep(300)
+    release()
+    await child.exited
+    await session
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      err += new TextDecoder().decode(value)
+    }
+    printed.push(err)
+    expect(t3.log()).toContain("revoke sess-2")
+    expect(t3.log()).toContain("revoke sess-1")
+  })
 })

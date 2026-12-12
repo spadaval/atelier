@@ -80,6 +80,8 @@ export class StandIn {
   pageSize = 100
   /** What `t3_thread_launch` refuses with, as T3 Code refuses a tool. */
   launchRefusal: string | null = null
+  /** While set, `t3_thread_launch` answers only once it settles. */
+  launchGate: Promise<void> | null = null
   private sessions = new Set<string>()
   private server: ReturnType<typeof Bun.serve> | null
 
@@ -177,6 +179,7 @@ export class StandIn {
       case "t3_thread_launch": {
         if (scope !== "orchestration:operate") return refuse("capability_denied: the token's scope cannot launch a thread")
         if (this.launchRefusal) return refuse(this.launchRefusal)
+        if (this.launchGate) await this.launchGate
         this.launches.push(args)
         return tool({ threadId: `launched-${this.launches.length}`, link: "https://t3.example/threads/launched", projectId: args.projectId })
       }

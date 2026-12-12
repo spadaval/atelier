@@ -48,8 +48,8 @@ const stop = async () => {
   stopFetching()
   stopPolling()
   for (const s of servers) s.stop(true)
-  // Stopping revokes the T3 Code session the Desk holds.
-  await desk.threads.close().catch(() => undefined)
+  // Stopping revokes every T3 Code session the Desk holds, a planning session's operating one included.
+  await desk.close().catch(() => undefined)
   process.exit(0)
 }
 process.on("SIGINT", stop)

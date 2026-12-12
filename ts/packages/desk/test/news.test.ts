@@ -71,6 +71,22 @@ describe("news", () => {
     expect(kept.events.map((e: { mission: string }) => e.mission)).toEqual(["demo-new2", "demo-new1", "demo-new1"])
   })
 
+  test("a repository named like an object's own keys is observed, told and kept like any other", async () => {
+    for (const repo of ["constructor", "toString", "__proto__"]) {
+      const dir = temp("news-")
+      const path = join(dir, "news.json")
+      let news = new News(path, null, null)
+      expect(await news.observe(repo, [seen("t-m1", true, false)])).toEqual([])
+      expect((await news.observe(repo, [seen("t-m1", true, false), seen("t-m2", true, false)])).map((e) => [e.mission, e.kind])).toEqual([["t-m2", "proposed"]])
+      news = new News(path, null, null)
+      expect(await news.observe(repo, [seen("t-m1", true, false), seen("t-m2", true, false)])).toEqual([])
+      expect((await news.observe(repo, [seen("t-m1", true, false), seen("t-m2", false, true)])).map((e) => [e.mission, e.kind])).toEqual([["t-m2", "merged"]])
+      const kept = JSON.parse(readFileSync(path, "utf8"))
+      expect(Object.keys(kept.seen)).toEqual([repo])
+      expect(kept.seen[repo]).toEqual({ proposed: ["t-m1"], agreed: ["t-m2"] })
+    }
+  })
+
   test("a link escapes every byte of the repository and the ID that is not unreserved", () => {
     expect(new News(null, null, null).link("my repo!", "a-b1")).toBe("/r/my%20repo%21/mission/a-b1")
   })
