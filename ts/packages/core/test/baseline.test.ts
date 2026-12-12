@@ -1,14 +1,18 @@
 // The reader against the Rust `atelier` on one synthetic repository that holds
-// every case the reader distinguishes. Set ATELIER_BASELINE to the binary to
-// compare with; CI builds it from this tree (whose crates match the mission's
-// baseline, 1870d1114). Without it the test is skipped.
+// every case the reader distinguishes. The Rust tool is no longer built here
+// (atelier-zsqd), so by default the comparison reads its answers on this
+// fixture as CI recorded them from the last tree that built it
+// (ts/parity/fixture-baseline.json, through scripts/rust-baseline.ts). Set
+// ATELIER_BASELINE to a Rust `atelier` binary to compare with it live
+// instead. ts/parity/README.md says how the record was made.
 import { afterAll, expect, test } from "bun:test"
+import { join } from "node:path"
 import { contradictions, parity } from "../../../scripts/parity.ts"
 import { Effect } from "effect"
 import { type Entry, Work, openRepository } from "../src/index.ts"
 import { Fixture, itemText } from "./fixture.ts"
 
-const baseline = process.env.ATELIER_BASELINE
+const baseline = process.env.ATELIER_BASELINE ?? join(import.meta.dir, "../../../scripts/rust-baseline.ts")
 const IMPL = "impl-thread"
 const LEAD = "lead-thread"
 const ticked = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\nIt works.\n"
@@ -17,7 +21,7 @@ const fix = "## Finding 1: Needs a test\n\nRecommendation: fix now\n\nAdd one.\n
 let f: Fixture | undefined
 afterAll(() => f?.dispose())
 
-test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixture case", async () => {
+test("the reader agrees with the baseline binary, or its record, on every fixture case", async () => {
   f = Fixture.withOrigin()
   f.mission("t-stopped", { status: "dropped" })
     .mission("t-old", { status: "draft" })
@@ -64,7 +68,7 @@ test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixt
   f.git("branch", "-q", "-D", "t-remote")
   f.git("fetch", "-q", "origin")
 
-  const report = await parity(f.dir, baseline!)
+  const report = await parity(f.dir, baseline)
   console.log(JSON.stringify({ baseline: report.baseline, items: report.items, statuses: report.statusesCompared }))
   expect(report.differences).toEqual([])
   // Rust lists t-drafty as startable although its start refuses it: the one intended difference.

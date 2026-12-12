@@ -76,8 +76,20 @@ piece. The new tool has its own.
 
 ## Workspace and crates
 
-The tool is the Cargo workspace at the repository root, built to
-`target/`. It has three crates under `crates/`:
+**Retired on 2026-12-12 (atelier-zsqd).** The Rust implementation described
+in this section, and named by Rust paths elsewhere in this record, was
+removed from `master` once its TypeScript replacement in `ts/` (mission
+atelier-lbf7) did everything it did. Git history keeps it: its last change
+is 694df136d, and every commit from there to the first parent of
+atelier-zsqd's merge holds the whole workspace, so `git switch --detach
+694df136d` and `cargo build --locked -p atelier-cli` rebuild it. What its
+comparisons with the replacement showed is recorded in `ts/parity/README.md`,
+which needs no Rust to read. The hosts run its 0.10.0 release until a human
+installs the replacement (atelier-en75). The rest of this section is how it
+was built.
+
+The tool was the Cargo workspace at the repository root, built to
+`target/`. It had three crates under `crates/`:
 
 | Crate | Owns |
 | --- | --- |
@@ -102,17 +114,20 @@ workspaces stood, CI proved that nothing in the new one built from the old
 the direct way: the job that built and tested `next/` deleted the root
 `crates/` directory first.
 
-`scripts/ci-jobs.sh` says which of CI's four jobs a change needs, and holds
-each one's paths. The Rust job checks formatting and lints, builds and tests
-the workspace, and runs the tree's `atelier check` on the records; a change
-to records alone skips it. The Desk's job tests its app. The extension's job
+`scripts/ci-jobs.sh` says which of CI's jobs a change needs, and holds each
+one's paths. Since the Rust job went, the `ts` job builds and tests the
+TypeScript tool and runs its `atelier check` on the records, and
+`ts/packages/cli/test/dogfood.test.ts` compares the component descriptors
+with that script's cases. The Desk's job tests its app. The extension's job
 tests the T3 Code extension and its release script. The evals' job tests
-Agent Factory's eval fixtures and harness.
-`scripts/count_non_test_rust.py` counts the non-test Rust of a commit.
+Agent Factory's eval fixtures and harness against the Bun `atelier`.
+`scripts/count_non_test_rust.py` counts the non-test Rust of a historical
+commit.
 
-The binary is `target/debug/atelier` in a build of the tree, and `cargo
-install --path crates/atelier-cli --locked` installs it. One installed
-binary serves every repository on the host.
+The installed binary was `target/debug/atelier` in a build of the tree, or
+`cargo install --path crates/atelier-cli --locked`. One installed binary
+serves every repository on the host. The replacement installs with `bun
+scripts/install.ts --prefix <dir>` from `ts/` (`ts/README.md`).
 
 ## Records
 
@@ -2085,6 +2100,10 @@ What is still to come:
 
 ## Testing
 
+The test files named here are the Rust workspace's, which Git history keeps
+(see [Workspace and crates](#workspace-and-crates)). `ts/README.md` says
+which Bun test ports each one.
+
 - One scenario test per lifecycle path, driving the real binary in a scratch
   repository: the plain path; changes requested and fixed over two rounds; a
   rebuttal withdrawn, and one kept and then kept at defer; a trivial
@@ -2333,6 +2352,7 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | A component is its name when deciding whose standards a brief shows, and its name and directory when deciding what an approval covered; coverage is read where the reviewed commit forked from the base (2026-12-08, the lead's rulings A to C, atelier-s74c) | Three review rounds of atelier-s74c found bugs that all came from one unstated rule, what makes a component the same across the base tip, the fork point, the reviewed commit and the head. Ruling once replaced patching each reproduction |
 | An `ATELIER_SKIP` reason names a check by one left-to-right read: at the start or after a space, quote or backtick, the longest identity followed by a colon and a space or the end. `true:flaky`, which 0.10.0 read as naming `true`, names nothing (2026-12-08, the lead's ruling, atelier-wtdg) | Judging each identity against the reason on its own could not be made unambiguous once identities nest, as `desk` and `desk:tests` do: two review rounds found a reason that excused two checks, and an identity that could not be named at all |
 | The replacement is built as `atelier` and `atelier-desk`, and `v*` tags release it, for Linux and macOS, from `ts/scripts/build.ts` in place of cargo-dist's Rust archives (2026-12-12, atelier-43ls) | The hooks, the Desk's service and the clients already call those names. One build file serves `bun run build`, the install command and the release, so what is tested is what ships. The install command takes no default prefix, so building and installing never touches a host's Rust tool, which stays until a human installs the new one (atelier-en75). Where the Rust tool's commands differ, the new one accepts the old form when it means the same and otherwise refuses it naming the replacement, so an agent following the 0.10.0 skill is never silently misled |
+| The Rust workspace, its CI job and its build of a baseline for parity tests are removed once the replacement does what it did; the replacement's parity test reads the Rust tool's recorded answers, and the comparisons that need a live Rust tool run only by hand (2026-12-12, atelier-zsqd) | One implementation, as the mission decided. Git history keeps the workspace at 694df136d, and `ts/parity/README.md` records what each comparison showed, so the evidence stays readable without a Rust build. Rollback is by reverting the merge |
 
 Three points of the design went beyond what they had confirmed when it was
 written, and were put to them with it:

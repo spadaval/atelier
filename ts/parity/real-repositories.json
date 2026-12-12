@@ -1,0 +1,136 @@
+{
+  "note": "Each repository row is [name, base revision, items compared]. Later rows of `earlier` are older.",
+  "latest": {
+    "source": "atelier-zsqd, bun scripts/compare.ts with the host's installed Rust atelier, on a read-only mirror",
+    "repository": "atelier",
+    "base": "master",
+    "refs": 432,
+    "baseline": "atelier 0.10.0",
+    "baseTip": "ed1dbde977274063a27e9bf79300276ad9edd86f",
+    "items": 370,
+    "proposed": 1,
+    "started": 3,
+    "open": 71,
+    "missions": 23,
+    "reviews": 329,
+    "problems": 0,
+    "statusesCompared": 6,
+    "nextChecked": 373,
+    "differences": [],
+    "intended": []
+  },
+  "earlier": [
+    {
+      "source": "atelier-vl73 Report, item 5",
+      "baseline": "a Rust atelier, version not named in that Report",
+      "repositories": [
+        [
+          "atelier",
+          "46e27ccad",
+          347
+        ],
+        [
+          "astromech",
+          "0a5afbeed",
+          286
+        ],
+        [
+          "buildbook",
+          "1883ca7dd",
+          158
+        ],
+        [
+          "cosplay-studio",
+          "e92456daf",
+          38
+        ],
+        [
+          "demiurge",
+          "d2543f8da",
+          90
+        ],
+        [
+          "life-on-rails",
+          "92a7c6560",
+          132
+        ]
+      ],
+      "differences": 0,
+      "intended": 0
+    },
+    {
+      "source": "atelier-lg09 Report, item 4",
+      "baseline": "atelier 0.11.0",
+      "repositories": [
+        [
+          "atelier",
+          "02d006f03",
+          343
+        ],
+        [
+          "astromech",
+          "0a5afbeed",
+          286
+        ],
+        [
+          "buildbook",
+          "1883ca7dd",
+          158
+        ],
+        [
+          "cosplay-studio",
+          "e92456daf",
+          38
+        ],
+        [
+          "demiurge",
+          "d2543f8da",
+          90
+        ],
+        [
+          "life-on-rails",
+          "cd6606260",
+          129
+        ]
+      ],
+      "differences": 0
+    },
+    {
+      "source": "atelier-9i5w Report, item 2",
+      "baseline": "atelier 0.12.0 (CI's atelier-baseline artifact), 0.10.0 and 0.11.0",
+      "repositories": [
+        [
+          "atelier",
+          "50689de0d",
+          334
+        ],
+        [
+          "astromech",
+          "0a5afbeed",
+          286
+        ],
+        [
+          "buildbook",
+          "1883ca7dd",
+          158
+        ],
+        [
+          "cosplay-studio",
+          "e92456daf",
+          38
+        ],
+        [
+          "demiurge",
+          "d2543f8da",
+          90
+        ],
+        [
+          "life-on-rails",
+          "cd6606260",
+          129
+        ]
+      ],
+      "differences": 0
+    }
+  ]
+}

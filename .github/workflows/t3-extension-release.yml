@@ -2,7 +2,7 @@
 # t3-extension-v<major>.<minor>.<patch>, apart from atelier's release
 # (v-release.yml, which runs only for v<major>.<minor>.<patch> tags).
 #
-# It builds no Rust and runs no test of its own. On a tag it first refuses a
+# It runs no test of its own. On a tag it first refuses a
 # commit that is not on master, and one whose tested commit, the last at or
 # before it that changed what CI's extension job tests, did not pass CI with
 # that job run (scripts/t3-extension-release.sh check). It then builds one

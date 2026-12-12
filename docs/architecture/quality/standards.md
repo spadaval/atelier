@@ -1,14 +1,13 @@
 # Standards
 
-## Rust
+## TypeScript
 
-- Format with `cargo fmt` and check with `cargo fmt -- --check`.
-- Use `cargo nextest run` as the default Rust test runner. Use `cargo test` for
-  libtest-specific behavior, `--no-run`, reproduction, or unavailable nextest;
-  state the reason in the handoff.
-- Run checks appropriate to the changed claim; add focused CLI integration
-  coverage for user-visible commands and invariant rejection paths.
-- Use `anyhow::Context` on fallible IO and external-command boundaries.
+- Typecheck with `bun run typecheck` and test with `bun test` from `ts/`;
+  while iterating, run the test files that cover the change.
+- Run checks appropriate to the changed claim; add focused CLI tests for
+  user-visible commands and invariant rejection paths.
+- At IO and external-command boundaries, say in the error what failed and
+  on what.
 - Keep documented authored input and deterministic rendering stable unless a
   reviewed migration deliberately changes their contract.
 - Follow the [product specification](../../product.md) for command output
