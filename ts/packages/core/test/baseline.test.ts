@@ -1,0 +1,98 @@
+// The reader against the Rust `atelier` on one synthetic repository that holds
+// every case the reader distinguishes. Set ATELIER_BASELINE to the binary to
+// compare with; CI builds it from this tree (whose crates match the mission's
+// baseline, 1870d1114). Without it the test is skipped.
+import { afterAll, expect, test } from "bun:test"
+import { parity } from "../../../scripts/parity.ts"
+import { Fixture, itemText } from "./fixture.ts"
+
+const baseline = process.env.ATELIER_BASELINE
+const IMPL = "impl-thread"
+const LEAD = "lead-thread"
+const ticked = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\nIt works.\n"
+const fix = "## Finding 1: Needs a test\n\nRecommendation: fix now\n\nAdd one.\n"
+
+let f: Fixture | undefined
+afterAll(() => f?.dispose())
+
+test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixture case", async () => {
+  f = Fixture.withOrigin()
+  f.mission("t-stopped", { status: "dropped" })
+    .mission("t-old", { status: "draft" })
+    .mission("t-led", { lead: LEAD })
+    .item("t-open", { priority: "high" })
+    .item("t-blocked", { blocked_by: ["t-open"] })
+    .item("t-orphan", { blocked_by: ["t-gone"] })
+    .item("t-human", { labels: ["needs-human"] })
+    .item("t-inactive", { mission: "t-stopped" })
+    .item("t-drafty", { mission: "t-old" })
+    .item("t-nomission", { mission: "t-none" })
+    .item("t-legacy", { status: "ready", body: "## Goal\n\nOld.\n\n## Done when\n\n- [ ] old line\n" })
+    .item("t-landed", { status: "approved", implementers: [IMPL] })
+    .item("t-gone2", { status: "dropped" })
+    .item("t-building")
+    .item("t-review", { mission: "t-led" })
+    .item("t-cond", { mission: "t-led" })
+    .item("t-remote")
+  f.commit("Records")
+  f.git("push", "-q", "origin", "master")
+
+  f.onBranch("t-building", (x) => x.item("t-building", { status: "building", implementers: [IMPL] }))
+  f.onBranch("t-gone2", (x) => x.item("t-gone2", { status: "building", implementers: [IMPL] }))
+  f.onBranch("t-review", (x) => x.item("t-review", { mission: "t-led", status: "in_review", implementers: [IMPL], body: ticked }))
+  f.onBranch("t-cond", (x) =>
+    x
+      .item("t-cond", { mission: "t-led", status: "approved", implementers: [IMPL], body: ticked + "\n### Responses\n\n- 1-abcd.1: not built: too large\n" })
+      .review("t-cond", "1-abcd", { round: 1, reviewer: "rev", verdict: "conditional", body: fix }),
+  )
+  f.onBranch("backlog/ideas", (x) => x.item("t-new", { blocked_by: ["t-open"] }))
+  f.onBranch("t-plan", (x) => x.mission("t-plan").item("t-planned", { mission: "t-plan" }))
+  // A plan dropped on its branch proposes none of its items (review 1-pw2x.6).
+  f.onBranch("t-stopplan", (x) => x.mission("t-stopplan", { status: "dropped" }).item("t-phantom", { mission: "t-stopplan" }))
+  // An item with no mission key is in no mission (review 1-pw2x.5).
+  f.write(".atelier/items/t-nokey/item.md", itemText("t-nokey").replace("mission: null\n", "")).commit("No mission key")
+  f.git("push", "-q", "origin", "master")
+  f.onBranch("t-remote", (x) => x.item("t-remote", { status: "building", implementers: ["other-clone"] }))
+  f.git("push", "-q", "origin", "t-remote")
+  f.git("branch", "-q", "-D", "t-remote")
+  f.git("fetch", "-q", "origin")
+
+  const report = await parity(f.dir, baseline!)
+  console.log(JSON.stringify({ baseline: report.baseline, items: report.items, statuses: report.statusesCompared }))
+  expect(report.differences).toEqual([])
+  expect(report.items).toBe(17)
+  expect(report.statusesCompared).toBeGreaterThanOrEqual(3)
+})
+
+// A control: the comparison must be able to fail. A stand-in baseline that
+// lists an open item as done, and a held item with no holder, is caught.
+test("the comparison reports a baseline that disagrees", async () => {
+  const g = new Fixture()
+  try {
+    g.item("t-a").item("t-b").commit()
+    g.onBranch("t-b", (x) => x.item("t-b", { status: "building", implementers: ["me"] }))
+    const fake = `${g.dir}-fake-atelier`
+    await Bun.write(
+      fake,
+      `#!/bin/sh
+case "$1 $2" in
+  "--version "*) echo "fake 0" ;;
+  "list ") printf '  t-b (building, medium, held by someone-else): B\\n' ;;
+  "list --done") printf '  t-a (done, medium): A\\n' ;;
+  "status "*) printf 'You hold:\\n' ;;
+esac
+`,
+    )
+    Bun.spawnSync(["chmod", "+x", fake])
+    const report = await parity(g.dir, fake)
+    expect(report.differences).toEqual([
+      't-a status: next "open", baseline "done"',
+      't-a readiness: next "startable", baseline ", medium"',
+      't-b holder: next "me", baseline "someone-else"',
+      'status for me: holds ["t-b"], baseline []',
+    ])
+  } finally {
+    g.dispose()
+    Bun.spawnSync(["rm", "-f", `${g.dir}-fake-atelier`])
+  }
+})

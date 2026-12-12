@@ -1,0 +1,170 @@
+// Disposable Git repositories holding Atelier records, for tests. Each is
+// built from scratch in a temporary directory, so a test is reproducible
+// anywhere Git runs.
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+
+const TIME = "2026-12-01T00:00:00Z"
+
+export interface ItemSpec {
+  status?: string
+  title?: string
+  mission?: string | null
+  labels?: string[]
+  priority?: string
+  blocked_by?: string[]
+  implementers?: string[]
+  body?: string
+  extra?: string
+}
+
+const list = (xs: readonly string[]) => (xs.length ? "\n" + xs.map((x) => `- ${JSON.stringify(x)}`).join("\n") : " []")
+
+export function itemText(id: string, s: ItemSpec = {}): string {
+  return `---
+schema: atelier.item
+schema_version: 3
+id: ${id}
+title: ${JSON.stringify(s.title ?? `Item ${id}`)}
+status: ${s.status ?? "open"}
+mission: ${s.mission ?? "null"}
+labels:${list(s.labels ?? [])}
+priority: ${s.priority ?? "medium"}
+blocked_by:${list(s.blocked_by ?? [])}
+implementers:${list(s.implementers ?? [])}
+ready: null
+trivial: null
+caused_by: null
+created_at: ${TIME}${s.extra ? "\n" + s.extra : ""}
+---
+
+${s.body ?? "## Goal\n\nDo it.\n\n## Ready for review\n\n- [ ] It works.\n"}`
+}
+
+export interface MissionSpec {
+  status?: string
+  lead?: string | null
+  planners?: string[]
+  body?: string
+}
+
+export function missionText(id: string, s: MissionSpec = {}): string {
+  return `---
+schema: atelier.mission
+schema_version: 3
+id: ${id}
+title: ${JSON.stringify(`Mission ${id}`)}
+status: ${s.status ?? "open"}
+labels: []
+lead: ${s.lead ? JSON.stringify(s.lead) : "null"}
+planners:${list(s.planners ?? ["planner"])}
+created_at: ${TIME}
+---
+
+${s.body ?? "## Why\n\nBecause.\n"}`
+}
+
+export interface ReviewSpec {
+  round: number
+  reviewer: string
+  verdict?: "approve" | "changes" | "conditional" | null
+  body?: string
+}
+
+export function reviewText(s: ReviewSpec): string {
+  return `---
+schema: atelier.review
+schema_version: 3
+round: ${s.round}
+commit: ${"a".repeat(40)}
+reviewers:${list([s.reviewer])}
+model: null
+verdict: ${s.verdict ?? "null"}
+created_at: ${TIME}
+---
+
+${s.body ?? "## Summary\n\nLooked.\n"}`
+}
+
+export class Fixture {
+  readonly dir: string
+  constructor(readonly config = 'schema_version = 3\nslug = "t"\nbase_branch = "master"\n') {
+    this.dir = mkdtempSync(join(tmpdir(), "atelier-fixture-"))
+    this.git("init", "-q", "-b", "master")
+    this.git("config", "user.name", "Fixture")
+    this.git("config", "user.email", "fixture@atelier.invalid")
+    this.git("config", "commit.gpgsign", "false")
+    this.write(".atelier/config.toml", config)
+    this.commit("Set up Atelier")
+  }
+
+  /** A fixture whose forge remote `origin` is a bare repository beside it. */
+  static withOrigin(): Fixture {
+    const f = new Fixture(
+      'schema_version = 3\nslug = "t"\nbase_branch = "master"\n\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n',
+    )
+    const bare = f.dir + "-origin.git"
+    Bun.spawnSync(["git", "init", "-q", "--bare", bare])
+    f.git("remote", "add", "origin", bare)
+    f.git("push", "-q", "origin", "master")
+    f.git("fetch", "-q", "origin")
+    return f
+  }
+
+  git(...args: string[]): string {
+    const p = Bun.spawnSync(["git", ...args], { cwd: this.dir, stdout: "pipe", stderr: "pipe" })
+    if (!p.success) throw new Error(`git ${args.join(" ")}: ${p.stderr.toString()}`)
+    return p.stdout.toString().trim()
+  }
+
+  write(path: string, text: string): this {
+    const full = join(this.dir, path)
+    mkdirSync(dirname(full), { recursive: true })
+    writeFileSync(full, text)
+    return this
+  }
+
+  remove(path: string): this {
+    rmSync(join(this.dir, path), { recursive: true, force: true })
+    return this
+  }
+
+  item(id: string, spec?: ItemSpec): this {
+    return this.write(`.atelier/items/${id}/item.md`, itemText(id, spec))
+  }
+
+  mission(id: string, spec?: MissionSpec): this {
+    return this.write(`.atelier/missions/${id}/mission.md`, missionText(id, spec))
+  }
+
+  review(item: string, name: string, spec: ReviewSpec): this {
+    return this.write(`.atelier/items/${item}/reviews/${name}.md`, reviewText(spec))
+  }
+
+  commit(message = "Change records"): string {
+    this.git("add", "-A")
+    this.git("commit", "-q", "--allow-empty", "-m", message)
+    return this.git("rev-parse", "HEAD")
+  }
+
+  /** Runs `change` on a new branch from the base, commits, and returns to the base. */
+  onBranch(name: string, change: (f: this) => void, from = "master"): string {
+    this.git("checkout", "-q", "-b", name, from)
+    change(this)
+    const tip = this.commit(`Change on ${name}`)
+    this.git("checkout", "-q", "master")
+    return tip
+  }
+
+  /** Merges `branch` into the base with a merge commit, as the forge does. */
+  merge(branch: string): string {
+    this.git("merge", "-q", "--no-ff", "-m", `Merge ${branch}`, branch)
+    return this.git("rev-parse", "HEAD")
+  }
+
+  dispose() {
+    rmSync(this.dir, { recursive: true, force: true })
+    rmSync(this.dir + "-origin.git", { recursive: true, force: true })
+  }
+}

@@ -129,6 +129,9 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `node t3-extension/run-tests.mjs`, run that build in Chrome against a Desk
   built from this checkout (set `DESK` and `BROWSER`; see
   `t3-extension/README.md`).
+- The TypeScript replacement in progress (mission atelier-lbf7): `ts/`, with
+  `bun install --frozen-lockfile`, `bun run typecheck`, `bun test` and
+  `bun run build` there; see `ts/README.md`. CI's `ts` job runs them.
 - Formatting: `cargo fmt -- --check`
 - Lints: `cargo clippy --all-targets -- -D warnings`
 - Rust tests: `cargo nextest run`

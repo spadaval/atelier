@@ -1,0 +1,442 @@
+// Where each record is read from: the base's tip, the branch named for the
+// record, and other unmerged branches that add or change it. Ported from
+// crates/atelier-core/src/repo.rs and view.rs (`Located`). Everything is read
+// from commits, never from the checkout's files, as the Desk reads it.
+import { Effect } from "effect"
+import { type ItemDir, type MissionDir, type ReviewFile } from "./findings.ts"
+import { Git, GitError } from "./git.ts"
+import {
+  type Config,
+  type Problem,
+  RecordProblem,
+  parseConfig,
+  parseItem,
+  parseMission,
+  parseReview,
+  parseReviewName,
+} from "./records.ts"
+
+const RECORD = /^\.atelier\/(items|missions)\/([^/]+)\/(item\.md|mission\.md|reviews\/([^/]+)\.md)$/
+
+/** Every record a commit holds, and those that do not read. */
+export interface Snapshot {
+  readonly commit: string
+  readonly items: ReadonlyMap<string, ItemDir>
+  readonly missions: ReadonlyMap<string, MissionDir>
+  readonly problems: readonly Problem[]
+}
+
+type Kind = "items" | "missions"
+
+function problemOf(e: unknown, file: string): Problem {
+  if (e instanceof RecordProblem) return e.problem
+  return { file, field: "record", message: e instanceof Error ? e.message : String(e) }
+}
+
+/** Builds the records of `blobs`, keeping each one that reads and a problem for each that does not. */
+function assemble(commit: string, blobs: readonly { path: string; text: string }[]): Snapshot {
+  const groups = new Map<string, { kind: Kind; id: string; main?: { path: string; text: string }; reviews: { path: string; stem: string; text: string }[] }>()
+  for (const blob of blobs) {
+    const m = RECORD.exec(blob.path)
+    if (!m) continue
+    const kind = m[1] as Kind
+    const id = m[2]!
+    const key = `${kind}/${id}`
+    const group = groups.get(key) ?? { kind, id, reviews: [] }
+    groups.set(key, group)
+    if (m[4] !== undefined) group.reviews.push({ path: blob.path, stem: m[4], text: blob.text })
+    else if ((kind === "items") === (m[3] === "item.md")) group.main = blob
+  }
+  const items = new Map<string, ItemDir>()
+  const missions = new Map<string, MissionDir>()
+  const problems: Problem[] = []
+  for (const group of groups.values()) {
+    if (!group.main) continue
+    const { path, text } = group.main
+    try {
+      const reviews: ReviewFile[] = group.reviews
+        .map((r) => {
+          let name
+          try {
+            name = parseReviewName(r.stem)
+          } catch (e) {
+            throw new RecordProblem({ file: r.path, field: "file name", message: (e as Error).message })
+          }
+          return { path: r.path, name, review: parseReview(r.path, r.text) }
+        })
+        .sort((a, b) => a.name.round - b.name.round || (a.name.suffix < b.name.suffix ? -1 : a.name.suffix > b.name.suffix ? 1 : 0))
+      if (group.kind === "items") {
+        const item = parseItem(path, text)
+        if (item.id !== group.id)
+          throw new RecordProblem({ file: path, field: "id", message: `\`${item.id}\` is not its directory's name, ${group.id}` })
+        items.set(group.id, { path, item, reviews })
+      } else {
+        const mission = parseMission(path, text)
+        if (mission.id !== group.id)
+          throw new RecordProblem({ file: path, field: "id", message: `\`${mission.id}\` is not its directory's name, ${group.id}` })
+        missions.set(group.id, { path, mission, reviews })
+      }
+    } catch (e) {
+      problems.push(problemOf(e, path))
+    }
+  }
+  return { commit, items, missions, problems }
+}
+
+/** The records at `commit`, optionally only those of the given kind and ID. */
+export function readAt(git: Git, commit: string, only?: { kind: Kind; id: string }): Effect.Effect<Snapshot, GitError> {
+  const paths = only ? [`.atelier/${only.kind}/${only.id}`] : [".atelier/items", ".atelier/missions"]
+  return git.blobs(commit, paths, (p) => RECORD.test(p)).pipe(Effect.map((blobs) => assemble(commit, blobs)))
+}
+
+// ------------------------------------------------------------ branches
+
+export type Named = { readonly kind: "record"; readonly id: string } | { readonly kind: "backlog"; readonly slug: string }
+
+/** What the convention names a branch for, as `Config::named` reads it. */
+export function named(config: Config, branch: string): Named | undefined {
+  if (!branch.startsWith(config.branchPrefix)) return undefined
+  const rest = branch.slice(config.branchPrefix.length)
+  if (rest.startsWith("backlog/")) {
+    const slug = rest.slice("backlog/".length)
+    return /^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug) ? { kind: "backlog", slug } : undefined
+  }
+  if (!rest.startsWith(config.slug + "-")) return undefined
+  const suffix = rest.slice(config.slug.length + 1)
+  return /^[a-z0-9]+$/.test(suffix) ? { kind: "record", id: rest } : undefined
+}
+
+export const recordBranch = (config: Config, id: string) => config.branchPrefix + id
+
+interface Pair {
+  readonly name: string
+  readonly named: Named | undefined
+  local?: { tip: string; merged: boolean }
+  remote?: { tip: string; merged: boolean }
+}
+
+interface Tip {
+  readonly tip: string
+  readonly remote: boolean
+  readonly merged: boolean
+  readonly diverged: boolean
+}
+
+/** A copy of a record on a branch. */
+export interface BranchCopy<R> {
+  /** As shown: the branch name, or `<remote>/<name>` for a remote-tracking one. */
+  readonly name: string
+  readonly tip: string
+  readonly merged: boolean
+  readonly remote: boolean
+  readonly diverged: boolean
+  /** Undefined where the branch removes it, or the copy did not read. */
+  readonly record: R | undefined
+  readonly problem?: Problem
+}
+
+export interface Located<R> {
+  readonly id: string
+  readonly base: R | undefined
+  /** The branch named for the record. */
+  readonly branch: BranchCopy<R> | undefined
+  /** Other unmerged named branches that change the record. */
+  readonly elsewhere: readonly BranchCopy<R>[]
+}
+
+export type ReadFrom = "base" | "branch"
+
+const itemFinished = (d: ItemDir) => d.item.status === "done" || d.item.status === "dropped"
+const missionFinished = (d: MissionDir) => d.mission.status === "done" || d.mission.status === "dropped"
+
+function picked<R>(l: Located<R>, finished: (r: R) => boolean): { record: R; from: BranchCopy<R> | undefined } | undefined {
+  if (l.base && finished(l.base)) return { record: l.base, from: undefined }
+  const own = l.branch && !l.branch.merged && l.branch.record ? { record: l.branch.record, from: l.branch } : undefined
+  if (l.base) return own ?? { record: l.base, from: undefined }
+  if (own) return own
+  const adding = l.elsewhere.find((b) => b.record)
+  return adding ? { record: adding.record!, from: adding } : undefined
+}
+
+/**
+ * The copy that counts: the base's when it is final, else the copy on its own
+ * unmerged branch, else the base's, else the first unmerged branch by name
+ * that adds it.
+ */
+export function counted(l: Located<ItemDir>): { record: ItemDir; from: BranchCopy<ItemDir> | undefined } | undefined {
+  return picked(l, itemFinished)
+}
+
+export function countedMission(l: Located<MissionDir>): { record: MissionDir; from: BranchCopy<MissionDir> | undefined } | undefined {
+  return picked(l, missionFinished)
+}
+
+/** Open, not on the base, and read from a branch that adds it; a mission also from its own. */
+export function isProposed<R>(l: Located<R>, finished: (r: R) => boolean, ownBranchProposes: boolean): boolean {
+  const p = picked(l, finished)
+  if (!p?.from) return false
+  const own = p.from === l.branch
+  return !l.base && !finished(p.record) && (!own || ownBranchProposes)
+}
+
+export const itemProposed = (l: Located<ItemDir>) => isProposed(l, itemFinished, false)
+export const missionProposed = (l: Located<MissionDir>) => isProposed(l, missionFinished, true)
+
+/** A started item reached the base only through its own merge, so on the base it reads as done. */
+export function onBase(dir: ItemDir): ItemDir {
+  const started = ["building", "in_review", "changes_requested", "approved"].includes(dir.item.status)
+  return started ? { ...dir, item: { ...dir.item, status: "done" } } : dir
+}
+
+// --------------------------------------------------------- repository
+
+export class ConfigError extends Error {}
+
+export interface RepositoryView {
+  readonly root: string
+  readonly config: Config
+  /** The commit whose config was read: HEAD unless reading at a revision. */
+  readonly configCommit: string
+  readonly baseTip: string
+  /** Whether branches were read; false when reading one revision alone. */
+  readonly branches: boolean
+  readonly items: readonly Located<ItemDir>[]
+  readonly missions: readonly Located<MissionDir>[]
+  /** Records that did not read, on the base and on branches. */
+  readonly problems: readonly Problem[]
+}
+
+export interface OpenOptions {
+  /** Read only this revision, as the base, with no branches. */
+  readonly at?: string
+}
+
+/**
+ * The base tip the commands read: with a forge, its remote-tracking base
+ * unless the local base is strictly ahead of it.
+ */
+function baseTip(git: Git, config: Config): Effect.Effect<string, GitError | ConfigError> {
+  return Effect.gen(function* () {
+    const local = yield* git.commit(`refs/heads/${config.baseBranch}`)
+    if (!local)
+      return yield* Effect.fail(new ConfigError(`the base branch ${config.baseBranch} named in .atelier/config.toml does not exist`))
+    if (!config.forgeRemote) return local
+    const tracking = yield* git.commit(`refs/remotes/${config.forgeRemote}/${config.baseBranch}`)
+    if (tracking && tracking !== local && !(yield* git.isAncestor(tracking, local))) return tracking
+    return local
+  })
+}
+
+export function readConfig(git: Git, commit: string): Effect.Effect<Config, GitError | ConfigError> {
+  return Effect.gen(function* () {
+    const text = yield* git.show(commit, ".atelier/config.toml")
+    if (text === undefined) return yield* Effect.fail(new ConfigError(`${commit} has no .atelier/config.toml: this is not an Atelier repository`))
+    try {
+      return parseConfig(`${commit}:.atelier/config.toml`, text)
+    } catch (e) {
+      return yield* Effect.fail(new ConfigError(e instanceof Error ? e.message : String(e)))
+    }
+  })
+}
+
+/** Opens the repository at `dir` and reads every record that counts. */
+export function openRepository(dir: string, options: OpenOptions = {}): Effect.Effect<RepositoryView, GitError | ConfigError> {
+  return Effect.gen(function* () {
+    const probe = new Git(dir)
+    const root = (yield* probe.text(["rev-parse", "--show-toplevel"])).trim()
+    const git = new Git(root)
+    if (options.at !== undefined) {
+      const commit = yield* git.commit(options.at)
+      if (!commit) return yield* Effect.fail(new ConfigError(`${options.at} names no commit`))
+      const config = yield* readConfig(git, commit)
+      const snap = yield* readAt(git, commit)
+      return {
+        root,
+        config,
+        configCommit: commit,
+        baseTip: commit,
+        branches: false,
+        items: [...snap.items.values()].map((d) => ({ id: d.item.id, base: onBase(d), branch: undefined, elsewhere: [] })),
+        missions: [...snap.missions.values()].map((d) => ({ id: d.mission.id, base: d, branch: undefined, elsewhere: [] })),
+        problems: snap.problems,
+      }
+    }
+    const head = yield* git.commit("HEAD")
+    if (!head) return yield* Effect.fail(new ConfigError("this checkout has no commit"))
+    const config = yield* readConfig(git, head)
+    const base = yield* baseTip(git, config)
+    return yield* readBranches(git, root, config, head, base)
+  })
+}
+
+function readBranches(git: Git, root: string, config: Config, head: string, base: string) {
+  return Effect.gen(function* () {
+    const problems: Problem[] = []
+    const snap = yield* readAt(git, base)
+    problems.push(...snap.problems)
+
+    // Every branch the convention names, local and the forge's.
+    const refs = yield* git.refs(config.forgeRemote, base)
+    const tracking = config.forgeRemote ? `refs/remotes/${config.forgeRemote}/` : undefined
+    const pairs = new Map<string, Pair>()
+    for (const ref of refs) {
+      let name: string
+      let remote: boolean
+      if (ref.name.startsWith("refs/heads/")) {
+        name = ref.name.slice("refs/heads/".length)
+        remote = false
+      } else if (tracking && ref.name.startsWith(tracking)) {
+        name = ref.name.slice(tracking.length)
+        remote = true
+      } else continue
+      if (name === config.baseBranch) continue
+      const n = named(config, name)
+      // A remote branch the convention does not name is never read; a local
+      // one is kept for a lookup by a record's own branch name.
+      if (!n && remote) continue
+      const pair = pairs.get(name) ?? { name, named: n }
+      pairs.set(name, pair)
+      if (remote) pair.remote = { tip: ref.tip, merged: ref.merged }
+      else pair.local = { tip: ref.tip, merged: ref.merged }
+    }
+
+    const tipOf = (pair: Pair) =>
+      Effect.gen(function* () {
+        const { local, remote } = pair
+        const t = (x: { tip: string; merged: boolean }, isRemote: boolean, diverged: boolean): Tip => ({
+          tip: x.tip,
+          merged: x.merged,
+          remote: isRemote,
+          diverged,
+        })
+        if (local && !remote) return t(local, false, false)
+        if (!local && remote) return t(remote, true, false)
+        if (local!.tip === remote!.tip) return t(local!, false, false)
+        if (yield* git.isAncestor(local!.tip, remote!.tip)) return t(remote!, true, false)
+        if (yield* git.isAncestor(remote!.tip, local!.tip)) return t(local!, false, false)
+        return t(local!, false, true)
+      })
+    const shown = (name: string, remote: boolean) => (remote && config.forgeRemote ? `${config.forgeRemote}/${name}` : name)
+
+    // The unmerged named branches and the records each changes, less its own.
+    const touching: { branch: string; tip: Tip; ids: Set<string> }[] = []
+    for (const pair of [...pairs.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      if (!pair.named) continue
+      const tip = yield* tipOf(pair)
+      if (tip.merged) continue
+      const paths = yield* git.changedSince(base, tip.tip, [".atelier/items", ".atelier/missions"])
+      const own = pair.named.kind === "record" ? pair.named.id : undefined
+      const ids = new Set<string>()
+      for (const path of paths) {
+        const m = /^\.atelier\/(items|missions)\/([^/]+)\//.exec(path)
+        if (m && m[2] !== own) ids.add(`${m[1]}/${m[2]}`)
+      }
+      if (ids.size) touching.push({ branch: pair.name, tip, ids })
+    }
+
+    // One read of each record directory at each tip.
+    const cache = new Map<string, Snapshot>()
+    const readOne = (tip: string, kind: Kind, id: string) =>
+      Effect.gen(function* () {
+        const key = `${tip}:${kind}/${id}`
+        let s = cache.get(key)
+        if (!s) {
+          s = yield* readAt(git, tip, { kind, id })
+          cache.set(key, s)
+        }
+        return s
+      })
+
+    function locate<R>(kind: Kind, id: string, baseCopy: R | undefined, finished: (r: R) => boolean, pick: (s: Snapshot) => R | undefined) {
+      return Effect.gen(function* () {
+        const terminal = baseCopy !== undefined && finished(baseCopy)
+        let branch: BranchCopy<R> | undefined
+        const pair = pairs.get(recordBranch(config, id))
+        if (pair) {
+          let tip = yield* tipOf(pair)
+          if (tip.diverged && !terminal && pair.remote) {
+            // Diverged: a drop on either wins, else the local tip.
+            const droppedAt = (at: string) =>
+              readOne(at, kind, id).pipe(
+                Effect.map((s) => {
+                  const r = pick(s) as { item?: { status: string }; mission?: { status: string } } | undefined
+                  return (r?.item ?? r?.mission)?.status === "dropped"
+                }),
+              )
+            if ((yield* droppedAt(pair.remote.tip)) && !(yield* droppedAt(tip.tip)))
+              tip = { tip: pair.remote.tip, remote: true, merged: pair.remote.merged, diverged: true }
+          }
+          let record: R | undefined
+          let problem: Problem | undefined
+          if (!terminal) {
+            const s = yield* readOne(tip.tip, kind, id)
+            record = pick(s)
+            problem = s.problems[0]
+            if (problem) problems.push(problem)
+          }
+          branch = { name: shown(pair.name, tip.remote), tip: tip.tip, merged: tip.merged, remote: tip.remote, diverged: tip.diverged, record, problem }
+        }
+        const elsewhere: BranchCopy<R>[] = []
+        for (const on of touching) {
+          if (!on.ids.has(`${kind}/${id}`)) continue
+          const s = yield* readOne(on.tip.tip, kind, id)
+          const problem = s.problems[0]
+          if (problem) problems.push(problem)
+          elsewhere.push({
+            name: shown(on.branch, on.tip.remote),
+            tip: on.tip.tip,
+            merged: false,
+            remote: on.tip.remote,
+            diverged: on.tip.diverged,
+            record: pick(s),
+            problem,
+          })
+        }
+        return { id, base: baseCopy, branch, elsewhere } satisfies Located<R>
+      })
+    }
+
+    const recordBranchIds = [...pairs.values()].flatMap((p) => (p.named?.kind === "record" ? [p.named.id] : []))
+    const touched = (kind: Kind) => touching.flatMap((t) => [...t.ids].filter((k) => k.startsWith(kind + "/")).map((k) => k.slice(kind.length + 1)))
+
+    const items: Located<ItemDir>[] = []
+    // Items whose base copy did not read are not invented from a branch either.
+    const unreadable = new Set(snap.problems.map((p) => /\.atelier\/items\/([^/]+)\//.exec(p.file)?.[1]).filter(Boolean))
+    for (const id of [...new Set([...snap.items.keys(), ...recordBranchIds, ...touched("items")])].sort()) {
+      if (unreadable.has(id)) continue
+      const b = snap.items.get(id)
+      items.push(yield* locate<ItemDir>("items", id, b && onBase(b), itemFinished, (s) => s.items.get(id)))
+    }
+    const missions: Located<MissionDir>[] = []
+    for (const id of [...new Set([...snap.missions.keys(), ...recordBranchIds, ...touched("missions")])].sort()) {
+      const l = yield* locate<MissionDir>("missions", id, snap.missions.get(id), missionFinished, (s) => s.missions.get(id))
+      if (l.base || countedMission(l)) missions.push(l)
+    }
+
+    // A stop published on the forge's base counts, as `published_stops` reads it.
+    if (config.forgeRemote) {
+      const forge = yield* git.commit(`refs/remotes/${config.forgeRemote}/${config.baseBranch}`)
+      if (forge && forge !== base) {
+        for (const [i, l] of missions.entries()) {
+          const c = countedMission(l)
+          if (!l.base || !c || c.record.mission.status === "dropped") continue
+          const s = yield* readOne(forge, "missions", l.id)
+          if (s.missions.get(l.id)?.mission.status === "dropped") {
+            const stopped = { ...l.base, mission: { ...l.base.mission, status: "dropped" as const } }
+            missions[i] = { ...l, base: stopped, branch: undefined }
+          }
+        }
+      }
+    }
+
+    // Every record that did not read, on the base or on any branch, once each.
+    const seen = new Set<string>()
+    const unique = problems.filter((p) => {
+      const k = `${p.file}\0${p.field}\0${p.message}`
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+    return { root, config, configCommit: head, baseTip: base, branches: true, items, missions, problems: unique } satisfies RepositoryView
+  })
+}
