@@ -64,7 +64,7 @@ checks, and the go-ahead record.
 
 ### Evidence
 
-Run in `ts/`: `bun run typecheck` passes; `bun test` gives 56 pass, 0 fail,
+Run in `ts/`: `bun run typecheck` passes; `bun test` gives 59 pass, 0 fail,
 with `ATELIER_BASELINE` set to a Rust 0.11.0 build so the Rust reader checks
 every branch the tests write.
 
@@ -87,9 +87,14 @@ every branch the tests write.
    before the verdict, requirements edited after approval (`next` goes back to
    submit), a claim race lost with `write:exists`, wrong actors (not holder,
    self review, planner reviewing, reviewer taking over the item, reviewer
-   merging), a stale review after the code moved, a submit with unticked or no
+   merging), a stale review after the code moved, recovered by `review` moving it to the new code, a submit with unticked or no
    checklist lines, and closes refused while an item is open or a Result is
-   missing. After each step the test reads `next` for each thread.
+   missing. After each step the test reads `next` for each thread, and a fresh
+   read shows a plan's reviewer its file and verdict command, and its planner
+   what the plan waits on. The round 1 review's regressions ("round 1 review
+   of atelier-8ich") cover a staged change in the way of a write, a submit
+   draft that rewrites `implementers`, and a close on a branch that also
+   files an open item in the mission.
 3. History and controls. `bun scripts/replay.ts` on read-only temporary
    mirrors replayed 819 recorded item verdicts (atelier 254, life-on-rails
    122, astromech 125, buildbook 223, demiurge 95, cosplay-studio 0): every
@@ -103,8 +108,8 @@ every branch the tests write.
    and operations for 2463 and svrd are listed in `ts/README.md`.
 4. Allocation and clients. The "allocation" test allocates past IDs on local
    and fetched unmerged branches, branch names and unreadable record
-   directories (atelier-jk0s). `integration.test.ts` runs the compiled
-   commands as the session hooks do (status from a subdirectory, `check` exit
+   directories (atelier-jk0s). `integration.test.ts` runs the commands
+   as separate processes, as the session hooks do (status from a subdirectory, `check` exit
    codes, a one-line error outside Atelier), feeds `status` to Pi's own
    parsers in `pi-extension/lib.ts`, and passes the reviewer task through
    `handoff-guard` as a Codex `PreToolUse` event (allowed) with a fused-words

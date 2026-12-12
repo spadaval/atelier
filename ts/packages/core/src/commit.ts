@@ -138,9 +138,10 @@ export function commitChange(git: Git, change: Change): Effect.Effect<Written, G
 
 /**
  * Refuses when a checkout of the branch has a change of its own to a file
- * the commit writes: that change would be overwritten. A file already
- * holding what the commit writes, such as the draft a verdict commits, is
- * not a conflict.
+ * the commit writes, in its working tree or staged in its index: the sync
+ * would overwrite both. A copy already holding what the commit writes, or
+ * the draft the operation was built from (a verdict's review, a submitted
+ * Report), is not a conflict, because the commit carries it.
  */
 function refuseDirty(path: string, parent: string, files: readonly FileChange[]) {
   return Effect.gen(function* () {
@@ -149,8 +150,19 @@ function refuseDirty(path: string, parent: string, files: readonly FileChange[])
       const full = join(path, f.path)
       const disk = existsSync(full) ? readFileSync(full, "utf8") : null
       const committed = (yield* wt.show(parent, f.path)) ?? null
-      if (disk === committed || disk === f.text || (f.drafted !== undefined && disk === f.drafted)) continue
-      return yield* new WriteRefused({ reason: "dirty", message: `${f.path} in ${path} has changes that are not committed, which this command would overwrite; commit or discard them and repeat the command` })
+      // `git show :<path>` reads the staged copy; a path in conflict has
+      // none, and reads as a change of its own.
+      const staged = (yield* wt.exec(["ls-files", "--error-unmatch", "--", f.path])).code === 0
+        ? ((yield* wt.show("", f.path)) ?? "\0conflict")
+        : null
+      const carried = (copy: string | null) =>
+        copy === committed || copy === f.text || (f.drafted !== undefined && copy === f.drafted)
+      if (!carried(disk)) {
+        return yield* new WriteRefused({ reason: "dirty", message: `${f.path} in ${path} has changes that are not committed, which this command would overwrite; commit or discard them and repeat the command` })
+      }
+      if (!carried(staged)) {
+        return yield* new WriteRefused({ reason: "dirty", message: `${f.path} in ${path} has a staged change that is not committed, which this command would overwrite; commit or unstage it and repeat the command` })
+      }
     }
   })
 }

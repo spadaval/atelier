@@ -121,6 +121,16 @@ describe("Pi's extension", () => {
     expect(roleFromStatus(await status("rev"))).toBe("reviewer")
     expect(roleFromStatus(await status("nobody"))).toBe(null)
     expect(ledMissionFromStatus(await status("lead"), "lead")).toBe("t-m")
+    // A plan's reviewer reads as a reviewer, with its file and verdict command; its planner sees what the plan waits on.
+    f.onBranch("t-p", (x) => x.mission("t-p", { planners: ["planner"] }).planReview("t-p", "1-wxyz", { round: 1, reviewer: "prev" }))
+    const prev = await status("prev")
+    expect(roleFromStatus(prev)).toBe("reviewer")
+    expect(prev).toContain("Review file: .atelier/missions/t-p/reviews/1-wxyz.md")
+    expect(prev).toContain("atelier-next verdict approve|changes t-p")
+    expect(prev).not.toContain("You hold nothing.")
+    const planner = await status("planner")
+    expect(planner).toContain("You planned mission t-p")
+    expect(planner).toContain("round 1 needs one more independent reviewer")
     // The reminder reads the checklist under its current heading.
     const wt = f.dir + "-wt-pi"
     f.git("worktree", "add", "-q", wt, "t-a")

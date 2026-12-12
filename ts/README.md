@@ -112,7 +112,9 @@ interpret records themselves.
 Bump `ORIENTATION_VERSION` for any change a client could notice. It is 2:
 version 2 added the `verdict conditional` action, the condition kinds
 `uncarried`, `requirements changed`, `fix before verdict` and `refused` (with a
-`reason`), and `atelier-next` as the command name in `next`.
+`reason`), and `atelier-next` as the command name in `next`, and `reviewingPlans` and
+`planning`: the plan reviews the caller holds, and the proposed missions it
+planned with what each waits on.
 
 ## Operations
 
@@ -133,8 +135,8 @@ runs in. Every operation takes the session and returns an `Effect` of a `Done`
 branch's tip in a private index and the branch moves by `git update-ref` from
 the tip the operation read (or from nothing, to create it), so of two threads
 that read the same state one wins and the other is refused. A checkout that
-has the branch out gets the changed files; the files another thread was
-editing are never overwritten. Every record written is read back by the
+has the branch out gets the changed files; a file another thread changed
+there, in its working tree or staged, is never overwritten. Every record written is read back by the
 strict reader first. Pushing `written.commit` is the delivery item's.
 
 The rules each operation checks:
@@ -147,12 +149,16 @@ The rules each operation checks:
   agreed, and no branch for it; otherwise a take-over of a started item, by
   anyone but its current holder or its round's reviewer, appended to
   `implementers`.
-- `submit`: the holder; a checklist with at least one line, every line ticked,
-  a Report, an answer to each open finding. An uncommitted Report in the
-  holder's checkout is taken.
+- `submit`: the holder, as the committed record names it; a checklist with
+  at least one line, every line ticked, a Report, an answer to each open
+  finding. An uncommitted Report in the holder's checkout is taken, but a
+  draft that changes `id`, `status`, `mission`, `implementers`, `trivial` or
+  `created_at` is refused: only the commands set those.
 - `openReview`: never a thread that implemented the item or planned the
   mission. A held review with no verdict is taken over, as after an
-  interruption. A plan has round 1 until two reviewers give verdicts, then one
+  interruption. When code changed on the branch since the review's commit,
+  `review` moves the review to the branch's tip, keeping the holder's
+  writeup, so the verdict judges the code that would merge. A plan has round 1 until two reviewers give verdicts, then one
   round at a time; a round-1 reviewer gives one of its two verdicts.
 - `verdict` (`judgeVerdict` for items): the review's holder, never an
   implementer; the front matter as `review` wrote it; a written Summary; no
@@ -165,7 +171,8 @@ The rules each operation checks:
   conditional verdict. A plan finding is answered `fixed` or `declined` by a
   planner or the lead.
 - `lead`: an agreed, open mission. `close`: a mission by its lead or a planner,
-  every item done or dropped and its Result written; or an open item, with its
+  every item of it done or dropped, those proposed on any branch included (the
+  closing branch too), and its Result written; or an open item, with its
   result.
 
 For the delivery item:

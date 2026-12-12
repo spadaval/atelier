@@ -87,6 +87,29 @@ export interface MissionView {
   readonly closable: boolean
 }
 
+export interface PlanReviewHeld {
+  readonly mission: MissionSummary
+  readonly round: number
+  readonly review: string
+  /** The review file, relative to the repository root. */
+  readonly path: string
+  /** The commit of the plan it reviews. */
+  readonly commit: string
+  readonly command: string
+}
+
+export interface Planned {
+  readonly mission: MissionSummary
+  /** Round 1 verdicts given, of the two a plan needs. */
+  readonly firstRoundVerdicts: number
+  /** Plan reviews opened and not finished, with their holders. */
+  readonly pending: readonly { review: string; reviewer: string | null }[]
+  /** Fix-now plan findings no planner answered. */
+  readonly unanswered: readonly { finding: string; title: string }[]
+  /** What the plan waits on next, as a command where there is one. */
+  readonly next: { readonly message: string; readonly command: string | null }
+}
+
 export interface Orientation {
   readonly schema: typeof ORIENTATION_SCHEMA
   readonly version: typeof ORIENTATION_VERSION
@@ -96,6 +119,10 @@ export interface Orientation {
   readonly held: readonly Entry[]
   /** Items in review whose round's review file the caller holds. */
   readonly reviewing: readonly Entry[]
+  /** Plan reviews the caller holds with no verdict yet. */
+  readonly reviewingPlans: readonly PlanReviewHeld[]
+  /** Proposed missions the caller planned, with what each plan waits on. */
+  readonly planning: readonly Planned[]
   /** Missions the caller leads, with their items and disputes. */
   readonly led: readonly MissionView[]
   /** What a thread could start now, most urgent first. */
@@ -285,6 +312,23 @@ export class Work {
     }
   }
 
+  private planned(id: string): Planned {
+    const m = this.mission(id)!
+    const reviews = m.dir.reviews
+    const firstRoundVerdicts = reviews.filter((r) => r.name.round === 1 && r.review.verdict !== null).length
+    const pending = reviews.filter((r) => r.review.verdict === null).map((r) => ({ review: reviewKey(r.name), reviewer: r.review.reviewers.at(-1) ?? null }))
+    const unanswered = m.facts.unanswered().map((f) => ({ finding: findingKey(f.name), title: f.title }))
+    const wanted = 2 - firstRoundVerdicts - reviews.filter((r) => r.name.round === 1 && r.review.verdict === null).length
+    const next = unanswered.length
+      ? { message: `answer each fix-now plan finding: ${unanswered.map((u) => u.finding).join(", ")}`, command: `${CLI} respond <finding> --fixed [COMMIT] | --declined '<reason>'` }
+      : wanted > 0
+        ? { message: `round 1 needs ${wanted === 1 ? "one more independent reviewer" : "two independent reviewers"}: start a thread that did not plan it for each, with this task and nothing else`, command: `In ${this.view.root}, run ${CLI} review ${id} and follow what it prints.` }
+        : pending.length
+          ? { message: `waiting on its plan review${pending.length > 1 ? "s" : ""} by ${pending.map((p) => p.reviewer ?? "?").join(", ")}`, command: null }
+          : { message: "its reviews are in: authorization shows whether the human's go-ahead covers the plan as it stands", command: `${CLI} authorize ${id}` }
+    return { mission: this.summary(id)!, firstRoundVerdicts, pending, unanswered, next }
+  }
+
   missionView(id: string, caller: string): MissionView | undefined {
     const m = this.mission(id)
     const mission = this.summary(id)
@@ -324,6 +368,21 @@ export class Work {
       },
       held: base.filter((e) => e.holds && STARTED.includes(e.status)).sort((a, b) => cmp(a.id, b.id)),
       reviewing: base.filter((e) => e.role === "reviewer"),
+      reviewingPlans: this.missions
+        .filter((m) => m.proposed)
+        .flatMap((m) =>
+          m.dir.reviews
+            .filter((r) => r.review.verdict === null && r.review.reviewers.at(-1) === caller)
+            .map((r) => ({
+              mission: this.summary(m.dir.mission.id)!,
+              round: r.name.round,
+              review: reviewKey(r.name),
+              path: r.path,
+              commit: r.review.commit,
+              command: `${CLI} verdict approve|changes ${m.dir.mission.id}`,
+            })),
+        ),
+      planning: this.missions.filter((m) => m.proposed && m.dir.mission.planners.includes(caller)).map((m) => this.planned(m.dir.mission.id)),
       led: summaries
         .filter((m) => m.lead === caller && (m.status === "open"))
         .map((m) => this.missionView(m.id, caller)!),

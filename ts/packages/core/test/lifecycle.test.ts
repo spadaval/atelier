@@ -108,6 +108,11 @@ describe("a mission from plan to close", () => {
     const wt1 = detached(f, M)
     await ok(wt1, REVIEWER1, (s) => openReview(s, M))
     const r1 = reviewFile(f, "missions", M, M, 1)
+    // A fresh read tells the plan's reviewer and its planner what each holds and does next.
+    const asReviewer = (await work2(wt1, REVIEWER1)).orient(REVIEWER1)
+    expect(asReviewer.reviewingPlans.map((r) => [r.mission.id, r.round, r.path, r.command])).toEqual([[M, 1, r1, `atelier-next verdict approve|changes ${M}`]])
+    const asPlanner = (await work2(root, PLANNER)).orient(PLANNER).planning
+    expect(asPlanner.map((p) => [p.mission.id, p.firstRoundVerdicts, p.pending.length, p.next.command])).toEqual([[M, 0, 1, `In ${root}, run atelier-next review ${M} and follow what it prints.`]])
     draftReview(f, wt1, M, r1, summary + "\n## Finding 1: Scope leaves out Y\nRecommendation: fix now\n\nSay why Y is left out.\n")
     // The plan has no conditional approval, and approve disagrees with an open finding.
     expect(await refused(wt1, REVIEWER1, (s) => verdict(s, M, "conditional"))).toEqual(["refused:invalid input"])
@@ -200,10 +205,11 @@ describe("a mission from plan to close", () => {
     // A commit to the code after the review opened makes the verdict stale.
     const late = commitOn(f, A, { "a.txt": "A!\n" }, "Change A during review")
     expect(await refused(wtR, REVIEWER, (s) => verdict(s, A, "changes"))).toEqual(["refused:stale"])
-    // The reviewer reviews the change: its file is re-pointed by a second `review`? No: the round's file
-    // stays, so the implementer reverts and the reviewer goes on.
-    commitOn(f, A, { "a.txt": "A\n" }, "Undo the change during review")
-    void late
+    // `review` again moves the review to the new code and keeps the writeup so far.
+    const moved = await ok(wtR, REVIEWER, (s) => openReview(s, A))
+    expect(moved.said).toContain(`so this review now covers ${late.slice(0, 12)}`)
+    expect(f.git("show", `${A}:${ra}`)).toContain(`commit: ${late}`)
+    expect(await Bun.file(`${wtR}/${ra}`).text()).toContain("a.txt has no newline test")
     expect(await refused(wtR, REVIEWER, (s) => verdict(s, A, "approve"))).toEqual(["open finding"])
     expect(await refused(root, REVIEWER_B, (s) => verdict(s, A, "changes"))).toEqual(["refused:not holder"])
     await ok(wtR, REVIEWER, (s) => verdict(s, A, "changes", "model-c"))
@@ -371,6 +377,54 @@ describe("writes", () => {
     const bad = "x: y"
     expect(await refused(f.dir, bad, (s) => claimNew(s, "ok"))).toEqual(["refused:invalid input"])
     expect(f.git("branch", "--format=%(refname:short)")).toBe("master")
+  })
+})
+
+describe("round 1 review of atelier-8ich", () => {
+  test("a staged change in a checkout of the branch is never overwritten", async () => {
+    const f = fixture()
+    const id = (await ok(f.dir, IMPL, (s) => claimNew(s, "Staged"))).id
+    const wt = f.dir + "-wt-staged"
+    f.git("worktree", "add", "-q", wt, id)
+    const p = `.atelier/items/${id}/item.md`
+    writeFile(wt, p, withBody(f, id, p, "## Scope\n\nStaged and not committed.\n"))
+    Bun.spawnSync(["git", "add", p], { cwd: wt })
+    writeFile(wt, p, f.git("show", `${id}:${p}`) + "\n")
+    expect(await refused(f.dir, IMPL2, (s) => claim(s, id))).toEqual(["write:dirty"])
+    expect(Bun.spawnSync(["git", "show", `:${p}`], { cwd: wt }).stdout.toString()).toContain("Staged and not committed.")
+  })
+
+  test("submit judges its caller by the committed record, and a draft cannot rewrite who held the item", async () => {
+    const f = fixture()
+    const id = (await ok(f.dir, IMPL, (s) => claimNew(s, "Owned"))).id
+    const p = `.atelier/items/${id}/item.md`
+    commitOn(f, id, { "o.txt": "O\n", [p]: withBody(f, id, p, "## Goal\n\nO.\n\n## Ready for review\n\n- [x] O.\n\n## Report\n\nO.\n") })
+    const wt = f.dir + "-wt-owned"
+    f.git("worktree", "add", "-q", wt, id)
+    const committed = f.git("show", `${id}:${p}`) + "\n"
+    writeFile(wt, p, committed.replace(`- ${IMPL}`, `- ${IMPL2}`))
+    const before = f.git("rev-parse", id)
+    expect(await refused(wt, IMPL2, (s) => submit(s, id))).toEqual(["refused:not holder"])
+    expect(await refused(wt, IMPL, (s) => submit(s, id))).toEqual(["refused:invalid input"])
+    expect(f.git("rev-parse", id)).toBe(before)
+    writeFile(wt, p, committed)
+    await ok(wt, IMPL, (s) => submit(s, id))
+    expect((await work(f.dir)).item(id)!.dir.item.implementers).toEqual([IMPL])
+    expect(await refused(f.dir, IMPL, (s) => openReview(s, id))).toEqual(["refused:self review"])
+  })
+
+  test("a mission is not closed on a branch that also files an open item in it", async () => {
+    const f = fixture()
+    f.mission("t-m", { planners: [PLANNER], lead: LEAD, body: PLAN.replace("## Result\n", "## Result\n\nX works.\n") }).commit()
+    f.git("checkout", "-q", "-b", "backlog/close-new")
+    f.git("checkout", "-q", "master")
+    const filed = await ok(f.dir, PLANNER, (s) => file(s, { title: "Late work", mission: "t-m", branch: "backlog/close-new" }))
+    const before = f.git("rev-parse", "backlog/close-new")
+    const why = await run(f.dir, PLANNER, (s) => close(s, "t-m", undefined, "backlog/close-new"))
+    expect(why.ok).toBe(false)
+    const conditions = (why as unknown as { error: { conditions: readonly { message: string }[] } }).error.conditions
+    expect(conditions.map((c) => c.message)).toEqual([`${filed.id} is open, proposed on backlog/close-new`])
+    expect(f.git("rev-parse", "backlog/close-new")).toBe(before)
   })
 })
 

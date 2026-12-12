@@ -33,6 +33,7 @@ import { Work } from "./orientation.ts"
 import {
   type Finding,
   type FindingName,
+  type Item,
   type Read,
   type ReviewName,
   type Verdict,
@@ -292,6 +293,36 @@ function place(s: Session, path: string, text: string) {
   if (existsSync(full)) return
   mkdirSync(dirname(full), { recursive: true })
   writeFileSync(full, text)
+}
+
+/**
+ * After a write that changed a file the caller has open in a checkout the
+ * write did not sync (a detached review checkout), the caller's copy
+ * follows: it holds `expected` (what the caller had, now carried in the
+ * commit) or nothing, so nothing of theirs is lost.
+ */
+function refresh(s: Session, written: Written, path: string, text: string, expected: string | undefined) {
+  if (written.synced.includes(s.checkout.root)) return
+  const now = onDisk(s, path)
+  if (now !== undefined && now !== expected) return
+  const full = join(s.checkout.root, path)
+  mkdirSync(dirname(full), { recursive: true })
+  writeFileSync(full, text)
+}
+
+function bodyOrNothing(text: string): string | undefined {
+  try {
+    return edit.bodyOf(text)
+  } catch {
+    return undefined
+  }
+}
+
+/** Paths outside `.atelier/` that differ between two commits. */
+function codeChanged(s: Session, from: string, to: string) {
+  return s.git.text(["diff", "--name-only", "-z", "--no-renames", from, to]).pipe(
+    Effect.map((out) => out.split("\0").filter((p) => p && !p.startsWith(".atelier/"))),
+  )
 }
 
 /** The file at `path` in the caller's checkout, whatever it has out. */
@@ -627,17 +658,27 @@ export function submit(s: Session, id?: string): Effect.Effect<Done, OperationEr
     const i = s.work.item(target)
     if (!i) return yield* refuse(action, refusal("not found", "planner", `no item ${target} on the base or any branch this clone has`))
     const on = yield* ownBranch(s, action, target, i.located)
+    // Who may submit, and from what status, is the committed record's: a
+    // draft never decides it.
     const committed = yield* readAt(s, action, on.tip, itemPath(target))
+    const was = parseItem(itemPath(target), committed)
+    const by = was.implementers.at(-1)
+    if (by !== s.caller) return yield* refuse(action, refusal("not holder", "implementer", `${target} is held by ${by ?? "nobody"}, and only its holder submits it`))
+    if (!["building", "changes_requested", "approved"].includes(was.status))
+      return yield* refuse(action, refusal("wrong status", "implementer", `${target} is ${was.status.replace("_", " ")}`))
     const text = draft(s, on.branch, itemPath(target)) ?? committed
     // Judge the record as it will be committed.
     const dir: ItemDir = yield* Effect.try({
       try: () => ({ ...i.dir, item: parseItem(itemPath(target), text) }),
       catch: (e) => new Refused(action, [refusal("invalid input", "implementer", e instanceof Error ? e.message : String(e))]),
     })
+    // The draft brings the body and the fields its author owns. The fields
+    // the commands keep (who held it, its status, what it belongs to) stay
+    // as committed.
+    const kept = controlledChanges(was, dir.item)
+    if (kept.length)
+      return yield* refuse(action, refusal("invalid input", "implementer", `the uncommitted ${itemPath(target)} changes ${kept.join(", ")}, which only Atelier's commands set: restore ${kept.length > 1 ? "them" : "it"} and submit again`))
     const f: Facts = { ...s.work.facts(target, s.caller)!, item: new ItemFacts(dir) }
-    if (holder(f) !== s.caller) return yield* refuse(action, refusal("not holder", "implementer", `${target} is held by ${holder(f) ?? "nobody"}, and only its holder submits it`))
-    if (!["building", "changes_requested", "approved"].includes(dir.item.status))
-      return yield* refuse(action, refusal("wrong status", "implementer", `${target} is ${dir.item.status.replace("_", " ")}`))
     // A checklist with no line claims nothing a reviewer can check.
     const blocking = [
       ...(f.item.checklist().length ? [] : [refusal("no checklist", "implementer", `${target}'s ${md.CHECKLIST_HEADING} has no line: write the claims a reviewer checks, and tick each one you verified`)]),
@@ -657,6 +698,18 @@ export function submit(s: Session, id?: string): Effect.Effect<Done, OperationEr
   })
 }
 
+
+/** The front-matter fields only commands set that differ between two copies of an item. */
+function controlledChanges(a: Item, b: Item): string[] {
+  const out: string[] = []
+  if (a.id !== b.id) out.push("id")
+  if (a.writtenStatus !== b.writtenStatus) out.push("status")
+  if (a.mission !== b.mission) out.push("mission")
+  if (JSON.stringify(a.implementers) !== JSON.stringify(b.implementers)) out.push("implementers")
+  if (a.trivial !== b.trivial) out.push("trivial")
+  if (a.createdAt !== b.createdAt) out.push("created_at")
+  return out
+}
 
 function uncommittedElsewhere(s: Session, branch: string, own: string) {
   return Effect.gen(function* () {
@@ -734,12 +787,30 @@ export function openReview(s: Session, id: string): Effect.Effect<Done, Operatio
     const dirPath = `.atelier/items/${id}`
     if (r.review) {
       const held = r.review.review.reviewers.at(-1)
-      if (held === s.caller) return { action, id, written: null, said: brief(s, i.dir, r.review, `${dirPath}/reviews/${reviewKey(r.review.name)}.md`, "") }
-      const text = yield* readAt(s, action, on.tip, r.review.path)
-      const updated = edit.setFront(text, { reviewers: [...r.review.review.reviewers, s.caller] })
-      const written = yield* write(s, on, [{ path: r.review.path, text: updated }], `Take over the review of ${id}, round ${r.number}, from ${held}`)
-      place(s, r.review.path, updated)
-      return { action, id, written, said: `Took over round ${r.number}'s review of ${id} from ${held}.\n` + brief(s, i.dir, r.review, r.review.path, "") }
+      const was = r.review.review.commit
+      // Code committed since the review opened is not what it reviewed: the
+      // review moves to the branch's tip, so the verdict judges the code
+      // that would merge. The earlier commit stays in the file's history.
+      const moved = yield* codeChanged(s, was, on.tip)
+      const mine = held === s.caller
+      if (mine && !moved.length) return { action, id, written: null, said: brief(s, i.dir, r.review, r.review.path, "") }
+      const committed = yield* readAt(s, action, on.tip, r.review.path)
+      // The holder's writeup so far is kept: only its front matter changes.
+      const disk = mine ? onDisk(s, r.review.path) : undefined
+      const body = disk === undefined ? undefined : bodyOrNothing(disk)
+      const base = body !== undefined ? edit.editBody(committed, () => body) : committed
+      const updated = edit.setFront(base, {
+        ...(mine ? {} : { reviewers: [...r.review.review.reviewers, s.caller] }),
+        ...(moved.length ? { commit: on.tip } : {}),
+      })
+      const what = mine ? `Move round ${r.number}'s review of ${id} to ${on.tip.slice(0, 12)}` : `Take over the review of ${id}, round ${r.number}, from ${held}`
+      const written = yield* write(s, on, [{ path: r.review.path, text: updated, ...(disk !== undefined ? { drafted: disk } : {}) }], what)
+      refresh(s, written, r.review.path, updated, disk)
+      const file: ReviewFile = { ...r.review, review: parseReview(r.review.path, updated) }
+      const since = moved.length
+        ? `The branch changed ${moved.slice(0, 3).join(", ")}${moved.length > 3 ? " and more" : ""} since ${was.slice(0, 12)}, so this review now covers ${on.tip.slice(0, 12)}: read what changed with git diff ${was} ${on.tip}.\n`
+        : ""
+      return { action, id, written, said: (mine ? "" : `Took over round ${r.number}'s review of ${id} from ${held}.\n`) + since + brief(s, i.dir, file, r.review.path, "") }
     }
     const facts = i.facts
     const open = facts.openFindings()
@@ -889,7 +960,7 @@ export function verdict(s: Session, id: string, v: Verdict, model?: string): Eff
     if (!committed) return yield* refuse(action, refusal("wrong status", "reviewer", `${id} has no review open: run atelier-next review ${id} first`))
     if (!held) return yield* refuse(action, refusal("not holder", "reviewer", `round ${committed.name.round}'s review of ${id} is held by ${committed.review.reviewers.at(-1) ?? "nobody"}, not you`))
     const drafted = yield* readDraft(s, action, on, held)
-    const moved = (yield* s.git.text(["diff", "--name-only", "-z", "--no-renames", held.review.commit, on.tip])).split("\0").filter((p) => p && !p.startsWith(".atelier/"))
+    const moved = yield* codeChanged(s, held.review.commit, on.tip)
     const dir: ItemDir = { ...i.dir, reviews: i.dir.reviews.map((r) => (r.path === held.path ? drafted : r)) }
     const judged = judgeVerdict({ dir, drafted, committed: held, caller: s.caller, verdict: v, moved })
     if (!judged.status) return yield* refuse(action, ...judged.conditions)
@@ -1048,9 +1119,12 @@ export function close(s: Session, id: string, result?: string, onto?: string): E
       const on = yield* backlogBranch(s, action, branch)
       const text = yield* readAt(s, action, on.tip, missionPath(id))
       const out: Condition[] = []
-      for (const i of s.work.items.filter((x) => x.dir.item.mission === id && !x.proposed))
+      // Every item of the mission counts, as the mission view counts it:
+      // one only proposed on a branch, this one included, is agreed by the
+      // merge that lands it and would leave a done mission with open work.
+      for (const i of s.work.items.filter((x) => x.dir.item.mission === id))
         if (i.dir.item.status !== "done" && i.dir.item.status !== "dropped")
-          out.push(refusal("item open", "lead", `${i.dir.item.id} is ${i.dir.item.status.replace("_", " ")}`))
+          out.push(refusal("item open", "lead", `${i.dir.item.id} is ${i.dir.item.status.replace("_", " ")}${i.proposed ? `, proposed on ${i.source}` : ""}`))
       if (!md.written(edit.bodyOf(text), "Result")) out.push(refusal("no result", "lead", `${id}'s ## Result is not written on ${on.branch}: say what the assembled result shows against each success criterion`))
       if (out.length) return yield* refuse(action, ...out)
       const written = yield* write(s, on, [{ path: missionPath(id), text: edit.setFront(text, { status: "done" }) }], `Close ${id}`)

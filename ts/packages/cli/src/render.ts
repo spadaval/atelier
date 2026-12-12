@@ -61,6 +61,17 @@ export const render = {
     // One line per role, in the words the session hooks and Pi's extension read.
     for (const e of o.held) out.push(`You are the implementer of ${e.id} (thread ${o.caller}).`)
     for (const e of o.reviewing) out.push(`You are the reviewer of ${e.id} (thread ${o.caller}).`)
+    for (const r of o.reviewingPlans)
+      out.push(
+        `You are the reviewer of ${r.mission.id} (thread ${o.caller}), its plan, round ${r.round}.`,
+        `  Review file: ${r.path}, of the plan at ${r.commit.slice(0, 12)}`,
+        `  next: write its Summary and findings, then ${r.command}. atelier-next review ${r.mission.id} prints the brief again.`,
+      )
+    for (const p of o.planning) {
+      out.push(`You planned mission ${p.mission.id} (proposed, on ${p.mission.source}): ${p.mission.title}`)
+      out.push(`  Round 1 verdicts: ${p.firstRoundVerdicts} of 2.${p.pending.length ? ` Open: ${p.pending.map((x) => `${x.review} by ${x.reviewer ?? "?"}`).join(", ")}.` : ""}`)
+      out.push(`  next: ${p.next.message}${p.next.command ? `:\n    ${p.next.command}` : "."}`)
+    }
     if (o.held.length) {
       out.push("You hold:")
       for (const e of o.held) out.push(line(e), ...nextLines(e, "    "))
@@ -76,7 +87,7 @@ export const render = {
       if (ds.length) out.push("  Disputed:", ...ds)
       if (v.closable) out.push(`  Every item is finished and the Result is written: atelier-next close ${v.mission.id}`)
     }
-    if (!o.held.length && !o.reviewing.length && !o.led.length) out.push("You hold nothing.")
+    if (!o.held.length && !o.reviewing.length && !o.reviewingPlans.length && !o.planning.length && !o.led.length) out.push("You hold nothing.")
     out.push(`Can start now (${o.startable.length}):`, ...o.startable.slice(0, 5).map((e) => line(e)))
     if (o.startable.length > 5) out.push(`  and ${o.startable.length - 5} more: atelier-next list`)
     if (o.cannotStart.length) out.push(`Cannot start yet (${o.cannotStart.length}):`, ...o.cannotStart.map((e) => line(e)))
