@@ -36,6 +36,8 @@ export class FakeGitHub {
   runsBroken: string | null = null
   /** Merges, then answers with this failure, as a forge whose answer came too late. */
   lateAnswer = false
+  /** Run each time the runs are read, before they are answered. */
+  onRuns: (() => void) | null = null
   /** Run just after a merge is written, before it is answered. */
   afterMerge: (() => void) | null = null
   private nextRun = 1000
@@ -107,6 +109,7 @@ export class FakeGitHub {
       }
       const runs = path.match(/^repos\/t\/t\/actions\/workflows\/([^/]+)\/runs$/)
       if (runs && method === "GET") {
+        this.onRuns?.()
         if (this.runsBroken) return fail(this.runsBroken)
         return ok({
           workflow_runs: this.runs

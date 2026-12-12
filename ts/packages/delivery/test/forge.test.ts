@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { Git, GitHubForge, claim, drop, itemPath, openReview, submit, verdict } from "@atelier/core"
+import { ForgeError, Git, GitHubForge, claim, drop, file, githubRepository, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { type Merged, judgeCi, merge, pullRequestText, share } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody } from "../../core/test/harness.ts"
@@ -133,12 +133,16 @@ describe("merging through the forge", () => {
     const { f, gh } = forged()
     const h1 = await approved(f, "t-a", { "ok.txt": "ok\n" })
     gh.run("t-a", h1, "completed", "failure")
-    const failed = await held(f, gh, IMPL, "t-a", "Refused")
+    // CI is judged in the wait before the lock, so neither the lock nor the merge checks are reached.
+    let checked = false
+    const failed = await held(f, gh, IMPL, "t-a", "Refused", { afterChecks: () => void (checked = true) })
+    expect(checked).toBe(false)
     expect(failed.reasons).toEqual(["refused:ci"])
     expect(failed.message).toContain(`failed on ${h1.slice(0, 12)}`)
     // The fix is pushed; the forge has not started a run of it yet.
     const h2 = commitOn(f, "t-a", { "fix.txt": "fixed\n" }, "Fix")
-    const none = await held(f, gh, IMPL, "t-a", "NotYet")
+    const none = await held(f, gh, IMPL, "t-a", "NotYet", { afterChecks: () => void (checked = true) })
+    expect(checked).toBe(false)
     expect(none.reasons).toEqual(["refused:ci"])
     expect(none.message).toContain(`no run on ${h2.slice(0, 12)}`)
     expect(gh.tip("t-a")).toBe(h2)
@@ -271,7 +275,11 @@ describe("merging through the forge", () => {
     const other = gh.open("t-b")
     f.git("branch", "backlog/drop-b")
     await ok(f.dir, LEAD, (s) => drop(s, "t-b", "Not needed", "backlog/drop-b"))
+    // An item the branch files, whose branch some clone has a pull request of, is not dropped, so its pull request stays.
+    const filed = await ok(f.dir, LEAD, (s) => file(s, { title: "Later", mission: "t-m", branch: "backlog/drop-b" }))
+    const kept = gh.open(filed.id)
     const m = await landed(f, gh, LEAD, "backlog/drop-b")
+    expect(kept.state).toBe("OPEN")
     expect(other.state).toBe("CLOSED")
     expect(other.comments).toEqual(["t-b was dropped on master by the merge of backlog/drop-b."])
     expect(m.cleanup).toContain("Closed pull request #1 of dropped t-b.")
@@ -350,5 +358,122 @@ describe("what the forge's base is", () => {
     expect(f.git("rev-parse", "master")).toBe(gh.tip("master")!)
     // The forge's copy moved past the merge, so it stays.
     expect(gh.tip("t-a")).toBe(late)
+  })
+})
+
+describe("reading the forge again", () => {
+  /** Lands a commit on the forge's base from another clone, as another merge would. */
+  function elsewhere(f: Fixture, name: string) {
+    const other = `${f.dir}-wt-${name}`
+    if (!existsSync(other)) Bun.spawnSync(["git", "clone", "-q", `${f.dir}-origin.git`, other])
+    const o = (...a: string[]) => Bun.spawnSync(["git", "-c", "user.name=O", "-c", "user.email=o@atelier.invalid", ...a], { cwd: other, stdout: "pipe", stderr: "pipe" })
+    o("pull", "-q", "origin", "master")
+    Bun.write(join(other, `${name}.txt`), "x\n")
+    o("add", ".")
+    o("commit", "-q", "-m", `Elsewhere ${name}`)
+    o("push", "-q", "origin", "HEAD:master")
+  }
+
+  test("a base the forge moved while CI was waited for is read under the lock, so the merge lands on it in one attempt", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    let once = true
+    gh.onRuns = () => {
+      if (once) elsewhere(f, "meanwhile")
+      once = false
+    }
+    const before = gh.tip("master")
+    await landed(f, gh, IMPL, "t-a")
+    expect(gh.git("log", "-1", "--format=%P", "master").split(" ")[0]).not.toBe(before)
+    expect(existsSync(join(f.dir, "meanwhile.txt"))).toBe(true)
+  })
+
+  test("a base the forge moved while the checks ran refuses, since the checks judged another tree; the next attempt lands", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    const r = await attempt(f, gh, IMPL, "t-a", { afterChecks: () => elsewhere(f, "during") })
+    expect(r.ok ? [] : [r.tag, r.reasons]).toEqual(["Refused", ["refused:moved"]])
+    expect(gh.pulls[0]!.state).toBe("OPEN")
+    await landed(f, gh, IMPL, "t-a")
+  })
+
+  test("CI is read again under the lock: a run that failed on the head since the wait refuses", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    const r = await held(f, gh, IMPL, "t-a", "Refused", { afterChecks: () => void gh.run("t-a", head, "completed", "failure") })
+    expect(r.reasons).toEqual(["refused:ci"])
+    gh.run("t-a", head, "completed", "success")
+    await landed(f, gh, IMPL, "t-a")
+  })
+})
+
+describe("after the merge, and while it waits", () => {
+  test("a branch that landed only in this clone is not deleted on the forge, and a local base with its own commits is never moved back", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    f.git("push", "-q", "origin", "t-a")
+    // Landed here by hand, never on the forge: the forge's copy of the branch is all it has.
+    f.merge("t-a")
+    const local = f.git("rev-parse", "master")
+    const r = await attempt(f, gh, IMPL, "t-a")
+    if (!r.ok) throw new Error(r.message)
+    expect(r.value.said).toBe("t-a has already merged into master.")
+    expect(gh.tip("t-a")).toBe(head)
+    expect(r.value.cleanup.join("\n")).toContain("Kept t-a on origin: origin/master does not hold")
+    expect(r.value.cleanup.join("\n")).toContain("Left master where it was")
+    expect(f.git("rev-parse", "master")).toBe(local)
+  })
+
+  test("work that moves this clone while CI is waited for is caught under the lock: the base gaining a local commit, or the branch a new head", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" })
+    gh.run("t-a", head, "completed", "success")
+    let once = true
+    gh.onRuns = () => {
+      if (once) f.write("local.txt", "x\n").commit("Local only")
+      once = false
+    }
+    const ahead = await attempt(f, gh, IMPL, "t-a")
+    expect(ahead.ok ? [] : [ahead.tag, ahead.message]).toEqual(["Refused", expect.stringContaining("origin/master (")])
+    f.git("reset", "-q", "--hard", "origin/master")
+    once = true
+    let next = ""
+    gh.onRuns = () => {
+      if (once) {
+        next = commitOn(f, "t-a", { "more.txt": "more\n" }, "More")
+        gh.run("t-a", next, "completed", "success")
+      }
+      once = false
+    }
+    const moved = await attempt(f, gh, IMPL, "t-a")
+    expect(moved.ok ? [] : [moved.tag, moved.reasons, moved.message]).toEqual(["Refused", ["refused:moved"], expect.stringContaining("while the merge waited for the forge")])
+    gh.onRuns = null
+    await landed(f, gh, IMPL, "t-a")
+    expect(gh.git("log", "-1", "--format=%P", "master").split(" ")[1]).toBe(next)
+  })
+})
+
+describe("the GitHub adapter", () => {
+  test("remote URLs name the host and repository, and nothing else does", () => {
+    for (const url of ["git@github.com:spadaval/atelier.git", "ssh://git@github.com/spadaval/atelier.git", "ssh://git@github.com:22/spadaval/atelier", "https://github.com/spadaval/atelier", "https://github.com/spadaval/atelier.git/", "https://user@github.com/spadaval/atelier.git"])
+      expect(githubRepository(url)).toEqual({ host: "github.com", slug: "spadaval/atelier" })
+    for (const url of ["/srv/git/atelier.git", "file:///srv/atelier", "https://github.com/spadaval", "./atelier"]) expect(githubRepository(url)).toBeNull()
+  })
+
+  test("a gh that needs a sign-in is told apart, and an answer missing what a decision needs is an error, not a default", async () => {
+    const repo = { host: "github.com", slug: "t/t" }
+    const answer = (code: number, stdout: string, stderr = "") => new GitHubForge(async () => ({ code, stdout, stderr }))
+    const reason = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e instanceof ForgeError ? e.reason : `other: ${e}`))
+    expect(await reason(answer(4, "", "To get started with GitHub CLI, please run the login command").signedIn(repo))).toBe("signed out")
+    expect(await reason(answer(1, "", "HTTP 502").signedIn(repo))).toBe("unreachable")
+    expect(await reason(answer(0, '{"workflow_runs":[{"id":1,"head_sha":"a","status":"completed"}]}').branchRuns(repo, "ci.yml", "b"))).toBe("ok")
+    expect(await reason(answer(0, '{"workflow_runs":[{"id":1,"status":"completed","conclusion":"success"}]}').branchRuns(repo, "ci.yml", "b"))).toBe("unreachable")
+    expect(await reason(answer(0, '{"runs":[]}').branchRuns(repo, "ci.yml", "b"))).toBe("unreachable")
+    expect(await reason(answer(0, "not json").openPullRequest(repo, "b", "master"))).toBe("unreachable")
+    expect(await reason(answer(0, '{"state":"OPEN","headRefOid":"a"}').mergeState(repo, 1))).toBe("unreachable")
+    expect(await reason(new GitHubForge(async () => ({ code: 0, stdout: "[]", stderr: "" })).openPullRequest({ ...repo, deadline: Date.now() - 1 }, "b", "master"))).toBe("unreachable")
   })
 })

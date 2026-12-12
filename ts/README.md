@@ -9,8 +9,8 @@ lead, claim, submit, review, give verdicts, answer findings and close
 override and ruling at the round cap (atelier-6tem), and amend an agreed
 plan and settle deferred findings (atelier-xzg8), each committing one record
 change to the right branch. `submit` pushes the item's branch to the forge's
-remote, and `merge` lands a branch on a base with no forge (atelier-2463);
-landing through a forge is atelier-00p7.
+remote and opens its pull request, and `merge` lands a branch, on a base
+with no forge (atelier-2463) or through its forge (atelier-00p7).
 
 ## Layout
 
@@ -493,16 +493,16 @@ of branch meets:
 Filing, closing an open item nobody claimed, and dropping (a started item's
 base copy included) stay allowed.
 
-`merge(dir, caller, { branch?, skip?, env? })` in `@atelier/delivery`, and
-`atelier-next merge [<branch>]`, land a branch on a base with no forge. All of
-it runs under an exclusive `flock` on `atelier-merge.lock` in the common Git
+`merge(dir, caller, { branch?, skip?, env?, forge? })` in `@atelier/delivery`,
+and `atelier-next merge [<branch>]`, land a branch: on a base with no forge by
+moving the local base, and through the forge where the base's configuration
+names one (see "Through the forge" below). All of the judging runs under an exclusive `flock` on `atelier-merge.lock` in the common Git
 directory, the same lock the installed Rust tool takes. The system releases
 it when a merge ends, killed or not:
 
 1. The base must be anchored outside the branches (`atelier.base` or a
    remote's default branch), so its policy can be trusted. A base whose
-   configuration names a forge is refused, since atelier-00p7 drives the
-   forge.
+   configuration names a forge merges through it.
 2. The gate collects `changeConditions`, `planGate`, and the kind's own
    gate. For an item that is `mergeGate`: approved, the holder or lead, the
    conditions fixed and the requirements unchanged. For a proposed plan it is
@@ -546,14 +546,88 @@ of an Atelier branch that already landed (it never deletes any other branch),
 and anywhere else it refuses. Exit status is 0 when it merged or had nothing
 left to do, 1 for a refusal, and 3 when another live merge holds the lock.
 
-`submit` pushes the item's branch to the forge's remote without forcing. A
-failed push leaves the submit standing and says why. Opening the pull request
-is atelier-00p7's.
+`submit` pushes the item's branch to the forge's remote without forcing, then
+finds or opens its pull request (`share`). A failed push, or a forge that
+cannot open the pull request, leaves the submit standing and says why.
 
-Not yet here: the forge's merge, CI, pull requests and `publish`
-(atelier-00p7); `setup` and `prune` (atelier-65c9); component-scoped checks
-(atelier-szn3). The merged tree's component descriptors are not validated
-yet, and `--trivial` is not ported.
+### Through the forge (atelier-00p7)
+
+The forge is one interface, `Forge` in `@atelier/core`, which the Desk
+shares: the Desk reads pull requests and their checks, and delivery finds,
+opens, merges and closes pull requests and reads CI runs. `GitHubForge` runs
+`gh` (`gh api` with fixed fields, `gh pr merge`, `gh pr view`, `gh pr close`)
+through a `GhTransport`, which tests replace with a controlled forge over a
+local bare repository (`packages/delivery/test/fake-forge.ts`). The
+repository on GitHub is the one the forge remote's URL names as configured,
+before `insteadOf` rewrites it; GitHub is the only provider known. An answer
+that lacks a field a decision needs is a `ForgeError`, never a default.
+
+With a forge, `merge` runs in two halves:
+
+1. Before the lock, so a wait holds up no other merge: fetch the forge's
+   base, judge the branch's gate, refuse a conflict, check that `gh` is
+   signed in, push the branch without forcing, find or open its pull
+   request, and, for an item's branch whose configuration names
+   `ci_workflow`, wait up to 9 minutes for CI, asking every 15 seconds.
+2. Under the lock, everything as without a forge, judged against the
+   forge's base as just fetched, except that the base's checkout is not
+   merged into. A local base with commits the forge's lacks is refused, since
+   the forge merges onto its own. The head must be the one CI was waited
+   for. At the reread the forge's base is fetched again, and one that moved
+   refuses. CI is read once more. Then the forge merges the pull request as
+   a merge commit with the merge's message and trailers, with
+   `--match-head-commit` on the judged head.
+
+CI counts only for the branch's head (atelier-hlvq): a run counts when it
+ran on the head, or on an earlier commit the head differs from only under
+`.atelier/items/` and `.atelier/missions/`. Of the runs that count, the
+latest to pass or fail decides, unless a later one still runs; a cancelled
+run decides nothing. With none, CI is pending and the merge waits. A failed
+run refuses; a pending one waits. The lead's or the human's `ATELIER_SKIP`
+passes either only when its reason names the workflow (`ci.yml: <why>`),
+and the forge's merge commit records it as a trailer. Runs the forge cannot
+list are a wait that no override passes.
+
+When the forge will not merge, where the pull request stands says why. A
+pull request the forge reports merged at the judged head is taken as merged
+(an answer that came too late). Merged at another head, or a head that
+moved, refuses. `DIRTY` refuses as a conflict. `BEHIND`, `BLOCKED`, a review
+required or changes requested, and `UNKNOWN` are waits. Any other state
+refuses.
+
+After the forge's merge, `merge` fetches the base and moves the local base
+forward to it by the same leased push into this repository, so Git updates
+a clean checkout of it and leaves a changed one alone. It closes the open
+pull request of each item the branch dropped, and deletes the branch on the
+forge's remote with `--force-with-lease` on the merged head, once the
+forge's base holds it, so a commit pushed after the merge survives. Then it
+deletes the local branch as without a forge.
+
+Run again after an interruption, `merge` reads the forge's base first, so a
+branch the forge merged reads as landed, and only the cleanup is done.
+Exit status 3 means not yet: CI, the forge's protection, or the lock.
+
+Differences from the Rust `atelier merge` through a forge:
+
+- The forge's base is fetched before judging and again at the reread. Rust
+  judged the base as last fetched, so a base the forge had moved merged on
+  GitHub's own judgment. Here a base moved during the checks refuses, and the
+  next attempt judges the new base.
+- A local base ahead of the forge's is refused. Rust judged the local tip.
+- The forge's merge state is read strictly: an unknown `mergeStateStatus`,
+  a missing field, or a pull request merged at a head other than the
+  judged one refuses. Rust took any `MERGED` as merged.
+- A CI failure or pending run passes only by a reason that names the
+  workflow, as a failed merge check does. Rust passed it with any reason.
+- The local base catches up by a leased push into this repository, which
+  Git applies to a clean checkout. Rust ran `git merge --ff-only` in that
+  checkout.
+- The pull request's title and body are Atelier's own wording, not Rust's.
+
+Not yet here: settlement claim refs (atelier-kv6l); `publish` and the test
+from creation to closure (atelier-tjyv); `setup` and `prune`
+(atelier-65c9); component-scoped checks (atelier-szn3). The merged tree's
+component descriptors are not validated yet, and `--trivial` is not ported.
 
 ## Guidance and extensions
 
@@ -792,7 +866,6 @@ against the Rust one.
 
 ## Not yet here
 
-The forge's merge, pull requests, CI and fetching belong to atelier-00p7;
 `next` still prints `atelier merge`, the installed tracker's.
 `ATELIER_SKIP` reaches only
 `start`, a mission's `close` and the merge gate; the other operations refuse
