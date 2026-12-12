@@ -239,16 +239,23 @@ the policy or the extension changes what applies after it merges, never
 what applies to its own review.
 
 Which branch is the base is itself named from outside the branches, since
-a branch could rewrite `.atelier/config.toml` to call itself the base: by
-`atelier.base` in the clone's local config (which `trust` records when
-nothing else names the base), or else by the default branch the clone's
-remotes agree on (`refs/remotes/<remote>/HEAD`, which `git clone` sets). Its
-tip follows the forge remote that the base's own config names, not the
-checkout's, so an old checkout still reads the policy the forge's base has
-now. When the checkout's config names another base, `guide`, `brief` and
-`validate` are refused. When nothing names the base, no extension loads and
-`validate` is refused. A policy file the tree lists but Git cannot read is
-an error, never an absent policy.
+a branch could rewrite `.atelier/config.toml` to call itself the base:
+`effectiveBase` takes `atelier.base` from the clone's local config, or else
+the default branch the clone's remotes agree on (`refs/remotes/<remote>/HEAD`,
+which `git clone` sets). It reads every copy of that branch, local and on
+each remote, to find its forge, so a local base from before the project
+adopted a forge cannot hide the forge's newer tip. Remotes that disagree, or
+a configuration Git cannot read, are a problem, not a guess. When the
+checkout's config names another base, `guide`, `brief` and `validate` are
+refused. When nothing names the base, no extension loads and `validate` is
+refused. `trust` records `atelier.base` only when nothing names the base,
+and writes nothing when the base cannot be established.
+
+`validate` also refuses a checkout whose config reads branches differently
+from the base's own (base branch, branch prefix or forge), or reads the base
+at another tip: those decide which copy of the item, which review and which
+branch tip the session sees, and they must be the ones the policy governs.
+Run it from a checkout of the base, or from a branch brought up to date.
 
 An extension runs with the user's full privileges, so a clone runs it only
 once someone has trusted it: `atelier-next trust` records the repository's
@@ -298,9 +305,10 @@ Commands:
   or gone. With no ID it takes the item of the checkout's branch.
 
 For the delivery item, `validate(git, config, policy, env, task)` in
-`@atelier/workflow` returns `{ passed, refused, problems, ran }`, with the
-policy from `readPolicy(git, base.tip)` where `base` is `effectiveBase(git)` and the task from
-`validateTask(session, id, verdict?, policy.commit)`. It fails closed: a policy not read at the anchored base's tip
+`@atelier/workflow` returns `{ passed, refused, problems, ran }`, with `base`
+from `effectiveBase(git)` (refuse unless `base.kind === "base"`), the policy
+from `readPolicy(git, base.tip)` and the task from `validateTask(session,
+base, id, verdict?)`. It fails closed: a policy not read at the anchored base's tip
 (`refused: "base"`), an untrusted extension
 (`refused: "untrusted"`) or one that cannot be imported, throws or answers in
 the wrong shape (`refused: "broken"`) never passes.

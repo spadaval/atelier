@@ -121,60 +121,124 @@ export function trusted(git: Git, config: Config, env: Readonly<Record<string, s
 export const BASE_KEY = "atelier.base"
 
 export interface Base {
+  readonly kind: "base"
   readonly branch: string
-  /** What named the branch: the clone's `atelier.base`, or the forge's default branch. */
+  /** What named the branch: the clone's `atelier.base`, or the remotes' default branch. */
   readonly by: "clone config" | "forge"
-  /** The base's tip, by the base's own configuration: the forge's copy unless the local branch is strictly ahead of it. */
+  /** The base's tip: the forge's copy unless the local branch is strictly ahead of it. */
   readonly tip: string
+  /** The base's own configuration, read at `tip`: how branches are read when the base is this. */
+  readonly config: Config
 }
+
+/** Nothing names the base: no `atelier.base` and no remote default branch. Only this lets `trust` record one. */
+export interface NoBase {
+  readonly kind: "none"
+  readonly reason: string
+}
+
+/** The base cannot be established: the remotes disagree, or a configuration cannot be read. Nothing may be guessed. */
+export interface BaseProblem {
+  readonly kind: "problem"
+  readonly reason: string
+}
+
+export type BaseLookup = Base | NoBase | BaseProblem
 
 const decode = (r: { code: number; stdout: Uint8Array }) => (r.code === 0 ? new TextDecoder().decode(r.stdout).trim() : "")
 
-/**
- * The base, named and resolved from outside every branch's files: the
- * branch is `atelier.base` in the clone's local config, or else the default
- * branch the clone's remotes agree on (`refs/remotes/<remote>/HEAD`, which
- * `git clone` sets). Its tip follows the forge remote that the base's own
- * `.atelier/config.toml` names, never the checkout's. A string says why
- * there is no such base.
- */
-export function effectiveBase(git: Git): Effect.Effect<Base | string, GitError> {
+/** The configuration at `commit`, or why it cannot be read: an unreadable file is never taken for an absent one. */
+function configAt(git: Git, commit: string): Effect.Effect<Config | string, GitError> {
   return Effect.gen(function* () {
+    const r = yield* Effect.result(readFile(git, commit, ".atelier/config.toml"))
+    if (r._tag === "Failure") return r.failure instanceof PolicyError ? r.failure.message : yield* Effect.fail(r.failure)
+    if (r.success === undefined) return `${commit.slice(0, 12)} has no .atelier/config.toml`
+    try {
+      return parseConfig(`${commit}:.atelier/config.toml`, r.success)
+    } catch (e) {
+      return `.atelier/config.toml at ${commit.slice(0, 12)} does not read: ${(e as Error).message}`
+    }
+  })
+}
+
+/**
+ * The base, named and resolved from outside every branch's files. The branch
+ * is `atelier.base` in the clone's local config, or else the default branch
+ * the clone's remotes agree on (`refs/remotes/<remote>/HEAD`, which `git
+ * clone` sets). Its forge is the remote whose copy of the branch names that
+ * remote as its forge, or the remote the local copy names: every copy is
+ * read, so a local branch from before the project adopted a forge cannot
+ * hide the forge's newer tip. Copies that name different forges, or a
+ * configuration that cannot be read, are a problem, never a guess.
+ */
+export function effectiveBase(git: Git): Effect.Effect<BaseLookup, GitError> {
+  return Effect.gen(function* () {
+    const problem = (reason: string) => ({ kind: "problem" as const, reason })
     let branch = decode(yield* git.exec(["config", "--local", "--get", BASE_KEY]))
     let by: Base["by"] = "clone config"
+    const remotes = decode(yield* git.exec(["remote"])).split("\n").filter(Boolean)
     if (!branch) {
       by = "forge"
       const heads = new Set<string>()
-      for (const remote of decode(yield* git.exec(["remote"])).split("\n").filter(Boolean)) {
+      for (const remote of remotes) {
         const head = decode(yield* git.exec(["symbolic-ref", "-q", `refs/remotes/${remote}/HEAD`]))
         if (head.startsWith(`refs/remotes/${remote}/`)) heads.add(head.slice(`refs/remotes/${remote}/`.length))
       }
-      if (heads.size > 1) return `this clone's remotes name different default branches (${[...heads].join(", ")}); name the base with \`git config --local ${BASE_KEY} <branch>\``
+      if (heads.size > 1) return problem(`this clone's remotes name different default branches (${[...heads].join(", ")}); name the base with \`git config --local ${BASE_KEY} <branch>\``)
       if (heads.size === 0)
-        return `nothing outside the branches names this clone's base: no remote has a default branch (\`git remote set-head <remote> --auto\`) and the clone's config has no ${BASE_KEY} (\`atelier-next trust\` records it)`
+        return {
+          kind: "none" as const,
+          reason: `nothing outside the branches names this clone's base: no remote has a default branch (\`git remote set-head <remote> --auto\`) and the clone's config has no ${BASE_KEY} (\`atelier-next trust\` records it)`,
+        }
       branch = [...heads][0]!
     }
     const local = yield* git.commit(`refs/heads/${branch}`)
-    // The base's own configuration names its forge, read at the local tip or, with none, any remote's copy.
-    let at = local
-    if (!at)
-      for (const ref of decode(yield* git.exec(["for-each-ref", "--format=%(refname)", `refs/remotes/*/${branch}`])).split("\n").filter(Boolean)) {
-        at = yield* git.commit(ref)
-        if (at) break
-      }
-    if (!at) return `the base ${branch} (from the ${by}) has no local or remote branch in this clone`
-    const configText = yield* git.show(at, ".atelier/config.toml")
-    let remote: string | null = null
-    try {
-      remote = configText === undefined ? null : parseConfig(`${at}:.atelier/config.toml`, configText).forgeRemote
-    } catch (e) {
-      return `the base's own .atelier/config.toml does not read: ${(e as Error).message}`
+    const copies: { remote: string; tip: string }[] = []
+    for (const remote of remotes) {
+      const tip = yield* git.commit(`refs/remotes/${remote}/${branch}`)
+      if (tip) copies.push({ remote, tip })
     }
-    const tracking = remote ? yield* git.commit(`refs/remotes/${remote}/${branch}`) : undefined
-    if (!local) return tracking ? { branch, by, tip: tracking } : `the base ${branch} has no tip this clone can read`
-    const tip = tracking && tracking !== local && !(yield* git.isAncestor(tracking, local)) ? tracking : local
-    return { branch, by, tip }
+    if (!local && !copies.length) return problem(`the base ${branch} (from the ${by}) has no local or remote branch in this clone`)
+    const forges = new Set<string>()
+    let localConfig: Config | undefined
+    if (local) {
+      const c = yield* configAt(git, local)
+      if (typeof c === "string") return problem(`the base's own configuration cannot be read: ${c}`)
+      localConfig = c
+      if (c.forgeRemote && copies.some((x) => x.remote === c.forgeRemote)) forges.add(c.forgeRemote)
+    }
+    for (const copy of copies) {
+      const c = yield* configAt(git, copy.tip)
+      if (typeof c === "string") return problem(`the base's own configuration cannot be read: ${c}`)
+      if (c.forgeRemote === copy.remote) forges.add(copy.remote)
+    }
+    if (forges.size > 1) return problem(`the copies of ${branch} name different forges (${[...forges].join(", ")}); fetch, or name one copy as the base`)
+    const forge = [...forges][0]
+    const tracking = forge ? copies.find((x) => x.remote === forge)!.tip : undefined
+    if (!local) {
+      if (!tracking) return problem(`${branch} exists only on remotes that are not its forge`)
+    }
+    const tip = !local ? tracking! : tracking && tracking !== local && !(yield* git.isAncestor(tracking, local)) ? tracking : local
+    const config = tip === local && localConfig ? localConfig : yield* configAt(git, tip)
+    if (typeof config === "string") return problem(`the base's own configuration cannot be read: ${config}`)
+    if (config.baseBranch !== branch) return problem(`the base ${branch}'s own configuration names ${config.baseBranch} as the base`)
+    return { kind: "base" as const, branch, by, tip, config }
   })
+}
+
+/**
+ * Why a session reading the repository through `config` at `baseTip` does
+ * not read it as the base does, or null when it does: the branch, the branch
+ * prefix and the forge decide which copy of each record and branch is read,
+ * so a checkout whose configuration differs from the base's could select a
+ * different review, tip or merge state from the one the policy governs.
+ */
+export function sessionProblem(base: Base, config: Config, baseTip: string): string | null {
+  const differ = (["baseBranch", "branchPrefix", "forgeRemote"] as const).filter((k) => config[k] !== base.config[k])
+  if (differ.length)
+    return `this checkout's .atelier/config.toml reads branches differently from the base's own (${differ.map((k) => `${k}: ${JSON.stringify(config[k])} here, ${JSON.stringify(base.config[k])} on ${base.branch}`).join("; ")}); run it from a checkout of ${base.branch}, or bring this branch up to date with it`
+  if (baseTip !== base.tip) return `this checkout reads ${base.branch} at ${baseTip.slice(0, 12)}, but its tip is ${base.tip.slice(0, 12)}`
+  return null
 }
 
 /**
@@ -185,7 +249,7 @@ export function effectiveBase(git: Git): Effect.Effect<Base | string, GitError> 
 export function baseProblem(git: Git, config: Config, commit: string): Effect.Effect<string | null, GitError> {
   return Effect.gen(function* () {
     const base = yield* effectiveBase(git)
-    if (typeof base === "string") return base
+    if (base.kind !== "base") return base.reason
     if (base.branch !== config.baseBranch)
       return `the checkout's .atelier/config.toml names ${config.baseBranch} as the base, but the ${base.by === "forge" ? "forge's default branch" : `clone's ${BASE_KEY}`} is ${base.branch}`
     if (commit !== base.tip) return `the policy was read at ${commit.slice(0, 12)}, which is not the tip of ${base.branch} (${base.tip.slice(0, 12)})`
@@ -195,10 +259,11 @@ export function baseProblem(git: Git, config: Config, commit: string): Effect.Ef
 
 /**
  * Records, in this clone's local Git config, that it trusts its project's
- * extension, and the base branch it trusts it on where the forge names none;
- * or revokes the trust.
+ * extension, and the base branch it trusts it on when nothing names one; or
+ * revokes the trust. It writes nothing when the base cannot be established,
+ * and never replaces a base the clone or its remotes already name.
  */
-export function setTrust(git: Git, config: Config, on: boolean): Effect.Effect<void, GitError> {
+export function setTrust(git: Git, config: Config, on: boolean): Effect.Effect<void, GitError | PolicyError> {
   return Effect.gen(function* () {
     if (!on) {
       // Exit 5 means the setting was already absent; anything else is a failed write.
@@ -206,8 +271,10 @@ export function setTrust(git: Git, config: Config, on: boolean): Effect.Effect<v
       if (r.code !== 0 && r.code !== 5) return yield* Effect.fail(new GitError({ args: ["config", "--unset-all", TRUST_KEY], message: r.stderr.trim() || `git config exited ${r.code}` }))
       return
     }
+    const base = yield* effectiveBase(git)
+    if (base.kind === "problem") return yield* Effect.fail(new PolicyError(`not trusted: ${base.reason}`))
+    if (base.kind === "none") yield* git.text(["config", "--local", BASE_KEY, config.baseBranch])
     yield* git.text(["config", "--local", TRUST_KEY, config.slug])
-    if (typeof (yield* effectiveBase(git)) === "string") yield* git.text(["config", "--local", BASE_KEY, config.baseBranch])
   })
 }
 

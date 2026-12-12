@@ -91,10 +91,10 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
     // The policy is read at the base as the clone names it, never as the
     // checkout's config does: a branch can rewrite that to call itself the base.
     const base = yield* effectiveBase(s.git)
-    if (typeof base !== "string" && base.branch !== s.view.config.baseBranch)
+    if (base.kind === "base" && base.branch !== s.view.config.baseBranch)
       return yield* Effect.fail(new PolicyError(`the checkout's .atelier/config.toml names ${s.view.config.baseBranch} as the base, but the ${base.by === "forge" ? "forge's default branch" : "clone's atelier.base"} is ${base.branch}`))
     // With nothing naming the base, the Markdown still reads; no extension loads, and validate is refused.
-    const policy = yield* readPolicy(s.git, typeof base === "string" ? s.view.baseTip : base.tip)
+    const policy = yield* readPolicy(s.git, base.kind === "base" ? base.tip : s.view.baseTip)
     const { workflow, from } = yield* selected(policy, values.workflow)
     switch (command) {
       case "guide": {
@@ -129,7 +129,11 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         if (!id) return yield* Effect.fail(new WorkflowUsage("name the item to validate, or run it on the item's branch"))
         const v = values.verdict
         if (v !== undefined && v !== "approve" && v !== "conditional" && v !== "changes") return yield* Effect.fail(new WorkflowUsage("--verdict is approve, conditional or changes"))
-        const task = yield* validateTask(s, id, v, policy.commit)
+        if (base.kind !== "base") {
+          const refused: Validation = { passed: false, refused: "base", problems: [{ source: "policy", message: base.reason }], ran: [] }
+          return { out: print({ id, policy: policy.commit, ...refused }, () => renderValidation(id, refused)), code: 1 }
+        }
+        const task = yield* validateTask(s, base, id, v)
         const result = yield* validate(s.git, s.view.config, policy, env, task)
         return { out: print({ id, policy: policy.commit, ...result }, () => renderValidation(id, result)), code: result.passed ? 0 : 1 }
       }

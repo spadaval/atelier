@@ -2,6 +2,7 @@
 import { Effect } from "effect"
 import { type GitError, type ReviewFile, type Session, checklistSection, recordBranch, round, section } from "@atelier/core"
 import type { PlanTask, ReviewTask, ValidateTask } from "./api.ts"
+import { type Base, sessionProblem } from "./policy.ts"
 
 export class TaskError extends Error {
   readonly _tag = "TaskError"
@@ -66,12 +67,17 @@ export function planTask(s: Session, id: string): Effect.Effect<PlanTask, TaskEr
  * with the paths that branch changes since it left `base`. An approved item
  * gives the approval the merge gate reads, and its recorded verdict stands.
  * An item in review gives the round's pending review, the caller's if it
- * holds one, with the verdict it proposes. Anything else is refused rather
+ * holds one, with the verdict it proposes. A session that reads branches
+ * differently from `base` is refused. Anything else is refused rather
  * than guessed: a draft in a checkout is not read, and a change whose branch
  * is gone has no paths to check.
  */
-export function validateTask(s: Session, id: string, verdict?: ValidateTask["verdict"], base = s.view.baseTip): Effect.Effect<ValidateTask, GitError | TaskError> {
+export function validateTask(s: Session, base: Base, id: string, verdict?: ValidateTask["verdict"]): Effect.Effect<ValidateTask, GitError | TaskError> {
   return Effect.gen(function* () {
+    // The session chose each record's copy, the item's tip and its merge state
+    // by the checkout's configuration; they count only if the base reads them the same way.
+    const differ = sessionProblem(base, s.view.config, s.view.baseTip)
+    if (differ) return yield* Effect.fail(new TaskError(differ))
     const i = s.work.item(id)
     const f = s.work.facts(id, s.caller)
     if (!i || !f) return yield* Effect.fail(new TaskError(`no item ${id} on the base or any branch this clone has`))
@@ -95,7 +101,7 @@ export function validateTask(s: Session, id: string, verdict?: ValidateTask["ver
       if (verdict === undefined) return yield* Effect.fail(new TaskError(`review ${review.name.round}-${review.name.suffix} of ${id} has no verdict yet; name the one to check with --verdict`))
       v = verdict
     } else return yield* Effect.fail(new TaskError(`${id} is ${status.replace("_", " ")}; only an item in review or approved has a verdict to validate`))
-    const paths = yield* changedPaths(s, id, base)
+    const paths = yield* changedPaths(s, id, base.tip)
     if (!paths) return yield* Effect.fail(new TaskError(`no unmerged branch holds ${id}, so the paths its change touches are unknown; validation checks a change before it merges`))
     return { kind: "validate" as const, id, verdict: v, reviewer: review.review.reviewers.at(-1) ?? "", round: review.name.round, review: review.review.body, paths }
   })
