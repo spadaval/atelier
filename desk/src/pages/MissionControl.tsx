@@ -19,7 +19,7 @@ import { Crumbs } from "../components/Crumbs";
 import { since, sinceAgo as ago, who } from "../components/Glance";
 import { api, to, useAll, useData, useThreads } from "../lib/api";
 import { openThread } from "../lib/host";
-import { cannotStartUntil, isStarted, logEntries, span, stage, stageAt } from "../lib/mission";
+import { cannotStartUntil, logEntries, span, stage, stageAt } from "../lib/mission";
 import { roleWords } from "../lib/words";
 
 const STALE_MS = 30 * 60 * 1000;
@@ -210,7 +210,7 @@ export function MissionControlPage() {
   const liveAgents = finishedMission ? [] : agents.filter((a) => a.thread && LIVE.has(a.thread.status));
   const infos = useThreads(agents.map((a) => a.identity));
 
-  const live = items.filter((i) => isStarted(i));
+  const live = items.filter((i) => i.started);
   const merged = (i: ItemRow) => events.find((e) => e.id === i.id && e.kind === "merged")?.at ?? "";
   const fallback =
     live[0] ??
@@ -359,8 +359,8 @@ export function MissionControlPage() {
             <div className="mcx-items" role="listbox" aria-label="Items">
               {items.map((row) => {
                 const at = stageAt(row.id, events, pages.get(row.id));
-                const stuck = isStarted(row) && at !== null && now - Date.parse(at) > STALE_MS;
-                const mark = row.status === "done" ? "✓" : row.status === "dropped" ? "×" : isStarted(row) ? "●" : "○";
+                const stuck = row.started && at !== null && now - Date.parse(at) > STALE_MS;
+                const mark = row.status === "done" ? "✓" : row.status === "dropped" ? "×" : row.started ? "●" : "○";
                 return (
                   <button
                     key={row.id}

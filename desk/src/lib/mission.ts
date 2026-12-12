@@ -2,37 +2,25 @@
  * Where a mission stands, for mission control and the project home: an
  * item's stage, what it waits on and how long it has been in it, and the progress log, read
  * from the records' history (`GET /api/history`, from commit subjects, so
- * approximate); and whether a mission is under way.
+ * approximate).
  */
 import { statusName } from "./words";
 import type { HistoryEvent } from "../api/HistoryEvent";
 import type { ItemPage } from "../api/ItemPage";
-import type { ServedItemRow as ItemRow, ServedMissionRow as MissionRow } from "../served";
+import type { ItemRow } from "../api/ItemRow";
 
 /**
- * What an open item waits for before it can start, each as what has to hold:
- * `start`'s unmet conditions, and, for one the base does not hold yet, the
- * merge of the branch that adds it (an unmerged branch not named for it).
+ * What an open item waits for before it can start, each as what has to hold,
+ * in core's words: the human's decisions, then, for one the base does not
+ * hold yet, why the branch that proposes it must merge first, then what
+ * `start` lacks.
  */
 export function cannotStartUntil(row: ItemRow): string[] {
   if (row.status !== "open" || row.startable) return [];
-  // Served by the TypeScript service: the human's decisions, then what `start` lacks, a proposal's branch among them.
-  if (row.next !== undefined && row.decisions !== undefined) {
-    const said = [...row.decisions.filter((d) => d.by === "human").map((d) => d.message), ...(row.proposal ? [row.proposal.reason] : []), ...(row.next?.unmet ?? []).map((c) => c.message)];
-    return [...new Set(said)];
-  }
-  // Fallback for the Rust service until atelier-k2if: its conditions, and a branch that adds the item, guessed from its name.
-  const on = row.branch;
-  const added = on && !on.merged && !on.name.endsWith(row.id) ? [`${on.name} merges`] : [];
-  return [...row.cannot_start, ...added];
+  const said = [...row.decisions.filter((d) => d.by === "human").map((d) => d.message), ...(row.proposal ? [row.proposal.reason] : []), ...(row.next?.unmet ?? []).map((c) => c.message)];
+  return [...new Set(said)];
 }
 
-const STARTED = new Set<string>(["building", "in_review", "changes_requested", "approved"]);
-
-/** Whether someone holds the item and has not finished: served by the TypeScript service, else read from its status (fallback until atelier-k2if). */
-export function isStarted(row: Pick<ItemRow, "status" | "started">): boolean {
-  return row.started ?? STARTED.has(row.status);
-}
 
 /** An item's stage in a word or two, with its review round; an open one's is whether it can start. */
 export function stage(row: ItemRow, events: HistoryEvent[]): string {
@@ -45,9 +33,8 @@ export function stage(row: ItemRow, events: HistoryEvent[]): string {
     case "changes_requested":
       return "changes req";
     case "done":
-      // Merged only where the service establishes the merge (`ended`); the Rust service sends none, so it is guessed from commit subjects until atelier-k2if.
-      if (row.ended !== undefined) return row.ended?.how === "merged" ? "merged" : "done";
-      return events.some((e) => e.id === row.id && e.kind === "merged") ? "merged" : "done";
+      // Merged only where the service establishes the item's own merge (`ended`).
+      return row.ended?.how === "merged" ? "merged" : "done";
     default:
       return statusName(row.status, row.approval_note);
   }
@@ -146,9 +133,3 @@ export function logEntries(missionId: string, items: ItemRow[], events: HistoryE
 /** A caller's name as a person's: `ada` is `Ada`. */
 const named = (caller: string) => caller.charAt(0).toUpperCase() + caller.slice(1);
 
-/** Whether a mission is under way, for the project home's Now: an item of it is started or done. */
-export function begun(m: Pick<MissionRow, "in_progress" | "counts" | "begun">): boolean {
-  // Served by the TypeScript service; the fallback, for the Rust service until atelier-k2if, counts every item, a proposed one too.
-  if (m.begun !== undefined) return m.begun;
-  return m.in_progress || m.counts.some((c) => c.status !== "open" && c.status !== "dropped" && c.count > 0);
-}

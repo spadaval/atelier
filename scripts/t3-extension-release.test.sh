@@ -97,7 +97,13 @@ core=$(merge atelier-dddd crates/atelier-core/src/lib.rs)
 ci "$core" completed failure skipped
 expect accepted core-change-does-not-test-extension "$core" "$extension"
 
-desk=$(merge atelier-eeee crates/atelier-desk/src/api.rs)
+# The Rust Desk is no longer the extension's service: a change to it alone
+# does not test the extension, so the earlier tested commit still counts.
+rustdesk=$(merge atelier-dddf crates/atelier-desk/src/api.rs)
+ci "$rustdesk" completed failure skipped
+expect accepted rust-desk-change-does-not-test-extension "$rustdesk" "$extension"
+
+desk=$(merge atelier-eeee ts/packages/desk/src/server.ts)
 ci "$desk" completed failure failure
 records3=$(merge atelier-ffff .atelier/items/atelier-ffff/item.md)
 ci "$records3" completed success skipped

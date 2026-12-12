@@ -8,7 +8,7 @@ import { Crumbs } from "../components/Crumbs";
 import { StandingTag } from "../components/Reviews";
 import { Empty, ErrorBanner, FetchedNote, Skeleton } from "../components/ui";
 import { api, to, useData } from "../lib/api";
-import { goAheadWords, mergeRule, otherRequirements, standingCounts } from "../lib/plan";
+import { goAheadWords, MERGE_RULE, otherRequirements, standingCounts } from "../lib/plan";
 import { plural, verdictWords } from "../lib/words";
 
 export function PullRequestLink({ pr }: { pr: PrMark | null }) {
@@ -72,7 +72,7 @@ function RepoProposed({ repo, many }: { repo: ProposedRepo; many: boolean }) {
                   {p.standing ? (
                     <span className="sub">
                       <StandingTag standing={p.standing} /> Round {p.standing.round}: {standingCounts(p.standing)}
-                      {goAheadWords(p.standing) ? `. ${goAheadWords(p.standing)}` : null}
+                      {`. ${goAheadWords(p.standing)}`}
                     </span>
                   ) : null}
                   {p.standing?.refused ? <span className="sub">{p.standing.refused}</span> : null}
@@ -138,7 +138,7 @@ export function ProposedPage() {
         <div>
           <h1>Proposed</h1>
           <p className="lede">
-            What waits to merge: each mission's plan on its branch, with its pull request and its plan review, and record changes on other branches. {mergeRule(repos)} A later round advises. Stop a plan from its page.
+            What waits to merge: each mission's plan on its branch, with its pull request and its plan review, and record changes on other branches. {MERGE_RULE} A later round advises. Stop a plan from its page.
           </p>
         </div>
       </div>

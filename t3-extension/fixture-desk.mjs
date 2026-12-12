@@ -7,9 +7,9 @@
 //
 //   node fixture-desk.mjs            # then, elsewhere: DESK=<printed URL> node test-extension.mjs
 //
-// The Desk is `ATELIER_DESK`, else `target/debug/atelier-desk` of this checkout; its app is
-// `DESK_APP`, else `desk/dist`. Build them with `cargo build -p atelier-desk` and
-// `pnpm --dir desk build`.
+// The Desk is `ATELIER_DESK`, else `ts/dist/atelier-desk` of this checkout, the Bun Desk service;
+// its app is `DESK_APP`, else `desk/dist`. Build them with `bun install && bun run build` in `ts/`
+// and `pnpm --dir desk build`.
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -125,9 +125,9 @@ export function servingUrl(text) {
 
 // The Desk's binary and app, or an error naming the one that is missing and how to build it.
 export async function deskBuild() {
-  const binary = process.env.ATELIER_DESK ?? path.join(checkout, 'target', 'debug', process.platform === 'win32' ? 'atelier-desk.exe' : 'atelier-desk');
+  const binary = process.env.ATELIER_DESK ?? path.join(checkout, 'ts', 'dist', process.platform === 'win32' ? 'atelier-desk.exe' : 'atelier-desk');
   const app = process.env.DESK_APP ?? path.join(checkout, 'desk', 'dist');
-  for (const [what, file, how] of [['atelier-desk', binary, 'cargo build -p atelier-desk, or set ATELIER_DESK'], ["the Desk's app", path.join(app, 'index.html'), 'pnpm --dir desk install && pnpm --dir desk build, or set DESK_APP']]) {
+  for (const [what, file, how] of [['atelier-desk', binary, 'bun install && bun run build in ts/, or set ATELIER_DESK'], ["the Desk's app", path.join(app, 'index.html'), 'pnpm --dir desk install && pnpm --dir desk build, or set DESK_APP']]) {
     await fs.access(file).catch(() => { throw new Error(`No ${what} at ${file}: run ${how}.`); });
   }
   return { binary, app };

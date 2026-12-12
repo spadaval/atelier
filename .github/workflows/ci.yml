@@ -203,13 +203,11 @@ jobs:
 
   # The T3 Code extension's typecheck and build, then its tests
   # (t3-extension/run-tests.mjs) on the built script in headless Chrome,
-  # against an atelier-desk and the Desk's app built from this commit,
+  # against the Bun Desk service (ts/packages/desk, built as
+  # ts/dist/atelier-desk) and the Desk's app, both built from this commit,
   # serving a repository the tests write. A change to the Desk that breaks
   # the extension fails here. Its release script's test runs here too, since
-  # that test builds the extension's bundle. The tests run twice: against
-  # the Rust atelier-desk, and against the TypeScript service in
-  # ts/packages/desk (built as ts/dist/atelier-desk), which replaces it at
-  # atelier-k2if.
+  # that test builds the extension's bundle. It builds no Rust.
   extension:
     needs: changes
     if: needs.changes.outputs.extension == 'true'
@@ -217,10 +215,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      # The toolchain comes from rust-toolchain.toml; target/ is cached.
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          build-warnings: warn
       - uses: pnpm/action-setup@v4
         with:
           package_json_file: desk/package.json
@@ -231,8 +225,14 @@ jobs:
           cache-dependency-path: |
             desk/pnpm-lock.yaml
             t3-extension/pnpm-lock.yaml
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: ts/.bun-version
       - run: scripts/t3-extension-release.test.sh
-      - run: cargo build --locked -p atelier-desk
+      - run: bun install --frozen-lockfile
+        working-directory: ts
+      - run: bun scripts/build.ts atelier-desk
+        working-directory: ts
       - run: pnpm install --frozen-lockfile
         working-directory: desk
       - run: pnpm build
@@ -243,18 +243,7 @@ jobs:
         working-directory: t3-extension
       - run: pnpm build
         working-directory: t3-extension
+      # fixture-desk.mjs serves with ts/dist/atelier-desk.
       - run: node t3-extension/run-tests.mjs
         env:
           BROWSER: /usr/bin/google-chrome
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: ts/.bun-version
-      - run: bun install --frozen-lockfile
-        working-directory: ts
-      - run: bun scripts/build.ts atelier-desk
-        working-directory: ts
-      - name: The extension's tests against the TypeScript atelier-desk
-        run: node t3-extension/run-tests.mjs
-        env:
-          BROWSER: /usr/bin/google-chrome
-          ATELIER_DESK: ${{ github.workspace }}/ts/dist/atelier-desk

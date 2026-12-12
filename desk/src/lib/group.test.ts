@@ -21,6 +21,12 @@ function row(id: string, status: ItemRow["status"], more: Partial<ItemRow> = {})
     report_written: false,
     dropped: null,
     approved_at: null,
+    started: false,
+    waits_on_human: false,
+    ended: null,
+    next: null,
+    decisions: [],
+    proposal: null,
     ...more,
   };
 }
@@ -43,13 +49,8 @@ describe("groupByStatus", () => {
 });
 
 describe("waitingOnYou", () => {
-  it("lists open needs-human items", () => {
-    const items = [row("c", "open", { needs_human: true }), row("d", "done", { needs_human: true }), row("e", "open")];
-    expect(waitingOnYou(items).map((i) => i.id)).toEqual(["c"]);
-  });
-
-  it("reads whether an item waits on the human from the service where it says", () => {
-    const items = [row("c", "open", { needs_human: true, waits_on_human: false } as Partial<ItemRow>), row("e", "open", { waits_on_human: true } as Partial<ItemRow>)];
+  it("lists the items the service says wait on the human, whatever their label", () => {
+    const items = [row("c", "open", { needs_human: true, waits_on_human: false }), row("d", "done", { needs_human: true }), row("e", "open", { waits_on_human: true })];
     expect(waitingOnYou(items).map((i) => i.id)).toEqual(["e"]);
   });
 });

@@ -6,7 +6,6 @@
 // T3 extension read (desk/src/api/), as the Rust service's read.rs did.
 import {
   type BranchCopy,
-  type Condition,
   type Entry,
   type Facts,
   type Finding,
@@ -41,6 +40,7 @@ import {
 } from "@atelier/core"
 import { Effect } from "effect"
 import type * as Api from "./api.ts"
+import { apiCondition } from "./condition.ts"
 import type { Seen } from "./news.ts"
 
 const run = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e as Effect.Effect<A, never>)
@@ -130,17 +130,16 @@ export async function itemRow(r: Repo, e: Entry): Promise<Api.ItemRow> {
 
 /**
  * The fields this service adds to an item's row from core's entry
- * (desk/src/served.ts), so the clients read them instead of deriving them.
+ * (desk/src/api/ItemRow.ts), so the clients read them instead of deriving them.
  */
-function served(r: Repo, e: Entry, facts: Facts | undefined): Api.ItemRowServed {
-  const condition = (c: Condition): Api.ServedCondition => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })
+function served(r: Repo, e: Entry, facts: Facts | undefined): Pick<Api.ItemRow, "started" | "waits_on_human" | "ended" | "next" | "decisions" | "proposal"> {
   const proposedOn = e.proposed ? facts?.proposed?.on : undefined
   const reason = facts && e.status === "open" ? unmet("start", facts).find((c) => c.kind === "refused" && c.reason === "proposed")?.message : undefined
   return {
     started: isStarted(e.status),
     waits_on_human: e.waitsOnHuman,
     ended: e.ended ? { ...e.ended } : null,
-    next: e.next ? { action: e.next.action, command: e.next.command, unmet: e.next.unmet.map(condition) } : null,
+    next: e.next ? { action: e.next.action, command: e.next.command, unmet: e.next.unmet.map(apiCondition) } : null,
     decisions: e.decisions.map((d) => ({ ...d })),
     proposal: proposedOn && reason ? { branch: proposedOn, reason } : null,
   }
@@ -633,6 +632,8 @@ export async function missionPage(r: Repo, id: string): Promise<Api.MissionPage 
     threads,
     t3: T3_OFF,
     fetched: NO_FETCH,
+    // Set by the server, which knows whether it can publish a go-ahead.
+    can_authorize: false,
   }
 }
 
@@ -655,7 +656,7 @@ export async function itemPage(r: Repo, id: string): Promise<Api.ItemPage | unde
     mission: item.mission,
     blocked_by: [...item.blockedBy],
     implementers: [...item.implementers],
-    ready: null,
+    ready: item.ready && { by: item.ready.by, at: item.ready.at },
     trivial: item.trivial,
     caused_by: item.causedBy,
     created_at: item.createdAt,
@@ -685,6 +686,8 @@ export async function itemPage(r: Repo, id: string): Promise<Api.ItemPage | unde
     t3: T3_OFF,
     fetched: NO_FETCH,
     pull_request: null,
+    // Set by the server, which knows whether it can publish an answer.
+    can_answer: false,
   }
 }
 

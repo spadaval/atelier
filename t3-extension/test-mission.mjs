@@ -80,7 +80,7 @@ try {
     assert.equal(await read(`p.dataset.missionPage`), 'running');
     assert.equal(await read(`text(p.querySelector('h1'))`), 'Make the mission page say what needs you');
     assert.equal(await read(`text(p.querySelector('[data-state]'))`), 'Running');
-    assert.match(await read(`text(p)`), /1 of 11 merged/);
+    assert.match(await read(`text(p)`), /1 of 11 done/);
     assert.equal(await read(`text(p.querySelector('[data-summary]'))`), 'Two items are being built, one is in review, one is approved with open conditions and one is merging. One item waits on you and one thread has been quiet for 47m.');
     // Each branch that amends the plan, and whether merge would find its review and answers complete.
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-plan-change]')].map(n => text(n))`), [
@@ -96,14 +96,14 @@ try {
     assert.match(await read(`text(p.querySelector('[data-row="thread:thread:busy"]'))`), /^Read every Desk through the loader's gate\$ pnpm vitest run app\/src\/modules\/route38m$/);
     assert.deepEqual(await page.evaluate('missionErrors'), []);
   });
-  await check('running: Not started, Merged and Outcome and success criteria are each one folded line that opens in place; no list of the mission\'s steps', async () => {
+  await check('running: Not started, Done and Outcome and success criteria are each one folded line that opens in place; no list of the mission\'s steps', async () => {
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-fold]')].map(f => [f.dataset.fold, text(f), f.children.length])`), [
       ['Not started', 'Not started2 can start, 3 wait', 1],
-      ['Merged', 'Merged1', 1],
+      ['Done', 'Done1', 1],
       ['Outcome and success criteria', 'Outcome and success criteria', 1],
     ]);
-    await click('[data-fold="Merged"] button');
-    assert.match(await read(`text(p.querySelector('[data-fold="Merged"]'))`), /Show the Result as writtenmerged 2h 0m ago.*commit subjects/);
+    await click('[data-fold="Done"] button');
+    assert.match(await read(`text(p.querySelector('[data-fold="Done"]'))`), /Show the Result as writtenmerged 2h 0m ago.*commit subjects/);
     await click('[data-fold="Not started"] button');
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-fold="Not started"] [data-row]')].map(r => text(r))`), ['Stack the page below 560 pixelscan start', 'Name each key on its buttoncan start', 'Wait for the decisionwaits on atelier-r001', 'Add what the amendment askswaits on origin/atelier-rm01 to merge', 'Start over on a clean branchcannot start until No branch atelier-r010 exists yet (one does; if nothing on it is needed, delete it with `git branch -D atelier-r010`)']);
     // A long reason is cut short and leaves the title its room.
@@ -117,7 +117,7 @@ try {
     await click('[data-row="item:atelier-r001"] button');
     await click('[data-row="thread:thread:quiet"] button');
     await click('[data-row="thread:thread:busy"]');
-    await click('[data-fold="Merged"] [data-row="item:atelier-r005"]');
+    await click('[data-fold="Done"] [data-row="item:atelier-r005"]');
     assert.deepEqual(await calls(), [['item', 'atelier-r001'], ['thread', 'thread:quiet'], ['thread', 'thread:busy'], ['item', 'atelier-r005']]);
     // The keys, each shown on its button.
     assert.equal(await read(`text(p.querySelector('[data-action="lead"] kbd'))`), 'L');
@@ -227,8 +227,8 @@ try {
     assert.match(await read(`text(p.querySelector('[data-row="thread:thread:turns"]'))`), /Implementer is waiting on you\. Last: Reading src\/desk\.ts/);
   });
 
-  // The Desk's TypeScript service serves the model's facts (desk/src/served.ts); the scenarios above
-  // are the Rust service's, which sends none, and show each fallback (atelier-uzmq).
+  // The model's facts the Desk serves that the scenarios above do not show: done items that were
+  // closed or carried, a proposal on a backlog branch, and decisions without a needs-human label.
   await open('served');
   await check('served: done items say merged only where the merge is established; a proposal says which branch it waits on; a decision the human owes and the go-ahead an amendment waits for are listed', async () => {
     assert.equal(await read(`p.dataset.missionPage`), 'running');
@@ -257,7 +257,7 @@ try {
   await check('done: the state and when it closed, the Result as written, a lane per item with its spans, rounds and duration, and a legend', async () => {
     assert.equal(await read(`p.dataset.missionPage`), 'done');
     assert.equal(await read(`text(p.querySelector('[data-state]'))`), 'Done');
-    assert.equal(await read(`text(p.querySelector('[data-closed]'))`), '2 of 2 merged. Closed 3h 0m ago, 7h 0m after the plan merged.');
+    assert.equal(await read(`text(p.querySelector('[data-closed]'))`), '2 of 2 done. Closed 3h 0m ago, 7h 0m after the plan merged.');
     assert.equal(await read(`[...p.querySelectorAll('[data-section="result"] p')].map(text).join(' ')`), 'The Desk has an embedded mode under /embed and a host contract. All 7 success criteria are checked by a test.');
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-legend]')].map(l => l.dataset.legend)`), ['building', 'review', 'conditional', 'merging']);
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-lane]')].map(l => [l.dataset.lane, [...l.querySelectorAll('[data-span]')].map(s => s.dataset.span).join(' '), text(l.lastElementChild)])`), [

@@ -2,17 +2,13 @@ schema_version = 3
 name = "t3-extension"
 description = "The T3 Code extension, which shows the Desk inside T3 Code, released on its own tags"
 lifecycle = "production"
-# Its tests run against an atelier-desk and its app built from the same
-# commit, and test its release script. They run too against the TypeScript
-# Desk service in ts/packages/desk, which serves ts/packages/core's views
-# and is built by ts/scripts/build.ts.
+# Its tests run against the Bun Desk service in ts/packages/desk, which
+# serves ts/packages/core's views and is built by ts/scripts/build.ts, and
+# the Desk's app, both built from the same commit, and test its release
+# script. They build no Rust.
 watch = [
     "desk/**",
-    "crates/atelier-desk/**",
     "scripts/t3-extension-release*",
-    "Cargo.toml",
-    "Cargo.lock",
-    "rust-toolchain.toml",
     "ts/packages/desk/**",
     "ts/packages/core/**",
     "ts/scripts/build.ts",

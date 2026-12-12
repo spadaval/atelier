@@ -56,19 +56,11 @@ Name this directory in `~/.pi/agent/settings.json`:
 It must be a global extension: in RPC mode, which T3 Code uses, Pi skips a
 project's own extensions in a folder it has not been told to trust.
 
-### Until the cutover
-
-The installed Rust `atelier` has no `status --json`. When `--json` is refused
-or does not give an orientation with `checkout`, the extension falls back to
-the text, as before. atelier-k2if removes each fallback at the cutover:
-
-- the role is the first `You are the reviewer|implementer of` line
-  (`roleFromStatus`);
-- the led mission is the `You lead mission` line or a `led by <thread>` line
-  (`ledMissionFromStatus`);
-- the item and mission are the records named as the whole branch, so a
-  branch prefix breaks them (`standingFromText`);
-- the identity is `T3CODE_THREAD_ID`.
+It needs the Bun `atelier`, whose `status --json` prints the orientation.
+Where `--json` is refused or gives no orientation with `checkout`, as from the
+Rust `atelier` 0.10.0, the thread has no standing: the status text is still
+shown at the first run, but no record is repeated and no edit is blocked.
+Nothing is guessed from the text or the branch's name.
 
 ## Settings
 
@@ -96,8 +88,8 @@ Every row has an ISO `ts`, an `event`, and the `T3CODE_THREAD_ID` when set:
 - `diagnostics`: assistant provider diagnostics (for example dropped reasoning),
   their count and serialized size. Diagnostics over 20,000 bytes are omitted
   from this log; consult the Pi session for full diagnostics.
-- `settled`: aborted flag, Git branch, and as the last status read them:
-  `statusSource` (`orientation` or `text`), role, item, the item's on-disk
+- `settled`: aborted flag, Git branch, and as the last `status --json` read
+  them (null where it gave no orientation): role, item, the item's on-disk
   status and led mission; then the pending-message flag and context usage.
 
 Tool arguments and results are measured but never stored. Diagnostics and error
@@ -112,4 +104,7 @@ node --test test.mjs
 ```
 
 Needs Node 22.18 or later, `git` and `tmux`. It runs the extension against a
-stand-in for Pi, so it needs neither Pi nor a model. CI runs it in the `ts` job.
+stand-in for Pi, so it needs neither Pi nor a model. One test runs the Bun
+`atelier` this checkout builds (`ts/dist/atelier`, or `ATELIER_BIN`) and reads
+its `status --json`; it is skipped when that is not built, except under `CI`.
+CI runs these tests in the `ts` job, after building it.

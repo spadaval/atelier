@@ -286,7 +286,7 @@ function LooseItems({ rows, openItem }: { rows: ItemRow[]; openItem(id: string):
     <div className="flex flex-col pt-1.5 pb-2" data-loose="">
       <div className="px-1.5 py-1 font-semibold text-muted-foreground text-xs">In no mission</div>
       {shown.map((row) => (
-        <ItemLine key={row.id} row={row} holder={null} stage={h.started(row)} priority openItem={openItem} />
+        <ItemLine key={row.id} row={row} holder={null} stage={row.started} priority openItem={openItem} />
       ))}
       {rows.length > shown.length ? (
         <button type="button" onClick={() => setAll(true)} className={`cursor-pointer self-start px-1.5 py-0.5 text-muted-foreground text-xs ${rowClass}`}>
