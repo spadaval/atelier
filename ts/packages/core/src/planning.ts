@@ -27,12 +27,11 @@ import {
   missionPath,
   ownBranch,
   refuse,
-  unagreed,
   write,
 } from "./lifecycle.ts"
 import * as md from "./markdown.ts"
 import { PRIORITY_ORDER, type Priority, parseItem, parseMission } from "./records.ts"
-import { named, recordBranch } from "./repository.ts"
+import { named, recordBranch, unagreed } from "./repository.ts"
 
 import { HUMAN } from "./override.ts"
 /** The thread that stands for the human, as `--thread human` names it (defined with the override's rules). */

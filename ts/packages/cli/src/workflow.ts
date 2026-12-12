@@ -2,7 +2,7 @@
 // `brief` and `validate` can run project code, and only an extension the
 // base's policy names and this clone trusts.
 import { Effect } from "effect"
-import { type Session, named } from "@atelier/core"
+import type { Session } from "@atelier/core"
 import {
   type Contribution,
   type ExtensionState,
@@ -131,8 +131,8 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
       }
       case "validate": {
         yield* usage(0, 1)
-        const onBranch = s.checkout.branch ? named(s.view.config, s.checkout.branch) : undefined
-        const id = args[0] ?? (onBranch?.kind === "record" ? onBranch.id : "")
+        const onBranch = s.work.ofBranch(s.checkout.branch)
+        const id = args[0] ?? (onBranch?.kind === "item" ? onBranch.id : "")
         if (!id) return yield* Effect.fail(new WorkflowUsage("name the item to validate, or run it on the item's branch"))
         const v = values.verdict
         if (v !== undefined && v !== "approve" && v !== "conditional" && v !== "changes") return yield* Effect.fail(new WorkflowUsage("--verdict is approve, conditional or changes"))

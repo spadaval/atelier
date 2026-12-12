@@ -14,6 +14,7 @@ import { type Git, type GitError } from "./git.ts"
 import { type RepositoryView, type Snapshot, named, readAt, statusOnBase } from "./repository.ts"
 import { type ItemStatus, type Problem, parseItem } from "./records.ts"
 import { Work } from "./orientation.ts"
+import { mergeBranchOf } from "./endings.ts"
 
 export const PATTERNS_SCHEMA = "atelier.patterns"
 export const PATTERNS_VERSION = 1
@@ -133,14 +134,6 @@ interface Merge {
   readonly time: string
 }
 
-/** The branch a merge commit's subject names: `Merge <branch>[: <title>]`, or the forge's `Merge pull request #N from <owner>/<branch>`. */
-export function mergedBranch(subject: string): string | undefined {
-  const pr = /^Merge pull request #\d+ from [^/\s]+\/(\S+)$/.exec(subject)
-  if (pr) return pr[1]
-  const plain = /^Merge (?:branch )?'?([^\s':]+)'?(?:: .*)?$/.exec(subject)
-  return plain?.[1]
-}
-
 /** Each record's first-parent merges on the base, oldest first. */
 function mergesByRecord(git: Git, view: RepositoryView): Effect.Effect<Map<string, Merge[]>, GitError> {
   return git.text(["log", "--first-parent", "--merges", "--reverse", "--format=%H%x02%P%x02%cI%x02%s", view.baseTip]).pipe(
@@ -149,7 +142,8 @@ function mergesByRecord(git: Git, view: RepositoryView): Effect.Effect<Map<strin
       for (const line of out.split("\n")) {
         if (!line) continue
         const [commit = "", parents = "", time = "", subject = ""] = line.split("\x02")
-        const branch = mergedBranch(subject)
+        // An item's merge names its ID, which the configured prefix makes its branch (`mergeBranchOf`).
+        const branch = mergeBranchOf(view.config, "", subject)
         const n = branch ? named(view.config, branch) : undefined
         if (n?.kind !== "record") continue
         by.set(n.id, [...(by.get(n.id) ?? []), { commit, parent: parents.split(" ")[0]!, time }])

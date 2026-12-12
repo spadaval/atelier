@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-uct9
 title: Refuse start --new until a legacy mission's draft plan is agreed
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -30,3 +30,7 @@ Found during round 3 of atelier-gz5j. The guard in ts/packages/core/src/lifecycl
 ## Scope
 
 Fix the mission-agreement check in claimNew and verify its CLI path. Keep the item's lifecycle and branch allocation behavior intact. General mission-state presentation and other record operations are outside this item.
+
+## Report
+
+Fixed by atelier-vl73: claim and claimNew read one mission rule (missionUnmet), with agreement read from the base, so start --new in a mission that is a draft on the base and open on its branch is refused before any ref moves; tested in ts/packages/core/test/next.test.ts.

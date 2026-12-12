@@ -3,7 +3,9 @@
 // compare with; CI builds it from this tree (whose crates match the mission's
 // baseline, 1870d1114). Without it the test is skipped.
 import { afterAll, expect, test } from "bun:test"
-import { parity } from "../../../scripts/parity.ts"
+import { contradictions, parity } from "../../../scripts/parity.ts"
+import { Effect } from "effect"
+import { type Entry, Work, openRepository } from "../src/index.ts"
 import { Fixture, itemText } from "./fixture.ts"
 
 const baseline = process.env.ATELIER_BASELINE
@@ -34,6 +36,7 @@ test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixt
     .item("t-review", { mission: "t-led" })
     .item("t-cond", { mission: "t-led" })
     .item("t-remote")
+    .item("t-nocheck")
   f.commit("Records")
   f.git("push", "-q", "origin", "master")
 
@@ -46,6 +49,10 @@ test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixt
       .review("t-cond", "1-abcd", { round: 1, reviewer: "rev", verdict: "conditional", body: fix }),
   )
   f.onBranch("backlog/ideas", (x) => x.item("t-new", { blocked_by: ["t-open"] }))
+  // Next actions' negative cases (atelier-vl73): a building item with a Report and no checklist line,
+  // and t-old's plan open on its branch while the base still has it a draft (atelier-uct9).
+  f.onBranch("t-nocheck", (x) => x.item("t-nocheck", { status: "building", implementers: [IMPL], body: "## Goal\n\nDo it.\n\n## Ready for review\n\n## Report\n\nDone.\n" }))
+  f.onBranch("t-old", (x) => x.mission("t-old", { status: "open" }))
   f.onBranch("t-plan", (x) => x.mission("t-plan").item("t-planned", { mission: "t-plan" }))
   // A plan dropped on its branch proposes none of its items (review 1-pw2x.6).
   f.onBranch("t-stopplan", (x) => x.mission("t-stopplan", { status: "dropped" }).item("t-phantom", { mission: "t-stopplan" }))
@@ -60,7 +67,10 @@ test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixt
   const report = await parity(f.dir, baseline!)
   console.log(JSON.stringify({ baseline: report.baseline, items: report.items, statuses: report.statusesCompared }))
   expect(report.differences).toEqual([])
-  expect(report.items).toBe(17)
+  // Rust lists t-drafty as startable although its start refuses it: the one intended difference.
+  expect(report.intended.map((x) => x.id)).toEqual(["t-drafty"])
+  expect(report.nextChecked).toBeGreaterThan(report.items)
+  expect(report.items).toBe(18)
   expect(report.statusesCompared).toBeGreaterThanOrEqual(3)
 })
 
@@ -69,7 +79,7 @@ test.skipIf(!baseline)("the reader agrees with the baseline binary on every fixt
 test("the comparison reports a baseline that disagrees", async () => {
   const g = new Fixture()
   try {
-    g.item("t-a").item("t-b").commit()
+    g.item("t-a").item("t-b").item("t-h", { labels: ["needs-human"] }).commit()
     g.onBranch("t-b", (x) => x.item("t-b", { status: "building", implementers: ["me"] }))
     const fake = `${g.dir}-fake-atelier`
     await Bun.write(
@@ -77,7 +87,7 @@ test("the comparison reports a baseline that disagrees", async () => {
       `#!/bin/sh
 case "$1 $2" in
   "--version "*) echo "fake 0" ;;
-  "list ") printf '  t-b (building, medium, held by someone-else): B\\n' ;;
+  "list ") printf '  t-b (building, medium, held by someone-else): B\\n  t-h (open, medium, can start now): H\\n' ;;
   "list --done") printf '  t-a (done, medium): A\\n' ;;
   "status "*) printf 'You hold:\\n' ;;
 esac
@@ -89,10 +99,46 @@ esac
       't-a status: next "open", baseline "done"',
       't-a readiness: next "startable", baseline ", medium"',
       't-b holder: next "me", baseline "someone-else"',
+      't-h readiness: next "needs human", baseline ", medium, can start now"',
+      't-a next: next "start", baseline ", medium"',
+      't-h next: next null, baseline ", medium, can start now"',
       'status for me: holds ["t-b"], baseline []',
     ])
   } finally {
     g.dispose()
     Bun.spawnSync(["rm", "-f", `${g.dir}-fake-atelier`])
+  }
+})
+
+// A control for the comparison's own check of next actions: a model that
+// recommends each negative case with nothing unmet is reported, case by case.
+test("the comparison reports a recommendation the operation refuses", async () => {
+  const g = new Fixture()
+  try {
+    g.mission("t-old", { status: "draft" }).item("t-human", { labels: ["needs-human"] }).item("t-drafty", { mission: "t-old" }).item("t-nocheck").commit()
+    g.onBranch("backlog/ideas", (x) => x.item("t-new"))
+    g.onBranch("t-nocheck", (x) => x.item("t-nocheck", { status: "building", implementers: [IMPL], body: "## Goal\n\nDo it.\n\n## Ready for review\n\n## Report\n\nDone.\n" }))
+    const work = new Work(await Effect.runPromise(openRepository(g.dir)))
+    // The sound model contradicts nothing.
+    for (const i of work.items) expect(contradictions(work, i.dir.item.id, work.entry(i.dir.item.id, "reader")!).found).toEqual([])
+    // A broken one that recommends every next action with nothing unmet.
+    class Careless extends Work {
+      override entry(id: string, caller: string): Entry | undefined {
+        const e = super.entry(id, caller)
+        if (!e) return e
+        const action = e.status === "open" ? "start" : e.holds ? "submit" : null
+        return action ? { ...e, next: { action, command: `atelier-next ${action} ${id}`, unmet: [] } } : e
+      }
+    }
+    const careless = new Careless(work.view)
+    const found = careless.items.flatMap((i) => contradictions(careless, i.dir.item.id, careless.entry(i.dir.item.id, "reader")!).found)
+    expect(found.map((x) => x.replace(/ next .*but /, ": "))).toEqual([
+      "t-drafty: its mission t-old is not agreed and open",
+      "t-human: it waits on a person's decision (needs-human)",
+      "t-new: it is proposed on backlog/ideas",
+      "t-nocheck: its checklist has no line",
+    ])
+  } finally {
+    g.dispose()
   }
 })

@@ -16,6 +16,7 @@ import {
   type Facts,
   STARTED,
   holder,
+  missionUnmet,
   refusal,
   round,
   reviewing,
@@ -30,6 +31,7 @@ import { readable } from "./identity.ts"
 import { allocateId, randomSuffix, takenIds } from "./ids.ts"
 import * as md from "./markdown.ts"
 import { Work } from "./orientation.ts"
+import { endings } from "./endings.ts"
 import {
   type Finding,
   type FindingName,
@@ -50,7 +52,7 @@ import {
 import { amendmentVerdict, openAmendmentReview, recordAmendmentGoAhead, respondAmendment } from "./amendment.ts"
 import { type GoAheadCheck, PLAN_SECTIONS, type PlanStanding, agreedStanding, proposalStanding } from "./standing.ts"
 import { HUMAN, type Overridden, RULINGS_HEADING, override, withTrailers } from "./override.ts"
-import { ConfigError, type RepositoryView, countedMission, missionProposed, named, openRepository, recordBranch, statusOnBase } from "./repository.ts"
+import { ConfigError, type RepositoryView, countedMission, missionProposed, named, openRepository, recordBranch, statusOnBase, unagreed } from "./repository.ts"
 
 // ------------------------------------------------------------ sessions
 
@@ -119,7 +121,7 @@ export function openSession(dir: string, caller: string, options: SessionOptions
     const view = yield* openRepository(dir)
     const git = new Git(view.root)
     const head = yield* headConditions(git, view)
-    const work = new Work(view, head, yield* goAheadChecks(git, view))
+    const work = new Work(view, head, yield* goAheadChecks(git, view), yield* endings(git, view.config, view.baseTip, view.items))
     const probe = new Git(dir)
     const branch = yield* probe.exec(["symbolic-ref", "-q", "--short", "HEAD"]).pipe(Effect.map((r) => (r.code === 0 ? new TextDecoder().decode(r.stdout).trim() : null)))
     const root = (yield* probe.text(["rev-parse", "--show-toplevel"])).trim()
@@ -321,20 +323,6 @@ export function backlogBranch(s: Session, action: string, name: string) {
     if (tip !== s.view.baseTip && (yield* s.git.isAncestor(tip, s.view.baseTip))) return yield* refuse(action, refusal("branch", "planner", `${name} has already landed on the base; name a new backlog branch`))
     return { branch: name, expected: tip, tip } satisfies OnBranch
   })
-}
-
-/**
- * Whether a mission's plan is not yet agreed: proposed on a branch, or an
- * old `draft` on the base, which the Rust reader also counts as unagreed.
- * Its changes belong on its own branch, and its review is a plan review.
- */
-export function unagreed(m: { readonly proposed: boolean; readonly dir: MissionDir; readonly located: { readonly base: MissionDir | undefined } }): boolean {
-  if (m.proposed) return true
-  // Agreement is the base's to say: an old draft there stays unagreed while
-  // its own branch already reads open, as the Rust `submit` writes it.
-  const base = m.located.base?.mission.status
-  if (base === "done" || base === "dropped") return false
-  return base === "draft" || (base === undefined && m.dir.mission.status === "draft")
 }
 
 /** Where a branch is: what an Atelier branch name says it is for. */
@@ -768,18 +756,18 @@ export function claim(s: Session, id: string): Effect.Effect<Done, OperationErro
     if (!i || !f) return yield* refuse("start", refusal("not found", "planner", `no item ${id} on the base or any branch this clone has`))
     const status = i.dir.item.status
     if (status === "open") {
-      if (i.proposed) return yield* refuse("start", refusal("proposed", "planner", `${id} is proposed on ${i.source}: it starts once that branch merges`))
-      // Its mission must be agreed on the base, as Rust's start reads it, not
-      // only open on a plan branch that has not merged.
-      const mission = i.dir.item.mission ? s.work.mission(i.dir.item.mission) : undefined
-      if (mission && unagreed(mission))
-        return yield* refuse("start", { kind: "mission not open", id: mission.dir.mission.id, status: "draft", resolver: "planner", decision: false, message: `its mission ${mission.dir.mission.id} is not agreed: its plan merges before its items start` })
+      // What `start` needs of the records is `unmet("start")`, which `next`
+      // reads too. Only a blocker not done is a rule the mission's lead may
+      // start past on the record; the rest refuse outright: a proposed item,
+      // a mission not found, unagreed (proposed on a branch, or an old draft
+      // on the base even where its branch reads open), done or dropped.
       const blocking = unmet("start", f)
-      if (blocking.some((x) => x.kind === "branch exists")) {
+      const fixed = blocking.filter((x) => x.kind !== "blocked")
+      if (fixed.some((x) => x.kind === "branch exists")) {
         const h = i.located.branch?.record?.item.implementers.at(-1)
-        return yield* refuse("start", refusal("branch", "implementer", `${id}'s branch already exists${h ? `, held by ${h}` : ""}: another thread claimed it first`))
+        return yield* refuse("start", ...fixed.filter((x) => x.kind !== "branch exists"), refusal("branch", "implementer", `${id}'s branch already exists${h ? `, held by ${h}` : ""}: another thread claimed it first`))
       }
-      // A blocker not done is a rule: the mission's lead may start past it on the record.
+      if (fixed.length) return yield* refuse("start", ...fixed)
       const passed = yield* overridden(s, "start", i.dir.item.mission, f.lead, blocking)
       const text = yield* readAt(s, "start", s.view.baseTip, itemPath(id))
       const updated = edit.setFront(text, { status: "building", implementers: [...i.dir.item.implementers, s.caller] })
@@ -812,9 +800,11 @@ export function claim(s: Session, id: string): Effect.Effect<Done, OperationErro
 export function claimNew(s: Session, title: string, mission: string | null = null): Effect.Effect<Done, OperationError> {
   return Effect.gen(function* () {
     if (!title.trim() || /[\n\r]/.test(title)) return yield* refuse("start --new", refusal("invalid input", "implementer", "an item's title is one line of text"))
+    // The same rule as `start` of an item of the mission (`missionUnmet`):
+    // an old draft on the base stays unagreed while its branch reads open.
     if (mission) {
-      const m = s.work.mission(mission)
-      if (!m || m.proposed || m.dir.mission.status !== "open") return yield* refuse("start --new", refusal("wrong status", "planner", `mission ${mission} is not agreed and open`))
+      const unmetMission = missionUnmet(s.work.missionFact(mission))
+      if (unmetMission.length) return yield* refuse("start --new", ...unmetMission)
     }
     const id = yield* newId(s)
     const branch = recordBranch(s.view.config, id)
@@ -869,11 +859,7 @@ export function submit(s: Session, id?: string): Effect.Effect<Done, OperationEr
     if (md.normalizeMarkdown(md.section(was.body, 2, RULINGS_HEADING) ?? "") !== md.normalizeMarkdown(md.section(dir.item.body, 2, RULINGS_HEADING) ?? ""))
       return yield* refuse(action, refusal("invalid input", "implementer", `the uncommitted ${itemPath(target)} changes its ## ${RULINGS_HEADING}, which only the lead's \`atelier-next rule\` writes: restore it and submit again`))
     const f: Facts = { ...s.work.facts(target, s.caller)!, item: new ItemFacts(dir) }
-    // A checklist with no line claims nothing a reviewer can check.
-    const blocking = [
-      ...(f.item.checklist().length ? [] : [refusal("no checklist", "implementer", `${target}'s ${md.CHECKLIST_HEADING} has no line: write the claims a reviewer checks, and tick each one you verified`)]),
-      ...unmet("submit", f),
-    ]
+    const blocking = unmet("submit", f)
     if (blocking.length) return yield* refuse(action, ...blocking)
     const files: FileChange[] = [{ path: itemPath(target), text: edit.setFront(text, { status: "in_review" }), drafted: text }]
     const left = uncommittedElsewhere(s, on.branch, `.atelier/items/${target}/`)
@@ -914,10 +900,8 @@ function uncommittedElsewhere(s: Session, branch: string, own: string) {
 }
 
 function branchItem(s: Session): string | undefined {
-  const b = s.checkout.branch
-  if (!b || !b.startsWith(s.view.config.branchPrefix)) return undefined
-  const id = b.slice(s.view.config.branchPrefix.length)
-  return s.work.item(id) ? id : undefined
+  const r = s.work.ofBranch(s.checkout.branch)
+  return r?.kind === "item" ? r.id : undefined
 }
 
 // ----------------------------------------------------------------- review
@@ -1234,7 +1218,8 @@ export function respond(s: Session, findingName: string, answer: Answer, on?: st
   return Effect.gen(function* () {
     const action = "respond"
     const name = yield* Effect.try({ try: () => parseFindingName(findingName), catch: (e) => new Refused(action, [refusal("invalid input", "implementer", (e as Error).message)]) })
-    const id = on ?? branchItem(s) ?? (s.checkout.branch && s.work.mission(s.checkout.branch.slice(s.view.config.branchPrefix.length)) ? s.checkout.branch.slice(s.view.config.branchPrefix.length) : undefined)
+    const of = s.work.ofBranch(s.checkout.branch)
+    const id = on ?? (of && of.kind !== "backlog" ? of.id : undefined)
     if (!id) return yield* refuse(action, refusal("invalid input", "implementer", "name the item or mission with --on, or run it in a checkout of its branch"))
     const text = (x: string) => x.trim()
     if (answer.kind !== "fixed" && (!text(answer.kind === "rebutted" ? answer.fact : answer.reason) || /[\n\r]/.test(answer.kind === "rebutted" ? answer.fact : answer.reason)))
