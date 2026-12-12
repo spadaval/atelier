@@ -30,7 +30,15 @@ export type Owner =
   /** The branch is named for it. */
   | { readonly kind: "this branch" }
   /** Another unmerged branch named for it holds it, with the status there and its holder. */
-  | { readonly kind: "branch"; readonly branch: string; readonly status: string | null; readonly started: boolean; readonly holder: string | null }
+  | {
+      readonly kind: "branch"
+      readonly branch: string
+      readonly status: string | null
+      readonly started: boolean
+      readonly holder: string | null
+      /** A copy of the branch, either one where it diverged, whose record does not read: who holds it cannot be told. */
+      readonly unread?: boolean
+    }
   /** No branch is named for it: whoever changes it on the base. */
   | { readonly kind: "base" }
 
@@ -168,9 +176,23 @@ export function branchChanges(git: Git, view: RepositoryView, branch: string, he
       else {
         const located: Located<ItemDir | MissionDir> | undefined = (d.kind === "items" ? view.items : view.missions).find((l) => l.id === d.id)
         const b = located?.branch
-        if (b && !b.merged) {
-          const s = statusOf(b.record)
-          owner = { kind: "branch", branch: b.name, status: s, started: d.kind === "items" && s !== null && STARTED.includes(s as ItemStatus), holder: b.record && "item" in b.record ? (b.record.item.implementers.at(-1) ?? null) : null }
+        // Each unmerged copy of the owner branch owns the record, whichever copy the view chose: a merged copy holds nothing, and hides nothing.
+        const copies: (ItemDir | MissionDir | undefined)[] = []
+        if (b && !b.merged) copies.push(b.record)
+        if (b?.diverged && b.other && !(yield* git.isAncestor(b.other, baseTip))) copies.push(yield* at(b.other, d.kind, d.id))
+        if (b && copies.length) {
+          // A started copy is not hidden by an open one.
+          const started = (c: ItemDir | MissionDir | undefined) => d.kind === "items" && c !== undefined && STARTED.includes(statusOf(c) as ItemStatus)
+          const chosen = copies.find(started) ?? copies[0]
+          const s = statusOf(chosen)
+          owner = {
+            kind: "branch",
+            branch: b.name,
+            status: s,
+            started: started(chosen),
+            holder: chosen && "item" in chosen ? (chosen.item.implementers.at(-1) ?? null) : null,
+            ...(copies.some((c) => c === undefined) ? { unread: true } : {}),
+          }
         }
       }
       records.push({
@@ -273,6 +295,14 @@ export function changeConditions(c: BranchChanges, baseBranch: string): Conditio
       )
       continue
     }
+    if (closes && r.owner.kind === "branch" && r.owner.unread && !r.owner.started)
+      out.push(
+        refusal(
+          "invalid records",
+          "implementer",
+          `${c.branch} closes ${r.id}, whose branch ${r.owner.branch} holds a copy of its record that does not read, so whether it has started cannot be told: fix that record, or drop the item instead`,
+        ),
+      )
     if (closes && r.owner.kind === "branch" && r.owner.started)
       out.push(
         refusal(
