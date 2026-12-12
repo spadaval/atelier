@@ -122,12 +122,14 @@ otherwise refuses it, exit 2, naming what to run instead.
 
 | Rust form | Here |
 | --- | --- |
-| `status`, `show <id>`, `check`, `setup [claude\|codex]`, `start <id>`, `start --new "<title>"`, `submit`, `publish …`, `prune [--apply]`, `merge` | Kept. |
+| `status`, `show <id>`, `check`, `setup [claude\|codex]`, `start <id>`, `start --new "<title>"`, `submit` of an item, `publish …`, `prune [--apply]`, `merge` | Kept. |
 | `-V`, `--version`, `help` | Kept: `atelier <version>`, and the help. |
 | `start --mission "<title>"` | Mapped to `plan "<title>"`: a new mission on its own branch. |
 | `start --backlog <slug>` | Kept: makes `backlog/<slug>` at the base's tip and refuses a slug taken here or on the forge. It pushes nothing, where the Rust tool pushed the branch as a claim; `publish` or `merge` pushes it. Any `--branch backlog/<slug>` also makes the branch. |
 | `new "<title>" [--in M] [--from F]`, `set <fields> <id>`, `drop <id> --reason R`, `close <id> ["<result>"]`, `lead <mission>`, `review <id>`, `verdict <v> [--model M]`, `respond <f> --fixed\|--rebutted\|--not-built\|--declined` | Kept, but each commits its record change on the branch itself and prints that commit, where the Rust tool wrote the files in the checkout and left the commit to the caller. There is nothing left to commit; a `git commit` after it finds nothing staged. |
 | `new --mission` | Refused, as the Rust tool refused it: `plan "<title>"`. |
+| `submit` on a mission's branch, or `submit <mission>` | Refused: this build's `submit` submits an item. It names the replacement: push the mission's branch, then have two threads that did not plan it each run `review <mission>`. |
+| `submit` on a backlog branch | Refused, naming `publish`, which lands the branch's records. |
 | `respond <f> … --mission M` | Mapped to `--on M`. |
 | `list --startable`, `--blocked`, `--needs-human`, `--mine`, `--proposed`, `--mission M`, `--label L`, `--done` | Kept: each narrows the list. |
 | `list --deferred`, `list --disputed [--mission M]` | Kept: unsettled deferred findings of done items, and what is disputed. |
@@ -1090,7 +1092,9 @@ with a part of them: pre-commit checks the descriptors the index holds, as
 that moves the base, where the Rust tool lets a base with no forge receive
 its own merge commits; post-checkout prints nothing, where the Rust tool
 prints `status` on a branch switch. Each then runs the clone's own
-`<name>.local` with Git's arguments and input, as the Rust tool does. A hook the
+`<name>.local` with Git's arguments and input, as the Rust tool does:
+directly, and through `/bin/sh` only when the kernel will not execute it
+(a script with no `#!` line). A hook the
 clone already has moves to `<name>.local`; where that name is taken, or
 `core.hooksPath` points outside the shared Git directory, or a settings file
 does not read (a `null` where hooks belong included) or is a link,

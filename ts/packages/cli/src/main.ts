@@ -433,10 +433,21 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
           op = claim(s, args[0]!)
         }
         break
-      case "submit":
+      case "submit": {
         yield* usage(0, 1)
+        // The Rust tool's `submit` also shared a mission's or a backlog branch; here it submits an item alone.
+        const config = s.view.config
+        const branch = s.checkout.branch
+        const mission = args[0] !== undefined ? (s.work.mission(args[0]) ? args[0] : undefined) : branch !== null ? s.work.missions.find((m) => branch === `${config.branchPrefix}${m.dir.mission.id}`)?.dir.mission.id : undefined
+        if (mission !== undefined && !s.work.item(mission)) {
+          const push = config.forgeRemote ? `push its branch (git push ${config.forgeRemote} ${config.branchPrefix}${mission})` : `share its branch ${config.branchPrefix}${mission}`
+          return yield* Effect.fail(notHere("submit", `it submits an item, and ${mission} is a mission: ${push}, then have two threads that did not plan it each run \`atelier review ${mission}\``))
+        }
+        if (args[0] === undefined && branch !== null && branch.startsWith(`${config.branchPrefix}backlog/`))
+          return yield* Effect.fail(notHere("submit", `it submits an item, and ${branch} is a backlog branch: land its records with \`atelier publish\` in this checkout`))
         op = submit(s, args[0])
         break
+      }
       case "review":
         yield* usage(1)
         op = openReview(s, args[0]!, values.branch)

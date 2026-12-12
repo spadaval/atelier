@@ -18,7 +18,6 @@
 import { Effect } from "effect"
 import { Git, SKIP_VARIABLE, openRepository } from "@atelier/core"
 import { HOOKS, hooksDir, runs } from "@atelier/delivery"
-import { closeSync, openSync, readSync } from "node:fs"
 import { join } from "node:path"
 import { checkDescriptors, descriptorText } from "./components.ts"
 
@@ -68,25 +67,21 @@ function kept(git: Git, name: HookName, args: readonly string[], input: string |
   return Effect.gen(function* () {
     const path = join(yield* hooksDir(git), `${name}.local`)
     if (!runs(path)) return undefined
-    // Git runs a script with no `#!` line through the shell; so does this.
-    const command = shebang(path) ? [path, ...args] : ["/bin/sh", path, ...args]
+    const spawn = (command: string[]) => Bun.spawn(command, { cwd: git.root, stdin: input === undefined ? "inherit" : new TextEncoder().encode(input), stdout: "inherit", stderr: "inherit" })
     const code = yield* Effect.tryPromise({
       try: () => {
-        const p = Bun.spawn(command, { cwd: git.root, stdin: input === undefined ? "inherit" : new TextEncoder().encode(input), stdout: "inherit", stderr: "inherit" })
+        let p
+        try {
+          p = spawn([path, ...args])
+        } catch (e) {
+          // Git runs a file the kernel will not execute (a script with no `#!` line) through the shell, and only that; so does this.
+          if ((e as NodeJS.ErrnoException).code !== "ENOEXEC") throw e
+          p = spawn(["/bin/sh", path, ...args])
+        }
         return p.exited
       },
       catch: (e) => new Error(`it could not start: ${e instanceof Error ? e.message : String(e)}`),
     })
     return code === 0 ? undefined : `it exited with ${code}`
   })
-}
-
-function shebang(path: string): boolean {
-  const fd = openSync(path, "r")
-  try {
-    const head = Buffer.alloc(2)
-    return readSync(fd, head, 0, 2, 0) === 2 && head.toString() === "#!"
-  } finally {
-    closeSync(fd)
-  }
 }

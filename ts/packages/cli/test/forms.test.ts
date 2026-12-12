@@ -4,6 +4,9 @@
 // instead (ts/README.md, "The Rust tool's command forms").
 import { afterAll, expect, test } from "bun:test"
 import { Effect } from "effect"
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { VERSION } from "@atelier/core"
 import { Fixture } from "../../core/test/fixture.ts"
 import { UsageError, run } from "../src/main.ts"
@@ -114,3 +117,59 @@ test("check --hook names the hooks setup installs", async () => {
   expect(await ok("check", "--hook", "post-checkout", "0", "0", "1")).toEqual({ out: "", code: 0 })
   expect(await ok("check", "--hook", "pre-commit")).toEqual({ out: "", code: 0 })
 })
+
+test("submit on a mission's or a backlog branch is refused with what shares it", async () => {
+  const d = JSON.parse((await ok("start", "--mission", "A plan to share", "--json")).out)
+  const backlog = "backlog/to-publish"
+  expect((await ok("start", "--backlog", "to-publish")).code).toBe(0)
+  try {
+    f.git("switch", "-q", d.id)
+    for (const form of [[], [d.id]]) {
+      const m = await refused("submit", ...form)
+      expect(m).toContain(`${d.id} is a mission`)
+      expect(m).toContain(`atelier review ${d.id}`)
+    }
+    f.git("switch", "-q", backlog)
+    expect(await refused("submit")).toContain("atelier publish")
+  } finally {
+    f.git("switch", "-q", "master")
+  }
+  // An item's own submit is unchanged: it names the item it wants.
+  expect((await ok("submit", "--json")).code).toBe(1)
+})
+
+test("check --hook runs a kept hook as Git does: a native executable or a script with no #! line, and refuses when it fails", async () => {
+  const hooks = f.git("rev-parse", "--path-format=absolute", "--git-path", "hooks")
+  const local = join(hooks, "pre-commit.local")
+  // A native executable, which has no `#!` line, exiting with `code`.
+  const tools = mkdtempSync(join(tmpdir(), "atelier-native-hook-"))
+  const native = (code: number) => {
+    const out = join(tools, `exit-${code}`)
+    if (!existsSync(out)) {
+      writeFileSync(`${out}.ts`, `process.exit(${code})\n`)
+      const b = Bun.spawnSync([process.execPath, "build", "--compile", `${out}.ts`, "--outfile", out], { stdout: "pipe", stderr: "pipe" })
+      if (!b.success) throw new Error(b.stderr.toString())
+    }
+    return out
+  }
+  const cases: [string, () => void, number][] = [
+    ["native, passing", () => copyFileSync(native(0), local), 0],
+    ["native, failing", () => copyFileSync(native(2), local), 1],
+    ["no #!, passing", () => writeFileSync(local, "exit 0\n"), 0],
+    ["no #!, failing", () => writeFileSync(local, "exit 3\n"), 1],
+    ["#!, failing", () => writeFileSync(local, "#!/bin/sh\nexit 4\n"), 1],
+  ]
+  try {
+    for (const [what, make, code] of cases) {
+      rmSync(local, { force: true })
+      make()
+      chmodSync(local, 0o755)
+      const r = await ok("check", "--hook", "pre-commit")
+      expect([what, r.code]).toEqual([what, code])
+      if (code) expect(r.out).toContain("pre-commit.local, refused")
+    }
+  } finally {
+    rmSync(local, { force: true })
+    rmSync(tools, { recursive: true, force: true })
+  }
+}, 60_000)
