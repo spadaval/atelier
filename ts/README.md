@@ -24,6 +24,9 @@ nothing and merges nothing: that is the delivery item, atelier-2463.
   plan's standing (`standing.ts`). The lead's override, check naming and
   rulings (`override.ts`), and `rule` and the history view (`rulings.ts`).
   Its entry point is `src/index.ts`.
+- `packages/workflow` (`@atelier/workflow`): guidance, briefs and validators
+  from the bundled workflows and a project's trusted extension (atelier-svrd).
+  See [Guidance and extensions](#guidance-and-extensions).
 - `packages/cli` (`@atelier/cli`): `atelier-next`, which only words what the
   core decided (`src/render.ts`).
 - `scripts/`: `compare.ts` and `parity.ts` compare the reader with a Rust
@@ -373,6 +376,99 @@ A ruling is a line under `## Rulings` in the item's record, on its branch:
 It covers that round only; a later round asking for changes waits again. Only
 the lead or the human rules, once per round. A submit whose uncommitted draft
 changes `## Rulings` is refused.
+
+## Guidance and extensions
+
+A project gets guidance from three places, read in this order:
+
+1. The bundled workflow the base's policy selects: `default`, or `latest`
+   for what is being tried. `--workflow` overrides it for one command.
+   `default` serves the Agent Factory skill's roles and procedures from
+   `skills/agent-factory/` itself, embedded in the executable, so the
+   installed skill and this tool read one source until the cutover.
+   `latest` adds its own documents from `packages/workflow/guidance/latest/`.
+2. The project's Markdown, `.atelier/guidance/{roles,procedures,standards}/<name>.md`.
+   A file at the address of a bundled document is printed after it; any
+   other is a document of its own. Markdown is data and runs nothing.
+3. The project's extension, one TypeScript or JavaScript module the policy
+   names, which adds to briefs and validates verdicts.
+
+The policy is `.atelier/workflow.toml`, both settings optional:
+
+```toml
+workflow = "latest"                 # default: "default"
+extension = ".atelier/extension.ts" # a .ts, .js or .mjs file under .atelier/
+```
+
+Every part of the policy is read from the base tip: never the checkout's
+files, the branch it has out, or a branch under review. A branch that edits
+the policy or the extension changes what applies after it merges, never
+what applies to its own review.
+
+The base is core's one base (`resolveBase`, see the shared contract): the
+session, the policy, guidance and validators all read it, so a branch that
+rewrites `.atelier/config.toml` to name another base, slug, prefix or forge
+changes nothing about what judges it. A base core cannot resolve or read
+refuses every command, `guide` and `brief` included. When only the
+checkout's configuration named the base (`anchored: false`), `guide` and
+`brief` still print the Markdown and say it is not trusted policy, no
+extension loads, and `validate` is refused. `trust` records `atelier.base`
+only then, and never replaces a base the clone or its remotes name.
+
+An extension runs with the user's full privileges, so a clone runs it only
+once someone has trusted it: `atelier-next trust` records the repository's
+slug as `atelier.trust` in the clone's local Git config, and `trust
+--revoke` removes it. CI opts in with `ATELIER_TRUST_EXTENSIONS=1`. Nothing
+committed trusts anything, so a fresh clone of an unfamiliar repository
+runs none of its code. Trust names the repository, not a commit: the base's
+review rules govern later changes to the extension. `status`, `show`,
+`list`, `check` and `guide` never import it; `brief` and `validate` do,
+when it is trusted.
+
+```ts
+import type { Extension } from "@atelier/workflow/api"
+const ext: Extension = {
+  review: (t) => ({ guidance: [`Run the printed command in a fresh checkout of ${t.id}.`] }),
+  validate: (t) =>
+    t.verdict !== "changes" && t.paths.includes("src/cli.ts") && !t.review.includes("Transcript:")
+      ? { problems: ["A CLI approval needs a transcript of the suggested command."] }
+      : {},
+}
+export default ext
+```
+
+The default export is an object with any of `review`, `plan` (each returns
+`{ guidance?, details? }`: `details` are held back until the reader asks
+with `--details`) and `validate` (returns `{ problems? }`). Handlers are
+synchronous and get their own copy of the task (`packages/workflow/src/api.ts`).
+The module is copied out of the base commit into a private directory and
+imported from there, so it is one file: `import type` is erased and Node's
+and Bun's built-ins resolve, but a relative or package import does not.
+
+Commands:
+
+- `guide [ADDRESS] [--workflow W]`: the documents and where each part comes
+  from, or one document with its parts' sources. It says whether the
+  project has an extension and whether this clone runs it.
+- `brief <ID> [--details] [--workflow W]`: an item's review brief or a
+  mission's plan brief, each line under its source. `review` prints the
+  command.
+- `validate [<ID>] [--verdict V]`: runs the base's validators on the review
+  whose verdict counts and the paths the item's unmerged branch changes, and
+  exits 0 only when they ran and found nothing. For an approved item that
+  is the approval the merge gate reads, with its recorded verdict (a
+  different `--verdict` is refused). For an item in review it is the round's
+  pending review, the caller's if it holds one, with the verdict `--verdict`
+  proposes. Anything else is refused, as is an item whose branch is merged
+  or gone. With no ID it takes the item of the checkout's branch.
+
+For the delivery item, `validate(git, config, policy, env, task)` in
+`@atelier/workflow` returns `{ passed, refused, problems, ran }`, with the
+policy from `readPolicy(git, session.view.base.tip)` and the task from
+`validateTask(session, id, verdict?)`. It fails closed: a policy not read at
+the anchored base's tip (`refused: "base"`), an untrusted extension
+(`refused: "untrusted"`) or one that cannot be imported, throws or answers in
+the wrong shape (`refused: "broken"`) never passes.
 
 ## Not yet here
 
