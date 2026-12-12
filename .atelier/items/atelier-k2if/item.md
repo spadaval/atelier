@@ -13,6 +13,7 @@ blocked_by:
 - atelier-gz5j
 - atelier-xzg8
 - atelier-6tem
+- atelier-vl73
 implementers: []
 ready: null
 trivial: null
@@ -30,6 +31,7 @@ Make the TypeScript implementation the one Atelier users build, test and install
 - [ ] Rehearse clean installation and rollback on disposable checkouts, including historical data. Validate the complete mission and standalone paths, both workflows, extensions, Desk and T3 together without a Rust runtime or build dependency.
 - [ ] Record evidence and limitations, compatibility changes and upgrade instructions. Verify the old tool can land this change without weakening checks.
 - [ ] Reconcile outstanding Rust items and intervening work as decisions.md describes. Exercise Pi and session hooks. Include an upgrade path for pinned source installs such as atelier-pv58.
+- [ ] The cutover evidence compares next actions as well as states, with the negative cases from atelier-vl73, and lists the intended behaviour differences: the human's go-ahead on plans, who may set or drop work, and the per-clone trust of a project extension.
 
 ## Scope
 
