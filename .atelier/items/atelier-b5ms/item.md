@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-b5ms
 title: Port or drop the Rust behaviours the Bun tool still lacks, and run the evals on it
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-43ls
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A829a2ea2-96d4-4a45-95ec-3cefb4c79f67%3Adelegate-task%3A6034845c-f53f-47d1-be45-7877a6da52a3
 ready: null
 trivial: null
 caused_by: null
