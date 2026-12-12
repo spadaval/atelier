@@ -39,7 +39,10 @@ describe("the go-ahead form across page updates", () => {
   it("is open for the plan it was opened for, and closes when the page reads a newer plan, offering the go-ahead afresh", () => {
     expect(goAheadView({ state: "confirming", for: a1 }, at(a1))).toEqual({ offer: false, open: true, moved: false, result: false });
     expect(goAheadView({ state: "confirming", for: a1 }, at(b1))).toEqual({ offer: true, open: false, moved: true, result: false });
-    expect(goAheadView({ state: "sending", for: a1 }, at(b1)).open).toBe(false);
+  });
+
+  it("keeps a go-ahead already sent pending, with no new offer, while the page reads a newer plan", () => {
+    expect(goAheadView({ state: "sending", for: a1 }, at(b1))).toEqual({ offer: false, open: true, moved: false, result: false });
   });
 
   it("shows a done go-ahead while the page reads its commit, and offers another once the plan changes and it is stale", () => {

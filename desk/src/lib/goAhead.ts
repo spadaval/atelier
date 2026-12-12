@@ -67,8 +67,9 @@ export type GoAheadForm =
 /** What the control shows for `form` while the page reads `a`. */
 export function goAheadView(form: GoAheadForm, a: Authorization): { offer: boolean; open: boolean; moved: boolean; result: boolean } {
   const pending = form.state === "confirming" || form.state === "sending";
-  // The form opened for another commit: the plan moved while it was open, so it is not sent.
-  const moved = pending && form.for !== a.commit;
+  // An unsent form opened for another commit: the plan moved while it was open, so it is not sent.
+  // A form already sent stays pending, disabled, until its request settles.
+  const moved = form.state === "confirming" && form.for !== a.commit;
   // A result describes the plan it was sent for, or the commit the go-ahead made, which the page reads next.
   const result =
     (form.state === "answered" || form.state === "failed") &&
