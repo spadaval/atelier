@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-uzmq
 title: Desk and T3 show plan standing, how an item ended and a proposal's reason from the served model
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
