@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wlkl
 title: Reconcile the backlog's Rust-era items against the Bun tool
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
