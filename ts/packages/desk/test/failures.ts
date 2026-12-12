@@ -5,7 +5,8 @@
 // escaped attribute or text, so it cannot make a test case. A `beforeAll` or
 // `afterAll` hook that throws is a test case named `(unnamed)`, at any
 // depth; a module that does not load writes no report; neither is a test
-// that failed.
+// that failed. A failure Bun attributes to a named test, such as an
+// uncaught error thrown while it runs, is that test failing.
 
 const decode = (text: string) =>
   text.replace(/&(#\d+|#x[0-9a-f]+|lt|gt|amp|quot|apos);/gi, (_, e: string) =>

@@ -11,10 +11,12 @@
 // guard names must pass when run exactly as the guard runs it. A guard
 // counts as caught only when its run exits 1 and Bun's JUnit report records
 // at least one named test failing (`failedTests` in failures.ts), so a
-// runner error (such as a filter that matches no test file), an error
-// outside any test (such as a module that does not load), a `beforeAll` or
-// `afterAll` hook that throws at any depth, an exception message that reads
-// like a failed test, or a signal is never a catch. Each guard's text must match its
+// runner error (such as a filter that matches no test file), a module that
+// does not load, a `beforeAll` or `afterAll` hook that throws at any depth,
+// an exception message that reads like a failed test, or a signal is never
+// a catch. A failure Bun attributes to a named test counts, whatever raised
+// it: an uncaught error from a timer a hook set, thrown while a test runs,
+// fails that test, as it did in the whole-suite run this replaced. Each guard's text must match its
 // source exactly once.
 // Guards run one at a time: each edits the shared source tree.
 //
