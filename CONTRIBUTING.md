@@ -22,9 +22,8 @@ an item before merge.
 
 ## Building and testing
 
-Atelier is being rewritten in TypeScript on Bun in `ts/` (mission
-atelier-lbf7), beside the Rust workspace in `crates/`, which hosts still run.
-From `ts/`, with Bun 1.4.5:
+Atelier is written in TypeScript on Bun, in `ts/`. From `ts/`, with Bun
+1.4.5:
 
 ```console
 $ bun install --frozen-lockfile
@@ -34,8 +33,9 @@ $ bun run build                              # ts/dist/atelier and ts/dist/ateli
 $ bun scripts/install.ts --prefix <dir>      # both, into <dir>/bin, and nothing else
 ```
 
-`ts/README.md` says what each covers. The Rust workspace builds and tests
-with `cargo build` and `cargo nextest run` until it is removed. CI runs both
-on every pull request that needs them (`scripts/ci-jobs.sh`).
+`ts/README.md` says what each covers. CI runs them, and the Desk's, the T3
+Code extension's and the evals' tests, on every pull request that needs them
+(`scripts/ci-jobs.sh`). The Rust implementation was removed (atelier-zsqd);
+Git history keeps it, and `docs/design.md` says where.
 
 What the tool does is in the [product specification](docs/product.md).

@@ -13,18 +13,12 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# setup-rust-toolchain sets RUST_BACKTRACE, which appends backtraces to the
-# error output that tests compare exactly.
-env:
-  RUST_BACKTRACE: 0
-
 jobs:
   # Decides which jobs the change needs (scripts/ci-jobs.sh). A run whose
   # other jobs are skipped still concludes success, which the merge gate reads.
   changes:
     runs-on: ubuntu-latest
     outputs:
-      rust: ${{ steps.jobs.outputs.rust }}
       desk: ${{ steps.jobs.outputs.desk }}
       extension: ${{ steps.jobs.outputs.extension }}
       evals: ${{ steps.jobs.outputs.evals }}
@@ -39,39 +33,11 @@ jobs:
       - id: jobs
         run: scripts/ci-jobs.sh "$BASE" HEAD >> "$GITHUB_OUTPUT"
 
-  # The workspace's lints, build and tests, and `atelier check` on this
-  # repository's records. Linux only: macOS is not supported (see README.md).
-  test:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      # The toolchain and components come from rust-toolchain.toml.
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          build-warnings: warn
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-      # Tests create repositories and commits.
-      - run: |
-          git config --global user.name "Atelier CI"
-          git config --global user.email "ci@atelier.invalid"
-      - run: cargo fmt -- --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo build --locked --all-targets
-      - name: atelier check
-        run: target/debug/atelier check
-      - run: cargo nextest run --locked
-
-  # The TypeScript reader in ts/ (mission atelier-lbf7): a frozen Bun
-  # install, the type check, its tests and the compiled executable, from a
-  # fresh checkout. Its parity test compares the reader with the Rust
-  # `atelier` built from this commit on synthetic repositories, so a change
-  # to the crates runs it too; scripts/ci-jobs.sh names its paths.
+  # The TypeScript implementation in ts/: a frozen Bun install, the type
+  # check, its tests, the Desk service's guard controls, the compiled
+  # executables and `atelier check` on this repository's records, from a
+  # fresh checkout; then Pi's extension's tests. Its parity test reads the
+  # Rust baseline's recorded answers (ts/parity/README.md).
   ts:
     needs: changes
     if: needs.changes.outputs.ts == 'true'
@@ -82,46 +48,16 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: ts/.bun-version
-      - uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          build-warnings: warn
       # The tests make repositories and commits.
       - run: |
           git config --global user.name "Atelier CI"
           git config --global user.email "ci@atelier.invalid"
-      - run: cargo build --locked -p atelier-cli
-      # The baseline binary, for comparing the reader with it on real
-      # repositories outside CI (ts/scripts/compare.ts).
-      - uses: actions/upload-artifact@v7
-        with:
-          name: atelier-baseline
-          path: target/debug/atelier
-          retention-days: 7
       - run: bun install --frozen-lockfile
         working-directory: ts
       - run: bun run typecheck
         working-directory: ts
-      # Temporary (atelier-zsqd): records the Rust baseline's answers and the
-      # suite's results with it, before the Rust workspace is removed.
-      - name: Record the Rust baseline
+      - run: bun test
         working-directory: ts
-        env:
-          RUST_ATELIER: ${{ github.workspace }}/target/debug/atelier
-        run: |
-          rec="$RUNNER_TEMP/record"
-          mkdir -p "$rec" "$RUNNER_TEMP/rust"
-          ln -s "$PWD/scripts/rust-baseline.ts" "$RUNNER_TEMP/rust/atelier"
-          export ATELIER_BASELINE="$RUNNER_TEMP/rust/atelier"
-          "$RUST_ATELIER" --version > "$rec/version.txt"
-          git rev-parse HEAD > "$rec/commit.txt"
-          RUST_ATELIER_LOG="$rec/fixture.jsonl" bun test packages/core/test/baseline.test.ts
-          RUST_ATELIER_LOG="$rec/all.jsonl" bun test --reporter=junit --reporter-outfile="$rec/junit.xml"
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: rust-baseline-record
-          path: ${{ runner.temp }}/record
-          retention-days: 30
       # Each guard of the Desk service makes a test fail when removed.
       - run: bun test/controls.ts
         working-directory: ts/packages/desk
@@ -140,7 +76,7 @@ jobs:
   # Negative controls for delivery (ts/packages/delivery/test/controls.ts):
   # each guard of setup, prune, the merge's cleanup and publish is removed in
   # turn, and only the test files that cover it run, which must fail. Its
-  # own job, beside ts, so neither nears its time limit; it builds no Rust.
+  # own job, beside ts, so neither nears its time limit.
   controls:
     needs: changes
     if: needs.changes.outputs.ts == 'true'
@@ -165,7 +101,7 @@ jobs:
   # Agent Factory's eval fixtures and harness tests
   # (evals/agent-factory/test.sh) against the atelier built from this
   # commit: each scenario's setup and grader walks, with no model called, on
-  # the runner's own python3. Runs only when evals/ or CI config changes.
+  # the runner's own python3. Runs when evals/, ts/ or CI config changes.
   evals:
     needs: changes
     if: needs.changes.outputs.evals == 'true'
@@ -197,7 +133,7 @@ jobs:
       - run: evals/agent-factory/test.sh ts/dist/atelier
 
   # The Desk's app (desk/): typecheck, Vitest, the build, then Playwright on
-  # the built app with the API answered from fixtures. It builds no Rust.
+  # the built app with the API answered from fixtures.
   desk:
     needs: changes
     if: needs.changes.outputs.desk == 'true'
@@ -228,7 +164,7 @@ jobs:
   # ts/dist/atelier-desk) and the Desk's app, both built from this commit,
   # serving a repository the tests write. A change to the Desk that breaks
   # the extension fails here. Its release script's test runs here too, since
-  # that test builds the extension's bundle. It builds no Rust.
+  # that test builds the extension's bundle.
   extension:
     needs: changes
     if: needs.changes.outputs.extension == 'true'

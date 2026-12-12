@@ -12,6 +12,12 @@ core in `crates/` gives it, or that none does yet. The decisions are in
 [the design record](../design.md#decisions); what the Desk is
 for is in [its product intent](../product/desk.md).
 
+The Rust server and core this page names were removed from `master` on
+2026-12-12 (atelier-zsqd); Git history keeps them at 694df136d. The service
+that serves this API now is the Bun `atelier-desk` built from `ts/`
+([below](#running-the-server)), and the Rust paths here say where each
+answer was first defined.
+
 ## Verdict
 
 The core can feed every page. Nothing in the strategy's Design has to
@@ -80,16 +86,16 @@ blocking task that uses them.
 
 ## Running the server
 
-The crate is `crates/atelier-desk`, and its binary is `atelier-desk`. It
-is not part of the tracker's release: its manifest sets
-`[package.metadata.dist] dist = false`, and no other crate depends on it,
-which its `dependencies` test checks.
+The service is `ts/packages/desk`, and its binary is `atelier-desk`, built
+with the tracker by `ts/scripts/build.ts` (the Rust crate
+`crates/atelier-desk` was its first implementation, and Git history keeps
+it).
 
 It takes one argument, the configuration file:
 
 ```console
-$ cd next && cargo build -p atelier-desk
-$ target/debug/atelier-desk --config ~/.config/atelier-desk/config.toml
+$ cd ts && bun scripts/build.ts atelier-desk
+$ dist/atelier-desk --config ~/.config/atelier-desk/config.toml
 atelier-desk: built from 66af635eef253e133ab4630aba02285b943431f6, serving on http://127.0.0.1:3780
 ```
 
@@ -241,7 +247,7 @@ loopback with the commit it was built from. It refuses a checkout with
 changes not committed, since the commit it reports would not mark them.
 Since atelier-43ls it installs the TypeScript service below in place of the
 Rust one. To go back, run `install.sh` from a checkout of a commit before
-that change, which builds the Rust server with Cargo.
+that change, such as 694df136d, which builds the Rust server.
 
 ### Update
 
@@ -286,7 +292,8 @@ run it, which configuration keys it reads and which it ignores for now,
 how it keeps a request's values off command lines, and where its answers
 differ from this server's. Like this server, it acts as the configured
 `caller` with no sign-in, and it reads records from commits, never from a
-working tree. The Rust server stays installed until atelier-k2if.
+working tree. The Rust server stays installed on the hosts until a human
+installs this one (atelier-en75).
 
 ## The app
 

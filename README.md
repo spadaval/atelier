@@ -332,8 +332,8 @@ work pushed from another machine shows up too.
   <img alt="The Desk's In motion page: missions in progress with their lead threads, and started items with the thread that holds each" src="docs/images/desk-in-motion-light.png">
 </picture>
 
-It is a Rust server, `atelier-desk`, that links the tracker's own core, and
-a React app in [`desk/`](desk/README.md). What it is for is in its [product
+It is a Bun server, `atelier-desk`, built from `ts/` on the tracker's own
+core, and a React app in [`desk/`](desk/README.md). What it is for is in its [product
 intent](docs/product/desk.md), and its API in
 [docs/architecture/desk.md](docs/architecture/desk.md).
 
@@ -424,8 +424,8 @@ arm64, as `atelier-<version>-<os>-<arch>.tar.gz` with a SHA-256 checksum, on
 [changelog](CHANGELOG.md) says what each changed.
 
 Until the cutover (mission atelier-lbf7) the hosts run the Rust tool,
-0.10.0, built from `crates/` with `cargo install --path crates/atelier-cli
---locked` or installed from its release:
+0.10.0, installed from its release. Its source is no longer on `master`;
+`docs/design.md` says where Git history keeps it.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/spadaval/atelier/releases/download/v0.10.0/atelier-cli-installer.sh | sh
@@ -448,7 +448,7 @@ base_branch = "main"
 # Optional: commands `merge` runs on the merged tree. `paths` limits one to
 # changes that touch them; `components = true` adds each part's own.
 [[merge_check]]
-run = "cargo fmt -- --check"
+run = "npm test"
 
 # Optional: have GitHub make the merges. This needs `gh`, signed in.
 [forge]
@@ -488,10 +488,7 @@ commands and the records change when its one user needs them to.
 
 | Path | What it is |
 | --- | --- |
-| [`ts/`](ts/README.md) | The replacement in TypeScript and Bun, built as `atelier` and `atelier-desk` |
-| [`crates/atelier-core`](crates/atelier-core) | The tracker: records, the lifecycle, Git and the forge |
-| [`crates/atelier-cli`](crates/atelier-cli) | The Rust `atelier` command, installed on hosts until the cutover |
-| [`crates/atelier-desk`](crates/atelier-desk) | The Rust Desk server, replaced by `ts/`'s `atelier-desk` |
+| [`ts/`](ts/README.md) | Atelier in TypeScript and Bun, built as `atelier` and `atelier-desk` |
 | [`desk/`](desk/README.md) | The Desk's web app |
 | [`t3-extension/`](t3-extension/README.md) | The T3 Code extension |
 | [`skills/agent-factory/`](skills/agent-factory) | The skill |

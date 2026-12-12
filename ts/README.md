@@ -65,7 +65,7 @@ From `ts/`:
 ```sh
 bun install --frozen-lockfile
 bun run typecheck
-bun test                 # set ATELIER_BASELINE=<atelier binary> to also compare with it
+bun test                 # set ATELIER_BASELINE=<a Rust atelier> to compare with it live (parity/README.md)
 bun run build            # dist/atelier and dist/atelier-desk, standalone executables
 bun packages/cli/src/main.ts status --repo ..
 ```
@@ -205,14 +205,21 @@ bun scripts/history.ts <repo>...
 bun scripts/replay.ts <repo>...   # exit 1 if any control is not refused as intended
 ```
 
-CI's `ts` job runs the install, type check, tests (with the Rust `atelier` built
-from the same commit as the baseline), the build, and `check` on this
-repository's records. It uploads that baseline binary as the `atelier-baseline`
-artifact. `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/`
-reads from outside it (`skills/agent-factory/`, `desk/src/api/`,
-`pi-extension/`), the Rust crates and workspace files its parity test builds,
-`.atelier/config.toml`, the CI workflow or that script. `ts/atelier-component.toml`
-names the same paths in its `watch`.
+CI's `ts` job runs the install, type check, tests, the Desk service's guard
+controls, the build, and `check` on this repository's records.
+`scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/` reads
+from outside it (`skills/agent-factory/`, `desk/src/api/`, `pi-extension/`,
+every `atelier-component.toml` and `scripts/ci-jobs.test.sh`),
+`.atelier/config.toml`, the CI workflow or that script.
+`ts/atelier-component.toml` names the same paths in its `watch`.
+
+The Rust `atelier` these comparisons were made against is no longer built
+here (atelier-zsqd). `compare.ts` and the tests that read `ATELIER_BASELINE`
+still take any Rust binary, such as a host's installed 0.10.0 or one built
+from history; CI sets none, and `test/baseline.test.ts` in `packages/core`
+reads the Rust tool's recorded answers instead.
+[`parity/README.md`](parity/README.md) records what every comparison
+showed, and which tests no longer run against Rust.
 
 This repository's root merge checks (`.atelier/config.toml`) include two for
 `ts/`: `bun install --frozen-lockfile` with `bun.lock` present, and the same
@@ -1017,7 +1024,7 @@ section is the contract. `select(git, policy, baseTip, merged, changed)` in
   With nothing selected no checkout is made.
 
 `test/components.test.ts` ports the Rust unit and selection tests and pins
-globset's matching; where CI sets `ATELIER_BASELINE`, it also compares
+globset's matching; where `ATELIER_BASELINE` names a Rust `atelier`, it also compares
 `select` with the Rust `atelier affected <base> <head>` for 22 globs over 22
 paths and for edits, moves, deletions, renames, setups and a configuration
 change. `test/scoped-checks.test.ts` ports `scoped_checks.rs` through

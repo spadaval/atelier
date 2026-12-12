@@ -7,6 +7,11 @@ everything back. The protocol is the Transition section of the
 come: another host adopting ([below](#another-host-adopts)), then deleting
 this directory. Read this page first on the day.
 
+The kit builds and installs the Rust tool from the checkout it runs in.
+`master` no longer holds that tool's source (atelier-zsqd), so run the kit
+from a checkout of 694df136d, or of another commit that still holds
+`crates/`, and read "master" below as that commit.
+
 | File | What it is |
 | --- | --- |
 | `cutover.sh` | The runbook: `preflight`, the cutover, and `adopt` for another host |

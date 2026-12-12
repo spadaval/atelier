@@ -2,11 +2,8 @@ schema_version = 3
 slug = "atelier"
 base_branch = "master"
 
-# The Cargo merge checks (`cargo fmt -- --check` and `cargo metadata
-# --locked`) were dropped here, in a merge of their own (atelier-nuag), so the
-# merge that removes the Rust workspace (atelier-zsqd) does not run checks
-# that fail on a tree with no Cargo.toml. Until then CI's Rust job still runs
-# `cargo fmt -- --check` and builds with --locked on every change to Rust.
+# The Cargo merge checks were dropped in a merge of their own (atelier-nuag),
+# before the Rust workspace was removed (atelier-zsqd).
 
 # The TypeScript replacement in ts/ (mission atelier-lbf7): its lockfile
 # agrees with its manifests, and it typechecks. Each installs from ts/bun.lock

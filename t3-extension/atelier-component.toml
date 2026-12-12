@@ -5,7 +5,7 @@ lifecycle = "production"
 # Its tests run against the Bun Desk service in ts/packages/desk, which
 # serves ts/packages/core's views and is built by ts/scripts/build.ts, and
 # the Desk's app, both built from the same commit, and test its release
-# script. They build no Rust.
+# script.
 watch = [
     "desk/**",
     "scripts/t3-extension-release*",
