@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kw1a
 title: Give gardeners history and change analysis with evidence they can inspect
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -86,4 +86,3 @@ Run in `ts/`: `bun run typecheck` passes, and `bun test` gives 183 pass, 1 skip,
 ### Questions
 
 - None that blocked the work. One for the lead: should `ts/` get a component descriptor (with `atelier-oz72`/atelier-2463), so this report and diff-scoped checks name it? For now, every change under `ts/` falls in the 93 items under `(no component)`, beside `docs/` and other undescribed paths.
-
