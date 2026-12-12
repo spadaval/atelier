@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9i5w
 title: Read real Atelier work and orient a thread from one typed TypeScript model
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A966b00be-31b9-48a4-a051-2265a912e027%3Adelegate-task%3A38cecab5-3178-486f-8355-d594a23c3e33
 ready: null
 trivial: null
 caused_by: null
