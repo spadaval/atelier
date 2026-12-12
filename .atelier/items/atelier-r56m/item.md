@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-r56m
 title: Answer a needs-human question from the Desk through a core answer operation
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-c63p
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad2dbbbfe-41c7-4096-ba46-67aaade81e9b%3Adelegate-task%3A648e30b7-769b-4d32-87e7-71ced95a2a36
 ready: null
 trivial: null
 caused_by: null
