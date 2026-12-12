@@ -103,6 +103,8 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
     ("ts-cli", &[TS], &[]),
     ("ts-readme", &[TS], &[]),
     ("pi-extension", &[TS], &[]),
+    ("ts-descriptor", &[CLI, TS], &[]),
+    ("desk-descriptor", &[CLI, DESK, EXTENSION], &[]),
     ("eval-scenario", &[EVALS], &[]),
     ("skill-reference", &[EVALS, TS], &[]),
 ];

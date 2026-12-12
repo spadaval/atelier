@@ -45,7 +45,7 @@ A merge in this repository now also installs `ts/` from its lockfile and typeche
   - what `ts/` reads from outside it: `skills/agent-factory/`, `desk/src/api/` (its typecheck imports the Desk's API types) and `pi-extension/`;
   - what its parity test builds: `crates/`, `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml`;
   - `.atelier/config.toml`, the CI workflow and the script itself.
-  The `rust` job no longer runs for `ts/` or `pi-extension/`, which no Rust reads (grep of `crates/`). It still runs for every path it ran for before. `.github/workflows/ci.yml` gates the `ts` job on the new output.
+  The `rust` job no longer runs for `ts/` or `pi-extension/`, except for a component descriptor, `atelier-component.toml`, which `dogfood_components.rs` reads wherever it is. No other Rust reads those two directories (grep of `crates/`). The `rust` job still runs for every path it ran for before, and now also for the descriptors in `desk/`, `t3-extension/` and `evals/agent-factory/`, which it skipped before although that test reads them. `.github/workflows/ci.yml` gates the `ts` job on the new output.
 - `ts/atelier-component.toml` (`atelier-ts`, production) watches the same paths. It has no merge checks of its own, because the root checks already cover `ts/` on every merge.
 - `crates/atelier-cli/tests/dogfood_components.rs` reads five job columns and lists `atelier-ts` in every case it touches. Two new `CI_ITSELF` differences cover the `ts` job on the workflow and the script. The four `TS_RIDES_RUST` differences are gone, because CI's `rust` and the components now agree on `ts/`.
 - AGENTS.md and `ts/README.md` describe the route, the checks, the seventh descriptor and the removal order.
@@ -53,7 +53,7 @@ A merge in this repository now also installs `ts/` from its lockfile and typeche
 ### Evidence
 
 - Locally in `ts/`: `bun run typecheck` passes. `bun test` gives 299 pass, 1 skip, 0 fail (without `ATELIER_BASELINE`).
-- `scripts/ci-jobs.test.sh`: 48 cases ok, with new `ts-readme` and `pi-extension` cases and a `ts` column on every case. `cargo fmt -- --check` passes. `atelier check` passes.
+- `scripts/ci-jobs.test.sh`: 50 cases ok, with new `ts-readme`, `pi-extension`, `ts-descriptor` and `desk-descriptor` cases and a `ts` column on every case. `cargo fmt -- --check` passes. `atelier check` passes.
 - `dogfood_components.rs` was not run here, because this host does not build Rust. I worked out each case from the descriptors' globs, and CI on the pull request runs it.
 - `ts/packages/delivery/test/repository-checks.test.ts` copies this checkout's `ts/`, `desk/src/api/` and `skills/agent-factory/` (as Git lists them, uncommitted edits included) into a scratch repository. It runs the configured Bun checks through delivery's `runChecks`, on a detached checkout with no `node_modules`:
   - both pass on the copy;

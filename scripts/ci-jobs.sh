@@ -14,7 +14,10 @@
 # records and their artifacts), Markdown outside crates/, the Desk's app
 # desk/, the T3 Code extension t3-extension/, the evals in evals/, the
 # TypeScript replacement ts/ and Pi's extension pi-extension/, which no Rust
-# reads.
+# reads but for their component descriptors.
+# It does read every atelier-component.toml, wherever it is:
+# crates/atelier-cli/tests/dogfood_components.rs compares each with this
+# script.
 # It does read desk/src/api/, the app's types generated from atelier-desk's,
 # which a test there compares.
 #
@@ -79,7 +82,7 @@ needs_evals() {
 
 needs_rust() {
   case $1 in
-    desk/src/api/*) return 0 ;;
+    desk/src/api/* | atelier-component.toml | */atelier-component.toml) return 0 ;;
     .atelier/items/* | .atelier/missions/* | .atelier/runtime/* | desk/* | t3-extension/* | evals/* | ts/* | pi-extension/*) return 1 ;;
     crates/*) return 0 ;;
     *.md) return 1 ;;

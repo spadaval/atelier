@@ -90,6 +90,8 @@ expect false false true false true ts-lockfile ts/bun.lock
 expect false false false false true ts-cli ts/packages/cli/src/main.ts
 expect false false false false true ts-readme ts/README.md
 expect false false false false true pi-extension pi-extension/test.mjs
+expect true false false false true ts-descriptor ts/atelier-component.toml
+expect true true true false false desk-descriptor desk/atelier-component.toml
 expect false false false true false eval-scenario evals/agent-factory/scenarios/x/setup.sh evals/agent-factory/README.md
 expect false false false false true skill-reference skills/agent-factory/roles/implementer.md
 
