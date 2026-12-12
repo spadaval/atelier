@@ -43,4 +43,12 @@ yet (atelier-7w9s), and would be told the old model.
 
 `scripts/cutover/agents/`, `rehearse.sh` and the kit's README where it
 describes them. Not the report of stale files in a converted repository,
-which is atelier-52g7. Nothing under `crates/`.
+which is atelier-52g7. Nothing in the tool itself.
+
+Since atelier-zsqd, master holds no `crates/`. The kit still builds and
+installs the Rust tool (`common.sh`, `rehearse.sh`, and
+`agents/atelier.md`'s `cargo install --path crates/atelier-cli`), and its
+README says to run it from a checkout of 694df136d. Whether the documents
+this item rewrites describe the Rust 0.10.0 commands a converted host
+runs, or the Bun tool's, follows from which tool the kit installs, and
+atelier-k2if decides that; read its result first.

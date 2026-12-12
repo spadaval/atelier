@@ -42,5 +42,9 @@ keep it to the four changes the human agreed.
 
 ## Scope
 
-`atelier merge`'s refusals, in `crates/` and their tests. Not whether an
+`atelier merge`'s refusals in the Bun tool: `ts/packages/core/src/changes.ts`
+(its `started elsewhere` refusal already names the other item, but not as
+the cause or with this fix), `ts/packages/delivery/src/merge.ts`, and
+`ts/packages/delivery/test/merge.test.ts`. Whether the other refusals the
+logs show still fire beside it in the Bun tool is not checked yet. Not whether an
 item may build on another's unmerged branch.

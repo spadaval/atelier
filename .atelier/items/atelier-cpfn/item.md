@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-cpfn
 title: atelier merge fails with a bare 'invalid utf-8 sequence' when the branch holds a file name that is not UTF-8
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -28,3 +28,7 @@ created_at: 2026-12-09T00:59:34.581765922Z
 
 In: `crates/atelier-core/src/git.rs`, the callers in `crates/atelier-cli/src/merge.rs` and `crates/atelier-core/src/repo.rs`, and their tests.
 Out: changing glob matching to bytes (declined by the lead for `atelier-wtdg`).
+
+## Report
+
+Dropped: Done in the Bun tool: Git.changedPaths in ts/packages/core/src/git.ts escapes a name that is not UTF-8 instead of failing, and ts/packages/delivery/test/merge.test.ts and ts/packages/core/test/reader.test.ts cover the merge and the read.

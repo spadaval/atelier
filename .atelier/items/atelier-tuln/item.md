@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-tuln
 title: atelier log loses an item's merge line when the base held no record before the merge
-status: draft
+status: dropped
 mission: null
 labels:
 - bug
@@ -36,3 +36,7 @@ start --new "<title>"`, `atelier merge --trivial "<why>"`, `atelier log`.
 ## Scope
 
 In: `crates/atelier-core/src/log.rs` and its tests.
+
+## Report
+
+Dropped: Obsolete in the Bun tool: atelier log (history in ts/packages/core/src/rulings.ts) lists the commits that changed records with --full-history and has no walker and no per-item merge lines.

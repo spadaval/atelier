@@ -42,4 +42,4 @@ Out: branch protection on any GitHub repository; the work host itself; any open 
 
 ## Context
 
-Memory of this repository: one binary serves all repositories, so a format change needs the old form read (atelier-2vdq does this), and a change the old binary cannot read is merged before `cargo install`. `scripts/ci-jobs.sh` holds atelier's own fast path for records.
+Memory of this repository: one binary serves all repositories, so a format change needs the old form read (atelier-2vdq does this), and a change the old binary cannot read is merged before the new one is installed (the Rust tool by `cargo install` from a commit at or before 694df136d, the Bun tool by `bun scripts/install.ts` from `ts/`). `scripts/ci-jobs.sh` holds atelier's own fast path for records.

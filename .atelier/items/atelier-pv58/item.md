@@ -42,3 +42,7 @@ waits for the human to send someone there.
 astromech's `.github/workflows/atelier.yml`, changed by astromech's own
 process. Move the pin in the same pull request as the first open record,
 or before it. Nothing in this repository.
+
+## After the cutover (2026-12-12)
+
+Facts for whoever decides this; nothing here is decided. astromech's workflow installs Atelier with `cargo install --git` at `ATELIER_REV`. Since atelier-zsqd, `master` holds no Rust source, so a pin to a `master` commit after 694df136d (the last commit with `crates/`) has nothing for `cargo install` to build. A pin that keeps the Rust install must lie between `3066eb0ba` and 694df136d, which holds `3066eb0ba`; a later pin needs the workflow changed to install the Bun tool from `ts/` (`bun scripts/install.ts`). The Done when line's "at or after `3066eb0ba`" should read with that limit.
