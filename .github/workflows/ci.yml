@@ -101,10 +101,27 @@ jobs:
         working-directory: ts
       - run: bun run typecheck
         working-directory: ts
-      - run: bun test
+      # Temporary (atelier-zsqd): records the Rust baseline's answers and the
+      # suite's results with it, before the Rust workspace is removed.
+      - name: Record the Rust baseline
         working-directory: ts
         env:
-          ATELIER_BASELINE: ${{ github.workspace }}/target/debug/atelier
+          RUST_ATELIER: ${{ github.workspace }}/target/debug/atelier
+        run: |
+          rec="$RUNNER_TEMP/record"
+          mkdir -p "$rec" "$RUNNER_TEMP/rust"
+          ln -s "$PWD/scripts/rust-baseline.ts" "$RUNNER_TEMP/rust/atelier"
+          export ATELIER_BASELINE="$RUNNER_TEMP/rust/atelier"
+          "$RUST_ATELIER" --version > "$rec/version.txt"
+          git rev-parse HEAD > "$rec/commit.txt"
+          RUST_ATELIER_LOG="$rec/fixture.jsonl" bun test packages/core/test/baseline.test.ts
+          RUST_ATELIER_LOG="$rec/all.jsonl" bun test --reporter=junit --reporter-outfile="$rec/junit.xml"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: rust-baseline-record
+          path: ${{ runner.temp }}/record
+          retention-days: 30
       # Each guard of the Desk service makes a test fail when removed.
       - run: bun test/controls.ts
         working-directory: ts/packages/desk
