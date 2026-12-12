@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-zsqd
 title: Remove the Rust workspace and its CI, keeping the recorded parity evidence readable
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -13,7 +13,8 @@ blocked_by:
 - atelier-b5ms
 - atelier-gfm4
 - atelier-nuag
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa3fc072a-0f3f-4efe-84e2-a200a09a3c0f%3Adelegate-task%3A769b63c5-9e84-4286-86ad-0d2cb549588d
 ready: null
 trivial: null
 caused_by: null
