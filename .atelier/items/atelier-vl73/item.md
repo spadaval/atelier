@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-vl73
 title: Make the shared model say what can happen next, how work ended and who owns a branch, so clients stop re-deriving it
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-6tem
 - atelier-xzg8
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A3ecfc50f-7c6f-4e96-b45e-11041144400e%3Adelegate-task%3A3bda3fe8-74a7-4d7e-9755-6b107ad6e6f3
 ready: null
 trivial: null
 caused_by: null
