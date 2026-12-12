@@ -49,7 +49,7 @@ test("a staged record that does not read is refused, whatever the reason given",
   try {
     f.item("t-b", { priority: "urgent" })
     f.git("add", "-A")
-    for (const env of [{}, { ATELIER_SKIP: "on purpose" }]) {
+    for (const env of [{}, { ATELIER_SKIP: "on purpose" }] as Record<string, string>[]) {
       const r = await hook(env)
       expect(r.code).toBe(1)
       expect(r.out).toContain("These staged records do not read:")

@@ -15,8 +15,12 @@ import {
   type Policy,
   type Problem,
   type Selection,
+  type Component,
   basePolicy,
   catalogAt,
+  descriptorPath,
+  isDescriptor,
+  resolvePath,
   catalogInCheckout,
   catalogInIndex,
   forecast,
@@ -220,4 +224,79 @@ export function affectedText(a: Affected): string {
   for (const g of s.gone) out.push(`Not run: component ${g.name}'s ${g.checks} merge ${noun(g.checks)}, since the merged tree no longer holds component ${g.name} at ${g.descriptor}`)
   out.push(`Merge checks: ${ran.length} run, ${s.skipped.length} skipped, of ${ran.length + s.skipped.length} configured`)
   return out.join("\n")
+}
+
+// ------------------------------------------------------------ review standards
+
+/**
+ * The review brief's section on the components an item's change touches,
+ * as the Rust tool's `review` printed it (output.rs, `component_standards`):
+ * each one's lifecycle, guidance and documents, the base's copy where the
+ * base has it and the branch's where the branch adds it, then the review
+ * policy the branch edits and descriptors that do not validate. Nothing
+ * where the base does not set `components = true`, or the change touches
+ * and edits none. The Rust tool also said when the branch moved a
+ * component's directory; this one lists it under the base's.
+ */
+export function reviewStandards(git: Git, baseTip: string, head: string): Effect.Effect<string, GitError> {
+  return Effect.gen(function* () {
+    const policy = yield* basePolicy(git, baseTip)
+    if ("unreadable" in policy || !policy.components) return ""
+    const fork = (yield* git.text(["merge-base", baseTip, head])).trim()
+    const listed = (args: string[]) => git.text(["diff", "--name-only", "-z", "--no-renames", ...args, `${fork}..${head}`, "--"]).pipe(Effect.map((t) => t.split("\0").filter(Boolean)))
+    const changed = yield* listed([])
+    const created = new Set(yield* listed(["--diff-filter=A"]))
+    const base = yield* catalogAt(git, baseTip)
+    const branch = yield* catalogAt(git, head)
+    const out: string[] = []
+    const touched: { component: Component; at: string; added: boolean }[] = []
+    if (base instanceof Catalog) {
+      for (const component of base.touched(changed)) touched.push({ component, at: baseTip, added: false })
+      if (branch instanceof Catalog)
+        for (const component of branch.touched(changed)) if (!base.get(component.descriptor.name)) touched.push({ component, at: head, added: true })
+    }
+    if (touched.length) {
+      out.push(
+        "",
+        `Component standards: this change touches ${touched.length === 1 ? "a component" : `${touched.length} components`}, and each sets how a change to it is reviewed. Weigh each one's lifecycle and guidance, and read its documents, as you size the change's risk: they may ask for more scrutiny, such as a threat model, or for less. They add no rule your verdict must pass.`,
+      )
+      for (const { component, at, added } of touched) out.push(...standardLines(component, at, added))
+    }
+    if (base instanceof Catalog) {
+      const policyFiles = new Set(base.components.flatMap((c) => [descriptorPath(c), ...(c.descriptor.review?.docs ?? []).map((d) => resolvePath(c.dir, d)).filter((d): d is string => typeof d === "string")]))
+      const edited = changed.filter((p) => !created.has(p) && (policyFiles.has(p) || isDescriptor(p)))
+      if (edited.length)
+        out.push(
+          "",
+          `This branch edits review policy: ${edited.join(", ")}. The standards shown above for components the base already has are the base's, and these edits do not change them. Review the edits as part of the change, since they change how later work is reviewed and checked.`,
+        )
+    }
+    for (const [commit, found] of [[baseTip, base], [head, branch]] as const) {
+      if (found instanceof Catalog || (commit === head && !(base instanceof Catalog))) continue
+      const left = commit === baseTip ? "at the base's tip, do not validate, so whose standards hold cannot be told and no component is listed here" : "under review, do not validate, so only the base's components that this change's paths touch are listed here"
+      out.push("", `The component descriptors at commit ${commit.slice(0, 12)}, ${left}:`, ...found.map((p) => `  ${problemLine(p)}`), "The review can go on without them; `atelier check` names the same problems, and `atelier merge` refuses them.")
+    }
+    return out.join("\n")
+  })
+}
+
+const LIFECYCLE: Readonly<Record<string, string>> = {
+  production: ": production.",
+  experimental: ": experimental. Judge whether it works; leave findings on hardening, polish or scale out unless its guidance asks for them or the work would come out wrong without them.",
+  deprecated: ": deprecated. It is being retired: a change should keep what still depends on it working, and one that extends it should say why.",
+}
+
+function standardLines(component: Component, at: string, added: boolean): string[] {
+  const d = component.descriptor
+  const out = [`- ${d.name}, in ${component.dir}/${d.lifecycle ? LIFECYCLE[d.lifecycle] : "."}`]
+  if (d.review?.guidance) out.push(`  Guidance: ${d.review.guidance.trim()}`)
+  const docs = (d.review?.docs ?? []).map((doc) => resolvePath(component.dir, doc)).filter((doc): doc is string => typeof doc === "string")
+  if (!docs.length) return out
+  out.push(
+    added
+      ? "  This branch adds it, so its documents are the branch's, at the commit under review:"
+      : "  Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:",
+  )
+  for (const doc of docs) out.push(`    git show ${at.slice(0, 12)}:${doc}`)
+  return out
 }
