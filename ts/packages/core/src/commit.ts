@@ -1,0 +1,156 @@
+// Committing a record change to a branch. The commit is built from the
+// branch's tip in a private index, so the caller's checkout is never the
+// source of truth, and the branch moves by compare-and-swap: from the tip the
+// operation read, or from nothing when it creates the branch. A second
+// thread that read the same tip, or claims the same branch, is refused and
+// nothing it wrote is lost. Pushing the branch is not done here; the
+// delivery layer (atelier-2463) does that with the commit this returns.
+import { Data, Effect } from "effect"
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, mkdirSync, unlinkSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { Git, GitError } from "./git.ts"
+import { parseFindings, parseItem, parseMission, parseResponses, parsePlanResponses, parseReview, parseReviewName, RecordProblem } from "./records.ts"
+
+export interface FileChange {
+  readonly path: string
+  /** The new text, or null to delete the file. */
+  readonly text: string | null
+  /** The uncommitted text in a checkout this change was built from, such as a written Report: it is taken, not overwritten. */
+  readonly drafted?: string
+}
+
+export interface Change {
+  readonly branch: string
+  /** The tip the change was planned on; null to create the branch at `from`. */
+  readonly expected: string | null
+  /** Where a new branch starts: the base's tip. */
+  readonly from?: string
+  readonly files: readonly FileChange[]
+  readonly message: string
+}
+
+export interface Written {
+  readonly branch: string
+  readonly before: string | null
+  readonly commit: string
+  /** Worktrees that have the branch out, whose files for the change were brought up to date. */
+  readonly synced: readonly string[]
+}
+
+/** Why a write was refused; nothing was changed. */
+export class WriteRefused extends Data.TaggedError("WriteRefused")<{
+  readonly reason: "moved" | "exists" | "dirty" | "invalid"
+  readonly message: string
+}> {}
+
+const ZERO = "0".repeat(40)
+const RECORD = /^\.atelier\/(items|missions)\/([^/]+)\/(item\.md|mission\.md|reviews\/([^/]+)\.md)$/
+
+/** Refuses a record text the strict reader would not read. */
+export function validateRecord(path: string, text: string): void {
+  const m = RECORD.exec(path)
+  if (!m) return
+  try {
+    if (m[4] !== undefined) {
+      const name = parseReviewName(m[4])
+      const review = parseReview(path, text)
+      parseFindings(path, name, review.body)
+    } else if (m[3] === "item.md") {
+      const item = parseItem(path, text)
+      if (item.id !== m[2]) throw new Error(`\`${item.id}\` is not its directory's name, ${m[2]}`)
+      const bad = parseResponses(item.body).find((r) => !r.ok)
+      if (bad && !bad.ok) throw new Error(bad.message)
+    } else {
+      const mission = parseMission(path, text)
+      if (mission.id !== m[2]) throw new Error(`\`${mission.id}\` is not its directory's name, ${m[2]}`)
+      const bad = parsePlanResponses(mission.body).find((r) => !r.ok)
+      if (bad && !bad.ok) throw new Error(bad.message)
+    }
+  } catch (e) {
+    const message = e instanceof RecordProblem ? e.message : `${path}: ${e instanceof Error ? e.message : String(e)}`
+    throw new WriteRefused({ reason: "invalid", message: `the record would not read, so nothing was written: ${message}` })
+  }
+}
+
+/** Commits `change` and moves its branch, or refuses with nothing changed. */
+export function commitChange(git: Git, change: Change): Effect.Effect<Written, GitError | WriteRefused> {
+  return Effect.gen(function* () {
+    for (const f of change.files) if (f.text !== null) yield* Effect.try({ try: () => validateRecord(f.path, f.text!), catch: (e) => e as WriteRefused })
+    const parent = change.expected ?? change.from
+    if (!parent) return yield* new WriteRefused({ reason: "invalid", message: "a new branch needs a commit to start from" })
+    const ref = `refs/heads/${change.branch}`
+    // Refuse early, with the reason, before anything is built.
+    const now = yield* git.commit(ref)
+    if (change.expected === null && now) return yield* new WriteRefused({ reason: "exists", message: `branch ${change.branch} already exists, at ${now.slice(0, 12)}` })
+    if (change.expected !== null && now !== change.expected)
+      return yield* new WriteRefused({ reason: "moved", message: `branch ${change.branch} moved from ${change.expected.slice(0, 12)} to ${now ? now.slice(0, 12) : "nothing"} after it was read; read it again and repeat the command` })
+
+    const trees = yield* git.worktrees()
+    const out = trees.filter((t) => t.branch === change.branch)
+    for (const t of out) yield* refuseDirty(t.path, parent, change.files)
+
+    const scratch = mkdtempSync(join(tmpdir(), "atelier-index-"))
+    const env = { GIT_INDEX_FILE: join(scratch, "index") }
+    const commit = yield* Effect.ensuring(
+      Effect.gen(function* () {
+        yield* git.run(["read-tree", parent], undefined, env)
+        for (const f of change.files) {
+          if (f.text === null) {
+            yield* git.run(["update-index", "--force-remove", "--", f.path], undefined, env)
+            continue
+          }
+          const oid = (yield* git.text(["hash-object", "-w", "--stdin"], f.text)).trim()
+          yield* git.run(["update-index", "--add", "--cacheinfo", `100644,${oid},${f.path}`], undefined, env)
+        }
+        const tree = (yield* git.text(["write-tree"], undefined, env)).trim()
+        return (yield* git.text(["commit-tree", tree, "-p", parent, "-F", "-"], change.message.endsWith("\n") ? change.message : change.message + "\n")).trim()
+      }),
+      Effect.sync(() => rmSync(scratch, { recursive: true, force: true })),
+    )
+    const moved = yield* git.exec(["update-ref", "-m", change.message.split("\n")[0]!, ref, commit, change.expected ?? ZERO])
+    if (moved.code !== 0) {
+      const at = yield* git.commit(ref)
+      return yield* change.expected === null
+        ? new WriteRefused({ reason: "exists", message: `branch ${change.branch} was made by another thread first, at ${at?.slice(0, 12) ?? "?"}` })
+        : new WriteRefused({ reason: "moved", message: `branch ${change.branch} moved while this command ran; read it again and repeat the command` })
+    }
+    // A checkout of the branch now has the new commit as HEAD: bring the
+    // changed files and their index entries to it, leaving every other file.
+    for (const t of out) {
+      const wt = new Git(t.path)
+      for (const f of change.files) {
+        if (f.text === null) {
+          yield* wt.run(["rm", "-q", "--cached", "--ignore-unmatch", "--", f.path])
+          const full = join(t.path, f.path)
+          if (existsSync(full)) unlinkSync(full)
+        } else {
+          const full = join(t.path, f.path)
+          mkdirSync(dirname(full), { recursive: true })
+          writeFileSync(full, f.text)
+          yield* wt.run(["add", "--", f.path])
+        }
+      }
+    }
+    return { branch: change.branch, before: change.expected, commit, synced: out.map((t) => t.path) }
+  })
+}
+
+/**
+ * Refuses when a checkout of the branch has a change of its own to a file
+ * the commit writes: that change would be overwritten. A file already
+ * holding what the commit writes, such as the draft a verdict commits, is
+ * not a conflict.
+ */
+function refuseDirty(path: string, parent: string, files: readonly FileChange[]) {
+  return Effect.gen(function* () {
+    const wt = new Git(path)
+    for (const f of files) {
+      const full = join(path, f.path)
+      const disk = existsSync(full) ? readFileSync(full, "utf8") : null
+      const committed = (yield* wt.show(parent, f.path)) ?? null
+      if (disk === committed || disk === f.text || (f.drafted !== undefined && disk === f.drafted)) continue
+      return yield* new WriteRefused({ reason: "dirty", message: `${f.path} in ${path} has changes that are not committed, which this command would overwrite; commit or discard them and repeat the command` })
+    }
+  })
+}

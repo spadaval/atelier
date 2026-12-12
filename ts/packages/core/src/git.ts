@@ -27,8 +27,8 @@ export class Git {
   constructor(readonly root: string) {}
 
   /** Runs git, failing on a non-zero exit. */
-  run(args: readonly string[], input?: string): Effect.Effect<Uint8Array, GitError> {
-    return this.exec(args, input).pipe(
+  run(args: readonly string[], input?: string, env?: Readonly<Record<string, string>>): Effect.Effect<Uint8Array, GitError> {
+    return this.exec(args, input, env).pipe(
       Effect.flatMap(({ code, stdout, stderr }) =>
         code === 0
           ? Effect.succeed(stdout)
@@ -37,18 +37,18 @@ export class Git {
     )
   }
 
-  text(args: readonly string[], input?: string): Effect.Effect<string, GitError> {
-    return this.run(args, input).pipe(Effect.map((b) => decoder.decode(b)))
+  text(args: readonly string[], input?: string, env?: Readonly<Record<string, string>>): Effect.Effect<string, GitError> {
+    return this.run(args, input, env).pipe(Effect.map((b) => decoder.decode(b)))
   }
 
-  exec(args: readonly string[], input?: string) {
+  exec(args: readonly string[], input?: string, env?: Readonly<Record<string, string>>) {
     return Effect.tryPromise({
       try: async () => {
         const p = Bun.spawn(["git", "-C", this.root, ...args], {
           stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" },
+          env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...env },
         })
         const [stdout, stderr, code] = await Promise.all([
           new Response(p.stdout).bytes(),
@@ -149,5 +149,30 @@ export class Git {
       }
       return out
     })
+  }
+
+  /** Each worktree of the repository with the branch it has out, if any. */
+  worktrees(): Effect.Effect<{ readonly path: string; readonly head: string | null; readonly branch: string | null }[], GitError> {
+    return this.text(["worktree", "list", "--porcelain", "-z"]).pipe(
+      Effect.map((out) => {
+        const found: { path: string; head: string | null; branch: string | null }[] = []
+        let at: { path: string; head: string | null; branch: string | null } | undefined
+        for (const field of out.split("\0")) {
+          if (field.startsWith("worktree ")) {
+            at = { path: field.slice(9), head: null, branch: null }
+            found.push(at)
+          } else if (at && field.startsWith("HEAD ")) at.head = field.slice(5)
+          else if (at && field.startsWith("branch refs/heads/")) at.branch = field.slice("branch refs/heads/".length)
+        }
+        return found
+      }),
+    )
+  }
+
+  /** The commits of `tip` since `base`, oldest first, that change `path`. */
+  commitsTouching(base: string | null, tip: string, path: string): Effect.Effect<string[], GitError> {
+    return this.text(["log", "--format=%H", "--reverse", base ? `${base}..${tip}` : tip, "--", path]).pipe(
+      Effect.map((out) => out.split("\n").filter(Boolean)),
+    )
   }
 }

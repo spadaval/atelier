@@ -10,7 +10,7 @@ import { type Located, type RepositoryView, counted, countedMission, itemPropose
 export const NEEDS_HUMAN = "needs-human"
 export const ORIENTATION_SCHEMA = "atelier.orientation"
 /** Bumped on any change a client could notice. */
-export const ORIENTATION_VERSION = 1
+export const ORIENTATION_VERSION = 2
 
 /** Why an open item can or cannot start, in the order they are checked. */
 export type Readiness = "startable" | "needs human" | "blocked" | "mission inactive" | "proposed" | "branch exists"
@@ -127,7 +127,14 @@ export class Work {
   readonly withdrawn: readonly string[]
   private readonly statuses: ReadonlyMap<string, ItemStatus>
 
-  constructor(readonly view: RepositoryView) {
+  /**
+   * `head` holds, for an item, the conditions its branch head adds to its
+   * approval (`approvalChecks`), where they were read.
+   */
+  constructor(
+    readonly view: RepositoryView,
+    readonly head: ReadonlyMap<string, readonly Condition[]> = new Map(),
+  ) {
     this.problems = [...view.problems]
     const all = view.items.flatMap((located) => {
       const c = counted(located)
@@ -179,6 +186,7 @@ export class Work {
       mission: item.mission ? { id: item.mission, status: mission?.dir.mission.status ?? null } : null,
       lead: mission?.dir.mission.lead ?? null,
       caller,
+      ...(this.head.has(id) ? { head: this.head.get(id)! } : {}),
     }
   }
 
@@ -340,9 +348,19 @@ export class Work {
   }
 }
 
-/** The command for `action`: `start` and `review` name the item; the others act on the checkout's branch. */
+/** The executable that runs the lifecycle commands until the cutover renames it. */
+export const CLI = "atelier-next"
+
+/**
+ * The command for `action`. `start`, `review` and the verdicts name the
+ * record; `submit` acts on the checkout's branch. `merge` is still the
+ * installed tracker's until the delivery item (atelier-2463) ports it.
+ */
 export function command(action: Action, id: string): string {
-  return action === "start" || action === "take over" || action === "review" ? `atelier ${COMMAND[action]} ${id}` : `atelier ${COMMAND[action]}`
+  if (action === "merge") return "atelier merge"
+  if (action === "submit") return `${CLI} submit`
+  if (action.startsWith("verdict")) return `${CLI} ${COMMAND[action]} ${id}`
+  return `${CLI} ${COMMAND[action]} ${id}`
 }
 
 function problem(e: unknown, file: string): Problem {

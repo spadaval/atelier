@@ -1,28 +1,70 @@
 #!/usr/bin/env bun
-// atelier-next: the TypeScript reader's CLI. It reads committed records only
-// and writes nothing. Each command prints text for a person or agent, or with
-// --json the same account other clients read.
+// atelier-next: the TypeScript replacement's CLI. Each command prints text for
+// a person or agent, or with --json the same account other clients read. The
+// lifecycle commands commit their record change to the right branch and
+// push nothing; `atelier merge` stays the installed tracker's until the
+// delivery item ports it.
 import { Effect } from "effect"
 import { parseArgs } from "node:util"
 import {
+  type Answer,
+  type Condition,
+  type Done,
   type Entry,
   type MissionView,
   type Orientation,
   type RepositoryView,
+  type Session,
+  Refused,
   Work,
+  WriteRefused,
+  authorizePlan,
+  claim,
+  claimNew,
+  close,
+  file,
   identity,
+  lead,
+  mergeGate,
   openRepository,
+  openReview,
+  openSession,
+  plan,
   readable,
+  recordGoAhead,
+  respond,
+  submit,
+  verdict,
 } from "@atelier/core"
 import { render } from "./render.ts"
 
-const HELP = `atelier-next: read Atelier work from Git and say what it needs. Writes nothing.
+const HELP = `atelier-next: Atelier's work from Git, and the commands that change it.
 
-Usage:
-  atelier-next status [--thread ID]     what the caller holds and does next, and the backlog
-  atelier-next show <ID>                one item or one mission, with where it was read from
-  atelier-next list [--done]            every open (or finished) item by mission
-  atelier-next check                    records that do not read; exit 1 if any
+Reading (writes nothing):
+  status                         what the caller holds and does next, and the backlog
+  show <ID>                      one item or mission, with where it was read from
+  list [--done]                  every open (or finished) item by mission
+  check                          records that do not read; exit 1 if any
+  gate <ID>                      whether an approved item may merge, and what holds it
+  authorize <MISSION>            whether a plan is authorized, and who owes what
+
+Changing (each commits to one branch and pushes nothing):
+  plan "<title>"                 a new mission on its own branch, planned by you
+  new "<title>" [--in MISSION] [--branch B] [--blocked-by IDS] [--priority P]
+                                 an open item, filed on a branch that will merge
+  authorize <MISSION> --from WHOM --direction "<words>"
+                                 record the human's go-ahead for the plan as it stands
+  lead <MISSION> [--branch B]    lead an agreed mission (on a backlog branch)
+  start <ID> | start --new "<title>" [--in MISSION]
+                                 start an item on its branch, or take one over
+  submit [<ID>]                  send your item to review
+  review <ID>                    open this round's review of an item or a plan
+  verdict approve|conditional|changes [<ID>] [--model M]
+                                 record your verdict with the review you wrote
+  respond <FINDING> --fixed [COMMIT] | --rebutted "<fact>" | --not-built "<reason>" | --declined "<reason>" [--on ID]
+                                 answer one finding
+  close <ID> ["<result>"] [--branch B]
+                                 close an agreed mission, or an open item with its result
 
 Options:
   --repo DIR       a checkout of the repository (default: the current directory)
@@ -33,16 +75,26 @@ Options:
 
 It reads the base branch's tip, the branch named for each record, and other
 unmerged branches, local and the forge's remote-tracking ones, from commits
-only. Nothing here fetches.`
+only. Nothing here fetches or pushes.`
 
 export class UsageError extends Error {}
+
+const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close"]
+const READS = ["status", "show", "list", "check", "gate", "authorize"]
+
+/** `--fixed` with no commit after it means HEAD. */
+function normalize(argv: readonly string[]): string[] {
+  const out = [...argv]
+  for (let i = 0; i < out.length; i++) if (out[i] === "--fixed" && (i + 1 === out.length || out[i + 1]!.startsWith("-"))) out.splice(i + 1, 0, "HEAD")
+  return out
+}
 
 export function run(argv: readonly string[], env: Readonly<Record<string, string | undefined>>) {
   return Effect.gen(function* () {
     const { values, positionals } = yield* Effect.try({
       try: () =>
         parseArgs({
-          args: [...argv],
+          args: normalize(argv),
           allowPositionals: true,
           options: {
             repo: { type: "string", default: "." },
@@ -51,48 +103,188 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             json: { type: "boolean", default: false },
             done: { type: "boolean", default: false },
             help: { type: "boolean", short: "h", default: false },
+            in: { type: "string" },
+            branch: { type: "string" },
+            "blocked-by": { type: "string" },
+            priority: { type: "string" },
+            new: { type: "string" },
+            model: { type: "string" },
+            from: { type: "string" },
+            direction: { type: "string" },
+            fixed: { type: "string" },
+            rebutted: { type: "string" },
+            "not-built": { type: "string" },
+            declined: { type: "string" },
+            on: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
     })
-    const [command = "status", id, ...extra] = positionals
     if (values.help) return { out: HELP, code: 0 }
-    const known = ["status", "show", "list", "check"]
-    if (!known.includes(command) || extra.length || (command === "show") !== (id !== undefined))
-      return yield* Effect.fail(new UsageError(HELP))
+    const [command = "status", ...args] = positionals
+    if (!READS.includes(command) && !WRITES.includes(command)) return yield* Effect.fail(new UsageError(HELP))
     const caller = values.thread ?? identity(env)
     if (!readable(caller)) return yield* Effect.fail(new UsageError(`the identity \`${caller}\` cannot be named in a record: one line with no \`: \``))
-    const view: RepositoryView = yield* openRepository(values.repo, values.at === undefined ? {} : { at: values.at })
-    const work = new Work(view)
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
+    const usage = (n: number, m = n) => (args.length < n || args.length > m ? Effect.fail(new UsageError(HELP)) : Effect.void)
 
+    if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
+      const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
+      return yield* read(command, args, new Work(view), caller, values.done, print, usage)
+    }
+    const s: Session = yield* openSession(values.repo, caller)
+    if (READS.includes(command) && !(command === "authorize" && (values.from !== undefined || values.direction !== undefined))) {
+      if (command === "gate") {
+        yield* usage(1)
+        const g = mergeGate(s, args[0]!)
+        return { out: print(g, () => (g.ok ? `${args[0]} may merge from ${g.branch} at ${g.tip?.slice(0, 12)}, approved by ${g.approval}.` : `${args[0]} may not merge yet:\n${conditions(g.conditions)}`)), code: g.ok ? 0 : 1 }
+      }
+      if (command === "authorize") {
+        yield* usage(1)
+        const a = yield* authorizePlan(s, args[0]!)
+        return { out: print(a, () => render.authorization(a)), code: a.authorized ? 0 : 1 }
+      }
+      return yield* read(command, args, s.work, caller, values.done, print, usage)
+    }
+
+    const answer = (): Answer | undefined =>
+      values.fixed !== undefined
+        ? { kind: "fixed", ...(values.fixed === "HEAD" ? {} : { commit: values.fixed }) }
+        : values.rebutted !== undefined
+          ? { kind: "rebutted", fact: values.rebutted }
+          : values["not-built"] !== undefined
+            ? { kind: "not built", reason: values["not-built"] }
+            : values.declined !== undefined
+              ? { kind: "declined", reason: values.declined }
+              : undefined
+    let op: Effect.Effect<Done, unknown>
+    switch (command) {
+      case "plan":
+        yield* usage(1)
+        op = plan(s, args[0]!)
+        break
+      case "new":
+        yield* usage(1)
+        op = file(s, {
+          title: args[0]!,
+          mission: values.in ?? null,
+          ...(values.branch ? { branch: values.branch } : {}),
+          ...(values["blocked-by"] ? { blockedBy: values["blocked-by"].split(",").map((x) => x.trim()).filter(Boolean) } : {}),
+          ...(values.priority ? { priority: values.priority } : {}),
+        })
+        break
+      case "authorize":
+        yield* usage(1)
+        if (values.from === undefined || values.direction === undefined) return yield* Effect.fail(new UsageError("authorize records a go-ahead with both --from and --direction"))
+        op = recordGoAhead(s, { mission: args[0]!, from: values.from, direction: values.direction })
+        break
+      case "lead":
+        yield* usage(1)
+        op = lead(s, args[0]!, values.branch)
+        break
+      case "start":
+        if (values.new !== undefined) {
+          yield* usage(0)
+          op = claimNew(s, values.new, values.in ?? null)
+        } else {
+          yield* usage(1)
+          op = claim(s, args[0]!)
+        }
+        break
+      case "submit":
+        yield* usage(0, 1)
+        op = submit(s, args[0])
+        break
+      case "review":
+        yield* usage(1)
+        op = openReview(s, args[0]!)
+        break
+      case "verdict": {
+        yield* usage(1, 2)
+        const v = args[0]
+        if (v !== "approve" && v !== "conditional" && v !== "changes") return yield* Effect.fail(new UsageError("a verdict is approve, conditional or changes"))
+        const id = args[1] ?? heldReview(s)
+        if (!id) return yield* Effect.fail(new UsageError("you hold no open review, or several: name the item or mission after the verdict"))
+        op = verdict(s, id, v, values.model)
+        break
+      }
+      case "respond": {
+        yield* usage(1)
+        const a = answer()
+        if (!a) return yield* Effect.fail(new UsageError("respond takes one of --fixed [COMMIT], --rebutted, --not-built or --declined"))
+        op = respond(s, args[0]!, a, values.on)
+        break
+      }
+      case "close":
+        yield* usage(1, 2)
+        op = close(s, args[0]!, args[1], values.branch)
+        break
+      default:
+        return yield* Effect.fail(new UsageError(HELP))
+    }
+    const r = yield* Effect.result(op)
+    if (r._tag === "Success") {
+      const d = r.success
+      return { out: print(d, () => [d.said, d.written ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.` : "", d.task ? `Task: ${d.task}` : ""].filter(Boolean).join("\n")), code: 0 }
+    }
+    const e = r.failure
+    if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
+    if (e instanceof WriteRefused) return { out: print({ refused: command, write: e.reason, message: e.message }, () => `\`${command}\` refused; nothing changed.\n- ${e.message}`), code: 1 }
+    return yield* Effect.fail(e)
+  })
+}
+
+/** The one item or mission whose open review the caller holds. */
+function heldReview(s: Session): string | undefined {
+  const mine = [
+    ...s.work.items.filter((i) => i.dir.item.status === "in_review" && i.dir.reviews.some((r) => r.review.verdict === null && r.review.reviewers.at(-1) === s.caller)).map((i) => i.dir.item.id),
+    ...s.work.missions.filter((m) => m.dir.reviews.some((r) => r.review.verdict === null && r.review.reviewers.at(-1) === s.caller)).map((m) => m.dir.mission.id),
+  ]
+  return mine.length === 1 ? mine[0] : undefined
+}
+
+const conditions = (cs: readonly Condition[]) => cs.map((c) => `- ${c.message}${c.decision ? ` [decision: ${c.resolver}]` : ""}`).join("\n")
+
+function read(
+  command: string,
+  args: readonly string[],
+  work: Work,
+  caller: string,
+  done: boolean,
+  print: (json: unknown, text: () => string) => string,
+  usage: (n: number, m?: number) => Effect.Effect<void, UsageError>,
+) {
+  return Effect.gen(function* () {
     switch (command) {
       case "status": {
+        yield* usage(0)
         const o: Orientation = work.orient(caller)
         return { out: print(o, () => render.status(o)), code: 0 }
       }
       case "show": {
-        const item = work.entry(id!, caller)
+        yield* usage(1)
+        const id = args[0]!
+        const item = work.entry(id, caller)
         if (item) {
-          const i = work.item(id!)!
+          const i = work.item(id)!
           const reviews = i.dir.reviews.map((r) => ({ review: `${r.name.round}-${r.name.suffix}`, commit: r.review.commit, reviewers: r.review.reviewers, verdict: r.review.verdict }))
           return { out: print({ kind: "item", item, reviews, problems: work.problems }, () => render.item(item, reviews)), code: 0 }
         }
-        const mission: MissionView | undefined = work.missionView(id!, caller)
+        const mission: MissionView | undefined = work.missionView(id, caller)
         if (mission) return { out: print({ kind: "mission", mission, problems: work.problems }, () => render.mission(mission)), code: 0 }
         const bad = work.problems.filter((p) => p.file.includes(`/${id}/`))
         if (bad.length) return { out: print({ kind: "invalid", problems: bad }, () => render.problems(bad)), code: 1 }
         return yield* Effect.fail(new UsageError(`no item or mission ${id} on the base or any branch this clone has`))
       }
       case "list": {
+        yield* usage(0)
         const finished = (e: Entry) => e.status === "done" || e.status === "dropped"
-        const entries = work.items
-          .map((i) => work.entry(i.dir.item.id, caller)!)
-          .filter((e) => finished(e) === values.done)
+        const entries = work.items.map((i) => work.entry(i.dir.item.id, caller)!).filter((e) => finished(e) === done)
         const missions = work.missions.map((m) => work.summary(m.dir.mission.id)!)
         return { out: print({ items: entries, missions, problems: work.problems }, () => render.list(entries, missions)), code: 0 }
       }
       case "check": {
+        yield* usage(0)
         const problems = work.problems
         return { out: print({ problems }, () => (problems.length ? render.problems(problems) : "Every record reads.")), code: problems.length ? 1 : 0 }
       }
@@ -102,9 +294,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
 }
 
 if (import.meta.main) {
-  const result = await Effect.runPromise(
-    Effect.result(run(Bun.argv.slice(2), process.env)),
-  )
+  const result = await Effect.runPromise(Effect.result(run(Bun.argv.slice(2), process.env)))
   if (result._tag === "Success") {
     console.log(result.success.out)
     process.exitCode = result.success.code

@@ -13,7 +13,7 @@ const cli = (...args: string[]) => Effect.runPromise(run([...args, "--repo", f.d
 test("status --json is the versioned orientation for the caller", async () => {
   const { out, code } = await cli("status", "--json")
   const o = JSON.parse(out)
-  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 1, "me", 0])
+  expect([o.schema, o.version, o.caller, code]).toEqual(["atelier.orientation", 2, "me", 0])
   expect(o.held.map((e: { id: string }) => e.id)).toEqual(["t-b"])
   expect(o.startable.map((e: { id: string }) => e.id)).toEqual(["t-a"])
   expect(o.problems.length).toBe(1)
@@ -22,7 +22,7 @@ test("status --json is the versioned orientation for the caller", async () => {
 test("status text names what the caller holds and its next command", async () => {
   const { out } = await cli("status", "--thread", "me")
   expect(out).toContain("You hold:\n  t-b (building")
-  expect(out).toContain("next: atelier submit, once:")
+  expect(out).toContain("next: atelier-next submit, once:")
   expect(out).toContain("Records that do not read (1)")
 })
 
