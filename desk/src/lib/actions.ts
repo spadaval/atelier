@@ -3,12 +3,21 @@ import type { ActionResponse } from "../api/ActionResponse";
 import type { ApiError } from "../api/ApiError";
 import type { SessionRequest } from "../api/SessionRequest";
 import type { SessionResponse } from "../api/SessionResponse";
+import type { AuthorizeAction } from "./goAhead";
+
+/** What `POST /api/action` takes: the stop both services know, and the go-ahead only the TypeScript service takes. */
+export type DeskAction = ActionRequest | ({ action: "authorize" } & AuthorizeAction);
 
 /** The header the server requires on an action or a session; a page of another site cannot send it. */
 export const APP_HEADER = "x-atelier-desk";
 
 export function stopRequest(repo: string, mission: string, reason: string): ActionRequest {
   return { action: "stop", repo, id: mission, reason };
+}
+
+/** The human's go-ahead for the plan at `commit`, the commit the page showed them. */
+export function authorizeRequest(repo: string, mission: string, commit: string, direction: string): DeskAction {
+  return { action: "authorize", repo, id: mission, commit, direction };
 }
 
 export function sessionRequest(repo: string, mission: string): SessionRequest {
@@ -23,7 +32,7 @@ export function sessionRequest(repo: string, mission: string): SessionRequest {
 export type Sent<R> = { state: "idle" } | { state: "confirming" } | { state: "sending" } | { state: "answered"; response: R } | { state: "failed"; error: string };
 
 /** Sends `body` to `path` as the app, and gives back the server's result or why there is none. */
-export async function send<R>(path: "/api/action" | "/api/sessions", body: ActionRequest | SessionRequest, fetcher: typeof fetch = fetch): Promise<Sent<R>> {
+export async function send<R>(path: "/api/action" | "/api/sessions", body: DeskAction | SessionRequest, fetcher: typeof fetch = fetch): Promise<Sent<R>> {
   let response: Response;
   try {
     response = await fetcher(path, {
@@ -44,7 +53,7 @@ export async function send<R>(path: "/api/action" | "/api/sessions", body: Actio
   return { state: "answered", response: parsed as R };
 }
 
-export const action = (body: ActionRequest, fetcher?: typeof fetch) => send<ActionResponse>("/api/action", body, fetcher);
+export const action = (body: DeskAction, fetcher?: typeof fetch) => send<ActionResponse>("/api/action", body, fetcher);
 export const startSession = (body: SessionRequest, fetcher?: typeof fetch) => send<SessionResponse>("/api/sessions", body, fetcher);
 
 /** Whether a sent control has finished with nothing left to do: the action was done or the session started. */

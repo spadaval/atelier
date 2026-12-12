@@ -30,7 +30,9 @@ landing through a forge is atelier-00p7.
   See [Guidance and extensions](#guidance-and-extensions).
 - `packages/delivery` (`@atelier/delivery`): landing reviewed work
   (atelier-2463). The merge (`merge.ts`), the base's merge checks
-  (`checks.ts`), the merge lock (`lock.ts`) and pushing a branch
+  (`checks.ts`), component descriptors and which checks a merge selects
+  (`components.ts`, with globset's globs in `globs.ts`; atelier-wee0), the
+  merge lock (`lock.ts`) and pushing a branch
   (`push.ts`); a clone's hooks (`setup.ts`), its checkouts (`worktrees.ts`)
   and pruning landed work (`prune.ts`, atelier-65c9). It reads `branchChanges` and the gates from core and the
   validators from the workflow package. See [Delivery](#delivery).
@@ -529,12 +531,16 @@ it when a merge ends, killed or not:
    so only the human can pass its rules.
 3. `git merge-tree` builds the merged tree, and a conflict refuses. Every
    record of the merged tree must read.
-4. An item's branch runs the root `[[merge_check]]`s of the base's own
-   `.atelier/config.toml`, read at the base tip. A check runs when it has no
-   `paths`, when a changed path matches them, or when the configuration
-   changes. Checks run with `sh -c` from their `cwd`, in a detached checkout
-   of the merge commit inside the Git directory. A failure passes only when
-   the override's reason names the check (`passChecks`). The base's
+4. Every merge validates the merged tree's component descriptors, and an
+   item's branch runs the merge checks `select` chooses (see [Component
+   checks](#component-checks)): the root `[[merge_check]]`s of the base's
+   own `.atelier/config.toml`, read at the base tip, and with `components =
+   true` there, the checks of each component the change touches. A root
+   check runs when it has no `paths`, when a changed path matches them, or
+   when the configuration changes. Checks run with `sh -c` from their `cwd`,
+   in a detached checkout of the merge commit inside the Git directory. A
+   failure passes only when the override's reason names the check
+   (`passChecks`, read against every identity of the merge). The base's
    validators then judge the approval (`validate`), and an untrusted or
    unreadable extension refuses. Mission and backlog branches run no checks:
    their records are what is judged.
@@ -567,9 +573,86 @@ failed push leaves the submit standing and says why. Opening the pull request
 is atelier-00p7's.
 
 Not yet here: the forge's merge, CI, pull requests and `publish`
-(atelier-00p7); component-scoped checks (atelier-wee0). The merged tree's
-component descriptors are not validated
-yet, and `--trivial` is not ported.
+(atelier-00p7). `--trivial` is not ported.
+
+### Component checks
+
+A repository that sets `components = true` gets the Rust tool's diff-scoped
+component checks from `merge` (atelier-wee0); docs/product.md's Components
+section is the contract. `select(git, policy, baseTip, merged, changed)` in
+`@atelier/delivery` is the one answer, ported from
+`crates/atelier-core/src/components`:
+
+- What judges a merge comes from the base core resolves, never from the
+  branch. The `components` setting and the root checks are read from the
+  base tip's `.atelier/config.toml`, so a branch that turns components off
+  is still judged by them. A component the merged tree still holds by the
+  same name in the same directory runs the base tip's descriptor, whatever
+  the branch did to its copy, so editing a descriptor cannot relax or drop
+  the checks that judge it.
+- As in Rust, the merged tree's descriptor runs for a component the branch
+  adds, moves (keeping its name) or renames in place. A base component that
+  no component of the merged tree has the name of, deleted or renamed, runs
+  none of its checks: `Merged.gone`, `said` and the merge commit name it.
+  Whether a branch may do that is atelier-w3cd's decision, not made here.
+- The paths are `git diff --no-renames --ignore-submodules=none` between the
+  base tip and the merged tree, so a submodule pointer that `.gitmodules` or
+  local configuration hides still counts. A component is touched by a path
+  in its directory or its positive `watch` globs and in no `!` exclusion, or
+  by its own descriptor. A check runs where a touched path also matches its
+  `paths`, when it has them. A change to `.atelier/config.toml` selects every
+  check, and one to a descriptor every check of that component.
+- Every merge, records branches and `components` off included, validates
+  the merged tree's descriptors, so two branches that each add a component
+  named `ui` cannot both land. With `components` on, the base tip's must
+  validate too. A descriptor that does not parse, is not a regular file, has
+  a path that is not UTF-8, or breaks a rule (a slug name no other component
+  has, globs that compile and can match, a `cwd` and documents inside the
+  repository, documents that exist, no empty command, no check named
+  `setup`, distinct identities) is a refusal no override passes: the merged
+  tree's for the implementer, the base's for the human. Git failing is an
+  error. Neither is ever read as no components.
+- Bun's TOML reader gives `3.0` and `3` as one number, so `toml.ts` reads
+  how the top-level `schema_version` is spelled from the document's tokens
+  (quoted and escaped keys, multi-line strings, arrays and inline tables
+  skipped whole), and a float is refused as Rust refuses it.
+- Two identities that read the same on one line, across the root checks,
+  component checks and setups, refuse before any check runs.
+- On one checkout of the merge commit, the root checks run in the config's
+  order, then each component by name: its `setup` commands once, in its
+  directory, then its checks. A setup that fails stops its component's
+  checks, which are recorded as not run (`notRun`); the failure is
+  `<component>:setup` and only a reason naming that passes it. A `cwd` that
+  is missing, or leads out of the merged tree through a link, fails by name.
+  With nothing selected no checkout is made.
+
+`test/components.test.ts` ports the Rust unit and selection tests and pins
+globset's matching; where CI sets `ATELIER_BASELINE`, it also compares
+`select` with the Rust `atelier affected <base> <head>` for 22 globs over 22
+paths and for edits, moves, deletions, renames, setups and a configuration
+change. `test/scoped-checks.test.ts` ports `scoped_checks.rs` through
+`merge`.
+
+Intended differences from the Rust tool:
+
+- No descriptor cache. Rust caches each tree's components in
+  `atelier-components-cache.json` in the Git directory; here they are read
+  from Git on each merge, and that file is neither read nor written.
+- A descriptor's problem names its field (`merge_check 2`, `review`), not
+  the TOML line serde reports, and type errors are worded more plainly. The
+  unknown field, missing field, unknown variant and schema version messages
+  match.
+- A changed path whose name is not UTF-8 is matched as core names it, with
+  its bad bytes written `\xNN`, where Rust decodes them as U+FFFD. Its
+  component's directory matches in both.
+- All selected checks run before the refusal, which lists every failure;
+  Rust stops at the first failure a reason does not name.
+
+Not ported here: validating descriptors in `check` and the pre-commit hook
+(`in_checkout`, `in_index`), the forecast in `status` and `affected`, the
+review brief's component standards and the post-approval notice
+(`touch.rs`), `show`'s and `log --component`'s component lines, and the
+0.10.0 wording a policy without these extensions keeps.
 
 ### Setting up a clone and pruning landed work (atelier-65c9)
 
@@ -822,9 +905,9 @@ round, and for each path or component an item to inspect and one to compare.
 service until atelier-k2if. It serves every `GET` route of
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
 `desk/src/api/`, which its code type-checks against, with T3 Code's threads
-joined to them, and starts planning sessions (`POST /api/sessions`). It
-does not act on records yet: `POST /api/action` (the stop) is atelier-c63p's
-and atelier-femt's.
+joined to them, and starts planning sessions (`POST /api/sessions`).
+`POST /api/action` stops a mission and records the human's go-ahead for a
+proposed plan (below); publishing them to the forge is atelier-femt's.
 
 Build it and run it with the Rust service's configuration file:
 
@@ -839,8 +922,9 @@ the Rust service runs, give this one a copy of the file with another
 `listen` address. It serves until SIGINT or SIGTERM.
 
 It reads every key the Rust service reads, as it does. Of `state` it uses
-only `news.json`, which it shares the Rust service's format for; nothing
-here writes a stop's clone yet. A key neither service knows is refused.
+`news.json`, which it shares the Rust service's format for, and
+`work-next/`, its clones for the human's actions, apart from the Rust
+service's `work/`. A key neither service knows is refused.
 
 T3 Code (`[t3]`) is read as the Rust service reads it
 (`docs/architecture/desk.md`, `GET /api/threads` and `POST /api/sessions`):
@@ -868,8 +952,41 @@ file, and a commit is 40 hexadecimal digits. Only values that pass reach a
 command line: Git is given refs after `--end-of-options`, and `gh` runs
 from an argument list with no shell, no prompt and a time limit. `POST`
 routes answer only the Desk's own app (the `x-atelier-desk: 1` header, and
-an Origin, when there is one, that the Desk answers to), and are refused
-for now with 501.
+an Origin, when there is one, that the Desk answers to). Each `POST` is
+tracked from its arrival until it answers: stopping the service refuses new
+ones with 503 and waits for those, so a stop never cuts off an action
+between its commit and its push.
+
+### The human's actions
+
+`POST /api/action` (`src/act.ts`, atelier-c63p) takes a stop and a
+go-ahead. [On the TypeScript
+service](../docs/architecture/desk.md#on-the-typescript-service) gives the
+requests, the answers and what each writes. In short:
+
+- `stop` drops a mission with core's `drop`: a proposed plan on its own
+  branch, an agreed mission on `backlog/drop-<id>`, whose landing is
+  delivery's.
+- `authorize` records the human's go-ahead with core's `recordGoAhead` for
+  the plan commit the page showed, refused once the plan's branch has moved
+  past it. A proposed plan's page carries `can_authorize`, and its own plan
+  change's served standing (atelier-uzmq) carries the `head` the go-ahead
+  would be for, beside where its go-ahead stands and what it still owes.
+- Each runs in the Desk's own clone, fetched from the forge first, never in
+  a served checkout, and is published through `ForgeWrites` (`src/forge.ts`):
+  a push without force, and for a stopped plan its pull request closed.
+  `GitHubForge` has no writes until atelier-femt, so the service refuses
+  both actions, changing nothing, and the page offers neither.
+- The Desk's sessions run as core's `human`; a go-ahead names the
+  configured `caller` as whose direction it is, with no relay. No identity
+  is read from a request.
+- Actions run one at a time. A refusal changes nothing.
+
+On a single-user host, any local process that can reach the Desk on
+loopback, or run the CLI with `--thread human`, can record the human's
+go-ahead or a stop. The header and Origin checks keep out browsers and
+other sites, not local agents. Whether these need a confirmation such a
+process cannot produce is the human's decision, atelier-kmb9.
 
 A response is kept while the repository's `HEAD` and the tips of its local
 and remote-tracking branches are unchanged, with the session that read it;
@@ -895,8 +1012,13 @@ Where it differs from the Rust service on purpose:
 - A news event's `at` ends in `Z` too, and a planning thread's
   `clientRequestId` uses a high-resolution clock rather than nanoseconds
   since the epoch.
-- `can_stop` is always false; `stop_commands` still say how to stop a
-  mission by hand.
+- `can_stop` is true for an agreed mission as well as a proposed plan,
+  where the service can publish (atelier-c63p); until atelier-femt gives it
+  forge writes it is always false, and `stop_commands` still say how to
+  stop a mission by hand.
+- A refused action's answer also carries core's `conditions`, a proposed
+  plan's page `can_authorize`, and a plan change's standing the `head` its
+  go-ahead would be for; the Rust service gives none of these.
 - An item's `ready` is null, and an item review's post-approval comparison
   (`changed_since`, `comparison_conflicts`, `comparison_error`) is not
   made, since core has no such comparison yet.
@@ -934,4 +1056,5 @@ A drop's `leftBehind` reads committed changes only, not a checkout's
 uncommitted ones. A plan
 review's brief points at `git show <commit>:<path>` instead of preparing a
 blind checkout. The Desk service's actions, T3 Code threads and news
-belong to atelier-c63p, atelier-femt and atelier-78a5.
+belong to atelier-femt (publishing to the forge) and atelier-78a5;
+answering a needs-human question from the Desk is atelier-r56m's.

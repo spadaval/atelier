@@ -9,6 +9,7 @@ import { openSession } from "@atelier/core"
 import { Effect } from "effect"
 import { existsSync, statSync } from "node:fs"
 import { join, normalize, sep } from "node:path"
+import { type ActionAnswer, type ActionBody, type Acting, Malformed, authorize, parseAction, stop } from "./act.ts"
 import type * as Api from "./api.ts"
 import { type Config, repositories, repository } from "./config.ts"
 import { Fetches, originIdentity, remoteOf } from "./fetch.ts"
@@ -84,6 +85,8 @@ interface Kept {
 export interface DeskOptions {
   readonly forge: Forge
   readonly builtFrom: string
+  /** For tests: runs in an action after the Desk's clone is ready and before core writes there. */
+  readonly beforeWrite?: (clone: string) => Promise<void>
 }
 
 export class Desk {
@@ -100,10 +103,16 @@ export class Desk {
   /** Each repository's remote and whether its forge is GitHub's, as last read. */
   private readonly remotes = new Map<string, { remote: string | null; github: boolean }>()
   private readonly checks = new Map<string, { at: number; value: Api.ChecksResponse }>()
-  /** Session requests not yet answered, from the moment each arrives: any of them may still issue and revoke an operating token. */
-  private readonly sessions = new Set<Promise<Response>>()
-  /** Set by `close`, after which no session request is accepted. */
+  /**
+   * Action and session requests not yet answered, from the moment each
+   * arrives: a session may still issue and revoke an operating token, and an
+   * action may be between its commit in the Desk's clone and its push.
+   */
+  private readonly inFlight = new Set<Promise<Response>>()
+  /** Set by `close`, after which no action or session request is accepted. */
   private closing = false
+  /** The action running now, so actions run one at a time. */
+  private acted: Promise<unknown> = Promise.resolve()
 
   constructor(
     readonly config: Config,
@@ -315,7 +324,8 @@ export class Desk {
   /**
    * `POST /api/action` and `POST /api/sessions`: only from the Desk's own
    * app (its header, and an Origin, when there is one, this Desk answers
-   * to). The action is refused: this service does not act on records yet.
+   * to). An action is a stop or a go-ahead (act.ts), a session a planning
+   * thread in T3 Code. Each is tracked from arrival, so `close` waits for it.
    */
   private async acting(request: Request, path: string): Promise<Response> {
     const marked = request.headers.get(APP_HEADER) === "1"
@@ -324,18 +334,48 @@ export class Desk {
     if (!marked || !originOk)
       return json(403, { error: `Only the Desk's own app may act: a request needs the header ${APP_HEADER}: 1, and an Origin, when it has one, that this Desk answers to.` })
     if (request.method !== "POST") return json(405, { error: "Method Not Allowed." }, { allow: "POST" })
-    if (path === "/api/sessions") {
-      // Tracked before its first await, so `close` waits for every request it may have to revoke a token for.
-      if (this.closing) return json(503, { error: "The Desk is stopping: nothing was started." })
-      const answered = this.answerSession(request)
-      this.sessions.add(answered)
-      try {
-        return await answered
-      } finally {
-        this.sessions.delete(answered)
-      }
+    // Tracked before its first await, so `close` waits for every request it accepted.
+    if (this.closing) return json(503, { error: "The Desk is stopping: nothing was done." })
+    const answered = path === "/api/action" ? this.action(request) : this.answerSession(request)
+    this.inFlight.add(answered)
+    try {
+      return await answered
+    } finally {
+      this.inFlight.delete(answered)
     }
-    return json(501, { error: "Stopping a plan from the Desk on this service is atelier-c63p's, which has not landed: nothing changed. The Rust atelier-desk still does it." })
+  }
+
+  /**
+   * `POST /api/action`: a stop or a go-ahead (act.ts), run one at a time.
+   * A body that is not JSON is 400 (415 when not sent as JSON), one that is
+   * not an action's shape 422, an ID that is not an ID 400 and an unknown
+   * repository 404; a refusal is 200 with `result: "refused"`.
+   */
+  private async action(request: Request): Promise<Response> {
+    if (!/^application\/json\s*(;|$)/i.test(request.headers.get("content-type") ?? "")) return json(415, { error: "An action is sent as application/json." })
+    let body: unknown
+    try {
+      body = JSON.parse(await request.text())
+    } catch {
+      return json(400, { error: "The body is not JSON." })
+    }
+    let a: ActionBody
+    try {
+      a = parseAction(body)
+    } catch (e) {
+      if (e instanceof Malformed) return json(422, { error: e.message })
+      throw e
+    }
+    try {
+      checkId(a.id)
+      const dir = this.served(a.repo)
+      const run = this.acted.then(() => this.act(a, dir))
+      this.acted = run.catch(() => null)
+      return json(200, await run)
+    } catch (e) {
+      if (e instanceof Failure) return json(e.status, { error: e.message })
+      return json(500, { error: e instanceof Error ? e.message : String(e) })
+    }
   }
 
   private async answerSession(request: Request): Promise<Response> {
@@ -345,6 +385,34 @@ export class Desk {
       if (e instanceof Failure) return json(e.status, { error: e.message })
       return json(500, { error: e instanceof Error ? e.message : String(e) })
     }
+  }
+
+  private async act(a: ActionBody, dir: string): Promise<ActionAnswer> {
+    const r = await this.open(a.repo, dir)
+    const at: Acting = {
+      served: dir,
+      name: a.repo,
+      state: this.config.state,
+      caller: this.config.caller,
+      remote: r.s.view.config.forgeRemote,
+      writes: this.options.forge.writes ?? null,
+      session: r.s,
+      ...(this.options.beforeWrite ? { beforeWrite: this.options.beforeWrite } : {}),
+    }
+    const answer = a.action === "stop" ? await stop(at, a.id, a.reason) : await authorize(at, a.id, a.commit, a.direction)
+    if (answer.result === "done" && at.remote) {
+      // The served repository sees the push at once, so the page reads it.
+      const { github } = this.remote(a.repo)
+      await this.fetches.fetch(a.repo, dir, at.remote, github).catch(() => null)
+    }
+    return answer
+  }
+
+  /** Whether this Desk can publish an action in repository `name` on branch `branch` of its forge remote: the forge's writes, and the branch as last fetched. */
+  private canPublish(dir: string, forge: string | null, branch: string | null): boolean {
+    if (!this.options.forge.writes || !forge) return false
+    if (branch === null) return true
+    return Bun.spawnSync(["git", "-C", dir, "rev-parse", "--verify", "--quiet", "--end-of-options", `refs/remotes/${forge}/${branch}`], { stdout: "ignore", stderr: "ignore" }).exitCode === 0
   }
 
   /** `POST /api/sessions`: a planning session for a mission, as a new T3 Code thread in the repository's T3 project. */
@@ -357,14 +425,15 @@ export class Desk {
   }
 
   /**
-   * Revokes every T3 Code token the Desk holds. It refuses new session
-   * requests, waits until every one already accepted has answered (each
-   * revokes its own operating token in a `finally`), then revokes the read
-   * token. Each request is bounded by the client's time limits, so this ends.
+   * Stops acting: it refuses new action and session requests, waits until
+   * every one already accepted has answered (an action has pushed or failed,
+   * a session has revoked its own operating token in a `finally`), then
+   * revokes T3 Code's read token. Each request is bounded by its Git and
+   * client time limits, so this ends.
    */
   async close(): Promise<void> {
     this.closing = true
-    while (this.sessions.size) await Promise.allSettled([...this.sessions])
+    while (this.inFlight.size) await Promise.allSettled([...this.inFlight])
     await this.threads.close()
   }
 
@@ -426,10 +495,15 @@ export class Desk {
     return page
   }
 
-  private async mission(name: string, id: string): Promise<Api.MissionPage> {
+  private async mission(name: string, id: string): Promise<Api.MissionPage & Api.MissionPageServed> {
     checkId(id)
     const dir = this.served(name)
-    const page = await this.read(name, dir, `mission ${id}`, async (r) => ({ page: (await read.missionPage(r, id)) ?? null, own: r.s.view.config.branchPrefix + id, unread: read.problems(r, id) }))
+    const page = await this.read(name, dir, `mission ${id}`, async (r) => ({
+      page: (await read.missionPage(r, id)) ?? null,
+      own: r.s.view.config.branchPrefix + id,
+      unread: read.problems(r, id),
+      forge: r.s.view.config.forgeRemote,
+    }))
     if (page.unread) throw new Failure(500, page.unread)
     if (!page.page) throw missing(`No mission ${id} is on the base or on a branch.`)
     const p = page.page
@@ -437,11 +511,14 @@ export class Desk {
     const branch = p.mission.branch ?? (p.mission.state !== "proposed" ? page.own : null)
     p.pull_request = branch ? this.pullRequest(name, branch) : null
     this.settle(name, dir, p.mission)
+    // A proposed plan is stopped on its branch as the forge has it, an agreed mission on a backlog branch.
+    const state = p.mission.state
+    p.can_stop = (state === "proposed" && this.canPublish(dir, page.forge, page.own)) || (state === "open" && this.canPublish(dir, page.forge, null))
     const snapshot = this.threads.snapshot()
     snapshot.join(p.threads)
     p.t3 = snapshot.state
     p.fetched = await this.fetched(name, dir)
-    return p
+    return { ...p, can_authorize: state === "proposed" && this.canPublish(dir, page.forge, page.own) }
   }
 
   private async missionHistory(name: string, id: string): Promise<Api.MissionHistoryResponse> {

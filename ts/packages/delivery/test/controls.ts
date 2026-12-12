@@ -44,7 +44,7 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a branch a rebase reserved", "src/prune.ts", "    const held = reservedBranches(e.common)\n\n", "    const held = new Set<string>()\n\n"],
   ["a branch checked out meanwhile", "src/prune.ts", '.some((w) => w.branch === branch) || reservedBranches(e.common).has(branch)) kept = "checked out"', ".some(() => false)) kept = \"checked out\""],
   ["a branch moved meanwhile", "src/prune.ts", '`refs/heads/${branch}`, tip])', "`refs/heads/${branch}`])"],
-  ["the cleanup after a merge", "src/merge.ts", "    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]\n    const ran", "    const done = yield* cleanup(g, branch, head, baseRef)\n    const ran"],
+  ["the cleanup after a merge", "src/merge.ts", "    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]\n    const notRun", "    const done = yield* cleanup(g, branch, head, baseRef)\n    const notRun"],
   // The lock and the base.
   ["an anchored base for --apply", "src/prune.ts", "if (apply && !e.view.base?.anchored)", "if (false)"],
   ["the merge lock for --apply", "src/prune.ts", "return withLock(new Git(dir), inventory(dir, options, true), options.lockWait)", "return inventory(dir, options, true)"],

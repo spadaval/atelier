@@ -4,6 +4,8 @@
 // Setting up a clone's hooks, and pruning the checkouts and branches of
 // landed work (atelier-65c9).
 export * from "./checks.ts"
+export * from "./components.ts"
+export { Globs, resolve as resolvePath } from "./globs.ts"
 export * from "./lock.ts"
 export * from "./merge.ts"
 export * from "./prune.ts"

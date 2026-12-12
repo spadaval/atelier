@@ -1,8 +1,11 @@
 // The forge, behind one typed interface, so the service and its tests never
 // depend on a live forge. `GitHubForge` reads pull requests and CI with the
 // configured `gh`, as the Rust service does (atelier_core::forge); a test
-// passes its own `Forge`. Writing to the forge (closing a pull request on a
-// stop) is atelier-c63p's and atelier-femt's, and adds to this interface.
+// passes its own `Forge`. Writing to the forge, pushing a record change and
+// closing a stopped plan's pull request, is `ForgeWrites`: atelier-c63p
+// defines it and tests the Desk's actions with a stand-in, and atelier-femt
+// implements it on delivery's forge adapter. Until then `GitHubForge` has
+// none, and the Desk refuses an action, changing nothing.
 
 /** One pull request as a forge lists it. */
 export interface Listed {
@@ -19,7 +22,21 @@ export interface Check {
   readonly state: string
 }
 
+/** What the Desk's actions write to the forge. */
+export interface ForgeWrites {
+  /**
+   * Pushes the local branch `branch` of the clone `dir` to the same branch
+   * on `remote`, never forcing: fails when the remote's branch moved since
+   * the clone fetched it.
+   */
+  push(dir: string, remote: string, branch: string): Promise<void>
+  /** Closes the open pull request whose head is `branch`, with `comment`; false when it has none. */
+  closePullRequest(dir: string, branch: string, comment: string): Promise<boolean>
+}
+
 export interface Forge {
+  /** How the Desk publishes an action; absent while it cannot (atelier-femt). */
+  readonly writes?: ForgeWrites | undefined
   /** Up to `limit` pull requests of `state` (`all` or `open`), newest first. */
   listPullRequests(dir: string, state: "all" | "open", limit: number): Promise<Listed[]>
   /** The checks on pull request `number`. */

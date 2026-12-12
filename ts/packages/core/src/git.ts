@@ -22,7 +22,8 @@ export interface Blob {
 }
 
 const decoder = new TextDecoder()
-const strictDecoder = new TextDecoder("utf-8", { fatal: true })
+// A path keeps a leading U+FEFF: in a file name it is part of the name, not a byte-order mark.
+const strictDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 /** A path as Git names it, and whether its bytes are UTF-8 (when not, `path` writes each bad byte `\xNN`). */
 export interface ChangedPath {
@@ -209,9 +210,11 @@ export class Git {
    * it comes back with `utf8: false` and its bad bytes written `\xNN`, so a
    * caller can name it in a refusal or treat it as a path it cannot read,
    * and an unrelated odd name does not break the listing (atelier-cpfn).
+   * A submodule's pointer counts even where `.gitmodules` or local
+   * configuration says to ignore it, as in Rust's `diff_paths`.
    */
   changedPaths(from: string, to: string): Effect.Effect<ChangedPath[], GitError> {
-    return this.run(["diff", "--name-only", "-z", "--no-renames", from, to]).pipe(Effect.map(pathNames))
+    return this.run(["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=none", from, to]).pipe(Effect.map(pathNames))
   }
 
   /** The text of `path` at `commit`, if it exists. */
