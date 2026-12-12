@@ -9,9 +9,10 @@
 // no test fails when it is removed. Before any guard is removed, every file
 // named must be an existing `*.test.ts`, and each distinct set of files a
 // guard names must pass when run exactly as the guard runs it. A guard
-// counts as caught only when its run exits 1 and Bun reports at least one
-// failed test, so a runner error (such as a filter that matches no test
-// file) or a signal is never a catch. Each guard's text must match its
+// counts as caught only when its run exits 1 and Bun names at least one
+// failed test (`(fail) <test>`), so a runner error (such as a filter that
+// matches no test file), an error outside any test (such as a module that
+// does not load) or a signal is never a catch. Each guard's text must match its
 // source exactly once.
 // Guards run one at a time: each edits the shared source tree.
 //
@@ -105,25 +106,24 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
 
 const missed: string[] = []
 
-/** Runs `tests` as every guard does: exit status, and how many tests Bun reports failed (null where it printed no count). */
-function runTests(tests: readonly string[]): { code: number | null; failed: number | null } {
+/** Runs `tests` as every guard does: exit status, and how many tests Bun names as failed. */
+function runTests(tests: readonly string[]): { code: number | null; failed: number } {
   const p = Bun.spawnSync(["bun", "test", "--bail", ...tests], { cwd: here, stdout: "pipe", stderr: "pipe" })
   const out = p.stdout.toString() + p.stderr.toString()
-  // Bun prints `(fail) <test>` for each failed test; a full run ends `N fail`, one cut short `Bailed out after N failure`.
-  const summary = /^\s*(\d+) fail$/m.exec(out) ?? /^Bailed out after (\d+) failures?$/m.exec(out)
-  const listed = out.match(/^\(fail\) /gm)?.length ?? 0
-  return { code: p.exitCode, failed: summary ? Math.max(Number(summary[1]), listed) : listed || null }
+  // Only Bun's `(fail) <test>` entries count: its `N fail` and `Bailed out after N failure` also count an error outside any
+  // test, such as a module that does not load, which no test caught.
+  return { code: p.exitCode, failed: out.match(/^\(fail\) /gm)?.length ?? 0 }
 }
 
-/** Whether a run is a test failing: exit 1 with at least one failed test reported. Never a runner error or a signal. */
-const testFailed = (r: { code: number | null; failed: number | null }) => r.code === 1 && r.failed !== null && r.failed > 0
+/** Whether a run is a test failing: exit 1 with at least one test named failed. Never a runner error, an error outside a test or a signal. */
+const testFailed = (r: { code: number | null; failed: number }) => r.code === 1 && r.failed > 0
 
 for (const t of new Set(guards.flatMap((g) => g[4])))
   if (!t.endsWith(".test.ts") || !existsSync(join(here, t))) missed.push(`${t} is named by a guard and is not an existing *.test.ts file`)
 if (!missed.length)
   for (const key of new Set(guards.map((g) => JSON.stringify(g[4])))) {
     const r = runTests(JSON.parse(key))
-    if (r.code !== 0 || r.failed !== 0) missed.push(`${JSON.parse(key).join(", ")} do not pass with every guard in place (exit ${r.code}, ${r.failed ?? "no"} failed), so they would catch anything`)
+    if (r.code !== 0 || r.failed !== 0) missed.push(`${JSON.parse(key).join(", ")} do not pass with every guard in place (exit ${r.code}, ${r.failed} failed), so they would catch anything`)
   }
 if (missed.length) {
   console.error(missed.join("\n"))
