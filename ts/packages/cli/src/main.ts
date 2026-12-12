@@ -45,6 +45,7 @@ import {
 } from "@atelier/core"
 import { render } from "./render.ts"
 import { WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, runWorkflow } from "./workflow.ts"
+import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
 
 const HELP = `atelier-next: Atelier's work from Git, and the commands that change it.
 
@@ -56,6 +57,7 @@ Reading (writes nothing):
   gate <ID>                      whether an approved item may merge, and what holds it
   authorize <MISSION>            whether a plan is authorized, and who owes what
   log [<ID>]                     each commit that changed records, newest first, with each override
+${PATTERNS_HELP}
 
 Changing (each commits to one branch and pushes nothing):
   plan "<title>"                 a new mission on its own branch, planned by you
@@ -101,7 +103,7 @@ only. Nothing here fetches or pushes.`
 export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
-const READS = ["status", "show", "list", "check", "gate", "authorize", "log"]
+const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns"]
 
 /** `--fixed` with no commit after it means HEAD. */
 function normalize(argv: readonly string[]): string[] {
@@ -146,6 +148,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             mission: { type: "string" },
             "caused-by": { type: "string" },
             reason: { type: "string" },
+            top: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
@@ -158,6 +161,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
     const usage = (n: number, m = n) => (args.length < n || args.length > m ? Effect.fail(new UsageError(HELP)) : Effect.void)
 
+    if (command === "patterns") return yield* runPatterns(args, values, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
       return yield* read(command, args, new Work(view), caller, values.done, print, usage)
