@@ -240,11 +240,15 @@ what applies to its own review.
 
 Which branch is the base is itself named from outside the branches, since
 a branch could rewrite `.atelier/config.toml` to call itself the base: by
-the forge's default branch (`refs/remotes/<remote>/HEAD`, which `git clone`
-sets), or else by `atelier.base` in the clone's local config, which `trust`
-records. When the checkout's config names another base, `guide`, `brief` and
+`atelier.base` in the clone's local config (which `trust` records when
+nothing else names the base), or else by the default branch the clone's
+remotes agree on (`refs/remotes/<remote>/HEAD`, which `git clone` sets). Its
+tip follows the forge remote that the base's own config names, not the
+checkout's, so an old checkout still reads the policy the forge's base has
+now. When the checkout's config names another base, `guide`, `brief` and
 `validate` are refused. When nothing names the base, no extension loads and
-`validate` is refused.
+`validate` is refused. A policy file the tree lists but Git cannot read is
+an error, never an absent policy.
 
 An extension runs with the user's full privileges, so a clone runs it only
 once someone has trusted it: `atelier-next trust` records the repository's
@@ -284,14 +288,19 @@ Commands:
 - `brief <ID> [--details] [--workflow W]`: an item's review brief or a
   mission's plan brief, each line under its source. `review` prints the
   command.
-- `validate [<ID>] [--verdict V]`: runs the base's validators on the item's
-  latest committed review and the paths its branch changes, and exits 0
-  only when they ran and found nothing.
+- `validate [<ID>] [--verdict V]`: runs the base's validators on the review
+  whose verdict counts and the paths the item's unmerged branch changes, and
+  exits 0 only when they ran and found nothing. For an approved item that
+  is the approval the merge gate reads, with its recorded verdict (a
+  different `--verdict` is refused). For an item in review it is the round's
+  pending review, the caller's if it holds one, with the verdict `--verdict`
+  proposes. Anything else is refused, as is an item whose branch is merged
+  or gone. With no ID it takes the item of the checkout's branch.
 
 For the delivery item, `validate(git, config, policy, env, task)` in
 `@atelier/workflow` returns `{ passed, refused, problems, ran }`, with the
-policy from `readPolicy(git, baseTip)` and the task from
-`validateTask(session, id)`. It fails closed: a policy not read at the anchored base's tip
+policy from `readPolicy(git, base.tip)` where `base` is `effectiveBase(git)` and the task from
+`validateTask(session, id, verdict?, policy.commit)`. It fails closed: a policy not read at the anchored base's tip
 (`refused: "base"`), an untrusted extension
 (`refused: "untrusted"`) or one that cannot be imported, throws or answers in
 the wrong shape (`refused: "broken"`) never passes.

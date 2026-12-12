@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url"
 import { type Config, type Git, GitError } from "@atelier/core"
 import type { Brief, Extension, Task, ValidateTask } from "./api.ts"
 import { BUNDLED, type WorkflowName } from "./bundled.ts"
-import { type Policy, POLICY_FILE, PolicyError, baseProblem, trusted } from "./policy.ts"
+import { type Policy, POLICY_FILE, PolicyError, baseProblem, readFile, trusted } from "./policy.ts"
 
 export class ExtensionError extends Error {
   readonly _tag = "ExtensionError"
@@ -65,7 +65,7 @@ export function loadExtension(git: Git, policy: Policy): Effect.Effect<Source, E
     const path = policy.extension
     if (path === null) return yield* Effect.fail(new PolicyError(`${POLICY_FILE} names no extension`))
     const source = extensionSource(path, policy.commit)
-    const text = yield* git.show(policy.commit, path)
+    const text = yield* readFile(git, policy.commit, path)
     if (text === undefined) return yield* Effect.fail(new ExtensionError(source, "the base does not have this file"))
     const mod = yield* Effect.tryPromise({
       try: async () => {
@@ -81,8 +81,8 @@ export function loadExtension(git: Git, policy: Policy): Effect.Effect<Source, E
       catch: (e) => new ExtensionError(source, `cannot be imported: ${e instanceof Error ? e.message : String(e)}`),
     })
     const ext = mod.default
-    if (typeof ext !== "object" || ext === null || Array.isArray(ext))
-      return yield* Effect.fail(new ExtensionError(source, `its default export is ${ext === null ? "null" : typeof ext}; export an object with any of ${HANDLERS.join(", ")}`))
+    if (!plain(ext))
+      return yield* Effect.fail(new ExtensionError(source, `its default export is ${describeValue(ext)}; export a plain object with any of ${HANDLERS.join(", ")}`))
     for (const [k, v] of Object.entries(ext)) {
       if (!(HANDLERS as readonly string[]).includes(k)) return yield* Effect.fail(new ExtensionError(source, `exports an unknown handler \`${k}\`; the handlers are ${HANDLERS.join(", ")}`))
       if (typeof v !== "function") return yield* Effect.fail(new ExtensionError(source, `\`${k}\` is ${typeof v}, not a function`))
@@ -91,15 +91,25 @@ export function loadExtension(git: Git, policy: Policy): Effect.Effect<Source, E
   })
 }
 
+/** An object literal: not a promise, an error, an array or a class instance, any of which could hide what it holds. */
+function plain(v: unknown): v is Record<string, unknown> {
+  if (typeof v !== "object" || v === null) return false
+  const proto = Object.getPrototypeOf(v)
+  return proto === Object.prototype || proto === null
+}
+
+const describeValue = (v: unknown) => (v === null ? "null" : typeof v !== "object" ? typeof v : Array.isArray(v) ? "an array" : `a ${(Object.getPrototypeOf(v) as { constructor?: { name?: string } } | null)?.constructor?.name ?? "non-plain"} object`)
+
 function strings(source: string, field: string, v: unknown): string[] {
   if (v === undefined) return []
   if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) throw new ExtensionError(source, `\`${field}\` must be a list of strings`)
   return v as string[]
 }
 
-function call(source: Source, task: Task): unknown {
+/** The handler's answer, or undefined when the source has no handler for this task. */
+function call(source: Source, task: Task): Record<string, unknown> | undefined {
   const handler = source.run[task.kind] as ((t: Task) => unknown) | undefined
-  if (!handler) return {}
+  if (!handler) return undefined
   let out: unknown
   try {
     out = handler(structuredClone(task))
@@ -107,7 +117,7 @@ function call(source: Source, task: Task): unknown {
     throw new ExtensionError(source.source, `its ${task.kind} handler threw: ${e instanceof Error ? e.message : String(e)}`)
   }
   if (out instanceof Promise) throw new ExtensionError(source.source, `its ${task.kind} handler returned a promise; handlers are synchronous`)
-  if (typeof out !== "object" || out === null || Array.isArray(out)) throw new ExtensionError(source.source, `its ${task.kind} handler returned ${out === null ? "null" : typeof out}, not an object`)
+  if (!plain(out)) throw new ExtensionError(source.source, `its ${task.kind} handler returned ${describeValue(out)}, not a plain object`)
   return out
 }
 
@@ -122,7 +132,7 @@ export function brief(sources: readonly Source[], task: Exclude<Task, ValidateTa
   return Effect.try({
     try: () =>
       sources.map((s) => {
-        const out = call(s, task) as Brief & Record<string, unknown>
+        const out = (call(s, task) ?? {}) as Brief & Record<string, unknown>
         const extra = Object.keys(out).filter((k) => k !== "guidance" && k !== "details")
         if (extra.length) throw new ExtensionError(s.source, `a brief returns guidance and details only, not ${extra.join(", ")}`)
         return { source: s.source, guidance: strings(s.source, "guidance", out.guidance), details: strings(s.source, "details", out.details) }
@@ -172,7 +182,8 @@ export function validate(git: Git, config: Config, policy: Policy, env: Readonly
       Effect.flatMap(loadExtension(git, policy), (ext) =>
         Effect.try({
           try: () => {
-            const out = call(ext, task) as { problems?: unknown } & Record<string, unknown>
+            const out = call(ext, task)
+            if (out === undefined) return null
             const extra = Object.keys(out).filter((k) => k !== "problems")
             if (extra.length) throw new ExtensionError(ext.source, `a validator returns problems only, not ${extra.join(", ")}`)
             return strings(ext.source, "problems", out.problems)
@@ -185,6 +196,8 @@ export function validate(git: Git, config: Config, policy: Policy, env: Readonly
       if (r.failure instanceof GitError) return yield* Effect.fail(r.failure)
       return { passed: false, refused: "broken" as const, problems: [{ source, message: r.failure.message }], ran: [] }
     }
+    // An extension with no validate handler validates nothing, and is not listed as having run.
+    if (r.success === null) return { passed: true, refused: null, problems: [], ran: [] }
     const problems = r.success.map((message) => ({ source, message }))
     return { passed: problems.length === 0, refused: null, problems, ran: [source] }
   })

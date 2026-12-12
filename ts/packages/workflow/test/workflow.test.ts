@@ -4,7 +4,7 @@
 // command ran no project code.
 import { afterAll, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
@@ -209,7 +209,9 @@ describe("the base is named from outside the branches", () => {
     const git = new Git(s.view.root)
     const policy = await Effect.runPromise(readPolicy(git, s.view.baseTip))
     expect(policy.extension).toBeNull()
-    const task = await Effect.runPromise(validateTask(s, "t-a1", "approve"))
+    // The branch now reads as the base, so the item reads as done and validateTask refuses it; a caller could still hand validate a task.
+    expect((await Effect.runPromise(Effect.result(validateTask(s, "t-a1", "approve"))))._tag).toBe("Failure")
+    const task = { kind: "validate" as const, id: "t-a1", verdict: "approve" as const, reviewer: REV, round: 1, review: "", paths: ["src/cli.ts"] }
     const v = await Effect.runPromise(validate(git, s.view.config, policy, { ATELIER_TRUST_EXTENSIONS: "1" }, task))
     expect(v.passed).toBe(false)
     expect(v.refused).toBe("base")
@@ -266,6 +268,8 @@ describe("broken policy and extensions are refused with what is wrong", () => {
     ["a promise", "export default { validate: async () => ({}) }\n", "returned a promise"],
     ["problems that are not strings", "export default { validate: () => ({ problems: [1] }) }\n", "`problems` must be a list of strings"],
     ["a validator that also advises", 'export default { validate: () => ({ guidance: ["x"] }) }\n', "a validator returns problems only"],
+    ["a promise as its export", 'export default Promise.resolve({ validate: () => ({ problems: ["missing"] }) })\n', "its default export is a Promise object"],
+    ["an error as its result", 'export default { validate: () => new Error("validation failed") }\n', "returned a Error object, not a plain object"],
   ])("validation with %s is refused, never passed", async (_name, ext, message) => {
     const r = trustedRepo({ ext })
     const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")
@@ -300,6 +304,152 @@ describe("broken policy and extensions are refused with what is wrong", () => {
     expect(existsSync(r.marker)).toBe(false)
     // Orientation does not depend on the policy.
     expect((await r.sh(REV, "status")).code).toBe(0)
+  })
+})
+
+describe("round 1 review of atelier-svrd", () => {
+  const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
+  const RULE = 'extension = ".atelier/extension.ts"\n'
+  const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
+
+  /** A clone whose forge base gained the transcript rule after its local base, and the policy read before the fetch. */
+  function advanced() {
+    const r = repo({ policy: null, env: TRUST })
+    const bare = r.f.dir + "-origin.git"
+    Bun.spawnSync(["git", "init", "-q", "--bare", bare])
+    r.f.git("remote", "add", "origin", bare)
+    r.f.write(".atelier/config.toml", r.f.git("show", "master:.atelier/config.toml") + FORGE)
+    const local = r.f.commit("Adopt the forge")
+    r.f.write(".atelier/workflow.toml", RULE)
+    r.f.commit("Require transcripts")
+    r.f.git("push", "-q", "origin", "master")
+    r.f.git("reset", "-q", "--hard", local)
+    r.f.git("fetch", "-q", "origin")
+    return r
+  }
+
+  test("1: a policy read before the forge's base advanced is refused, and the current rule applies from any checkout", async () => {
+    const { Git, openSession } = await import("@atelier/core")
+    const { readPolicy, validate } = await import("../src/index.ts")
+    const r = advanced()
+    const s = await Effect.runPromise(openSession(r.f.dir, REV))
+    const git = new Git(s.view.root)
+    const stale = await Effect.runPromise(readPolicy(git, r.f.git("rev-parse", "master")))
+    expect(stale.extension).toBeNull()
+    const task = { kind: "validate" as const, id: "t-a1", verdict: "approve" as const, reviewer: REV, round: 1, review: "", paths: ["src/cli.ts"] }
+    const v = await Effect.runPromise(validate(git, s.view.config, stale, TRUST, task))
+    expect(v.passed).toBe(false)
+    expect(v.refused).toBe("base")
+    // From the base and from the item's older branch, whose config names no forge, the fetched rule applies.
+    expect((await r.sh(REV, "validate", "t-a1", "--verdict", "approve")).out).toContain("A CLI approval needs a transcript")
+    r.f.git("checkout", "-q", "t-a1")
+    const old = await r.sh(REV, "validate", "t-a1", "--verdict", "approve")
+    expect(old.out).toContain("A CLI approval needs a transcript")
+    expect(old.code).toBe(1)
+  })
+
+  test("2: a policy the tree lists but Git cannot read is refused, not read as absent", async () => {
+    const r = repo({ env: TRUST })
+    const blob = r.f.git("rev-parse", "master:.atelier/workflow.toml")
+    rmSync(join(r.f.dir, ".git/objects", blob.slice(0, 2), blob.slice(2)))
+    for (const args of [["validate", "t-a1", "--verdict", "approve"], ["guide"]]) {
+      const out = await r.sh(REV, ...args)
+      expect(out.code).toBe(1)
+      expect(out.out).toContain(".atelier/workflow.toml at")
+      expect(out.out).toContain("cannot be read")
+    }
+    expect(existsSync(r.marker)).toBe(false)
+  })
+
+  test("3: an extension with no validate handler validates nothing and is not listed as having run", async () => {
+    const r = repo({ env: TRUST, ext: 'export default { review: () => ({ guidance: ["x"] }) }\n' })
+    const v = JSON.parse((await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")).out)
+    expect(v.passed).toBe(true)
+    expect(v.ran).toEqual([])
+  })
+
+  /** t-a1 approved in round 1 by two sibling reviews: `1-aaaa` without a transcript, `1-zzzz` with one. */
+  function approvedTwice() {
+    const r = repo({ env: TRUST })
+    r.f.git("checkout", "-q", "t-a1")
+    r.f.remove(".atelier/items/t-a1/reviews/1-abcd.md")
+    r.f.item("t-a1", { status: "approved", implementers: [IMPL], body: "## Goal\n\nChange the CLI.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\nIt works.\n" })
+    r.f.review("t-a1", "1-aaaa", { round: 1, reviewer: REV, verdict: "approve", body: "## Summary\n\nFine.\n" })
+    r.f.review("t-a1", "1-zzzz", { round: 1, reviewer: "thread:other", verdict: "approve", body: "## Summary\n\nTranscript: ran it.\n" })
+    r.f.commit("Approve twice")
+    r.f.git("checkout", "-q", "master")
+    return r
+  }
+
+  test("4: validation checks the approval the merge gate reads, not the last file by name", async () => {
+    const { mergeGate, openSession } = await import("@atelier/core")
+    const r = approvedTwice()
+    const s = await Effect.runPromise(openSession(r.f.dir, IMPL))
+    expect(mergeGate(s, "t-a1").approval).toBe("1-aaaa")
+    const v = await r.sh(IMPL, "validate", "t-a1")
+    expect(v.code).toBe(1)
+    expect(v.out).toContain("A CLI approval needs a transcript")
+  })
+
+  test("4: a resubmitted item's brief reports the round it is in", async () => {
+    const r = repo({ policy: null })
+    r.f.git("checkout", "-q", "t-a1")
+    r.f.review("t-a1", "1-abcd", { round: 1, reviewer: REV, verdict: "changes", body: "## Summary\n\nNo.\n" })
+    r.f.commit("Changes, then resubmitted")
+    r.f.git("checkout", "-q", "master")
+    expect(JSON.parse((await r.sh(REV, "brief", "t-a1", "--json")).out).task.round).toBe(2)
+  })
+
+  test("5: a recorded verdict is validated as it stands; --verdict cannot replace it", async () => {
+    const r = approvedTwice()
+    const v = await r.sh(IMPL, "validate", "t-a1", "--verdict", "changes")
+    expect(v.code).toBe(1)
+    expect(v.out).toContain("records approve; a recorded verdict is validated as it stands")
+  })
+
+  test("6: a revocation that cannot be written fails, and the clone stays trusted", async () => {
+    const r = repo()
+    expect((await r.sh(REV, "trust")).code).toBe(0)
+    const lock = join(r.f.dir, ".git/config.lock")
+    writeFileSync(lock, "")
+    const revoke = await r.sh(REV, "trust", "--revoke")
+    rmSync(lock)
+    expect(revoke.code).not.toBe(0)
+    expect(JSON.parse((await r.sh(REV, "guide", "--json")).out).extension.state).toBe("trusted")
+    // Revoking twice is not an error.
+    expect((await r.sh(REV, "trust", "--revoke")).code).toBe(0)
+    expect((await r.sh(REV, "trust", "--revoke")).code).toBe(0)
+  })
+
+  test("7: once the item's branch is merged and gone, validation is refused rather than passed on no paths", async () => {
+    const r = approvedTwice()
+    expect((await r.sh(IMPL, "validate", "t-a1")).code).toBe(1)
+    r.f.merge("t-a1")
+    r.f.git("branch", "-D", "t-a1")
+    const v = await r.sh(IMPL, "validate", "t-a1", "--json")
+    expect(v.code).toBe(1)
+    expect(v.out).not.toContain('"passed": true')
+  })
+
+  test("8: bare validate finds the item on a prefixed branch", async () => {
+    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    fixtures.push(f)
+    f.git("config", "--local", "atelier.base", "master")
+    f.write(".atelier/workflow.toml", RULE)
+    f.write(".atelier/extension.ts", extension(join(f.dir, "..", `marker-${Math.random()}`)))
+    f.item("t-a1")
+    f.commit("Policy")
+    f.onBranch("x/t-a1", (g) => {
+      g.write("src/cli.ts", "export {}\n")
+      g.item("t-a1", { status: "in_review", implementers: [IMPL], body: "## Goal\n\nGo.\n\n## Ready for review\n\n- [x] Done.\n\n## Report\n\nDone.\n" })
+      g.review("t-a1", "1-abcd", { round: 1, reviewer: REV })
+    })
+    f.git("checkout", "-q", "x/t-a1")
+    const sh = (...args: string[]) => Effect.runPromise(run([...args, "--repo", f.dir], { T3CODE_THREAD_ID: REV, ...TRUST }))
+    const bare = await sh("validate", "--verdict", "approve")
+    const named = await sh("validate", "t-a1", "--verdict", "approve")
+    expect(bare).toEqual(named)
+    expect(bare.out).toContain("A CLI approval needs a transcript")
   })
 })
 

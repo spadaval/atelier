@@ -14,8 +14,8 @@ import {
   PolicyError,
   TaskError,
   WORKFLOWS,
-  anchor,
-  baseProblem,
+  effectiveBase,
+  trusted,
   brief,
   extensionState,
   guide,
@@ -82,14 +82,19 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
     if (command === "trust") {
       yield* usage(0)
       yield* setTrust(s.git, s.view.config, !values.revoke)
+      // Report what the clone's config now says, not what was asked for.
+      const now = yield* trusted(s.git, s.view.config, {})
+      if (now.trusted === !!values.revoke) return yield* Effect.fail(new PolicyError(`the clone's config still ${now.trusted ? "trusts" : "does not trust"} the extension after \`trust${values.revoke ? " --revoke" : ""}\``))
       const said = values.revoke ? `This clone no longer runs ${s.view.config.slug}'s project extension.` : `This clone now runs ${s.view.config.slug}'s project extension, as the base's policy names it, for \`brief\` and \`validate\`.`
       return { out: print({ trusted: !values.revoke, slug: s.view.config.slug }, () => said), code: 0 }
     }
-    const policy = yield* readPolicy(s.git, s.view.baseTip)
-    // A base the checkout's config names against the forge or the clone is a
-    // branch pretending to be the base: none of its policy applies.
-    const misnamed = (yield* anchor(s.git, s.view.config)) ? yield* baseProblem(s.git, s.view.config, policy.commit) : null
-    if (misnamed) return yield* Effect.fail(new PolicyError(misnamed))
+    // The policy is read at the base as the clone names it, never as the
+    // checkout's config does: a branch can rewrite that to call itself the base.
+    const base = yield* effectiveBase(s.git)
+    if (typeof base !== "string" && base.branch !== s.view.config.baseBranch)
+      return yield* Effect.fail(new PolicyError(`the checkout's .atelier/config.toml names ${s.view.config.baseBranch} as the base, but the ${base.by === "forge" ? "forge's default branch" : "clone's atelier.base"} is ${base.branch}`))
+    // With nothing naming the base, the Markdown still reads; no extension loads, and validate is refused.
+    const policy = yield* readPolicy(s.git, typeof base === "string" ? s.view.baseTip : base.tip)
     const { workflow, from } = yield* selected(policy, values.workflow)
     switch (command) {
       case "guide": {
@@ -119,10 +124,12 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
       }
       case "validate": {
         yield* usage(0, 1)
-        const id = args[0] ?? s.checkout.branch ?? ""
+        const prefix = s.view.config.branchPrefix
+        const id = args[0] ?? (s.checkout.branch?.startsWith(prefix) ? s.checkout.branch.slice(prefix.length) : "")
+        if (!id) return yield* Effect.fail(new WorkflowUsage("name the item to validate, or run it on the item's branch"))
         const v = values.verdict
         if (v !== undefined && v !== "approve" && v !== "conditional" && v !== "changes") return yield* Effect.fail(new WorkflowUsage("--verdict is approve, conditional or changes"))
-        const task = yield* validateTask(s, id, v)
+        const task = yield* validateTask(s, id, v, policy.commit)
         const result = yield* validate(s.git, s.view.config, policy, env, task)
         return { out: print({ id, policy: policy.commit, ...result }, () => renderValidation(id, result)), code: result.passed ? 0 : 1 }
       }
