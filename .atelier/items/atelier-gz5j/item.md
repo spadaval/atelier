@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gz5j
 title: Let leads, planners and implementers change and end work with set, drop and close in the new CLI
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -77,8 +77,13 @@ Each finding was fixed at its cause, and the "round 1 review of atelier-gz5j" te
 - 1-m4k1.2: `leftBehind` reads the forge's copy first when it is strictly ahead, as Rust does.
 - 1-m4k1.3: one rule, `unagreed`, treats a legacy `draft` mission on the base as unagreed. It now decides where `set` and `drop` go, and the membership check. The same gap affected the go-ahead, plan review and plan responses, so they use it too.
 
+### Round 2
+
+- 2-jltw.3: `unagreed` read the counted copy, which is the branch's. A legacy mission can be `draft` on the base and `open` on its branch, the shape Rust's `submit` writes. It now reads agreement from the base record, keeping a final base copy first. `authorizePlan` uses it, so such a plan no longer reads as authorized under the earlier rule. `claim` refuses an item whose mission is unagreed, as Rust's `start` does. The legacy-draft regression now runs with both `draft` and `open` on the branch. It covers set, drop, membership, plan review, the go-ahead, authorization and claim. The `open` variant fails on the round 2 commit. `bun test` gives 82 pass, 0 fail.
+
 ### Responses
 
 - 1-m4k1.1: fixed in e3b939d975b7c4f6f740594cd4f4aba968c335d3
 - 1-m4k1.2: fixed in e3b939d975b7c4f6f740594cd4f4aba968c335d3
 - 1-m4k1.3: fixed in e3b939d975b7c4f6f740594cd4f4aba968c335d3
+- 2-jltw.3: fixed in c16323982ef02aca935ac3e277654d83aac4c530
