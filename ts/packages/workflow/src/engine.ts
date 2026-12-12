@@ -40,7 +40,7 @@ export function extensionState(git: Git, config: Config, policy: Policy, env: Re
   return Effect.gen(function* () {
     if (policy.extension === null) return { state: "none" as const }
     const t = yield* trusted(git, config, env)
-    const problem = t.trusted ? yield* baseProblem(git, config, policy.commit) : null
+    const problem = t.trusted ? yield* baseProblem(git, policy.commit) : null
     if (problem) return { state: "unanchored" as const, path: policy.extension, commit: policy.commit, reason: problem }
     return t.trusted
       ? { state: "trusted" as const, path: policy.extension, commit: policy.commit, by: t.by! }
@@ -165,7 +165,7 @@ export function validate(git: Git, config: Config, policy: Policy, env: Readonly
   return Effect.gen(function* () {
     // Which base the policy came from is checked first: with no extension
     // named there is nothing to run, but only the real base can say so.
-    const base = yield* baseProblem(git, config, policy.commit)
+    const base = yield* baseProblem(git, policy.commit)
     if (base) return { passed: false, refused: "base" as const, problems: [{ source: "policy", message: base }], ran: [] }
     const state = yield* extensionState(git, config, policy, env)
     if (state.state === "none") return { passed: true, refused: null, problems: [], ran: [] }
