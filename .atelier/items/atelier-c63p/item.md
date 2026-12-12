@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-c63p
 title: 'Desk human actions on the TypeScript service: stop and plan go-ahead, record half'
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -72,6 +72,13 @@ Commands run here:
 
 Left to CI: `pnpm e2e`, the extension's Chrome run and the Rust jobs.
 
+### Round 2
+
+- 1-bdex.1: the go-ahead form now remembers the plan commit it was opened for and sends that one. When the page reads a newer plan while the form is open, the form closes, nothing is sent, and the go-ahead is offered again. A result is shown only while the page reads the plan it concerns, so a later stale go-ahead offers the button again. The rule is `goAheadView` in `desk/src/lib/goAhead.ts`, which the control renders from, tested in Vitest across both updates. There is no Playwright spec for it, because e2e does not run on this host.
+- 1-bdex.2: the configured caller's review is now checked on the plan as the Desk's clone fetched it from the forge, not on the served repository's read. The served-side copy of the check was redundant, so it is removed. The new regression has a review that exists only on the forge and refuses, changing nothing. The negative control is now for the fresh check.
+- 1-bdex.3 (defer) is atelier-fgsm, which the reviewer filed.
+- Merging master brought in `repository-checks.test.ts`, which copies what `ts/` reads from outside it. It now lists `desk/src/lib/goAhead.ts` too. That is the same dependency atelier-fgsm tracks for CI.
+
 ### Limits
 
 - On a single-user host, any local process that can reach the Desk on loopback, or run the CLI with `--thread human`, can record the human's go-ahead or a stop. The header and Origin checks keep out browsers and other sites, not local agents. This is stated in `ts/README.md` and `docs/architecture/desk.md`, and the decision is atelier-kmb9.
@@ -80,3 +87,8 @@ Left to CI: `pnpm e2e`, the extension's Chrome run and the Rust jobs.
 - The agreed mission's backlog branch gets no pull request. Landing it is delivery's.
 - `desk/src/lib/goAhead.ts` holds the types both the app and the service use. CI's `ts` job shares the Rust path rule, so a change to that one file alone would not run the service's typecheck. I did not change `scripts/ci-jobs.sh`, because that also moves the component descriptors.
 - `ForgeWrites.push` maps directly onto delivery's `pushBranch` (`ts/packages/delivery/src/push.ts`), for atelier-femt.
+
+### Responses
+
+- 1-bdex.1: fixed in 9d55bdb716e19baf652ba08c70342f25f5163220
+- 1-bdex.2: fixed in 0b66a646ce39e52b65402247452fec4bbc560a0e
