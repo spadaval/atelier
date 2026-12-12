@@ -259,12 +259,18 @@ export function readConfig(git: Git, commit: string): Effect.Effect<Config, GitE
   })
 }
 
+/** The forge remote assumed until the base's configuration names one. */
+const DEFAULT_FORGE_REMOTE = "origin"
+
 /**
  * Resolves the base once, for every reader. The branch is `atelier.base` in
  * the clone's local config, else the default branch the clone's remotes
  * agree on (`refs/remotes/<remote>/HEAD`), else the one the checkout's
- * configuration names. Every copy of it is read directly from its ref,
- * local and remote-tracking, saved remote or not. The forge is the remote
+ * configuration names. Its copies are read directly from their refs: the
+ * local branch and the tracking refs of the named remotes, which are those
+ * `git remote` lists and the forge remote the local copy names (`origin` when
+ * it names none), saved or not. Remotes are never guessed from ref names:
+ * any other namespace under `refs/remotes/` is ignored. The forge is the remote
  * whose copy names that remote as its forge, or the one the local copy
  * names; the tip is the forge's copy unless the local one is strictly
  * ahead. The configuration is read at that tip and must name the same
@@ -274,24 +280,14 @@ export function readConfig(git: Git, commit: string): Effect.Effect<Config, GitE
 export function resolveBase(git: Git): Effect.Effect<Base, GitError | ConfigError> {
   return Effect.gen(function* () {
     const fail = (m: string) => Effect.fail(new ConfigError(m))
-    // Remotes are found by name and by their refs at any depth, since a remote's name may hold a slash and a fetch need not save it.
-    // A ref under a known remote belongs to it: `origin/feature/master` and `origin/feature/HEAD` are origin's branches, not remote `origin/feature`'s.
-    const remoteRefs = yield* git.listRefs("refs/remotes/")
-    const remotes = new Set(lines(new TextDecoder().decode((yield* git.exec(["remote"])).stdout)))
-    const ownedBy = (known: string[]) => (name: string) => known.some((k) => name.startsWith(`${k}/`))
-    let owned = ownedBy([...remotes])
-    // An unsaved remote's default is a symbolic HEAD naming one of its own branches; an ordinary branch called HEAD names nothing.
-    for (const r of remoteRefs) {
-      const name = r.name.slice("refs/remotes/".length)
-      if (!name.endsWith("/HEAD") || owned(name)) continue
-      const remote = name.slice(0, -"/HEAD".length)
-      if (r.symref.startsWith(`refs/remotes/${remote}/`)) remotes.add(remote)
-    }
+    // The remotes that count are named, never guessed from ref names: those `git remote` lists, and the forge remote, read directly even when it is not saved.
+    // Until the base's configuration names its forge, that is the default, origin. Any other namespace under refs/remotes/ is not a remote.
+    const saved = lines(new TextDecoder().decode((yield* git.exec(["remote"])).stdout))
     let branch = lines(new TextDecoder().decode((yield* git.exec(["config", "--local", "--get", BASE_KEY])).stdout))[0]
     let namedBy: BaseNamedBy = "clone config"
     if (!branch) {
       const heads = new Set<string>()
-      for (const remote of remotes) {
+      for (const remote of new Set([...saved, DEFAULT_FORGE_REMOTE])) {
         const r = yield* git.exec(["symbolic-ref", "-q", `refs/remotes/${remote}/HEAD`])
         const target = new TextDecoder().decode(r.stdout).trim()
         const prefix = `refs/remotes/${remote}/`
@@ -308,15 +304,9 @@ export function resolveBase(git: Git): Effect.Effect<Base, GitError | ConfigErro
         namedBy = "checkout"
       }
     }
-    // Any other ref ending in the base names a remote that was fetched into without being saved.
-    owned = ownedBy([...remotes])
-    for (const r of remoteRefs) {
-      const name = r.name.slice("refs/remotes/".length)
-      if (!owned(name) && name.endsWith(`/${branch}`)) remotes.add(name.slice(0, -(branch.length + 1)))
-    }
     const local = yield* git.ref(`refs/heads/${branch}`)
     const localConfig = local ? yield* readConfig(git, local) : undefined
-    if (localConfig?.forgeRemote) remotes.add(localConfig.forgeRemote)
+    const remotes = new Set([...saved, localConfig?.forgeRemote ?? DEFAULT_FORGE_REMOTE])
     const copies: { remote: string; tip: string }[] = []
     for (const remote of [...remotes].filter(Boolean).sort()) {
       const tip = yield* git.ref(`refs/remotes/${remote}/${branch}`)
