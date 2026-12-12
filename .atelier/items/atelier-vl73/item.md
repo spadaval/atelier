@@ -91,3 +91,7 @@ Review 1-msxj asked for two fixes. Both are made at their cause, each with a reg
 - 1-msxj.1: Atelier's item merge names the item's ID, not its branch, in its trailer and subject, so with a branch prefix an item's own merge read as `carried`. `mergeBranchOf(config, trailer, subject)` now keeps a name that is an Atelier branch and turns a bare item ID into the item's prefixed branch. The new test merges `x/t-a` with the message Rust writes (`Merge t-a: ...` and `Atelier-Merge: t-a`): `t-a` reads `merged` from `x/t-a`, and `t-c`, carried by the same merge, reads `carried` by `x/t-a`. The same gap was in kw1a's `patterns` (`mergesByRecord`). It now reads through `mergeBranchOf` too, with a prefixed regression, and `mergedBranch` moved into `endings.ts` so the model keeps one subject parser.
 - 1-msxj.2: `storedStatus` read the status line with a regular expression. It now reads the front matter as YAML and takes only `status`, so an old record still says its status. The reviewer's scenario is a test: a merged item, then a comment added to its status line on the base, then the comment removed through `backlog/tidy`'s merge. Each step keeps the original merge's kind, branch and commit.
 
+### Responses
+
+- 1-msxj.1: fixed in 903547d17317e2cbf62263b997353dec414d9e01
+- 1-msxj.2: fixed in 903547d17317e2cbf62263b997353dec414d9e01
