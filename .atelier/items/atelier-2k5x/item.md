@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-2k5x
 title: Validate component descriptors in check and pre-commit, and forecast scoped checks in status and affected, with the new CLI
-status: approved
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
