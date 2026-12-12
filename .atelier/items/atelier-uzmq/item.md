@@ -73,6 +73,7 @@ Each one runs when the field is absent, as from the Rust service.
   - `proposalWords`: the go-ahead-free sentences.
   - `goAheadWords`: returns null.
   - `waitsForGoAhead`: false with no `requirements`.
+  - `otherRequirements`: none with no `requirements`.
   - `mergeRule`: the go-ahead-free rule.
 - `t3-extension/src/home/model.ts`
   - `begun`: `in_progress` or counts.
@@ -82,7 +83,7 @@ Each one runs when the field is absent, as from the Rust service.
   - `waitsOnYou`: `needs_human` and not finished.
   - `otherDecisions`: none.
   - `endingsServed`, `doneWord` and `endNote`: "merged" for every done item.
-  - `planNotes`: no go-ahead.
+  - `planNotes`: no go-ahead and no other requirement.
   - `startNote`: the `endsWith(row.id)` guess and `cannot_start`.
 - `t3-extension/src/mission/MissionPage.tsx`: the "Merged" headings and the "No item of it merged." text, chosen by `doneWord`.
 - `desk/src/served.ts` itself: k2if folds these fields into the response types.
@@ -91,6 +92,15 @@ Each one runs when the field is absent, as from the Rust service.
 
 - `scripts/ci-jobs.sh` sends `desk/src/served.ts` down the rust route, so CI's `ts` job type-checks the service against it. `scripts/ci-jobs.test.sh` gains the case `desk-served-types`, and `crates/atelier-cli/tests/dogfood_components.rs` lists it, with the rust-job difference under `TS_RIDES_RUST`. I did not run this Rust test locally; CI runs it.
 - `ts/README.md` (The Desk service) and `desk/README.md` each gain a paragraph on the served fields.
+
+### Round 1
+
+Review 1-g4ic asked for one fix, which is made. A requirement the counts, answers and go-ahead do not already cover, such as a go-ahead line that does not read, disappeared from both clients. The served requirements now carry core's `reason`. The Desk's `otherRequirements` (`desk/src/lib/plan.ts`) and T3's `planNotes` list every other requirement in core's words, and the tag counts them. Regressions:
+- the service test "a plan with its reviews and a covering go-ahead still names what is owed", which is the reviewer's scenario;
+- `plan.test.ts` "names what is still owed";
+- the T3 fixture amendment `origin/backlog/sm01-why`.
+
+Removing the `otherRequirements` filter or the served `reason` fails a test.
 
 ### Limitations
 
