@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-dmqp
 title: Remove the client fallbacks for the Rust Desk and test Desk, T3 and Pi against the Bun service alone
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-43ls
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A829a2ea2-96d4-4a45-95ec-3cefb4c79f67%3Adelegate-task%3Ac402dfcc-ba27-4f9d-8d53-fc20c01edea8
 ready: null
 trivial: null
 caused_by: null
