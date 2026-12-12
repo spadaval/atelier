@@ -447,15 +447,18 @@ it runs under a lock in the common Git directory:
    base's checkout must be as judged, and `changeConditions` must still hold,
    so a claim made while the checks ran stops the merge.
 6. The base moves to a merge commit whose message ends with `Atelier-Merge:
-   <branch>` and any `Atelier-Skip` trailers. A checkout that has the base out
-   (which must be clean) is fast-forwarded; otherwise `update-ref` moves the
-   base from the tip read. The merged branch is deleted unless a checkout
-   holds work on it. A clean checkout of it is left detached at the merged
-   head.
+   <branch>` and any `Atelier-Skip` trailers. `update-ref` moves the base by
+   compare-and-swap against the commit the checks judged, so a base that
+   moved meanwhile refuses. A checkout that still has the base out (which
+   must be clean) then takes the new files with `git read-tree -m -u`; a file
+   that would overwrite refuses before the base moves. The merged branch is
+   deleted unless a checkout holds work on it. A clean checkout of it is left
+   detached at the merged head.
 
 A refusal writes nothing. Run again after an interruption, `merge` removes a
-lock or merge checkout that a dead process left, and finishes the cleanup of
-a branch that already landed. Exit status is 0 when it merged or had nothing
+lock with no live owner or a merge checkout that a dead process left, and
+finishes the cleanup of an Atelier branch that already landed; it never
+deletes any other branch. Exit status is 0 when it merged or had nothing
 left to do, 1 for a refusal, and 3 when another live merge holds the lock.
 
 `submit` pushes the item's branch to the forge's remote without forcing. A

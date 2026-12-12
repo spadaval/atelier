@@ -215,6 +215,8 @@ describe("merging an item", () => {
       },
     })
     expect(new Set(r.ok ? [] : r.reasons)).toEqual(new Set(["refused:moved"]))
+    // The reread names it, before any merge commit is made.
+    expect(r.ok ? "" : r.message).toContain("after the merge was built on")
     await landed(f, IMPL, "t-b")
 
     // With no checkout of the base, its ref alone moves.
@@ -280,6 +282,87 @@ describe("merging an item", () => {
     const r = await refusedLeaving(f, IMPL, "backlog/odd")
     expect(r.reasons).toEqual(["refused:code"])
     expect(r.message).toContain("odd-\\xfe")
+  })
+})
+
+describe("the final move", () => {
+  test("a base that moves after the final reread refuses, and its commit stays on the base", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    f.git("switch", "-q", "--detach")
+    const before = f.git("rev-parse", "master")
+    f.write("concurrent.txt", "N\n")
+    f.git("add", "concurrent.txt")
+    const tree = f.git("write-tree")
+    f.git("reset", "-q", "--hard")
+    const concurrent = f.git("commit-tree", tree, "-p", before, "-m", "Concurrent")
+    const r = await attempt(f, IMPL, "t-a", { beforeMove: () => void f.git("update-ref", "refs/heads/master", concurrent, before) })
+    expect(r.ok ? [] : r.reasons).toEqual(["refused:moved"])
+    expect(f.git("rev-parse", "master")).toBe(concurrent)
+    const a = await landed(f, IMPL, "t-a")
+    expect(f.git("merge-base", "--is-ancestor", concurrent, a.commit!)).toBe("")
+    expect(f.git("show", `${a.commit}:concurrent.txt`)).toBe("N")
+  })
+
+  test("a checkout that switches away from the base just before it moves keeps its branch; only the base moves", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const before = f.git("rev-parse", "master")
+    f.git("branch", "notes", before)
+    const a = await landed(f, IMPL, "t-a", { beforeMove: () => void f.git("switch", "-q", "notes") })
+    expect(f.git("rev-parse", "notes")).toBe(before)
+    expect(f.git("symbolic-ref", "HEAD")).toBe("refs/heads/notes")
+    expect(f.git("status", "--porcelain")).toBe("")
+    expect(existsSync(join(f.dir, "ok.txt"))).toBe(false)
+    expect(a.cleanup.join("\n")).toContain("no longer has master out")
+
+    // A checkout that keeps the base out takes the new files.
+    f.git("switch", "-q", "master")
+    await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })
+    await landed(f, IMPL, "t-b")
+    expect(existsSync(join(f.dir, "b.txt"))).toBe(true)
+    expect(f.git("status", "--porcelain")).toBe("")
+  })
+
+  test("a file the move would overwrite in the base's checkout refuses before the base moves", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n", "b.txt": "B\n" })
+    const r = await refusedLeaving(f, IMPL, "t-a", { afterChecks: () => void writeFileSync(join(f.dir, "b.txt"), "mine\n") })
+    expect(r.reasons).toEqual(["refused:dirty"])
+    expect(r.message).toContain("b.txt")
+    expect(existsSync(join(f.dir, "b.txt")) && Bun.file(join(f.dir, "b.txt")).size).toBe(5)
+  })
+
+  test("a branch that is not Atelier's is never cleaned up, even when the base holds it", async () => {
+    const f = fixture()
+    const tip = f.git("rev-parse", "master")
+    f.git("branch", "release-snapshot", tip)
+    const named = await refusedLeaving(f, IMPL, "release-snapshot")
+    expect(named.reasons).toEqual(["refused:branch"])
+    expect(f.git("rev-parse", "release-snapshot")).toBe(tip)
+    const wt = `${f.dir}-wt-scratch`
+    f.git("worktree", "add", "-q", "-b", "scratch", wt, tip)
+    const current = await refusedLeaving(f, IMPL, undefined as unknown as string, {}, wt)
+    expect(current.reasons).toEqual(["refused:branch"])
+    expect(f.git("rev-parse", "scratch")).toBe(tip)
+    expect(new TextDecoder().decode(Bun.spawnSync(["git", "symbolic-ref", "HEAD"], { cwd: wt }).stdout).trim()).toBe("refs/heads/scratch")
+  })
+
+  test("a conflict in a file name that is not UTF-8 names its bytes", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "ok.txt": "ok\n" })
+    const odd = (dir: string) => Buffer.concat([Buffer.from(join(dir, "bad-")), Buffer.from([0xff])])
+    const wt = `${f.dir}-wt-odd`
+    f.git("worktree", "add", "-q", wt, "t-a")
+    writeFileSync(odd(wt), "branch\n")
+    Bun.spawnSync(["git", "add", "-A"], { cwd: wt })
+    Bun.spawnSync(["git", "commit", "-q", "-m", "An odd name"], { cwd: wt })
+    writeFileSync(odd(f.dir), "base\n")
+    f.git("add", "-A")
+    f.git("commit", "-q", "-m", "The base's odd name")
+    const r = await refusedLeaving(f, IMPL, "t-a")
+    expect(r.reasons).toEqual(["refused:conflict"])
+    expect(r.message).toContain("bad-\\xff")
   })
 })
 
@@ -417,6 +500,14 @@ describe("interruptions and the base", () => {
     await landed(f, IMPL, "t-a")
     expect(existsSync(join(common, `atelier-next-merge-${dead}`))).toBe(false)
     expect(existsSync(join(common, LOCK_FILE))).toBe(false)
+
+    // A lock a killed writer left empty, or garbled, has no owner and is taken over.
+    for (const text of ["", "garbled"]) {
+      await approved(f, `t-${text ? "g" : "e"}`, { "ok.txt": "ok\n", [`${text || "empty"}.txt`]: "x\n" })
+      writeFileSync(join(common, LOCK_FILE), text)
+      await landed(f, IMPL, `t-${text ? "g" : "e"}`, { lockWait: 300 })
+      expect(existsSync(join(common, LOCK_FILE))).toBe(false)
+    }
 
     // Landed by hand, as when a merge was killed after moving the base: run again, it only cleans up.
     await approved(f, "t-b", { "ok.txt": "ok\n", "b.txt": "B\n" })

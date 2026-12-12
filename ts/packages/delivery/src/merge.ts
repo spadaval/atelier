@@ -19,9 +19,10 @@
 //    an item's approval (`validate`).
 // 6. Read everything again on fresh refs: the branch, the base and the
 //    checkouts must be what was judged, and the change rules hold again.
-// 7. Move the base by compare-and-swap (a fast-forward of its checkout where
-//    one has it out), then delete the merged branch where nothing would be
-//    stranded.
+// 7. Move the base ref by compare-and-swap against the commit judged; a
+//    checkout that still has the base out then takes the new files. Delete
+//    the merged branch where nothing would be stranded. Only an Atelier
+//    branch is ever deleted.
 //
 // A refusal writes nothing, so the base is as it was and a later attempt
 // starts from scratch. Run again after an interruption, it finishes the
@@ -50,7 +51,7 @@ import {
   readAt,
   refusal,
 } from "@atelier/core"
-import { Git, GitError } from "@atelier/core"
+import { Git, GitError, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
 import { type CheckOutcome, ChecksUnreadable, type MergeCheck, parseMergeChecks, runChecks, selectChecks, sweep, commonDir } from "./checks.ts"
 import { Locked, withLock } from "./lock.ts"
@@ -64,6 +65,8 @@ export interface MergeOptions {
   readonly env?: Readonly<Record<string, string | undefined>>
   /** For tests: run between the checks and the reread, as a thread acting meanwhile would. */
   readonly afterChecks?: () => void | Promise<void>
+  /** For tests: run after the final reread and the merge commit, just before the base moves. */
+  readonly beforeMove?: () => void | Promise<void>
   /** How long to wait for another merge's lock, in milliseconds. */
   readonly lockWait?: number
 }
@@ -204,13 +207,47 @@ function cleanup(git: Git, branch: string, head: string, baseRef: string) {
   })
 }
 
+/** Whether the checkout at `path` has `branch` out. */
+function hasOut(path: string, branch: string) {
+  return new Git(path).exec(["symbolic-ref", "-q", "HEAD"]).pipe(Effect.map((r) => r.code === 0 && new TextDecoder().decode(r.stdout).trim() === `refs/heads/${branch}`))
+}
+
+/**
+ * Moves `base` from `from`, the commit every check judged, to `to`. The ref
+ * moves by compare-and-swap against `from`, so a base that moved meanwhile
+ * refuses instead of losing a commit. A checkout of the base then has its
+ * files brought from `from` to `to`, only while it still has the base out:
+ * one that switched branches is left alone, and no other branch moves.
+ * Returns what it said about the checkout.
+ */
+function move(git: Git, base: string, from: string, to: string, checkout: string | null, before?: () => void | Promise<void>) {
+  return Effect.gen(function* () {
+    const ref = `refs/heads/${base}`
+    // Files the move would overwrite refuse it before anything is written, as `git merge --ff-only` would.
+    if (checkout) {
+      const r = yield* new Git(checkout).exec(["read-tree", "-m", "-u", "-n", from, to])
+      if (r.code !== 0) return yield* no(refusal("dirty", "implementer", `moving ${base} in its checkout ${checkout} would overwrite files there: ${r.stderr.trim()}`))
+    }
+    if (before) yield* Effect.promise(async () => before())
+    const r = yield* git.exec(["update-ref", "-m", `atelier merge`, ref, to, from])
+    if (r.code !== 0) return yield* no(refusal("moved", "implementer", `${base} is no longer at ${from.slice(0, 12)}, where the merge was judged (${r.stderr.trim()}): nothing was merged; run the merge again`))
+    if (!checkout) return []
+    if (!(yield* hasOut(checkout, base))) return [`${checkout} no longer has ${base} out, so its files were left as they were.`]
+    const u = yield* new Git(checkout).exec(["read-tree", "-m", "-u", from, to])
+    if (u.code !== 0) return [`${base} moved, but its checkout ${checkout} could not take the new files (${u.stderr.trim()}): run git read-tree -m -u ${from} ${to} there.`]
+    return []
+  })
+}
+
 /** The merged tree of `head` into `base`, or the paths that conflict. */
 function mergeTree(git: Git, base: string, head: string) {
   return Effect.gen(function* () {
     const r = yield* git.exec(["merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", base, head])
-    const fields = new TextDecoder().decode(r.stdout).split("\0")
-    if (r.code === 0) return { tree: fields[0]!.trim(), conflicts: [] as string[] }
-    if (r.code === 1) return { tree: null, conflicts: fields.slice(1).filter(Boolean) }
+    // The tree's ID, then each conflicting path; a path's bytes need not be UTF-8, so they are named losslessly.
+    const end = r.stdout.indexOf(0)
+    const tree = new TextDecoder().decode(end < 0 ? r.stdout : r.stdout.subarray(0, end)).trim()
+    if (r.code === 0) return { tree, conflicts: [] as string[] }
+    if (r.code === 1) return { tree: null, conflicts: [...new Set(pathNames(r.stdout.subarray(end + 1)).map((p) => p.path))] }
     return yield* Effect.fail(new GitError({ args: ["merge-tree", base, head], message: r.stderr.trim() || `git merge-tree exited ${r.code}` }))
   })
 }
@@ -244,14 +281,14 @@ function land(dir: string, caller: string, options: MergeOptions) {
     if (!branch || branch === base) return yield* no(refusal("branch", "implementer", `name an Atelier branch to merge; ${branch ?? "a detached HEAD"} is not one`))
     const head = yield* g.ref(`refs/heads/${branch}`)
     if (!head) return yield* no(refusal("branch", "implementer", `this clone has no local branch ${branch}`))
-    // Landed already, as after an interruption between the move and the cleanup.
-    if (yield* g.isAncestor(head, s.view.baseTip)) {
-      const k = yield* deliveryKind(g, s.view, branch, head)
-      const done = yield* cleanup(g, branch, head, baseRef)
-      return { action, branch, kind: k?.kind ?? "backlog", id: k?.id ?? null, commit: null, base, checks: [], skipped: [], cleanup: done, said: `${branch} has already merged into ${base}.` } satisfies Merged
-    }
+    // Only an Atelier branch is merged or cleaned up: any other branch is left as it is, even one the base holds.
     const kind = yield* deliveryKind(g, s.view, branch, head)
     if (!kind) return yield* no(refusal("branch", "implementer", `${branch} is not an Atelier branch: an item's or a mission's holding its record, or ${config.branchPrefix}backlog/<slug>`))
+    // Landed already, as after an interruption between the move and the cleanup.
+    if (yield* g.isAncestor(head, s.view.baseTip)) {
+      const done = yield* cleanup(g, branch, head, baseRef)
+      return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], cleanup: done, said: `${branch} has already merged into ${base}.` } satisfies Merged
+    }
     const changes = yield* branchChanges(g, s.view, branch, head)
     const judged = yield* gate(s, changes)
     const bc = yield* baseCheckout(g, base)
@@ -322,10 +359,8 @@ function land(dir: string, caller: string, options: MergeOptions) {
     if (standing.length) return yield* no(...standing)
 
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, passed))).trim()
-    const local = yield* g.ref(baseRef)
-    if (bc) yield* new Git(bc.path).run(["-c", "core.hooksPath=/dev/null", "merge", "--ff-only", "--no-overwrite-ignore", "--quiet", commit])
-    else yield* g.run(["update-ref", baseRef, commit, local ?? ""])
-    const done = yield* cleanup(g, branch, head, baseRef)
+    const landed = yield* move(g, base, s.view.baseTip, commit, bc?.path ?? null, options.beforeMove)
+    const done = [...landed, ...(yield* cleanup(g, branch, head, baseRef))]
     const ran = outcomes.length ? `${outcomes.filter((x) => x.passed).length} of ${outcomes.length} merge checks passed${failed.length ? `; ${failed.map((f) => f.id).join(", ")} failed and the override passed ${failed.length === 1 ? "it" : "them"}` : ""}.` : checks.length ? "No merge check watches what changed." : `${CONFIG_PATH} names no merge check.`
     return {
       action,
