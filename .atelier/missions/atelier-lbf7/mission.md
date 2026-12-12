@@ -5,7 +5,7 @@ id: atelier-lbf7
 title: Rewrite Atelier in TypeScript and Effect with bundled, extensible workflows
 status: open
 labels: []
-lead: null
+lead: thread:delegated-task:command%3Amcp%3Ad287ca6e-aac7-47e2-9a22-170662f725ce%3Adelegate-task%3Af33da437-46c3-4975-9036-2af0cddbfd6f
 planners:
 - f8cbc84e-4376-4c18-ad6e-b4a7fe1b9116
 created_at: 2026-12-12T03:52:09.295140940Z
