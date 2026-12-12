@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-szn3
 title: Switch the root merge checks to Bun and route CI to the ts job before the Rust removal
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
