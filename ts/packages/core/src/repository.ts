@@ -428,7 +428,12 @@ function readBranches(git: Git, root: string, resolved: Base) {
     const touching: { branch: string; tip: Tip; ids: Set<string> }[] = []
     for (const pair of [...pairs.values()].sort((a, b) => (a.name < b.name ? -1 : 1))) {
       if (!pair.named) continue
-      const tip = yield* tipOf(pair)
+      let tip = yield* tipOf(pair)
+      // Diverged, with the chosen copy merged: the other copy, unmerged, still counts.
+      if (tip.merged && tip.diverged) {
+        const o = (tip.remote ? pair.local : pair.remote)!
+        if (!o.merged) tip = { tip: o.tip, merged: false, remote: !tip.remote, diverged: true, other: tip.tip }
+      }
       if (tip.merged) continue
       const paths = yield* git.changedSince(base, tip.tip, [".atelier/items", ".atelier/missions"])
       // A diverged branch changes what either of its copies changes.

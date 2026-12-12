@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { Git, commitChange, drop, openSession, parseItem, takeFinding } from "../src/index.ts"
 import { Fixture } from "./fixture.ts"
-import { checkAndDispose, commitOn, detached, localBranches as branches, ok, refused, work } from "./harness.ts"
+import { checkAndDispose, commitOn, detached, localBranches as branches, ok, refused, rustCheck, work } from "./harness.ts"
 
 const fixtures: Fixture[] = []
 afterEach(() => checkAndDispose(fixtures))
@@ -121,9 +121,11 @@ describe("a deferred finding of a done item", () => {
     expect(await outcome(commitChange(racing(["refs/heads/backlog/race-1", tip]), change("backlog/race-1", 3)))).toBe("WriteRefused:exists")
     expect(f.git("for-each-ref", claim(3).ref)).toBe("")
     expect(branches(f).filter((x) => x.startsWith("backlog/race"))).toEqual(["backlog/race-1"])
+    await rustCheck(f, ["backlog/race-1"])
     f.git("branch", "-D", "backlog/race-1")
 
     // A claim no branch holds any more, its branch deleted unmerged, is stale.
+    await rustCheck(f, ["backlog/drop-0"])
     f.git("branch", "-D", "backlog/drop-0")
     await ok(f.dir, THIRD, (s) => drop(s, "t-d/1-rv.3", "Covered elsewhere", "backlog/drop-1"))
     // A claim some branch still holds is not, even outside the branches the convention names.
@@ -132,18 +134,24 @@ describe("a deferred finding of a done item", () => {
     expect(await refused(f.dir, OTHER, (s) => drop(s, "t-d/1-rv.3", "Again", "backlog/drop-2"))).toEqual(["refused:settled"])
   })
 
-  test("stays settled when the settling branch's local copy diverges from its remote copy", async () => {
-    const f = setup(Fixture.withOrigin())
-    f.git("push", "-q", "origin", "master")
-    await ok(f.dir, OTHER, (s) => takeFinding(s, "t-d/1-rv.1", { title: "Cache the index", branch: "backlog/settled" }))
-    f.git("push", "-q", "origin", "backlog/settled")
-    f.git("fetch", "-q", "origin")
-    // The local copy restarts from the base with a change outside the records: only the remote copy holds the settlement.
-    f.git("branch", "-f", "backlog/settled", "master")
-    commitOn(f, "backlog/settled", { "y.txt": "y\n" })
-    expect(await refused(f.dir, THIRD, (s) => takeFinding(s, "t-d/1-rv.1", { title: "Again", branch: "backlog/again" }))).toEqual(["refused:settled"])
-    expect(await refused(f.dir, THIRD, (s) => drop(s, "t-d/1-rv.1", "No", "backlog/again"))).toEqual(["refused:settled"])
-  })
+  for (const merged of [false, true])
+    test(`stays settled when only the remote copy of a diverged branch holds it${merged ? ", its local copy merged" : ""}`, async () => {
+      const f = setup(Fixture.withOrigin())
+      f.git("push", "-q", "origin", "master")
+      if (merged) await ok(f.dir, OTHER, (s) => drop(s, "t-d/1-rv.1", "Superseded", "backlog/settled"))
+      else await ok(f.dir, OTHER, (s) => takeFinding(s, "t-d/1-rv.1", { title: "Cache the index", branch: "backlog/settled" }))
+      await rustCheck(f, ["backlog/settled"])
+      f.git("push", "-q", "origin", "backlog/settled")
+      f.git("fetch", "-q", "origin")
+      // As a settlement Rust made, or one fetched from another clone: no claim ref here.
+      f.git("update-ref", "-d", "refs/atelier/settlements/t-d/1-rv.1")
+      // The local copy restarts from the base with a change outside the records: only the remote copy holds the settlement.
+      f.git("branch", "-f", "backlog/settled", "master")
+      commitOn(f, "backlog/settled", { "y.txt": "y\n" })
+      if (merged) f.merge("backlog/settled")
+      expect(await refused(f.dir, THIRD, (s) => takeFinding(s, "t-d/1-rv.1", { title: "Again", branch: "backlog/again" }))).toEqual(["refused:settled"])
+      expect(await refused(f.dir, THIRD, (s) => drop(s, "t-d/1-rv.1", "No", "backlog/again"))).toEqual(["refused:settled"])
+    })
 
   test("is dropped with its reason, by anyone, on a branch that will merge", async () => {
     const f = setup()

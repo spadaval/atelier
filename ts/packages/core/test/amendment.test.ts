@@ -166,9 +166,10 @@ describe("an amendment of an agreed plan", () => {
     // An independent reviewer's verdict on the branch's tip counts, in the
     // same round: the files that do not count cannot hold the amendment back.
     const wt = detached(f, B)
-    const opened = await ok(wt, REV2, (s) => openReview(s, M, B))
+    // A fixed suffix that sorts before the duplicate below, which is the order the rule is about.
+    const opened = await ok(wt, REV2, (s) => openReview(s, M, B), { suffix: () => "aaaa" })
     const path = reviewPath(f, opened.written!.commit)
-    expect(path).toMatch(/reviews\/2-/)
+    expect(path).toMatch(/reviews\/2-aaaa\.md$/)
     writeFile(wt, path, withBody(f, B, path, summary))
     await ok(wt, REV2, (s) => verdict(s, M, "approve", undefined, B))
     g = await gate(f, B)
