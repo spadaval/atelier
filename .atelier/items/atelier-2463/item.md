@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-2463
 title: Land reviewed work safely with Git, scoped checks and forge integration
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-svrd
 - atelier-6tem
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Adfd0b7ae-c174-43ae-9944-4cf45f5aac28%3Adelegate-task%3A0d1dd125-3c72-4197-9d7c-acf9f25a1398
 ready: null
 trivial: null
 caused_by: null
