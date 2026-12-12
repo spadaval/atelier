@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wee0
 title: Port component-scoped merge checks to the new CLI as the Rust tool behaves now
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
