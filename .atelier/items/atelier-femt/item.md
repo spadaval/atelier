@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-femt
 title: 'Desk stop reaches the forge: push the drop and close the pull request'
-status: in_review
+status: approved
 mission: atelier-lbf7
 labels: []
 priority: medium
