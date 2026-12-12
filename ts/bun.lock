@@ -48,6 +48,7 @@
       },
       "dependencies": {
         "@atelier/core": "workspace:*",
+        "@atelier/delivery": "workspace:*",
         "effect": "4.2.1",
       },
     },

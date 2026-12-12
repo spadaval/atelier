@@ -4,7 +4,7 @@
 // the Rust `atelier-desk`. It prints the line the extension's fixture reads,
 // `atelier-desk-next: built from <commit>, serving on http://<address>`.
 import { ConfigProblem, loadConfig } from "./config.ts"
-import { GitHubForge } from "./forge.ts"
+import { type Forge, GitHubForge, forgeWrites } from "./forge.ts"
 import { Desk, keepFetching } from "./server.ts"
 import { keepPolling } from "./threads.ts"
 
@@ -29,7 +29,10 @@ try {
   console.error(`atelier-desk-next: ${e instanceof ConfigProblem ? e.message : e instanceof Error ? e.message : String(e)}`)
   process.exit(1)
 }
-const desk = new Desk(config, { forge: new GitHubForge(config.gh), builtFrom: builtFrom() })
+const gh = new GitHubForge(config.gh)
+// The reads and the writes go through the same `gh`; the writes push with Git to the forge remote each repository names.
+const forge: Forge = { listPullRequests: (...a) => gh.listPullRequests(...a), checks: (...a) => gh.checks(...a), writes: forgeWrites(gh) }
+const desk = new Desk(config, { forge, builtFrom: builtFrom() })
 const servers = config.listen.map((at) => {
   try {
     return Bun.serve({ hostname: at.hostname, port: at.port, fetch: (request) => desk.handle(request) })

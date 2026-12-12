@@ -102,11 +102,20 @@ export async function prepareClone(at: Acting, remote: string, base: string): Pr
     rmSync(clone, { recursive: true, force: true })
     await bounded(["git", "clone", "--quiet", "--no-checkout", "--origin", remote, "--end-of-options", at.served, clone], dirname(clone), GIT_LIMIT)
   }
-  const url = await git(at.served, ["remote", "get-url", "--end-of-options", remote])
+  // As configured, before `insteadOf` rewrites it, so the forge is named by the URL the served repository names.
+  const url = await git(at.served, ["config", "--get", `remote.${remote}.url`])
   await git(clone, ["remote", "set-url", "--end-of-options", remote, url.trim()])
   const pushUrl = await gitOr(at.served, ["config", "--get", `remote.${remote}.pushurl`])
   if (pushUrl) await git(clone, ["remote", "set-url", "--push", "--end-of-options", remote, pushUrl])
   else await gitOr(clone, ["config", "--unset", `remote.${remote}.pushurl`])
+  // The remote is reached as the served repository reaches it: its own URL rewrites come too.
+  const rewrite = /^url\..*\.(insteadof|pushinsteadof)$/
+  for (const key of new Set(((await gitOr(clone, ["config", "--local", "--name-only", "--get-regexp", rewrite.source])) ?? "").split("\n").filter(Boolean)))
+    await git(clone, ["config", "--local", "--unset-all", key])
+  for (const entry of ((await gitOr(at.served, ["config", "--local", "--null", "--get-regexp", rewrite.source])) ?? "").split("\0").filter(Boolean)) {
+    const nl = entry.indexOf("\n")
+    if (nl > 0) await git(clone, ["config", "--local", "--add", entry.slice(0, nl), entry.slice(nl + 1)])
+  }
   for (const key of ["user.name", "user.email"]) {
     const value = await gitOr(at.served, ["config", "--get", key])
     if (value) await git(clone, ["config", key, value])
@@ -151,8 +160,8 @@ const unpublished = (at: Acting) =>
   at.writes
     ? null
     : refused(
-        "This Desk cannot publish a record change to the forge yet: pushing and closing pull requests are atelier-femt's. Nothing changed.",
-        "Use the Rust atelier-desk, or run the command in a checkout of the repository.",
+        "This Desk has no forge writes, so it cannot publish a record change to the forge. Nothing changed.",
+        "Run the command in a checkout of the repository.",
       )
 
 /**
@@ -169,6 +178,8 @@ export async function stop(at: Acting, id: string, reason: string): Promise<Acti
   if (!oneLine(reason)) return refused("A stop needs your reason, on one line. Nothing changed.")
   const m = at.session.work.mission(id)
   if (!m || at.session.work.item(id)) return refused(`No mission ${id} is found on the base or on a branch. Nothing changed.`)
+  // A plan dropped on its own branch may still have its pull request open: a stop that stopped part way, or one made in a checkout. This stop finishes it.
+  if (m.dir.mission.status === "dropped" && !m.located.base && at.remote && at.writes) return finish(at, id, reason, at.remote)
   if (m.dir.mission.status === "dropped") return refused(`Mission ${id} is stopped already. Nothing changed.`)
   if (m.dir.mission.status === "done") return refused(`Mission ${id} is done, and a finished mission is not stopped. Nothing changed.`)
   const remote = at.remote
@@ -202,7 +213,47 @@ export async function stop(at: Acting, id: string, reason: string): Promise<Acti
     )
   const dropped = await run(drop(s, id, reason))
   if (!dropped.ok) return answerFor(dropped.error)
-  return publish(at, clone, remote, dropped.value, proposed ? `Stopped from the Desk by ${at.caller}: ${reason.trim()}` : null)
+  return publish(at, clone, remote, dropped.value, proposed ? stopComment(at, reason) : null)
+}
+
+const stopComment = (at: Acting, reason: string) => `Stopped from the Desk by ${at.caller}: ${reason.trim()}`
+
+/**
+ * Finishes the stop of plan `id`, which the served repository reads as
+ * dropped on its own branch: as the forge has it now, the drop must be on
+ * that branch and the plan not on the base, and then its open pull request
+ * is closed with this stop's caller and reason. Refused, changing nothing,
+ * when the forge does not hold the drop, the plan merged, or the branch has
+ * no open pull request, since then nothing is left to do.
+ */
+async function finish(at: Acting, id: string, reason: string, remote: string): Promise<ActionAnswer> {
+  const config = at.session.view.config
+  const own = recordBranch(config, id)
+  const clone = await prepareClone(at, remote, config.baseBranch)
+  const opened = await run(openSession(clone, HUMAN))
+  if (!opened.ok) return answerFor(opened.error)
+  const there = opened.value.work.mission(id)
+  if (!there || there.located.base || there.dir.mission.status !== "dropped" || !(await trackForge(clone, remote, own)))
+    return refused(`Mission ${id} is not dropped on ${own} as ${remote} has it now, so there is no stop to finish. Nothing changed.`, "Read the page again.")
+  let number: number | null
+  try {
+    number = await at.writes!.closePullRequest(clone, config, own, stopComment(at, reason))
+  } catch (e) {
+    return refused(`Mission ${id} is dropped on ${own}, but its pull request was not closed: ${messageOf(e)}. Nothing changed.`, closeCommand(own, stopComment(at, reason)))
+  }
+  if (number === null) return refused(`Mission ${id} is stopped already: it is dropped on ${own}, which has no open pull request. Nothing changed.`)
+  return { result: "done", text: `Mission ${id} was dropped on ${own} already.\nClosed its pull request #${number}. The plan is stopped.\n`, paths: [], commit: null }
+}
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** The command that closes `branch`'s pull request from a checkout. */
+const closeCommand = (branch: string, comment: string) => `In a checkout of the repository: gh pr close ${branch} --comment ${JSON.stringify(comment)}. Or send the stop again.`
+
+/** Whether `commit`, a plan's tip as the clone read it, is on the forge's base now: the plan merged since. */
+async function mergedSince(clone: string, remote: string, base: string, commit: string): Promise<boolean> {
+  if ((await gitOr(clone, ["fetch", "--quiet", "--end-of-options", remote, `+refs/heads/${base}:refs/remotes/${remote}/${base}`])) === null) return false
+  return (await gitOr(clone, ["merge-base", "--is-ancestor", "--end-of-options", commit, `refs/remotes/${remote}/${base}`])) !== null
 }
 
 /**
@@ -260,28 +311,41 @@ function reviewedBy(caller: string, id: string, m: { readonly dir: { readonly re
   return refused(`${caller} reviewed ${id}'s plan, so this Desk, acting as ${caller}, cannot also record the go-ahead for it. Nothing changed.`)
 }
 
-/** Pushes the branch core wrote, closes its pull request when `close` gives the comment, and says what happened. */
+/**
+ * Pushes the branch core wrote, leased on the tip it was written on, then,
+ * when `close` gives the comment, closes its pull request, and says what
+ * happened. A push that loses its lease or is refused publishes nothing and
+ * is thrown. A plan found merged meanwhile, by a lost lease or by having no
+ * open pull request, is thrown too, naming where its drop is.
+ */
 async function publish(at: Acting, clone: string, remote: string, done: Done, close: string | null): Promise<ActionAnswer> {
   const written = done.written
   if (!written) return { result: "done", text: `${done.said}\n`, paths: [], commit: null }
   const writes = at.writes!
+  const base = at.session.view.config.baseBranch
   const paths = await changedPaths(clone, written.before, written.commit)
+  const merged = async () => close !== null && written.before !== null && (await mergedSince(clone, remote, base, written.before))
   try {
-    await writes.push(clone, remote, written.branch)
+    await writes.push(clone, remote, written.branch, written.before, written.commit)
   } catch (e) {
-    throw new Error(
-      `${done.action} of ${done.id} is committed in the Desk's clone and was not pushed, so nothing is published: ${e instanceof Error ? e.message : String(e)}. Read the page again and repeat it once it shows what ${written.branch} holds now.`,
-    )
+    if (await merged())
+      throw new Error(`${done.action} of ${done.id} was not pushed: the plan merged on ${remote} since the Desk read it, so it is agreed now and nothing is published. Read the page again and stop it from there.`)
+    throw new Error(`${done.action} of ${done.id} is committed in the Desk's clone and was not pushed, so nothing is published: ${messageOf(e)}. Read the page again and repeat it once it shows what ${written.branch} holds now.`)
   }
   let said = `Pushed ${written.branch} to ${remote}.`
   if (close !== null) {
+    let number: number | null
     try {
-      said = (await writes.closePullRequest(clone, written.branch, close))
-        ? `Pushed ${written.branch} to ${remote} and closed its pull request. The plan is stopped.`
-        : `Pushed ${written.branch} to ${remote}. It has no open pull request. The plan is stopped.`
+      number = await writes.closePullRequest(clone, at.session.view.config, written.branch, close)
     } catch (e) {
-      said = `Pushed ${written.branch} to ${remote}, but its pull request was not closed: ${e instanceof Error ? e.message : String(e)}. The stop is published once it is closed: gh pr close ${written.branch}.`
+      const text = `${done.said.split("\n")[0]}\nPushed ${written.branch} to ${remote}, but its pull request was not closed: ${messageOf(e)}. The stop is published once it is closed. ${closeCommand(written.branch, close)}\n`
+      return { result: "done", text, paths, commit: written.commit }
     }
+    if (number === null && (await merged()))
+      throw new Error(
+        `The drop of ${done.id} is pushed to ${written.branch}, but the plan merged on ${remote} before it got there, so ${done.id} is agreed now and the drop is a stop waiting on ${written.branch} to merge. Read the page again.`,
+      )
+    said = number === null ? `Pushed ${written.branch} to ${remote}. It has no open pull request. The plan is stopped.` : `Pushed ${written.branch} to ${remote} and closed its pull request #${number}. The plan is stopped.`
   }
   return { result: "done", text: `${done.said.split("\n")[0]}\n${said}\n`, paths, commit: written.commit }
 }
