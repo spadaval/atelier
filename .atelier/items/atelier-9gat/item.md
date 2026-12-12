@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9gat
 title: Run Desk on the shared TypeScript model and preserve T3 integration
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8774df84-6084-4c73-b8c5-69477ab862ff%3Adelegate-task%3A083ed789-4269-4466-8496-979336ebd943
 ready: null
 trivial: null
 caused_by: null
