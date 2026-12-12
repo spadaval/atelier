@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8ich
 title: Let agents plan, claim, submit and independently review work through the new CLI
-status: changes_requested
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -198,3 +198,4 @@ self-reviewed verdict, nor a go-ahead from before an Outcome edit.
 - 2-fo5j.2: fixed in 2fdd55aa14ecde349bddbbe90050c95e3ac90f7f
 - 2-fo5j.4: fixed in 2fdd55aa14ecde349bddbbe90050c95e3ac90f7f
 - 3-tr0u.3: fixed in d83c0da3909668733c078dc3502e4f00825c7f62
+- 4-68o4.1: fixed in c3b5983e6421f62b1711b84e6adbd6083dfbcdf6
