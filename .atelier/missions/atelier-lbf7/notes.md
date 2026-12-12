@@ -49,3 +49,9 @@ Round 3 kept one critical finding: discovering unsaved remotes from symbolic `HE
 - `start` now refuses an item whose mission is done, dropped or not agreed, and the lead's override no longer passes a dropped mission. I accept that: reopening belongs to the plan, not to an override.
 - I resolved atelier-kw1a's conflict with master in `ts/packages/cli/src/main.ts` myself, keeping both command additions, and merged it without a new review; typecheck and all tests passed first.
 - For atelier-9gat: `status --json` should carry the guidance pointers the text output prints. For atelier-k2if: the gardening procedure should name `atelier-next patterns`, and the `latest` implementer and reviewer roles still name the installed tracker's commands.
+
+## 2026-12-12, ruling on atelier-2463 at the round cap
+
+Round 3 left two findings, both in the journal that finishes a merge killed while moving the base under a live checkout. Three rounds found interleavings of that one mechanism. I ruled to fix it in round 4 by removing the journal where possible: move the ref by compare-and-swap when no checkout has the base out, and otherwise let Git own the move with a fast-forward merge inside that checkout after confirming its HEAD is the judged base. If a confirmed earlier finding rules that out, recovery instead judges the checkout's actual index against the before and after trees and refuses anything else. I did not merge past the findings, since both can lose a landed record or staged work. If round 4 finds this code wanting again, merge stops updating a live base checkout at all.
+
+atelier-9gat no longer waits on atelier-2463. The Desk service reads the shared model, which is on master, and `desk/` and delivery share no code. Its stop action's forge half waits on atelier-00p7, and its implementer splits that out if it is not there yet.
