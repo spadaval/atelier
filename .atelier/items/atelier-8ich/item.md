@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8ich
 title: Let agents plan, claim, submit and independently review work through the new CLI
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -173,4 +173,3 @@ self-reviewed verdict, nor a go-ahead from before an Outcome edit.
 - Should the go-ahead also be required before `lead`, or only reported by
   `authorize`? `lead` currently checks only that the mission is agreed, which
   is what merging the plan sets.
-
