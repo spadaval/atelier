@@ -4,7 +4,7 @@ import type { ActionResponse } from "../api/ActionResponse";
 import type { MissionPage } from "../api/MissionPage";
 import type { SessionResponse } from "../api/SessionResponse";
 import { action, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
-import { goAheadWords, offersGoAhead, owedLines, type MissionPageNext } from "../lib/goAhead";
+import { goAheadView, goAheadWords, owedLines, type GoAheadForm, type MissionPageNext } from "../lib/goAhead";
 import { reloadAll } from "../lib/api";
 import { proposalWords } from "../lib/plan";
 import { shortCommit } from "../lib/words";
@@ -223,20 +223,23 @@ function StopForm({ repo, page, agreed, form }: { repo: string; page: MissionPag
  * and shows nothing here.
  */
 export function GoAheadControl({ repo, page }: { repo: string; page: MissionPageNext }) {
-  const [sent, setSent] = useState<Sent<ActionResponse>>({ state: "idle" });
+  const [form, setForm] = useState<GoAheadForm>({ state: "idle" });
   const [words, setWords] = useState("");
   const id = useId();
   const a = page.authorization;
   if (!a || page.mission.state !== "proposed") return null;
   const owed = owedLines(a);
-  const given = sent.state === "answered" && sent.response.result === "done";
-  const sending = sent.state === "sending";
-  const send = async () => {
-    setSent({ state: "sending" });
-    const result = await action(authorizeRequest(repo, page.mission.id, a.commit, words.trim()));
+  const view = goAheadView(form, a);
+  const sending = form.state === "sending" && view.open;
+  // The words go with the commit the form was opened for, never a newer one the page read since.
+  const send = async (commit: string) => {
+    setForm({ state: "sending", for: commit });
+    const result = await action(authorizeRequest(repo, page.mission.id, commit, words.trim()));
     if (succeeded(result)) await reloadAll();
-    setSent(result);
+    if (result.state === "answered") setForm({ state: "answered", for: commit, response: result.response });
+    else if (result.state === "failed") setForm({ state: "failed", for: commit, error: result.error });
   };
+  const sent: Sent<ActionResponse> = !view.result ? { state: "idle" } : form.state === "answered" ? { state: "answered", response: form.response } : form.state === "failed" ? { state: "failed", error: form.error } : { state: "idle" };
   return (
     <div className="go-note" data-testid="go-ahead">
       <p>
@@ -253,30 +256,35 @@ export function GoAheadControl({ repo, page }: { repo: string; page: MissionPage
           </ul>
         </>
       ) : null}
-      {offersGoAhead(a) && !given && sent.state !== "confirming" && !sending ? (
+      {view.moved ? (
+        <p className="action-result bad" role="alert" data-testid="plan-moved">
+          The plan changed while you were writing, so nothing was sent. Read it again before you give the go-ahead.
+        </p>
+      ) : null}
+      {view.offer ? (
         <div className="row action-bar">
-          <button type="button" className="btn" onClick={() => setSent({ state: "confirming" })}>
+          <button type="button" className="btn" onClick={() => setForm({ state: "confirming", for: a.commit })}>
             <ThumbsUp size={14} aria-hidden /> Give the go-ahead
           </button>
         </div>
       ) : null}
-      {sent.state === "confirming" || sending ? (
+      {view.open && (form.state === "confirming" || form.state === "sending") ? (
         <form
           className="answer-form"
           aria-label="Give the go-ahead"
           onSubmit={(event) => {
             event.preventDefault();
-            if (words.trim() !== "" && !sending) void send();
+            if (words.trim() !== "" && !sending) void send(form.for);
           }}
         >
           <label htmlFor={`${id}-words`}>Your direction, in one line. It is written into the plan with your name.</label>
           <input id={`${id}-words`} className="field" type="text" autoFocus value={words} disabled={sending} onChange={(event) => setWords(event.target.value)} />
-          <p className="muted">It covers the plan as this page shows it, at {shortCommit(a.commit)}. A later change to its Why, Outcome, Success criteria, Scope or Authority needs another.</p>
+          <p className="muted">It covers the plan as this page shows it, at {shortCommit(form.for)}. A later change to its Why, Outcome, Success criteria, Scope or Authority needs another.</p>
           <div className="row">
             <button type="submit" className="btn primary" disabled={words.trim() === "" || sending}>
               {sending ? "Recording…" : "Yes, go ahead"}
             </button>
-            <button type="button" className="btn ghost" disabled={sending} onClick={() => setSent({ state: "idle" })}>
+            <button type="button" className="btn ghost" disabled={sending} onClick={() => setForm({ state: "idle" })}>
               Not yet
             </button>
           </div>

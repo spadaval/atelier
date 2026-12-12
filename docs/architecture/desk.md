@@ -1291,7 +1291,10 @@ without force. `commit` is the plan commit the page showed (the page's
 the forge is at that commit now, so the human authorizes only the plan they
 read. It is refused for a mission that is not a proposed plan (an agreed
 plan's amendment is authorized from a checkout), and when the configured
-caller reviewed the plan. The answer's `text` ends with what the plan still
+caller reviewed the plan as the forge has it now. The app binds its form to
+the plan commit it was opened for: when the page reads a newer plan while
+the form is open, it closes the form, sends nothing, and offers the go-ahead
+again for the plan as it now stands. The answer's `text` ends with what the plan still
 owes before it can merge, from `authorizePlan` on the pushed branch.
 
 The mission page of a proposed plan has `authorization` (`MissionPageNext`

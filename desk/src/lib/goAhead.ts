@@ -3,6 +3,7 @@
 // here by hand, not generated into src/api/, because the Rust service has no
 // such action: a page read from it has no `authorization`, and the app then
 // offers no go-ahead.
+import type { ActionResponse } from "../api/ActionResponse";
 import type { MissionPage } from "../api/MissionPage";
 
 /** `POST /api/action` with `action: "authorize"`: the human's go-ahead for the plan at `commit`, the commit the page showed them. */
@@ -50,3 +51,27 @@ export function owedLines(a: Authorization): { text: string; yours: boolean }[] 
 
 /** Whether the page offers the go-ahead: the service can record one and the plan does not already have one that covers it. */
 export const offersGoAhead = (a: Authorization | null | undefined): a is Authorization => !!a && a.can_record && a.go_ahead !== "covered";
+
+/**
+ * The go-ahead form's state, each step bound to the plan commit it was
+ * opened for (`for`), so a page that reads a newer plan while the human is
+ * writing never sends their words for a plan they did not read.
+ */
+export type GoAheadForm =
+  | { state: "idle" }
+  | { state: "confirming"; for: string }
+  | { state: "sending"; for: string }
+  | { state: "answered"; for: string; response: ActionResponse }
+  | { state: "failed"; for: string; error: string };
+
+/** What the control shows for `form` while the page reads `a`. */
+export function goAheadView(form: GoAheadForm, a: Authorization): { offer: boolean; open: boolean; moved: boolean; result: boolean } {
+  const pending = form.state === "confirming" || form.state === "sending";
+  // The form opened for another commit: the plan moved while it was open, so it is not sent.
+  const moved = pending && form.for !== a.commit;
+  // A result describes the plan it was sent for, or the commit the go-ahead made, which the page reads next.
+  const result =
+    (form.state === "answered" || form.state === "failed") &&
+    (form.for === a.commit || (form.state === "answered" && form.response.result === "done" && form.response.commit === a.commit));
+  return { offer: offersGoAhead(a) && (!pending || moved), open: pending && !moved, moved, result };
+}
