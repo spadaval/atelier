@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 // atelier-next: the TypeScript replacement's CLI. Each command prints text for
 // a person or agent, or with --json the same account other clients read. The
-// lifecycle commands commit their record change to the right branch and
-// push nothing; `atelier merge` stays the installed tracker's until the
-// delivery item ports it.
+// lifecycle commands commit their record change to the right branch;
+// `submit` also pushes the branch to the forge's remote, and `merge` lands a
+// branch on a base with no forge (`@atelier/delivery`).
 import { Effect } from "effect"
 import { parseArgs } from "node:util"
 import {
@@ -46,6 +46,7 @@ import {
   takeFinding,
   verdict,
 } from "@atelier/core"
+import { merge, pushBranch } from "@atelier/delivery"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
@@ -90,6 +91,10 @@ Changing (each commits to one branch and pushes nothing):
   rule <ID> fix|reshape --reason "<why>"
                                  as its mission's lead, rule on an item whose round at the cap asked for changes
 
+Delivering:
+  merge [<BRANCH>]               land an item's, mission's or backlog branch (the checkout's by default) on a
+                                 base with no forge, once its gate holds and the base's checks pass on the merged tree
+
 ${WORKFLOW_HELP}
 
 Options:
@@ -99,20 +104,21 @@ Options:
   --json           print the structured account instead of text
   -h, --help
 
-ATELIER_SKIP="<reason>" in front of start, close or gate passes the rules in
+ATELIER_SKIP="<reason>" in front of start, close, gate or merge passes the rules in
 its way, as the lead of the work's mission or the human, and the commit
 records each as an Atelier-Skip trailer.
 
 It reads the base branch's tip, the branch named for each record, and other
 unmerged branches, local and the forge's remote-tracking ones, from commits
-only. Nothing here fetches or pushes.`
+only. Nothing here fetches; only submit pushes, and only the item's branch.`
 
 export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
 const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns"]
+const DELIVERY = ["merge"]
 /** Every command `atelier-next` has: guidance that names another is stale. */
-export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS]
+export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY]
 
 /** `--fixed` with no commit after it means HEAD. */
 function normalize(argv: readonly string[]): string[] {
@@ -164,7 +170,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     })
     if (values.help) return { out: HELP, code: 0 }
     const [command = "status", ...args] = positionals
-    if (!READS.includes(command) && !WRITES.includes(command) && !WORKFLOW_COMMANDS.includes(command)) return yield* Effect.fail(new UsageError(HELP))
+    if (!READS.includes(command) && !WRITES.includes(command) && !WORKFLOW_COMMANDS.includes(command) && !DELIVERY.includes(command)) return yield* Effect.fail(new UsageError(HELP))
     // Checked before anything acts, so a mistyped workflow never follows a write.
     if (values.workflow !== undefined && !(WORKFLOWS as readonly string[]).includes(values.workflow)) return yield* Effect.fail(new UsageError(`--workflow is ${WORKFLOWS.join(" or ")}`))
     const caller = values.thread ?? identity(env)
@@ -176,6 +182,18 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
       return yield* read(command, args, new Work(view), caller, values.done, print, usage)
+    }
+    if (command === "merge") {
+      yield* usage(0, 1)
+      const r = yield* Effect.result(merge(values.repo, caller, { ...(args[0] ? { branch: args[0] } : {}), skip: env[SKIP_VARIABLE], env }))
+      if (r._tag === "Success") {
+        const m = r.success
+        return { out: print(m, () => [m.said, m.overridden ? `Passed by ${m.overridden.by}'s override, which the merge commit records:\n${skipped(m.overridden)}` : "", ...m.cleanup].filter(Boolean).join("\n")), code: 0 }
+      }
+      const e = r.failure
+      if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
+      if (e instanceof Error && (e as { _tag?: string })._tag === "Locked") return { out: print({ refused: "merge", locked: e.message }, () => `\`merge\` refused; nothing changed.\n- ${e.message}`), code: 3 }
+      return yield* Effect.fail(e)
     }
     const s: Session = yield* openSession(values.repo, caller, { skip: env[SKIP_VARIABLE] })
     if (WORKFLOW_COMMANDS.includes(command))
@@ -328,11 +346,15 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       const brief = command === "review" && !values.json ? (yield* runWorkflow("brief", [d.id], { workflow: values.workflow }, s, env, (_, text) => text())).out : ""
       const seat: Pointer | undefined = ({ plan: { seat: "planner" as const, id: d.id }, lead: { seat: "lead" as const, id: d.id }, start: { seat: "implementer" as const, id: d.id }, review: { seat: "reviewer" as const, id: d.id } } as Record<string, Pointer>)[command]
       const guidance = seat && !values.json ? (yield* pointerLines(s, [seat], values.workflow)).join("\n") : ""
+      // Submit sends the branch to the forge's remote, so its review and CI see the same commit. A push that fails leaves the submit standing and says why.
+      const remote = s.view.config.forgeRemote
+      const pushed = command === "submit" && d.written && remote ? yield* pushBranch(s.git, remote, d.written.branch, d.written.commit) : undefined
+      const where = !d.written ? "" : pushed?.pushed ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch} and pushed it to ${pushed.remote}.` : pushed ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; pushing it to ${pushed.remote} failed: ${pushed.reason}` : `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.`
       const text = () =>
         [
           d.said,
           d.overridden ? `Passed by ${d.overridden.by}'s override, which the commit records:\n${skipped(d.overridden)}` : "",
-          d.written ? `Committed ${d.written.commit.slice(0, 12)} on ${d.written.branch}; nothing was pushed.` : "",
+          where,
           d.task ? `Task: ${d.task}` : "",
           command === "submit" ? `Its reviewer's brief: atelier-next brief ${d.id}` : "",
           brief ? `\n${brief}` : "",
@@ -340,7 +362,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         ]
           .filter(Boolean)
           .join("\n")
-      return { out: print(d, text), code: 0 }
+      return { out: print(pushed ? { ...d, pushed } : d, text), code: 0 }
     }
     const e = r.failure
     if (e instanceof Refused) return { out: print({ refused: e.action, conditions: e.conditions }, () => e.message), code: 1 }
