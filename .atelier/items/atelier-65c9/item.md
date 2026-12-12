@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-65c9
 title: Set up clones, manage worktrees and prune landed branches with the new CLI
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -23,10 +23,45 @@ Let an agent set up a clone and keep its checkouts tidy with the new CLI: hooks 
 
 ## Done when
 
-- [ ] Port `setup`: install the hooks so they run the installed tracker's checks until the cutover, and record what `setup` records today, in a disposable clone with a local bare remote.
-- [ ] Port `prune` and the after-merge local cleanup: preview, then `--apply` removes clean checkouts of landed Atelier branches, clean detached checkouts at merged commits and the branches they free. It keeps the main and current checkouts, locks, dirty and unmerged work, and ignored local files such as `.env`. Each kept case has a test.
-- [ ] Give the worktree commands a test for interrupted operations: a checkout left by a killed command is recognised and removed only when nothing in it is unsaved.
+- [x] Port `setup`: install the hooks so they run the installed tracker's checks until the cutover, and record what `setup` records today, in a disposable clone with a local bare remote.
+- [x] Port `prune` and the after-merge local cleanup: preview, then `--apply` removes clean checkouts of landed Atelier branches, clean detached checkouts at merged commits and the branches they free. It keeps the main and current checkouts, locks, dirty and unmerged work, and ignored local files such as `.env`. Each kept case has a test.
+- [x] Give the worktree commands a test for interrupted operations: a checkout left by a killed command is recognised and removed only when nothing in it is unsaved.
 
 ## Scope
 
 `ts/packages/delivery` or a new module beside it, the CLI's `setup` and `prune`, and their tests. The forge's cleanup is atelier-00p7's.
+
+## Report
+
+An agent can now set up a clone and prune landed work with `atelier-next setup [claude|codex]` and `atelier-next prune [--apply]`, and `merge` deletes the other landed Atelier branches after it lands. Nothing here was run outside disposable clones.
+
+What changed, all in `ts/packages/delivery` and the CLI:
+
+- `setup.ts`: ported from `setup.rs`. The hooks are the Rust tool's script byte for byte (`exec atelier check --hook <name>`), so until the cutover they run the installed tracker's checks, and each tool's `setup` finds the other's hooks its own. The harness settings are merged as Rust merges them, keys sorted as `serde_json` writes them.
+- `prune.ts`: the preview, `--apply` under the merge lock, and `afterMerge`, which `merge` now calls after its own cleanup on both of its paths.
+- `worktrees.ts`: what a checkout holds, the processes using it, the branches a rebase or bisect reserves, and the merge's sweep of checkouts killed merges left. The sweep moved here from `checks.ts`.
+
+Evidence, per checklist line:
+
+- Setup: `test/setup.test.ts` runs in a clone of a local bare remote (`test/clone.ts`). It covers the three hooks written once for every worktree, a second run that changes nothing, a non-executable hook of Atelier's, kept hooks (executable, not executable, a symbolic link), a taken `<name>.local`, a run stopped after the move, `core.hooksPath` outside the clone, the CLI's exit codes, and the harness merge (other hooks kept, an older setup's handler replaced, a new file, five unreadable shapes, a symbolic link, codex). With `ATELIER_BASELINE` set, two clones from the same start (kept hooks, an unsorted settings file with a control character and non-ASCII text) get identical bytes from the Rust `setup` and from ours. Each tool's second run on the other's output changes nothing, and the installed pre-commit hook refuses a broken record. I ran it against the installed `atelier 0.10.0`; CI runs it against the build from the same commit.
+- Prune: `test/prune.test.ts` keeps, each with its reason: the main and current checkouts, locked, under `~/.t3/worktrees` and `~/.cache`, private to another command, missing (still registered after `--apply`), moved, unlinked, unmerged branch, detached outside the base, in use by a process, mid-bisect, `.env`, a changed file, an untracked file, an assume-unchanged file, and a branch a stopped rebase reserves. It removes clean checkouts of a landed branch and a detached one with ignored build output, and deletes five kinds of landed branch (done, dropped, started on base, done mission, merged backlog). It keeps an open item's branch, a mission's open branch, `backlog/active`, `t3/` branches (including with `branch_prefix = "t3/"`), a symbolic branch and an unmerged one. Five tests change the checkout or branch between the judgment and the removal. The others cover the refusal with an unanchored base, the lock (exit 3, nothing removed), the CLI, and `afterMerge` leaving every checkout and the branch a reviewer has out.
+- Interrupted: `test/interrupted.test.ts` SIGKILLs a real `atelier-next merge` while its check runs. The base is unchanged and its checkout is left. That checkout is kept while the orphaned check process still works there, kept with an untracked file, and kept with a commit no branch has. Once clean, the next merge removes it and lands. A checkout Git left locked `initializing` is removed by either tool's name; a deliberate lock, a lost `.git` link or a bisect keeps it. A user checkout whose tracked files were partly deleted, as a killed `git worktree remove` leaves it, is removed. With a changed file too it is kept, and with its `.git` gone it is kept.
+- Controls: `bun test/controls.ts` removes each of 58 guards in turn, and a test fails for every one ("Every one of the 58 guards is caught by a test.", run after merging master).
+
+Typecheck, `bun test` in `packages/delivery` (70 pass) and `packages/cli` (16 pass) pass locally after merging master.
+
+Differences from the Rust tool, on purpose:
+
+- A tracked file that is only missing does not keep a checkout, since its commit holds it. Rust keeps it, which would strand a checkout a killed removal left. Such a removal is forced after a recheck.
+- A checkout a process on this host is using is kept (from `/proc`, else `lsof`; kept when neither can be read). Rust only spared the invoking one.
+- The merge's sweep no longer runs `git worktree prune`, which dropped the registration of any user checkout whose directory was gone. It also no longer force-removes a killed merge's checkout: one holding unsaved work is kept and said.
+- `prune --apply` refuses when only the checkout's configuration names the base.
+- A private checkout in the Git directory other than a merge's (Rust's `publish` checkouts) is kept; `publish` is atelier-00p7's, which can add its ownership check.
+
+Limitations:
+
+- `status` does not yet print Rust's "no hooks" line or the pile-up count. `hooksInstalled` is exported for it.
+- Two guards have no control: the host that cannot list processes, and a settings file changed while `setup` runs. Both are hard to provoke in a test.
+- A landed branch's checkout whose HEAD differs from the branch tip read moments earlier has no control either. It only matters in a race.
+- Floats such as `1.0` and integers above 2^53 in a settings file are written as JavaScript writes them, not as `serde_json` does.
+- `bun test/controls.ts` takes about nine minutes, so CI does not run it.
