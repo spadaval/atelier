@@ -275,8 +275,9 @@ to run them.
 for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
 in the same shapes, type-checked against `desk/src/api/`, reads T3 Code's
-threads and the news as this server does, and starts planning sessions.
-Until atelier-c63p lands it refuses `POST /api/action` with 501.
+threads and the news as this server does, and starts planning sessions. It
+takes `POST /api/action`, the stop and the go-ahead, as [On the TypeScript
+service](#on-the-typescript-service) describes.
 [The Desk service](../../ts/README.md#the-desk-service) says how to build and
 run it, which configuration keys it reads and which it ignores for now,
 how it keeps a request's values off command lines, and where its answers
@@ -704,7 +705,7 @@ identity never appears in a path: it can hold `/`, `:` and `%`, as
 | `GET /api/proposed` | Proposed | Proposed plans and record changes on branches, in every repository |
 | `GET /api/motion` | In motion | Started items and missions in progress, with their threads |
 | `GET /api/disputed` | Disputed | What `atelier list --disputed` gives, with each side's model |
-| `POST /api/action` | Mission | Stops a proposed plan |
+| `POST /api/action` | Mission | Stops a proposed plan; on the TypeScript service, also an agreed mission, and records a plan's go-ahead |
 | `POST /api/sessions` | Mission | Starts a planning session as a T3 Code thread |
 
 `?done=true` on `/missions` lists done and dropped missions, as
@@ -1224,6 +1225,108 @@ carries that page's `Origin`. The check runs before the method's, so a
 `GET` of either route is `403` too. There is no sign-in: anyone who can
 reach the Desk at a host it answers to can act as its caller (strategy,
 Access).
+
+#### On the TypeScript service
+
+`atelier-desk-next` (`ts/packages/desk/src/act.ts`, atelier-c63p) takes two
+actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
+`<state>/work-next/<repo>`, apart from the Rust service's `work/` so the two
+never share one, and publishes the commit through the forge's writes
+(`ForgeWrites` in `forge.ts`). Nothing is written in a served repository's
+checkout: the served repository is only read, and fetched once an action is
+done so its pages show the result.
+
+```json
+{ "action": "stop", "repo": "atelier", "id": "atelier-xxxx", "reason": "One line." }
+{ "action": "authorize", "repo": "atelier", "id": "atelier-xxxx", "commit": "<40 hex>", "direction": "One line." }
+```
+
+The request types are `ActionRequest` (the stop, generated) and
+`AuthorizeAction` (written by hand in `desk/src/lib/goAhead.ts`, since the
+Rust service has no such action). A field an action does not take, such as
+a caller, is `422`. The caller is never in the request.
+
+Who acts. The Desk acts for the human: its sessions run as core's `human`,
+the identity core gives the human's authority, and a go-ahead names the
+configured `caller` as whose direction it records, with no relay. The
+header and `Origin` checks keep out browsers and other sites. They do not
+keep out a local process: on a single-user host, any process that can
+reach the Desk on loopback, or run the CLI with `--thread human`, can record
+the human's go-ahead or a stop. Whether those need a confirmation such a
+process cannot produce is the human's decision, atelier-kmb9.
+
+The clone is made on first use with `git clone --no-checkout` from the
+served repository, its remote's URL and push URL and its committer's name
+and email set as the served repository has them, and `atelier.base` set to
+the served repository's base. Before each action it is fetched with
+`--prune`, its local branches are deleted and its `HEAD` is detached at the
+forge's base, so it holds the forge's branches as they are now and nothing
+an earlier attempt left. The branch an action writes is made locally at the
+forge's tip. Core's write then moves that ref only.
+
+**`stop`** drops the mission with core's `drop`, which writes it `dropped`
+with `Dropped: <reason>` first in its Result:
+
+- a proposed plan on its own branch, which must be on the forge remote as
+  the served repository last fetched it. It is pushed without force, and
+  its pull request closed with the comment `Stopped from the Desk by
+  <caller>: <reason>`;
+- an agreed mission on the backlog branch `backlog/drop-<id>`, made at the
+  forge's base, or at the forge's copy of that branch when it has one. It is
+  pushed without force. Landing it is delivery's (atelier-2463), and the
+  mission reads `stop_pending`, with `stop_on` naming the branch, until it
+  merges.
+
+A plan that merged since the served repository last fetched reads as agreed
+in the clone, and its stop is refused: the page the human acted on said
+proposed. The mission page's `can_stop` is true for a proposed plan on the
+forge remote and for an agreed mission, where the service has forge writes.
+
+**`authorize`** records the human's go-ahead with core's `recordGoAhead`
+(`ts/README.md`, The go-ahead record): the line
+`- Go-ahead from <caller> for the plan at <commit>, <time>: <direction>`
+under `## Authorization` in the plan's `mission.md`, on its branch, pushed
+without force. `commit` is the plan commit the page showed (the `head` of the plan's own
+plan change); the go-ahead is refused unless the plan's branch on
+the forge is at that commit now, so the human authorizes only the plan they
+read. It is refused for a mission that is not a proposed plan (an agreed
+plan's amendment is authorized from a checkout), and when the configured
+caller reviewed the plan as the forge has it now. The app binds its form to
+the plan commit it was opened for: when the page reads a newer plan while
+the form is open, it closes the form, sends nothing, and offers the go-ahead
+again for the plan as it now stands. The answer's `text` ends with what the plan still
+owes before it can merge, from `authorizePlan` on the pushed branch.
+
+The mission page of a proposed plan has `can_authorize`
+(`MissionPageServed` in `desk/src/served.ts`): true where the service can
+publish the go-ahead. Where the go-ahead stands comes from one place, the
+served standing of the plan's own plan change (`plan_changes`, the entry on
+the mission's branch that is not an amendment; atelier-uzmq): `go_ahead`,
+`requirements` still owed, and `head`, the plan commit a go-ahead now would
+be for. The app offers the go-ahead where `can_authorize` is true and the
+standing waits for one. A page from the Rust service has none of these and
+offers no go-ahead.
+
+The answer is the `ActionResponse` above. A refusal by core's operation
+carries `conditions` too, core's `Condition` values whole, with `rules`
+their messages. A refusal changes nothing: neither the forge, the served
+repository's refs nor its checkout. A push the forge refuses, as when the
+branch moved there after the clone fetched it, is `500`: the commit is in
+the Desk's clone only, nothing is published, and the next action starts
+from the forge again. Stopping the service refuses a new action with 503
+and waits for each it accepted to answer, as for `POST /api/sessions`.
+
+Until atelier-femt implements `ForgeWrites` on delivery's forge adapter,
+the service has none: `can_stop` and `can_authorize` are false,
+and an action is refused, changing nothing.
+
+What each writes:
+
+| Action | Operation | Branch | Record | Forge |
+| --- | --- | --- | --- | --- |
+| `stop`, proposed plan | `drop` | the plan's, `<id>` | `mission.md`: `status: dropped`, `Dropped: <reason>` first under `## Result` | push; close its pull request |
+| `stop`, agreed mission | `drop` | `backlog/drop-<id>` | the same | push |
+| `authorize` | `recordGoAhead` | the plan's, `<id>` | `mission.md`: one line under `## Authorization` | push |
 
 ### `POST /api/sessions`
 
