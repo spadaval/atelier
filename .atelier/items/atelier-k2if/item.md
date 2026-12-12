@@ -11,6 +11,8 @@ blocked_by:
 - atelier-2463
 - atelier-9gat
 - atelier-gz5j
+- atelier-xzg8
+- atelier-6tem
 implementers: []
 ready: null
 trivial: null
