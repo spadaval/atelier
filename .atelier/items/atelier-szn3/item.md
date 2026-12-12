@@ -87,3 +87,7 @@ So atelier-k2if drops the Cargo checks in one merge and removes the workspace in
 - On a host whose Bun cache lacks the locked packages, the first install downloads them.
 - The descriptor's `lifecycle = "production"` is my call. `ts/` is not yet what hosts run, but it replaces what they run at cutover.
 - I could not check the workflow change locally. This pull request touches `ts/`, so its CI run should show the `ts` job running on the new output.
+
+### Responses
+
+- 1-fqw1.1: fixed in eb17cc892be43d8ebf0a6ab94d1647c03b972ec5
