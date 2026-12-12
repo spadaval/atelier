@@ -37,3 +37,7 @@ Round 3 asked for changes with four fix-now findings. Rounds 1 to 3 each found a
 2. atelier-svrd then merges master, deletes `effectiveBase` and `sessionProblem`, fixes 3-wh06.6 in the CLI, and submits round 4.
 
 I did not move `validate` to atelier-2463: guidance needs the same base (3-wh06.6), so narrowing the item would not have avoided the core change.
+
+## 2026-12-12, ruling on atelier-lg09 at the round cap
+
+Round 3 kept one critical finding: discovering unsaved remotes from symbolic `HEAD` refs at any depth let a nested ref invent a remote whose branch became the trusted base. Three rounds found three variants of the same thing, so I rule to remove the discovery instead of ordering it. Remotes are named, not inferred: those `git remote` lists, plus the forge remote the local base's configuration names, read directly even when unsaved. That still covers the case that started this (a fetch straight into `origin`'s tracking refs). A fetch into some other unsaved name is ignored, which is a stated limitation. The implementer fixes it that way and submits round 4.
