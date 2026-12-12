@@ -99,6 +99,12 @@ export const render = {
     if (o.droppedWhileStarted.length)
       out.push("Dropped on the base while started; nothing is left to do on them:", ...o.droppedWhileStarted.map((d) => `  ${d.id}: ${d.title}`))
     if (o.droppedOnBranch.length) out.push("Dropped on their branch, still open on the base:", ...o.droppedOnBranch.map((d) => `  ${d.id}: ${d.title}`))
+    if (o.deferred.length)
+      out.push(
+        `Deferred findings of done items nobody has settled (${o.deferred.length}); take one into an item with atelier-next new "<title>" --from <finding>, or drop it with atelier-next drop <finding> --reason "<why>":`,
+        ...o.deferred.slice(0, 5).map((d) => `  ${d.finding}: ${d.title}`),
+        ...(o.deferred.length > 5 ? [`  and ${o.deferred.length - 5} more: atelier-next status --json lists them`] : []),
+      )
     if (o.problems.length) out.push(`Records that do not read (${o.problems.length}), left out above:`, ...problemLines(o.problems))
     return out.join("\n")
   },
@@ -111,6 +117,7 @@ export const render = {
     out.push(...nextLines(e, "  "))
     if (e.needs.length) out.push("  its holder's next step needs:", ...conditions(e.needs, "    "))
     if (e.fixes.length) out.push("  open conditions:", ...conditions(e.fixes, "    "))
+    for (const d of e.deferred) out.push(`  deferred finding ${d.finding}, not yet taken into an item or dropped: ${d.title}`)
     return out.join("\n")
   },
 

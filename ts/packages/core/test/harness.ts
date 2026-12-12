@@ -76,6 +76,24 @@ export function detached(f: Fixture, at: string): string {
 }
 
 /** Where ATELIER_BASELINE names a Rust `atelier`, its `check` accepts every record written here. */
+/** Every local branch of `f`, as Rust's check reads them, where ATELIER_BASELINE names a build. */
+export const localBranches = (f: Fixture) => f.git("branch", "--format=%(refname:short)").split("\n").filter(Boolean)
+
+/**
+ * Checks every branch each fixture holds with the Rust \`atelier check\`, then disposes of it. A test file
+ * that promises every branch it writes reads in Rust runs this after each test, so no test can forget it;
+ * a test that deletes a branch checks it first.
+ */
+export async function checkAndDispose(fixtures: Fixture[]) {
+  for (const f of fixtures.splice(0)) {
+    try {
+      await rustCheck(f, localBranches(f))
+    } finally {
+      f.dispose()
+    }
+  }
+}
+
 export async function rustCheck(f: Fixture, branches: string[]) {
   const baseline = process.env.ATELIER_BASELINE
   if (!baseline) return
