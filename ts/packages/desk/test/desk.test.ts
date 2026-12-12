@@ -249,12 +249,11 @@ describe("refusals", () => {
     expect((await post("/api/sessions", {})).status).toBe(403)
     expect((await post("/api/action", { [APP_HEADER]: "1", origin: "https://evil.example" })).status).toBe(403)
     expect((await post("/api/action", { [APP_HEADER]: "1", origin: "null" })).status).toBe(403)
-    // With them, an action reaches its checks (act.test.ts), and a session is not done yet.
+    // With them, an action reaches its checks (act.test.ts).
     const action = await post("/api/action", { [APP_HEADER]: "1", origin: "http://localhost:5173", "content-type": "application/json" })
     expect(action.status).toBe(422)
-    const session = await post("/api/sessions", { [APP_HEADER]: "1" })
-    expect(session.status).toBe(501)
-    expect(session.body.error).toContain("atelier-78a5")
+    // A session with the header reaches the route, which needs a body naming the mission (t3.test.ts covers the rest).
+    expect((await post("/api/sessions", { [APP_HEADER]: "1" })).status).toBe(422)
     expect((await get(d, "/api/action", { headers: { [APP_HEADER]: "1" } })).status).toBe(405)
   })
 
@@ -299,7 +298,7 @@ describe("refusals", () => {
       const r = await get(configured, path)
       expect(r.status).toBe(200)
       expect(r.body.t3).toMatchObject({ reachable: false })
-      expect(r.body.t3.error).toContain("atelier-78a5")
+      expect(r.body.t3.error).toBe("T3 Code has not been polled yet.")
     }
   })
 })
@@ -317,5 +316,104 @@ describe("the app", () => {
     writeFileSync(`${app}-secret.md`, "secret")
     cleanup.push(() => rmSync(`${app}-secret.md`, { force: true }))
     expect((await get(d, `/..%2F${basename(app)}-secret.md`)).body).toBe("<p>desk</p>")
+  })
+})
+
+// The fields this service adds from core's model (desk/src/served.ts), which
+// the Desk and the T3 extension read instead of deriving their own
+// (atelier-uzmq). The Rust service sends none of them.
+describe("served model fields", () => {
+  const plan = "## Why\n\nBecause.\n\n## Outcome\n\nDone.\n\n## Success criteria\n\nIt works.\n\n## Scope\n\nSmall.\n\n## Authority\n\nThe lead.\n"
+
+  test("an item's row says whether it is started, waits on a human, what its next action lacks and the decisions owed", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    const a1 = (await get(d, `/api/repos/${name}/items/t-a1`)).body.row
+    expect(a1).toMatchObject({ started: true, waits_on_human: false, ended: null, decisions: [], proposal: null })
+    const b2 = (await get(d, `/api/repos/${name}/items/t-b2`)).body.row
+    expect(b2).toMatchObject({ started: false, waits_on_human: false, next: { action: "start" } })
+    expect(b2.next.unmet).toEqual([expect.objectContaining({ kind: "blocked", resolver: "blocker", decision: false })])
+    const h3 = (await get(d, `/api/repos/${name}/items/t-h3`)).body.row
+    // A person's decision is open, so no action is recommended and the decision is the human's.
+    expect(h3).toMatchObject({ waits_on_human: true, next: null })
+    expect(h3.decisions).toEqual([expect.objectContaining({ by: "human", kind: "needs-human label" })])
+  })
+
+  test("a done item says how it ended: its own merge, or closed with no branch", async () => {
+    const f = project()
+    f.git("checkout", "-q", "t-a1")
+    f.item("t-a1", { mission: "t-m1", status: "approved", implementers: ["impl"], body: ticked }).commit("Approve t-a1")
+    f.git("checkout", "-q", "master")
+    f.git("merge", "-q", "--no-ff", "-m", "Merge t-a1: Do it\n\nAtelier-Merge: t-a1", "t-a1")
+    f.item("t-c4").commit("File t-c4")
+    f.item("t-c4", { status: "done" }).commit("Close t-c4")
+    const d = desk([f.dir])
+    const name = basename(f.dir)
+    const a1 = (await get(d, `/api/repos/${name}/items/t-a1`)).body.row
+    expect(a1.status).toBe("done")
+    expect(a1.ended).toMatchObject({ how: "merged", branch: "t-a1" })
+    expect(a1.started).toBe(false)
+    const c4 = (await get(d, `/api/repos/${name}/items/t-c4`)).body.row
+    expect(c4.ended).toMatchObject({ how: "closed" })
+  })
+
+  test("an item proposed on a backlog branch carries that branch and why it cannot start", async () => {
+    const f = project()
+    f.onBranch("backlog/file-t-n5", (x) => x.item("t-n5", { mission: "t-m1" }))
+    const d = desk([f.dir])
+    const page = (await get(d, `/api/repos/${basename(f.dir)}/missions/t-m1`)).body
+    const n5 = page.items.find((i: { id: string }) => i.id === "t-n5")
+    expect(n5.proposal).toEqual({ branch: "backlog/file-t-n5", reason: "t-n5 is proposed on backlog/file-t-n5: it starts once that branch merges" })
+    expect(n5.next.unmet.map((c: { kind: string }) => c.kind)).toEqual(["refused"])
+  })
+
+  test("a mission's row says whether its work has begun", async () => {
+    const f = project()
+    f.mission("t-m2", { lead: "lead" }).item("t-d6", { mission: "t-m2" }).commit("Plan t-m2")
+    const missions = (await get(desk([f.dir]), `/api/repos/${basename(f.dir)}/missions`)).body.missions
+    expect(missions.map((m: { id: string; begun: boolean }) => [m.id, m.begun])).toEqual([
+      ["t-m1", true],
+      ["t-m2", false],
+    ])
+  })
+
+  test("a proposed plan's standing carries the human's go-ahead, what it covers, and what is owed", async () => {
+    const f = project()
+    f.git("checkout", "-q", "-b", "t-p9")
+    f.mission("t-p9", { status: "draft", body: plan }).commit("Propose t-p9")
+    const tip = f.git("rev-parse", "HEAD")
+    f.git("checkout", "-q", "master")
+    const d = desk([f.dir])
+    const standing = (await get(d, "/api/proposed")).body.repos[0].plans[0].standing
+    expect(standing.go_ahead).toEqual({ state: "missing", covers: ["Why", "Outcome", "Success criteria", "Scope", "Authority"], covering: null })
+    expect(standing.requirements.map((c: { kind: string; resolver: string; decision: boolean }) => [c.kind, c.resolver, c.decision])).toEqual([
+      ["refused", "reviewer", false],
+      ["refused", "human", true],
+    ])
+    expect(standing.ready).toBe(false)
+
+    f.git("checkout", "-q", "t-p9")
+    f.mission("t-p9", { status: "draft", body: `${plan}\n## Authorization\n\n- Go-ahead from human for the plan at ${tip}, 2026-12-11T00:00:00Z: go\n` }).commit("Record the go-ahead")
+    f.git("checkout", "-q", "master")
+    const page = (await get(desk([f.dir]), `/api/repos/${basename(f.dir)}/missions/t-p9`)).body
+    expect(page.plan_changes[0].go_ahead).toMatchObject({ state: "covered", covering: { from: "human", commit: tip, relayed_by: null, direction: "go" } })
+    expect(page.plan_changes[0].requirements.map((c: { resolver: string; reason: string }) => [c.resolver, c.reason])).toEqual([["reviewer", "too few plan reviews"]])
+  })
+
+  test("a plan with its reviews and a covering go-ahead still names what is owed: a go-ahead line that does not read", async () => {
+    const f = project()
+    f.git("checkout", "-q", "-b", "t-p9")
+    f.mission("t-p9", { status: "draft", body: plan }).commit("Propose t-p9")
+    const tip = f.git("rev-parse", "HEAD")
+    f.mission("t-p9", { status: "draft", body: `${plan}\n## Authorization\n\n- Go-ahead from human for the plan at ${tip}, 2026-12-11T00:00:00Z: go\n- Broken authorization\n` })
+      .planReview("t-p9", "1-aaaa", { round: 1, reviewer: "rev1", verdict: "approve" })
+      .planReview("t-p9", "1-bbbb", { round: 1, reviewer: "rev2", verdict: "approve" })
+      .commit("Reviews and the go-ahead")
+    f.git("checkout", "-q", "master")
+    const standing = (await get(desk([f.dir]), `/api/repos/${basename(f.dir)}/missions/t-p9`)).body.plan_changes[0]
+    expect(standing).toMatchObject({ counted: 2, ready: false, go_ahead: { state: "covered" } })
+    expect(standing.requirements).toEqual([expect.objectContaining({ kind: "refused", reason: "invalid input", resolver: "planner" })])
+    expect(standing.requirements[0].message).toContain("Broken authorization")
   })
 })

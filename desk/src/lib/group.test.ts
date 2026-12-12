@@ -47,6 +47,11 @@ describe("waitingOnYou", () => {
     const items = [row("c", "open", { needs_human: true }), row("d", "done", { needs_human: true }), row("e", "open")];
     expect(waitingOnYou(items).map((i) => i.id)).toEqual(["c"]);
   });
+
+  it("reads whether an item waits on the human from the service where it says", () => {
+    const items = [row("c", "open", { needs_human: true, waits_on_human: false } as Partial<ItemRow>), row("e", "open", { waits_on_human: true } as Partial<ItemRow>)];
+    expect(waitingOnYou(items).map((i) => i.id)).toEqual(["e"]);
+  });
 });
 
 describe("openByPriority", () => {

@@ -274,10 +274,10 @@ to run them.
 `atelier-desk-next` (`ts/packages/desk`, atelier-9gat) is the replacement
 for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
-in the same shapes, type-checked against `desk/src/api/`. It takes
-`POST /api/action`, the stop and the go-ahead, as [On the TypeScript
-service](#on-the-typescript-service) describes. Until atelier-78a5 lands it
-refuses `POST /api/sessions` with 501 and reports T3 Code as unavailable.
+in the same shapes, type-checked against `desk/src/api/`, reads T3 Code's
+threads and the news as this server does, and starts planning sessions. It
+takes `POST /api/action`, the stop and the go-ahead, as [On the TypeScript
+service](#on-the-typescript-service) describes.
 [The Desk service](../../ts/README.md#the-desk-service) says how to build and
 run it, which configuration keys it reads and which it ignores for now,
 how it keeps a request's values off command lines, and where its answers
@@ -1286,8 +1286,8 @@ forge remote and for an agreed mission, where the service has forge writes.
 (`ts/README.md`, The go-ahead record): the line
 `- Go-ahead from <caller> for the plan at <commit>, <time>: <direction>`
 under `## Authorization` in the plan's `mission.md`, on its branch, pushed
-without force. `commit` is the plan commit the page showed (the page's
-`authorization.commit`); the go-ahead is refused unless the plan's branch on
+without force. `commit` is the plan commit the page showed (the `head` of the plan's own
+plan change); the go-ahead is refused unless the plan's branch on
 the forge is at that commit now, so the human authorizes only the plan they
 read. It is refused for a mission that is not a proposed plan (an agreed
 plan's amendment is authorized from a checkout), and when the configured
@@ -1297,14 +1297,15 @@ the form is open, it closes the form, sends nothing, and offers the go-ahead
 again for the plan as it now stands. The answer's `text` ends with what the plan still
 owes before it can merge, from `authorizePlan` on the pushed branch.
 
-The mission page of a proposed plan has `authorization` (`MissionPageNext`
-in `desk/src/lib/goAhead.ts`): `can_record`, `commit`, `go_ahead` (core's
-`covered`, `missing`, `stale`, `unchecked`, `not needed` or `earlier
-rule`), `covering` (`from`, `commit`, `at`, `direction`, or null) and
-`owed`, each requirement still outstanding as `{message, resolver,
-decision}`, from `authorizePlan`. The app shows it, and offers the go-ahead
-where `can_record` is true and none covers the plan. A page from the Rust
-service has no `authorization` and shows neither.
+The mission page of a proposed plan has `can_authorize`
+(`MissionPageServed` in `desk/src/served.ts`): true where the service can
+publish the go-ahead. Where the go-ahead stands comes from one place, the
+served standing of the plan's own plan change (`plan_changes`, the entry on
+the mission's branch that is not an amendment; atelier-uzmq): `go_ahead`,
+`requirements` still owed, and `head`, the plan commit a go-ahead now would
+be for. The app offers the go-ahead where `can_authorize` is true and the
+standing waits for one. A page from the Rust service has none of these and
+offers no go-ahead.
 
 The answer is the `ActionResponse` above. A refusal by core's operation
 carries `conditions` too, core's `Condition` values whole, with `rules`
@@ -1312,10 +1313,11 @@ their messages. A refusal changes nothing: neither the forge, the served
 repository's refs nor its checkout. A push the forge refuses, as when the
 branch moved there after the clone fetched it, is `500`: the commit is in
 the Desk's clone only, nothing is published, and the next action starts
-from the forge again.
+from the forge again. Stopping the service refuses a new action with 503
+and waits for each it accepted to answer, as for `POST /api/sessions`.
 
 Until atelier-femt implements `ForgeWrites` on delivery's forge adapter,
-the service has none: `can_stop` and `authorization.can_record` are false,
+the service has none: `can_stop` and `can_authorize` are false,
 and an action is refused, changing nothing.
 
 What each writes:

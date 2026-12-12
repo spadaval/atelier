@@ -92,6 +92,16 @@ try {
     assert.equal(await read(`p.querySelector('[data-items] [data-priority]')`), null);
     assert.deepEqual(await page.evaluate('homeErrors'), []);
   });
+  await open('served');
+  await check('served: a mission whose only started item is proposed elsewhere has not begun, as the Desk says, so it is under Next', async () => {
+    assert.deepEqual(await lanes(), [
+      ['now', ['atelier-qm01'], ['atelier-l010']],
+      ['next', ['atelier-pm01'], []],
+      ['later', [], []],
+    ]);
+    assert.deepEqual(await page.evaluate('homeErrors'), []);
+  });
+  await open('full');
   await check('a mission folds open to its items, open work first, each with who holds it; Now\'s and, with nothing under Now, Next\'s start open, Later\'s folded', async () => {
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-mission-row]')].map(r => [r.dataset.missionRow, r.hasAttribute('data-open')])`), [['atelier-nm01', true], ['atelier-xm01', false], ['atelier-lm01', false]]);
     assert.deepEqual(await read(`[...p.querySelectorAll('[data-items="atelier-nm01"] [data-item-row]')].map(r => r.dataset.itemRow)`), ['atelier-n002', 'atelier-n003', 'atelier-n004', 'atelier-n005', 'atelier-n001']);

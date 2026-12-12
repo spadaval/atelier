@@ -285,21 +285,3 @@ async function publish(at: Acting, clone: string, remote: string, done: Done, cl
   }
   return { result: "done", text: `${done.said.split("\n")[0]}\n${said}\n`, paths, commit: written.commit }
 }
-
-/** A proposed plan's authorization as `authorizePlan` gives it, or null for a mission that is not a proposed plan. */
-export async function authorization(s: Session, id: string, canRecord: boolean): Promise<Api.Authorization | null> {
-  const m = s.work.mission(id)
-  if (!m || !unagreed(m) || m.dir.mission.status === "dropped") return null
-  const r = await run(authorizePlan(s, id))
-  if (!r.ok || !r.value.standing) return null
-  const st = r.value.standing
-  const commit = m.located.branch?.tip ?? s.view.baseTip
-  const c = st.goAhead.covering
-  return {
-    can_record: canRecord,
-    commit,
-    go_ahead: st.goAhead.state,
-    covering: c ? { from: c.from, commit: c.commit, at: c.at, direction: c.direction } : null,
-    owed: r.value.conditions.map((x) => ({ message: x.message, resolver: x.resolver, decision: x.decision })),
-  }
-}

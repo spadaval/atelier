@@ -7,6 +7,7 @@ import type { ItemRow } from "../../desk/src/api/ItemRow";
 import type { MissionPage } from "../../desk/src/api/MissionPage";
 import type { PlanStanding } from "../../desk/src/api/PlanStanding";
 import type { ThreadInfo } from "../../desk/src/api/ThreadInfo";
+import type { ServedItemRow, ServedPlanStanding } from "../../desk/src/served";
 import { paths } from "../src/mission/model";
 
 export const NOW = Date.parse("2026-11-17T12:00:00Z");
@@ -146,7 +147,67 @@ const runningItems = [
   item("atelier-r011", "Resolve the remaining condition", "approved", { approval_note: "1 condition waits on the lead" }),
 ];
 
+/**
+ * An item as the Desk's TypeScript service serves it, with the model's facts (desk/src/served.ts):
+ * started, whether it waits on a person, how a done one ended, its next action and the decisions owed.
+ */
+function served(row: ItemRow, more: Partial<ServedItemRow> = {}): ServedItemRow {
+  const started = ["building", "in_review", "changes_requested", "approved"].includes(row.status);
+  return { ...row, started, waits_on_human: false, ended: null, next: row.status === "open" ? { action: "start", command: `atelier start ${row.id}`, unmet: [] } : null, decisions: [], proposal: null, ...more };
+}
+const proposedReason = "atelier-s004 is proposed on origin/backlog/file-atelier-s004: it starts once that branch merges";
+const servedItems = [
+  served(item("atelier-s001", "Merge through its own branch", "done"), { ended: { how: "merged", commit: "1".repeat(40), branch: "atelier-s001" } }),
+  // A commit subject names it merged, but the model says it was closed: it is done, not merged.
+  served(item("atelier-s002", "Close what another item did", "done"), { ended: { how: "closed", commit: "2".repeat(40) } }),
+  served(item("atelier-s003", "Ride along on a backlog branch", "done"), { ended: { how: "carried", commit: "3".repeat(40), branch: "backlog/tidy" } }),
+  // Proposed on a backlog branch whose name ends with its ID, which the old reading took for its own branch.
+  served(item("atelier-s004", "File what the review found", "open", { startable: false, branch: { name: "origin/backlog/file-atelier-s004", merged: false } }), {
+    proposal: { branch: "origin/backlog/file-atelier-s004", reason: proposedReason },
+    next: { action: "start", command: "atelier start atelier-s004", unmet: [{ kind: "refused", resolver: "planner", decision: false, message: proposedReason }] },
+  }),
+  // Round 3 asked for changes in an item of no mission's lead: the human rules. No needs-human label.
+  served(item("atelier-s005", "Rule on the third round", "changes_requested", { holder: "thread:capped" }), {
+    decisions: [{ by: "human", kind: "round cap", message: "round 3 asked for changes; the human rules before another round" }],
+  }),
+];
+
+/** An amendment of the Scope with its review in, which waits for the human's go-ahead. */
+const goAheadOwed: ServedPlanStanding = {
+  ...standing("origin/backlog/sm01-scope", true, 1, 0),
+  ready: false,
+  go_ahead: { state: "missing", covers: ["Scope"], covering: null },
+  requirements: [{ kind: "refused", reason: "no go-ahead", resolver: "human", decision: true, message: "the human has not given a go-ahead" }],
+};
+/** An amendment reviewed and covered by a go-ahead, held by a go-ahead line that does not read. */
+const lineOwed: ServedPlanStanding = {
+  ...standing("origin/backlog/sm01-why", true, 1, 0),
+  ready: false,
+  go_ahead: { state: "covered", covers: ["Why"], covering: { from: "human", commit: "6".repeat(40), relayed_by: null, at: minutes(30), direction: "go" } },
+  requirements: [{ kind: "refused", reason: "invalid input", resolver: "planner", decision: false, message: "`- Broken authorization` is not a go-ahead line" }],
+};
+
 export const scenarios: Record<string, Scenario> = {
+  // As the Desk's TypeScript service serves it: how each done item ended, a proposal on a backlog
+  // branch with its reason, a decision the human owes with no needs-human label, and an amendment
+  // that waits for the human's go-ahead.
+  served: scenario(
+    {
+      ...mission("atelier-sm01", "Show the model's facts", "open", servedItems, [agent("thread:lead5", "lead", null, false)]),
+      plan_changes: [goAheadOwed, lineOwed],
+    },
+    [event("atelier-sm01", "merged", 300), event("atelier-s001", "merged", 120), event("atelier-s002", "merged", 100)],
+    [],
+  ),
+  // Done, as the TypeScript service serves it: one item merged, one closed without a merge.
+  "served-done": scenario(
+    mission("atelier-sm02", "Finish with what the model says", "done", [
+      served(item("atelier-e001", "Merged at the end", "done"), { ended: { how: "merged", commit: "4".repeat(40), branch: "atelier-e001" } }),
+      served(item("atelier-e002", "Closed by its lead", "done"), { ended: { how: "closed", commit: "5".repeat(40) } }),
+    ], [], { sections: [...sections, { heading: "Result", markdown: "Finished." }] }),
+    [event("atelier-sm02", "merged", 600), event("atelier-e001", "started", 500), event("atelier-e001", "merged", 400), event("atelier-sm02", "closed", 60)].reverse(),
+    [],
+  ),
   // An item labelled needs-human, a reviewer quiet for 47 minutes, and two live threads still changing.
   // Three branches amend its plan: one reviewed with a finding its planner has not answered, one
   // ready, and one an item's own, where merge refuses a plan change whatever its reviews.

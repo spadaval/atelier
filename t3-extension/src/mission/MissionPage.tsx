@@ -127,9 +127,9 @@ function Note({ children }: { children: ReactNode }) {
   );
 }
 
-function Progress({ done, total }: { done: number; total: number }) {
+function Progress({ done, total, word }: { done: number; total: number; word: string }) {
   return (
-    <span className="h-1 w-full max-w-44 overflow-hidden rounded-full bg-secondary" role="img" aria-label={`${done} of ${total} merged`}>
+    <span className="h-1 w-full max-w-44 overflow-hidden rounded-full bg-secondary" role="img" aria-label={`${done} of ${total} ${word}`}>
       <span className="block h-full rounded-full bg-success" style={{ width: total ? `${(done / total) * 100}%` : 0 }} />
     </span>
   );
@@ -189,7 +189,8 @@ function Running({
   const work = m.atWork(workers);
   const sentence = m.summary(mission, workers);
   const items = m.counted(mission);
-  const merged = m.mergedItems(mission, events);
+  const merged = m.doneItems(mission, events);
+  const word = m.doneWord(mission);
   const notStarted = m.notStarted(mission);
   const outcome = m.section(mission, "Outcome");
   const criteria = m.section(mission, "Success criteria");
@@ -208,9 +209,9 @@ function Running({
             Agreed
           </Badge>
         )}
-        <Progress done={merged.length} total={items.length} />
+        <Progress done={merged.length} total={items.length} word={word} />
         <span className="shrink-0 tabular-nums">
-          {merged.length} of {items.length} merged
+          {merged.length} of {items.length} {word}
         </span>
       </div>
       <p className="mt-3 max-w-[75ch] text-pretty text-base leading-normal" data-summary="">
@@ -290,12 +291,9 @@ function Running({
             openItem={openItem}
           />
         </Fold>
-        <Fold name="Merged" label={merged.length}>
+        <Fold name={word === "merged" ? "Merged" : "Done"} label={merged.length}>
           <ItemList
-            rows={merged.map((row) => {
-              const at = m.mergedAt(events, row.id);
-              return { row, note: at ? `merged ${m.ago(at, now)}` : "merged" };
-            })}
+            rows={merged.map((row) => ({ row, note: m.endNote(row, events, now) }))}
             openItem={openItem}
           />
           {merged.length ? <p className="mt-1 text-muted-foreground text-xs">Merge times are read from commit subjects, so they are approximate.</p> : null}
@@ -367,6 +365,7 @@ function Retro({
   }
   const items = m.counted(mission);
   const merged = m.retroItems(mission, events, read, now);
+  const word = m.doneWord(mission);
   const closed = m.closedAt(events, mission.mission.id);
   const planned = m.planMergedAt(events, mission.mission.id);
   const drawn = m.lanes(mission, events, now);
@@ -381,7 +380,7 @@ function Retro({
           {dropped ? "Dropped" : "Done"}
         </Badge>
         <span className="min-w-0 truncate" data-closed="">
-          {merged.length} of {items.length} merged.{when}
+          {merged.length} of {items.length} {word}.{when}
         </span>
       </div>
       <Heading>Result</Heading>
@@ -416,7 +415,7 @@ function Retro({
           </>
         ) : null}
       </section>
-      <Heading count={merged.length > 1 ? `${merged.length}, most review rounds first` : merged.length}>Merged</Heading>
+      <Heading count={merged.length > 1 ? `${merged.length}, most review rounds first` : merged.length}>{word === "merged" ? "Merged" : "Done"}</Heading>
       <section className="flex max-w-[75ch] flex-col" data-section="merged">
         {merged.map(({ item, rounds: n, took, pr }) => (
           <button
@@ -438,7 +437,7 @@ function Retro({
             </span>
           </button>
         ))}
-        {merged.length === 0 ? <p className="px-2 text-muted-foreground text-xs">No item of it merged.</p> : null}
+        {merged.length === 0 ? <p className="px-2 text-muted-foreground text-xs">{word === "merged" ? "No item of it merged." : "No item of it is done."}</p> : null}
       </section>
     </>
   );

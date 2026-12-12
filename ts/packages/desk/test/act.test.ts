@@ -224,6 +224,36 @@ describe("the stop", () => {
     expect(sh(bare, "rev-parse", "t-p9")).toBe(moved)
     expect(missionOn(bare, "t-p9", "t-p9")).not.toContain("status: dropped")
   })
+
+  test("stopping the Desk waits for an action it accepted to publish, and refuses a new one", async () => {
+    const { f, bare } = served()
+    let reached = () => {}
+    const atWrite = new Promise<void>((r) => (reached = r))
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    const { d } = desk(f.dir, {
+      beforeWrite: async () => {
+        reached()
+        await held
+      },
+    })
+    const repo = basename(f.dir)
+    const stopping = post(d, { action: "stop", repo, id: "t-p9", reason: "Not now." })
+    await atWrite
+    let closed = false
+    const closing = d.close().then(() => void (closed = true))
+    const before = snapshot(f, bare)
+    const late = await post(d, { action: "stop", repo, id: "t-m1", reason: "Also." })
+    expect(late.status).toBe(503)
+    expect(snapshot(f, bare)).toBe(before)
+    await Bun.sleep(50)
+    expect(closed).toBe(false)
+    release()
+    await closing
+    // The accepted action had pushed before stopping finished.
+    expect(missionOn(bare, "t-p9", "t-p9")).toContain("status: dropped")
+    expect((await stopping).body.result).toBe("done")
+  })
 })
 
 describe("the go-ahead", () => {
@@ -232,8 +262,11 @@ describe("the go-ahead", () => {
     const { d } = desk(f.dir, { caller: "ada" })
     const repo = basename(f.dir)
     const shown = await page(d, repo, "t-p9")
-    expect(shown.authorization).toMatchObject({ can_record: true, commit: plan, go_ahead: "missing", covering: null })
-    expect(shown.authorization.owed.some((o: { resolver: string; decision: boolean }) => o.resolver === "human" && o.decision)).toBe(true)
+    // One source: the plan's served standing (atelier-uzmq), with the commit it was read at.
+    expect(shown.can_authorize).toBe(true)
+    const own = (p: any) => p.plan_changes.find((s: { branch: string; amendment: boolean }) => s.branch === p.mission.branch && !s.amendment)
+    expect(own(shown)).toMatchObject({ head: plan, go_ahead: { state: "missing", covering: null } })
+    expect(own(shown).requirements.some((o: { resolver: string; decision: boolean }) => o.resolver === "human" && o.decision)).toBe(true)
 
     const r = await post(d, { action: "authorize", repo, id: "t-p9", commit: plan, direction: "Go ahead with it." })
     expect(r.body.result).toBe("done")
@@ -245,10 +278,11 @@ describe("the go-ahead", () => {
     expect(line).not.toContain("relayed by")
 
     const after = await page(d, repo, "t-p9")
-    expect(after.authorization.go_ahead).toBe("covered")
-    expect(after.authorization.covering).toMatchObject({ from: "ada", commit: plan, direction: "Go ahead with it." })
-    expect(after.authorization.owed.every((o: { resolver: string }) => o.resolver !== "human")).toBe(true)
-    expect(after.authorization.owed.length).toBeGreaterThan(0)
+    expect(own(after).head).toBe(r.body.commit)
+    expect(own(after).go_ahead.state).toBe("covered")
+    expect(own(after).go_ahead.covering).toMatchObject({ from: "ada", commit: plan, relayed_by: null, direction: "Go ahead with it." })
+    expect(own(after).requirements.every((o: { resolver: string }) => o.resolver !== "human")).toBe(true)
+    expect(own(after).requirements.length).toBeGreaterThan(0)
   })
 
   test("a go-ahead for a commit the plan has moved past is refused, and nothing changes", async () => {
@@ -384,7 +418,7 @@ describe("refusals change nothing", () => {
     const { d } = desk(f.dir, { writes: null })
     const shown = await page(d, basename(f.dir), "t-p9")
     expect(shown.can_stop).toBe(false)
-    expect(shown.authorization.can_record).toBe(false)
+    expect(shown.can_authorize).toBe(false)
     expect((await page(d, basename(f.dir), "t-m1")).can_stop).toBe(false)
   })
 })

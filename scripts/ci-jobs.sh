@@ -41,7 +41,8 @@
 # ts (the TypeScript replacement in ts/, mission atelier-lbf7: a frozen
 # install, its typecheck, its tests, its build, and Pi's extension's tests)
 # runs when a change touches ts/, what ts/ reads from outside it (the skill
-# skills/agent-factory/ its build embeds, the Desk's API types desk/src/api/,
+# skills/agent-factory/ its build embeds, the Desk's API types desk/src/api/
+# and desk/src/served.ts, the fields only its Desk service sends,
 # pi-extension/), what its parity test compares it with (the Rust atelier
 # built from crates/, the workspace's Cargo.toml, Cargo.lock and
 # rust-toolchain.toml), .atelier/config.toml, whose merge checks its tests
@@ -66,7 +67,7 @@ needs_extension() {
 
 needs_ts() {
   case $1 in
-    ts/* | skills/agent-factory/* | desk/src/api/* | pi-extension/*) return 0 ;;
+    ts/* | skills/agent-factory/* | desk/src/api/* | desk/src/served.ts | pi-extension/*) return 0 ;;
     crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml) return 0 ;;
     .atelier/config.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
     *) return 1 ;;

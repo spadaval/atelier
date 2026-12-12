@@ -4,7 +4,7 @@ import type { ActionResponse } from "../api/ActionResponse";
 import type { MissionPage } from "../api/MissionPage";
 import type { SessionResponse } from "../api/SessionResponse";
 import { action, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
-import { goAheadView, goAheadWords, owedLines, type GoAheadForm, type MissionPageNext } from "../lib/goAhead";
+import { goAheadView, offersGoAhead, planStanding, type GoAheadForm, type GoAheadPage } from "../lib/goAhead";
 import { reloadAll } from "../lib/api";
 import { proposalWords } from "../lib/plan";
 import { shortCommit } from "../lib/words";
@@ -215,21 +215,21 @@ function StopForm({ repo, page, agreed, form }: { repo: string; page: MissionPag
 }
 
 /**
- * The human's go-ahead for a proposed plan, from what the TypeScript service
- * reads with `authorizePlan`: where the go-ahead stands, what the plan still
- * owes, and, where the service can record one, a form for their words. The
- * go-ahead covers the plan commit this page shows; the server refuses it if
- * the plan moved since. A page from the Rust service has no `authorization`,
- * and shows nothing here.
+ * The human's go-ahead for a proposed plan. Where it stands and what the plan
+ * still owes are the plan's served standing (`proposalWords` above and the
+ * plan's review on the page); this offers the go-ahead where the service can
+ * record one (`can_authorize`) and the merge waits on it. The go-ahead covers
+ * the plan commit the page read (`head`); the server refuses it if the plan
+ * moved since. A page from the Rust service serves neither, and shows nothing
+ * here.
  */
-export function GoAheadControl({ repo, page }: { repo: string; page: MissionPageNext }) {
+export function GoAheadControl({ repo, page }: { repo: string; page: GoAheadPage }) {
   const [form, setForm] = useState<GoAheadForm>({ state: "idle" });
   const [words, setWords] = useState("");
   const id = useId();
-  const a = page.authorization;
-  if (!a || page.mission.state !== "proposed") return null;
-  const owed = owedLines(a);
-  const view = goAheadView(form, a);
+  const s = planStanding(page);
+  if (!s) return null;
+  const view = goAheadView(form, s.head, offersGoAhead(page, s));
   const sending = form.state === "sending" && view.open;
   // The words go with the commit the form was opened for, never a newer one the page read since.
   const send = async (commit: string) => {
@@ -240,22 +240,9 @@ export function GoAheadControl({ repo, page }: { repo: string; page: MissionPage
     else if (result.state === "failed") setForm({ state: "failed", for: commit, error: result.error });
   };
   const sent: Sent<ActionResponse> = !view.result ? { state: "idle" } : form.state === "answered" ? { state: "answered", response: form.response } : form.state === "failed" ? { state: "failed", error: form.error } : { state: "idle" };
+  if (!view.offer && !view.open && !view.moved && !view.result) return null;
   return (
     <div className="go-note" data-testid="go-ahead">
-      <p>
-        <b>{goAheadWords(a)}</b>
-        {a.covering ? ` ${a.covering.from}, ${a.covering.at}: “${a.covering.direction}”` : null}
-      </p>
-      {owed.length ? (
-        <>
-          <p className="muted">Before it can merge it still needs:</p>
-          <ul className="action-rules" data-testid="owed">
-            {owed.map((o, at) => (
-              <li key={at}>{o.yours ? <b>{o.text}</b> : o.text}</li>
-            ))}
-          </ul>
-        </>
-      ) : null}
       {view.moved ? (
         <p className="action-result bad" role="alert" data-testid="plan-moved">
           The plan changed while you were writing, so nothing was sent. Read it again before you give the go-ahead.
@@ -263,7 +250,7 @@ export function GoAheadControl({ repo, page }: { repo: string; page: MissionPage
       ) : null}
       {view.offer ? (
         <div className="row action-bar">
-          <button type="button" className="btn" onClick={() => setForm({ state: "confirming", for: a.commit })}>
+          <button type="button" className="btn" onClick={() => setForm({ state: "confirming", for: s.head })}>
             <ThumbsUp size={14} aria-hidden /> Give the go-ahead
           </button>
         </div>

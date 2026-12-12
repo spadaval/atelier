@@ -119,4 +119,18 @@ const empty: Scenario = {
   [paths.week(REPO)]: { repo: REPO, events: [] },
 };
 
-export const scenarios: Record<string, Scenario> = { full, empty };
+// As the Desk's TypeScript service serves it (desk/src/served.ts): whether a mission has begun is
+// the model's. atelier-pm01's only started item is proposed on another branch, so it has not begun,
+// though its counts show one building.
+const proposedOnly = [item("atelier-p001", "Proposed elsewhere and started there", "building"), item("atelier-p002", "Its first own item", "open")];
+const servedNext = { ...row("atelier-pm01", "Agreed, its own items not started", "open", proposedOnly), begun: false } as MissionRow;
+const servedNow = { ...row("atelier-qm01", "Agreed and under way", "open", [item("atelier-q001", "Under way", "done")]), begun: true } as MissionRow;
+const served: Scenario = {
+  [paths.missions(REPO)]: missions([servedNext, servedNow]),
+  [paths.roadmap(REPO)]: { repo: REPO, loose: [{ ...item("atelier-l010", "A loose item under way", "building"), started: true }] },
+  [paths.week(REPO)]: { repo: REPO, events: [] },
+  [paths.mission(REPO, servedNext.id)]: page(servedNext, proposedOnly),
+  [paths.mission(REPO, servedNow.id)]: page(servedNow, [item("atelier-q001", "Under way", "done")]),
+};
+
+export const scenarios: Record<string, Scenario> = { full, empty, served };

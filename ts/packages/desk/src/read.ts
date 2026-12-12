@@ -6,7 +6,9 @@
 // T3 extension read (desk/src/api/), as the Rust service's read.rs did.
 import {
   type BranchCopy,
+  type Condition,
   type Entry,
+  type Facts,
   type Finding,
   type ItemDir,
   type Located,
@@ -23,6 +25,7 @@ import {
   findingText,
   history,
   isDeferred,
+  isStarted,
   isOpen,
   itemProposed,
   dropped as droppedLine,
@@ -38,6 +41,7 @@ import {
 } from "@atelier/core"
 import { Effect } from "effect"
 import type * as Api from "./api.ts"
+import type { Seen } from "./news.ts"
 
 const run = <A, E>(e: Effect.Effect<A, E>) => Effect.runPromise(e as Effect.Effect<A, never>)
 
@@ -120,6 +124,25 @@ export async function itemRow(r: Repo, e: Entry): Promise<Api.ItemRow> {
     report_written: i ? i.facts.reportWritten() : false,
     dropped: i?.facts.dropped() ?? null,
     approved_at: await approvedAt(r, e),
+    ...served(r, e, facts),
+  }
+}
+
+/**
+ * The fields this service adds to an item's row from core's entry
+ * (desk/src/served.ts), so the clients read them instead of deriving them.
+ */
+function served(r: Repo, e: Entry, facts: Facts | undefined): Api.ItemRowServed {
+  const condition = (c: Condition): Api.ServedCondition => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })
+  const proposedOn = e.proposed ? facts?.proposed?.on : undefined
+  const reason = facts && e.status === "open" ? unmet("start", facts).find((c) => c.kind === "refused" && c.reason === "proposed")?.message : undefined
+  return {
+    started: isStarted(e.status),
+    waits_on_human: e.waitsOnHuman,
+    ended: e.ended ? { ...e.ended } : null,
+    next: e.next ? { action: e.next.action, command: e.next.command, unmet: e.next.unmet.map(condition) } : null,
+    decisions: e.decisions.map((d) => ({ ...d })),
+    proposal: proposedOn && reason ? { branch: proposedOn, reason } : null,
   }
 }
 
@@ -205,6 +228,7 @@ export async function missionRow(r: Repo, id: string, override?: { dir: MissionD
     counts: counts(items),
     waiting: items.filter((e) => !finished(e.status) && e.labels.includes(NEEDS_HUMAN)).map((e) => e.id),
     branch: override ? override.branch : (countedMission(m.located)?.from?.name ?? null),
+    begun: summary.begun,
   }
 }
 
@@ -450,6 +474,13 @@ async function desk(r: Repo, id: string, branch: string, head: string, st: CoreP
     changed,
     ready: st.ready && refused === null,
     ...(refused !== null ? { refused } : {}),
+    head,
+    go_ahead: {
+      state: st.goAhead.state,
+      covers: [...st.goAhead.covers],
+      covering: st.goAhead.covering && { from: st.goAhead.covering.from, commit: st.goAhead.covering.commit, relayed_by: st.goAhead.covering.relayedBy, at: st.goAhead.covering.at, direction: st.goAhead.covering.direction },
+    },
+    requirements: st.requirements.map((c) => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })),
   }
 }
 
@@ -876,6 +907,11 @@ export function index(r: Repo): Index {
   return { records, ties }
 }
 
+/** Every mission of one repository as the news observes it: proposed on a branch that has not merged, and agreed when the base holds it. */
+export function plans(r: Repo): Seen[] {
+  return r.s.work.missions.map((m) => ({ id: m.dir.mission.id, title: m.dir.mission.title, proposed: missionProposed(m.located), agreed: m.located.base !== undefined }))
+}
+
 /** What each identity holds in one repository's records. */
 export function holds(r: Repo): [string, Api.Hold][] {
   return index(r).ties.map(([identity, t]) => [identity, { repo: t.repo, kind: t.kind, id: t.id, role: t.role }])
@@ -954,19 +990,8 @@ export async function missionHistory(r: Repo, id: string): Promise<Api.MissionHi
 
 export const NO_FETCH: Api.FetchMark = { remote: null, at: null, error: null, every_seconds: 0 }
 
-/** What every response says of T3 Code until atelier-78a5 reads it. */
-export const T3_OFF: Api.T3State = {
-  reachable: false,
-  age_seconds: null,
-  error: "This Desk service does not read T3 Code's threads yet (atelier-78a5).",
-}
-
-/** T3 Code's state with no `[t3]` table, in the Rust service's words. */
-export const T3_UNCONFIGURED: Api.T3State = {
-  reachable: false,
-  age_seconds: null,
-  error: "T3 Code is not configured: the Desk's configuration has no [t3] table.",
-}
+/** T3 Code's state in a response before the server joins the last poll to it. */
+export const T3_OFF: Api.T3State = { reachable: false, age_seconds: null, error: null }
 
 /**
  * The records of the repository that do not read, as one line, or null when
