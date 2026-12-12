@@ -202,6 +202,21 @@ describe("prune", () => {
     expect(keptAs(p, wt)).toBe("worktree path has moved")
   })
 
+  test("the base is never deleted, even when its name is a done item's and no checkout has it out", async () => {
+    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "t-done"\n')
+    fixtures.push(f)
+    f.item("t-done", { status: "done" })
+    f.commit("Records")
+    f.git("branch", "-m", "master", "t-done")
+    f.git("config", "atelier.base", "t-done")
+    f.git("switch", "-q", "--detach", "t-done")
+    const home = `${f.dir}-wt-home`
+    expect(branchKept(await run(prune(f.dir, { cwd: f.dir, home })), "t-done")).toBe("no evidence of a landed Atelier branch")
+    await run(prune(f.dir, { cwd: f.dir, home, apply: true }))
+    expect(await run(afterMerge(f.dir))).toEqual([])
+    expect(f.git("branch", "--list", "t-done")).not.toBe("")
+  })
+
   test("the harness's t3/ branches are never deleted, even where the prefix makes them Atelier's", async () => {
     const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "t3/"\n')
     fixtures.push(f)

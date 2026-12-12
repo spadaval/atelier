@@ -583,8 +583,8 @@ changes nothing. Until the cutover the hooks run the installed `atelier`
 (`TRACKER` in `setup.ts`): its `check --hook` holds the rules. A hook the
 clone already has moves to `<name>.local`; where that name is taken, or
 `core.hooksPath` points outside the shared Git directory, or a settings file
-does not read or is a link, nothing changes and the refusal says what to
-do. The test compares both tools byte for byte when `ATELIER_BASELINE` is
+does not read (a `null` where hooks belong included) or is a link,
+nothing changes and the refusal says what to do. The test compares both tools byte for byte when `ATELIER_BASELINE` is
 set.
 
 `atelier-next prune` lists what it would remove and why it keeps the rest;
@@ -594,7 +594,8 @@ branches, clean detached checkouts at commits the base holds, the checkouts
 killed merges left, and the landed local branches those removals free. A
 branch landed when the base holds its tip and the base's record of its item
 or mission is done or dropped (a started item there reads as done), or, for
-a backlog branch, when its tip was a merge's second parent. It keeps the
+a backlog branch, when its tip was a merge's second parent. The base's own
+branch never lands, whatever its name. It keeps the
 main and current checkouts; locked ones; those under `~/.t3/worktrees` and
 `~/.cache`; a private checkout of another command in the Git directory; a
 checkout that is gone, reached through a moved path, or no longer linked to
@@ -618,7 +619,13 @@ tree by its name in the Git directory (`atelier-next-merge-<pid>`, or the Rust
 tool's `atelier-merge-<pid>`), found under the merge lock so no live merge
 owns it, with Git's `initializing` lock when `worktree add` never finished;
 a removal killed part way by its missing tracked files. Each is removed only
-when nothing in it is unsaved, and otherwise kept with the reason. Only these
+when nothing in it is unsaved, and otherwise kept with the reason. In a
+merge's checkout that includes any commit its HEAD or HEAD's reflog reaches
+that no branch, remote-tracking branch or tag holds, other than its trial
+merge unchanged (two parents whose clean merge Git rebuilds into the same
+tree). A merge's checkout holding the command's own directory or repository
+is kept, and a directory with a merge checkout's name that Git has not
+registered is kept, since nothing says what in it is saved. Only these
 registrations are dropped when their directory is gone: a user's checkout on
 a disk that is not mounted stays registered. `bun test/controls.ts`, from
 `packages/delivery`, removes each guard of `setup` and `prune` in turn and

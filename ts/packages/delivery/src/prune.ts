@@ -18,7 +18,7 @@ import { Effect } from "effect"
 import { ConfigError, Git, GitError, type RepositoryView, named, openRepository, statusOnBase } from "@atelier/core"
 import { commonDir } from "./checks.ts"
 import { Locked, withLock } from "./lock.ts"
-import { type Checkout, checkouts, dirt, inUse, isDir, isMergeCheckout, leftoverHeld, operationUnderWay, processesIn, real, removeCheckout, reservedBranches, sweep, within } from "./worktrees.ts"
+import { type Checkout, checkouts, dirt, inUse, isDir, isMergeCheckout, leftovers, operationUnderWay, processesIn, real, removeCheckout, reservedBranches, sweep, within } from "./worktrees.ts"
 
 export interface PruneOptions {
   /** Remove what the preview lists; otherwise change nothing. */
@@ -75,11 +75,11 @@ function mergeParents(git: Git, tip: string): Effect.Effect<Set<string>, GitErro
  * name says whose it is and the base shows that work finished. An item's or
  * a mission's branch landed when the base's record is done or dropped (a
  * started item there reads as done); a backlog branch when its tip was a
- * merge's second parent. Any other branch, a symbolic one and the harness's
- * `t3/` branches never land here.
+ * merge's second parent. Any other branch, the base's (whatever its name), a
+ * symbolic one and the harness's `t3/` branches never land here.
  */
 function landed(view: RepositoryView, parents: Set<string>, branch: string, tip: string, merged: boolean): boolean {
-  if (!merged || branch.startsWith("t3/")) return false
+  if (!merged || branch === view.config.baseBranch || branch.startsWith("t3/")) return false
   const n = named(view.config, branch)
   if (!n) return false
   if (n.kind === "backlog") return tip !== view.baseTip && parents.has(tip)
@@ -211,12 +211,12 @@ function inventory(dir: string, options: PruneOptions, apply: boolean) {
 
     // The checkouts killed merges left, judged by what Git shows of them now.
     const trees = yield* checkouts(e.git)
-    if (apply) lines.push(...(yield* sweep(e.git, e.common)))
+    const protect = [e.invoking, e.root].filter((p): p is string => p !== undefined)
+    if (apply) lines.push(...(yield* sweep(e.git, e.common, protect)))
     else
-      for (const w of trees.filter((w) => isMergeCheckout(w, e.common))) {
-        const kept = yield* leftoverHeld(w).pipe(Effect.catch((x) => Effect.succeed(failure(x))))
-        worktrees.push({ path: w.path, removed: !kept, ...(kept ? { kept } : {}) })
-        lines.push(kept ? `Keep worktree ${w.path}, which a killed merge left: ${kept}.` : `Would remove worktree ${w.path}, which a killed merge left.`)
+      for (const l of yield* leftovers(e.git, e.common, protect)) {
+        worktrees.push({ path: l.path, removed: !l.kept, ...(l.kept ? { kept: l.kept } : {}) })
+        lines.push(l.kept ? `Keep worktree ${l.path}, which a killed merge left: ${l.kept}.` : `Would remove worktree ${l.path}, which a killed merge left.`)
       }
 
     for (const [i, w] of trees.entries()) {

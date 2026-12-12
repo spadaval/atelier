@@ -5,13 +5,13 @@
 // it is unsaved; otherwise it is kept and the reason said.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { claim, itemPath, openReview, submit, verdict } from "@atelier/core"
-import { merge, prune } from "../src/index.ts"
+import { Git, claim, itemPath, openReview, submit, verdict } from "@atelier/core"
+import { merge, prune, sweep } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, withBody, writeFile } from "../../core/test/harness.ts"
-import { CLI, cloneOf, gitIn, run } from "./clone.ts"
+import { CLI, cli, cloneOf, gitIn, run } from "./clone.ts"
 
 const fixtures: Fixture[] = []
 const pids: number[] = []
@@ -112,8 +112,13 @@ describe("a merge killed while its checks ran", () => {
 
     // A commit made there that no branch has.
     gitIn(left, "-c", "user.name=X", "-c", "user.email=x@x.invalid", "commit", "-q", "--allow-empty", "-m", "Mine")
-    expect((await run(prune(f.dir, { home }))).worktrees.find((w) => w.path === left)?.kept).toBe("it holds a commit that no branch has")
+    const mine = gitIn(left, "rev-parse", "HEAD")
+    expect((await run(prune(f.dir, { home }))).worktrees.find((w) => w.path === left)?.kept).toBe(`it holds a commit no branch has (${mine.slice(0, 12)})`)
+    // Moved off it, the commit is still only in the checkout's reflog, which its removal would delete.
     gitIn(left, "switch", "-q", "--detach", "HEAD~1")
+    expect((await run(prune(f.dir, { home }))).worktrees.find((w) => w.path === left)?.kept).toBe(`it holds a commit no branch has (${mine.slice(0, 12)})`)
+    // Saved on a branch, nothing is lost.
+    gitIn(left, "branch", "saved", mine)
 
     // Nothing unsaved is left but the check's ignored output: the next merge removes it and lands.
     expect((await run(prune(f.dir, { home }))).said).toContain(`Would remove worktree ${left}, which a killed merge left.`)
@@ -167,6 +172,59 @@ describe("a checkout Git never finished making", () => {
     expect(p.said).toContain(`Kept ${unlinked}, which a killed merge left: its link to the repository is gone`)
     expect(p.said).toContain(`Kept ${bisecting}, which a killed merge left: a Git operation is under way there (BISECT_START)`)
     expect(existsSync(unlinked) && existsSync(bisecting)).toBe(true)
+  })
+
+  test("a merge commit amended with other content is kept, and an unchanged trial merge no branch holds may go", async () => {
+    const f = new Fixture()
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    f.write("answer.txt", "base\n").commit("Base")
+    f.git("switch", "-q", "-c", "side")
+    f.write("side.txt", "side\n").commit("Side")
+    f.git("switch", "-q", "master")
+    // A trial merge as `merge` makes it: on no branch, its tree the clean merge of its parents.
+    const tree = f.git("merge-tree", "--write-tree", "master", "side")
+    const trial = f.git("commit-tree", tree, "-p", "master", "-p", "side", "-m", "Merge side (checks)")
+    const dir = common(f.dir)
+    const clean = join(dir, "atelier-next-merge-4250")
+    const amended = join(dir, "atelier-next-merge-4251")
+    f.git("worktree", "add", "-q", "--detach", clean, trial)
+    f.git("worktree", "add", "-q", "--detach", amended, trial)
+    writeFileSync(join(amended, "answer.txt"), "recovered\n")
+    gitIn(amended, "-c", "user.name=X", "-c", "user.email=x@x.invalid", "commit", "-q", "-a", "--amend", "-m", "Recovered resolution")
+    expect(gitIn(amended, "rev-list", "--parents", "-n", "1", "HEAD").split(" ").length).toBe(3)
+    const p = await run(prune(f.dir, { apply: true, home: `${f.dir}-wt-home` }))
+    expect(p.said).toContain(`Removed ${clean}, which a killed merge left.`)
+    expect(p.said).toContain(`Kept ${amended}, which a killed merge left: it holds a commit no branch has (${gitIn(amended, "rev-parse", "HEAD").slice(0, 12)})`)
+    expect(readFileSync(join(amended, "answer.txt"), "utf8")).toBe("recovered\n")
+  })
+
+  test("a directory with a merge checkout's name that Git has not registered is kept, in the preview and by the sweep", async () => {
+    const f = new Fixture()
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    const left = join(common(f.dir), "atelier-next-merge-424242")
+    mkdirSync(left)
+    writeFileSync(join(left, "notes.txt"), "recovery notes\n")
+    const home = `${f.dir}-wt-home`
+    expect((await run(prune(f.dir, { home }))).worktrees.find((w) => w.path === left)?.kept).toBe("Git has not registered it, so nothing says what in it is saved")
+    expect((await run(prune(f.dir, { home, apply: true }))).said).toContain(`Kept ${left}, which a killed merge left: Git has not registered it`)
+    expect((await run(sweep(new Git(f.dir), common(f.dir))))[0]).toStartWith(`Kept ${left}`)
+    expect(readFileSync(join(left, "notes.txt"), "utf8")).toBe("recovery notes\n")
+  })
+
+  test("prune run from inside a merge's checkout keeps it", async () => {
+    const f = new Fixture()
+    fixtures.push(f)
+    f.git("config", "atelier.base", "master")
+    const left = join(common(f.dir), "atelier-next-merge-424244")
+    f.git("worktree", "add", "-q", "--detach", left, "master")
+    const r = cli(left, ["prune", "--apply", "--repo", f.dir], { HOME: `${f.dir}-wt-home` })
+    expect(r.code).toBe(0)
+    expect(r.out).toContain(`Kept ${left}, which a killed merge left: current checkout.`)
+    expect(existsSync(left)).toBe(true)
+    // And so does a merge's sweep run from there.
+    expect((await run(sweep(new Git(f.dir), common(f.dir), [left])))[0]).toContain("current checkout")
   })
 
   test("only a merge's registration whose directory is gone is dropped; a user's stays registered", async () => {

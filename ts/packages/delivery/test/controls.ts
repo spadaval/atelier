@@ -14,8 +14,9 @@ const TESTS = ["test/prune.test.ts", "test/interrupted.test.ts", "test/setup.tes
 /** A guard: its file, the text that guards, and that text with the guard removed. */
 const guards: readonly (readonly [name: string, file: string, guarded: string, removed: string])[] = [
   // Which branches landed.
-  ["a branch the base does not hold", "src/prune.ts", 'if (!merged || branch.startsWith("t3/")) return false', 'if (branch.startsWith("t3/")) return false'],
-  ["the harness's t3/ branches", "src/prune.ts", 'if (!merged || branch.startsWith("t3/")) return false', "if (!merged) return false"],
+  ["a branch the base does not hold", "src/prune.ts", "if (!merged || branch === view.config.baseBranch", "if (branch === view.config.baseBranch"],
+  ["the base, whatever its name", "src/prune.ts", ' || branch === view.config.baseBranch || branch.startsWith("t3/")) return false', ' || branch.startsWith("t3/")) return false'],
+  ["the harness's t3/ branches", "src/prune.ts", ' || branch.startsWith("t3/")) return false', ") return false"],
   ["a backlog branch's merge", "src/prune.ts", "return tip !== view.baseTip && parents.has(tip)", "return true"],
   ["a record finished on the base", "src/prune.ts", 'if (item) return ["done", "dropped"].includes(statusOnBase(item.item.status))', "if (item) return true"],
   ["a mission finished on the base", "src/prune.ts", 'return mission !== undefined && ["done", "dropped"].includes(mission.mission.status)', "return mission !== undefined"],
@@ -61,9 +62,13 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a leftover's link gone", "src/worktrees.ts", "if (top.code !== 0 || real(new TextDecoder().decode(top.stdout).trim()) !== real(w.path)) return", "if (false) return"],
   ["a process in a leftover", "src/worktrees.ts", "    const busy = inUse(w.path)\n    if (busy) return busy", ""],
   ["a Git operation in a leftover", "src/worktrees.ts", "    if (op) return `a Git operation is under way there", "    if (false) return `a Git operation is under way there"],
-  ["a commit made in a leftover", "src/worktrees.ts", 'if (!held) return "it holds a commit that no branch has"', ""],
+  ["a commit made in a leftover", "src/worktrees.ts", "    if (only.length) return `it holds", "    if (false) return `it holds"],
+  ["a commit in a leftover's reflog", "src/worktrees.ts", '...(log.code === 0 ? new TextDecoder().decode(log.stdout).split("\\n") : [])', ""],
+  ["an amended trial merge", "src/worktrees.ts", 'return rebuilt.code === 0 && new TextDecoder().decode(rebuilt.stdout).trim() === tree', "return true"],
+  ["the current checkout among leftovers", "src/worktrees.ts", 'if (protect.some((p) => within(p, w.path) || within(p, real(w.path) ?? w.path))) return "current checkout"', ""],
+  ["an unregistered leftover", "src/worktrees.ts", '        out.push({ path, kept: "Git has not registered it', '        if (false) out.push({ path, kept: "Git has not registered it'],
   ["unsaved work in a leftover", "src/worktrees.ts", "    if (d.unsaved.length) return d.unsaved.join(\", \")\n    return undefined\n  })\n}\n\n/** Removes", "    return undefined\n  })\n}\n\n/** Removes"],
-  ["only a merge's registrations", "src/worktrees.ts", "      if (!isMergeCheckout(w, common)) continue\n      const held", "      const held"],
+  ["only a merge's registrations", "src/worktrees.ts", "      if (!isMergeCheckout(w, common)) continue\n      const kept", "      const kept"],
   // setup.
   ["a hooks path outside the clone", "src/setup.ts", "if (!within(hooks, common)) {", "if (false) {"],
   ["a kept hook's name taken", "src/setup.ts", "else if (lstat(`${hook}.local`)) taken.push(name)", ""],
@@ -78,6 +83,8 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["an older setup's handler", "src/setup.ts", 'return typeof c !== "string" || !c.endsWith(marker) || c === command', "return true"],
   ["a hook already in place", "src/setup.ts", "if (!present) keep.push(", "keep.push("],
   ["keys in the Rust tool's order", "src/setup.ts", "return { after: JSON.stringify(sorted(settings), null, 2)", "return { after: JSON.stringify(settings, null, 2)"],
+  ["a null hooks object", "src/setup.ts", 'if (!Object.hasOwn(settings, "hooks")) settings.hooks = {}', "settings.hooks ??= {}"],
+  ["a null event list", "src/setup.ts", "if (!Object.hasOwn(events, event)) events[event] = []", "events[event] ??= []"],
   ["the settings file's mode", "src/setup.ts", "const mode = lstat(path) ? statSync(path).mode & 0o7777 : 0o644", "const mode = 0o644"],
 ]
 

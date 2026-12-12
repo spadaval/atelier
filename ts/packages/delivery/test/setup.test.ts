@@ -203,6 +203,8 @@ describe("setup's harness hooks", () => {
       ['{"hooks": []}', "is not an object whose hooks are an object"],
       ['{"hooks": {"SessionStart": {}}}', "hooks.SessionStart in .claude/settings.json is not a list"],
       ['{"hooks": {"SessionStart": [{"matcher": ""}]}}', "an entry of hooks.SessionStart in .claude/settings.json has no hooks list"],
+      ['{"hooks": null}', "is not an object whose hooks are an object"],
+      ['{"hooks": {"SessionStart": null}}', "hooks.SessionStart in .claude/settings.json is not a list"],
     ]
     for (const [text, why] of cases) {
       const c = clone()

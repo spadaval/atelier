@@ -193,13 +193,13 @@ export function mergeHooks(file: string, text: string, hooks: readonly (readonly
       return { refused: `${file} is not valid JSON: ${(e as Error).message}` }
     }
   if (!isObject(settings)) return { refused: `${file} is not an object whose hooks are an object` }
-  settings.hooks ??= {}
+  if (!Object.hasOwn(settings, "hooks")) settings.hooks = {}
   const events = settings.hooks
   if (!isObject(events)) return { refused: `${file} is not an object whose hooks are an object` }
   for (const [event, action] of hooks) {
     const marker = ` # atelier-managed:${event}`
     const command = `${action}${marker}`
-    events[event] ??= []
+    if (!Object.hasOwn(events, event)) events[event] = []
     const groups = events[event]
     if (!Array.isArray(groups)) return { refused: `hooks.${event} in ${file} is not a list` }
     let present = false
