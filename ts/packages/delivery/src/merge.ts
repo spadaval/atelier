@@ -39,6 +39,7 @@ import {
   SKIP_BY_TRAILER,
   SKIP_TRAILER,
   type Session,
+  type Settlement,
   authorizePlan,
   branchChanges,
   changeConditions,
@@ -48,11 +49,16 @@ import {
   oneLine,
   openSession,
   override,
+  parseFindings,
+  parseReview,
+  parseReviewName,
   passChecks,
   planGate,
   readAt,
   refusal,
   refuseUnfinished,
+  takenFrom,
+  validateRecord,
 } from "@atelier/core"
 import { Git, GitError, type PullRequest, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
@@ -61,7 +67,7 @@ import { type Gone, problemLine, select } from "./components.ts"
 import { afterMerge } from "./prune.ts"
 import { sweep } from "./worktrees.ts"
 import { Locked, withLock } from "./lock.ts"
-import { type ForgeOptions, type Forged, LOCKED_ANSWER, NotYet, ask, catchUp, ciNow, ciStops, closeDropped, deleteRemoteBranch, droppedAtLanding, fetchBranch, forgeMerge, forgeOf, pullRequest, pullRequestText, until, waitForCi } from "./forge.ts"
+import { type ForgeOptions, type Forged, LOCKED_ANSWER, NotYet, ask, catchUp, ciNow, ciStops, closeDropped, deleteRemoteBranch, droppedAtLanding, fetchBranch, fetchBranches, forgeMerge, forgeOf, pullRequest, pullRequestText, until, waitForCi } from "./forge.ts"
 import { pushBranch } from "./push.ts"
 import { inTheWay } from "./checkout.ts"
 
@@ -380,6 +386,81 @@ function afterLanding(g: Git, f: Forged, base: string, prefix: string, branch: s
 }
 
 /** Whether two readings of the forge name the same repository, remote and CI workflow. */
+/**
+ * Fetches, by name, the owner branch of each item `c` closes, so the gate
+ * sees one started in another clone; a refusal when the forge's remote
+ * cannot be read, since an unread branch never passes the close.
+ */
+function fetchOwners(g: Git, remote: string, c: BranchChanges, prefix: string) {
+  const owners = c.records.filter((r) => r.kind === "item" && r.owner.kind !== "this branch" && r.fork === "open" && r.raw === "done").map((r) => prefix + r.id)
+  return fetchBranches(g, remote, owners).pipe(
+    Effect.map((failed) =>
+      failed ? refusal("forge", "implementer", `${c.branch} closes ${owners.join(", ")}, whose branches could not be read from ${remote} (${failed}), so whether another clone has started them cannot be told: nothing was merged; run the merge again`) : null,
+    ),
+  )
+}
+
+const ITEM_PATH = /^\.atelier\/items\/([^/]+)\/item\.md$/
+const REVIEW_PATH = /^\.atelier\/(?:items|missions)\/[^/]+\/reviews\/([^/]+)\.md$/
+
+/**
+ * What the merged tree does to the records the merge changes: each is read
+ * as pre-commit reads it, findings included, and each settlement of a
+ * deferred finding that the base holds stays as it is. Two clones that
+ * settle one finding conflict on its line (atelier-kv6l); resolving that by
+ * keeping both lines, or by replacing the landed one, refuses here.
+ */
+function recordsKept(g: Git, baseTip: string, tree: string, changed: readonly { path: string; utf8: boolean }[], branch: string, base: string) {
+  return Effect.gen(function* () {
+    const out: Condition[] = []
+    for (const { path, utf8 } of changed) {
+      if (!utf8 || !path.startsWith(".atelier/")) continue
+      const after = yield* g.file(tree, path)
+      if (after !== undefined) {
+        try {
+          validateRecord(path, after)
+        } catch (e) {
+          out.push(refusal("invalid records", "implementer", `merged into ${base}, ${branch} leaves ${path} unreadable: ${(e as Error).message}`))
+          continue
+        }
+      }
+      // An item filed from a finding lands only with that finding taken into it: a take that lost a conflict leaves its item behind.
+      const from = after !== undefined && ITEM_PATH.test(path) && (yield* g.file(baseTip, path)) === undefined ? takenFrom(after) : null
+      if (from) {
+        const { finding, review } = from
+        const number = Number(finding!.slice(finding!.lastIndexOf(".") + 1))
+        const text = yield* g.file(tree, review!)
+        const rm = text === undefined ? null : REVIEW_PATH.exec(review!)
+        let settlement: Settlement | null = null
+        try {
+          settlement = rm ? (parseFindings(review!, parseReviewName(rm[1]!), parseReview(review!, text!).body).find((x) => x.name.number === number)?.settlement ?? null) : null
+        } catch {}
+        const id = ITEM_PATH.exec(path)![1]!
+        if (!(settlement?.kind === "taken" && settlement.item === id))
+          out.push(refusal("settled", "implementer", `${branch} files ${id} from deferred finding ${finding}, which the merged ${review} does not mark taken into ${id}: the finding was settled elsewhere, so remove ${id} from ${branch}`))
+      }
+      const m = REVIEW_PATH.exec(path)
+      const before = m ? yield* g.file(baseTip, path) : undefined
+      if (!m || before === undefined) continue
+      const read = (text: string) => {
+        try {
+          return parseFindings(path, parseReviewName(m[1]!), parseReview(path, text).body)
+        } catch {
+          return null
+        }
+      }
+      const now = after === undefined ? [] : (read(after) ?? [])
+      for (const f of read(before) ?? []) {
+        if (!f.settlement) continue
+        const same = now.find((x) => x.name.number === f.name.number)
+        if (JSON.stringify(same?.settlement ?? null) !== JSON.stringify(f.settlement))
+          out.push(refusal("settled", "implementer", `${branch} changes the settlement of finding ${f.name.number} in ${path}, which ${base} holds: a finding is settled once, so bring ${branch} up to date and keep ${base}'s line`))
+      }
+    }
+    return out
+  })
+}
+
 const sameForge = (a: Forged, b: Forged) => a.remote === b.remote && a.workflow === b.workflow && a.repo.host === b.repo.host && a.repo.slug === b.repo.slug
 
 /** What a merge through a forge found before the lock: the forge, and for a branch not landed yet its head, pull request and what an override passed of CI. */
@@ -421,8 +502,13 @@ function beforeLock(dir: string, caller: string, options: MergeOptions) {
     if (!head || !(yield* deliveryKind(g, s.view, branch, head)) || (yield* g.isAncestor(head, s.view.baseTip))) return none
     if ((yield* g.ref(`refs/remotes/${f.remote}/${base}`)) !== s.view.baseTip)
       return yield* no(refusal("moved", "implementer", `this clone's ${base} has commits ${f.remote}/${base} does not hold, and the forge merges onto its own: bring ${base} back to ${f.remote}/${base}, landing those commits through their own branches, and merge again`))
-    const changes = yield* branchChanges(g, s.view, branch, head)
-    const judged = yield* gate(s, changes)
+    let changes = yield* branchChanges(g, s.view, branch, head)
+    // An item this branch closes may have started in another clone: its branch is read from the forge before the gate judges the close.
+    const failed = yield* fetchOwners(g, f.remote, changes, s.view.config.branchPrefix)
+    if (failed) return yield* no(failed)
+    const judgedOn = yield* openSession(dir, caller, { skip: options.skip })
+    changes = yield* branchChanges(g, judgedOn.view, branch, head)
+    const judged = yield* gate(judgedOn, changes)
     const scope = { caller, mission: judged.mission, lead: judged.lead, reason: options.skip }
     const o = override(scope, judged.conditions)
     if ("refused" in o) return yield* no(...o.refused)
@@ -518,12 +604,14 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       return yield* no(
         ...records.problems.map((p) => refusal("invalid records", "implementer", `merged into ${base}, ${branch} leaves ${p.file} unreadable (${p.field}): ${p.message}`)),
       )
+    const changed = yield* g.changedPaths(s.view.baseTip, tree)
+    const kept = yield* recordsKept(g, s.view.baseTip, tree, changed, branch, base)
+    if (kept.length) return yield* no(...kept)
 
     // The checks are the base's, read at its tip: a branch that edits them changes what judges later work, never itself.
     const configText = yield* g.file(s.view.baseTip, CONFIG_PATH)
     if (configText === undefined) return yield* no(refusal("invalid input", "human", `${base} at ${s.view.baseTip.slice(0, 12)} has no ${CONFIG_PATH}`))
     const mergePolicy = yield* Effect.try({ try: () => parsePolicy(configText), catch: (e) => (e instanceof ChecksUnreadable ? new Refused(action, [refusal("invalid input", "human", `the base's merge checks cannot be read, so none is skipped and nothing merges: ${e.message}`)]) : e) })
-    const changed = yield* g.changedPaths(s.view.baseTip, tree)
     // Every merge validates the merged tree's descriptors, and with components on reads the base tip's: what is not valid refuses, never selects nothing.
     const selection = yield* select(g, mergePolicy, s.view.baseTip, tree, changed)
     if ("invalid" in selection)
@@ -567,6 +655,8 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     if (f) {
       const fetched = yield* fetchBranch(g, f.remote, base)
       if (fetched) return yield* no(refusal("forge", "implementer", `${base} could not be fetched again from ${f.remote} (${fetched}): nothing was merged; run the merge again`))
+      const owners = yield* fetchOwners(g, f.remote, changes, config.branchPrefix)
+      if (owners) return yield* no(owners)
     }
     const again = yield* openSession(dir, caller, { skip: options.skip })
     const nowHead = yield* g.ref(`refs/heads/${branch}`)
