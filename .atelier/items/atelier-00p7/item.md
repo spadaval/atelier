@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-00p7
 title: 'Merge through the forge: pull requests, CI on the head, the forge''s merge and publish'
-status: building
+status: in_review
 mission: atelier-lbf7
 labels: []
 priority: medium
@@ -98,4 +98,3 @@ Also:
 
 - atelier-kv6l: settlement claim refs and owner branches through the forge.
 - atelier-tjyv: `publish` and the end-to-end test from creation to closure.
-
