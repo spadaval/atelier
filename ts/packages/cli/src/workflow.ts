@@ -14,6 +14,8 @@ import {
   PolicyError,
   TaskError,
   WORKFLOWS,
+  anchor,
+  baseProblem,
   brief,
   extensionState,
   guide,
@@ -45,7 +47,9 @@ export class WorkflowUsage extends Error {}
 const describe = (x: ExtensionState): string =>
   x.state === "none"
     ? "The base's policy names no project extension."
-    : x.state === "untrusted"
+    : x.state === "unanchored"
+      ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: ${x.reason}.`
+      : x.state === "untrusted"
       ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: this clone has not trusted it. Read it, then run \`atelier-next trust\` to let it run.`
       : `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is trusted by this clone's ${x.by === "config" ? "local Git config" : "ATELIER_TRUST_EXTENSIONS"}; \`brief\` and \`validate\` run it.`
 
@@ -82,6 +86,10 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
       return { out: print({ trusted: !values.revoke, slug: s.view.config.slug }, () => said), code: 0 }
     }
     const policy = yield* readPolicy(s.git, s.view.baseTip)
+    // A base the checkout's config names against the forge or the clone is a
+    // branch pretending to be the base: none of its policy applies.
+    const misnamed = (yield* anchor(s.git, s.view.config)) ? yield* baseProblem(s.git, s.view.config, policy.commit) : null
+    if (misnamed) return yield* Effect.fail(new PolicyError(misnamed))
     const { workflow, from } = yield* selected(policy, values.workflow)
     switch (command) {
       case "guide": {
@@ -103,7 +111,11 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         const task = s.work.item(id) ? yield* reviewTask(s, id) : yield* planTask(s, id)
         const { sources: ss, extension } = yield* sources(s.git, s.view.config, policy, workflow, env)
         const cs = yield* brief(ss, task)
-        return { out: print({ workflow, from, extension, task, contributions: cs }, () => `${renderBrief(id, cs, !!values.details)}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}`), code: 0 }
+        // The JSON holds back what the text does, so asking for JSON is not a way round the order.
+        const shown = values.details
+          ? { task, contributions: cs }
+          : { task: task.kind === "review" ? { ...task, checklist: undefined, report: undefined } : { ...task, criteria: undefined, items: undefined }, contributions: cs.map((c) => ({ ...c, details: [], held: c.details.length })) }
+        return { out: print({ workflow, from, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}`), code: 0 }
       }
       case "validate": {
         yield* usage(0, 1)

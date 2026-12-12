@@ -46,8 +46,10 @@ interface Repo {
  * `t-a1` in review on its branch: the change touches `src/cli.ts`, and the
  * round-1 review's summary is `summary`.
  */
-function repo(opts: { policy?: string | null; ext?: string; summary?: string; env?: Record<string, string> } = {}): Repo {
-  const f = new Fixture()
+function repo(opts: { policy?: string | null; ext?: string; summary?: string; env?: Record<string, string>; anchor?: "clone" | "forge" | "none" } = {}): Repo {
+  const f = opts.anchor === "forge" ? Fixture.withOrigin() : new Fixture()
+  // What names the base from outside the branches: the clone's config here, the forge's default branch with "forge".
+  if ((opts.anchor ?? "clone") === "clone") f.git("config", "--local", "atelier.base", "master")
   fixtures.push(f)
   const dir = mkdtempSync(join(tmpdir(), "atelier-marker-"))
   temp.push(dir)
@@ -62,6 +64,11 @@ function repo(opts: { policy?: string | null; ext?: string; summary?: string; en
     g.review("t-a1", "1-abcd", { round: 1, reviewer: REV, body: `## Summary\n\n${opts.summary ?? "Looks right."}\n` })
   })
   // As the executable reports it: a usage error exits 2.
+  if (opts.anchor === "forge") {
+    f.git("push", "-q", "origin", "master", "t-a1")
+    f.git("fetch", "-q", "origin")
+    f.git("remote", "set-head", "origin", "master")
+  }
   const sh = async (thread: string, ...args: string[]) => {
     const r = await Effect.runPromise(Effect.result(run([...args, "--repo", f.dir], { T3CODE_THREAD_ID: thread, ...opts.env })))
     return r._tag === "Success" ? r.success : { out: String((r.failure as Error).message), code: 2 }
@@ -174,6 +181,79 @@ describe("the policy comes from the base, never from the branch or the checkout"
   })
 })
 
+describe("the base is named from outside the branches", () => {
+  /** The item's branch names itself as the base and drops the policy, with the checkout on it. */
+  const pretend = (r: Repo) => {
+    r.f.git("checkout", "-q", "t-a1")
+    r.f.write(".atelier/config.toml", 'schema_version = 3\nslug = "t"\nbase_branch = "t-a1"\n' + (r.f.git("show", "master:.atelier/config.toml").includes("[forge]") ? '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n' : ""))
+    r.f.remove(".atelier/workflow.toml")
+    r.f.commit("Name this branch the base")
+  }
+
+  test.each(["clone", "forge"] as const)("a branch that names itself the base cannot drop its validation (anchor: %s)", async (anchor) => {
+    const r = repo({ anchor, env: { ATELIER_TRUST_EXTENSIONS: "1" } })
+    pretend(r)
+    for (const args of [["validate", "t-a1", "--verdict", "approve"], ["guide"], ["brief", "t-a1"]]) {
+      const out = await r.sh(REV, ...args)
+      expect(out.code).toBe(1)
+      expect(out.out).toContain("names t-a1 as the base, but the")
+    }
+  })
+
+  test("the library's validate refuses a policy that was not read at the anchored base's tip", async () => {
+    const { Git, openSession } = await import("@atelier/core")
+    const { readPolicy, validate, validateTask } = await import("../src/index.ts")
+    const r = repo({ env: { ATELIER_TRUST_EXTENSIONS: "1" } })
+    pretend(r)
+    const s = await Effect.runPromise(openSession(r.f.dir, REV))
+    const git = new Git(s.view.root)
+    const policy = await Effect.runPromise(readPolicy(git, s.view.baseTip))
+    expect(policy.extension).toBeNull()
+    const task = await Effect.runPromise(validateTask(s, "t-a1", "approve"))
+    const v = await Effect.runPromise(validate(git, s.view.config, policy, { ATELIER_TRUST_EXTENSIONS: "1" }, task))
+    expect(v.passed).toBe(false)
+    expect(v.refused).toBe("base")
+  })
+
+  test("the library's validate refuses a policy read at a branch's commit instead of the base's", async () => {
+    const { Git, openSession } = await import("@atelier/core")
+    const { readPolicy, validate, validateTask } = await import("../src/index.ts")
+    const r = repo({ env: { ATELIER_TRUST_EXTENSIONS: "1" } })
+    const tip = r.f.git("rev-parse", "t-a1")
+    const s = await Effect.runPromise(openSession(r.f.dir, REV))
+    const git = new Git(s.view.root)
+    const task = await Effect.runPromise(validateTask(s, "t-a1", "approve"))
+    const env = { ATELIER_TRUST_EXTENSIONS: "1" }
+    const atBranch = await Effect.runPromise(validate(git, s.view.config, await Effect.runPromise(readPolicy(git, tip)), env, task))
+    expect(atBranch.refused).toBe("base")
+    expect(atBranch.problems[0]!.message).toContain("which is not the tip of master")
+    const atBase = await Effect.runPromise(validate(git, s.view.config, await Effect.runPromise(readPolicy(git, s.view.baseTip)), env, task))
+    expect(atBase.problems[0]!.message).toContain("A CLI approval needs a transcript")
+  })
+
+  test("with nothing naming the base, validate is refused and no extension loads; trust records the base", async () => {
+    const r = repo({ anchor: "none", env: { ATELIER_TRUST_EXTENSIONS: "1" } })
+    const v = await r.sh(REV, "validate", "t-a1", "--verdict", "changes", "--json")
+    expect(v.code).toBe(1)
+    expect(JSON.parse(v.out).refused).toBe("base")
+    const b = await r.sh(REV, "brief", "t-a1")
+    expect(b.code).toBe(0)
+    expect(b.out).toContain("is not loaded: nothing outside the branches names this clone's base")
+    expect(existsSync(r.marker)).toBe(false)
+    expect((await r.sh(REV, "trust")).code).toBe(0)
+    expect(r.f.git("config", "--local", "--get", "atelier.base")).toBe("master")
+    expect((await r.sh(REV, "validate", "t-a1", "--verdict", "changes")).code).toBe(0)
+    expect(existsSync(r.marker)).toBe(true)
+  })
+
+  test("the forge's default branch anchors a fresh clone without any local setting", async () => {
+    const r = repo({ anchor: "forge", env: { ATELIER_TRUST_EXTENSIONS: "1" } })
+    const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve")
+    expect(v.out).toContain("A CLI approval needs a transcript")
+    expect(Bun.spawnSync(["git", "config", "--local", "--get", "atelier.base"], { cwd: r.f.dir }).exitCode).toBe(1)
+  })
+})
+
 describe("broken policy and extensions are refused with what is wrong", () => {
   const trustedRepo = (opts: Parameters<typeof repo>[0]) => repo({ ...opts, env: { ATELIER_TRUST_EXTENSIONS: "1" } })
 
@@ -246,6 +326,11 @@ describe("precedence and provenance", () => {
     expect(blind.out).toContain("(3 more after you have formed your view: --details)")
     const details = await r.sh(REV, "brief", "t-a1", "--workflow", "latest", "--details")
     expect(details.out).toContain("- [x] It works.")
+    // Nor does the JSON give away what the text holds back.
+    const json = await r.sh(REV, "brief", "t-a1", "--workflow", "latest", "--json")
+    expect(json.out).not.toContain("It works.")
+    expect(JSON.parse(json.out).contributions[0].held).toBe(3)
+    expect((await r.sh(REV, "brief", "t-a1", "--workflow", "latest", "--json", "--details")).out).toContain("It works.")
   })
 
   test("a project document adds to the bundled one after it, and can stand alone, each part with its source", async () => {

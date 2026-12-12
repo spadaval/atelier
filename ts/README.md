@@ -238,6 +238,14 @@ files, the branch it has out, or a branch under review. A branch that edits
 the policy or the extension changes what applies after it merges, never
 what applies to its own review.
 
+Which branch is the base is itself named from outside the branches, since
+a branch could rewrite `.atelier/config.toml` to call itself the base: by
+the forge's default branch (`refs/remotes/<remote>/HEAD`, which `git clone`
+sets), or else by `atelier.base` in the clone's local config, which `trust`
+records. When the checkout's config names another base, `guide`, `brief` and
+`validate` are refused. When nothing names the base, no extension loads and
+`validate` is refused.
+
 An extension runs with the user's full privileges, so a clone runs it only
 once someone has trusted it: `atelier-next trust` records the repository's
 slug as `atelier.trust` in the clone's local Git config, and `trust
@@ -283,7 +291,8 @@ Commands:
 For the delivery item, `validate(git, config, policy, env, task)` in
 `@atelier/workflow` returns `{ passed, refused, problems, ran }`, with the
 policy from `readPolicy(git, baseTip)` and the task from
-`validateTask(session, id)`. It fails closed: an untrusted extension
+`validateTask(session, id)`. It fails closed: a policy not read at the anchored base's tip
+(`refused: "base"`), an untrusted extension
 (`refused: "untrusted"`) or one that cannot be imported, throws or answers in
 the wrong shape (`refused: "broken"`) never passes.
 

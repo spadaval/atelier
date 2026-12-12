@@ -102,11 +102,65 @@ export function trusted(git: Git, config: Config, env: Readonly<Record<string, s
   })
 }
 
-/** Records, in this clone's local Git config, that it trusts its project's extension; or revokes that. */
+/** The local Git setting that names this clone's base branch where the forge does not. */
+export const BASE_KEY = "atelier.base"
+
+export interface Anchor {
+  readonly branch: string
+  readonly by: "forge" | "clone config"
+}
+
+/**
+ * The base branch as something outside every branch's files names it: the
+ * forge's default branch (`refs/remotes/<remote>/HEAD`, which `git clone`
+ * sets), or else `atelier.base` in the clone's local config. The checkout's
+ * `.atelier/config.toml` cannot be the anchor, since a branch can rewrite it
+ * to name itself, or a branch it controls, as the base.
+ */
+export function anchor(git: Git, config: Config): Effect.Effect<Anchor | null, GitError> {
+  return Effect.gen(function* () {
+    const text = (r: { code: number; stdout: Uint8Array }) => (r.code === 0 ? new TextDecoder().decode(r.stdout).trim() : "")
+    if (config.forgeRemote) {
+      const prefix = `refs/remotes/${config.forgeRemote}/`
+      const head = text(yield* git.exec(["symbolic-ref", "-q", `${prefix}HEAD`]))
+      if (head.startsWith(prefix)) return { branch: head.slice(prefix.length), by: "forge" as const }
+    }
+    const local = text(yield* git.exec(["config", "--local", "--get", BASE_KEY]))
+    return local ? { branch: local, by: "clone config" as const } : null
+  })
+}
+
+/**
+ * Why a policy read at `commit` cannot be trusted as the base's, or null when
+ * it can: the anchor must exist, agree with the base the configuration names,
+ * and `commit` must be that branch's local or forge tip.
+ */
+export function baseProblem(git: Git, config: Config, commit: string): Effect.Effect<string | null, GitError> {
+  return Effect.gen(function* () {
+    const a = yield* anchor(git, config)
+    if (!a)
+      return `nothing outside the branches names this clone's base: the forge's remote has no default branch (\`git remote set-head ${config.forgeRemote ?? "<remote>"} --auto\`) and the clone's config has no ${BASE_KEY} (\`atelier-next trust\` records it)`
+    if (a.branch !== config.baseBranch)
+      return `the checkout's .atelier/config.toml names ${config.baseBranch} as the base, but the ${a.by === "forge" ? "forge's default branch" : `clone's ${BASE_KEY}`} is ${a.branch}`
+    const tips = [yield* git.commit(`refs/heads/${a.branch}`), config.forgeRemote ? yield* git.commit(`refs/remotes/${config.forgeRemote}/${a.branch}`) : undefined]
+    if (!tips.includes(commit)) return `the policy was read at ${commit.slice(0, 12)}, which is not the tip of ${a.branch}`
+    return null
+  })
+}
+
+/**
+ * Records, in this clone's local Git config, that it trusts its project's
+ * extension, and the base branch it trusts it on where the forge names none;
+ * or revokes the trust.
+ */
 export function setTrust(git: Git, config: Config, on: boolean): Effect.Effect<void, GitError> {
   return Effect.gen(function* () {
-    if (on) yield* git.text(["config", "--local", TRUST_KEY, config.slug])
-    else yield* git.exec(["config", "--local", "--unset-all", TRUST_KEY])
+    if (!on) {
+      yield* git.exec(["config", "--local", "--unset-all", TRUST_KEY])
+      return
+    }
+    yield* git.text(["config", "--local", TRUST_KEY, config.slug])
+    if (!(yield* anchor(git, config))) yield* git.text(["config", "--local", BASE_KEY, config.baseBranch])
   })
 }
 

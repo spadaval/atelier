@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url"
 import { type Config, type Git, GitError } from "@atelier/core"
 import type { Brief, Extension, Task, ValidateTask } from "./api.ts"
 import { BUNDLED, type WorkflowName } from "./bundled.ts"
-import { type Policy, POLICY_FILE, PolicyError, trusted } from "./policy.ts"
+import { type Policy, POLICY_FILE, PolicyError, baseProblem, trusted } from "./policy.ts"
 
 export class ExtensionError extends Error {
   readonly _tag = "ExtensionError"
@@ -33,12 +33,15 @@ export interface Source {
 export type ExtensionState =
   | { readonly state: "none" }
   | { readonly state: "untrusted"; readonly path: string; readonly commit: string }
+  | { readonly state: "unanchored"; readonly path: string; readonly commit: string; readonly reason: string }
   | { readonly state: "trusted"; readonly path: string; readonly commit: string; readonly by: "config" | "environment" }
 
 export function extensionState(git: Git, config: Config, policy: Policy, env: Readonly<Record<string, string | undefined>>): Effect.Effect<ExtensionState, GitError> {
   return Effect.gen(function* () {
     if (policy.extension === null) return { state: "none" as const }
     const t = yield* trusted(git, config, env)
+    const problem = t.trusted ? yield* baseProblem(git, config, policy.commit) : null
+    if (problem) return { state: "unanchored" as const, path: policy.extension, commit: policy.commit, reason: problem }
     return t.trusted
       ? { state: "trusted" as const, path: policy.extension, commit: policy.commit, by: t.by! }
       : { state: "untrusted" as const, path: policy.extension, commit: policy.commit }
@@ -137,21 +140,26 @@ export interface Validation {
   /** True only when every validator the base names ran and found nothing. */
   readonly passed: boolean
   /** Why validation could not run, when it could not: it never passes then. */
-  readonly refused: "untrusted" | "broken" | null
+  readonly refused: "base" | "untrusted" | "broken" | null
   readonly problems: readonly Problem[]
   /** The sources that ran. */
   readonly ran: readonly string[]
 }
 
 /**
- * Runs every validator the base's policy names on `task`. It fails closed: an
- * extension this clone has not trusted, one that cannot be imported, or one
+ * Runs every validator the base's policy names on `task`. It fails closed: a
+ * policy not read at the anchored base's tip (`baseProblem`), an extension this clone has not trusted, one that cannot be imported, or one
  * that throws or answers in the wrong shape gives a refusal, never a pass.
  */
 export function validate(git: Git, config: Config, policy: Policy, env: Readonly<Record<string, string | undefined>>, task: ValidateTask): Effect.Effect<Validation, GitError> {
   return Effect.gen(function* () {
+    // Which base the policy came from is checked first: with no extension
+    // named there is nothing to run, but only the real base can say so.
+    const base = yield* baseProblem(git, config, policy.commit)
+    if (base) return { passed: false, refused: "base" as const, problems: [{ source: "policy", message: base }], ran: [] }
     const state = yield* extensionState(git, config, policy, env)
     if (state.state === "none") return { passed: true, refused: null, problems: [], ran: [] }
+    if (state.state === "unanchored") return { passed: false, refused: "base" as const, problems: [{ source: "policy", message: state.reason }], ran: [] }
     const source = extensionSource(state.path, state.commit)
     if (state.state === "untrusted")
       return {

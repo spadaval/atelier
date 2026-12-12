@@ -63,10 +63,19 @@ Run in `ts/`: `bun run typecheck` passes. `ATELIER_BASELINE=<Rust 0.11.0 debug b
    - a broken extension passes: 8 fail;
    - an untrusted extension passes: 3 fail.
 
+### Fixed before a verdict
+
+The first reviewer's run stopped before it recorded a verdict. Before it stopped, it reported two defects, both now fixed with tests:
+
+- A branch could rewrite `.atelier/config.toml` to name itself as the base and delete the policy. Its own `validate` then passed without running the base's validator. Now the base is named from outside the branches: by the forge's default branch, or by `atelier.base` in the clone's local config, which `trust` records. `validate` refuses (`refused: "base"`) a policy that was not read at that branch's tip. It also refuses when nothing names the base. `guide` and `brief` refuse a checkout whose config names another base, and no extension loads without an anchor. Tests: "a branch that names itself the base cannot drop its validation", with both a clone anchor and a forge anchor; "the library's validate refuses a policy that was not read at the anchored base's tip"; "... read at a branch's commit instead of the base's"; "with nothing naming the base, validate is refused and no extension loads; trust records the base"; and "the forge's default branch anchors a fresh clone".
+- `brief --json` printed the checklist, report and details that the text holds back until `--details`. It now omits them and gives `held`, the count of withheld lines.
+
+Negative controls for these guards, each removed in turn: validate skips the base check (1 fails), the CLI skips the misnamed-base check (2), the anchor accepts a mismatch (2), any commit is accepted as the base's tip (1), no anchor is accepted (1), an extension loads without an anchor (1), and JSON shows details (1). `bun test` now gives 97 pass, 0 fail.
+
 ### Limitations and departures
 
 - CI gap, not fixed here: `scripts/ci-jobs.sh` skips the `ts` job for a change that touches only Markdown outside `crates/`. That includes `skills/agent-factory/*.md`, which the build now embeds, and `ts/packages/workflow/guidance/`. Renaming or deleting one of those files alone would break `bun run build` without CI noticing. Content edits are harmless. Fixing it means a new `ci-jobs.test.sh` case plus the matching row in the Rust dogfood test. The `ts` route is atelier-2463's or atelier-k2if's to settle, so it is left to them.
 - An extension is one module. Relative and package imports fail, by design: only the base's named file is copied out. It runs in-process with full privileges. The loader checks its answers' shape and isolates nothing.
 - `validate` reads the latest review as committed on the item's branch. A reviewer's uncommitted draft is not read. Nothing calls `validate` automatically: atelier-2463 wires it into the merge, and `verdict` does not call it yet.
 - `status` does not yet point at a role's guidance. Wiring the commands that know the task to their guidance is atelier-7wah's. Only `review` prints `Brief: atelier-next brief <id>`.
-- Trust is per clone and keyed by the repository's slug, as the lead ruled. A worktree shares its clone's config.
+- Trust is per clone and keyed by the repository's slug, as the lead ruled. A worktree shares its clone's config. The base anchor relies on the forge remote's default branch or the clone's `atelier.base`. A repository whose checkout config names a different forge remote has no anchor, so it is refused rather than trusted.
