@@ -58,6 +58,14 @@ describe("records", () => {
     expect(parseConfig("c", config("schema_version = 3\n")).baseBranch).toBe("main")
     expect(parseConfig("c", config("schema_version = 3 # the format\n")).baseBranch).toBe("main")
     for (const v of ["3.0", "3e0", "4", '"3"']) expect(() => parseConfig("c", config(`schema_version = ${v}\n`))).toThrow()
+    // A quoted key is the same key.
+    for (const k of ['"schema_version"', "'schema_version'"]) {
+      expect(parseConfig("c", config(`${k} = 3\n`)).baseBranch).toBe("main")
+      for (const v of ["3.0", "3e0"]) expect(() => parseConfig("c", config(`${k} = ${v}\n`))).toThrow("schema version")
+    }
+    // Text inside a multi-line string is no key.
+    expect(parseConfig("c", config(`schema_version = 3\nbranch_prefix = """\nschema_version = 3.0\n"""\n`)).baseBranch).toBe("main")
+    expect(() => parseConfig("c", config(`branch_prefix = '''\nx\n'''\n"schema_version" = 3.0\n`))).toThrow("schema version")
     // The Rust tool has no default for it.
     expect(() => parseConfig("c", config(""))).toThrow()
     const item = (version: string) =>

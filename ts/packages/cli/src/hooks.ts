@@ -20,7 +20,7 @@
 // - post-checkout prints nothing and never fails; the Rust tool prints
 //   `status` on a branch switch (dropped: ts/README.md says why).
 import { Effect } from "effect"
-import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readConfig, resolveBase, validateRecord } from "@atelier/core"
+import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readAt, readConfig, resolveBase, validate, validateRecord } from "@atelier/core"
 import { readFileSync } from "node:fs"
 import { HOOKS, hooksDir, runs } from "@atelier/delivery"
 import { join } from "node:path"
@@ -111,6 +111,13 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
         unread.push(`  ${(e as Error).message.replace(/^the record would not read, so nothing was written: /, "")}`)
       }
     }
+    const invalid: string[] = []
+    // Every record the index holds, read together, so a staged record is judged against the others; only the staged records' problems are this commit's.
+    const tree = yield* git.exec(["write-tree"])
+    if (tree.code === 0) {
+      const snap = yield* readAt(git, decoder.decode(tree.stdout).trim())
+      for (const p of validate(snap.items, snap.missions)) if (staged.has(p.file)) invalid.push(`  ${p.file}: ${p.field}: ${p.message}`)
+    }
     const d = yield* checkDescriptors(git, { kind: "index" })
 
     const head = yield* git.commit("HEAD")
@@ -136,13 +143,14 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     const onBaseRecords = onBase ? decoder.decode(yield* git.run(["diff", "--cached", "--name-only", "-z", "--", ".atelier"])).split("\0").filter(Boolean) : []
     const noBase = base === undefined && head !== undefined
 
-    const skippable = actions.length > 0 || onBaseRecords.length > 0 || noBase
+    const skippable = invalid.length > 0 || actions.length > 0 || onBaseRecords.length > 0 || noBase
     if (!unread.length && !d.problems.length && !skippable) return undefined
     const reason = env[SKIP_VARIABLE]?.trim()
     if (!unread.length && !d.problems.length && reason) return undefined
 
     const out = ["Atelier's pre-commit hook refused this commit; nothing was committed."]
     if (unread.length) out.push("These staged records do not read:", ...unread)
+    if (invalid.length) out.push("Rule: a record is valid against the others the index holds. These staged records are not:", ...invalid)
     if (d.problems.length) out.push(descriptorText(d))
     if (noBase) out.push(`Neither HEAD's ${CONFIG} nor this checkout's reads, so the hook cannot tell whether this commit is on the base, where no record changes. Fix ${CONFIG}, stage it with git add, and commit again.`)
     if (onBaseRecords.length)

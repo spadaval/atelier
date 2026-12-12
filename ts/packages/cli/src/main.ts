@@ -55,7 +55,7 @@ import {
 import type { Forge } from "@atelier/core"
 import { VERSION, startBacklog } from "@atelier/core"
 import { NotYet, PruneRefused, type PublishCommand, Unfinished, merge, prune, publish, pullRequestText, setupHarness, setupHooks, share } from "@atelier/delivery"
-import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts, reviewStandards } from "./components.ts"
+import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts } from "./components.ts"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
@@ -501,8 +501,6 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       // What the caller reads next: a reviewer gets the workflow's brief
       // itself, every other seat where its guidance is.
       const brief = command === "review" && !values.json ? (yield* runWorkflow("brief", [d.id], { workflow: values.workflow }, s, env, (_, text) => text())).out : ""
-      // A reviewer of an item also gets the standards of the components its change touches.
-      const standards = command === "review" && !values.json && d.written && s.work.item(d.id) ? yield* reviewStandards(s.git, s.view.baseTip, d.written.commit) : ""
       const seat: Pointer | undefined = ({ plan: { seat: "planner" as const, id: d.id }, lead: { seat: "lead" as const, id: d.id }, start: { seat: "implementer" as const, id: d.id }, review: { seat: "reviewer" as const, id: d.id } } as Record<string, Pointer>)[command]
       const guidance = seat && !values.json ? (yield* pointerLines(s, [seat], values.workflow)).join("\n") : ""
       // Submit sends the branch to the forge's remote, so its review and CI see the same commit. A push that fails leaves the submit standing and says why.
@@ -523,7 +521,6 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
           d.task ? `Task: ${d.task}` : "",
           command === "submit" ? `Its reviewer's brief: atelier brief ${d.id}` : "",
           brief ? `\n${brief}` : "",
-          standards,
           guidance,
         ]
           .filter(Boolean)

@@ -66,6 +66,42 @@ test("a staged record that does not read is refused, whatever the reason given",
   }
 })
 
+test("a staged record is judged against the others, as Rust's validate judges it, and only staged records' problems refuse", async () => {
+  f.git("switch", "-q", "-c", "invalid")
+  try {
+    f.item("t-b", { body: "## Ready for review\n\n- [ ] It works.\n" })
+    f.git("add", "-A")
+    let r = await hook()
+    expect(r.code).toBe(1)
+    expect(r.out).toContain("Rule: a record is valid against the others the index holds. These staged records are not:\n  .atelier/items/t-b/item.md: Goal: the item has no `## Goal` section")
+    // As in the Rust hook, a reason passes it on purpose.
+    expect(await hook({ ATELIER_SKIP: "on purpose" })).toEqual({ out: "", code: 0 })
+    reset()
+
+    f.item("t-b", { blocked_by: ["t-missing"] })
+    f.git("add", "-A")
+    r = await hook()
+    expect(r.out).toContain(".atelier/items/t-b/item.md: blocked_by: `t-missing` names no item")
+    // A blocker added in the same commit counts.
+    f.item("t-missing")
+    f.git("add", "-A")
+    expect(await hook()).toEqual({ out: "", code: 0 })
+    reset()
+    f.git("clean", "-qfd")
+
+    // A record the commit leaves alone is not this commit's problem, even when a staged one is judged against it.
+    f.item("t-a", { blocked_by: ["t-gone"] })
+    f.git("add", "-A")
+    f.git("commit", "-qm", "An invalid record", "--no-verify")
+    f.item("t-b", { priority: "high" })
+    f.git("add", "-A")
+    expect(await hook()).toEqual({ out: "", code: 0 })
+    reset()
+  } finally {
+    f.git("switch", "-q", "master")
+  }
+})
+
 test("a commit on the base that changes a record is refused, and passes on purpose", async () => {
   stage("t-b", "dropped")
   const r = await hook()

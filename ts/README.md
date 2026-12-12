@@ -146,7 +146,7 @@ presents what another command already says is dropped, with the reason.
 
 | Rust behaviour | Here | Why |
 | --- | --- | --- |
-| The pre-commit hook's record rules: staged records read, a status changes only as an action of the lifecycle changes it, no commit on the base changes a record, a commit taking the base in may bring its records | Ported (`packages/cli/src/hooks.ts`, `packages/cli/test/hooks.test.ts`) | They guard records committed by hand, which no operation sees. A record that does not read is refused whatever `ATELIER_SKIP` says, and each staged record is read alone, as an operation and a merge read it, where the Rust hook also read it against the index's other records. |
+| The pre-commit hook's record rules: staged records read and are valid against the index's other records, a status changes only as an action of the lifecycle changes it, no commit on the base changes a record, a commit taking the base in may bring its records | Ported (`packages/cli/src/hooks.ts`, `packages/cli/test/hooks.test.ts`) | They guard records committed by hand, which no operation sees. Validity is Rust's `validate.rs` (`packages/core/src/validate.ts`): required sections, a `blocked_by` or `mission` naming a record, responses and decisions naming findings, review rounds. The whole index is read and only the staged records' problems refuse; `ATELIER_SKIP` passes them, as in Rust. A record that does not read is refused whatever `ATELIER_SKIP` says. |
 | pre-push lets a base with no forge receive its own merge commits | Dropped | This build's `merge` moves such a base without a push, so the exception has nothing left to let through; every push that moves the base is refused. |
 | post-checkout prints `status` on a branch switch | Dropped | Presentation: the session hooks and `atelier status` print the same, and a hook that prints on every checkout is noise in scripts. |
 | The review brief's component standards | Ported (`reviewStandards` in `packages/cli/src/components.ts`) | They are a reviewer's guidance on how to weigh a change. A component the branch moves is listed under the base's directory, without the Rust brief's line saying it moved. |
@@ -1106,7 +1106,8 @@ cutover, whose `check --hook` holds the rules. This build's `check --hook`
 (`packages/cli/src/hooks.ts`, atelier-43ls) keeps a clone it set up working
 with the same rules, except as [Behaviours ported or dropped at the
 cutover](#behaviours-ported-or-dropped-at-the-cutover-atelier-b5ms) says:
-pre-commit refuses staged records that do not read, component descriptors
+pre-commit refuses staged records that do not read or are not valid against
+the index's other records, component descriptors
 in the index that do not validate, a status changed as no action changes it
 (unless the commit takes the base in and brings the base's record), and a
 record changed in a commit on the base; pre-push refuses any push that

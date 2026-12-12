@@ -302,6 +302,29 @@ export function parseReview(path: string, text: string): Review {
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
+/**
+ * The source text of the value of the top-level TOML key `key`, bare or
+ * quoted, as written: the lines before the first table header, outside
+ * multi-line strings. Bun's TOML reader does not say whether a number was
+ * written as an integer, which the Rust tool's reader requires.
+ */
+function topLevelSource(text: string, key: string): string | undefined {
+  const pair = new RegExp(`^[ \\t]*(?:${key}|"${key}"|'${key}')[ \\t]*=[ \\t]*([^\\s#]+)`)
+  let open: string | undefined
+  for (const line of text.split("\n")) {
+    if (open === undefined) {
+      if (/^[ \t]*\[/.test(line)) return undefined
+      const m = pair.exec(line)
+      if (m) return m[1]
+    }
+    for (const quote of line.match(/"""|'''/g) ?? []) {
+      if (open === undefined) open = quote
+      else if (open === quote) open = undefined
+    }
+  }
+  return undefined
+}
+
 export function parseConfig(path: string, text: string): Config {
   let raw: unknown
   try {
@@ -310,7 +333,7 @@ export function parseConfig(path: string, text: string): Config {
     throw new RecordProblem({ file: path, field: "toml", message: errorText(e) })
   }
   // Bun's TOML reads `3.0` as the number 3; the Rust tool reads the version as an integer and refuses a float.
-  const version = /^[ \t]*schema_version[ \t]*=[ \t]*([^\s#]+)/m.exec(text)?.[1]
+  const version = topLevelSource(text, "schema_version")
   if (version !== undefined && !/^\+?[0-9_]+$/.test(version))
     throw new RecordProblem({ file: path, field: "schema_version", message: `schema version ${version} is not 3, the only one this tool reads: write schema_version = 3` })
   const result = S.decodeUnknownResult(Config, strict)(raw)

@@ -392,20 +392,29 @@ describe("review's brief gives the standards of the components the change touche
   async function reviewed(f: Fixture, id: string, files: Record<string, string>) {
     await started(f, id, files)
     await ok(f.dir, IMPL, (s) => submit(s, id))
+    const head = f.git("rev-parse", id).slice(0, 12)
     const wt = detached(f, id)
-    return (await Effect.runPromise(run(["review", id, "--repo", wt], { T3CODE_THREAD_ID: REVIEWER }))).out
+    const review = async () => (await Effect.runPromise(run(["review", id, "--repo", wt], { T3CODE_THREAD_ID: REVIEWER }))).out
+    const out = await review()
+    // Reopening the review, or reading the brief alone, gives the same standards.
+    const again = await review()
+    const brief = (await Effect.runPromise(run(["brief", id, "--repo", wt], { T3CODE_THREAD_ID: REVIEWER }))).out
+    const standards = (text: string) => text.slice(text.indexOf("Component standards"), text.indexOf("Workflow: "))
+    expect(standards(again)).toBe(standards(out))
+    expect(standards(brief)).toBe(standards(out))
+    return { out, head }
   }
 
   test("the base's copy for a component it has, the branch's for one it adds, and the policy the branch edits", async () => {
     const f = base()
     onBase(f, { "api/atelier-component.toml": api, "api/REVIEW.md": "Read the auth paths.\n" })
-    const out = await reviewed(f, "t-a", {
+    const { out, head } = await reviewed(f, "t-a", {
       "api/handler.txt": "changed\n",
       "ui/atelier-component.toml": descriptor("ui", 'lifecycle = "deprecated"\n') + check("tests", "true"),
       "web/atelier-component.toml": descriptor("web", '\n[review]\ndocs = ["NOTES.md"]\n'),
       "web/NOTES.md": "notes\n",
     })
-    const [tip, head] = ["master", "t-a"].map((b) => f.git("rev-parse", b).slice(0, 12))
+    const tip = f.git("rev-parse", "master").slice(0, 12)
     expect(out).toContain("Component standards: this change touches 3 components, and each sets how a change to it is reviewed.")
     expect(out).toContain(
       "- api, in api/: experimental. Judge whether it works; leave findings on hardening, polish or scale out unless its guidance asks for them or the work would come out wrong without them.\n" +
@@ -422,8 +431,8 @@ describe("review's brief gives the standards of the components the change touche
   test("nothing without components = true, or for a change that touches no component", async () => {
     const off = base({ components: false })
     onBase(off, { "api/atelier-component.toml": api, "api/REVIEW.md": "x\n" })
-    expect(await reviewed(off, "t-a", { "api/handler.txt": "changed\n" })).not.toContain("Component standards")
+    expect((await reviewed(off, "t-a", { "api/handler.txt": "changed\n" })).out).not.toContain("Component standards")
     const on = base()
-    expect(await reviewed(on, "t-b", { "shared.txt": "two\n" })).not.toContain("Component standards")
+    expect((await reviewed(on, "t-b", { "shared.txt": "two\n" })).out).not.toContain("Component standards")
   })
 })
