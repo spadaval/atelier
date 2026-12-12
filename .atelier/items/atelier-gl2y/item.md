@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-gl2y
 title: Remove a one-shot publish's private worktree when the clone lives under ~/.cache or ~/.t3/worktrees
-status: open
+status: dropped
 mission: null
 labels: []
 priority: low
@@ -30,3 +30,7 @@ Found in the round 2 review of atelier-gwq5, with a scratch clone under `~/.cach
 ## Scope
 
 The sweep's and `prune`'s protected-location rule for worktrees with publish ownership, in `crates/atelier-cli/src/prune.rs`, and the home directory the publish tests run with.
+
+## Report
+
+Dropped: Obsolete in the Bun tool: publish removes its own private checkout by its ownership record (finalRead in ts/packages/delivery/src/publish.ts) with no location rule, and prune keeps another command's private checkout before its protected-location test (ts/packages/delivery/src/prune.ts).

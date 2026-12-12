@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-p8bu
 title: A skip that passes a plan submit with nothing to commit is not recorded
-status: draft
+status: dropped
 mission: null
 labels:
 - bug
@@ -35,3 +35,7 @@ workaround. Found by `atelier-h6ij`'s implementer.
 ## Scope
 
 In: `crates/atelier-cli/src/commands.rs`, `crates/atelier-core`, `skills/agent-factory/roles/planner.md`, and tests.
+
+## Report
+
+Dropped: Obsolete in the Bun tool: submit refuses mission and backlog branches (ts/packages/cli/src/main.ts), and a later plan-review round opens with no skip, so no skip at submit goes unrecorded.

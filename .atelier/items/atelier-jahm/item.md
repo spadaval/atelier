@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-jahm
 title: merge says a plan's branch merges with no review and that the mission is done
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -35,3 +35,7 @@ learns that a plan needs no review.
 
 What `merge` prints after a mission branch merges, in `crates/` and their
 tests.
+
+## Report
+
+Dropped: Obsolete in the Bun tool: its merge prints neither line; a mission branch's merge message says it merges record changes and every record is valid (message() in ts/packages/delivery/src/merge.ts).

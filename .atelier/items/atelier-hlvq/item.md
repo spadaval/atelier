@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-hlvq
 title: merge judges CI on the commit before the one just pushed, and refuses a fix as failed
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -39,3 +39,7 @@ How `atelier merge` picks the CI run it judges, in `crates/` and its
 tests. Filed during the freeze on Atelier's work on itself that follows
 `atelier-oqsz`; it waits until a real mission meets it again or the human
 asks.
+
+## Report
+
+Dropped: Done in the Bun tool: countsFor in ts/packages/delivery/src/forge.ts counts only a run on the head or on an ancestor that differs from it only in records, and ts/packages/delivery/test/forge.test.ts covers it.

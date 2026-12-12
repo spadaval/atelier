@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lkf5
 title: Warn about an item whose mission assignment is only staged when a plan review opens
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: low
@@ -31,3 +31,7 @@ Relationships of the old record that the new format has no field for.
 
 - parent: atelier-dd3a (Deferred review findings on atelier-8myy)
 - discovered_from review: atelier-21rl
+
+## Report
+
+Dropped: Obsolete in the Bun tool: a plan review (openPlanReview in ts/packages/core/src/lifecycle.ts) reads the plan at its branch's committed tip, so a staged or working-file edit is not part of it, and there is no exclusion warning to miss it.
