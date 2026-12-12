@@ -68,6 +68,68 @@ export class Git {
     )
   }
 
+  /**
+   * Every ref under `prefix` with its target and, for a symbolic ref, what it
+   * names. Git leaves a broken ref out of the listing with only a warning;
+   * here a broken ref is an error that names it, never an absent one.
+   */
+  listRefs(prefix: string): Effect.Effect<{ name: string; target: string; symref: string }[], GitError> {
+    const git = this
+    return Effect.gen(function* () {
+      const r = yield* git.exec(["for-each-ref", "--format=%(refname)%00%(objectname)%00%(symref)", prefix])
+      const broken = r.stderr.split("\n").find((l) => /ignoring (broken|dangling)/.test(l))
+      if (r.code !== 0 || broken) return yield* Effect.fail(new GitError({ args: ["for-each-ref", prefix], message: broken?.replace(/^warning: /, "") ?? (r.stderr.trim() || `git for-each-ref exited ${r.code}`) }))
+      return decoder
+        .decode(r.stdout)
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => {
+          const [name = "", target = "", symref = ""] = l.split("\0")
+          return { name, target, symref }
+        })
+    })
+  }
+
+  /**
+   * The commit the ref `name` (spelled in full) points at, or undefined only
+   * when there is no such ref. A ref Git cannot read (malformed contents, a
+   * symbolic ref to nothing or in a cycle, or a target that is not a readable commit) is
+   * an error that names it: it must not pass for a branch that does not exist.
+   */
+  ref(name: string): Effect.Effect<string | undefined, GitError> {
+    const git = this
+    return Effect.gen(function* () {
+      const target = (yield* git.listRefs(name)).find((r) => r.name === name)?.target
+      if (!target) {
+        // Git lists neither a symbolic ref to nothing nor one in a cycle, so ask whether the name exists as a symbolic ref at all before calling it absent.
+        const sym = yield* git.exec(["symbolic-ref", "--no-recurse", "-q", name])
+        if (sym.code !== 0) return undefined
+        const next = decoder.decode(sym.stdout).trim()
+        const full = yield* git.exec(["symbolic-ref", "-q", name])
+        const why = full.code === 0 ? `which does not exist` : `which Git cannot resolve (a cycle of symbolic refs?)`
+        return yield* Effect.fail(new GitError({ args: ["symbolic-ref", name], message: `${name} is a symbolic ref to ${next}, ${why}` }))
+      }
+      const r = yield* git.exec(["cat-file", "-e", `${target}^{commit}`])
+      if (r.code !== 0) return yield* Effect.fail(new GitError({ args: ["cat-file", "-e", target], message: `${name} points at ${target}, which this clone cannot read as a commit` }))
+      return target
+    })
+  }
+
+  /**
+   * The text of `path` at `commit`, or undefined only when the commit's tree
+   * has no such file. A listed file Git cannot read is an error.
+   */
+  file(commit: string, path: string): Effect.Effect<string | undefined, GitError> {
+    const git = this
+    return Effect.gen(function* () {
+      const listed = yield* git.text(["ls-tree", "-z", "--name-only", commit, "--", path])
+      if (!listed.split("\0").includes(path)) return undefined
+      const r = yield* git.exec(["cat-file", "blob", `${commit}:${path}`])
+      if (r.code !== 0) return yield* Effect.fail(new GitError({ args: ["cat-file", "blob", `${commit}:${path}`], message: `${path} at ${commit.slice(0, 12)} cannot be read: ${r.stderr.trim() || `git cat-file exited ${r.code}`}` }))
+      return decoder.decode(r.stdout)
+    })
+  }
+
   isAncestor(ancestor: string, of: string): Effect.Effect<boolean, GitError> {
     return this.exec(["merge-base", "--is-ancestor", ancestor, of]).pipe(
       Effect.flatMap(({ code, stderr }) =>
