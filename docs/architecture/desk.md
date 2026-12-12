@@ -1228,8 +1228,8 @@ Access).
 
 #### On the TypeScript service
 
-`atelier-desk-next` (`ts/packages/desk/src/act.ts`, atelier-c63p) takes two
-actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
+`atelier-desk-next` (`ts/packages/desk/src/act.ts`, atelier-c63p and
+atelier-r56m) takes three actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
 `<state>/work-next/<repo>`, apart from the Rust service's `work/` so the two
 never share one, and publishes the commit through the forge's writes
 (`ForgeWrites` in `forge.ts`). Nothing is written in a served repository's
@@ -1239,20 +1239,21 @@ done so its pages show the result.
 ```json
 { "action": "stop", "repo": "atelier", "id": "atelier-xxxx", "reason": "One line." }
 { "action": "authorize", "repo": "atelier", "id": "atelier-xxxx", "commit": "<40 hex>", "direction": "One line." }
+{ "action": "answer", "repo": "atelier", "id": "atelier-xxxx", "words": "One line." }
 ```
 
-The request types are `ActionRequest` (the stop, generated) and
-`AuthorizeAction` (written by hand in `desk/src/lib/goAhead.ts`, since the
-Rust service has no such action). A field an action does not take, such as
+The request types are `ActionRequest` (the stop, generated),
+`AuthorizeAction` and `AnswerAction` (written by hand in
+`desk/src/served.ts`, since the Rust service has neither action). A field an action does not take, such as
 a caller, is `422`. The caller is never in the request.
 
 Who acts. The Desk acts for the human: its sessions run as core's `human`,
-the identity core gives the human's authority, and a go-ahead names the
-configured `caller` as whose direction it records, with no relay. The
+the identity core gives the human's authority, and a go-ahead or an answer
+names the configured `caller` as whose it is, with no relay. The
 header and `Origin` checks keep out browsers and other sites. They do not
 keep out a local process: on a single-user host, any process that can
 reach the Desk on loopback, or run the CLI with `--thread human`, can record
-the human's go-ahead or a stop. Whether those need a confirmation such a
+the human's go-ahead, answer or stop. Whether those need a confirmation such a
 process cannot produce is the human's decision, atelier-kmb9.
 
 The clone is made on first use with `git clone --no-checkout` from the
@@ -1335,6 +1336,29 @@ be for. The app offers the go-ahead where `can_authorize` is true and the
 standing waits for one. A page from the Rust service has none of these and
 offers no go-ahead.
 
+**`answer`** records the human's answer to an item that waits on them
+(labelled `needs-human` and not finished) with core's `answerQuestion`
+(`ts/README.md`, The answer record): a `## Decisions` entry in the item's
+`item.md`, `### <date>: <title>` with `Answer by <caller>: <words>`, and the
+`needs-human` label removed, in one commit. A started item whose branch has
+not merged is answered on that branch, as the forge has it: its copy is the
+one that lands, and may be the only one that asks, when its implementer
+raised the question there. Any other item is answered on the backlog branch
+`backlog/answer-<id>`, made at the forge's base, or at the forge's copy of
+it when it has one; landing it is delivery's, and until it merges the base
+still labels the item, so a second answer is refused by core, since the
+item on that branch no longer waits. Either branch is pushed without force.
+It is refused, changing nothing, for words that are not one line, an
+unknown item, an item that does not wait on the human, a started item
+whose branch is not on the forge as last fetched, an item whose answer
+belongs on another branch as the forge has it now (claimed or merged since
+the served repository last fetched), and a repository with no forge
+remote. The item page's `can_answer` (`ItemPageServed` in
+`desk/src/served.ts`) is true for an item that waits on the human where the
+service can publish, and for a started item where the forge has its branch, and the app then offers an answer form under the
+item's title. A page from the Rust service has no `can_answer` and offers
+none.
+
 The answer is the `ActionResponse` above. A refusal by core's operation
 carries `conditions` too, core's `Condition` values whole, with `rules`
 their messages. A refusal changes nothing: neither the forge, the served
@@ -1343,8 +1367,9 @@ loses its lease, is `500`: the commit is in the Desk's clone only, nothing is
 published, and the next action starts from the forge again. Stopping the service refuses a new action with 503
 and waits for each it accepted to answer, as for `POST /api/sessions`.
 
-A Desk built without forge writes (only tests build one) has `can_stop`
-and `can_authorize` false and refuses every action, changing nothing.
+A Desk built without forge writes (only tests build one) has `can_stop`,
+`can_authorize` and `can_answer` false and refuses every action, changing
+nothing.
 
 What each writes:
 
@@ -1354,6 +1379,7 @@ What each writes:
 | `stop`, plan already dropped on its branch | none | none | none | close its open pull request |
 | `stop`, agreed mission | `drop` | `backlog/drop-<id>` | the same | leased push |
 | `authorize` | `recordGoAhead` | the plan's, `<id>` | `mission.md`: one line under `## Authorization` | leased push |
+| `answer` | `answerQuestion` | a started item's, `<id>`; otherwise `backlog/answer-<id>` | `item.md`: one entry under `## Decisions`, `needs-human` removed from `labels` | leased push |
 
 `ts/packages/desk/test/stop-forge.test.ts` runs the stop through `POST
 /api/action` with these writes on a controlled `gh` transport over a local

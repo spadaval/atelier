@@ -11,7 +11,7 @@
 // plan's drop names what else its branch holds, since that branch will
 // then never merge.
 import { Effect } from "effect"
-import { type Condition, STARTED, holder, refusal } from "./actions.ts"
+import { type Condition, NEEDS_HUMAN, STARTED, holder, refusal } from "./actions.ts"
 import { dropFinding } from "./deferred.ts"
 import * as edit from "./edit.ts"
 import {
@@ -30,7 +30,7 @@ import {
   write,
 } from "./lifecycle.ts"
 import * as md from "./markdown.ts"
-import { PRIORITY_ORDER, type Priority, parseItem, parseMission } from "./records.ts"
+import { PRIORITY_ORDER, type Priority, parseDecisions, parseItem, parseMission } from "./records.ts"
 import { named, recordBranch, unagreed } from "./repository.ts"
 
 import { HUMAN } from "./override.ts"
@@ -403,4 +403,82 @@ function leftWords(left: readonly LeftBehind[]): string {
       : `- ${l.id} (${l.title}): ${l.on} changes ${l.paths.join(", ")}; to keep that, run git diff ${l.fork.slice(0, 12)} ${l.on} -- ${l.paths.join(" ")} | git apply on a branch that will merge, and commit it.`,
   )
   return `\nThat branch will not merge, and it also holds these, which do not reach the base unless carried over:\n${lines.join("\n")}`
+}
+
+// ------------------------------------------------------------------ answer
+
+/** Who answers a needs-human question, and where. */
+export interface AnswerInput {
+  /** Whose answer it records: the human, as the Desk names them. `human` where they are not named. */
+  readonly from?: string
+  /** The branch to write it on; by default the checkout's Atelier branch, else `backlog/answer-<id>`. */
+  readonly onto?: string
+}
+
+/**
+ * `answer` (`answerQuestion`, since `answer` names a finding's answer in findings.ts): records the human's answer to item `id`, which waits on them
+ * (labelled `needs-human` and not finished), as a `## Decisions` entry,
+ * `### <date>: <title>` with `Answer by <whom>: <words>`, the shape both the
+ * TypeScript and the Rust readers read, and removes the label in the same
+ * commit. A started item with an unmerged branch is answered on that
+ * branch, whose copy is the one that lands and may be the only one that
+ * asks; any other item where `set` writes, a branch that will merge.
+ *
+ * The answer is the human's. The human (`human`) records it under the name
+ * `from` gives. A thread records it only to relay the human's words, naming
+ * them with `from`, and the entry names the thread on a `Relayed by` line;
+ * a thread never answers as itself. Refused, writing nothing, for words or
+ * a name that are not one line, an item not found, finished or not labelled
+ * `needs-human` (on the branch it would be written on, too), or a thread
+ * that names no one else.
+ */
+export function answerQuestion(s: Session, id: string, words: string, o: AnswerInput = {}): Effect.Effect<Done, OperationError> {
+  return Effect.gen(function* () {
+    const action = "answer"
+    const text = words.trim()
+    if (!oneLine(words)) return yield* refuse(action, refusal("invalid input", "human", "an answer gives the human's words, on one line"))
+    const human = s.caller === HUMAN
+    const from = (o.from ?? (human ? HUMAN : "")).trim()
+    if (!oneLine(from) || from.includes(": "))
+      return yield* refuse(action, refusal("invalid input", "human", "an answer names whose it is on one line with no `: ` (`--from`)"))
+    if (!human && from === s.caller)
+      return yield* refuse(action, refusal("invalid input", "human", `${s.caller} is a thread, and a thread does not answer a question that waits on the human: record the human's words, naming them with --from`, true))
+    const i = s.work.item(id)
+    if (!i) return yield* refuse(action, refusal("not found", "planner", `no item ${id} on the base or any branch this clone has`))
+    const status = i.dir.item.status
+    if (status === "done" || status === "dropped") return yield* refuse(action, refusal("wrong status", "planner", `${id} is ${status}, and a finished item waits on nobody`))
+    if (!i.dir.item.labels.includes(NEEDS_HUMAN)) return yield* refuse(action, refusal("wrong status", "planner", `${id} is not labelled ${NEEDS_HUMAN}, so no question of it waits on the human`))
+    const own = recordBranch(s.view.config, id)
+    // A started item's copy on its own branch is the one that lands when it
+    // merges, and may be the only one that asks: the answer goes there.
+    const onOwn = STARTED.includes(status) && i.located.branch !== undefined && !i.located.branch.merged
+    const branch = o.onto ?? (onOwn ? own : defaultBranch(s, "answer", id))
+    const on = branch === own ? yield* ownBranch(s, action, id, i.located) : yield* merging(s, action, branch)
+    const { text: record, item } = yield* copyAt(s, action, on, i)
+    if (!item.labels.includes(NEEDS_HUMAN))
+      return yield* refuse(
+        action,
+        refusal(
+          "wrong status",
+          "planner",
+          onOwn && on.branch !== own
+            ? `${id} is not labelled ${NEEDS_HUMAN} on ${on.branch}: its question is on its own branch ${own}, so answer it there`
+            : `${id} is not labelled ${NEEDS_HUMAN} on ${on.branch}: its question is answered there already`,
+        ),
+      )
+    const entry = [`### ${s.now().slice(0, 10)}: ${item.title}`, "", `Answer by ${from}: ${text}`, ...(human ? [] : [`Relayed by ${s.caller}`])].join("\n")
+    const updated = edit.editBody(edit.setFront(record, { labels: item.labels.filter((l) => l !== NEEDS_HUMAN) }), (b) => {
+      const kept = md.section(b, 2, "Decisions")?.trim()
+      return edit.setSection(b, "Decisions", kept ? `${kept}\n\n${entry}` : entry)
+    })
+    // Read back as every reader will: the last entry is this answer, whole.
+    const last = parseDecisions(itemPath(id), edit.bodyOf(updated)).at(-1)
+    if (last?.answer?.by !== from || last.answer.text !== text)
+      return yield* refuse(action, refusal("invalid input", "planner", `written so, \`## Decisions\` in ${itemPath(id)} would not read back as this answer: look there for a code fence that is not closed`))
+    const written = yield* write(s, on, [{ path: itemPath(id), text: updated }], `Answer ${id}'s question`)
+    const started = on.branch !== own && STARTED.includes(status)
+      ? ` ${id} is ${status.replace("_", " ")} on ${own}: this changes its base copy, which that branch picks up when it merges the base.`
+      : ""
+    return { action, id, written, said: `Recorded ${from}'s answer to ${id}${human ? "" : `, relayed by ${s.caller}`}, and removed its ${NEEDS_HUMAN} label, on ${on.branch}. It counts once that branch lands.${started}` }
+  })
 }

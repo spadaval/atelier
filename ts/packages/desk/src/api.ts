@@ -109,4 +109,4 @@ export type { WaitingThread } from "../../../../desk/src/api/WaitingThread.ts"
 // to them is core's, so a served shape that drifts from core fails here.
 export type { ServedItemRow as ItemRow, ServedMissionRow as MissionRow, ServedPlanStanding as PlanStanding } from "../../../../desk/src/served.ts"
 export type { Condition as ServedCondition, ItemRowServed } from "../../../../desk/src/served.ts"
-export type { AuthorizeAction, MissionPageServed } from "../../../../desk/src/served.ts"
+export type { AnswerAction, AuthorizeAction, ItemPageServed, MissionPageServed } from "../../../../desk/src/served.ts"

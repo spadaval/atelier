@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { action, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded } from "./actions";
+import { action, answerRequest, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded } from "./actions";
 
 type Call = { path: string; init: RequestInit };
 
@@ -22,6 +22,10 @@ describe("the requests", () => {
 
   it("gives the go-ahead for the plan commit the page showed, with the words and no caller", () => {
     expect(authorizeRequest("atelier", "atelier-z4cr", "a".repeat(40), "Go ahead.")).toEqual({ action: "authorize", repo: "atelier", id: "atelier-z4cr", commit: "a".repeat(40), direction: "Go ahead." });
+  });
+
+  it("answers an item's question with the words and no caller", () => {
+    expect(answerRequest("atelier", "atelier-kmb9", "Keep it as it is.")).toEqual({ action: "answer", repo: "atelier", id: "atelier-kmb9", words: "Keep it as it is." });
   });
 
   it("starts a planning session for a mission", () => {
