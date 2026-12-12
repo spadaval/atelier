@@ -441,6 +441,23 @@ ${scope}`
     expect(branches(f, "backlog/*")).toEqual([])
   })
 
+  test("2-kbbr.4: a record the branch added and the batch deletes lands with the rest in one call", async () => {
+    const f = local()
+    const wt = `${f.dir}-wt-delete`
+    f.git("worktree", "add", "-q", "-b", "backlog/batch", wt, "master")
+    const p = ".atelier/items/t-new/item.md"
+    mkdirSync(join(wt, ".atelier/items/t-new"), { recursive: true })
+    writeFileSync(join(wt, p), newItem("t-new", "\n## Scope\n\nThis.\n"))
+    Bun.spawnSync(["sh", "-c", "git add -A && git commit -qm 'File t-new'"], { cwd: wt })
+    Bun.spawnSync(["rm", join(wt, p)])
+    const a = join(wt, ".atelier/items/t-a/item.md")
+    writeFileSync(a, readFileSync(a, "utf8").replace("priority: medium", "priority: high"))
+    const r = await attempt(wt, LEAD, {})
+    expect(r.ok ? "" : r.message).toBe("")
+    expect(f.git("show", "master:.atelier/items/t-a/item.md")).toContain("priority: high")
+    expect(f.git("ls-tree", "master", ".atelier/items/t-new")).toBe("")
+  })
+
   test("refuses a branch with nothing to publish, and a branch that is not a backlog branch", async () => {
     const f = local()
     f.git("branch", "backlog/empty", "master")

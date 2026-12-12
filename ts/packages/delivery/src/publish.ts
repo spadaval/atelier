@@ -523,7 +523,9 @@ function batch(dir: string, caller: string, options: PublishOptions) {
         const unfinished = yield* unfinishedItems(w.path, fork, paths)
         if (unfinished.length) return yield* keep(new Refused(action, unfinished), null)
         yield* commitTrimmed(w.path, paths, `Publish records on ${branch}`)
-        yield* commitTrimmed(w.path, committed, "Trim published records")
+        // Read again after that commit: a record the batch deleted is no longer the branch's to trim. Every path left was checked above.
+        const now = (yield* new Git(w.path).text(["diff", "--name-only", "--no-renames", "-z", fork, "HEAD"])).split("\0").filter((p) => p && planning(p) && p.endsWith(".md"))
+        yield* commitTrimmed(w.path, now, "Trim published records")
       }
       const head = (yield* s.git.ref(`refs/heads/${branch}`))!
       if ((yield* s.git.isAncestor(head, s.view.baseTip)) && !(yield* landedAt(s.git, head, s.view.baseTip)))
