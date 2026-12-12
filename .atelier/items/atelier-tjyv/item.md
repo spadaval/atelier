@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-tjyv
 title: Port publish onto the forge merge, and test the assembled workflow from creation to closure
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-00p7
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Afd209648-f0eb-4e82-bb45-9c6039ffed64%3Adelegate-task%3A50855abc-65d7-4f7b-a9fa-c46d2019b405
 ready: null
 trivial: null
 caused_by: null
