@@ -87,7 +87,7 @@ describe("an untrusted clone runs no project code", () => {
     const listed = await r.sh(REV, "guide")
     expect(listed.out).toContain("The project extension .atelier/extension.ts")
     expect(listed.out).toContain("is not loaded: this clone has not trusted it")
-    expect(listed.out).toContain("atelier-next trust")
+    expect(listed.out).toContain("atelier trust")
     const brief = await r.sh(REV, "brief", "t-a1")
     expect(brief.out).not.toContain("Project: run the printed command")
     expect(brief.out).toContain("is not loaded")
@@ -97,7 +97,7 @@ describe("an untrusted clone runs no project code", () => {
     const j = JSON.parse(v.out)
     expect(j.passed).toBe(false)
     expect(j.refused).toBe("untrusted")
-    expect(j.problems[0].message).toContain("atelier-next trust")
+    expect(j.problems[0].message).toContain("atelier trust")
     expect(existsSync(r.marker)).toBe(false)
   })
 
@@ -123,7 +123,7 @@ describe("an untrusted clone runs no project code", () => {
   })
 
   test("a review that meets the rule passes, and the environment opts in only with 1", async () => {
-    const ok = repo({ summary: "Transcript: `atelier-next status` printed the next command.", env: { ATELIER_TRUST_EXTENSIONS: "1" } })
+    const ok = repo({ summary: "Transcript: `atelier status` printed the next command.", env: { ATELIER_TRUST_EXTENSIONS: "1" } })
     const v = await ok.sh(REV, "validate", "t-a1", "--verdict", "approve")
     expect(v.out).toContain("validation passed (project extension .atelier/extension.ts at")
     expect(v.code).toBe(0)
@@ -748,7 +748,7 @@ describe("the distributed build", () => {
   test("the compiled executable carries the bundled guidance and loads a trusted extension from outside the source tree", async () => {
     const out = mkdtempSync(join(tmpdir(), "atelier-build-"))
     temp.push(out)
-    const exe = join(out, "atelier-next")
+    const exe = join(out, "atelier")
     const build = Bun.spawnSync(["bun", "build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig", join(import.meta.dir, "../../cli/src/main.ts"), "--outfile", exe], { stdout: "pipe", stderr: "pipe" })
     expect(build.exitCode).toBe(0)
     const r = repo()

@@ -317,7 +317,7 @@ describe("prune", () => {
     const preview = cli(c.dir, ["prune"], { HOME: home })
     expect(preview.code).toBe(0)
     expect(preview.out).toContain(`Would remove worktree ${wt}.`)
-    expect(preview.out).toContain("Run `atelier-next prune --apply` to remove them.")
+    expect(preview.out).toContain("Run `atelier prune --apply` to remove them.")
     expect(existsSync(wt)).toBe(true)
     const applied = cli(c.dir, ["prune", "--apply", "--json"], { HOME: home })
     expect(applied.code).toBe(0)

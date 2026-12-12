@@ -248,7 +248,7 @@ function inventory(dir: string, options: PruneOptions, apply: boolean) {
 
     const branches = yield* deleteLanded(e, held, apply, true, options.beforeDelete)
     for (const b of branches) lines.push(b.kept ? `Keep branch ${b.branch}: ${b.kept}.` : `${apply ? "Deleted" : "Would delete"} landed local branch ${b.branch}.`)
-    if (!apply && (worktrees.some((w) => w.removed) || branches.some((b) => b.deleted))) lines.push("Run `atelier-next prune --apply` to remove them.")
+    if (!apply && (worktrees.some((w) => w.removed) || branches.some((b) => b.deleted))) lines.push("Run `atelier prune --apply` to remove them.")
     if (!lines.length) lines.push("Nothing to prune.")
     return { action: "prune", applied: apply, worktrees, branches, said: lines.join("\n") } satisfies Pruned
   })

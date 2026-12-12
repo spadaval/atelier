@@ -107,7 +107,7 @@ export function setupHooks(dir: string): Effect.Effect<SetupResult, GitError> {
       const shared = join(common, "hooks")
       return {
         done: false,
-        said: `\`atelier-next setup\` refused; nothing changed.\nGit runs this clone's hooks from ${hooks}, as core.hooksPath says, and setup installs hooks only in the Git directory every worktree of the clone shares.\nCopy any hook this clone needs from there into ${shared}, then run: git config core.hooksPath ${shared} && atelier-next setup`,
+        said: `\`atelier setup\` refused; nothing changed.\nGit runs this clone's hooks from ${hooks}, as core.hooksPath says, and setup installs hooks only in the Git directory every worktree of the clone shares.\nCopy any hook this clone needs from there into ${shared}, then run: git config core.hooksPath ${shared} && atelier setup`,
       } as const
     }
     const steps: [string, Step][] = []
@@ -123,7 +123,7 @@ export function setupHooks(dir: string): Effect.Effect<SetupResult, GitError> {
     if (taken.length)
       return {
         done: false,
-        said: `\`atelier-next setup\` refused; nothing changed.\nsetup keeps a hook of this clone's own by moving it to <name>.local, and in ${hooks} that name is taken:\n${taken.map((n) => `  ${n}, and ${n}.local\n`).join("")}For each, put what both files do into <name>.local and remove <name>, then run: atelier-next setup`,
+        said: `\`atelier setup\` refused; nothing changed.\nsetup keeps a hook of this clone's own by moving it to <name>.local, and in ${hooks} that name is taken:\n${taken.map((n) => `  ${n}, and ${n}.local\n`).join("")}For each, put what both files do into <name>.local and remove <name>, then run: atelier setup`,
       } as const
     mkdirSync(hooks, { recursive: true })
     for (const [name, step] of steps) {
@@ -232,7 +232,7 @@ export function setupHarness(dir: string, harness: Harness): Effect.Effect<Setup
   return Effect.gen(function* () {
     const root = (yield* new Git(dir).text(["rev-parse", "--show-toplevel"])).trim()
     const { file, hooks, what } = HARNESS[harness]
-    const refused = (why: string) => ({ done: false, said: `\`atelier-next setup ${harness}\` refused; nothing changed.\n${why}.\nFix ${file}, then run: atelier-next setup ${harness}` }) as const
+    const refused = (why: string) => ({ done: false, said: `\`atelier setup ${harness}\` refused; nothing changed.\n${why}.\nFix ${file}, then run: atelier setup ${harness}` }) as const
     const path = join(root, file)
     for (const candidate of [dirname(path), path])
       if (lstat(candidate)?.isSymbolicLink()) return refused(`${relative(root, candidate)} is a symbolic link, which setup would replace with a file`)
@@ -252,7 +252,7 @@ export function setupHarness(dir: string, harness: Harness): Effect.Effect<Setup
     try {
       now = readFileSync(path, "utf8")
     } catch {}
-    if (now !== before) return { done: false, said: `\`atelier-next setup ${harness}\` refused; nothing changed.\n${file} changed while setup ran; nothing was written. Run it again.` } as const
+    if (now !== before) return { done: false, said: `\`atelier setup ${harness}\` refused; nothing changed.\n${file} changed while setup ran; nothing was written. Run it again.` } as const
     replace(path, merged.after, mode)
     return { done: true, changed: true, said: `Wrote Atelier's hooks into ${file}, keeping every other hook there.\n${what}\nCommit ${file} so that every clone has it.` } as const
   })

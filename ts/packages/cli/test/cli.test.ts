@@ -40,7 +40,7 @@ test("status --json names the checkout's record by the branch prefix and carries
     expect(text.slice(under + 1, under + 1 + commands.length).map((l) => l.trim())).toEqual(commands)
     for (const c of commands) {
       const [bin, ...args] = c.split(" ")
-      expect(bin).toBe("atelier-next")
+      expect(bin).toBe("atelier")
       expect((await at(...args)).code).toBe(0)
     }
     // A workflow the caller chose is kept in each command.
@@ -57,7 +57,7 @@ test("status --json names the checkout's record by the branch prefix and carries
 test("status text names what the caller holds and its next command", async () => {
   const { out } = await cli("status", "--thread", "me")
   expect(out).toContain("You hold:\n  t-b (building")
-  expect(out).toContain("next: atelier-next submit, once:")
+  expect(out).toContain("next: atelier submit, once:")
   expect(out).toContain("Records that do not read (1)")
 })
 
@@ -189,7 +189,7 @@ test("patterns words the analysis, prints the same account with --json, and refu
     const at = (...args: string[]) => Effect.runPromise(run([...args, "--repo", g.dir], {}))
     const tip = g.git("rev-parse", "master")
     const text = (await at("patterns")).out
-    expect(text).toContain(`Read at master ${tip}. Re-run: atelier-next patterns --at ${tip}`)
+    expect(text).toContain(`Read at master ${tip}. Re-run: atelier patterns --at ${tip}`)
     expect(text).toContain("2 done items: 2 attributed to a merge of their own branch, 0 unknown.")
     expect(text).toContain("  CHANGELOG.md: 2 items, 1 of 2 with reviews took more than one round\n    inspect t-p: 2 rounds")
     expect(text).toContain("    compare t-q: 1 round")

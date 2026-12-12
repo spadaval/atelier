@@ -22,22 +22,22 @@ too; planning is a procedure, not a stage.
 
 ## How a mission becomes agreed
 
-1. Work through `atelier-next guide procedure/planning`. Stop early if the
+1. Work through `atelier guide procedure/planning`. Stop early if the
    problem dissolves or a plain item would do.
-2. `atelier-next plan "<title>"` makes the mission's branch. Write the plan
-   to `atelier-next guide standard/plan`, file its items with
-   `atelier-next new --in <mission>`, and commit.
+2. `atelier plan "<title>"` makes the mission's branch. Write the plan
+   to `atelier guide standard/plan`, file its items with
+   `atelier new --in <mission>`, and commit.
 3. Push the branch. Two threads that did not plan it review it: give each
-   only `In <checkout>, run atelier-next review <mission> and follow what
+   only `In <checkout>, run atelier review <mission> and follow what
    it prints.` Each can read the other's review once it is committed on the
    branch, so start them together and tell neither about the other.
-4. Answer each fix-now finding: commit a fix, then `atelier-next respond
+4. Answer each fix-now finding: commit a fix, then `atelier respond
    <finding> --fixed`, or `--declined "<why>"`.
 5. Record the human's go-ahead for the plan as it stands:
-   `atelier-next authorize <mission> --from <who> --direction "<their
+   `atelier authorize <mission> --from <who> --direction "<their
    words>"`. Only the human gives it. Record it after the plan's sections
    are final; a later edit to Why, Outcome, Success criteria, Scope or
-   Authority needs a new one. `atelier-next authorize <mission>` says what
+   Authority needs a new one. `atelier authorize <mission>` says what
    is still owed.
 6. The mission's branch merges once all of that holds.
 

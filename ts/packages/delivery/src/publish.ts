@@ -87,7 +87,7 @@ export class Unfinished extends Error {
     readonly branch: string,
     readonly checkout: string | null,
   ) {
-    super(`${stopped.message}${checkout ? `\nPrivate publish checkout: ${checkout}` : ""}\nResume with \`atelier-next publish --resume ${branch}\`.`)
+    super(`${stopped.message}${checkout ? `\nPrivate publish checkout: ${checkout}` : ""}\nResume with \`atelier publish --resume ${branch}\`.`)
   }
 }
 
@@ -293,7 +293,7 @@ function oneShot(dir: string, caller: string, c: PublishCommand, options: Publis
     const s = yield* freshBase(dir, caller, options.skip)
     const config = s.view.config
     if (c.kind === "close" && s.work.mission(c.id) && !s.work.item(c.id))
-      return yield* no(refusal("invalid input", "lead", `a mission closes with its ## Result: write it on a backlog branch, run \`atelier-next close ${c.id} --branch <that branch>\` there, then \`atelier-next publish\` from its checkout`))
+      return yield* no(refusal("invalid input", "lead", `a mission closes with its ## Result: write it on a backlog branch, run \`atelier close ${c.id} --branch <that branch>\` there, then \`atelier publish\` from its checkout`))
     if (!s.view.base?.anchored)
       return yield* no(refusal("branch", "human", `nothing outside the branches names ${config.baseBranch} as the base, so its policy cannot be trusted: set it with git config atelier.base ${config.baseBranch}`))
     // The branch starts where the forge's merge will judge it, so a clone ahead of the forge is refused before anything is made.
@@ -401,7 +401,7 @@ function land(dir: string, caller: string, branch: string, path: string, done: D
     // The base as this clone reads it now: the newer of its own and the forge's as fetched.
     const after = (yield* openSession(dir, caller, { skip: options.skip })).view.baseTip
     const f = yield* finalRead(git, path, branch, after)
-    const cleanup = [...merged.cleanup, "remove" in f ? yield* remove(git, f.remove) : `Kept the private checkout ${path}: ${f.keep}. Resume cleanup with \`atelier-next publish --resume ${branch}\`.`]
+    const cleanup = [...merged.cleanup, "remove" in f ? yield* remove(git, f.remove) : `Kept the private checkout ${path}: ${f.keep}. Resume cleanup with \`atelier publish --resume ${branch}\`.`]
     return { action, branch, written: done, merged, cleanup, said: [done?.said, merged.said].filter(Boolean).join("\n") } satisfies Published
   })
 }

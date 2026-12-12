@@ -10,11 +10,11 @@ against it.
 ## An item
 
 1. Read the Goal, the Scope and the mission's Outcome, which
-   `atelier-next review <id>` prints. Do not read the checklist, the
+   `atelier review <id>` prints. Do not read the checklist, the
    report or the diff yet.
 2. Write down the simplest system that would meet the goal, and the part
    of a likely change you would challenge even if every test passed.
-3. Read the change and the author's evidence (`atelier-next brief <id>
+3. Read the change and the author's evidence (`atelier brief <id>
    --details`). Compare them with your sketch. Try to disprove the most
    consequential claim.
 

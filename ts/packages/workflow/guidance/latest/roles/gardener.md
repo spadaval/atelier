@@ -12,7 +12,7 @@ record of your own: an investigation becomes items, or a proposed mission.
 
 ## How you work
 
-Follow `atelier-next guide procedure/garden` from an observation to a
+Follow `atelier guide procedure/garden` from an observation to a
 cause, a change and a check that it helped. Use `procedure/planning` for a
 consequential choice, including the choice to leave things alone.
 

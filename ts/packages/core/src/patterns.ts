@@ -373,7 +373,7 @@ export function patterns(git: Git, view: RepositoryView, options: PatternsOption
         .sort((a, b) => a.id.localeCompare(b.id))
         .slice(0, 5)
     }
-    const rerun = `atelier-next patterns --at ${view.baseTip}${options.top !== undefined ? ` --top ${options.top}` : ""}`
+    const rerun = `atelier patterns --at ${view.baseTip}${options.top !== undefined ? ` --top ${options.top}` : ""}`
     return {
       schema: PATTERNS_SCHEMA,
       version: PATTERNS_VERSION,

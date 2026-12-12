@@ -1,4 +1,4 @@
-// The clients atelier-next has to keep working with: the session hooks that
+// The clients atelier has to keep working with: the session hooks that
 // run `status` and `check`, Pi's extension, which reads roles and the
 // checkout's record from `status --json` and the checklist from the checkout's
 // file, and handoff-guard, which
@@ -59,7 +59,7 @@ describe("the CLI's lifecycle", () => {
     writeFileSync(path, text.replace(/\n## Goal[\s\S]*$/, "\n## Goal\n\nFix Y.\n\n## Ready for review\n\n- [x] Y is fixed.\n\n## Report\n\nFixed.\n"))
     const sub = proc(wt, "impl", "submit")
     expect([sub.code, sub.err]).toEqual([0, ""])
-    expect(sub.out).toContain(`Task: In ${wt}, run atelier-next review ${id}`)
+    expect(sub.out).toContain(`Task: In ${wt}, run atelier review ${id}`)
     // The author cannot review; another thread can.
     expect((await cli(f.dir, "impl", "review", id)).code).toBe(1)
     const rev = f.dir + "-wt-rev"
@@ -111,7 +111,7 @@ describe("session hooks", () => {
 })
 
 describe("Pi's extension", () => {
-  test("reads the implementer, reviewer and lead from atelier-next's status, and the item from the checkout", async () => {
+  test("reads the implementer, reviewer and lead from atelier's status, and the item from the checkout", async () => {
     const f = new Fixture()
     fixtures.push(f)
     f.mission("t-m", { lead: "lead" }).item("t-a", { mission: "t-m" }).item("t-r", { mission: "t-m" }).commit()
@@ -129,7 +129,7 @@ describe("Pi's extension", () => {
     const prev = await status("prev")
     expect(roleFromStatus(prev)).toBe("reviewer")
     expect(prev).toContain("Review file: .atelier/missions/t-p/reviews/1-wxyz.md")
-    expect(prev).toContain("atelier-next verdict approve|changes t-p")
+    expect(prev).toContain("atelier verdict approve|changes t-p")
     expect(prev).not.toContain("You hold nothing.")
     const planner = await status("planner")
     expect(planner).toContain("You planned mission t-p")
@@ -176,7 +176,7 @@ describe("handoff-guard", () => {
       const p = Bun.spawnSync([guard!, "hook"], { stdin: new TextEncoder().encode(guardEvent("mcp__t3-code__delegate_task", { task })), stdout: "pipe" })
       return readVerdict(p.stdout.toString())
     }
-    expect(ask("In /tmp/atelier-fixture-abc, run atelier-next review t-ab12 and follow what it prints.")).toEqual({ deny: false })
+    expect(ask("In /tmp/atelier-fixture-abc, run atelier review t-ab12 and follow what it prints.")).toEqual({ deny: false })
     const fused = "pleasereviewthischangecarefully nowandtellmewhatyouthinkofit thenstopandwaitforthenextone"
     expect(ask(fused).deny).toBe(true)
   })

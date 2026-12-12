@@ -1,5 +1,5 @@
 /**
- * Fields the TypeScript Desk service (`ts/packages/desk`, `atelier-desk-next`)
+ * Fields the TypeScript Desk service (`ts/packages/desk`, built as `ts/dist/atelier-desk`)
  * adds to its responses from `@atelier/core`'s model, so the Desk and the T3
  * extension show the model's facts instead of deriving their own
  * (atelier-uzmq). Every field is optional: the Rust `atelier-desk`, which

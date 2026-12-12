@@ -134,7 +134,7 @@ const latest: Extension = {
       t.outcome,
       "Before you read the proposed system, write down what would have to be true for this outcome and the cheapest way to show it. (procedure/design-first-review)",
       ...peers(t),
-      `An agent's approval cannot stand in for the human's go-ahead, and the go-ahead cannot stand in for your review: check that the plan says what the human must authorize (atelier-next authorize ${t.id}).`,
+      `An agent's approval cannot stand in for the human's go-ahead, and the go-ahead cannot stand in for your review: check that the plan says what the human must authorize (atelier authorize ${t.id}).`,
     ]),
     details: nonEmpty(["Check your framing against the plan's own criteria.", t.criteria, "Then check whether the proposed system and its items can show them.", ...t.items]),
   }),

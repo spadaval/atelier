@@ -1,6 +1,6 @@
 # Releases the T3 Code extension (t3-extension/) on its own tags,
 # t3-extension-v<major>.<minor>.<patch>, apart from atelier's release
-# (v-release.yml, which dist generates and runs only for v* tags).
+# (v-release.yml, which runs only for v<major>.<minor>.<patch> tags).
 #
 # It builds no Rust and runs no test of its own. On a tag it first refuses a
 # commit that is not on master, and one whose tested commit, the last at or

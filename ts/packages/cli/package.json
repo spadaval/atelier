@@ -3,11 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "bin": {
-    "atelier-next": "./src/main.ts"
-  },
   "scripts": {
-    "build": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/main.ts --outfile ../../dist/atelier-next"
+    "build": "bun ../../scripts/build.ts atelier"
   },
   "dependencies": {
     "@atelier/core": "workspace:*",

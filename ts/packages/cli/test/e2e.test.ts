@@ -1,5 +1,5 @@
 // The assembled workflow from creation to closure, through the compiled CLI
-// against a controlled forge: `atelier-next` built with `bun build --compile`,
+// against a controlled forge: `atelier` built with `bun build --compile`,
 // with a `gh` on its PATH that answers over a local bare repository
 // (`fake-gh.ts`). Each role is its own thread. A mission is planned, reviewed
 // by two threads, authorized by the human and merged; a lead takes it; an
@@ -35,7 +35,7 @@ const fixtures: Fixture[] = []
 
 beforeAll(() => {
   tools = mkdtempSync(join(tmpdir(), "atelier-e2e-"))
-  bin = join(tools, "atelier-next")
+  bin = join(tools, "atelier")
   const built = Bun.spawnSync(["bun", "build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig", join(import.meta.dir, "../src/main.ts"), "--outfile", bin], { stdout: "pipe", stderr: "pipe" })
   if (!built.success) throw new Error(`the CLI did not build: ${built.stderr.toString()}`)
   gh = join(tools, "gh")

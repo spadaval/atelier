@@ -35,8 +35,8 @@
 # are defined in atelier-desk, and the rust job tests the core. The tests
 # also run against the TypeScript Desk service, ts/packages/desk, so the
 # job runs too for it, for ts/packages/core, whose views that service
-# serves as they are, and for ts/package.json, ts/bun.lock and
-# ts/.bun-version.
+# serves as they are, for ts/scripts/build.ts, which builds it, and for
+# ts/package.json, ts/bun.lock and ts/.bun-version.
 #
 # ts (the TypeScript replacement in ts/, mission atelier-lbf7: a frozen
 # install, its typecheck, its tests, its build, and Pi's extension's tests)
@@ -60,7 +60,7 @@ head=${2:-HEAD}
 needs_extension() {
   case $1 in
     t3-extension/* | scripts/t3-extension-release* | desk/* | crates/atelier-desk/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
-    ts/packages/desk/* | ts/packages/core/* | ts/package.json | ts/bun.lock | ts/.bun-version) return 0 ;;
+    ts/packages/desk/* | ts/packages/core/* | ts/scripts/build.ts | ts/package.json | ts/bun.lock | ts/.bun-version) return 0 ;;
     *) return 1 ;;
   esac
 }

@@ -18,7 +18,7 @@ cause, if fixed, would most change later work.
 
 ## 2. Trace it to examples
 
-Find specific cases. `atelier-next log [<id>]` lists the record commits
+Find specific cases. `atelier log [<id>]` lists the record commits
 behind an item or a mission, and each item's reviews, Report and
 `### Responses` show what went wrong and what was fixed. Read the code and,
 where you can, the threads of the agents who did the work. Compare a
@@ -47,7 +47,7 @@ still handle the cases that went right?
 
 ## 5. File the work
 
-File what you will do as ordinary items with `atelier-next new "<title>"`
+File what you will do as ordinary items with `atelier new "<title>"`
 on a backlog branch, with the evidence in the Goal, and pick them up under
 your standing authority. Work that needs a new commitment becomes a
 proposed mission or a recommendation to the human. A bug you found but

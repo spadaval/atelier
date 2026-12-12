@@ -1,4 +1,4 @@
-// `atelier-next patterns`: the gardener's history and change analysis
+// `atelier patterns`: the gardener's history and change analysis
 // (atelier-kw1a). The core decides; this only words it.
 import { Effect } from "effect"
 import { Git, NO_COMPONENT, type Patterns, type Row, openRepository, patterns } from "@atelier/core"

@@ -136,7 +136,7 @@ export class News {
       writeFileSync(partial, JSON.stringify({ seen: Object.fromEntries(this.state.seen), events: this.state.events }, null, 2))
       renameSync(partial, this.path)
     } catch (e) {
-      console.error(`atelier-desk-next: cannot keep what it has told of in ${this.path}: ${e instanceof Error ? e.message : String(e)}`)
+      console.error(`atelier-desk: cannot keep what it has told of in ${this.path}: ${e instanceof Error ? e.message : String(e)}`)
     }
   }
 
@@ -148,9 +148,9 @@ export class News {
     try {
       const child = Bun.spawn([...this.command, title, text, event.link], { stdin: "ignore", stdout: "ignore", stderr: "pipe" })
       const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited])
-      if (code !== 0) console.error(`atelier-desk-next: the notify command failed for ${event.repo} ${event.mission}: ${stderr.trim()}`)
+      if (code !== 0) console.error(`atelier-desk: the notify command failed for ${event.repo} ${event.mission}: ${stderr.trim()}`)
     } catch (e) {
-      console.error(`atelier-desk-next: cannot run the notify command ${program}: ${e instanceof Error ? e.message : String(e)}`)
+      console.error(`atelier-desk: cannot run the notify command ${program}: ${e instanceof Error ? e.message : String(e)}`)
     }
   }
 }

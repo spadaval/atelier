@@ -102,6 +102,8 @@ const CASES: &[(&str, &[&str], &[&str])] = &[
     ("ts-core", &[TS, EXTENSION], &[]),
     ("ts-lockfile", &[TS, EXTENSION], &[]),
     ("ts-cli", &[TS], &[]),
+    ("ts-build", &[TS, EXTENSION], &[]),
+    ("ts-install", &[TS], &[]),
     ("ts-readme", &[TS], &[]),
     ("pi-extension", &[TS], &[]),
     ("ts-descriptor", &[CLI, TS], &[]),

@@ -89,6 +89,8 @@ expect false false true false true ts-desk ts/packages/desk/src/server.ts
 expect false false true false true ts-core ts/packages/core/src/view.ts
 expect false false true false true ts-lockfile ts/bun.lock
 expect false false false false true ts-cli ts/packages/cli/src/main.ts
+expect false false true false true ts-build ts/scripts/build.ts
+expect false false false false true ts-install ts/scripts/install.ts
 expect false false false false true ts-readme ts/README.md
 expect false false false false true pi-extension pi-extension/test.mjs
 expect true false false false true ts-descriptor ts/atelier-component.toml

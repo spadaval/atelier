@@ -6,7 +6,7 @@
 // An override passes the rules one operation meets with a reason. The
 // commit the operation makes carries each as an `Atelier-Skip: <rule>:
 // <reason>` trailer, then `Atelier-Skip-By: <thread>`, as the current tool
-// writes them, so `atelier log` and `atelier-next log` both print it. A
+// writes them, so the Rust `atelier log` and this tool's `log` both print it. A
 // refusal of anything but a rule (a record that is not found or does not
 // read, a branch to write on) is not passed.
 //

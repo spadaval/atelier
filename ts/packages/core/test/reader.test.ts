@@ -439,10 +439,10 @@ describe("round 1 review findings", () => {
     )
     f.onBranch("t-c", (x) => x.item("t-c", { status: "in_review", implementers: [IMPL], body: ticked }))
     const w = await work(f)
-    expect(w.entry("t-open", IMPL)!.next?.command).toBe("atelier-next start t-open")
-    expect(w.entry("t-a", IMPL)!.next?.command).toBe("atelier-next submit")
+    expect(w.entry("t-open", IMPL)!.next?.command).toBe("atelier start t-open")
+    expect(w.entry("t-a", IMPL)!.next?.command).toBe("atelier submit")
     expect(w.entry("t-b", IMPL)!.next?.command).toBe("atelier merge")
-    expect(w.entry("t-c", "fresh")!.next?.command).toBe("atelier-next review t-c")
+    expect(w.entry("t-c", "fresh")!.next?.command).toBe("atelier review t-c")
   })
 
   test("a duplicate front matter key makes the record a problem (1-pw2x.4)", async () => {

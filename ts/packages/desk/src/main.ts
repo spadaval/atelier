@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
-// `atelier-desk-next --config <file>`: serves the Desk on the shared
+// `atelier-desk --config <file>`: serves the Desk on the shared
 // TypeScript model until interrupted, from the same configuration file as
 // the Rust `atelier-desk`. It prints the line the extension's fixture reads,
-// `atelier-desk-next: built from <commit>, serving on http://<address>`.
+// `atelier-desk: built from <commit>, serving on http://<address>`.
+import { VERSION } from "@atelier/core"
 import { ConfigProblem, loadConfig } from "./config.ts"
 import { type Forge, GitHubForge, forgeWrites } from "./forge.ts"
 import { Desk, keepFetching } from "./server.ts"
@@ -18,15 +19,19 @@ function builtFrom(): string {
 }
 
 const args = process.argv.slice(2)
+if (args.length === 1 && (args[0] === "--version" || args[0] === "-V")) {
+  console.log(`atelier-desk ${VERSION}`)
+  process.exit(0)
+}
 if (args.length !== 2 || args[0] !== "--config") {
-  console.error("usage: atelier-desk-next --config <file>")
+  console.error("usage: atelier-desk --config <file> | --version")
   process.exit(2)
 }
 let config
 try {
   config = loadConfig(args[1]!)
 } catch (e) {
-  console.error(`atelier-desk-next: ${e instanceof ConfigProblem ? e.message : e instanceof Error ? e.message : String(e)}`)
+  console.error(`atelier-desk: ${e instanceof ConfigProblem ? e.message : e instanceof Error ? e.message : String(e)}`)
   process.exit(1)
 }
 const gh = new GitHubForge(config.gh)
@@ -37,13 +42,13 @@ const servers = config.listen.map((at) => {
   try {
     return Bun.serve({ hostname: at.hostname, port: at.port, fetch: (request) => desk.handle(request) })
   } catch (e) {
-    console.error(`atelier-desk-next: cannot listen on ${at.hostname}:${at.port}: ${e instanceof Error ? e.message : String(e)}`)
+    console.error(`atelier-desk: cannot listen on ${at.hostname}:${at.port}: ${e instanceof Error ? e.message : String(e)}`)
     process.exit(1)
   }
 })
 for (const s of servers) {
   const host = s.hostname?.includes(":") ? `[${s.hostname}]` : s.hostname
-  console.error(`atelier-desk-next: built from ${desk.options.builtFrom}, serving on http://${host}:${s.port}`)
+  console.error(`atelier-desk: built from ${desk.options.builtFrom}, serving on http://${host}:${s.port}`)
 }
 const stopFetching = keepFetching(desk)
 const stopPolling = keepPolling(desk.threads)

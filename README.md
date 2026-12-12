@@ -406,23 +406,35 @@ record](docs/design.md) says how it is built and what was tried and removed.
 
 ## Install
 
-On Linux (x86_64 or aarch64), install or upgrade to the latest release with:
+Atelier is two executables, `atelier` and `atelier-desk` (the Desk's
+server), built with [Bun](https://bun.sh) 1.4.5 from `ts/`. To build both
+from a checkout and install them into a directory you choose:
 
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/spadaval/atelier/releases/latest/download/atelier-cli-installer.sh | sh
+```console
+$ cd ts
+$ bun scripts/install.ts --prefix ~/.local   # installs ~/.local/bin/atelier and ~/.local/bin/atelier-desk
+$ atelier --version
 ```
 
-The installer puts `atelier` in `$CARGO_HOME/bin` (`~/.cargo/bin` by default)
-and, if that directory is not already on your `PATH`, adds it in your shell
-profile; open a new shell to use it. Rerun it to upgrade. Releases, with
-archives and checksums for each platform, are on
-[GitHub](https://github.com/spadaval/atelier/releases), and the
-[changelog](CHANGELOG.md) says what each changed. To build from a source
-checkout instead, run `cargo install --path crates/atelier-cli --locked`.
+It changes nothing outside that directory, `ts/node_modules` and `ts/dist`:
+put its `bin` on your `PATH`, ahead of any other `atelier`. Releases from
+the next `v*` tag carry both executables for Linux and macOS, on x64 and
+arm64, as `atelier-<version>-<os>-<arch>.tar.gz` with a SHA-256 checksum, on
+[GitHub](https://github.com/spadaval/atelier/releases); the
+[changelog](CHANGELOG.md) says what each changed.
 
-Linux is the supported platform: every change is tested on it in CI, and
-releases include Linux binaries only. Building from source on macOS may
-work, but nothing tests it. Windows is not supported.
+Until the cutover (mission atelier-lbf7) the hosts run the Rust tool,
+0.10.0, built from `crates/` with `cargo install --path crates/atelier-cli
+--locked` or installed from its release:
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/spadaval/atelier/releases/download/v0.10.0/atelier-cli-installer.sh | sh
+```
+
+Linux is the supported platform: every change is tested on it in CI. The
+macOS executables are built and run (`--version`) on each release, and
+nothing else tests them. `merge` needs Linux or macOS. Windows is not
+supported.
 
 ## Track a repository
 
@@ -476,9 +488,10 @@ commands and the records change when its one user needs them to.
 
 | Path | What it is |
 | --- | --- |
+| [`ts/`](ts/README.md) | The replacement in TypeScript and Bun, built as `atelier` and `atelier-desk` |
 | [`crates/atelier-core`](crates/atelier-core) | The tracker: records, the lifecycle, Git and the forge |
-| [`crates/atelier-cli`](crates/atelier-cli) | The `atelier` command |
-| [`crates/atelier-desk`](crates/atelier-desk) | The Desk's server |
+| [`crates/atelier-cli`](crates/atelier-cli) | The Rust `atelier` command, installed on hosts until the cutover |
+| [`crates/atelier-desk`](crates/atelier-desk) | The Rust Desk server, replaced by `ts/`'s `atelier-desk` |
 | [`desk/`](desk/README.md) | The Desk's web app |
 | [`t3-extension/`](t3-extension/README.md) | The T3 Code extension |
 | [`skills/agent-factory/`](skills/agent-factory) | The skill |

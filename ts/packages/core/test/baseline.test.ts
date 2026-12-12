@@ -127,7 +127,7 @@ test("the comparison reports a recommendation the operation refuses", async () =
         const e = super.entry(id, caller)
         if (!e) return e
         const action = e.status === "open" ? "start" : e.holds ? "submit" : null
-        return action ? { ...e, next: { action, command: `atelier-next ${action} ${id}`, unmet: [] } } : e
+        return action ? { ...e, next: { action, command: `atelier ${action} ${id}`, unmet: [] } } : e
       }
     }
     const careless = new Careless(work.view)
