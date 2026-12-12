@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-svrd
 title: Deliver planning, review and stewardship through bundled workflows and project extensions
-status: open
+status: building
 mission: atelier-lbf7
 labels: []
 priority: medium
 blocked_by:
 - atelier-8ich
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Add30f13f-a8af-4a7f-b464-e4deb81d1afc%3Adelegate-task%3Af914e4f4-fa67-49eb-b336-66828e45ee93
 ready: null
 trivial: null
 caused_by: null
