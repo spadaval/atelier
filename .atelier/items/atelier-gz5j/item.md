@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-gz5j
-title: 'Port the remaining record operations: set, drop, plan amendments, deferred findings, the lead''s override and the round cap'
+title: 'Let leads, planners and implementers change and end work with set, drop and close in the new CLI'
 status: building
 mission: atelier-lbf7
 labels: []
@@ -18,15 +18,16 @@ created_at: 2026-12-12T05:31:05.908153596Z
 
 ## Goal
 
-Let a lead, planner or implementer change, end and settle work with the new CLI, so nothing in the daily flow still needs the Rust tool's record commands.
+Let a lead, planner or implementer change an item's or mission's fields, end work that will not be done, and close an open item with the new CLI, so the daily flow no longer needs the Rust tool's `set`, `drop` and `close`.
 
 ## Done when
 
-- [ ] `set`, `drop` (item, mission and deferred finding) and `close` for an open item work as typed operations and `atelier-next` commands on the branches the current tool allows, with wrong actors, done items and stale branch tips refused before anything is written.
-- [ ] An amendment to an agreed plan needs one independent verdict and answers to its fix-now findings, `respond` works on an agreed mission, and an edit to Why, Outcome, Success criteria, Scope or Authority leaves the human's go-ahead open again. A deferred finding of a done item can be taken into a new item or dropped.
-- [ ] A lead can depart from a rule with a recorded reason, which the commit keeps and the history view prints. A reason cannot pass a failed check unless it names the check. Round 3 or later asking for changes waits on the lead's ruling, and the tests show each ruling's outcome.
-- [ ] Disposable-repository tests cover each operation with negative controls, and every branch they write passes the Rust `atelier check`. Record the operations in `ts/README.md`.
+- [ ] `set` changes an item's title, priority, labels, mission, blockers and cause, and a mission's title and labels, as a typed operation and an `atelier-next` command, on the branches the current tool allows: an item on any branch that will merge (its own started branch edits its working copy, another branch its base copy), an agreed mission on a backlog branch and a proposed one on its own branch. Moving an item into or out of a proposed mission is refused off that plan's branch.
+- [ ] `drop` ends an open item, a started item on its own branch or carried on another branch that will merge (including one already dropped on its branch), an agreed mission on a backlog branch and a proposed plan on its own branch, with `Dropped: <reason>` first in its Report or Result. A drop of a started item or a plan names each other item its branch adds or changes, with the command that carries it over.
+- [ ] `close` of an open item works on any branch that will merge, and is refused for an item with a branch.
+- [ ] Wrong actors, done or merged items, finished or dropped carrier branches, the base, and stale branch tips are refused before anything is written. Each refusal has a test that fails when its guard is removed.
+- [ ] Every branch the tests write passes the Rust `atelier check`. `ts/README.md` records the operations.
 
 ## Scope
 
-Record operations only. Pushes, pull requests, merge checks and the merge itself belong to atelier-2463, which calls these operations. Simplify a mechanic where the old shape served no user outcome, and say so in the Report.
+Record operations only: `set`, `drop` of items and missions, and `close` of an open item. The lead split atelier-gz5j on 2026-12-12: plan amendments and deferred findings (including `drop` of a finding) are atelier-xzg8, and the lead's override and the round cap are atelier-6tem. Pushes, pull requests and merges belong to atelier-2463. Simplify a mechanic where the old shape served no user outcome, and say so in the Report.
