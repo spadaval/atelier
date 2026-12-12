@@ -130,3 +130,4 @@ The review approved on one condition, 3-xldu.3, which held. Even with `--untrack
 - 1-2jte.5: fixed in 14066108b9ad7de23ded8723fafb03e529c9f2c7
 - 2-ntcc.1: fixed in c193b8e6b814f84aec8619ff9a64e098f358c618
 - 2-ntcc.6: fixed in c193b8e6b814f84aec8619ff9a64e098f358c618
+- 3-xldu.3: fixed in b0364f5aa15eeac9689ab93be0ea9a16ba7d78bf
