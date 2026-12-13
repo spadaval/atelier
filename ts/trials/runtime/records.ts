@@ -47,6 +47,15 @@ function asStringList(v: unknown): string[] | undefined {
   return v.filter((x): x is string => typeof x === "string")
 }
 
+function asRequiredFor(v: unknown): string | string[] | undefined {
+  if (typeof v === "string" && v.length > 0) return v
+  if (Array.isArray(v)) {
+    const items = v.filter((x): x is string => typeof x === "string" && x.length > 0)
+    return items.length > 0 ? items : undefined
+  }
+  return undefined
+}
+
 function parseReviewPointers(v: unknown): ReviewPointer[] | undefined {
   if (!Array.isArray(v)) return undefined
   const out: ReviewPointer[] = []
@@ -90,7 +99,7 @@ export function parseWorkItem(raw: string, path: string): WorkItem {
     ...(asOptionalString(o.implementer) ? { implementer: asOptionalString(o.implementer) } : {}),
     ...(asStringList(o.implementers) ? { implementers: asStringList(o.implementers) } : {}),
     ...(asStringList(o.blockedBy) ? { blockedBy: asStringList(o.blockedBy) } : {}),
-    ...(asOptionalString(o.requiredFor) ? { requiredFor: asOptionalString(o.requiredFor) } : {}),
+    ...(asRequiredFor(o.requiredFor) ? { requiredFor: asRequiredFor(o.requiredFor) } : {}),
     ...(asOptionalString(o.summary) ? { summary: asOptionalString(o.summary) } : {}),
     ...(asOptionalString(o.submittedCommit) ? { submittedCommit: asOptionalString(o.submittedCommit) } : {}),
     ...(asOptionalString(o.reviewedCommit) ? { reviewedCommit: asOptionalString(o.reviewedCommit) } : {}),

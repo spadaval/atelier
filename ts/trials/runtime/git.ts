@@ -149,7 +149,11 @@ export interface LocatedRef {
   readonly ref: string
   readonly branch: string
   readonly commit: string
-  readonly source: "local-branch" | "remote-branch" | "base" | "revision"
+  readonly source: "local-branch" | "remote-branch" | "base" | "revision" | "diverged"
+  readonly diverged?: {
+    readonly localCommit: string
+    readonly remoteCommit: string
+  }
 }
 
 export function resolveItemRef(dir: string, base: BaseInfo, itemId: string, atRev?: string): LocatedRef {
@@ -167,8 +171,20 @@ export function resolveItemRef(dir: string, base: BaseInfo, itemId: string, atRe
   const remoteTip = refCommit(dir, remoteRef)
 
   if (localTip && remoteTip) {
-    if (localTip !== remoteTip && isAncestor(dir, localTip, remoteTip)) {
-      return { ref: remoteRef, branch: itemId, commit: remoteTip, source: "remote-branch" }
+    if (localTip !== remoteTip) {
+      if (isAncestor(dir, localTip, remoteTip)) {
+        return { ref: remoteRef, branch: itemId, commit: remoteTip, source: "remote-branch" }
+      }
+      if (isAncestor(dir, remoteTip, localTip)) {
+        return { ref: localRef, branch: itemId, commit: localTip, source: "local-branch" }
+      }
+      return {
+        ref: remoteRef,
+        branch: itemId,
+        commit: remoteTip,
+        source: "diverged",
+        diverged: { localCommit: localTip, remoteCommit: remoteTip },
+      }
     }
     return { ref: localRef, branch: itemId, commit: localTip, source: "local-branch" }
   }
@@ -196,6 +212,47 @@ export function changedPaths(
     .filter(Boolean)
   const codePaths = paths.filter((p) => !p.startsWith(".atelier/"))
   return { paths, codePaths }
+}
+
+export function postReviewDiff(
+  dir: string,
+  reviewedCommit: string,
+  headCommit: string,
+): {
+  readonly reviewedCommitIsAncestor: boolean
+  readonly pathsSinceReview: readonly string[]
+  readonly codePathsSinceReview: readonly string[]
+} {
+  if (!refCommit(dir, reviewedCommit) || !isAncestor(dir, reviewedCommit, headCommit)) {
+    return {
+      reviewedCommitIsAncestor: false,
+      pathsSinceReview: [],
+      codePathsSinceReview: [],
+    }
+  }
+  if (reviewedCommit === headCommit) {
+    return {
+      reviewedCommitIsAncestor: true,
+      pathsSinceReview: [],
+      codePathsSinceReview: [],
+    }
+  }
+  const diff = gitText(dir, ["diff", "--name-only", `${reviewedCommit}..${headCommit}`])
+  const pathsSinceReview = diff
+    .split("\n")
+    .map((p) => p.trim())
+    .filter(Boolean)
+  const codePathsSinceReview = pathsSinceReview.filter((p) => !p.startsWith(".atelier/"))
+  return {
+    reviewedCommitIsAncestor: true,
+    pathsSinceReview,
+    codePathsSinceReview,
+  }
+}
+
+export function blobHashAt(dir: string, commit: string, relPath: string): string | undefined {
+  const r = git(dir, ["rev-parse", "--verify", "--quiet", `${commit}:${relPath}`])
+  return r.ok ? r.stdout.trim() : undefined
 }
 
 export function ensureBranchForWrite(
@@ -272,6 +329,7 @@ export function mergeBranchToBase(
   base: BaseInfo,
   itemId: string,
   message: string,
+  opts: { readonly squash?: boolean } = {},
 ): string {
   if (!isClean(dir)) {
     throw new GitCommandError(["status"], "working tree has uncommitted changes")
@@ -285,7 +343,12 @@ export function mergeBranchToBase(
       gitText(dir, ["merge", "--ff-only", "-q", base.tip])
     }
   }
-  gitText(dir, ["merge", "--no-ff", "-q", "-m", message, itemId])
+  if (opts.squash) {
+    gitText(dir, ["merge", "--squash", "-q", itemId])
+    gitText(dir, ["commit", "-q", "-m", message])
+  } else {
+    gitText(dir, ["merge", "--no-ff", "-q", "-m", message, itemId])
+  }
   return gitText(dir, ["rev-parse", "HEAD"])
 }
 

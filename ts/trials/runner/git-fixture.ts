@@ -2,7 +2,7 @@
 // Creates a real bare remote (`origin.git`) plus independent clones so
 // multi-agent handoffs, competing claims, diffs, and squash recovery use real
 // Git history without touching the repository's live records or remote.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { type GitResult, git, gitText } from "../runtime/git.ts"
@@ -36,8 +36,12 @@ export class TrialCheckout {
     return this.gitText("rev-parse", "HEAD")
   }
 
-  push(refspec: string): GitResult {
-    return this.git("push", "-q", "origin", refspec)
+  push(refspec: string, extraArgs: readonly string[] = []): GitResult {
+    return this.git("push", "-q", ...extraArgs, "origin", refspec)
+  }
+
+  deleteRemoteBranch(branch: string): GitResult {
+    return this.git("push", "-q", "origin", "--delete", branch)
   }
 
   fetch(): void {
@@ -102,14 +106,66 @@ export class TrialRepo {
     return new TrialRepo(root, originDir, slug)
   }
 
-  clone(name: string): TrialCheckout {
+  clone(name: string, opts: { readonly noLocal?: boolean } = {}): TrialCheckout {
     const dir = join(this.root, name)
-    gitText(this.root, ["clone", "-q", this.originDir, dir])
+    const args = ["clone", "-q"]
+    if (opts.noLocal) args.push("--no-local")
+    args.push(this.originDir, dir)
+    gitText(this.root, args)
     gitText(dir, ["config", "user.name", `Atelier ${name}`])
     gitText(dir, ["config", "user.email", `${name}@atelier.invalid`])
     // Explicitly anchor origin/HEAD -> origin/master just like a cloned forge remote.
     gitText(dir, ["remote", "set-head", "origin", "master"])
     return new TrialCheckout(name, dir)
+  }
+
+  enableProtectedBaseHook(): void {
+    const hookPath = join(this.originDir, "hooks", "pre-receive")
+    mkdirSync(dirname(hookPath), { recursive: true })
+    const script = `#!/bin/sh
+set -eu
+ZERO="0000000000000000000000000000000000000000"
+while read -r oldrev newrev refname; do
+  if [ "$refname" = "refs/heads/master" ]; then
+    if [ "$newrev" = "$ZERO" ]; then
+      echo "protected-base: deleting master is refused" >&2
+      exit 1
+    fi
+    if [ "$oldrev" != "$ZERO" ]; then
+      if ! git merge-base --is-ancestor "$oldrev" "$newrev"; then
+        echo "protected-base: force-push to master is refused" >&2
+        exit 1
+      fi
+      for c in $(git rev-list --first-parent "$oldrev..$newrev"); do
+        parents=$(git rev-list --parents -n 1 "$c" | wc -w)
+        if [ "$parents" -ge 3 ]; then
+          continue
+        fi
+        subject=$(git log -n 1 --format=%s "$c")
+        case "$subject" in
+          "merge "*|"deliver "*)
+            if git diff-tree --no-commit-id --name-only -r "$c" | grep -qE '^\\.atelier/(items|deliveries)/.*\\.yaml$'; then
+              continue
+            fi
+            ;;
+        esac
+        echo "protected-base: direct unmerged push to master refused at $c ($subject)" >&2
+        exit 1
+      done
+    fi
+  else
+    if [ "$oldrev" != "$ZERO" ] && [ "$newrev" != "$ZERO" ]; then
+      if ! git merge-base --is-ancestor "$oldrev" "$newrev"; then
+        echo "protected-branch: non-fast-forward push to $refname refused" >&2
+        exit 1
+      fi
+    fi
+  fi
+done
+exit 0
+`
+    writeFileSync(hookPath, script, "utf8")
+    chmodSync(hookPath, 0o755)
   }
 
   dispose(): void {

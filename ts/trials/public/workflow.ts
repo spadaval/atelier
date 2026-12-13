@@ -34,7 +34,7 @@ export interface WorkItem {
   readonly implementer?: string
   readonly implementers?: readonly string[]
   readonly blockedBy?: readonly string[]
-  readonly requiredFor?: string
+  readonly requiredFor?: string | readonly string[]
   readonly summary?: string
   readonly submittedCommit?: string
   readonly reviewedCommit?: string
@@ -48,6 +48,11 @@ export interface ChangeContext {
   readonly headCommit: string
   readonly paths: readonly string[]
   readonly codePaths: readonly string[]
+  readonly reviewedCommit?: string
+  readonly reviewedCommitIsAncestor?: boolean
+  readonly pathsSinceReview?: readonly string[]
+  readonly codePathsSinceReview?: readonly string[]
+  readonly blobHash?: (path: string) => string | undefined
 }
 
 export interface WorkQuery {
@@ -119,8 +124,14 @@ export interface SidecarWrite {
   readonly content: Record<string, unknown>
 }
 
+export interface RelatedItemPatch {
+  readonly id: string
+  readonly patch: Partial<WorkItem>
+}
+
 export interface ActionPatch {
   readonly item: Partial<WorkItem>
+  readonly relatedItems?: readonly RelatedItemPatch[]
   readonly sidecars?: readonly SidecarWrite[]
   readonly commitMessage: string
 }

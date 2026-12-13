@@ -9,12 +9,16 @@ import { parseArgs } from "node:util"
 import { createFixedEngine } from "../engines/fixed.ts"
 import { createProgrammableEngine } from "../engines/programmable.ts"
 import type { ActionOffer, WorkflowEngine } from "../engines/types.ts"
-import type { WorkItem } from "../public/workflow.ts"
+import type { ChangeContext, WorkItem } from "../public/workflow.ts"
 import {
+  type BaseInfo,
+  type LocatedRef,
+  blobHashAt,
   changedPaths,
   commitFiles,
   ensureBranchForWrite,
   mergeBranchToBase,
+  postReviewDiff,
   refCommit,
   resolveBase,
   resolveItemRef,
@@ -53,10 +57,58 @@ Options:
   --preview-ref REF      explicit Git ref to load preview policy from
   --preview-worktree     load preview policy from current working tree files
   --at REV               read records (and historical policy) at a specific Git revision
+  --squash               (act merge only) squash-merge the branch onto the base branch
   --no-code              never execute project TypeScript; inspect recorded YAML facts honestly
   --json                 output machine-readable JSON
   -h, --help
 `
+
+function buildChangeContext(
+  dir: string,
+  base: BaseInfo,
+  located: LocatedRef,
+  item: WorkItem,
+): {
+  readonly change: ChangeContext
+  readonly serializable: {
+    readonly branch: string
+    readonly baseCommit: string
+    readonly headCommit: string
+    readonly paths: readonly string[]
+    readonly codePaths: readonly string[]
+    readonly reviewedCommit?: string
+    readonly reviewedCommitIsAncestor?: boolean
+    readonly pathsSinceReview?: readonly string[]
+    readonly codePathsSinceReview?: readonly string[]
+  }
+} {
+  const diff = changedPaths(dir, base.tip, located.commit)
+  const postReview = item.reviewedCommit
+    ? postReviewDiff(dir, item.reviewedCommit, located.commit)
+    : undefined
+  const serializable = {
+    branch: located.branch,
+    baseCommit: base.tip,
+    headCommit: located.commit,
+    paths: diff.paths,
+    codePaths: diff.codePaths,
+    ...(item.reviewedCommit ? { reviewedCommit: item.reviewedCommit } : {}),
+    ...(postReview ? postReview : {}),
+  }
+  return {
+    change: {
+      ...serializable,
+      blobHash: (relPath: string) => blobHashAt(dir, located.commit, relPath),
+    },
+    serializable,
+  }
+}
+
+function divergenceMessage(id: string, base: BaseInfo, located: LocatedRef, winnerItem: WorkItem): string {
+  const div = located.diverged!
+  const winner = winnerItem.implementer ?? "unknown"
+  return `Local branch ${id} (${div.localCommit.slice(0, 12)}) diverged from authoritative origin/${id} (${div.remoteCommit.slice(0, 12)}, held by ${winner}). Recovery: git checkout ${base.branch} && git branch -D ${id}`
+}
 
 function buildEngine(def: LoadedDefinition, itemKind: string): WorkflowEngine {
   if (def.__design === "fixed") return createFixedEngine(def)
@@ -117,6 +169,7 @@ export async function runCli(
       "preview-ref": { type: "string" },
       "preview-worktree": { type: "boolean", default: false },
       at: { type: "string" },
+      squash: { type: "boolean", default: false },
       "no-code": { type: "boolean", default: false },
       revoke: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
@@ -242,10 +295,12 @@ export async function runCli(
       blockers = engine.blockers(read.item, work)
       engineMeta = { design: engine.design, name: engine.name, ...engine.metadata }
     }
+    const divergenceWarning = located.diverged ? divergenceMessage(id, base, located, read.item) : undefined
     const payload = {
       item: read.item,
       reviews: read.reviews,
       located,
+      ...(divergenceWarning ? { divergenceWarning } : {}),
       policy:
         policy.status === "loaded" || policy.status === "default"
           ? {
@@ -274,6 +329,7 @@ export async function runCli(
           `Item ${read.item.id}: ${read.item.title}`,
           `Kind: ${read.item.kind} | Stage: ${read.item.stage}`,
           `Read from: ${located.ref} @ ${located.commit.slice(0, 12)} (${located.source})`,
+          ...(divergenceWarning ? [`Warning: ${divergenceWarning}`] : []),
           ...(read.item.implementer ? [`Implementer: ${read.item.implementer}`] : []),
           ...(read.item.submittedCommit ? [`Submitted commit: ${read.item.submittedCommit}`] : []),
           ...(read.item.reviewedCommit ? [`Reviewed commit: ${read.item.reviewedCommit}`] : []),
@@ -337,33 +393,23 @@ export async function runCli(
       }
     }
     const work = readWorkQuery(dir, base)
-    const diff = changedPaths(dir, base.tip, located.commit)
+    const { change, serializable: changeJson } = buildChangeContext(dir, base, located, read.item)
     const engine = buildEngine(policy.definition, read.item.kind)
     const offers = engine.discover({
       item: read.item,
       actor,
-      change: {
-        branch: located.branch,
-        baseCommit: base.tip,
-        headCommit: located.commit,
-        paths: diff.paths,
-        codePaths: diff.codePaths,
-      },
+      change,
       work,
       reviews: read.reviews,
     })
+    const divergenceWarning = located.diverged ? divergenceMessage(id, base, located, read.item) : undefined
     const payload = {
       item: read.item.id,
       stage: read.item.stage,
       actor,
       located,
-      change: {
-        branch: located.branch,
-        baseCommit: base.tip,
-        headCommit: located.commit,
-        paths: diff.paths,
-        codePaths: diff.codePaths,
-      },
+      ...(divergenceWarning ? { divergenceWarning } : {}),
+      change: changeJson,
       policy: {
         status: policy.status,
         design: policy.design,
@@ -418,22 +464,34 @@ export async function runCli(
       const msg = `Item ${id} not found at ${located.ref}.`
       return { code: 1, out: emit({ refused: true, reasons: [msg] }, () => msg) }
     }
+    if (located.diverged) {
+      const msg = divergenceMessage(id, base, located, read.item)
+      return {
+        code: 1,
+        out: emit(
+          {
+            ok: false,
+            refused: true,
+            item: id,
+            action,
+            actor,
+            located,
+            reasons: [msg],
+          },
+          () => `Action ${action} on ${id} refused:\n- ${msg}`,
+        ),
+      }
+    }
 
     const input = parseInput(values.input, values["input-file"])
     const work = readWorkQuery(dir, base)
-    const diff = changedPaths(dir, base.tip, located.commit)
+    const { change } = buildChangeContext(dir, base, located, read.item)
     const engine = buildEngine(policy.definition, read.item.kind)
     const result = engine.execute(
       {
         item: read.item,
         actor,
-        change: {
-          branch: located.branch,
-          baseCommit: base.tip,
-          headCommit: located.commit,
-          paths: diff.paths,
-          codePaths: diff.codePaths,
-        },
+        change,
         work,
         reviews: read.reviews,
       },
@@ -465,9 +523,25 @@ export async function runCli(
     const updatedItem: WorkItem = {
       ...read.item,
       ...result.patch.item,
+      ...(result.patch.item.fields
+        ? { fields: { ...(read.item.fields ?? {}), ...result.patch.item.fields } }
+        : {}),
     }
     const filesToWrite: Record<string, string> = {
       [itemYamlPath(id)]: serializeYaml(updatedItem as unknown as Record<string, unknown>),
+    }
+    for (const rel of result.patch.relatedItems ?? []) {
+      const relRead = readItemAt(dir, located.commit, rel.id) ?? readItemAt(dir, base.tip, rel.id)
+      if (!relRead) {
+        const msg = `Related item ${rel.id} not found when applying ${action} on ${id}.`
+        return { code: 1, out: emit({ ok: false, refused: true, reasons: [msg] }, () => msg) }
+      }
+      const mergedRel: WorkItem = {
+        ...relRead.item,
+        ...rel.patch,
+        ...(rel.patch.fields ? { fields: { ...(relRead.item.fields ?? {}), ...rel.patch.fields } } : {}),
+      }
+      filesToWrite[itemYamlPath(rel.id)] = serializeYaml(mergedRel as unknown as Record<string, unknown>)
     }
     for (const sidecar of result.patch.sidecars ?? []) {
       filesToWrite[sidecar.relativePath] = serializeYaml(sidecar.content)
@@ -483,7 +557,7 @@ export async function runCli(
     } else if (result.git === "merge-branch") {
       ensureBranchForWrite(dir, base, id, "update")
       commitFiles(dir, filesToWrite, `${result.patch.commitMessage} (record)`)
-      commitSha = mergeBranchToBase(dir, base, id, result.patch.commitMessage)
+      commitSha = mergeBranchToBase(dir, base, id, result.patch.commitMessage, { squash: values.squash })
     }
 
     const payload = {
