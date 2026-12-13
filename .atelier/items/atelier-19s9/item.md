@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-19s9
 title: Compare engineering handoffs on the rewrite and a grouped delivery
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by:
 - atelier-u3i8
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa9791ff6-f066-4de4-9b0f-6f8d44f4e86c%3Adelegate-task%3A03117bfd-0606-4fc9-8957-f62bf80a428d
 ready: null
 trivial: null
 caused_by: null
