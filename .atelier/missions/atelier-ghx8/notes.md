@@ -1,6 +1,27 @@
 # Evidence for the architecture decision
 
-## Decision requested at atelier-75lp
+## Current examples for atelier-75lp
+
+Start with the [five editable projects](../../../ts/trials/ewfq/README.md)
+merged in ec5907e62. Run them from the repository root.
+
+```sh
+(cd ts && bun install --frozen-lockfile) && bun ts/trials/ewfq/run.ts
+```
+
+Sumeet settled programmability. The design question is how a project
+expresses its policies and which guarantees the runtime supplies. Construction
+uses a roster and a list of required disciplines. Journal defines transitions
+directly. Kiln extends engineering. Film and localization import workflows.
+All produce ordinary objects. Each transition can read other items and
+change only its target. Ordered batches retain partial successes.
+
+The seven in-memory scenarios preserved the original 100 transition outcomes
+and added a refusal for a false discipline claim. Both typechecks and 34 tests
+passed on master. The earlier experiments below cover Git and client behavior
+separately. Production work still awaits Sumeet’s explicit decision.
+
+## Earlier comparison at atelier-75lp
 
 **Recommendation for Sumeet, pending his decision.** Let projects define
 actions and stages in TypeScript. Ship engineering as a public preset
