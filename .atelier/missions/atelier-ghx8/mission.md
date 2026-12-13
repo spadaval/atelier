@@ -13,12 +13,66 @@ created_at: 2026-12-13T07:02:22.890151968Z
 
 ## Why
 
+On 13 December 2026 Sumeet asked for a programmable Atelier and examples
+he can use to judge it. A team needs one place to pick up a piece of work
+and understand who can do what next. Today a project can change a review
+brief, yet Atelier decides what a branch owns and what its arrival means.
+Those decisions belong with the work.
+
 ## Outcome
+
+An ordinary project gets a working engineering process without configuration.
+A team can open `atelier.ts`, change how work moves between people and
+agents, and see the same change through its tools. Atelier itself uses those
+public capabilities. The team can keep a bug, its fix and the reason the
+reviewer accepted it together in Git.
 
 ## Success criteria
 
+- Sumeet can run and edit the examples in [the walkthrough](design.md).
+  Give one command to run them from a clean checkout and a short trace of
+  who acts next and why. Show the implementation underneath the presets.
+- Run the [paired trials](architecture.md) against the same inputs. Before
+  production work, show Sumeet what each design can express, where it needs
+  special treatment and what it costs. Record his choice in decisions.md.
+- Run the chosen system on a fresh, useful engineering mission with separate
+  agents in an isolated repository. From a clean clone, an independent
+  agent reconstructs intent, assignments, contested decisions, review
+  evidence, omissions, delivery and remaining work. Check that account
+  against the actual changes and judgments. Assess the combined result.
+- Exercise the built CLI and Desk together. Agreement on next actions,
+  refusals, applied answers and stale decisions must survive a changed
+  revision. Run the TypeScript checks, affected client suites, repository
+  CI and historical comparisons in architecture.md. Report intentional
+  differences, code retired, remaining exceptions and untested paths.
+
 ## Scope
 
+**Enablers and trials.** Start with one complete review in atelier-u3i8.
+Then run the rewrite replay in atelier-19s9 and the cross-industry and
+Kiln examples in atelier-ygil. Both feed atelier-75lp, the human decision.
+The lead brings a recommendation and working examples. If neither design
+earns the investment, record the result and stop for redirection.
+
+**Delivery after that decision.** Build the chosen runtime in atelier-dz9w,
+use it for engineering in atelier-n248, connect clients in atelier-5l1y,
+then prove it on real work and simplify in atelier-xgqg. The lead may
+reshape those assignments as the examples teach us more.
+
 ## Authority
+
+The lead owns reversible implementation choices, including replacing parts
+of the TypeScript rewrite. Keep independent agent review distinct from
+human authorization. Only Sumeet can choose the architecture at atelier-75lp,
+change product direction, authorize spending, credential or security policy
+changes, or accept irreversible loss. No simulated human decision can
+satisfy that checkpoint.
+
+Use reviewed Atelier branches and pull requests. Keep this mission's own
+records readable by the installed tool. Keep experimental records and
+writes to other projects in disposable repositories. No release, host
+upgrade, live migration, Kiln adoption, replacement ADE, or agent launcher.
+The trials cannot establish production adoption costs or improved model
+judgment. Kiln adoption remains a separate decision in atelier-z7m8.
 
 ## Result
