@@ -1,0 +1,91 @@
+# Compare the two designs on the same work
+
+Atelier baseline `5f56d045d`. Kiln baseline `73a7615` in the separate Kiln
+repository. Use small reproducible fixtures with provenance. Keep private
+project contents, captures and live user data out of the public repository.
+
+## Where policy lives today
+
+- Under `ts/packages/core/src`, inspect `lifecycle.ts`, `actions.ts`,
+  `orientation.ts` and `endings.ts` together. A change to who may act
+  has to reach both the operation and the advice. `commit.ts` can touch
+  other checkouts. Exercise a dirty one before carrying that behavior over.
+- `ts/packages/workflow/src/engine.ts` loads one trusted module from the
+  accepted base for brief and validation. It cannot resolve a project's
+  local helper from that snapshot. `policy.ts` pins the source. Test local
+  imports through the standalone build before relying on them.
+- `ts/packages/desk/src/act.ts` publishes via a separate checkout.
+  Kiln's `packages/workflow/src/process.ts` inspects live inputs.
+  See `experiences/drydock/src/workflows.ts` for the distinct rules and
+  known gaps in ship freshness, and `packages/ade/src/ade-url.ts` for
+  navigation. The Lance question lives in the ships-pipeline mission.
+
+## A fair comparison
+
+Share one set of YAML fixtures, operations and test drivers. The smaller
+design keeps engineering stages fixed and lets projects add typed fields,
+guards, derived relationships, guidance, judgments and views. External
+domain tools may own their process. Count that code too. In the other
+design, ordinary project TypeScript also defines types, stages, relations,
+authority and completion. Build only enough of each to reveal differences.
+If a case cannot be expressed, exhibit the exact missing action or the
+duplicate state it forces. Never count a stubbed success as a working case.
+
+**First slice.** An external project runs a bundled workflow, adds a rule
+from a local module and uses the built CLI to submit a change, discover
+what a reviewer can do, record a reasoned verdict and see the result
+from a second checkout. Show the item diff, review and actual rule source.
+Compare the code a project author writes and every private exception.
+
+**Read and execute.** Treat installing project code like installing hooks.
+Trust a project once and run its workflow normally. Exercise the compiled
+CLI outside the source tree without an ambient dependency install. Change
+an imported helper on a branch. Preview it explicitly, then demonstrate
+that the accepted policy still judges the change. With trust withheld or
+an obsolete module unavailable, inspect the historical record and identify
+which live judgments cannot be made. No parallel evaluator.
+
+**Rewrite replay.** Reproduce the gz5j split, the svrd ruling that created
+lg09 and the changing prerequisites of k2if from atelier-lbf7. Use the same
+protected-base constraints for both trials. Compare explicit links with
+derived blockers and batching. Count record writes, merges, conflicts and
+human interruptions for the replayed subset. Check every genuine blocker
+by name and reason. Separate useful decisions from administrative edits.
+
+**Delivery.** Exercise two claims from disconnected clones, make the
+winner and recovery rule explicit, refuse stale approval after an edit,
+then fix and re-review. Exercise one change contributing to several items.
+Distinguish delivery, each result and an asset's later fitness. Recover
+reasoning from a fresh clone after a squash without relying on private refs.
+
+**Attention.** Present a plan and the Lance question in one trial inbox.
+Show who can act, what waits, why and which version they are judging.
+Open ADE by link. Move a draft pin without committing. Race an agent edit
+with a CLI or UI response. Identify each write target and recheck the
+revision there. Preserve unsaved work. Distinguish direct and relayed
+answers and the limits of local identity (atelier-kmb9). Count interruptions.
+Use real clients on copies and identify any fixture-only interactions.
+
+## After the architecture decision
+
+Keep TypeScript, Effect and Bun. Start with core handling record access,
+identity, queries and operation discovery and invocation. Expose reusable
+Git, delivery, review, guidance and history functions. Put engineering
+choices in the engineering preset to the extent the selected design allows.
+Clients ask for possible actions, recommendations and reasons to wait.
+Execution rechecks the target even after a successful preview.
+
+Use stable identities and typed YAML with Markdown prose. Keep long reviews
+and designs beside the item. Record what was checked, why it convinced
+the reviewer, deliberate omissions and uncertainty. Reference bulky
+evidence. Use Git for sharing and ordinary TypeScript for composition.
+No parallel synchronization service, SQLite cache, schemes or UI language.
+
+Reconcile history against `ts/scripts/history.ts` and `4c777431c` where
+140 of 170 finished items stored `approved`. Compare IDs, endings,
+assignments and outstanding decisions. Test record conversion and reversal
+on copies with open work. Run `bun run typecheck` and relevant `bun test`
+suites in `ts/`, build with `bun run build` on a build host, and run the
+affected Desk, extension and Pi suites. Verify clean setup, stale-head
+refusal, failing checks, self-review refusal and integrated delivery on
+the assembled result. Document which parts remain experimental.
