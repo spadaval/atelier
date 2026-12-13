@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ewfq
 title: Run five case studies with one workflow per item type and one write per transition
-status: in_review
+status: approved
 mission: atelier-ghx8
 labels: []
 priority: medium
