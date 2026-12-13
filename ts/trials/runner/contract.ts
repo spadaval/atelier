@@ -1,7 +1,7 @@
 // Shared trial runner contract coordinated across atelier-u3i8, atelier-19s9,
 // and atelier-ygil. Each trial emits comparable structured outcomes so the
 // human architecture decision (atelier-75lp) rests on the same evidence shape.
-import type { DesignKind } from "../runtime/loader.ts"
+import type { DesignKind, ProjectCodeExecuted, ProjectCodeState } from "../runtime/loader.ts"
 
 export interface TrialMetrics {
   readonly recordWrites: number
@@ -17,6 +17,7 @@ export interface StepTrace {
   readonly checkout: string
   readonly command: string
   readonly ok: boolean
+  readonly outcome?: "ok" | "refused" | "failed"
   readonly summary: string
   readonly reasons?: readonly string[]
 }
@@ -43,10 +44,18 @@ export interface VariantOutcome {
     readonly verdict?: string
     readonly rationale?: string
     readonly policyStatus: string
-    readonly projectCodeExecuted: boolean
+    readonly projectCodeExecuted: ProjectCodeExecuted
+    readonly projectCodeAttempted?: boolean
+    readonly projectCodeState?: ProjectCodeState
     readonly unavailableJudgments?: readonly string[]
   }
-  readonly refusals: readonly { readonly action: string; readonly actor: string; readonly reasons: readonly string[] }[]
+  readonly refusals: readonly {
+    readonly action: string
+    readonly actor: string
+    readonly reasons: readonly string[]
+    readonly passed?: boolean
+    readonly expectedReason?: string
+  }[]
   readonly metrics: TrialMetrics
 }
 
@@ -76,13 +85,19 @@ export function formatTrialReport(report: TrialReport): string {
     lines.push(`--- ${v.design} / ${v.variant} [${v.passed ? "PASS" : "FAIL"}] ---`)
     lines.push(`Policy: ${v.policySource}${v.importedFiles.length ? ` (imports: ${v.importedFiles.join(", ")})` : ""}`)
     for (const s of v.steps) {
-      lines.push(`  [${s.ok ? "ok" : "refused"}] (${s.checkout} as ${s.actor}) ${s.command} -> ${s.summary}`)
+      const badge = s.outcome ?? (s.ok ? "ok" : "refused")
+      lines.push(`  [${badge}] (${s.checkout} as ${s.actor}) ${s.command} -> ${s.summary}`)
       for (const r of s.reasons ?? []) lines.push(`      reason: ${r}`)
     }
     if (v.independentRead) {
       const ir = v.independentRead
+      const codeDetails = [
+        `projectCodeExecuted=${ir.projectCodeExecuted}`,
+        ...(ir.projectCodeAttempted !== undefined ? [`projectCodeAttempted=${ir.projectCodeAttempted}`] : []),
+        ...(ir.projectCodeState ? [`projectCodeState=${ir.projectCodeState}`] : []),
+      ].join(", ")
       lines.push(
-        `  Independent read (${ir.checkout}): stage=${ir.stage}, verdict=${ir.verdict ?? "none"}, commit=${ir.reviewedCommit?.slice(0, 12) ?? "none"}, policy=${ir.policyStatus}, projectCodeExecuted=${ir.projectCodeExecuted}`,
+        `  Independent read (${ir.checkout}): stage=${ir.stage}, verdict=${ir.verdict ?? "none"}, commit=${ir.reviewedCommit?.slice(0, 12) ?? "none"}, policy=${ir.policyStatus}, ${codeDetails}`,
       )
       if (ir.unavailableJudgments?.length) {
         lines.push(`    unavailable live judgments: ${ir.unavailableJudgments.join(", ")}`)

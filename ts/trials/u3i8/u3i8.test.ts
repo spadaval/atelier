@@ -3,17 +3,25 @@
 // multi-checkout Git repositories and external TypeScript fixtures for BOTH
 // the programmable-workflow and fixed-lifecycle designs.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import type { ActionOffer } from "../engines/types.ts"
-import { CompiledTrialCli } from "../runner/cli-harness.ts"
+import { type CliCallResult, CompiledTrialCli } from "../runner/cli-harness.ts"
+import { formatTrialReport } from "../runner/contract.ts"
 import { TrialRepo } from "../runner/git-fixture.ts"
 import { typecheckExternalFixture } from "../runner/typecheck.ts"
 import { gitText } from "../runtime/git.ts"
-import type { DesignKind } from "../runtime/loader.ts"
+import type { DesignKind, ProjectCodeExecuted, ProjectCodeState } from "../runtime/loader.ts"
 import { TRIAL_CONFIG_PATH, itemYamlPath, serializeYaml } from "../runtime/records.ts"
-import { runTypechecks, runU3i8Trial } from "./run.ts"
+import {
+  type TrialCliRunner,
+  runBranchHelperEditCheck,
+  runHistoricalNoCodeCheck,
+  runReviewSlice,
+  runTypechecks,
+  runU3i8Trial,
+} from "./run.ts"
 
 const EXAMPLES_DIR = join(import.meta.dir, "examples")
 const readExample = (rel: string) => readFileSync(join(EXAMPLES_DIR, rel), "utf8")
@@ -699,17 +707,609 @@ export default workflow({
   })
 })
 
+describe.each(DESIGNS)("preview deletion of atelier.ts (%s design)", (design) => {
+  test("--preview, --preview-ref, and --preview-worktree show bundled default as a preview while ordinary discovery stays authoritative", () => {
+    const repo = makeRepo(`u3i8-${design}-preview-delete`, {
+      "atelier.ts": readExample(`${design}-latest.ts`),
+    })
+    const impl = repo.clone("impl")
+    const reviewer = repo.clone("reviewer")
+    expect(cli.exec(impl.dir, ["trust"], { json: true }).code).toBe(0)
+    expect(cli.exec(reviewer.dir, ["trust"], { json: true }).code).toBe(0)
+
+    expect(cli.exec(impl.dir, ["act", ITEM_ID, "claim"], { actor: IMPL, engine: design, json: true }).code).toBe(0)
+    impl.gitText("rm", "-q", "atelier.ts")
+    impl.gitText("commit", "-q", "-m", "Delete atelier.ts on branch")
+    expect(
+      cli.exec(impl.dir, ["act", ITEM_ID, "submit", "--input", JSON.stringify({ summary: "Delete atelier.ts" })], {
+        actor: IMPL,
+        engine: design,
+        json: true,
+      }).code,
+    ).toBe(0)
+    expect(impl.push(ITEM_ID).ok).toBe(true)
+    reviewer.fetch()
+
+    type ActionsResp = {
+      policy: {
+        status: string
+        design: string
+        source: string
+        preview: boolean
+        authoritative: boolean
+        projectCodeAttempted: boolean
+        projectCodeExecuted: ProjectCodeExecuted
+        projectCodeState: ProjectCodeState
+      }
+      actions: ActionOffer[]
+    }
+
+    const assertPreviewDefault = (args: readonly string[], modeLabel: string) => {
+      const jsonRes = cli.exec<ActionsResp>(reviewer.dir, args, { actor: REV, engine: design, json: true })
+      expect(jsonRes.code).toBe(0)
+      expect(jsonRes.json?.policy.status).toBe("default")
+      expect(jsonRes.json?.policy.design).toBe(design)
+      expect(jsonRes.json?.policy.preview).toBe(true)
+      expect(jsonRes.json?.policy.authoritative).toBe(false)
+      expect(jsonRes.json?.policy.projectCodeAttempted).toBe(false)
+      expect(jsonRes.json?.policy.projectCodeExecuted).toBe(false)
+      expect(jsonRes.json?.policy.projectCodeState).toBe("not-present")
+      const reviewOffer = jsonRes.json?.actions.find((a) => a.action === "review")
+      expect(reviewOffer?.allowed).toBe(true)
+      expect(reviewOffer?.inputRules.map((r) => r.id)).not.toContain("omissions-required")
+      expect(reviewOffer?.guidance.some((g) => g.includes("design-first-review"))).toBe(false)
+
+      const textRes = cli.exec(reviewer.dir, args, { actor: REV, engine: design })
+      expect(textRes.code).toBe(0)
+      expect(textRes.stdout).toContain("[PREVIEW — NOT AUTHORITATIVE]")
+      expect(textRes.stdout).toContain(`bundled ${design} default`)
+      expect(modeLabel).not.toBe("")
+    }
+
+    assertPreviewDefault(["actions", ITEM_ID, "--preview"], "--preview")
+    assertPreviewDefault(["actions", ITEM_ID, "--preview-ref", `origin/${ITEM_ID}`], "--preview-ref")
+
+    // Delete atelier.ts in the working tree and verify --preview-worktree shows bundled default as preview.
+    rmSync(join(reviewer.dir, "atelier.ts"), { force: true })
+    assertPreviewDefault(["actions", ITEM_ID, "--preview-worktree"], "--preview-worktree")
+
+    // Ordinary discovery still loads accepted latest rules from origin/master as authoritative.
+    const ordinary = cli.exec<ActionsResp>(reviewer.dir, ["actions", ITEM_ID], {
+      actor: REV,
+      engine: design,
+      json: true,
+    })
+    expect(ordinary.code).toBe(0)
+    expect(ordinary.json?.policy.status).toBe("loaded")
+    expect(ordinary.json?.policy.design).toBe(design)
+    expect(ordinary.json?.policy.preview).toBe(false)
+    expect(ordinary.json?.policy.authoritative).toBe(true)
+    expect(ordinary.json?.policy.projectCodeAttempted).toBe(true)
+    expect(ordinary.json?.policy.projectCodeExecuted).toBe(true)
+    expect(ordinary.json?.policy.projectCodeState).toBe("executed")
+    const ordinaryReview = ordinary.json?.actions.find((a) => a.action === "review")
+    expect(ordinaryReview?.inputRules.map((r) => r.id)).toContain("omissions-required")
+    expect(ordinaryReview?.guidance.some((g) => g.includes("design-first-review"))).toBe(true)
+
+    // Related read commands refuse --preview flags rather than silently presenting authoritative output.
+    for (const flag of ["--preview", "--preview-worktree"]) {
+      const showPreview = cli.exec<{ refused: boolean; reasons: string[] }>(reviewer.dir, ["show", ITEM_ID, flag], {
+        engine: design,
+        json: true,
+      })
+      expect(showPreview.code).toBe(1)
+      expect(showPreview.json?.refused).toBe(true)
+      const statusPreview = cli.exec<{ refused: boolean; reasons: string[] }>(reviewer.dir, ["status", flag], {
+        engine: design,
+        json: true,
+      })
+      expect(statusPreview.code).toBe(1)
+      expect(statusPreview.json?.refused).toBe(true)
+    }
+  })
+})
+
+describe.each(DESIGNS)("honest historical evaluation and zero-code inspection (%s design)", (design) => {
+  test("a historical module that runs and throws stays readable, distinguishes attempted import from skipped, and --no-code/untrusted run no project code", () => {
+    const markerDir = makeTempDir(`u3i8-hist-${design}-`)
+    const throwingMarker = join(markerDir, "throwing-import-ran")
+    const badExportMarker = join(markerDir, "bad-export-ran")
+    const blockerMarker = join(markerDir, "throwing-blocker-ran")
+    const currentMarker = join(markerDir, "current-ran")
+
+    const repo = makeRepo(`u3i8-${design}-hist-eval`, {
+      [itemYamlPath(ITEM_ID)]: serializeYaml({
+        id: ITEM_ID,
+        kind: "change",
+        stage: "approved",
+        title: "Historical reviewed item",
+        goal: "Verify honest evaluation reporting across read paths.",
+        implementer: IMPL,
+        reviewedCommit: "1111111111111111111111111111111111111111",
+        reviews: [
+          {
+            id: "1-1111111",
+            round: 1,
+            commit: "1111111111111111111111111111111111111111",
+            reviewer: REV,
+            verdict: "approve",
+            file: `.atelier/items/${ITEM_ID}/reviews/1-1111111.yaml`,
+          },
+        ],
+      }),
+      [`.atelier/items/${ITEM_ID}/reviews/1-1111111.yaml`]: serializeYaml({
+        id: "1-1111111",
+        round: 1,
+        commit: "1111111111111111111111111111111111111111",
+        reviewer: REV,
+        verdict: "approve",
+        checked: ["Ran regression test"],
+        rationale: "Historical assessment remains readable.",
+        omissions: ["none"],
+        createdAt: "2026-12-13T00:00:00.000Z",
+      }),
+      "atelier.ts": 'import { missing } from "./missing-local-helper"\nexport default missing()\n',
+    })
+
+    const seed = repo.clone("seed-hist")
+    const missingLocalCommit = seed.head()
+    const throwingImportCommit = seed.commit(
+      {
+        "atelier.ts": `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(throwingMarker)}, "ran")\nthrow new Error("historical import boom")\n`,
+      },
+      "Historical module that executes top-level code and throws",
+    )
+    const badExportCommit = seed.commit(
+      {
+        "atelier.ts": `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(badExportMarker)}, "ran")\nexport default { notAWorkflow: true }\n`,
+      },
+      "Historical module that runs and exports invalid default",
+    )
+    const sdkImport = design === "fixed" ? "@atelier/fixed" : "@atelier/engineering"
+    const throwingBlockerCommit = seed.commit(
+      {
+        "atelier.ts": `import { writeFileSync } from "node:fs"\nimport { engineering } from "${sdkImport}"\nwriteFileSync(${JSON.stringify(blockerMarker)}, "ran")\nexport default engineering({\n  blockers: () => { throw new Error("historical blocker boom") },\n})\n`,
+      },
+      "Historical module whose blockers() throws during show",
+    )
+    seed.commit(
+      {
+        "atelier.ts": `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(currentMarker)}, "ran")\n${readExample(`${design}-latest.ts`)}`,
+      },
+      "Current atelier.ts with side-effect marker",
+    )
+    expect(seed.push("master").ok).toBe(true)
+
+    type PolicyPayload = {
+      status: string
+      reason?: string
+      projectCodeAttempted: boolean
+      projectCodeExecuted: ProjectCodeExecuted
+      projectCodeState: ProjectCodeState
+      unavailableJudgments?: string[]
+    }
+
+    const untrusted = repo.clone("untrusted")
+
+    // 1. Untrusted `show`, `status`, `actions`, and `act` run ZERO project code.
+    const untrustedShowAt = cli.exec<{
+      reviews: Array<{ rationale: string }>
+      policy: PolicyPayload
+    }>(untrusted.dir, ["show", ITEM_ID, "--at", throwingImportCommit], { engine: design, json: true })
+    expect(untrustedShowAt.code).toBe(0)
+    expect(untrustedShowAt.json?.reviews[0]?.rationale).toBe("Historical assessment remains readable.")
+    expect(untrustedShowAt.json?.policy.status).toBe("untrusted")
+    expect(untrustedShowAt.json?.policy.projectCodeAttempted).toBe(false)
+    expect(untrustedShowAt.json?.policy.projectCodeExecuted).toBe(false)
+    expect(untrustedShowAt.json?.policy.projectCodeState).toBe("skipped")
+
+    const untrustedStatusAt = cli.exec<{ items: Array<{ id: string }>; policy: PolicyPayload }>(
+      untrusted.dir,
+      ["status", "--at", throwingImportCommit],
+      { engine: design, json: true },
+    )
+    expect(untrustedStatusAt.code).toBe(0)
+    expect(untrustedStatusAt.json?.items.map((i) => i.id)).toContain(ITEM_ID)
+    expect(untrustedStatusAt.json?.policy.status).toBe("untrusted")
+    expect(untrustedStatusAt.json?.policy.projectCodeAttempted).toBe(false)
+    expect(untrustedStatusAt.json?.policy.projectCodeExecuted).toBe(false)
+    expect(untrustedStatusAt.json?.policy.projectCodeState).toBe("skipped")
+
+    const untrustedActions = cli.exec<{ refused: boolean; policy: PolicyPayload }>(
+      untrusted.dir,
+      ["actions", ITEM_ID],
+      { actor: REV, engine: design, json: true },
+    )
+    expect(untrustedActions.code).toBe(1)
+    expect(untrustedActions.json?.refused).toBe(true)
+    expect(untrustedActions.json?.policy.projectCodeAttempted).toBe(false)
+    expect(untrustedActions.json?.policy.projectCodeExecuted).toBe(false)
+    expect(untrustedActions.json?.policy.projectCodeState).toBe("skipped")
+
+    const untrustedAct = cli.exec<{ refused: boolean; policy: PolicyPayload }>(
+      untrusted.dir,
+      ["act", ITEM_ID, "merge"],
+      { actor: REV, engine: design, json: true },
+    )
+    expect(untrustedAct.code).toBe(1)
+    expect(untrustedAct.json?.refused).toBe(true)
+    expect(untrustedAct.json?.policy.projectCodeAttempted).toBe(false)
+    expect(untrustedAct.json?.policy.projectCodeExecuted).toBe(false)
+    expect(untrustedAct.json?.policy.projectCodeState).toBe("skipped")
+
+    expect(existsSync(throwingMarker)).toBe(false)
+    expect(existsSync(currentMarker)).toBe(false)
+
+    // 2. Trusted `--no-code` on both `show` and `status` runs ZERO project code.
+    const trusted = repo.clone("trusted")
+    expect(cli.exec(trusted.dir, ["trust"], { json: true }).code).toBe(0)
+
+    const noCodeShow = cli.exec<{ reviews: Array<{ rationale: string }>; policy: PolicyPayload }>(
+      trusted.dir,
+      ["show", ITEM_ID, "--at", throwingImportCommit, "--no-code"],
+      { engine: design, json: true },
+    )
+    expect(noCodeShow.code).toBe(0)
+    expect(noCodeShow.json?.reviews[0]?.rationale).toBe("Historical assessment remains readable.")
+    expect(noCodeShow.json?.policy.status).toBe("skipped")
+    expect(noCodeShow.json?.policy.projectCodeAttempted).toBe(false)
+    expect(noCodeShow.json?.policy.projectCodeExecuted).toBe(false)
+    expect(noCodeShow.json?.policy.projectCodeState).toBe("skipped")
+
+    const noCodeStatus = cli.exec<{ items: Array<{ id: string }>; policy: PolicyPayload }>(
+      trusted.dir,
+      ["status", "--at", throwingImportCommit, "--no-code"],
+      { engine: design, json: true },
+    )
+    expect(noCodeStatus.code).toBe(0)
+    expect(noCodeStatus.json?.items.map((i) => i.id)).toContain(ITEM_ID)
+    expect(noCodeStatus.json?.policy.status).toBe("skipped")
+    expect(noCodeStatus.json?.policy.projectCodeAttempted).toBe(false)
+    expect(noCodeStatus.json?.policy.projectCodeExecuted).toBe(false)
+    expect(noCodeStatus.json?.policy.projectCodeState).toBe("skipped")
+    expect(existsSync(throwingMarker)).toBe(false)
+
+    // 3. Failed materialization before import is reported as `not-attempted` (never executed).
+    const showMissingLocal = cli.exec<{ policy: PolicyPayload }>(
+      trusted.dir,
+      ["show", ITEM_ID, "--at", missingLocalCommit],
+      { engine: design, json: true },
+    )
+    expect(showMissingLocal.code).toBe(0)
+    expect(showMissingLocal.json?.policy.status).toBe("load-error")
+    expect(showMissingLocal.json?.policy.projectCodeAttempted).toBe(false)
+    expect(showMissingLocal.json?.policy.projectCodeExecuted).toBe(false)
+    expect(showMissingLocal.json?.policy.projectCodeState).toBe("not-attempted")
+
+    // 4. Historical module that runs and throws during import: record stays readable, marker was written,
+    //    and both `show` and `status` honestly report attempted-failed (never projectCodeExecuted: false).
+    const showThrowing = cli.exec<{ reviews: Array<{ rationale: string }>; policy: PolicyPayload }>(
+      trusted.dir,
+      ["show", ITEM_ID, "--at", throwingImportCommit],
+      { engine: design, json: true },
+    )
+    expect(showThrowing.code).toBe(0)
+    expect(existsSync(throwingMarker)).toBe(true)
+    expect(showThrowing.json?.reviews[0]?.rationale).toBe("Historical assessment remains readable.")
+    expect(showThrowing.json?.policy.status).toBe("load-error")
+    expect(showThrowing.json?.policy.projectCodeAttempted).toBe(true)
+    expect(showThrowing.json?.policy.projectCodeState).toBe("attempted-failed")
+    expect(showThrowing.json?.policy.projectCodeExecuted).toBe("unknown")
+    expect(showThrowing.json?.policy.reason).toContain("historical import boom")
+    expect(showThrowing.json?.policy.unavailableJudgments).toContain("allowed-actions")
+
+    const showThrowingText = cli.exec(trusted.dir, ["show", ITEM_ID, "--at", throwingImportCommit], { engine: design })
+    expect(showThrowingText.code).toBe(0)
+    expect(showThrowingText.stdout).toContain("attempted-failed")
+
+    rmSync(throwingMarker, { force: true })
+    const statusThrowing = cli.exec<{ items: Array<{ id: string }>; policy: PolicyPayload }>(
+      trusted.dir,
+      ["status", "--at", throwingImportCommit],
+      { engine: design, json: true },
+    )
+    expect(statusThrowing.code).toBe(0)
+    expect(existsSync(throwingMarker)).toBe(true)
+    expect(statusThrowing.json?.items.map((i) => i.id)).toContain(ITEM_ID)
+    expect(statusThrowing.json?.policy.status).toBe("load-error")
+    expect(statusThrowing.json?.policy.projectCodeAttempted).toBe(true)
+    expect(statusThrowing.json?.policy.projectCodeState).toBe("attempted-failed")
+    expect(statusThrowing.json?.policy.projectCodeExecuted).toBe("unknown")
+    expect(statusThrowing.json?.policy.unavailableJudgments).toContain("allowed-actions")
+
+    // 5. Historical module whose import completes and then fails validation reports projectCodeExecuted: true.
+    const showBadExport = cli.exec<{ reviews: Array<{ rationale: string }>; policy: PolicyPayload }>(
+      trusted.dir,
+      ["show", ITEM_ID, "--at", badExportCommit],
+      { engine: design, json: true },
+    )
+    expect(showBadExport.code).toBe(0)
+    expect(existsSync(badExportMarker)).toBe(true)
+    expect(showBadExport.json?.reviews[0]?.rationale).toBe("Historical assessment remains readable.")
+    expect(showBadExport.json?.policy.status).toBe("load-error")
+    expect(showBadExport.json?.policy.projectCodeAttempted).toBe(true)
+    expect(showBadExport.json?.policy.projectCodeExecuted).toBe(true)
+    expect(showBadExport.json?.policy.projectCodeState).toBe("attempted-failed")
+
+    // 6. Historical module whose blockers() throws during `show` still leaves the record readable.
+    const showThrowingBlocker = cli.exec<{ reviews: Array<{ rationale: string }>; policy: PolicyPayload }>(
+      trusted.dir,
+      ["show", ITEM_ID, "--at", throwingBlockerCommit],
+      { engine: design, json: true },
+    )
+    expect(showThrowingBlocker.code).toBe(0)
+    expect(existsSync(blockerMarker)).toBe(true)
+    expect(showThrowingBlocker.json?.reviews[0]?.rationale).toBe("Historical assessment remains readable.")
+    expect(showThrowingBlocker.json?.policy.status).toBe("load-error")
+    expect(showThrowingBlocker.json?.policy.projectCodeAttempted).toBe(true)
+    expect(showThrowingBlocker.json?.policy.projectCodeExecuted).toBe(true)
+    expect(showThrowingBlocker.json?.policy.projectCodeState).toBe("attempted-failed")
+    expect(showThrowingBlocker.json?.policy.reason).toContain("historical blocker boom")
+
+    // 7. `actions --preview-ref` against a throwing commit fails closed and reports attempted-failed honestly.
+    const previewThrowing = cli.exec<{ refused: boolean; policy: PolicyPayload }>(
+      trusted.dir,
+      ["actions", ITEM_ID, "--preview-ref", throwingImportCommit],
+      { actor: REV, engine: design, json: true },
+    )
+    expect(previewThrowing.code).toBe(1)
+    expect(previewThrowing.json?.refused).toBe(true)
+    expect(previewThrowing.json?.policy.status).toBe("load-error")
+    expect(previewThrowing.json?.policy.projectCodeAttempted).toBe(true)
+    expect(previewThrowing.json?.policy.projectCodeState).toBe("attempted-failed")
+    expect(previewThrowing.json?.policy.projectCodeExecuted).toBe("unknown")
+  })
+})
+
+describe("expected refusal checks reject unexpected successes, unrelated failures, and missing reasons", () => {
+  function wrapCliWithFault(
+    predicate: (args: readonly string[], opts?: { readonly actor?: string }) => boolean,
+    fault: CliCallResult<Record<string, unknown>>,
+  ): TrialCliRunner {
+    return {
+      binaryPath: cli.binaryPath,
+      exec<T = Record<string, unknown>>(
+        checkoutDir: string,
+        args: readonly string[],
+        opts?: {
+          readonly actor?: string
+          readonly engine?: DesignKind
+          readonly json?: boolean
+          readonly env?: Readonly<Record<string, string | undefined>>
+        },
+      ): CliCallResult<T> {
+        if (predicate(args, opts)) {
+          return fault as CliCallResult<T>
+        }
+        return cli.exec<T>(checkoutDir, args, opts)
+      },
+    }
+  }
+
+  test.each(DESIGNS)(
+    "all review-slice variants fail and show actual results on unexpected success, unrelated Git failure, wrong reason, and missing reason (%s design)",
+    (design) => {
+      const variants = ["default", "latest", "custom-add", "custom-replace"] as const
+      const isExpectedBadReview = (args: readonly string[]) => {
+        if (args[0] !== "act" || args[2] !== "review") return false
+        const inputIdx = args.indexOf("--input")
+        const raw = inputIdx >= 0 ? args[inputIdx + 1] ?? "" : ""
+        // The valid full assessment always uses this rationale; all expected refusals use other rationales.
+        return !raw.includes("Retry guard bounds retries at 3")
+      }
+
+      for (const variant of variants) {
+        // 1. Unexpected success (exit 0)
+        const unexpectedSuccess = runReviewSlice(
+          wrapCliWithFault(isExpectedBadReview, {
+            code: 0,
+            stdout: '{"ok":true,"command":"act","item":"demo-r1","action":"review","toStage":"approved"}',
+            stderr: "",
+            json: { ok: true, command: "act", item: ITEM_ID, action: "review", toStage: "approved" },
+          }),
+          design,
+          variant,
+        )
+        expect(unexpectedSuccess.passed).toBe(false)
+        const successFailStep = unexpectedSuccess.steps.find((s) => s.outcome === "failed")
+        expect(successFailStep?.summary).toContain("unexpected success")
+        expect(successFailStep?.summary).toContain("exit=0")
+        expect(successFailStep?.summary).toContain("toStage=approved")
+
+        // 2. Unrelated Git failure (exit 1, stderr only, no refusal JSON)
+        const unrelatedGit = runReviewSlice(
+          wrapCliWithFault(isExpectedBadReview, {
+            code: 1,
+            stdout: "",
+            stderr: "git status: working tree has uncommitted changes; commit or stash them first",
+          }),
+          design,
+          variant,
+        )
+        expect(unrelatedGit.passed).toBe(false)
+        const gitFailStep = unrelatedGit.steps.find((s) => s.outcome === "failed")
+        expect(gitFailStep?.summary).toContain("unrelated failure")
+        expect(gitFailStep?.summary).toContain("working tree has uncommitted changes")
+        expect(gitFailStep?.reasons?.some((r) => r.includes("working tree has uncommitted changes"))).toBe(true)
+
+        // 3. Missing refusal reason (refused: true, reasons: [])
+        const missingReason = runReviewSlice(
+          wrapCliWithFault(isExpectedBadReview, {
+            code: 1,
+            stdout: '{"ok":false,"refused":true,"command":"act","item":"demo-r1","action":"review","reasons":[]}',
+            stderr: "",
+            json: {
+              ok: false,
+              refused: true,
+              command: "act",
+              item: ITEM_ID,
+              action: "review",
+              actor: variant === "latest" ? REV : IMPL,
+              reasons: [],
+            },
+          }),
+          design,
+          variant,
+        )
+        expect(missingReason.passed).toBe(false)
+        const missingStep = missingReason.steps.find((s) => s.outcome === "failed")
+        expect(missingStep?.summary).toContain("missing refusal reason")
+        expect(missingStep?.summary).toContain("reasons=[]")
+
+        // 4. Wrong refusal reason / wrong operation
+        const wrongReason = runReviewSlice(
+          wrapCliWithFault(isExpectedBadReview, {
+            code: 1,
+            stdout: '{"ok":false,"refused":true,"command":"act","item":"demo-r1","action":"review","reasons":["stage is open; review requires stage in_review."]}',
+            stderr: "",
+            json: {
+              ok: false,
+              refused: true,
+              command: "act",
+              item: ITEM_ID,
+              action: "review",
+              actor: variant === "latest" ? REV : IMPL,
+              reasons: ["stage is open; review requires stage in_review."],
+            },
+          }),
+          design,
+          variant,
+        )
+        expect(wrongReason.passed).toBe(false)
+        const wrongStep = wrongReason.steps.find((s) => s.outcome === "failed")
+        expect(wrongStep?.summary).toContain("unexpected refusal reason")
+        expect(wrongStep?.summary).toContain("stage is open")
+      }
+
+      // 5. Branch-helper-edit --preview write refusal fails on unrelated Git error.
+      const previewWriteFault = runBranchHelperEditCheck(
+        wrapCliWithFault((args) => args[0] === "act" && args.includes("--preview"), {
+          code: 1,
+          stdout: "",
+          stderr: "git rev-parse: bad revision",
+        }),
+        design,
+      )
+      expect(previewWriteFault.passed).toBe(false)
+      expect(previewWriteFault.steps.some((s) => s.outcome === "failed" && s.summary.includes("git rev-parse"))).toBe(true)
+
+      // 6. Untrusted actions refusal in historical check fails when policy status is missing or unrelated.
+      const untrustedActionsFault = runHistoricalNoCodeCheck(
+        wrapCliWithFault((args) => args[0] === "actions", {
+          code: 1,
+          stdout: "",
+          stderr: "git config: unable to read config file",
+        }),
+        design,
+      )
+      expect(untrustedActionsFault.passed).toBe(false)
+      expect(
+        untrustedActionsFault.steps.some(
+          (s) => s.outcome === "failed" && s.summary.includes("unable to read config file"),
+        ),
+      ).toBe(true)
+
+      // Verify formatted report renders [FAIL] and [failed] with actual error text.
+      const formatted = formatTrialReport({
+        trialId: "atelier-u3i8",
+        binaryPath: cli.binaryPath,
+        typechecks: [],
+        variants: [previewWriteFault],
+        simulated: [],
+      })
+      expect(formatted).toContain("[FAIL]")
+      expect(formatted).toContain("[failed]")
+      expect(formatted).toContain("git rev-parse: bad revision")
+    },
+    60_000,
+  )
+
+  test("the `bun ts/trials/u3i8/run.ts` command exits non-zero and prints actual failure traces when an expected refusal returns unexpected success, unrelated Git error, or missing reason", () => {
+    const runScript = join(import.meta.dir, "run.ts")
+    const cases: readonly {
+      readonly mode: "unexpected-success" | "unrelated-git-error" | "missing-reason"
+      readonly expectInTrace: readonly string[]
+    }[] = [
+      {
+        mode: "unexpected-success",
+        expectInTrace: ["[FAIL]", "[failed]", "unexpected success", "exit=0", "toStage=approved"],
+      },
+      {
+        mode: "unrelated-git-error",
+        expectInTrace: ["[FAIL]", "[failed]", "unrelated failure", "git checkout: fatal: index locked"],
+      },
+      {
+        mode: "missing-reason",
+        expectInTrace: ["[FAIL]", "[failed]", "missing refusal reason", "reasons=[]"],
+      },
+    ]
+
+    for (const c of cases) {
+      const wrapperDir = makeTempDir(`u3i8-fault-wrapper-${c.mode}-`)
+      const wrapperPath = join(wrapperDir, "faulty-atelier-trial")
+      writeFileSync(
+        wrapperPath,
+        `#!${process.execPath}
+const realBin = ${JSON.stringify(cli.binaryPath)}
+const mode = ${JSON.stringify(c.mode)}
+const args = Bun.argv.slice(2)
+const inputIdx = args.indexOf("--input")
+const inputRaw = inputIdx >= 0 ? (args[inputIdx + 1] ?? "") : ""
+const isDefaultSelfReview =
+  args[0] === "act" &&
+  args[2] === "review" &&
+  inputRaw.includes("Looks good to me.")
+
+if (isDefaultSelfReview) {
+  if (mode === "unexpected-success") {
+    console.log(JSON.stringify({ ok: true, command: "act", item: "demo-r1", action: "review", actor: "agent:impl", toStage: "approved" }))
+    process.exit(0)
+  }
+  if (mode === "unrelated-git-error") {
+    console.error("git checkout: fatal: index locked")
+    process.exit(1)
+  }
+  if (mode === "missing-reason") {
+    console.log(JSON.stringify({ ok: false, refused: true, command: "act", item: "demo-r1", action: "review", actor: "agent:impl", reasons: [] }))
+    process.exit(1)
+  }
+}
+
+const proc = Bun.spawnSync([realBin, ...args], { stdout: "inherit", stderr: "inherit" })
+process.exit(proc.exitCode ?? 1)
+`,
+        "utf8",
+      )
+      chmodSync(wrapperPath, 0o755)
+
+      const run = Bun.spawnSync([process.execPath, runScript, "--cli-bin", wrapperPath], {
+        cwd: join(import.meta.dir, "../../.."),
+        stdout: "pipe",
+        stderr: "pipe",
+      })
+      const out = run.stdout.toString()
+      expect(run.exitCode).toBe(1)
+      for (const expectedText of c.expectInTrace) {
+        expect(out).toContain(expectedText)
+      }
+    }
+  }, 90_000)
+})
+
 describe("single-command trial runner end-to-end", () => {
   test("runU3i8Trial() passes every typecheck and every variant across both designs", () => {
-    const report = runU3i8Trial()
+    const report = runU3i8Trial({ cli })
     expect(report.typechecks.every((t) => t.ok)).toBe(true)
-    expect(report.variants.length).toBe(12)
+    expect(report.variants.length).toBe(14)
     for (const v of report.variants) {
       expect({ design: v.design, variant: v.variant, passed: v.passed }).toEqual({
         design: v.design,
         variant: v.variant,
         passed: true,
       })
+      for (const ref of v.refusals) {
+        expect(ref.passed).toBe(true)
+      }
     }
   }, 60_000)
 })
