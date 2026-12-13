@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ze6x
 title: Run an ordered batch of individual transitions and keep successful work when one is refused
-status: in_review
+status: approved
 mission: atelier-ghx8
 labels: []
 priority: medium
