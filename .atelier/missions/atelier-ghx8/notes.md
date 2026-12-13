@@ -107,3 +107,13 @@ Both engines refuse subsequent code edits and accept record-only edits.
 The second review found that reverification could also publish pending
 code. The lead fixed that condition, including a move into the records
 directory. Both the offer and the attempted action now refuse it.
+
+## Redesign before delivery
+
+Sumeet clarified that programmability is settled. He wants to judge the API
+and where project policy ends. The first examples made authors learn bespoke
+override rules and write storage code. In atelier-ewfq, try one workflow per
+item type and one target per transition across Kiln, journal, construction,
+localization and film. Other items are readable. Sequence changes and derive
+freshness. Keep the original comparison available. This iteration stays
+inside the trial at atelier-75lp. Delivery still needs Sumeet's decision.
