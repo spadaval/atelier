@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-u3i8
 title: Try a real Atelier review through a project workflow and a fixed lifecycle
-status: in_review
+status: approved
 mission: atelier-ghx8
 labels: []
 priority: medium
