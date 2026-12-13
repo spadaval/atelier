@@ -126,3 +126,9 @@ completed despite a blocked sibling, and the parent stayed open. A missing
 blocker incorrectly allowed completion. Keep this experiment and fix the
 missing dependency in atelier-ze6x. Each operation rechecks the current
 item and can succeed or fail independently.
+
+The independent Sol review of the merged examples found ambiguous ship
+identities and self-declared structural replies. The lead reproduced both
+and found an analogous pair of translations. Fix those project rules and
+the unlinked delivery test in atelier-9ej1. Keep the runtime independent
+of these domains.
