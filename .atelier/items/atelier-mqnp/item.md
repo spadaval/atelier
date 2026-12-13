@@ -65,3 +65,16 @@ Reworked the five `ts/trials/ewfq` examples, helpers, runner, tests, and walkthr
 - `cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json` — PASS.
 - `cd ts && bun test trials/ewfq/` — PASS (`32 pass, 0 fail`, `465 expect()` calls across `domains.test.ts` and `ewfq.test.ts`).
 - Reproduced all three documented walkthrough edits in `README.md` (Journal `atLeastReports(2)`, Film `extendWorkflow(shot, ... takePassedQc)`, Construction `requestForInformation({ specialists })`); each passed example typecheck and printed the documented outcome, then reverted cleanly.
+
+### Lead check
+
+The lead took over to fix the short documentation condition directly.
+The three commands ran together from the root. Both typechecks and all
+32 tests passed. The lead also checked the local links. Against the original
+trial, all 100 existing actions retained their actor, target, outcome, status
+change and isolation. The new scenario also rejects a specialist claiming
+a different discipline.
+
+### Responses
+
+- 1-tjmu.1: fixed in a220a1ea5602ba33dbb2666cd5fa1eb9d6222f81
