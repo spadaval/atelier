@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ze6x
 title: Run an ordered batch of individual transitions and keep successful work when one is refused
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad998a2b0-4d04-49ca-9c29-6dc72cd69537%3Adelegate-task%3A9fc16f59-af7b-4ce0-873b-c8b6cc306554
 ready: null
 trivial: null
 caused_by: null
