@@ -6,11 +6,11 @@
 //   refused/stale actions, Drydock linked asset vs project-defined ship, grouped delivery)
 //   and the full Attention trial (real Atelier Desk + compiled CLI + disposable Kiln ADE
 //   + Git-only agent recovery without ADE).
-import { describe, expect, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { Fixture } from "../../packages/core/test/fixture.ts"
-import { runCli } from "../cli/main.ts"
+import { CompiledTrialCli } from "../runner/cli-harness.ts"
 import { TrialRepo } from "../runner/git-fixture.ts"
 import { typecheckExternalFixture } from "../runner/typecheck.ts"
 import { readFileAt } from "../runtime/git.ts"
@@ -30,15 +30,6 @@ import {
 import { formatYgilReport, runAllExternalTypechecks, runYgilTrial } from "./run.ts"
 
 const readExample = (rel: string) => readFileSync(join(import.meta.dir, "examples", rel), "utf8")
-
-async function cliJson<T = Record<string, unknown>>(
-  repoDir: string,
-  args: readonly string[],
-  actor = "agent:test",
-): Promise<{ readonly code: number; readonly json: T }> {
-  const res = await runCli([...args, "--repo", repoDir, "--actor", actor, "--json"], {})
-  return { code: res.code, json: JSON.parse(res.out) as T }
-}
 
 describe("external fixture typechecking for all six projects", () => {
   test(
@@ -119,7 +110,29 @@ describe("disposable Kiln ADE URL codec", () => {
 })
 
 describe("round-1 finding regressions (freshness, maker-kit audit, film takes, independent plan recovery)", () => {
-  test("Finding 1: linked decisions see accepted-base edits cross-branch in both discovery and execution (Drydock & Localization)", async () => {
+  let cli: CompiledTrialCli
+
+  beforeAll(() => {
+    cli = CompiledTrialCli.build()
+  })
+
+  afterAll(() => {
+    cli.dispose()
+  })
+
+  function cliJson<T = Record<string, unknown>>(
+    repoDir: string,
+    args: readonly string[],
+    actor = "agent:test",
+  ): { readonly code: number; readonly json: T } {
+    const res = cli.exec<T>(repoDir, args, { actor, json: true })
+    if (!res.json) {
+      throw new Error(`Expected JSON output for ${args.join(" ")}, got code=${res.code} stdout=${res.stdout} stderr=${res.stderr}`)
+    }
+    return { code: res.code, json: res.json }
+  }
+
+  test("Finding 1: linked decisions see accepted-base edits cross-branch in both discovery and execution (Drydock & Localization)", () => {
     const simV1 = buildSimCheckerResult({
       target: "lance",
       blueprintPath: "src/ships/fleet/lance.ts",
@@ -168,10 +181,10 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
     try {
       const owner = drydockRepo.clone("owner")
       const coder = drydockRepo.clone("coder")
-      await cliJson(owner.dir, ["trust"])
+      cliJson(owner.dir, ["trust"])
 
       // Decide and push `lance-cooling` at V1 on its own branch
-      const dec1 = await cliJson(
+      const dec1 = cliJson(
         owner.dir,
         [
           "act",
@@ -197,7 +210,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       owner.fetch()
 
       // Without merging or deleting `lance-cooling`, BOTH discovery and execution see stale V1 against accepted V2!
-      const disc = await cliJson<{
+      const disc = cliJson<{
         readonly readSources?: { readonly decisionRecord: string; readonly acceptedBaseFiles: string }
         readonly actions: readonly { readonly action: string; readonly allowed: boolean; readonly reasons: readonly string[]; readonly guidance: readonly string[] }[]
       }>(owner.dir, ["actions", "lance-cooling"], "design-owner:sumeet")
@@ -211,7 +224,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       expect(decideGuidance.some((g) => g.includes(simV2.shipDigest))).toBe(true)
       expect(decideGuidance.some((g) => g.startsWith("Subject source: accepted-base @ "))).toBe(true)
 
-      const verifyExec = await cliJson<{ readonly ok: boolean; readonly reasons: readonly string[] }>(
+      const verifyExec = cliJson<{ readonly ok: boolean; readonly reasons: readonly string[] }>(
         owner.dir,
         ["act", "lance-cooling", "verify"],
         "agent:shipwright",
@@ -221,7 +234,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
 
       // Historical inspection (`--at <v1DecisionCommit>`) stays pinned to the requested revision!
       const v1DecisionCommit = owner.gitText("rev-parse", "lance-cooling")
-      const histDisc = await cliJson<{
+      const histDisc = cliJson<{
         readonly readSources?: { readonly acceptedBaseFiles: string }
         readonly actions: readonly { readonly action: string; readonly allowed: boolean }[]
       }>(owner.dir, ["actions", "lance-cooling", "--at", v1DecisionCommit], "design-owner:sumeet")
@@ -230,7 +243,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       expect(histDisc.json.actions.find((a) => a.action === "verify")?.allowed).toBe(true)
 
       // New V2 judgment pushed on `lance-cooling` becomes visible to the next actor (`coder`) after fetch!
-      const dec2 = await cliJson(
+      const dec2 = cliJson(
         owner.dir,
         [
           "act",
@@ -243,9 +256,9 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       )
       expect(dec2.code).toBe(0)
       owner.push("lance-cooling")
-      await cliJson(coder.dir, ["trust"])
+      cliJson(coder.dir, ["trust"])
       coder.fetch()
-      const nextActorDisc = await cliJson<{
+      const nextActorDisc = cliJson<{
         readonly actions: readonly { readonly action: string; readonly allowed: boolean }[]
       }>(coder.dir, ["actions", "lance-cooling"], "agent:next")
       expect(nextActorDisc.code).toBe(0)
@@ -276,8 +289,8 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
     try {
       const reviewer = l10nRepo.clone("reviewer")
       const writer = l10nRepo.clone("writer")
-      await cliJson(reviewer.dir, ["trust"])
-      const initial = await cliJson<{ readonly actions: readonly { readonly action: string; readonly guidance: readonly string[] }[] }>(
+      cliJson(reviewer.dir, ["trust"])
+      const initial = cliJson<{ readonly actions: readonly { readonly action: string; readonly guidance: readonly string[] }[] }>(
         reviewer.dir,
         ["actions", "tr-checkout-fr"],
         "reviewer:fr-FR",
@@ -287,7 +300,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
           .find((a) => a.action === "decide")
           ?.guidance.find((g) => g.startsWith("Current subject revision: "))
           ?.replace("Current subject revision: ", "") ?? ""
-      const dec = await cliJson(
+      const dec = cliJson(
         reviewer.dir,
         ["act", "tr-checkout-fr", "decide", "--input", JSON.stringify({ revision: rev1, choice: "approve", rationale: "ok" })],
         "reviewer:fr-FR",
@@ -299,20 +312,20 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       writer.push("master")
       reviewer.fetch()
 
-      const disc = await cliJson<{ readonly actions: readonly { readonly action: string; readonly allowed: boolean }[] }>(
+      const disc = cliJson<{ readonly actions: readonly { readonly action: string; readonly allowed: boolean }[] }>(
         reviewer.dir,
         ["actions", "tr-checkout-fr"],
         "reviewer:fr-FR",
       )
       expect(disc.json.actions.find((a) => a.action === "verify")?.allowed).toBe(false)
-      const ver = await cliJson(reviewer.dir, ["act", "tr-checkout-fr", "verify"], "reviewer:fr-FR")
+      const ver = cliJson(reviewer.dir, ["act", "tr-checkout-fr", "verify"], "reviewer:fr-FR")
       expect(ver.code).not.toBe(0)
     } finally {
       l10nRepo.dispose()
     }
   })
 
-  test("Finding 2: audited maker-kit check invalidates subsequent maker-kit edits and updates ship digest while keeping TSK-79 unknown", async () => {
+  test("Finding 2: audited maker-kit check invalidates subsequent maker-kit edits and updates ship digest while keeping TSK-79 unknown", () => {
     const simV1Audited = buildSimCheckerResult({
       target: "lance",
       blueprintPath: "src/ships/fleet/lance.ts",
@@ -375,10 +388,10 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
     )
     try {
       const dev = repo.clone("dev")
-      await cliJson(dev.dir, ["trust"])
+      cliJson(dev.dir, ["trust"])
 
       // Decide on audited V1
-      const d1 = await cliJson(
+      const d1 = cliJson(
         dev.dir,
         ["act", "lance-cooling", "decide", "--input", JSON.stringify({ revision: simV1Audited.shipDigest, choice: "approve-v1", rationale: "Audited V1 ok." })],
         "design-owner:sumeet",
@@ -388,7 +401,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       // Exact probe from Finding 2: result.json still has tracksMakerKit=true on V1, live maker kit edits to V2!
       dev.gitText("checkout", "-q", "-b", "lance-ship", "master")
       dev.commit({ "src/ships/maker-kit/ironvane.ts": SANITIZED_MAKER_KIT_V2 }, "Edit maker kit V1 -> V2 on lance-ship")
-      const certRefused = await cliJson<{ readonly reasons: readonly string[] }>(
+      const certRefused = cliJson<{ readonly reasons: readonly string[] }>(
         dev.dir,
         ["act", "lance-ship", "certify", "--input", JSON.stringify({ digest: simV1Audited.shipDigest, rationale: "Stale audited kit." })],
         "design-owner:sumeet",
@@ -401,7 +414,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       dev.commit({ "src/ships/maker-kit/ironvane.ts": SANITIZED_MAKER_KIT_V2 }, "Edit maker kit V1 -> V2 on master")
       dev.push("master")
       dev.fetch()
-      const verifyStaleCheck = await cliJson<{ readonly reasons: readonly string[] }>(
+      const verifyStaleCheck = cliJson<{ readonly reasons: readonly string[] }>(
         dev.dir,
         ["act", "lance-cooling", "verify"],
         "agent:shipwright",
@@ -413,15 +426,15 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       dev.commit({ ".kiln/results/sim-checker/result.json": `${JSON.stringify(simV2Audited, null, 2)}\n` }, "Rerun audited sim-checker on V2")
       dev.push("master")
       dev.fetch()
-      const verifyStillStale = await cliJson(dev.dir, ["act", "lance-cooling", "verify"], "agent:shipwright")
+      const verifyStillStale = cliJson(dev.dir, ["act", "lance-cooling", "verify"], "agent:shipwright")
       expect(verifyStillStale.code).not.toBe(0)
-      const d2 = await cliJson(
+      const d2 = cliJson(
         dev.dir,
         ["act", "lance-cooling", "decide", "--input", JSON.stringify({ revision: simV2Audited.shipDigest, choice: "approve-v2", rationale: "Audited V2 ok." })],
         "design-owner:sumeet",
       )
       expect(d2.code).toBe(0)
-      const verifyV2Fresh = await cliJson(dev.dir, ["act", "lance-cooling", "verify"], "agent:shipwright")
+      const verifyV2Fresh = cliJson(dev.dir, ["act", "lance-cooling", "verify"], "agent:shipwright")
       expect(verifyV2Fresh.code).toBe(0)
 
       // Untracked TSK-79 case (`tracksMakerKit: false`) stays separately marked `unknown`!
@@ -445,7 +458,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       )
       dev.push("master")
       dev.fetch()
-      const verifyUnknown = await cliJson<{ readonly reasons: readonly string[] }>(
+      const verifyUnknown = cliJson<{ readonly reasons: readonly string[] }>(
         dev.dir,
         ["act", "lance-cooling", "verify"],
         "agent:shipwright",
@@ -457,7 +470,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
     }
   })
 
-  test("Finding 3: film take submissions refuse duplicates/non-positive numbers and avoid collisions on mixed explicit/auto numbering", async () => {
+  test("Finding 3: film take submissions refuse duplicates/non-positive numbers and avoid collisions on mixed explicit/auto numbering", () => {
     const repo = TrialRepo.create(
       "f3-film",
       {
@@ -475,10 +488,10 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
     )
     try {
       const studio = repo.clone("studio")
-      await cliJson(studio.dir, ["trust"])
+      cliJson(studio.dir, ["trust"])
 
       // Explicit take 3 first
-      const t3 = await cliJson(
+      const t3 = cliJson(
         studio.dir,
         [
           "act",
@@ -498,7 +511,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       expect(t3.code).toBe(0)
 
       // Duplicate take 3 must be refused and must NOT overwrite take-003.yaml!
-      const dup = await cliJson<{ readonly reasons: readonly string[] }>(
+      const dup = cliJson<{ readonly reasons: readonly string[] }>(
         studio.dir,
         [
           "act",
@@ -520,7 +533,7 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
 
       // Non-positive and non-integer take numbers must be refused
       for (const bad of [0, -2, 1.5, "3"]) {
-        const r = await cliJson(
+        const r = cliJson(
           studio.dir,
           [
             "act",
@@ -541,43 +554,37 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
 
       // Omitted takeNumber after explicit take 3 allocates 4 (no collision!)
       expect(
-        (
-          await cliJson(
-            studio.dir,
-            ["act", "shot-1", "submit", "--input", JSON.stringify({ mediaUri: "studio://take-4.exr", mediaDigest: "dig-4", notes: "Auto 4" })],
-            "artist:maya",
-          )
+        cliJson(
+          studio.dir,
+          ["act", "shot-1", "submit", "--input", JSON.stringify({ mediaUri: "studio://take-4.exr", mediaDigest: "dig-4", notes: "Auto 4" })],
+          "artist:maya",
         ).code,
       ).toBe(0)
       // Explicit unused take 1 accepted, then omitted takeNumber allocates 5 (max(3,4,1) + 1)
       expect(
-        (
-          await cliJson(
-            studio.dir,
-            ["act", "shot-1", "submit", "--input", JSON.stringify({ takeNumber: 1, mediaUri: "studio://take-1.exr", mediaDigest: "dig-1", notes: "Backfill 1" })],
-            "artist:maya",
-          )
+        cliJson(
+          studio.dir,
+          ["act", "shot-1", "submit", "--input", JSON.stringify({ takeNumber: 1, mediaUri: "studio://take-1.exr", mediaDigest: "dig-1", notes: "Backfill 1" })],
+          "artist:maya",
         ).code,
       ).toBe(0)
       expect(
-        (
-          await cliJson(
-            studio.dir,
-            ["act", "shot-1", "submit", "--input", JSON.stringify({ mediaUri: "studio://take-5.exr", mediaDigest: "dig-5", notes: "Auto 5" })],
-            "artist:maya",
-          )
+        cliJson(
+          studio.dir,
+          ["act", "shot-1", "submit", "--input", JSON.stringify({ mediaUri: "studio://take-5.exr", mediaDigest: "dig-5", notes: "Auto 5" })],
+          "artist:maya",
         ).code,
       ).toBe(0)
 
       // Select take 3 and verify selected metadata matches preserved take-003.yaml sidecar
-      const sel = await cliJson(
+      const sel = cliJson(
         studio.dir,
         ["act", "shot-1", "select", "--input", JSON.stringify({ takeNumber: 3, rationale: "Take 3 v1 wins." })],
         "supervisor:karen",
       )
       expect(sel.code).toBe(0)
 
-      const shown = await cliJson<{
+      const shown = cliJson<{
         readonly item: { readonly fields: Record<string, unknown> }
         readonly located: { readonly commit: string }
       }>(studio.dir, ["show", "shot-1"])
