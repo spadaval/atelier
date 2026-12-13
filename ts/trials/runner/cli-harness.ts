@@ -16,10 +16,16 @@ export interface CliCallResult<T = unknown> {
 export class CompiledTrialCli {
   readonly dir: string
   readonly binaryPath: string
+  private readonly ownedDir: boolean
 
-  private constructor(dir: string, binaryPath: string) {
+  private constructor(dir: string, binaryPath: string, ownedDir: boolean) {
     this.dir = dir
     this.binaryPath = binaryPath
+    this.ownedDir = ownedDir
+  }
+
+  static fromBinary(binaryPath: string): CompiledTrialCli {
+    return new CompiledTrialCli("", binaryPath, false)
   }
 
   static build(): CompiledTrialCli {
@@ -42,7 +48,7 @@ export class CompiledTrialCli {
       rmSync(dir, { recursive: true, force: true })
       throw new Error(`failed to compile atelier-trial CLI:\n${built.stderr.toString()}`)
     }
-    return new CompiledTrialCli(dir, binaryPath)
+    return new CompiledTrialCli(dir, binaryPath, true)
   }
 
   exec<T = Record<string, unknown>>(
@@ -85,6 +91,8 @@ export class CompiledTrialCli {
   }
 
   dispose(): void {
-    rmSync(this.dir, { recursive: true, force: true })
+    if (this.ownedDir && this.dir) {
+      rmSync(this.dir, { recursive: true, force: true })
+    }
   }
 }

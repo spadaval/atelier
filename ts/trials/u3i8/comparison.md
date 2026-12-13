@@ -1,15 +1,15 @@
 # Trial `atelier-u3i8`: Fixed Lifecycle vs Programmable Workflow
 
-Run the complete paired trial with one command from the repository root:
+From a clean checkout at the repository root, install the locked TypeScript dependency and run the complete paired trial:
 
 ```bash
-bun ts/trials/u3i8/run.ts
+(cd ts && bun install --frozen-lockfile) && bun ts/trials/u3i8/run.ts
 ```
 
-Pass `--json` for machine-readable output. Run the full test suite (including negative external typechecks, multi-round `changes_requested` loops, trust revocation, unanchored local repos, and the custom-stage boundary test):
+Pass `--json` for machine-readable output. Run the full regression suite (including negative external typechecks, refusal failure-mode checks, previewing `atelier.ts` deletion, multi-round `changes_requested` loops, trust revocation, throwing historical modules, unanchored local repos, and the custom-stage boundary test):
 
 ```bash
-cd ts && bun test trials/u3i8/u3i8.test.ts
+cd ts && bun install --frozen-lockfile && bun test trials/u3i8/u3i8.test.ts
 ```
 
 ## Published Artifacts
@@ -60,7 +60,8 @@ Replacing the preset's review rules explicitly (e.g., for a solo local repositor
 | `custom-add` (local `./rules/review-rules`) | Keeps `independent-review` AND enforces `require-cli-transcript` on `src/cli/**` | Keeps `independent-review` AND enforces `require-cli-transcript` on `src/cli/**` |
 | `custom-replace` (local `./rules/review-rules`) | Intentionally replaces `independent-review` with `solo-local-review`; `commit-match` stays in force | Intentionally replaces `independent-review` with `solo-local-review`; `commit-match` stays in force |
 | Proposed branch edits `./rules/review-rules.ts` | Accepted `master` rule judges branch; branch helper never executed during `actions`/`act`; `--preview` shows proposed rule read-only | Identical (shared anchored-base loader) |
-| Untrusted clone / obsolete historical module | `show` recovers full YAML item + review with zero project code executed and lists `unavailableJudgments`; `actions`/`act` fail closed | Identical (shared loader), though binary still knows fixed stage names offline |
+| Proposed deletion of `atelier.ts` (`--preview`, `--preview-ref`, `--preview-worktree`) | Each preview mode shows bundled default marked `preview: true, authoritative: false`; ordinary `actions` still enforces accepted `latest` rules as authoritative | Identical (shared loader) |
+| Untrusted clone / `--no-code` / throwing historical module | Untrusted and `--no-code` inspection run zero project code (`projectCodeState: "skipped"`); a historical module that runs and throws leaves records readable and reports `projectCodeState: "attempted-failed"` (never `projectCodeExecuted: false`); `actions`/`act` fail closed | Identical (shared loader), though binary still knows fixed stage names offline |
 | Extra stage/action (`security_approved` + `signoff`) | Expressed directly in `atelier.ts` via `workflow(...)` with zero runtime changes | **Cannot be expressed**: `act` refuses `unknown action "signoff"; fixed lifecycle actions are claim, submit, review, merge` |
 
 ## Comparison of Code Size & Exceptions Needed
