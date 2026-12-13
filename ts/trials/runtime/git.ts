@@ -200,6 +200,15 @@ export function resolveItemRef(dir: string, base: BaseInfo, itemId: string, atRe
   return { ref: base.ref, branch: base.branch, commit: base.tip, source: "base" }
 }
 
+function diffPaths(dir: string, from: string, to: string): string[] {
+  // A move into .atelier/ also deletes the source. Count both paths for
+  // approval freshness and for actions that may publish only records.
+  const args = ["diff", "--no-renames", "--name-only", "-z", from, to, "--"]
+  const result = git(dir, args)
+  if (!result.ok) throw new GitCommandError(args, result.stderr.trim() || `exited ${result.code}`)
+  return result.stdout.split("\0").filter(Boolean)
+}
+
 export function changedPaths(
   dir: string,
   baseCommit: string,
@@ -208,11 +217,7 @@ export function changedPaths(
   if (baseCommit === headCommit) return { paths: [], codePaths: [] }
   const mb = git(dir, ["merge-base", baseCommit, headCommit])
   const from = mb.ok && mb.stdout.trim() ? mb.stdout.trim() : baseCommit
-  const diff = gitText(dir, ["diff", "--name-only", `${from}..${headCommit}`])
-  const paths = diff
-    .split("\n")
-    .map((p) => p.trim())
-    .filter(Boolean)
+  const paths = diffPaths(dir, from, headCommit)
   const codePaths = paths.filter((p) => !p.startsWith(".atelier/"))
   return { paths, codePaths }
 }
@@ -240,11 +245,7 @@ export function postReviewDiff(
       codePathsSinceReview: [],
     }
   }
-  const diff = gitText(dir, ["diff", "--name-only", `${reviewedCommit}..${headCommit}`])
-  const pathsSinceReview = diff
-    .split("\n")
-    .map((p) => p.trim())
-    .filter(Boolean)
+  const pathsSinceReview = diffPaths(dir, reviewedCommit, headCommit)
   const codePathsSinceReview = pathsSinceReview.filter((p) => !p.startsWith(".atelier/"))
   return {
     reviewedCommitIsAncestor: true,

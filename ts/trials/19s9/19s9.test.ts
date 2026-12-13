@@ -156,6 +156,49 @@ describe.each(DESIGNS)("deferred finding atelier-u3i8/1-goo8.4 (%s design)", (de
   })
 })
 
+test.each(["edit", "move into records"])("reverify refuses a pending source change (%s)", (operation) => {
+  const id = "item-compiler"
+  const source = "src/compiler/emit.ts"
+  const repo = TrialRepo.create("19s9-reverify", {
+    "atelier.ts": readExample("programmable-grouped-delivery.ts"),
+    "rules/blockers.ts": readExample("rules/blockers.ts"),
+    [source]: "export const meshFormat = 'v2'\n",
+    "assets/hull.spec.json": '{"coolingMw":60}\n',
+    [itemYamlPath(id)]: serializeYaml({
+      id, kind: "change", stage: "done", title: "Compile mesh v2",
+      fields: { assetPath: "assets/hull.spec.json", verifiedAssetBlob: "previous" },
+    }),
+  })
+  repos.push(repo)
+  const reviewer = repo.clone("reviewer")
+  const opts = { actor: "agent:rev", json: true }
+  expect(cli.exec(reviewer.dir, ["trust"], opts).code).toBe(0)
+  const offer = () => cli.exec<{ actions: ActionOffer[] }>(reviewer.dir, ["actions", id], opts)
+    .json?.actions.find((a) => a.action === "reverify")
+  expect(offer()?.allowed).toBe(true)
+  const accepted = reviewer.head()
+  reviewer.gitText("checkout", "-q", "-b", id)
+  if (operation === "edit") {
+    reviewer.commit({ [source]: "export const meshFormat = 'unreviewed'\n" }, "Change compiler")
+  } else {
+    reviewer.gitText("mv", source, ".atelier/emit.ts")
+    reviewer.gitText("commit", "-qm", "Move compiler source into records")
+  }
+  const candidate = reviewer.head()
+  const blocked = offer()
+  const result = cli.exec<{ refused: boolean; reasons: string[] }>(
+    reviewer.dir, ["act", id, "reverify", "--input", JSON.stringify({ verdict: "fit", rationale: "Checked 60 MW." })], opts,
+  )
+  expect(reviewer.gitText("rev-parse", "master")).toBe(accepted)
+  expect(reviewer.gitText("rev-parse", id)).toBe(candidate)
+  expect(blocked?.allowed).toBe(false)
+  expect(result.code).toBe(1)
+  expect(result.json?.refused).toBe(true)
+  for (const reasons of [blocked?.reasons, result.json?.reasons]) {
+    expect(reasons?.some((r) => r.includes("records-only") && r.includes(source))).toBe(true)
+  }
+})
+
 describe.each(DESIGNS)("bug record with fix and Git-only squash recovery (%s design)", (design) => {
   test("fails before fix, passes after fix, lands together in squash commit, and verifies reviewed content via Git alone", () => {
     const { outcome, details } = runBugFixTrial(cli, design)

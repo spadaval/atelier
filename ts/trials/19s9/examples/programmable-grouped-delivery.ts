@@ -222,6 +222,14 @@ const reverifyAction: ActionDefinition = {
   git: "merge-branch",
   requires: [
     {
+      id: "records-only",
+      description: "Reverification may publish records only. Submit code changes separately for review.",
+      scope: "discover",
+      check: ({ change }) => change.codePaths.length
+        ? [`Submit these changes for review before reverifying: ${change.codePaths.join(", ")}.`]
+        : [],
+    },
+    {
       id: "asset-stale",
       description: "Reverification is only allowed when the linked asset on the accepted base differs from verifiedAssetBlob.",
       scope: "discover",
