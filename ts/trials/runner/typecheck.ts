@@ -19,7 +19,7 @@ export function typecheckExternalFixture(spec: {
     return {
       fixtureName: spec.name,
       ok: false,
-      diagnostics: `Missing locked TypeScript compiler at ${TSC_BIN}. From a clean checkout, install locked dependencies first: (cd ts && bun install --frozen-lockfile)`,
+      diagnostics: `TypeScript compiler not found at ${TSC_BIN}. Install the locked dependency first: cd ts && bun install --frozen-lockfile`,
     }
   }
   const dir = mkdtempSync(join(tmpdir(), "atelier-ext-typecheck-"))

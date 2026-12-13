@@ -17,7 +17,7 @@ import * as githubSdk from "../public/github.ts"
 import * as workflowSdk from "../public/workflow.ts"
 import type { FixedEngineeringConfig } from "../public/fixed.ts"
 import type { ProjectDefinition, WorkflowDefinition } from "../public/workflow.ts"
-import { type BaseInfo, git, gitText, isAncestor, readFileAt } from "./git.ts"
+import { type BaseInfo, git, gitText, isAncestor, readFileAt, refCommit } from "./git.ts"
 
 export const POLICY_ENTRY = "atelier.ts"
 export const TRUST_KEY = "atelier.trust"
@@ -27,14 +27,21 @@ export type LoadedDefinition = WorkflowDefinition | ProjectDefinition | FixedEng
 
 export type DesignKind = "programmable" | "fixed"
 
+export type ProjectCodeState = "not-present" | "skipped" | "not-attempted" | "attempted-failed" | "executed"
+
+export type ProjectCodeExecuted = boolean | "unknown"
+
 export type PolicyLoadResult =
   | {
       readonly status: "default"
       readonly design: DesignKind
       readonly source: string
       readonly commit: string
-      readonly preview: false
+      readonly preview: boolean
       readonly importedFiles: readonly string[]
+      readonly projectCodeAttempted: false
+      readonly projectCodeExecuted: false
+      readonly projectCodeState: "not-present"
       readonly definition: LoadedDefinition
     }
   | {
@@ -44,14 +51,31 @@ export type PolicyLoadResult =
       readonly commit: string
       readonly preview: boolean
       readonly importedFiles: readonly string[]
+      readonly projectCodeAttempted: true
+      readonly projectCodeExecuted: true
+      readonly projectCodeState: "executed"
       readonly definition: LoadedDefinition
     }
   | {
-      readonly status: "untrusted" | "unanchored" | "skipped" | "load-error"
+      readonly status: "untrusted" | "unanchored" | "skipped"
       readonly source: string
       readonly commit: string
       readonly preview: boolean
       readonly reason: string
+      readonly projectCodeAttempted: false
+      readonly projectCodeExecuted: false
+      readonly projectCodeState: "skipped"
+      readonly unavailableJudgments: readonly string[]
+    }
+  | {
+      readonly status: "load-error"
+      readonly source: string
+      readonly commit: string
+      readonly preview: boolean
+      readonly reason: string
+      readonly projectCodeAttempted: boolean
+      readonly projectCodeExecuted: ProjectCodeExecuted
+      readonly projectCodeState: "not-attempted" | "attempted-failed"
       readonly unavailableJudgments: readonly string[]
     }
 
@@ -205,7 +229,9 @@ export interface LoadPolicyOptions {
 
 export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadResult> {
   const preview = Boolean(opts.previewCommit || opts.previewWorktree)
-  const targetCommit = opts.previewCommit ?? opts.atCommit ?? opts.base.tip
+  const targetCommit = opts.previewWorktree
+    ? (refCommit(opts.dir, "HEAD") ?? opts.base.tip)
+    : (opts.previewCommit ?? opts.atCommit ?? opts.base.tip)
   const readSourceText = opts.previewWorktree
     ? (relPath: string): string | undefined => {
         const abs = join(opts.dir, relPath)
@@ -227,13 +253,23 @@ export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadRes
       opts.defaultDesign === "fixed"
         ? fixedSdk.engineering({ preset: "default" })
         : engineeringSdk.engineering({ preset: "default" })
+    const defaultSource = opts.previewWorktree
+      ? `preview worktree: bundled ${opts.defaultDesign} default (no ${POLICY_ENTRY})`
+      : opts.previewCommit
+        ? `preview branch commit ${opts.previewCommit.slice(0, 12)}: bundled ${opts.defaultDesign} default (no ${POLICY_ENTRY})`
+        : opts.atCommit
+          ? `historical commit ${opts.atCommit.slice(0, 12)}: bundled ${opts.defaultDesign} default (no ${POLICY_ENTRY})`
+          : `bundled ${opts.defaultDesign} default (no ${POLICY_ENTRY})`
     return {
       status: "default",
       design: opts.defaultDesign,
-      source: `bundled ${opts.defaultDesign} default (no ${POLICY_ENTRY})`,
+      source: defaultSource,
       commit: targetCommit,
-      preview: false,
+      preview,
       importedFiles: [],
+      projectCodeAttempted: false,
+      projectCodeExecuted: false,
+      projectCodeState: "not-present",
       definition,
     }
   }
@@ -245,6 +281,9 @@ export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadRes
       commit: targetCommit,
       preview,
       reason: "Historical inspection with --no-code: project TypeScript was not executed.",
+      projectCodeAttempted: false,
+      projectCodeExecuted: false,
+      projectCodeState: "skipped",
       unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
     }
   }
@@ -256,6 +295,9 @@ export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadRes
       commit: targetCommit,
       preview,
       reason: opts.base.anchorReason ?? "Base branch is not anchored outside the branches.",
+      projectCodeAttempted: false,
+      projectCodeExecuted: false,
+      projectCodeState: "skipped",
       unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
     }
   }
@@ -267,6 +309,9 @@ export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadRes
       commit: targetCommit,
       preview,
       reason: `Revision ${opts.atCommit.slice(0, 12)} is not an ancestor of accepted base ${opts.base.branch} (${opts.base.tip.slice(0, 12)}); refusing to execute unaccepted project code.`,
+      projectCodeAttempted: false,
+      projectCodeExecuted: false,
+      projectCodeState: "skipped",
       unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
     }
   }
@@ -279,6 +324,9 @@ export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadRes
       commit: targetCommit,
       preview,
       reason: `Clone has not trusted ${opts.slug}'s project code (${POLICY_ENTRY}). Inspect it, then run \`atelier-trial trust\`.`,
+      projectCodeAttempted: false,
+      projectCodeExecuted: false,
+      projectCodeState: "skipped",
       unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
     }
   }
@@ -286,10 +334,14 @@ export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadRes
   await ensureSdkPlugin()
 
   const tempDir = mkdtempSync(join(tmpdir(), "atelier-trial-policy-"))
+  let importAttempted = false
+  let importCompleted = false
   try {
     const importedFiles = materializeGraph(POLICY_ENTRY, readSourceText, tempDir)
     const entryUrl = pathToFileURL(join(tempDir, POLICY_ENTRY)).href
+    importAttempted = true
     const mod = (await import(entryUrl)) as { default?: unknown }
+    importCompleted = true
     const validated = validateDefinition(mod.default, sourceLabel)
     return {
       status: "loaded",
@@ -298,16 +350,29 @@ export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadRes
       commit: targetCommit,
       preview,
       importedFiles,
+      projectCodeAttempted: true,
+      projectCodeExecuted: true,
+      projectCodeState: "executed",
       definition: validated.definition,
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
+    const projectCodeState = importAttempted ? "attempted-failed" : "not-attempted"
+    const projectCodeExecuted: ProjectCodeExecuted = importCompleted ? true : importAttempted ? "unknown" : false
+    const reason = importCompleted
+      ? `Failed validating ${sourceLabel} after importing project code: ${message}`
+      : importAttempted
+        ? `Failed while importing ${sourceLabel} (import attempted; project code may have run before failing): ${message}`
+        : `Failed before importing ${sourceLabel}: ${message}`
     return {
       status: "load-error",
       source: sourceLabel,
       commit: targetCommit,
       preview,
-      reason: `Failed to load ${sourceLabel}: ${message}`,
+      reason,
+      projectCodeAttempted: importAttempted,
+      projectCodeExecuted,
+      projectCodeState,
       unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
     }
   } finally {
