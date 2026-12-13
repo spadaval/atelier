@@ -5,7 +5,7 @@ id: atelier-ghx8
 title: Let projects define how agent teams work in atelier.ts
 status: open
 labels: []
-lead: null
+lead: mcp:launch:074ab8f919541de3f29861f33c9afdde9e740ba2c7fd6e3defdd9ea7a74fff25
 planners:
 - 9c3cc1f0-f1ae-4b0e-ac54-b4fea7a9ffe8
 created_at: 2026-12-13T07:02:22.890151968Z
