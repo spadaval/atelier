@@ -110,6 +110,16 @@ export function parseWorkItem(raw: string, path: string): WorkItem {
   }
 }
 
+function asNullableStringMap(v: unknown): Record<string, string | null> | undefined {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined
+  const out: Record<string, string | null> = {}
+  for (const [key, val] of Object.entries(v as Record<string, unknown>)) {
+    if (typeof val === "string") out[key] = val
+    else if (val === null) out[key] = null
+  }
+  return out
+}
+
 export function parseReviewAssessment(raw: string, path: string): ReviewAssessment {
   const parsed = Bun.YAML.parse(raw)
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -120,6 +130,9 @@ export function parseReviewAssessment(raw: string, path: string): ReviewAssessme
     id: asString(o.id),
     round: typeof o.round === "number" ? o.round : 1,
     commit: asString(o.commit),
+    ...(asOptionalString(o.baseCommit) ? { baseCommit: asOptionalString(o.baseCommit) } : {}),
+    ...(asNullableStringMap(o.codeBlobs) ? { codeBlobs: asNullableStringMap(o.codeBlobs) } : {}),
+    ...(asOptionalString(o.patchFile) ? { patchFile: asOptionalString(o.patchFile) } : {}),
     reviewer: asString(o.reviewer),
     verdict: o.verdict === "changes" ? "changes" : "approve",
     checked: asStringList(o.checked) ?? [],

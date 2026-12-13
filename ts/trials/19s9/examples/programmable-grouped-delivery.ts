@@ -150,6 +150,7 @@ const deliverAction: ActionDefinition = {
     const deliveryId = String(ctx.input.deliveryId).trim()
     const contributions = parseContributions(ctx.input.contributions)
     const assetPath = typeof ctx.input.assetPath === "string" ? ctx.input.assetPath.trim() : undefined
+    // Read the candidate revision's asset blob being landed in this delivery.
     const assetBlob = assetPath ? ctx.change.blobHash?.(assetPath) : undefined
     const relatedItems: RelatedItemPatch[] = []
 
@@ -215,14 +216,14 @@ const deliverAction: ActionDefinition = {
 }
 
 const reverifyAction: ActionDefinition = {
-  description: "Re-verify an asset linked to a landed delivery after the asset changed on the base branch.",
+  description: "Re-verify an asset linked to a landed delivery against the latest fetched accepted base and publish the verdict.",
   from: "done",
   to: "done",
-  git: "commit-branch",
+  git: "merge-branch",
   requires: [
     {
       id: "asset-stale",
-      description: "Reverification is only needed when the linked asset's current Git blob differs from verifiedAssetBlob.",
+      description: "Reverification is only allowed when the linked asset on the accepted base differs from verifiedAssetBlob.",
       scope: "discover",
       check: (ctx) => {
         const assetPath = typeof ctx.item.fields?.assetPath === "string" ? ctx.item.fields.assetPath : undefined
@@ -230,12 +231,23 @@ const reverifyAction: ActionDefinition = {
         if (!assetPath || !verified) {
           return ["Item has no linked asset verification record."]
         }
-        const current = ctx.change.blobHash?.(assetPath)
+        const baseRef = ctx.change.acceptedBaseRef ?? "base"
+        const baseCommit = (ctx.change.acceptedBaseCommit ?? ctx.change.baseCommit).slice(0, 12)
+        if (!ctx.change.acceptedBaseBlobHash) {
+          return [
+            `Asset freshness unknown: acceptedBaseBlobHash is unavailable for ${assetPath} (decision read from ${ctx.change.branch} @ ${ctx.change.headCommit.slice(0, 12)}).`,
+          ]
+        }
+        const current = ctx.change.acceptedBaseBlobHash(assetPath)
         if (!current) {
-          return [`Linked asset ${assetPath} is missing at current revision.`]
+          return [
+            `Asset freshness unknown: linked asset ${assetPath} is missing at accepted base ${baseRef} @ ${baseCommit}.`,
+          ]
         }
         if (current === verified) {
-          return [`Asset ${assetPath} is still fit at blob ${verified.slice(0, 12)}.`]
+          return [
+            `Asset ${assetPath} is still fit at accepted base ${baseRef} @ ${baseCommit} (blob ${verified.slice(0, 12)}).`,
+          ]
         }
         return []
       },
@@ -259,27 +271,61 @@ const reverifyAction: ActionDefinition = {
   guidance: (ctx) => {
     const assetPath = typeof ctx.item.fields?.assetPath === "string" ? ctx.item.fields.assetPath : ""
     const verified = typeof ctx.item.fields?.verifiedAssetBlob === "string" ? ctx.item.fields.verifiedAssetBlob : ""
-    const current = assetPath ? ctx.change.blobHash?.(assetPath) : undefined
-    if (assetPath && verified && current && current !== verified) {
+    if (!assetPath || !verified) return []
+    const baseRef = ctx.change.acceptedBaseRef ?? "base"
+    const baseCommit = (ctx.change.acceptedBaseCommit ?? ctx.change.baseCommit).slice(0, 12)
+    const decisionSource = `${ctx.change.branch} @ ${ctx.change.headCommit.slice(0, 12)}`
+    const current = ctx.change.acceptedBaseBlobHash?.(assetPath)
+    if (!current) {
       return [
-        `Asset ${assetPath} drifted (${verified.slice(0, 12)} -> ${current.slice(0, 12)}); delivery ${String(ctx.item.fields?.deliveryId ?? "")} remains done, but asset fitness is stale.`,
+        `Asset freshness unknown for ${assetPath} (decision read from ${decisionSource}; accepted base ${baseRef} @ ${baseCommit} has no readable blob).`,
+      ]
+    }
+    if (current !== verified) {
+      return [
+        `Decision read from ${decisionSource}; asset ${assetPath} on accepted base ${baseRef} @ ${baseCommit} drifted (${verified.slice(0, 12)} -> ${current.slice(0, 12)}); delivery ${String(ctx.item.fields?.deliveryId ?? "")} remains done, but asset fitness is stale.`,
       ]
     }
     return []
   },
   apply: (ctx) => {
     const assetPath = String(ctx.item.fields?.assetPath ?? "")
-    const current = ctx.change.blobHash?.(assetPath) ?? ""
+    const previousBlob = String(ctx.item.fields?.verifiedAssetBlob ?? "")
+    const baseRef = ctx.change.acceptedBaseRef ?? "base"
+    const baseCommit = ctx.change.acceptedBaseCommit ?? ctx.change.baseCommit
+    const current = ctx.change.acceptedBaseBlobHash?.(assetPath) ?? ""
     const verdict = ctx.input.verdict === "fit" ? "fit" : "unfit"
+    const rationale = String(ctx.input.rationale).trim()
+    const count = (typeof ctx.item.fields?.reverifyCount === "number" ? ctx.item.fields.reverifyCount : 0) + 1
+    const sidecarPath = `.atelier/items/${ctx.item.id}/reverify/${count}-${current.slice(0, 7)}.yaml`
     return {
       item: {
         stage: "done",
         fields: {
           assetFitness: verdict,
           ...(verdict === "fit" ? { verifiedAssetBlob: current } : { staleAssetBlob: current }),
-          assetRationale: String(ctx.input.rationale).trim(),
+          assetVerifiedBaseCommit: baseCommit,
+          assetRationale: rationale,
+          assetVerifiedBy: ctx.actor,
+          reverifyCount: count,
         },
       },
+      sidecars: [
+        {
+          relativePath: sidecarPath,
+          content: {
+            round: count,
+            assetPath,
+            previousBlob,
+            currentBlob: current,
+            acceptedBaseRef: baseRef,
+            acceptedBaseCommit: baseCommit,
+            verdict,
+            rationale,
+            reviewer: ctx.actor,
+          },
+        },
+      ],
       commitMessage: `reverify ${ctx.item.id} (${verdict} at ${current.slice(0, 12)})`,
     }
   },

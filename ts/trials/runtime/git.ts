@@ -167,8 +167,11 @@ export function resolveItemRef(dir: string, base: BaseInfo, itemId: string, atRe
 
   const localRef = `refs/heads/${itemId}`
   const remoteRef = `refs/remotes/origin/${itemId}`
-  const localTip = refCommit(dir, localRef)
-  const remoteTip = refCommit(dir, remoteRef)
+  const rawLocalTip = refCommit(dir, localRef)
+  const rawRemoteTip = refCommit(dir, remoteRef)
+  // Branches already merged into the accepted base do not shadow subsequent base commits.
+  const localTip = rawLocalTip && !isAncestor(dir, rawLocalTip, base.tip) ? rawLocalTip : undefined
+  const remoteTip = rawRemoteTip && !isAncestor(dir, rawRemoteTip, base.tip) ? rawRemoteTip : undefined
 
   if (localTip && remoteTip) {
     if (localTip !== remoteTip) {
@@ -255,6 +258,33 @@ export function blobHashAt(dir: string, commit: string, relPath: string): string
   return r.ok ? r.stdout.trim() : undefined
 }
 
+export function reviewedCodeSnapshot(
+  dir: string,
+  baseCommit: string,
+  headCommit: string,
+): {
+  readonly mergeBaseCommit: string
+  readonly codeBlobs: Readonly<Record<string, string | null>>
+  readonly codePatch: string
+} {
+  const mb = git(dir, ["merge-base", baseCommit, headCommit])
+  const mergeBaseCommit = mb.ok && mb.stdout.trim() ? mb.stdout.trim() : baseCommit
+  const diff = changedPaths(dir, baseCommit, headCommit)
+  const codeBlobs: Record<string, string | null> = {}
+  for (const relPath of diff.codePaths) {
+    codeBlobs[relPath] = blobHashAt(dir, headCommit, relPath) ?? null
+  }
+  let codePatch = ""
+  if (diff.codePaths.length > 0) {
+    const res = git(dir, ["diff", "--full-index", "--binary", `${mergeBaseCommit}..${headCommit}`, "--", ...diff.codePaths])
+    if (!res.ok) {
+      throw new GitCommandError(["diff", `${mergeBaseCommit}..${headCommit}`], res.stderr.trim() || `exited ${res.code}`)
+    }
+    codePatch = res.stdout
+  }
+  return { mergeBaseCommit, codeBlobs, codePatch }
+}
+
 export function ensureBranchForWrite(
   dir: string,
   base: BaseInfo,
@@ -279,32 +309,35 @@ export function ensureBranchForWrite(
   }
 
   // mode === "update"
-  if (localTip && remoteTip && localTip !== remoteTip) {
-    if (isAncestor(dir, localTip, remoteTip)) {
+  const activeLocalTip = localTip && !isAncestor(dir, localTip, base.tip) ? localTip : undefined
+  const activeRemoteTip = remoteTip && !isAncestor(dir, remoteTip, base.tip) ? remoteTip : undefined
+
+  if (activeLocalTip && activeRemoteTip && activeLocalTip !== activeRemoteTip) {
+    if (isAncestor(dir, activeLocalTip, activeRemoteTip)) {
       gitText(dir, ["checkout", "-q", itemId])
-      gitText(dir, ["merge", "--ff-only", "-q", remoteTip])
+      gitText(dir, ["merge", "--ff-only", "-q", activeRemoteTip])
       return gitText(dir, ["rev-parse", "HEAD"])
     }
-    if (!isAncestor(dir, remoteTip, localTip)) {
+    if (!isAncestor(dir, activeRemoteTip, activeLocalTip)) {
       throw new GitCommandError(
         ["checkout", itemId],
-        `local branch ${itemId} (${localTip.slice(0, 8)}) has diverged from origin/${itemId} (${remoteTip.slice(0, 8)})`,
+        `local branch ${itemId} (${activeLocalTip.slice(0, 8)}) has diverged from origin/${itemId} (${activeRemoteTip.slice(0, 8)})`,
       )
     }
   }
 
-  if (localTip) {
+  if (activeLocalTip) {
     if (currentBranch(dir) !== itemId) {
       gitText(dir, ["checkout", "-q", itemId])
     }
     return gitText(dir, ["rev-parse", "HEAD"])
   }
-  if (remoteTip) {
-    gitText(dir, ["checkout", "-q", "-b", itemId, remoteTip])
+  if (activeRemoteTip) {
+    gitText(dir, ["checkout", "-q", "-B", itemId, activeRemoteTip])
     return gitText(dir, ["rev-parse", "HEAD"])
   }
-  // No branch exists yet (e.g. first commit-branch action on a workflow without a separate claim step).
-  gitText(dir, ["checkout", "-q", "-b", itemId, base.tip])
+  // No active unmerged branch exists (new branch or previously merged into base).
+  gitText(dir, ["checkout", "-q", "-B", itemId, base.tip])
   return gitText(dir, ["rev-parse", "HEAD"])
 }
 

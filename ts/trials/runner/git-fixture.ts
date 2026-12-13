@@ -143,7 +143,7 @@ while read -r oldrev newrev refname; do
         fi
         subject=$(git log -n 1 --format=%s "$c")
         case "$subject" in
-          "merge "*|"deliver "*)
+          "merge "*|"deliver "*|"reverify "*)
             if git diff-tree --no-commit-id --name-only -r "$c" | grep -qE '^\\.atelier/(items|deliveries)/.*\\.yaml$'; then
               continue
             fi

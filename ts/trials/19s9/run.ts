@@ -4,10 +4,10 @@
 //
 // Compiles the standalone `atelier-trial` binary outside the source tree,
 // typechecks all external fixtures strictly against public imports, and runs:
-//   1. Bug record + failing/passing regression test + squash + Git-only fresh-clone recovery
+//   1. Bug record + failing/passing regression test + squash + Git-only reviewed-content verification
 //   2. atelier-lbf7 rewrite replay (explicit-unbatched, explicit-batched, derived-links, naive-siblings)
 //   3. Delivery trials (competing claims, stale-approval refusal for 1-goo8.4, revision loop,
-//      grouped delivery with distinct results, and post-delivery asset fitness)
+//      grouped delivery with fair fixed batched fallback, and post-delivery asset reverification)
 // on BOTH the programmable-workflow and fixed-lifecycle designs.
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -95,9 +95,10 @@ export function run19s9Trial(): Full19s9Report {
       rewriteComparison,
       deliveryContrast,
       simulated: [
-        "Protected base & non-fast-forward branch protection are simulated by a local bare-repo `hooks/pre-receive` script, not GitHub rulesets or server-side CODEOWNERS.",
+        "Protected base & non-fast-forward branch protection are simulated by a local bare-repo `hooks/pre-receive` script in a disposable repository; live forge rulesets and branch-protection settings are not queried or verified here.",
         "Actor identity (`--actor agent:impl`, `agent:rev`, `lead:lbf7`) is caller-supplied rather than forge-authenticated (identity spoofing limits remain tracked in atelier-kmb9).",
-        "Squash merges run locally via `atelier-trial act <id> merge --squash` + `git push origin master` + `git push origin --delete <id>`, without GitHub's PR API, server-side CI status gates, or immutable `refs/pull/<n>/head` refs.",
+        "Squash merges run locally via `atelier-trial act <id> merge --squash` + `git push origin master` + `git push origin --delete <id>`, without live forge PR API calls, remote CI status gates, or reliance on any forge-retained PR refs.",
+        "Human interruption counts in the rewrite replay are modeled scripted estimates, not observed live human actions; local fetches observe only the latest fetched accepted base and say nothing about un-fetched remote commits.",
         "No live pushes to real trial repositories and no external synchronization service or SQLite cache are used.",
       ],
     }
@@ -108,16 +109,18 @@ export function run19s9Trial(): Full19s9Report {
 
 function format19s9Summary(report: Full19s9Report): string {
   const lines: string[] = [formatTrialReport(report), "", "=== Rewrite Replay Comparison (atelier-lbf7 subset) ==="]
-  lines.push("design | strategy | useful | adminEdits | writes | merges | conflicts | falsePos | humanInt | roundCapAction")
+  lines.push(
+    "design | strategy | newItems | adminEdits | coordMerges | landMerges | gitBaseMerges | gitReplayWrites | conflicts | falsePos | modeledHumanInt(est) | roundCapAction",
+  )
   for (const r of report.rewriteComparison) {
     lines.push(
-      `${r.design} | ${r.strategy} | ${r.usefulDecisions} | ${r.administrativeEdits} | ${r.recordWrites} | ${r.merges} | ${r.conflicts} | ${r.falsePositiveBlockers} | ${r.humanInterruptions} | ${r.roundCapRulingSupported}`,
+      `${r.design} | ${r.strategy} | ${r.coordinationNewItems} | ${r.administrativeEdits} | ${r.coordinationMerges} | ${r.itemLandingMerges} | ${r.observedProtectedBaseMerges} | ${r.observedTotalReplayRecordWrites} | ${r.conflicts} | ${r.falsePositiveBlockers} | ${r.modeledHumanInterruptions} | ${r.roundCapRulingSupported}`,
     )
   }
   lines.push("", "=== Delivery Contrast (programmable vs fixed) ===")
   for (const d of report.deliveryContrast) {
     lines.push(
-      `${d.design}: staleMergeRefused=${d.staleApprovalMergeRefused}, rewrittenRefused=${d.rewrittenHistoryMergeRefused}, squashRounds=${d.squashRecoveredRounds}, groupedSingleCommit=${d.groupedDeliverySingleCommit}, assetDriftSurfaced=${d.assetDriftSurfacedOnDoneItem}, missingActions=[${d.groupedDeliveryMissingActions.join(", ")}]`,
+      `${d.design}: staleMergeRefused=${d.staleApprovalMergeRefused}, rewrittenRefused=${d.rewrittenHistoryMergeRefused}, squashRounds=${d.squashRecoveredRounds}, reviewedContentVerified=${d.squashReviewedContentVerified}, groupedSingleCommit=${d.groupedDeliverySingleCommit}, deliverAction=${d.groupedDeliveryActionSupported}, manualPreMergeCommit=${d.groupedDeliveryManualPreMergeCommit}, reverifyD2AndD3=${d.assetReverifyPublishedAndDetectedD3}, openBranchDrift=${d.assetDriftDetectedWithOpenDecisionBranch}, missingActions=[${d.groupedDeliveryMissingActions.join(", ")}]`,
     )
   }
   return lines.join("\n")

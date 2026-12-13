@@ -373,11 +373,16 @@ export function engineering(options: EngineeringOptions = {}): WorkflowDefinitio
           const short = ctx.change.headCommit.slice(0, 7)
           const reviewId = `${round}-${short}`
           const relativePath = `.atelier/items/${ctx.item.id}/reviews/${reviewId}.yaml`
+          const patchPath = ctx.change.codePatch ? `.atelier/items/${ctx.item.id}/reviews/${reviewId}.patch` : undefined
+          const baseCommit = ctx.change.mergeBaseCommit ?? ctx.change.baseCommit
           const createdAt = new Date().toISOString()
           const assessment: ReviewAssessment = {
             id: reviewId,
             round,
             commit: parsed.commit,
+            baseCommit,
+            ...(ctx.change.codeBlobs ? { codeBlobs: ctx.change.codeBlobs } : {}),
+            ...(patchPath ? { patchFile: patchPath } : {}),
             reviewer: ctx.actor,
             verdict: parsed.verdict,
             checked: parsed.checked,
@@ -405,6 +410,9 @@ export function engineering(options: EngineeringOptions = {}): WorkflowDefinitio
                 relativePath,
                 content: assessment as unknown as Record<string, unknown>,
               },
+              ...(patchPath && ctx.change.codePatch
+                ? [{ relativePath: patchPath, content: ctx.change.codePatch }]
+                : []),
             ],
             commitMessage: `review ${ctx.item.id} (${parsed.verdict} at ${short})`,
           }

@@ -1,12 +1,13 @@
 // Done-when #1 trial: land a bug record with its fix in the same squashed
 // changeset, showing a real failing regression test before the fix, the same
-// test passing afterward, and Git-only recovery from a fresh clone after squash
-// and remote branch deletion.
-import { readFileSync } from "node:fs"
+// test passing afterward, and Git-only recovery & content verification of the
+// reviewed revision from a fresh clone after squash and remote branch deletion.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { StepTrace, VariantOutcome } from "../runner/contract.ts"
 import type { CompiledTrialCli } from "../runner/cli-harness.ts"
-import { TrialRepo } from "../runner/git-fixture.ts"
+import { type TrialCheckout, TrialRepo } from "../runner/git-fixture.ts"
 import type { DesignKind } from "../runtime/loader.ts"
 import { itemYamlPath, serializeYaml } from "../runtime/records.ts"
 
@@ -86,6 +87,232 @@ function runBunTest(cwd: string, testPath: string): { readonly ok: boolean; read
   return { ok: proc.exitCode === 0, code: proc.exitCode ?? 1, output }
 }
 
+export interface ReviewedContentVerification {
+  readonly ok: boolean
+  readonly errors: readonly string[]
+  readonly baseCommit: string
+  readonly baseCommitReachable: boolean
+  readonly patchFile: string
+  readonly persistedPatch: string
+  readonly reviewedCodePaths: readonly string[]
+  readonly patchMatchesSquashDiff: boolean
+  readonly blobsMatched: boolean
+  readonly reconstructedBlobsMatched: boolean
+}
+
+/**
+ * Verifies from ordinary Git history alone (in a fresh clone after squash and
+ * remote branch deletion) that the landed squash commit matches the exact code
+ * content inspected by the approving reviewer:
+ *   1. The recorded `baseCommit` is reachable in the fresh clone.
+ *   2. The persisted review `.patch` file exists in the squash commit and
+ *      matches `git diff --full-index --binary <baseCommit>..<squashCommit> -- <codePaths>`
+ *      byte-for-byte.
+ *   3. Every changed non-`.atelier/` path in the squash commit matches the exact
+ *      reviewed `codeBlobs` OID map recorded in the approving review YAML.
+ *   4. Applying the persisted `.patch` onto `baseCommit` in a clean worktree
+ *      reconstructs the exact reviewed blob OIDs.
+ */
+export function verifyReviewedContentAfterSquash(
+  checkout: TrialCheckout,
+  itemId: string,
+  squashCommit: string,
+): ReviewedContentVerification {
+  const errors: string[] = []
+  const rawItemRes = checkout.git("show", `${squashCommit}:${itemYamlPath(itemId)}`)
+  if (!rawItemRes.ok) {
+    return {
+      ok: false,
+      errors: [`Item YAML ${itemYamlPath(itemId)} missing at ${squashCommit}.`],
+      baseCommit: "",
+      baseCommitReachable: false,
+      patchFile: "",
+      persistedPatch: "",
+      reviewedCodePaths: [],
+      patchMatchesSquashDiff: false,
+      blobsMatched: false,
+      reconstructedBlobsMatched: false,
+    }
+  }
+  const parsedItem = Bun.YAML.parse(rawItemRes.stdout) as {
+    reviewedCommit?: string
+    reviews?: Array<{ file?: string; verdict?: string }>
+  }
+  const approvingPointers = (parsedItem.reviews ?? []).filter((r) => r.verdict === "approve")
+  const reviewFile = approvingPointers.at(-1)?.file ?? parsedItem.reviews?.at(-1)?.file ?? ""
+  if (!reviewFile) {
+    return {
+      ok: false,
+      errors: [`Item ${itemId} has no recorded review sidecar file at ${squashCommit}.`],
+      baseCommit: "",
+      baseCommitReachable: false,
+      patchFile: "",
+      persistedPatch: "",
+      reviewedCodePaths: [],
+      patchMatchesSquashDiff: false,
+      blobsMatched: false,
+      reconstructedBlobsMatched: false,
+    }
+  }
+
+  const rawReviewRes = checkout.git("show", `${squashCommit}:${reviewFile}`)
+  if (!rawReviewRes.ok) {
+    return {
+      ok: false,
+      errors: [`Review sidecar ${reviewFile} missing at ${squashCommit}.`],
+      baseCommit: "",
+      baseCommitReachable: false,
+      patchFile: "",
+      persistedPatch: "",
+      reviewedCodePaths: [],
+      patchMatchesSquashDiff: false,
+      blobsMatched: false,
+      reconstructedBlobsMatched: false,
+    }
+  }
+  const parsedReview = Bun.YAML.parse(rawReviewRes.stdout) as {
+    baseCommit?: string
+    codeBlobs?: Record<string, string | null>
+    patchFile?: string
+  }
+
+  const baseCommit = typeof parsedReview.baseCommit === "string" ? parsedReview.baseCommit : ""
+  const patchFile = typeof parsedReview.patchFile === "string" ? parsedReview.patchFile : ""
+  const codeBlobs =
+    parsedReview.codeBlobs && typeof parsedReview.codeBlobs === "object" && !Array.isArray(parsedReview.codeBlobs)
+      ? parsedReview.codeBlobs
+      : undefined
+
+  const baseCommitReachable = Boolean(baseCommit) && checkout.git("cat-file", "-e", `${baseCommit}^{commit}`).ok
+  if (!baseCommitReachable) {
+    errors.push(`Recorded baseCommit ${baseCommit || "(missing)"} is not reachable in fresh clone.`)
+  }
+
+  let persistedPatch = ""
+  if (!patchFile) {
+    errors.push(`Review sidecar ${reviewFile} is missing patchFile.`)
+  } else {
+    const patchRes = checkout.git("show", `${squashCommit}:${patchFile}`)
+    if (!patchRes.ok || patchRes.stdout.length === 0) {
+      errors.push(`Persisted reviewed patch ${patchFile} is missing or empty at ${squashCommit}.`)
+    } else {
+      persistedPatch = patchRes.stdout
+    }
+  }
+
+  const actualChangedCodePaths = checkout
+    .gitText("diff-tree", "--no-commit-id", "--name-only", "-r", squashCommit)
+    .split("\n")
+    .map((s) => s.trim())
+    .filter((p) => p.length > 0 && !p.startsWith(".atelier/"))
+    .sort()
+
+  const reviewedCodePaths = codeBlobs ? Object.keys(codeBlobs).sort() : []
+  let blobsMatched = false
+  if (!codeBlobs || reviewedCodePaths.length === 0) {
+    errors.push(`Review sidecar ${reviewFile} is missing codeBlobs.`)
+  } else {
+    const pathSetMatches =
+      actualChangedCodePaths.length === reviewedCodePaths.length &&
+      actualChangedCodePaths.every((p, idx) => p === reviewedCodePaths[idx])
+    if (!pathSetMatches) {
+      errors.push(
+        `Changed code paths in squash commit [${actualChangedCodePaths.join(", ")}] do not match reviewed codeBlobs [${reviewedCodePaths.join(", ")}].`,
+      )
+    }
+    let allBlobsMatch = pathSetMatches
+    for (const relPath of reviewedCodePaths) {
+      const expected = codeBlobs[relPath]
+      const actualRes = checkout.git("rev-parse", "--verify", "--quiet", `${squashCommit}:${relPath}`)
+      const actual = actualRes.ok ? actualRes.stdout.trim() : null
+      if (actual !== expected) {
+        allBlobsMatch = false
+        errors.push(`Blob mismatch for ${relPath}: reviewed=${expected}, squashed=${actual}.`)
+      }
+    }
+    blobsMatched = allBlobsMatch
+  }
+
+  let patchMatchesSquashDiff = false
+  if (baseCommitReachable && persistedPatch && reviewedCodePaths.length > 0) {
+    const diffRes = checkout.git(
+      "diff",
+      "--full-index",
+      "--binary",
+      `${baseCommit}..${squashCommit}`,
+      "--",
+      ...reviewedCodePaths,
+    )
+    if (!diffRes.ok) {
+      errors.push(`git diff ${baseCommit}..${squashCommit} failed: ${diffRes.stderr.trim()}`)
+    } else if (diffRes.stdout !== persistedPatch) {
+      errors.push(`Persisted patch ${patchFile} does not match git diff ${baseCommit}..${squashCommit}.`)
+    } else {
+      patchMatchesSquashDiff = true
+    }
+  }
+
+  let reconstructedBlobsMatched = false
+  if (baseCommitReachable && persistedPatch && codeBlobs && reviewedCodePaths.length > 0) {
+    const worktreeDir = mkdtempSync(join(tmpdir(), "atelier-19s9-verify-"))
+    const patchTmpPath = join(worktreeDir, ".review.patch")
+    const wtCheckout = join(worktreeDir, "tree")
+    try {
+      const addWt = checkout.git("worktree", "add", "--detach", "-q", wtCheckout, baseCommit)
+      if (!addWt.ok) {
+        errors.push(`Failed to detach baseCommit ${baseCommit}: ${addWt.stderr.trim()}`)
+      } else {
+        writeFileSync(patchTmpPath, persistedPatch, "utf8")
+        const applyRes = Bun.spawnSync(["git", "apply", "--index", patchTmpPath], {
+          cwd: wtCheckout,
+          stdout: "pipe",
+          stderr: "pipe",
+        })
+        if (applyRes.exitCode !== 0) {
+          errors.push(`git apply of ${patchFile} onto ${baseCommit} failed: ${applyRes.stderr.toString().trim()}`)
+        } else {
+          let allRecMatch = true
+          for (const relPath of reviewedCodePaths) {
+            const expected = codeBlobs[relPath]
+            const stagedRes = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `:${relPath}`], {
+              cwd: wtCheckout,
+              stdout: "pipe",
+              stderr: "pipe",
+            })
+            const actual = stagedRes.exitCode === 0 ? stagedRes.stdout.toString().trim() : null
+            if (actual !== expected) {
+              allRecMatch = false
+              errors.push(`Reconstructed blob mismatch for ${relPath}: reviewed=${expected}, reconstructed=${actual}.`)
+            }
+          }
+          reconstructedBlobsMatched = allRecMatch
+        }
+      }
+    } finally {
+      checkout.git("worktree", "remove", "--force", wtCheckout)
+      rmSync(worktreeDir, { recursive: true, force: true })
+    }
+  }
+
+  return {
+    ok:
+      errors.length === 0 &&
+      baseCommitReachable &&
+      patchMatchesSquashDiff &&
+      blobsMatched &&
+      reconstructedBlobsMatched,
+    errors,
+    baseCommit,
+    baseCommitReachable,
+    patchFile,
+    persistedPatch,
+    reviewedCodePaths,
+    patchMatchesSquashDiff,
+    blobsMatched,
+    reconstructedBlobsMatched,
+  }
+}
+
 export interface BugFixRecoveryDetails {
   readonly design: DesignKind
   readonly itemId: string
@@ -102,10 +329,16 @@ export interface BugFixRecoveryDetails {
     readonly filesInSameChangeset: readonly string[]
     readonly bugSymptom: string
     readonly reviewedCommit: string
+    readonly reviewedBaseCommit: string
+    readonly reviewPatchFile: string
     readonly reviewer: string
     readonly acceptanceRationale: string
     readonly fixDiffIncludesLeq: boolean
-    readonly originalCommitObjectReachableAfterSquash: boolean
+    readonly reviewedContentVerifiedFromGit: boolean
+    readonly patchMatchesSquashDiff: boolean
+    readonly blobsMatched: boolean
+    readonly reconstructedBlobsMatched: boolean
+    readonly unSquashedCommitObjectReachableAfterSquash: boolean
   }
 }
 
@@ -164,22 +397,26 @@ export function runBugFixTrial(
     recordWrites++
 
     const beforeFix = runBunTest(impl.dir, "test/window.test.ts")
+    const beforeFixFailedOnRegression =
+      !beforeFix.ok && beforeFix.output.includes("mergeWindows coalesces adjacent touching windows")
     steps.push({
       actor: IMPL,
       checkout: "impl",
       command: `${REPRO_CMD} (before fix)`,
-      ok: !beforeFix.ok,
-      summary: `reproduced failure as expected (exit=${beforeFix.code})`,
+      ok: beforeFixFailedOnRegression,
+      summary: `reproduced boundary test failure as expected (exit=${beforeFix.code})`,
     })
 
     // 2. Apply the fix and re-run the exact same regression test.
     impl.commit({ "src/window.ts": FIXED_WINDOW_TS }, "Fix off-by-one boundary check in mergeWindows")
     const afterFix = runBunTest(impl.dir, "test/window.test.ts")
+    const afterFixPassedOnRegression =
+      afterFix.ok && afterFix.output.includes("mergeWindows coalesces adjacent touching windows")
     steps.push({
       actor: IMPL,
       checkout: "impl",
       command: `${REPRO_CMD} (after fix)`,
-      ok: afterFix.ok,
+      ok: afterFixPassedOnRegression,
       summary: `regression test passed (exit=${afterFix.code})`,
     })
 
@@ -199,14 +436,14 @@ export function runBugFixTrial(
     )
     cliCalls++
     if (submit.code === 0) recordWrites++
+    const pushImpl = impl.push(ITEM_ID)
     steps.push({
       actor: IMPL,
       checkout: "impl",
-      command: `act ${ITEM_ID} submit`,
-      ok: submit.code === 0,
+      command: `act ${ITEM_ID} submit && push ${ITEM_ID}`,
+      ok: submit.code === 0 && pushImpl.ok,
       summary: `stage -> ${submit.json?.toStage}`,
     })
-    impl.push(ITEM_ID)
 
     // 4. Independent reviewer fetches in a second checkout, runs regression test, approves exact commit.
     reviewer.fetch()
@@ -246,17 +483,17 @@ export function runBugFixTrial(
     )
     cliCalls++
     if (review.code === 0) recordWrites++
+    const pushRev = reviewer.push(ITEM_ID)
     steps.push({
       actor: REV,
       checkout: "reviewer",
-      command: `act ${ITEM_ID} review (approve)`,
-      ok: review.code === 0,
+      command: `act ${ITEM_ID} review (approve) && push ${ITEM_ID}`,
+      ok: review.code === 0 && pushRev.ok,
       summary: `approved ${reviewedCommit.slice(0, 12)} -> ${review.json?.toStage}`,
     })
-    reviewer.push(ITEM_ID)
 
-    // 5. Squash-merge onto master (landing bug record, review sidecar, regression test, and fix together),
-    //    push master under simulated protected-base hook, and delete remote branch origin/bug-01.
+    // 5. Squash-merge onto master (landing bug record, review sidecar + patch, regression test,
+    //    and fix together), push master under simulated protected-base hook, and delete origin/bug-01.
     const merge = cli.exec<{ ok?: boolean; commit?: string; toStage?: string }>(
       reviewer.dir,
       ["act", ITEM_ID, "merge", "--squash"],
@@ -305,24 +542,40 @@ export function runBugFixTrial(
       reviewer?: string
       rationale?: string
     }
-    const fixDiff = fresh.gitText("show", logCommit, "--", "src/window.ts")
-    const fixDiffIncludesLeq = fixDiff.includes("-    if (next.start < prev.end) {") && fixDiff.includes("+    if (next.start <= prev.end) {")
-    const originalCommitObjectReachableAfterSquash = fresh.git("cat-file", "-e", `${reviewedCommit}^{commit}`).ok
+
+    // Verify the actual reviewed code content (baseCommit + persisted patch + exact blob OIDs +
+    // patch reconstruction onto baseCommit) from ordinary Git history alone!
+    const verification = verifyReviewedContentAfterSquash(fresh, ITEM_ID, logCommit)
+    const fixDiffIncludesLeq =
+      verification.persistedPatch.includes("-    if (next.start < prev.end) {") &&
+      verification.persistedPatch.includes("+    if (next.start <= prev.end) {") &&
+      verification.persistedPatch.includes("test/window.test.ts")
+    const unSquashedCommitObjectReachableAfterSquash = fresh.git("cat-file", "-e", `${reviewedCommit}^{commit}`).ok
 
     // Also verify no-code CLI read on the fresh untrusted clone.
     const showNoCode = cli.exec<{
       item: { stage: string; reviewedCommit?: string }
-      reviews: Array<{ commit: string; reviewer: string; verdict: string; rationale: string }>
+      reviews: Array<{
+        commit: string
+        baseCommit?: string
+        patchFile?: string
+        codeBlobs?: Record<string, string | null>
+        reviewer: string
+        verdict: string
+        rationale: string
+      }>
       policy: { status: string; projectCodeExecuted: boolean; unavailableJudgments?: string[] }
     }>(fresh.dir, ["show", ITEM_ID, "--no-code"], { engine: design, json: true })
     cliCalls++
 
     const passed =
-      !beforeFix.ok &&
-      afterFix.ok &&
+      beforeFixFailedOnRegression &&
+      afterFixPassedOnRegression &&
       revTest.ok &&
       submit.code === 0 &&
+      pushImpl.ok &&
       review.code === 0 &&
+      pushRev.ok &&
       merge.code === 0 &&
       pushMaster.ok &&
       delBranch.ok &&
@@ -332,22 +585,25 @@ export function runBugFixTrial(
       filesInSameChangeset.includes("src/window.ts") &&
       filesInSameChangeset.includes("test/window.test.ts") &&
       filesInSameChangeset.includes(reviewFile) &&
+      filesInSameChangeset.includes(verification.patchFile) &&
       parsedItem.stage === "done" &&
       parsedItem.reviewedCommit === reviewedCommit &&
       parsedReview.commit === reviewedCommit &&
       parsedReview.reviewer === REV &&
       parsedReview.rationale === rationale &&
       fixDiffIncludesLeq &&
-      !originalCommitObjectReachableAfterSquash &&
+      verification.ok &&
       showNoCode.code === 0 &&
-      showNoCode.json?.policy.projectCodeExecuted === false
+      showNoCode.json?.policy.projectCodeExecuted === false &&
+      showNoCode.json?.reviews[0]?.patchFile === verification.patchFile
 
     steps.push({
       actor: "git",
       checkout: "fresh",
-      command: `git log/show ${logCommit.slice(0, 12)} (Git-only after squash)`,
+      command: `git log/show/diff/apply ${logCommit.slice(0, 12)} (Git-only after squash)`,
       ok: passed,
-      summary: `recovered bug+fix+test+review in 1 commit (${filesInSameChangeset.length} files); un-squashed SHA reachable=${originalCommitObjectReachableAfterSquash}`,
+      summary: `verified reviewed content from Git alone (patchMatchesSquash=${verification.patchMatchesSquashDiff}, blobsMatched=${verification.blobsMatched}, reconstructed=${verification.reconstructedBlobsMatched})`,
+      ...(verification.errors.length ? { reasons: verification.errors } : {}),
     })
 
     return {
@@ -395,10 +651,16 @@ export function runBugFixTrial(
           filesInSameChangeset,
           bugSymptom: parsedItem.fields?.symptom ?? "",
           reviewedCommit: parsedReview.commit ?? "",
+          reviewedBaseCommit: verification.baseCommit,
+          reviewPatchFile: verification.patchFile,
           reviewer: parsedReview.reviewer ?? "",
           acceptanceRationale: parsedReview.rationale ?? "",
           fixDiffIncludesLeq,
-          originalCommitObjectReachableAfterSquash,
+          reviewedContentVerifiedFromGit: verification.ok,
+          patchMatchesSquashDiff: verification.patchMatchesSquashDiff,
+          blobsMatched: verification.blobsMatched,
+          reconstructedBlobsMatched: verification.reconstructedBlobsMatched,
+          unSquashedCommitObjectReachableAfterSquash,
         },
       },
     }

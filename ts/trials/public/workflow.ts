@@ -15,6 +15,9 @@ export interface ReviewAssessment {
   readonly id: string
   readonly round: number
   readonly commit: string
+  readonly baseCommit?: string
+  readonly codeBlobs?: Readonly<Record<string, string | null>>
+  readonly patchFile?: string
   readonly reviewer: string
   readonly verdict: "approve" | "changes"
   readonly checked: readonly string[]
@@ -45,14 +48,22 @@ export interface WorkItem {
 export interface ChangeContext {
   readonly branch: string
   readonly baseCommit: string
+  readonly mergeBaseCommit?: string
+  readonly acceptedBaseRef?: string
+  readonly acceptedBaseCommit?: string
   readonly headCommit: string
   readonly paths: readonly string[]
   readonly codePaths: readonly string[]
+  readonly codeBlobs?: Readonly<Record<string, string | null>>
+  readonly codePatch?: string
   readonly reviewedCommit?: string
   readonly reviewedCommitIsAncestor?: boolean
   readonly pathsSinceReview?: readonly string[]
   readonly codePathsSinceReview?: readonly string[]
+  /** Git blob ID at the candidate revision (`headCommit`). */
   readonly blobHash?: (path: string) => string | undefined
+  /** Git blob ID at the current accepted base (`acceptedBaseCommit`, pinned on `--at` reads). */
+  readonly acceptedBaseBlobHash?: (path: string) => string | undefined
 }
 
 export interface WorkQuery {
@@ -121,7 +132,7 @@ export type GitEffect = "claim-branch" | "commit-branch" | "merge-branch"
 
 export interface SidecarWrite {
   readonly relativePath: string
-  readonly content: Record<string, unknown>
+  readonly content: Record<string, unknown> | string
 }
 
 export interface RelatedItemPatch {

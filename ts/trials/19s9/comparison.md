@@ -1,80 +1,80 @@
 # Trial `atelier-19s9`: Engineering Handoffs, Rewrite Replay, and Grouped Delivery
 
-Run the complete paired trial with one command from the repository root:
+Run the complete paired trial with one command from the repository root (after `cd ts && bun install --frozen-lockfile`):
 
 ```bash
 bun ts/trials/19s9/run.ts
 ```
 
-Pass `--json` for the full machine-readable `TrialReport` plus detailed blocker snapshots and delivery metrics. Run the full automated test suite (including direct tests for deferred finding `atelier-u3i8/1-goo8.4`, Git-only squash recovery, all four rewrite-replay strategies, competing claims, and grouped delivery on both designs):
+Pass `--json` for the full machine-readable `TrialReport` plus detailed blocker snapshots, Git-verified merge/write totals, and delivery metrics. Run the automated test suites across both designs:
 
 ```bash
-cd ts && bun test trials/19s9/19s9.test.ts
+cd ts && bun test trials/19s9/19s9.test.ts trials/u3i8/u3i8.test.ts
 ```
 
 ## Published Artifacts
 
-- **Shared runtime & engine extensions** (addressing `atelier-u3i8/1-goo8.4` and `atelier-19s9` delivery requirements):
-  - `ts/trials/public/workflow.ts` (210 lines, +11): widened `WorkItem.requiredFor` to `string | readonly string[]`, added post-review diff fields (`reviewedCommit`, `reviewedCommitIsAncestor`, `pathsSinceReview`, `codePathsSinceReview`) and pure `blobHash(path)` to `ChangeContext`, and added optional `relatedItems` to `ActionPatch`.
-  - `ts/trials/public/engineering.ts` (437 lines, +33): implemented full `approved-review-fresh` checks (`latestReview.commit === item.reviewedCommit`, `reviewedCommitIsAncestor`, `codePathsSinceReview.length === 0`) and enabled re-submission from stale `approved` (`submit-needed` guard).
-  - `ts/trials/engines/fixed.ts` (438 lines, +27): implemented the exact same `approved-review-fresh` checks and stale-approved re-submit inside the hardcoded fixed engine.
-  - `ts/trials/engines/programmable.ts` (**159 lines, +0**): zero changes needed to the generic programmable engine for derived blockers, round-cap rulings, grouped delivery, or post-delivery asset fitness.
-  - `ts/trials/runtime/git.ts` (366 lines, +63): added `postReviewDiff`, `blobHashAt`, diverged-branch detection in `resolveItemRef`, and `--squash` support in `mergeBranchToBase`.
-  - `ts/trials/runtime/records.ts` (191 lines, +9): parses `requiredFor` as either string or string array.
-  - `ts/trials/cli/main.ts` (602 lines, +74): populates `ChangeContext` post-review diff & `blobHash`, refuses diverged-branch `act` calls with explicit winner & recovery instructions, applies `relatedItems` patches, and supports `act <id> merge --squash`.
-  - `ts/trials/runner/git-fixture.ts` (174 lines, +56): added `enableProtectedBaseHook()` (simulated bare-repo `pre-receive` hook), `deleteRemoteBranch()`, and `clone(name, { noLocal: true })` so fresh post-squash clones transfer only reachable objects.
+- **Shared runtime & engine extensions** (addressing `atelier-u3i8/1-goo8.4`, reviewed-content persistence across squash, and separated candidate vs accepted-base asset accessors):
+  - `ts/trials/public/workflow.ts`: widened `WorkItem.requiredFor` to `string | readonly string[]`; added post-review diff fields (`reviewedCommit`, `reviewedCommitIsAncestor`, `pathsSinceReview`, `codePathsSinceReview`), reviewed-content snapshot fields (`mergeBaseCommit`, `codeBlobs`, `codePatch`), separated candidate `blobHash(path)` from accepted-base `acceptedBaseBlobHash(path)` (`acceptedBaseRef`, `acceptedBaseCommit`) on `ChangeContext`; added `baseCommit`, `codeBlobs`, and `patchFile` to `ReviewAssessment`; widened `SidecarWrite.content` to support raw `.patch` sidecars; added optional `relatedItems` to `ActionPatch`.
+  - `ts/trials/public/engineering.ts`: implemented full `approved-review-fresh` checks, unlocked `submit` from stale `approved`, and persisted reviewed `baseCommit`, `codeBlobs`, and `.patch` sidecar on `review`.
+  - `ts/trials/engines/fixed.ts`: implemented the exact same `approved-review-fresh` checks, stale-approved re-submit, and reviewed-content snapshot persistence on `review`.
+  - `ts/trials/engines/programmable.ts` (**159 lines, +0**): zero changes needed to the generic programmable engine for derived blockers, round-cap rulings, grouped delivery, or post-delivery asset reverification.
+  - `ts/trials/runtime/git.ts`: added `postReviewDiff`, `blobHashAt`, `reviewedCodeSnapshot`, diverged-branch detection and already-merged-branch handling in `resolveItemRef` / `ensureBranchForWrite`, and `--squash` support in `mergeBranchToBase`.
+  - `ts/trials/runtime/records.ts`: parses `requiredFor` as string or string array and preserves `baseCommit`, `codeBlobs`, and `patchFile` on `ReviewAssessment`.
+  - `ts/trials/cli/main.ts`: populates `ChangeContext` post-review diff, reviewed snapshot, candidate `blobHash`, and accepted-base `acceptedBaseBlobHash` (pinned to `--at` revision for historical reads); refuses diverged-branch `act` calls with winner & recovery instructions; applies `relatedItems` patches and raw text sidecars; supports `act <id> merge --squash`.
+  - `ts/trials/runner/git-fixture.ts`: added `enableProtectedBaseHook()` (simulated local bare-repo `pre-receive` hook), `deleteRemoteBranch()`, and `clone(name, { noLocal: true })` so fresh post-squash clones transfer only reachable Git objects.
 - **Consuming `atelier.ts` examples** (5/5 pass strict external `tsc --noEmit` against public imports only):
-  - `ts/trials/19s9/examples/rules/blockers.ts` (48 lines) — shared `derivedRequiredForBlockers` and `naiveSiblingBlockers`.
-  - `ts/trials/19s9/examples/{programmable,fixed}-derived.ts` (7 lines each).
-  - `ts/trials/19s9/examples/{programmable,fixed}-naive-siblings.ts` (7 lines each).
-  - `ts/trials/19s9/examples/programmable-grouped-delivery.ts` (305 lines) — extends `@atelier/engineering` with `rule` (round-cap lead ruling), `deliver` (grouped multi-item delivery with distinct outcomes), and `reverify` (post-delivery asset fitness drift detection).
-- **Trial drivers & tests**:
-  - `ts/trials/19s9/bug-fix.ts` (408 lines)
-  - `ts/trials/19s9/rewrite-replay.ts` (767 lines)
-  - `ts/trials/19s9/delivery.ts` (920 lines)
-  - `ts/trials/19s9/run.ts` (132 lines)
-  - `ts/trials/19s9/19s9.test.ts` (262 lines)
+  - `ts/trials/19s9/examples/rules/blockers.ts` — shared `derivedRequiredForBlockers` and `naiveSiblingBlockers`.
+  - `ts/trials/19s9/examples/{programmable,fixed}-derived.ts` and `{programmable,fixed}-naive-siblings.ts`.
+  - `ts/trials/19s9/examples/programmable-grouped-delivery.ts` — extends `@atelier/engineering` with `rule` (round-cap lead ruling), `deliver` (grouped multi-item delivery with distinct outcomes), and `reverify` (post-delivery asset fitness verified against `acceptedBaseBlobHash` and published via `merge-branch`).
+- **Trial drivers & tests**: `ts/trials/19s9/bug-fix.ts`, `ts/trials/19s9/rewrite-replay.ts`, `ts/trials/19s9/delivery.ts`, `ts/trials/19s9/run.ts`, and `ts/trials/19s9/19s9.test.ts`.
 
-## 1. Bug Record With Fix and Git-Only Squash Recovery
+## 1. Bug Record With Fix and Git-Only Squash Verification
 
 Exercised identically on both `programmable` and `fixed` (`cd ts && bun test trials/19s9/19s9.test.ts -t "bug record with fix"`):
 
-1. On branch `bug-01`, `.atelier/items/bug-01.yaml` (`kind: bug`) and `test/window.test.ts` are committed against the buggy `src/window.ts` (`next.start < prev.end` off-by-one fails to coalesce touching windows `[1, 3]` and `[3, 5]`).
-2. Running `bun test test/window.test.ts` **fails** (`exit=1`).
+1. On branch `bug-01`, `.atelier/items/bug-01.yaml` (`kind: bug`) and `test/window.test.ts` are committed against the buggy `src/window.ts` (`next.start < prev.end` fails to coalesce touching windows `[1, 3]` and `[3, 5]`).
+2. Running `bun test test/window.test.ts` **fails** (`exit=1`) on the regression assertion.
 3. Fixing `next.start <= prev.end` in `src/window.ts` makes the exact same `bun test test/window.test.ts` **pass** (`exit=0`).
-4. Independent reviewer `agent:rev` inspects the submitted revision in a second checkout, runs `bun test test/window.test.ts`, records an approving sidecar review under `.atelier/items/bug-01/reviews/1-<short>.yaml`, squash-merges onto `master` via `atelier-trial act bug-01 merge --squash`, pushes `master` through the simulated protected-base hook, and deletes `origin/bug-01`.
-5. From a fresh `--no-local` clone (zero feature branches, zero private refs), **Git alone** (`git log -n 1 --format=%H -- .atelier/items/bug-01.yaml`, `git diff-tree`, `git show`) recovers in **one single squash commit**:
-   - The bug record (`.atelier/items/bug-01.yaml`, `stage: done`, symptom, repro command)
-   - The fix diff (`src/window.ts`) and regression test (`test/window.test.ts`)
-   - The exact reviewed commit SHA (`reviewedCommit`) and full acceptance rationale (`.atelier/items/bug-01/reviews/1-<short>.yaml`)
-6. **Honest squash limitation observed:** after deleting `origin/bug-01` and cloning with `--no-local`, `git cat-file -e <reviewedCommit>^{commit}` returns **false** — the squash commit preserves the reviewed commit SHA as recorded metadata and preserves the final diff, but the un-squashed intermediate commit object itself is no longer reachable in the fresh clone's object graph unless a forge PR ref (`refs/pull/<n>/head`) or merge commit retains it.
+4. Independent reviewer `agent:rev` inspects the submitted revision in a second checkout, runs `bun test test/window.test.ts`, and records an approving review under `.atelier/items/bug-01/reviews/1-<short>.yaml` together with `baseCommit` (merge-base on `master`), `codeBlobs` (exact Git blob OIDs for every changed non-`.atelier/` file), and `.atelier/items/bug-01/reviews/1-<short>.patch` (`git diff --full-index --binary <mergeBase>..<reviewedCommit> -- <codePaths>`).
+5. The reviewer squash-merges onto `master` (`atelier-trial act bug-01 merge --squash`), pushes `master` through the simulated protected-base hook, and deletes `origin/bug-01`.
+6. From a fresh `--no-local` clone (zero feature branches, zero private refs), **Git alone** recovers and **verifies actual reviewed content** in one squash commit:
+   - `git log -n 1 --format=%H -- .atelier/items/bug-01.yaml` locates the single squash commit containing the bug record (`stage: done`, symptom, repro command), fix (`src/window.ts`), regression test (`test/window.test.ts`), review rationale YAML, and reviewed `.patch` sidecar.
+   - `git cat-file -e <baseCommit>^{commit}` succeeds (the merge-base is in ordinary `master` history).
+   - `git show <squash>:<patchFile>` matches `git diff --full-index --binary <baseCommit>..<squash> -- <codePaths>` **byte-for-byte**.
+   - Every changed non-`.atelier/` file in `<squash>` has the exact Git blob OID recorded in `codeBlobs` (and no unreviewed code path changed).
+   - Applying `<patchFile>` onto `<baseCommit>` in a clean detached worktree reconstructs the exact reviewed blob OIDs.
+   - Negative unit tests (`post-squash reviewed-content verifier negative checks`) prove that omitting `patchFile`/`codeBlobs` or tampering with `src/window.ts` fails verification.
+   - **Squash commit-object note:** as expected after a Git squash merge and remote branch deletion, the pre-squash branch commit object itself (`git cat-file -e <reviewedCommit>^{commit}`) is no longer reachable in the fresh clone; what survives and is cryptographically verified in ordinary Git history is the exact reviewed code content (base commit + unified patch + blob OIDs) alongside the recorded `reviewedCommit` SHA and acceptance rationale.
 
 ## 2. Rewrite Replay (`atelier-lbf7` Provenance Subset)
 
-Replays four real milestones from `atelier-lbf7` under identical simulated protected-base constraints (`cd ts && bun test trials/19s9/19s9.test.ts -t "rewrite replay"`):
+Replays four real milestones from `atelier-lbf7` under identical simulated protected-base constraints (`cd ts && bun test trials/19s9/19s9.test.ts -t "atelier-lbf7 rewrite replay"`):
 
 - **Event 1 (`e7cb6b359`):** `atelier-gz5j` splits into `atelier-xzg8` (required for `atelier-k2if`) and `atelier-6tem` (required for both `atelier-2463` and `atelier-k2if`).
 - **Event 2 (`7189a9321`):** `atelier-svrd` hits round 3 `changes_requested` (the round cap) while active on branch `atelier-svrd`; lead files enabler `atelier-lg09` blocking `atelier-svrd`.
-- **Event 3 (`98f355815`, `ca009d5db`, `aa93f1f6e`):** earlier slices land; `atelier-k2if` splits into `atelier-43ls`, `atelier-zsqd` (required for `atelier-k2if`) and unrelated post-cutover follow-up `atelier-zmho` (blocked by human gate `atelier-en75`, **not** required for `atelier-k2if`).
-- **Event 4:** `atelier-43ls` and `atelier-zsqd` land; `atelier-k2if` must have **0 blockers** while `atelier-zmho` remains blocked by `atelier-en75`.
+- **Event 3 (`98f355815`, `ca009d5db`, `aa93f1f6e`):** 7 earlier slices land; `atelier-k2if` splits into `atelier-43ls`, `atelier-zsqd` (required for `atelier-k2if`) and unrelated post-cutover follow-up `atelier-zmho` (blocked by human gate `atelier-en75`, **not** required for `atelier-k2if`).
+- **Event 4:** `atelier-43ls` and `atelier-zsqd` land (2 landings); `atelier-k2if` must have **0 blockers** while `atelier-zmho` remains blocked by `atelier-en75`.
 
-| Design | Strategy | Useful Decisions | Admin Edits | Total Record Writes | Protected-Base Merges | Real Git Conflicts | False-Positive Blockers | Human Interruptions | Round-Cap `rule` Action |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| `programmable` | `explicit-unbatched` | 6 | 4 | 10 | 10 | **1** (`atelier-svrd.yaml`) | 0 | 2 | n/a |
-| `programmable` | `explicit-batched` | 6 | 4 | 10 | 3 | **1** (`atelier-svrd.yaml`) | 0 | 2 | n/a |
-| `programmable` | `derived-links` | **7** | **0** | **7** | **3** | **0** | **0** | **1** | **Yes (`rule` + submit guard)** |
-| `programmable` | `naive-siblings` | 6 | 2 | 8 | 3 | **1** (`atelier-svrd.yaml`) | **2** (`atelier-zmho`) | 2 | n/a |
-| `fixed` | `explicit-unbatched` | 6 | 4 | 10 | 10 | **1** (`atelier-svrd.yaml`) | 0 | 2 | n/a |
-| `fixed` | `explicit-batched` | 6 | 4 | 10 | 3 | **1** (`atelier-svrd.yaml`) | 0 | 2 | n/a |
-| `fixed` | `derived-links` | **6** | **0** | **6** | **3** | **0** | **0** | **1** | **No (`unknown action "rule"`)** |
-| `fixed` | `naive-siblings` | 6 | 2 | 8 | 3 | **1** (`atelier-svrd.yaml`) | **2** (`atelier-zmho`) | 2 | n/a |
+All merge and record-write totals below are **measured directly from Git** (`git rev-list --first-parent --merges --count origin/master` and `git log --no-merges --name-only <initialMaster>..origin/master -- .atelier/items/` plus post-seed writes on `origin/atelier-svrd`). Common pre-replay setup (`6` submit/review writes seeding 3 rounds on `atelier-svrd`) is excluded from the replay write totals and identical across all 8 runs. `Modeled Human Interruptions (est.)` is a scripted estimate (1 for Event 2's round-cap ruling + 1 when a real Git merge conflict occurs), **not** an observed live human action.
 
-**Key findings from the replay:**
+| Design | Strategy | Coord New Items | Admin Edits | Conflict / Rule Branch Writes | Common Item Landings | Observed Replay Record Writes (Git) | Coord Merges | Common Landing Merges | Observed Protected-Base Merges (Git) | Real Git Conflicts | False-Positive Blockers | Modeled Human Interruptions (est.) | Round-Cap `rule` Action |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `programmable` | `explicit-unbatched` | 6 | 4 | 1 (conflict) | 9 | 20 | 10 | 9 | 19 | **1** (`atelier-svrd.yaml`) | 0 | 2 | n/a |
+| `programmable` | `explicit-batched` | 6 | 4 | 1 (conflict) | 9 | 20 | 3 | 9 | 12 | **1** (`atelier-svrd.yaml`) | 0 | 2 | n/a |
+| `programmable` | `derived-links` | 6 | **0** | 1 (`rule`) | 9 | **16** | **3** | 9 | **12** | **0** | **0** | **1** | **Yes (`rule` + submit guard)** |
+| `programmable` | `naive-siblings` | 6 | 2 | 1 (conflict) | 9 | 18 | 3 | 9 | 12 | **1** (`atelier-svrd.yaml`) | **2** (`atelier-zmho`) | 2 | n/a |
+| `fixed` | `explicit-unbatched` | 6 | 4 | 1 (conflict) | 9 | 20 | 10 | 9 | 19 | **1** (`atelier-svrd.yaml`) | 0 | 2 | n/a |
+| `fixed` | `explicit-batched` | 6 | 4 | 1 (conflict) | 9 | 20 | 3 | 9 | 12 | **1** (`atelier-svrd.yaml`) | 0 | 2 | n/a |
+| `fixed` | `derived-links` | 6 | **0** | 0 | 9 | **15** | **3** | 9 | **12** | **0** | **0** | **1** | **No (`unknown action "rule"`)** |
+| `fixed` | `naive-siblings` | 6 | 2 | 1 (conflict) | 9 | 18 | 3 | 9 | 12 | **1** (`atelier-svrd.yaml`) | **2** (`atelier-zmho`) | 2 | n/a |
 
-1. **Batching alone reduces merges (10 -> 3) but does NOT eliminate administrative edits or conflicts.** Both `explicit-unbatched` and `explicit-batched` still modify `atelier-2463.yaml`, `atelier-k2if.yaml`, and active `atelier-svrd.yaml` on `master`, triggering a real Git merge conflict when branch `atelier-svrd` merges `origin/master`.
-2. **Derived `requiredFor` links eliminate 100% of administrative target edits (4 -> 0) and 100% of merge conflicts (1 -> 0)** on **both** engines, because both `@atelier/engineering` and `@atelier/fixed` accept the exact same `blockers(item, work)` hook from `rules/blockers.ts`. Every genuine blocker is reported by name and reason immediately after every split.
-3. **Naive "every unfinished sibling blocks cutover" fails on unrelated follow-up (`design.md`).** `naive-siblings` falsely blocks `atelier-k2if` on `atelier-zmho` (which waits on post-cutover human gate `atelier-en75`), leaving `atelier-k2if` stuck even after `atelier-43ls` and `atelier-zsqd` finish, forcing an extra administrative edit to evict `atelier-zmho` from the mission (mirroring commit `aa93f1f6e`).
-4. **Where `programmable` vs `fixed` diverge in the replay:** `atelier-svrd`'s round-cap ruling. In `programmable`, `programmable-grouped-delivery.ts` guards `submit` after 3 `changes_requested` rounds and adds a `rule` action for `lead:*` with zero changes to `engines/programmable.ts`. In `fixed`, `act atelier-svrd rule` is refused (`unknown action "rule"; fixed lifecycle actions are claim, submit, review, merge`), so round-cap gating cannot be expressed without modifying core or tracking rulings manually in notes.
+**Key findings from the replay (within this 4-event fixture):**
+
+1. **Batching cuts coordination merges (`10 -> 3`, total base merges `19 -> 12`) but does not eliminate administrative target edits or conflicts.** Both `explicit-unbatched` and `explicit-batched` still modify `atelier-2463.yaml`, `atelier-k2if.yaml`, and active `atelier-svrd.yaml` on `master`, triggering a real Git merge conflict when branch `atelier-svrd` merges `origin/master`.
+2. **Derived `requiredFor` links eliminate all administrative target edits (`4 -> 0`) and the merge conflict (`1 -> 0`) on both engines**, because both `@atelier/engineering` and `@atelier/fixed` accept the same `blockers(item, work)` hook from `rules/blockers.ts`.
+3. **Naive "every unfinished sibling blocks cutover" fails on unrelated follow-ups (`design.md`).** `naive-siblings` falsely blocks `atelier-k2if` on `atelier-zmho` (2 false-positive snapshots), leaving `atelier-k2if` stuck after `atelier-43ls` and `atelier-zsqd` finish; the replay stops after observing that stuck state rather than executing a manual eviction workaround (which in real operation mirrors commit `aa93f1f6e`).
+4. **Where `programmable` vs `fixed` diverge in the replay:** `atelier-svrd`'s round-cap ruling. In `programmable`, `programmable-grouped-delivery.ts` refuses `submit` with `round-cap-ruling` after 3 `changes_requested` rounds and adds a `lead:*` `rule` action with zero changes to `engines/programmable.ts`. In `fixed`, `submit` remains allowed without a ruling and `act atelier-svrd rule` refuses with `unknown action "rule"`.
 
 ## 3. Delivery Trial and Deferred Finding `atelier-u3i8/1-goo8.4`
 
@@ -82,47 +82,43 @@ Exercised on both designs (`cd ts && bun test trials/19s9/19s9.test.ts -t "deliv
 
 | Capability | Programmable (`@atelier/engineering` / `@atelier/workflow`) | Fixed (`@atelier/fixed`) |
 | --- | --- | --- |
-| Competing claims from disconnected clones | First non-force push (`agent:impl-a`) wins; loser push & `--force` refused; diverged `act` refuses with explicit recovery (`git checkout master && git branch -D <id>`) | Identical (shared Git runtime + CLI) |
-| Stale approval after unreviewed code edit (`1-goo8.4`) | `approved-review-fresh` refuses `merge` naming `reviewedCommit` and `src/cache.ts`; `.atelier/`-only edits remain mergeable; `submit` unlocks from stale `approved` | Identical (`approved-review-fresh` implemented in `engines/fixed.ts`) |
+| Competing claims from disconnected clones | First non-force push (`agent:impl-a`) wins; loser push & `--force` refused with specific Git/hook reasons; diverged `act` refuses naming winner & recovery command | Identical (shared Git runtime + CLI) |
+| Stale approval after unreviewed code edit (`1-goo8.4`) | `approved-review-fresh` refuses `merge` naming `reviewedCommit` and `src/cache.ts`; `.atelier/`-only edits remain mergeable; `submit` unlocks from stale `approved` | Identical (`approved-review-fresh` in `engines/fixed.ts`) |
 | Stale approval after rewritten branch history | `approved-review-fresh` refuses `merge` when `reviewedCommitIsAncestor === false` | Identical |
-| Requested revision (`changes_requested`) -> fix -> re-review -> squash | All 3 review rounds recovered from fresh `--no-local` clone with `--no-code` and Git alone | Identical |
-| One delivery with distinct results (`item-compiler` done, `item-runtime` partial) | Single `act item-compiler deliver --squash` lands 1 commit updating both items + `.atelier/deliveries/deliv-mesh-1.yaml` | **Cannot be expressed**: `deliver` refused (`unknown action`); requires 1-item `merge --squash` + manual out-of-band backlog branch (+1 extra merge, +1 manual step) |
-| Post-delivery asset fitness after later edit `D2` (`assets/hull.spec.json`) | Delivery stays `done`, `item-runtime` stays `building`, and `actions item-compiler` offers `reverify` ALLOWED with blob-drift guidance | **Cannot be expressed**: `reverify` refused (`unknown action`) and all 4 fixed actions are closed at `stage: done`; requires duplicate ticket or external tool |
+| Requested revision (`changes_requested`) -> fix -> re-review -> squash | All 3 review rounds recovered from fresh `--no-local` clone (`--no-code`), round-2 rejected patch (`TTL_MS = -5`) preserved, round-3 reviewed content verified byte-for-byte against squash tree | Identical |
+| One delivery with distinct results (`item-compiler` done, `item-runtime` partial) | **1 squash commit / 1 merge** via first-class `act item-compiler deliver --squash` (validated by `delivery-input` + `approved-review-fresh`; 0 manual record commits) | **Also 1 squash commit / 1 merge** via fair batched fallback: `deliver` refuses (`unknown action "deliver"`), so the actor manually authors `.atelier/items/item-runtime.yaml` + `.atelier/deliveries/deliv-mesh-1.yaml` on the approved branch (permitted by the `.atelier/` exception) before `act item-compiler merge --squash` (1 manual record commit, no workflow-level `deliver` validation) |
+| Post-delivery asset fitness across `D2` (`42 -> 60 MW`), published reverification, and `D3` (`60 -> 80 MW`) including open decision branch | Delivery stays `done`; `reverify` reads candidate assets via `blobHash` on `deliver` and accepted base assets via `acceptedBaseBlobHash` on `reverify` (rechecked on `act`, naming both read sources). `act item-compiler reverify` publishes D2 verdict onto `master` (`merge-branch`); a second checkout sees fit -> refuses duplicate `reverify` -> detects D3; even an open decision branch holding D2's older asset copy detects D3 and publishes the D3 verdict; `--at` historical reads stay pinned; missing accepted asset reports freshness as unknown | **Cannot be expressed**: `reverify` refuses (`unknown action "reverify"`) and all 4 fixed actions refuse (`stage is done`); post-delivery asset staleness requires an external tool or duplicate ticket |
 
-## 4. Observed Costs, Required Manual Steps, and Repeatable Failure Commands
+**Local fetch scope note:** In both designs, `acceptedBaseBlobHash` evaluates against the latest **fetched** accepted base (`refs/remotes/origin/master` or local `master` when ahead). A local fetch says nothing about commits pushed to the remote after that fetch.
 
-### Runtime & Authoring Code Cost Delta (`atelier-u3i8` -> `atelier-19s9`)
+## 4. Observed Costs, Required Manual Steps, and Repeatable Commands
 
-- **Shared infrastructure delta:** `+202` lines across `runtime/git.ts` (+63), `runtime/records.ts` (+9), `cli/main.ts` (+74), and `runner/git-fixture.ts` (+56) — paid equally by both designs, except `relatedItems` (+13 lines in `cli/main.ts`) and `blobHash` (+5 lines in `git.ts`/`cli/main.ts`) which serve programmable multi-item delivery and asset freshness.
-- **Engine delta:** `engines/programmable.ts` grew by **0 lines** (stays 159 lines); `public/engineering.ts` grew by `+33` lines; `engines/fixed.ts` grew by `+27` lines (now 438 lines).
-- **Project `atelier.ts` cost for advanced delivery policies:** `programmable-grouped-delivery.ts` is 305 lines of ordinary TypeScript on public imports (`@atelier/workflow`, `@atelier/engineering`) to express round-cap rulings, grouped multi-item delivery, and post-delivery asset drift detection. The fixed design cannot express those three policies in `atelier.ts` at all, shifting their cost into manual steps or external tools.
+These figures reflect this small trial fixture (not production adoption costs):
 
-### Required Manual Steps
+- **Shared infrastructure & engine footprint:** `engines/programmable.ts` stayed unchanged at **159 lines**. Both `public/engineering.ts` and `engines/fixed.ts` gained the same stale-approval (`1-goo8.4`) and reviewed-snapshot persistence logic. Shared runtime extensions (`runtime/git.ts`, `runtime/records.ts`, `cli/main.ts`) serve both designs, except `relatedItems` and `blobHash`/`acceptedBaseBlobHash` which support programmable grouped delivery and accepted-base asset freshness.
+- **Project `atelier.ts` authoring cost:** `programmable-grouped-delivery.ts` expresses round-cap rulings, grouped delivery, and post-delivery accepted-base reverification in one ordinary TypeScript file using only public `@atelier/workflow` and `@atelier/engineering` imports.
+- **Required manual steps:**
+  - **Both designs:** fetching/pushing branches between clones; loser branch cleanup after a lost competing claim; re-submitting after a post-approval code edit; deleting merged branches after local squash.
+  - **Explicit blocker strategies (`explicit-unbatched`, `explicit-batched`, `naive-siblings`):** resolving the real Git merge conflict on `.atelier/items/atelier-svrd.yaml` when merging `origin/master`.
+  - **Fixed lifecycle only:** enforcing round-cap rulings out of band; authoring a manual pre-merge `.atelier/` commit for partial multi-item results before `act merge --squash`; tracking and re-verifying post-delivery asset drift outside the fixed lifecycle.
+- **Repeatable commands:**
+  - Stale approval refusal (`atelier-u3i8/1-goo8.4`): `cd ts && bun test trials/19s9/19s9.test.ts -t "deferred finding atelier-u3i8/1-goo8.4"`
+  - Bug fix + post-squash reviewed-content verification (+ negative tamper/missing checks): `cd ts && bun test trials/19s9/19s9.test.ts -t "bug record with fix|post-squash reviewed-content"`
+  - Rewrite replay with Git-verified totals: `cd ts && bun test trials/19s9/19s9.test.ts -t "atelier-lbf7 rewrite replay"`
+  - Delivery trial (competing claims, revision loop, fair batched fixed fallback, D2/D3/open-branch reverification, unknown freshness): `cd ts && bun test trials/19s9/19s9.test.ts -t "delivery trial|asset freshness unknown"`
+  - Full paired report (5 external typechecks + 16 design/scenario variants): `bun ts/trials/19s9/run.ts`
 
-- **Both designs:** pushing/fetching branches between clones; loser branch cleanup (`git checkout master && git branch -D <id>`) after losing a competing claim; re-submitting after a post-approval code edit; deleting merged branches after local squash.
-- **Explicit blocker strategies (`explicit-unbatched`, `explicit-batched`, `naive-siblings`):** manually resolving Git merge conflicts on `.atelier/items/atelier-svrd.yaml` when active item branches merge `origin/master`; manually removing unrelated follow-up `atelier-zmho` from the mission under `naive-siblings`.
-- **Fixed lifecycle only:** manually enforcing round-cap rulings out of band; manually creating a second backlog branch + merge to record partial multi-item delivery contributions on `item-runtime`; manually tracking or re-ticketing post-delivery asset staleness outside the fixed lifecycle.
+## 5. Simulated Branch Protection vs Untested Forge Coverage
 
-### Repeatable Commands for Every Failure / Contrast Case
+This trial runs exclusively against disposable local Git repositories (`origin.git` + separate clones). It does **not** query live forge settings, run remote CI, or rely on any forge-specific PR ref retention.
 
-- **Stale approval refusal (`atelier-u3i8/1-goo8.4`) on both engines:**
-  `cd ts && bun test trials/19s9/19s9.test.ts -t "deferred finding atelier-u3i8/1-goo8.4"`
-- **Naive sibling false-positive blocker (`atelier-zmho` blocking `atelier-k2if`) and explicit-blocker merge conflict on `atelier-svrd.yaml`:**
-  `cd ts && bun test trials/19s9/19s9.test.ts -t "atelier-lbf7 rewrite replay"`
-- **Competing claim push refusal, force-push refusal, diverged-branch `act` refusal, and fixed-engine `deliver`/`reverify` refusals:**
-  `cd ts && bun test trials/19s9/19s9.test.ts -t "delivery trial"`
-- **Full end-to-end paired report (all 5 external typechecks + 16 design/scenario variants):**
-  `bun ts/trials/19s9/run.ts`
-
-## 5. Simulated Branch Protection vs Actual Forge Coverage
-
-| Safeguard | Simulated in `atelier-19s9` (`origin.git/hooks/pre-receive` + local Git) | Actual Forge Coverage (GitHub Rulesets / PR API / CI) |
+| Safeguard | What `atelier-19s9` Actually Exercises | Not Tested / Not Verified by This Trial |
 | --- | --- | --- |
-| Reject direct unmerged pushes to `master` | **Simulated:** local `pre-receive` requires `>= 2` parents (merge commit) or a `merge ` / `deliver ` squash commit touching `.atelier/(items|deliveries)/*.yaml` | **Real:** GitHub ruleset requires pull request before merging; direct pushes rejected server-side for all non-bypass tokens |
-| Reject force-pushes to `master` and claimed item branches | **Simulated:** `pre-receive` checks `git merge-base --is-ancestor` on `master` and existing item branches | **Real:** branch protection / rulesets block non-fast-forward updates and branch deletion server-side |
-| Competing claim atomicity (first writer wins) | **Real Git primitive:** bare remote non-force push atomically creates `refs/heads/<id>` for the first pusher and rejects the second (`fetch first`) | **Real:** same Git ref atomicity on forge remote (plus PR uniqueness checks) |
-| Actor identity & independent review authority | **Not covered:** `--actor` is caller-supplied; any local process can pass `--actor agent:rev` (`atelier-kmb9`) | **Real:** GitHub authenticates reviewer token/account, enforces CODEOWNERS, and prevents PR author from approving their own PR server-side |
-| Required CI checks before merge | **Not covered:** local trial executes `bun test` in the clone; `pre-receive` does not verify remote CI status checks | **Real:** forge blocks merge until required GitHub Actions workflows succeed on the exact head commit SHA |
-| Stale approval dismissal on new push | **Client-enforced:** `atelier-trial` enforces `approved-review-fresh` before `merge`, but a raw Git user pushing directly through a forge UI would bypass local CLI rules | **Real:** GitHub "Dismiss stale pull request approvals when new commits are pushed" enforces dismissal server-side on every push |
-| Squash commit & pre-squash revision reachability | **Simulated:** local `merge --squash` + `push --delete`; un-squashed `reviewedCommit` is unreachable on a fresh `--no-local` clone | **Real:** GitHub squash-and-merge retains immutable `refs/pull/<n>/head` (until GC/repo transfer), keeping the reviewed commit object inspectable alongside the squash commit |
-| Atomic check-then-merge (TOCTOU window) | **Not covered:** race exists between local `actions`/`act` check and `git push origin master` | **Real:** GitHub merge API / merge queue atomically verifies head SHA (`sha` parameter) and status checks at merge time |
+| Reject direct unmerged pushes to `master` | **Simulated:** local `origin.git/hooks/pre-receive` requires a 2-parent merge commit or a `merge ` / `deliver ` / `reverify ` squash commit touching `.atelier/(items|deliveries)/*.yaml` | Live forge repository rulesets, branch-protection settings, and server-side bypass permissions are not queried or verified |
+| Reject force-pushes to `master` and claimed item branches | **Simulated:** local `pre-receive` checks `git merge-base --is-ancestor` on `master` and existing branches | Live forge non-fast-forward / branch-deletion ruleset enforcement is not tested |
+| Competing claim atomicity (first writer wins) | **Real Git primitive:** bare-repo non-force push atomically creates `refs/heads/<id>` for the first pusher and rejects the second (`fetch first` / `non-fast-forward`) | Forge-level PR uniqueness or API-level claim locks are not tested |
+| Actor identity & independent review authority | **Not covered:** `--actor` is caller-supplied; any local process can pass `--actor agent:rev` (`atelier-kmb9`) | Authenticated forge accounts, token scoping, and server-side self-approval prevention are not tested |
+| Required CI checks before merge | **Not covered:** local trial runs `bun test` inside a clone; `pre-receive` checks no remote CI status | Server-side forge merge gating on remote CI status checks is not tested |
+| Stale approval dismissal on new push | **Client-enforced:** `atelier-trial` enforces `approved-review-fresh` before `merge` on both engines | Server-side forge approval dismissal (which depends on live repository configuration) is not queried or verified |
+| Post-squash reviewed-revision verification | **Real Git primitive (no forge PR refs):** `review` persists `baseCommit`, `codeBlobs`, and `.patch` in ordinary Git history; a fresh `--no-local` clone verifies content byte-for-byte via Git alone after branch deletion | Whether any forge retains or garbage-collects PR refs is not assumed or verified; this trial does not depend on forge PR refs |
+| Atomic check-then-merge (TOCTOU window) | **Not covered:** race exists between local `actions`/`act` validation and `git push origin master` | Server-side atomic merge APIs or merge queues are not tested |

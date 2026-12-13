@@ -11,8 +11,14 @@
 //   - explicit-batched: explicit blockedBy edits, one backlog branch per split event
 //   - derived-links: derivedRequiredForBlockers (`requiredFor` on child records) + batched filing
 //   - naive-siblings: naiveSiblingBlockers (every unfinished sibling blocks cutover -> zmho false positive!)
+//
+// All merge and record-write totals are verified directly against Git history
+// (`git rev-list --first-parent --merges --count origin/master` and `git log`),
+// separating coordination subtotals, common item landings, setup writes, and
+// modeled (scripted) human-interruption estimates.
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import type { ActionOffer } from "../engines/types.ts"
 import type { StepTrace, VariantOutcome } from "../runner/contract.ts"
 import type { CompiledTrialCli } from "../runner/cli-harness.ts"
 import { type TrialCheckout, TrialRepo } from "../runner/git-fixture.ts"
@@ -37,12 +43,25 @@ export interface BlockerCheck {
 export interface RewriteReplayDetails {
   readonly design: DesignKind
   readonly strategy: ReplayStrategy
-  readonly usefulDecisions: number
+  // Coordination breakdown (events 1-3 filing & rulings)
+  readonly coordinationNewItems: number
+  readonly roundCapRuleWrites: number
   readonly administrativeEdits: number
-  readonly recordWrites: number
-  readonly merges: number
+  readonly conflictResolutionWrites: number
+  // Common landings performed during events 3 & 4 (identical across strategies)
+  readonly itemLandingRecordWrites: number
+  readonly itemLandingMerges: number
+  // Common setup before event 1 (3 submit + 3 review writes on atelier-svrd)
+  readonly seedRecordWrites: number
+  // Git-measured totals across the replay (excluding common seed setup)
+  readonly observedMasterItemRecordWrites: number
+  readonly observedBranchRecordWritesAfterSeed: number
+  readonly observedTotalReplayRecordWrites: number
+  readonly coordinationMerges: number
+  readonly observedProtectedBaseMerges: number
   readonly conflicts: number
-  readonly humanInterruptions: number
+  // Scripted estimate of human interruptions (modeled, not observed live human actions)
+  readonly modeledHumanInterruptions: number
   readonly falsePositiveBlockers: number
   readonly directMasterPushRefused: boolean
   readonly roundCapRulingSupported: boolean
@@ -70,7 +89,7 @@ function mergeBacklogBranch(
   slug: string,
   writes: Readonly<Record<string, string>>,
   message: string,
-): { readonly commit: string; readonly pushed: boolean } {
+): { readonly commit: string } {
   lead.fetch()
   lead.gitText("checkout", "-q", "-B", "master", "origin/master")
   lead.gitText("checkout", "-q", "-b", `backlog/${slug}`, "master")
@@ -78,11 +97,14 @@ function mergeBacklogBranch(
   lead.gitText("checkout", "-q", "master")
   lead.gitText("merge", "--no-ff", "-q", "-m", `Merge backlog/${slug}: ${message}`, `backlog/${slug}`)
   const commit = lead.head()
-  const pushed = lead.push("master").ok
-  return { commit, pushed }
+  const push = lead.push("master")
+  if (!push.ok) {
+    throw new Error(`mergeBacklogBranch(${slug}) push failed: ${push.stderr.trim()}`)
+  }
+  return { commit }
 }
 
-function landItemDone(lead: TrialCheckout, id: string, title: string): { readonly pushed: boolean } {
+function landItemDone(lead: TrialCheckout, id: string, title: string): void {
   lead.fetch()
   lead.gitText("checkout", "-q", "-B", "master", "origin/master")
   const branch = `land-${id}`
@@ -91,7 +113,10 @@ function landItemDone(lead: TrialCheckout, id: string, title: string): { readonl
   lead.commit({ [itemYamlPath(id)]: serializeYaml({ ...current, stage: "done" }) }, `Land ${id} (${title})`)
   lead.gitText("checkout", "-q", "master")
   lead.gitText("merge", "--no-ff", "-q", "-m", `Merge ${id}: done`, branch)
-  return { pushed: lead.push("master").ok }
+  const push = lead.push("master")
+  if (!push.ok) {
+    throw new Error(`landItemDone(${id}) push failed: ${push.stderr.trim()}`)
+  }
 }
 
 function checkBlockers(
@@ -106,7 +131,10 @@ function checkBlockers(
     engine: design,
     json: true,
   })
-  const actual = res.json?.blockers ?? []
+  if (res.code !== 0 || !res.json) {
+    throw new Error(`show ${itemId} failed during ${event} (code=${res.code}): ${res.stderr || res.stdout}`)
+  }
+  const actual = res.json.blockers ?? []
   const actualIds = new Set(actual.map((b) => b.id))
   const expectedSet = new Set(expectedIds)
   const falsePositives = [...actualIds].filter((id) => !expectedSet.has(id)).sort()
@@ -200,16 +228,22 @@ export function runRewriteReplay(
   const refusals: { action: string; actor: string; reasons: readonly string[] }[] = []
   const checks: BlockerCheck[] = []
 
-  let usefulDecisions = 0
+  let coordinationNewItems = 0
+  let roundCapRuleWrites = 0
   let administrativeEdits = 0
-  let merges = 0
+  let conflictResolutionWrites = 0
+  let itemLandingRecordWrites = 0
+  let itemLandingMerges = 0
+  let coordinationMerges = 0
+  let seedRecordWrites = 0
   let conflicts = 0
-  let humanInterruptions = 0
+  let modeledHumanInterruptions = 0
   let cliCalls = 0
   let policySource = ""
   let importedFiles: readonly string[] = []
   let directMasterPushRefused = false
   let roundCapRulingSupported = false
+  let roundCapCheckedOk = true
   let roundCapRefusalReason: string | undefined
 
   try {
@@ -221,17 +255,24 @@ export function runRewriteReplay(
     cli.exec(reviewer.dir, ["trust"], { json: true })
     cliCalls += 3
 
+    const initialMaster = lead.gitText("rev-parse", "origin/master")
+
     // Verify simulated protected-base hook rejects a direct non-merge commit to master.
     const probe = repo.clone("probe")
     probe.commit({ "README.probe": "direct push attempt\n" }, "Direct commit to master")
     const directPush = probe.push("master")
-    directMasterPushRefused = !directPush.ok && directPush.stderr.includes("protected-base")
+    directMasterPushRefused =
+      !directPush.ok &&
+      directPush.stderr.includes("protected-base") &&
+      directPush.stderr.includes("direct unmerged push")
     steps.push({
       actor: "agent:probe",
       checkout: "probe",
       command: "git push origin master (direct unmerged commit)",
       ok: directMasterPushRefused,
-      summary: directMasterPushRefused ? "refused by simulated protected-base pre-receive hook" : "unexpectedly allowed",
+      summary: directMasterPushRefused
+        ? "refused by simulated protected-base pre-receive hook (direct unmerged push)"
+        : `unexpected result: ${directPush.stderr.trim() || "allowed"}`,
     })
 
     // Seed active branch `atelier-svrd` with 3 review rounds requesting changes (round cap!).
@@ -244,7 +285,11 @@ export function runRewriteReplay(
         { actor: "agent:svrd", engine: design, json: true },
       )
       cliCalls++
-      svrdWorker.push("atelier-svrd")
+      if (sub.code !== 0) throw new Error(`failed to seed svrd submit round ${round}: ${sub.stderr || sub.stdout}`)
+      seedRecordWrites++
+      const pushSub = svrdWorker.push("atelier-svrd")
+      if (!pushSub.ok) throw new Error(`failed to push svrd submit round ${round}: ${pushSub.stderr}`)
+
       reviewer.fetch()
       const actInfo = cli.exec<{ change: { headCommit: string }; policy: { source: string; importedFiles: string[] } }>(
         reviewer.dir,
@@ -252,11 +297,12 @@ export function runRewriteReplay(
         { actor: "agent:rev", engine: design, json: true },
       )
       cliCalls++
+      if (actInfo.code !== 0 || !actInfo.json) throw new Error(`failed to inspect svrd round ${round}`)
       if (!policySource) {
-        policySource = actInfo.json?.policy.source ?? ""
-        importedFiles = actInfo.json?.policy.importedFiles ?? []
+        policySource = actInfo.json.policy.source ?? ""
+        importedFiles = actInfo.json.policy.importedFiles ?? []
       }
-      const head = actInfo.json!.change.headCommit
+      const head = actInfo.json.change.headCommit
       const rev = cli.exec(
         reviewer.dir,
         [
@@ -275,14 +321,16 @@ export function runRewriteReplay(
         { actor: "agent:rev", engine: design, json: true },
       )
       cliCalls++
-      if (sub.code !== 0 || rev.code !== 0) {
-        throw new Error(`failed to seed svrd round ${round}`)
-      }
-      reviewer.push("atelier-svrd")
+      if (rev.code !== 0) throw new Error(`failed to seed svrd review round ${round}: ${rev.stderr || rev.stdout}`)
+      seedRecordWrites++
+      const pushRev = reviewer.push("atelier-svrd")
+      if (!pushRev.ok) throw new Error(`failed to push svrd review round ${round}: ${pushRev.stderr}`)
+
       svrdWorker.fetch()
       svrdWorker.gitText("checkout", "-q", "atelier-svrd")
       svrdWorker.gitText("merge", "--ff-only", "-q", "origin/atelier-svrd")
     }
+    const seedSvrdHead = svrdWorker.head()
 
     // -------------------------------------------------------------------------
     // EVENT 1: gz5j split (provenance e7cb6b359)
@@ -324,7 +372,7 @@ export function runRewriteReplay(
         [itemYamlPath("atelier-xzg8")]: xzg8Yaml,
         [itemYamlPath("atelier-6tem")]: sixTemYaml,
       }
-      usefulDecisions += 2
+      coordinationNewItems += 2
       if (useNaive) {
         lead.fetch()
         lead.gitText("checkout", "-q", "-B", "master", "origin/master")
@@ -336,7 +384,7 @@ export function runRewriteReplay(
         administrativeEdits += 1
       }
       mergeBacklogBranch(lead, "e1-split-gz5j", writes, "Split atelier-gz5j into xzg8 and 6tem")
-      merges += 1
+      coordinationMerges += 1
     } else if (batched) {
       lead.fetch()
       lead.gitText("checkout", "-q", "-B", "master", "origin/master")
@@ -359,17 +407,17 @@ export function runRewriteReplay(
         },
         "Split atelier-gz5j and update explicit blockers on 2463 and k2if",
       )
-      usefulDecisions += 2
+      coordinationNewItems += 2
       administrativeEdits += 2
-      merges += 1
+      coordinationMerges += 1
     } else {
       // explicit-unbatched: file each slice + update each target's blockedBy separately
       mergeBacklogBranch(lead, "e1-file-xzg8", { [itemYamlPath("atelier-xzg8")]: xzg8Yaml }, "File atelier-xzg8")
-      usefulDecisions += 1
-      merges += 1
+      coordinationNewItems += 1
+      coordinationMerges += 1
       mergeBacklogBranch(lead, "e1-file-6tem", { [itemYamlPath("atelier-6tem")]: sixTemYaml }, "File atelier-6tem")
-      usefulDecisions += 1
-      merges += 1
+      coordinationNewItems += 1
+      coordinationMerges += 1
       lead.fetch()
       lead.gitText("checkout", "-q", "-B", "master", "origin/master")
       const cur2463 = readYamlObj(lead, "atelier-2463")
@@ -385,7 +433,7 @@ export function runRewriteReplay(
         "Block atelier-2463 on atelier-6tem",
       )
       administrativeEdits += 1
-      merges += 1
+      coordinationMerges += 1
       lead.fetch()
       lead.gitText("checkout", "-q", "-B", "master", "origin/master")
       const curK2if = readYamlObj(lead, "atelier-k2if")
@@ -401,7 +449,7 @@ export function runRewriteReplay(
         "Block atelier-k2if on atelier-xzg8 and atelier-6tem",
       )
       administrativeEdits += 1
-      merges += 1
+      coordinationMerges += 1
     }
 
     lead.fetch()
@@ -409,7 +457,12 @@ export function runRewriteReplay(
       ["atelier-xzg8", ["atelier-gz5j"]],
       ["atelier-6tem", ["atelier-gz5j"]],
       ["atelier-2463", ["atelier-svrd", "atelier-6tem"]],
-      ["atelier-k2if", useNaive ? ["atelier-gz5j", "atelier-svrd", "atelier-2463", "atelier-9gat", "atelier-xzg8", "atelier-6tem"] : ["atelier-gz5j", "atelier-2463", "atelier-9gat", "atelier-xzg8", "atelier-6tem"]],
+      [
+        "atelier-k2if",
+        useNaive
+          ? ["atelier-gz5j", "atelier-svrd", "atelier-2463", "atelier-9gat", "atelier-xzg8", "atelier-6tem"]
+          : ["atelier-gz5j", "atelier-2463", "atelier-9gat", "atelier-xzg8", "atelier-6tem"],
+      ],
     ] as const) {
       const c = checkBlockers(cli, lead.dir, design, "after-e1-gz5j-split", id, expected)
       cliCalls += c.cliCall
@@ -420,13 +473,13 @@ export function runRewriteReplay(
       checkout: "lead",
       command: "Event 1: split atelier-gz5j (e7cb6b359)",
       ok: true,
-      summary: `useful=${usefulDecisions}, adminEdits=${administrativeEdits}, merges=${merges}`,
+      summary: `newItems=${coordinationNewItems}, adminEdits=${administrativeEdits}, coordMerges=${coordinationMerges}`,
     })
 
     // -------------------------------------------------------------------------
     // EVENT 2: svrd round-3 cap ruling creating enabler atelier-lg09 (provenance 7189a9321)
     // -------------------------------------------------------------------------
-    humanInterruptions += 1 // lead ruling at round cap
+    modeledHumanInterruptions += 1 // modeled estimate: lead ruling at round cap
     const lg09Yaml = makeItem({
       id: "atelier-lg09",
       stage: "open",
@@ -443,8 +496,8 @@ export function runRewriteReplay(
     if (useDerived) {
       // Only create atelier-lg09.yaml; active atelier-svrd.yaml on master is NOT touched!
       mergeBacklogBranch(lead, "e2-file-lg09", { [itemYamlPath("atelier-lg09")]: lg09Yaml }, "File enabler atelier-lg09 for svrd")
-      usefulDecisions += 1
-      merges += 1
+      coordinationNewItems += 1
+      coordinationMerges += 1
     } else if (batched) {
       lead.fetch()
       lead.gitText("checkout", "-q", "-B", "master", "origin/master")
@@ -461,13 +514,13 @@ export function runRewriteReplay(
         },
         "File atelier-lg09 and block atelier-svrd explicitly",
       )
-      usefulDecisions += 1
+      coordinationNewItems += 1
       administrativeEdits += 1
-      merges += 1
+      coordinationMerges += 1
     } else {
       mergeBacklogBranch(lead, "e2-file-lg09", { [itemYamlPath("atelier-lg09")]: lg09Yaml }, "File enabler atelier-lg09")
-      usefulDecisions += 1
-      merges += 1
+      coordinationNewItems += 1
+      coordinationMerges += 1
       lead.fetch()
       lead.gitText("checkout", "-q", "-B", "master", "origin/master")
       const curSvrd = readYamlObj(lead, "atelier-svrd")
@@ -483,7 +536,7 @@ export function runRewriteReplay(
         "Block atelier-svrd on atelier-lg09",
       )
       administrativeEdits += 1
-      merges += 1
+      coordinationMerges += 1
     }
 
     // Active `atelier-svrd` branch now merges `origin/master` to pick up the lead's ruling/enabler!
@@ -493,8 +546,19 @@ export function runRewriteReplay(
     svrdWorker.gitText("checkout", "-q", "atelier-svrd")
     const svrdMergeMaster = svrdWorker.git("merge", "--no-edit", "origin/master")
     if (!svrdMergeMaster.ok) {
+      const unmerged = svrdWorker
+        .gitText("diff", "--name-only", "--diff-filter=U")
+        .split("\n")
+        .map((s) => s.trim())
+        .filter(Boolean)
+      if (unmerged.length !== 1 || unmerged[0] !== itemYamlPath("atelier-svrd")) {
+        throw new Error(
+          `Expected merge conflict specifically on ${itemYamlPath("atelier-svrd")}, got unmerged=[${unmerged.join(", ")}] stderr=${svrdMergeMaster.stderr.trim()}`,
+        )
+      }
       conflicts += 1
-      humanInterruptions += 1 // manual conflict resolution required on svrd branch
+      conflictResolutionWrites += 1
+      modeledHumanInterruptions += 1 // modeled estimate: manual conflict resolution on svrd branch
       // Resolve conflict preserving branch review state + master's blockedBy, then commit merge.
       const branchSvrd = Bun.YAML.parse(svrdWorker.gitText("show", "HEAD:.atelier/items/atelier-svrd.yaml")) as Record<string, unknown>
       svrdWorker.writeFile(
@@ -503,56 +567,113 @@ export function runRewriteReplay(
       )
       svrdWorker.gitText("add", itemYamlPath("atelier-svrd"))
       svrdWorker.gitText("commit", "-q", "-m", "Resolve merge conflict on atelier-svrd.yaml after explicit blocker edit")
-      svrdWorker.push("atelier-svrd")
+      const pushResolved = svrdWorker.push("atelier-svrd")
+      if (!pushResolved.ok) throw new Error(`push after conflict resolution failed: ${pushResolved.stderr}`)
     } else {
-      svrdWorker.push("atelier-svrd")
+      const pushClean = svrdWorker.push("atelier-svrd")
+      if (!pushClean.ok) throw new Error(`push after clean merge failed: ${pushClean.stderr}`)
     }
 
     // Test round-cap ruling action on `atelier-svrd` (programmable vs fixed contrast on derived-links).
     if (useDerived) {
       lead.fetch()
-      const preRuleSubmit = cli.exec<{ reasons?: string[] }>(
-        svrdWorker.dir,
-        ["act", "atelier-svrd", "submit", "--input", JSON.stringify({ summary: "Round 4 without ruling" })],
-        { actor: "agent:svrd", engine: design, json: true },
-      )
+      const preRuleActions = cli.exec<{ actions: ActionOffer[] }>(svrdWorker.dir, ["actions", "atelier-svrd"], {
+        actor: "agent:svrd",
+        engine: design,
+        json: true,
+      })
       cliCalls++
-      const ruleCall = cli.exec<{ ok?: boolean; reasons?: string[] }>(
-        lead.dir,
-        [
-          "act",
-          "atelier-svrd",
-          "rule",
-          "--input",
-          JSON.stringify({
-            ruling: "Fix base resolution at the cause via enabler atelier-lg09 before round 4.",
-            enabler: "atelier-lg09",
-          }),
-        ],
-        { actor: "lead:lbf7", engine: design, json: true },
-      )
-      cliCalls++
-      if (ruleCall.code === 0 && preRuleSubmit.code === 1) {
-        roundCapRulingSupported = true
-        usefulDecisions += 1
-        refusals.push({
-          action: "submit",
-          actor: "agent:svrd",
-          reasons: preRuleSubmit.json?.reasons ?? [],
-        })
-        lead.push("atelier-svrd")
+      const preSubmitOffer = preRuleActions.json?.actions.find((a) => a.action === "submit")
+
+      if (design === "programmable") {
+        const preRuleSubmit = cli.exec<{ refused?: boolean; reasons?: string[] }>(
+          svrdWorker.dir,
+          ["act", "atelier-svrd", "submit", "--input", JSON.stringify({ summary: "Round 4 without ruling" })],
+          { actor: "agent:svrd", engine: design, json: true },
+        )
+        cliCalls++
+        const submitRefusedAtCap =
+          preSubmitOffer?.allowed === false &&
+          Boolean(preSubmitOffer.reasons.some((r) => r.includes("round-cap-ruling"))) &&
+          preRuleSubmit.code === 1 &&
+          preRuleSubmit.json?.refused === true &&
+          Boolean(preRuleSubmit.json?.reasons?.some((r) => r.includes("round-cap-ruling")))
+        if (preRuleSubmit.code === 1) {
+          refusals.push({
+            action: "submit",
+            actor: "agent:svrd",
+            reasons: preRuleSubmit.json?.reasons ?? [],
+          })
+        }
+        const ruleCall = cli.exec<{ ok?: boolean; reasons?: string[] }>(
+          lead.dir,
+          [
+            "act",
+            "atelier-svrd",
+            "rule",
+            "--input",
+            JSON.stringify({
+              ruling: "Fix base resolution at the cause via enabler atelier-lg09 before round 4.",
+              enabler: "atelier-lg09",
+            }),
+          ],
+          { actor: "lead:lbf7", engine: design, json: true },
+        )
+        cliCalls++
+        const pushRule = ruleCall.code === 0 ? lead.push("atelier-svrd") : { ok: false, stderr: "" }
+        roundCapRulingSupported = submitRefusedAtCap && ruleCall.code === 0 && pushRule.ok
+        roundCapCheckedOk = roundCapRulingSupported
+        if (ruleCall.code === 0 && pushRule.ok) {
+          roundCapRuleWrites += 1
+        }
       } else {
+        // Fixed lifecycle has no round-cap guard (submit stays allowed) and refuses unknown action `rule`.
+        const ruleCall = cli.exec<{ refused?: boolean; reasons?: string[] }>(
+          lead.dir,
+          [
+            "act",
+            "atelier-svrd",
+            "rule",
+            "--input",
+            JSON.stringify({
+              ruling: "Fix base resolution at the cause via enabler atelier-lg09 before round 4.",
+              enabler: "atelier-lg09",
+            }),
+          ],
+          { actor: "lead:lbf7", engine: design, json: true },
+        )
+        cliCalls++
+        roundCapRefusalReason = ruleCall.json?.reasons?.find((r) => r.includes('unknown action "rule"')) ?? ""
+        const fixedRefusedRuleCorrectly =
+          preSubmitOffer?.allowed === true &&
+          ruleCall.code === 1 &&
+          ruleCall.json?.refused === true &&
+          roundCapRefusalReason.includes('unknown action "rule"')
         roundCapRulingSupported = false
-        roundCapRefusalReason = ruleCall.json?.reasons?.[0] ?? "round-cap ruling not expressible"
+        roundCapCheckedOk = fixedRefusedRuleCorrectly
         refusals.push({
           action: "rule",
           actor: "lead:lbf7",
-          reasons: ruleCall.json?.reasons ?? [roundCapRefusalReason],
+          reasons: ruleCall.json?.reasons ?? [],
         })
       }
     }
 
     lead.fetch()
+    // Measure actual Git branch record writes on origin/atelier-svrd after seeding (before branch deletion).
+    const svrdCommitsAfterSeed = lead
+      .gitText("rev-list", "--first-parent", `${seedSvrdHead}..origin/atelier-svrd`)
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean)
+    let observedBranchRecordWritesAfterSeed = 0
+    for (const c of svrdCommitsAfterSeed) {
+      const changed = lead.gitText("diff", "--name-only", `${c}^1`, c, "--", itemYamlPath("atelier-svrd"))
+      if (changed.trim() === itemYamlPath("atelier-svrd")) {
+        observedBranchRecordWritesAfterSeed += 1
+      }
+    }
+
     const svrdCheck = checkBlockers(cli, lead.dir, design, "after-e2-svrd-ruling", "atelier-svrd", ["atelier-lg09"])
     cliCalls += svrdCheck.cliCall
     checks.push(svrdCheck.check)
@@ -560,7 +681,7 @@ export function runRewriteReplay(
       actor: "lead:lbf7",
       checkout: "lead",
       command: "Event 2: svrd round-cap ruling -> atelier-lg09 (7189a9321)",
-      ok: svrdCheck.check.exactMatch,
+      ok: svrdCheck.check.exactMatch && roundCapCheckedOk,
       summary: `svrd blockers=[${svrdCheck.check.actual.map((b) => b.id).join(",")}], conflicts=${conflicts}, roundCapAction=${roundCapRulingSupported}`,
     })
 
@@ -579,6 +700,8 @@ export function runRewriteReplay(
       "atelier-9gat",
     ]) {
       landItemDone(lead, doneId, "earlier slice")
+      itemLandingRecordWrites += 1
+      itemLandingMerges += 1
       // Remove merged branch refs so `show` reads the landed master state.
       lead.deleteRemoteBranch(doneId)
       lead.git("branch", "-D", doneId)
@@ -629,8 +752,8 @@ export function runRewriteReplay(
         },
         "Split atelier-k2if into 43ls, zsqd and post-cutover follow-up zmho",
       )
-      usefulDecisions += 3
-      merges += 1
+      coordinationNewItems += 3
+      coordinationMerges += 1
     } else if (batched) {
       lead.fetch()
       lead.gitText("checkout", "-q", "-B", "master", "origin/master")
@@ -649,19 +772,19 @@ export function runRewriteReplay(
         },
         "Split atelier-k2if and update explicit blockedBy on k2if",
       )
-      usefulDecisions += 3
+      coordinationNewItems += 3
       administrativeEdits += 1
-      merges += 1
+      coordinationMerges += 1
     } else {
       mergeBacklogBranch(lead, "e3-file-43ls", { [itemYamlPath("atelier-43ls")]: slice43ls }, "File atelier-43ls")
-      usefulDecisions += 1
-      merges += 1
+      coordinationNewItems += 1
+      coordinationMerges += 1
       mergeBacklogBranch(lead, "e3-file-zsqd", { [itemYamlPath("atelier-zsqd")]: sliceZsqd }, "File atelier-zsqd")
-      usefulDecisions += 1
-      merges += 1
+      coordinationNewItems += 1
+      coordinationMerges += 1
       mergeBacklogBranch(lead, "e3-file-zmho", { [itemYamlPath("atelier-zmho")]: followUpZmho }, "File atelier-zmho")
-      usefulDecisions += 1
-      merges += 1
+      coordinationNewItems += 1
+      coordinationMerges += 1
       lead.fetch()
       lead.gitText("checkout", "-q", "-B", "master", "origin/master")
       const curK2if = readYamlObj(lead, "atelier-k2if")
@@ -677,7 +800,7 @@ export function runRewriteReplay(
         "Update atelier-k2if explicit prerequisites to 43ls and zsqd",
       )
       administrativeEdits += 1
-      merges += 1
+      coordinationMerges += 1
     }
 
     lead.fetch()
@@ -697,7 +820,11 @@ export function runRewriteReplay(
     // (Under naive-siblings, atelier-zmho STILL falsely blocks k2if!)
     // -------------------------------------------------------------------------
     landItemDone(lead, "atelier-43ls", "build & install")
+    itemLandingRecordWrites += 1
+    itemLandingMerges += 1
     landItemDone(lead, "atelier-zsqd", "remove rust workspace")
+    itemLandingRecordWrites += 1
+    itemLandingMerges += 1
     lead.fetch()
 
     const k2ifFinal = checkBlockers(cli, lead.dir, design, "after-e4-prereqs-done", "atelier-k2if", [])
@@ -707,24 +834,40 @@ export function runRewriteReplay(
     cliCalls += zmhoFinal.cliCall
     checks.push(zmhoFinal.check)
 
+    // Measure actual Git totals directly from origin/master and verify against breakdown!
+    const observedProtectedBaseMerges = Number(
+      lead.gitText("rev-list", "--first-parent", "--merges", "--count", "origin/master"),
+    )
+    const observedMasterItemRecordWrites = lead
+      .gitText("log", "--no-merges", "--name-only", "--format=", `${initialMaster}..origin/master`, "--", ".atelier/items/")
+      .split("\n")
+      .map((s) => s.trim())
+      .filter((p) => /^\.atelier\/items\/[^/]+\.yaml$/.test(p)).length
+    const observedTotalReplayRecordWrites = observedMasterItemRecordWrites + observedBranchRecordWritesAfterSeed
+
+    const totalsMatchGit =
+      observedProtectedBaseMerges === coordinationMerges + itemLandingMerges &&
+      observedMasterItemRecordWrites === coordinationNewItems + administrativeEdits + itemLandingRecordWrites &&
+      observedBranchRecordWritesAfterSeed === conflictResolutionWrites + roundCapRuleWrites
+
     const falsePositiveBlockers = checks.reduce((sum, c) => sum + c.falsePositives.length, 0)
-    const recordWrites = usefulDecisions + administrativeEdits
 
     // Note: for `naive-siblings`, we expect falsePositiveBlockers > 0 (exhibiting the
     // exact failure mode from design.md). For the three genuine strategies, every check must match!
     const allChecksExact = checks.every((c) => c.exactMatch)
     const passed = useNaive
       ? directMasterPushRefused &&
+        totalsMatchGit &&
         k2ifFinal.check.falsePositives.includes("atelier-zmho") &&
         falsePositiveBlockers >= 2
-      : directMasterPushRefused && allChecksExact && falsePositiveBlockers === 0
+      : directMasterPushRefused && totalsMatchGit && roundCapCheckedOk && allChecksExact && falsePositiveBlockers === 0
 
     steps.push({
       actor: "lead:lbf7",
       checkout: "lead",
       command: `Event 3 & 4: k2if split + prereqs land (${strategy})`,
       ok: passed,
-      summary: `final k2if blockers=[${k2ifFinal.check.actual.map((b) => b.id).join(",")}], falsePositives=${falsePositiveBlockers}, conflicts=${conflicts}`,
+      summary: `final k2if blockers=[${k2ifFinal.check.actual.map((b) => b.id).join(",")}], gitMerges=${observedProtectedBaseMerges} (${coordinationMerges} coord + ${itemLandingMerges} landings), gitWrites=${observedTotalReplayRecordWrites}, conflicts=${conflicts}`,
     })
 
     return {
@@ -737,23 +880,31 @@ export function runRewriteReplay(
         steps,
         refusals,
         metrics: {
-          recordWrites,
-          merges,
+          recordWrites: observedTotalReplayRecordWrites,
+          merges: observedProtectedBaseMerges,
           conflicts,
           cliCalls,
           refusals: refusals.length,
-          humanInterruptions,
+          humanInterruptions: modeledHumanInterruptions,
         },
       },
       details: {
         design,
         strategy,
-        usefulDecisions,
+        coordinationNewItems,
+        roundCapRuleWrites,
         administrativeEdits,
-        recordWrites,
-        merges,
+        conflictResolutionWrites,
+        itemLandingRecordWrites,
+        itemLandingMerges,
+        seedRecordWrites,
+        observedMasterItemRecordWrites,
+        observedBranchRecordWritesAfterSeed,
+        observedTotalReplayRecordWrites,
+        coordinationMerges,
+        observedProtectedBaseMerges,
         conflicts,
-        humanInterruptions,
+        modeledHumanInterruptions,
         falsePositiveBlockers,
         directMasterPushRefused,
         roundCapRulingSupported,

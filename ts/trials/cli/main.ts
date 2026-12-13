@@ -22,6 +22,7 @@ import {
   refCommit,
   resolveBase,
   resolveItemRef,
+  reviewedCodeSnapshot,
 } from "../runtime/git.ts"
 import {
   type DesignKind,
@@ -73,6 +74,9 @@ function buildChangeContext(
   readonly serializable: {
     readonly branch: string
     readonly baseCommit: string
+    readonly mergeBaseCommit: string
+    readonly acceptedBaseRef: string
+    readonly acceptedBaseCommit: string
     readonly headCommit: string
     readonly paths: readonly string[]
     readonly codePaths: readonly string[]
@@ -83,12 +87,20 @@ function buildChangeContext(
   }
 } {
   const diff = changedPaths(dir, base.tip, located.commit)
+  const snapshot = reviewedCodeSnapshot(dir, base.tip, located.commit)
   const postReview = item.reviewedCommit
     ? postReviewDiff(dir, item.reviewedCommit, located.commit)
     : undefined
+  // Keep historical `--at REV` inspection pinned to the requested revision;
+  // live discovery and execution evaluate accepted assets against the fetched base.
+  const acceptedBaseCommit = located.source === "revision" ? located.commit : base.tip
+  const acceptedBaseRef = located.source === "revision" ? located.ref : base.ref
   const serializable = {
     branch: located.branch,
     baseCommit: base.tip,
+    mergeBaseCommit: snapshot.mergeBaseCommit,
+    acceptedBaseRef,
+    acceptedBaseCommit,
     headCommit: located.commit,
     paths: diff.paths,
     codePaths: diff.codePaths,
@@ -98,7 +110,10 @@ function buildChangeContext(
   return {
     change: {
       ...serializable,
+      codeBlobs: snapshot.codeBlobs,
+      codePatch: snapshot.codePatch,
       blobHash: (relPath: string) => blobHashAt(dir, located.commit, relPath),
+      acceptedBaseBlobHash: (relPath: string) => blobHashAt(dir, acceptedBaseCommit, relPath),
     },
     serializable,
   }
@@ -544,7 +559,8 @@ export async function runCli(
       filesToWrite[itemYamlPath(rel.id)] = serializeYaml(mergedRel as unknown as Record<string, unknown>)
     }
     for (const sidecar of result.patch.sidecars ?? []) {
-      filesToWrite[sidecar.relativePath] = serializeYaml(sidecar.content)
+      filesToWrite[sidecar.relativePath] =
+        typeof sidecar.content === "string" ? sidecar.content : serializeYaml(sidecar.content)
     }
 
     let commitSha = ""
