@@ -15,9 +15,9 @@ From the repository root (with Git and Bun):
 Pass `--json` for machine-readable output. Run the typechecks and automated tests:
 
 ```bash
-cd ts && bun run typecheck
-cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json
-cd ts && bun test trials/ewfq/
+(cd ts && bun run typecheck)
+(cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json)
+(cd ts && bun test trials/ewfq/)
 ```
 
 ## Reading the Five Examples Together
@@ -25,8 +25,8 @@ cd ts && bun test trials/ewfq/
 Every authoring path returns the same ordinary plain-object `Workflow` values — teams choose whichever style makes their policy easiest to read:
 
 - **Core API, runner & helpers** ([workflow.ts](workflow.ts), [compose.ts](compose.ts), [engineering.ts](engineering.ts)): ordinary schemas (`effect` `Schema`), plain objects, and pure functions. `extendWorkflow`, `appendRequires`, and `appendValidate` extend an imported workflow without nested object spreads, mutation, or implicit recursive merging.
-- **1. Kiln / Drydock** ([examples/kiln/atelier.ts](examples/kiln/atelier.ts), [drydock.ts](drydock.ts)): extends `engineering` with `extendWorkflow(engineering, { update: { complete: appendRequires(linkedDeliveryLanded) }, add: { recordProgress: ... } })` alongside Kiln's own `delivery`, `ship`, and `designQuestion` workflows without mutating `engineering`; ages prior judgments and surfaces `unknown` fitness for missing maker-kit evidence purely by reading `ship`; completes compiler (`tsk-70`) and records partial runtime progress (`tsk-72`) independently against one landed delivery while leaving unrelated work (`tsk-77`) untouched.
-- **2. Journal publishing** ([examples/journal/atelier.ts](examples/journal/atelier.ts), [journal.ts](journal.ts)): plain workflow literal with both editor paths (`accept` from `editor` or `consult` back to `review`) directly visible and a single parameterized rule `atLeastReports(1)` on `revise`; favorable referees cannot accept; reports, response letters, and decision letters are preserved.
+- **1. Kiln / Drydock** ([examples/kiln/atelier.ts](examples/kiln/atelier.ts), [drydock.ts](examples/kiln/drydock.ts)): extends `engineering` with `extendWorkflow(engineering, { update: { complete: appendRequires(linkedDeliveryLanded) }, add: { recordProgress: ... } })` alongside Kiln's own `delivery`, `ship`, and `designQuestion` workflows without mutating `engineering`; ages prior judgments and surfaces `unknown` fitness for missing maker-kit evidence purely by reading `ship`; completes compiler (`tsk-70`) and records partial runtime progress (`tsk-72`) independently against one landed delivery while leaving unrelated work (`tsk-77`) untouched.
+- **2. Journal publishing** ([examples/journal/atelier.ts](examples/journal/atelier.ts), [journal.ts](examples/journal/journal.ts)): plain workflow literal with both editor paths (`accept` from `editor` or `consult` back to `review`) directly visible and a single parameterized rule `atLeastReports(1)` on `revise`; favorable referees cannot accept; reports, response letters, and decision letters are preserved.
 - **3. Construction coordination** ([examples/construction/atelier.ts](examples/construction/atelier.ts), [site.ts](examples/construction/site.ts)): builds one RFI workflow directly with `requestForInformation({ specialists, requiredReplies: ["structural"] })` (no prebuilt RFI to patch); derives reply discipline from `specialists` and rejects attempts to claim another discipline; supports zero, one, or several required disciplines on the current drawing while keeping replies in `open`, preserving `rev-A`'s official answer across `reopen` for `rev-B`.
 - **4. Localization** ([examples/localization/atelier.ts](examples/localization/atelier.ts), [catalog.ts](examples/localization/catalog.ts)): simple composition of reusable `source` and `translation` workflows (`{ source, translation }`), preserving typed locale authority (`isLocaleReviewer`) and derived freshness (`translationFreshness`) with zero cascading writes on either edit kind.
 - **5. Film production** ([examples/film/atelier.ts](examples/film/atelier.ts), [screening.ts](examples/film/screening.ts)): imports the reusable `shot` workflow where takes live as domain facts inside one `shot` item; duplicate and non-positive take numbers are refused; supervisor selects earlier take 3 while take 4 exists and retains exact selection metadata and rationale; extra selection checks such as `takePassedQc` attach via `extendWorkflow` without reconstructing the workflow.
@@ -72,7 +72,7 @@ Because `run.ts` imports and executes the real `examples/*/atelier.ts` modules (
 
 `app.runBatch(requests, actor)` runs an ordered list of single-item transition requests for one actor by calling `app.run(...)` on each item in sequence. Workflows stay completely unaware of batching and still write only one target item per transition. Each request rechecks input schema, authority, and live prerequisites against the current store; a refusal is returned in place and the batch continues with no rollback or automatic retry.
 
-Run a self-contained example from the repository root (after `cd ts && bun install --frozen-lockfile`):
+Run a self-contained example from the repository root (after `(cd ts && bun install --frozen-lockfile)`):
 
 ```bash
 bun -e '
