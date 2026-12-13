@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ygil
 title: Try Drydock and four other professions through working atelier.ts examples
-status: in_review
+status: approved
 mission: atelier-ghx8
 labels: []
 priority: medium
