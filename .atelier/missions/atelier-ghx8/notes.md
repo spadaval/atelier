@@ -132,3 +132,11 @@ identities and self-declared structural replies. The lead reproduced both
 and found an analogous pair of translations. Fix those project rules and
 the unlinked delivery test in atelier-9ej1. Keep the runtime independent
 of these domains.
+
+## Authoring the five workflows
+
+Sumeet clarified that the plain object is the representation. A project
+can use a constructor or a merge function to produce it. In atelier-mqnp
+rework the five examples in place, starting with the construction team's
+specialist roster and required replies. Keep one workflow per type, one
+write target per transition and the ordered batch behavior.
