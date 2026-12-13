@@ -64,6 +64,7 @@ Specified outcome:
 
 ## Finding 4: Useful: approved-review-fresh merge rule claims to reject later unreviewed code edits but does not check them
 Recommendation: defer
+Dropped by mcp:launch:074ab8f919541de3f29861f33c9afdde9e740ba2c7fd6e3defdd9ea7a74fff25: Already fixed by atelier-19s9 in e576c4db6. Both engines refuse code edits after approval during discovery and execution. The compiled trial proves a record-only edit remains eligible.
 
 In `ts/trials/public/engineering.ts:108-120`, `approvedReviewFreshRule` (`id: "approved-review-fresh"`) states `"Merge requires an approval targeting the branch's submitted revision with no later unreviewed code edits."`, and `ts/trials/engines/fixed.ts:95-107` uses the same rule id. Neither checks whether code commits landed after `item.reviewedCommit`.
 

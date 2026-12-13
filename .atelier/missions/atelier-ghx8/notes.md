@@ -1,6 +1,97 @@
 # Evidence for the architecture decision
 
-## 13 December 2026
+## Decision requested at atelier-75lp
+
+**Recommendation for Sumeet, pending his decision.** Let projects define
+actions and stages in TypeScript. Ship engineering as a public preset
+that works without a project file. Keep Git writes, revision selection,
+history and execution checks in the runtime. For Kiln, link to the ship
+and keep asset checks and editing in Kiln. Adoption is a separate decision.
+
+The strongest reason is the handoff after a review. In the
+[journal example](../../../ts/trials/ygil/examples/journal/atelier.ts),
+the editor can accept revision 2 or ask for another report on that same
+revision. A referee cannot accept it. Both paths keep the decision letters.
+The fixed engine can restrict who reviews, but has no action for consulting
+another referee. A team would need to encode that step in a separate tool
+or track it by hand. The same limitation shows up in the lead ruling
+when engineering review reaches its round limit.
+
+### Try it from a clean checkout
+
+From the repository root with Git and Bun, run all six projects and the
+inbox on disposable copies. The command installs locked dependencies
+inside the checkout and builds a temporary trial CLI.
+
+```sh
+(cd ts && bun install --frozen-lockfile && bun trials/ygil/run.ts)
+```
+
+Compare each entry file with its adjacent helpers. The runner checks
+expected outcomes, so a rule edit can deliberately turn a passing case
+into a refusal. For instance, change `minReports` from 1 to 2 in the
+journal entry and rerun. The editor now needs a second report
+to accept revision 2 after consultation. Direct acceptance from the
+editor’s desk still works. The second path fails its original expectation,
+so the runner exits 1. The [strict example](../../../ts/trials/ygil/examples/journal/atelier-strict.ts)
+already exercises the two-report policy on revision 1.
+
+After an edit, use the actual `ok` and `reasons` fields. The formatted
+step summary can retain the original expected outcome (atelier-1g3h).
+This command shows the editor's two attempts after the edit with jq.
+
+```sh
+bun ts/trials/ygil/run.ts --json | jq '.projects[2].programmableSteps[] | select(.command == "act ms-101 accept" and (.actor | startswith("editor:"))) | {checkout, ok, reasons}'
+```
+
+| Project | Next action and its reason |
+| --- | --- |
+| [Atelier](../../../ts/trials/ygil/examples/atelier-self/atelier.ts) | The lead can start cutover after the required child lands. Unrelated follow-up stays open. |
+| [Drydock](../../../ts/trials/ygil/examples/drydock/atelier-linked.ts) | The design owner must revisit the cooling answer after the accepted ship changes. An untracked maker-kit change leaves fitness unknown. The [strict trial](../../../ts/trials/ygil/examples/drydock/atelier-ship-strict.ts) requires evidence before certification. |
+| [Journal](../../../ts/trials/ygil/examples/journal/atelier.ts) | The editor decides whether to consult another referee after the author responds. |
+| [Construction](../../../ts/trials/ygil/examples/construction/atelier.ts) | Two specialists reply. A manager selects the official response and can reopen the question for a revised drawing. |
+| [Localization](../../../ts/trials/ygil/examples/localization/atelier.ts) | Only the French reviewer needs to act after a French edit. Both reviewers need to act after the shared source changes. |
+| [Film](../../../ts/trials/ygil/examples/film/atelier.ts) | A supervisor can select take 3 while take 4 exists. Reusing a take number is refused. |
+
+### What the extra machinery buys
+
+At `e576c4db6`, the [programmable engine](../../../ts/trials/engines/programmable.ts)
+and [public engineering preset](../../../ts/trials/public/engineering.ts)
+total 654 lines. The [fixed engine](../../../ts/trials/engines/fixed.ts)
+and [configuration helper](../../../ts/trials/public/fixed.ts) total 490.
+Those are file sizes including comments. They exclude the
+[workflow API and decision helper](../../../ts/trials/public/workflow.ts),
+[CLI](../../../ts/trials/cli/main.ts), Git and YAML support, and project
+rules. The [grouped delivery example](../../../ts/trials/19s9/examples/programmable-grouped-delivery.ts)
+alone takes 359 lines for the ruling, delivery and reverification rules.
+This trial did not build equivalent external tools for the fixed design
+or measure production maintenance cost.
+
+Both designs handled the engineering basics. In the four-event replay,
+batching reduced total merges from 19 to 12, including nine common
+landings. Deriving blockers from child links avoided four edits to parent
+records and the one observed conflict in both designs. Either could
+land the compiler and a partial runtime result in one squash. The fixed
+version needed someone to author the extra records before merging.
+The programmable version offered a validated delivery action and could
+publish a new fitness judgment without reopening delivered work.
+
+After the install above, run `bun ts/trials/19s9/run.ts` for the
+[engineering replay](../../../ts/trials/19s9/comparison.md) and
+`bun ts/trials/u3i8/run.ts` for the [review and policy trials](../../../ts/trials/u3i8/comparison.md).
+In both designs the same regression failed before the fix and passed
+after it. A fresh clone recovered the bug, patch, reviewer and reason
+after branch deletion. Applying the saved patch reproduced the reviewed
+file contents. The original pre-squash commit object was unavailable.
+
+The [inbox trial](../../../ts/trials/ygil/comparison.md) used the Desk
+handler and compiled CLI. Both write targets rejected stale answers.
+Drafts and pins survived in a simulated ADE store outside Git. The link
+round-tripped through Kiln's URL codec at `73a7615`. The live ADE
+viewport, authenticated human identity and real forge enforcement were
+outside the trial. Interruption counts are scripted estimates.
+
+## First review, 13 December 2026
 
 The first trial landed at 01a941d48 after a separate Gemini reviewer
 gave conditional approval. The implementer fixed all three conditions.
@@ -11,7 +102,8 @@ findings hold. The comparison now depends on atelier-8gf9 so that a
 successful run proves the refusals and distinguishes preview, execution
 and skipped evaluation. The lead will assign subsequent reviews directly.
 
-The delivery trial in atelier-19s9 owns the deferred finding
-atelier-u3i8/1-goo8.4. Both engines currently check for the presence
-of a reviewed revision without checking for later code edits. Verify
-the refusal in both engines before counting stale approval as covered.
+The delivery trial in atelier-19s9 resolved atelier-u3i8/1-goo8.4.
+Both engines refuse subsequent code edits and accept record-only edits.
+The second review found that reverification could also publish pending
+code. The lead fixed that condition, including a move into the records
+directory. Both the offer and the attempted action now refuse it.

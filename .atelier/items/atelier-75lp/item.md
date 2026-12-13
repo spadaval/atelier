@@ -25,9 +25,16 @@ Give Sumeet a concrete architecture choice before investing in production implem
 
 ## Done when
 
-- [ ] Sumeet can edit the runnable examples, compare behavior and inspect public versus privileged code. Show cost, lost capability, failure cases and the recommended design.
+- [x] Sumeet can edit the runnable examples, compare behavior and inspect public versus privileged code. Show cost, lost capability, failure cases and the recommended design.
 - [ ] Record Sumeet’s explicit decision and its basis in decisions.md. Only an affirmative choice of a delivery direction allows the lead to close this item and release downstream work.
 
 ## Scope
 
 Keep needs-human until Sumeet decides. If he requests changes, iterate on the trials. If he stops the effort, keep dependents blocked until dropped or replanned. A reviewer verdict cannot authorize implementation.
+
+## Report
+
+The [comparison and commands](../../missions/atelier-ghx8/notes.md)
+cover the reviewed trials at e576c4db6. The lead recommends project
+workflows with a bundled engineering preset. Sumeet has not chosen an
+architecture. Keep this item open and delivery blocked until he does.
