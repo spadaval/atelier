@@ -42,6 +42,7 @@ Because `run.ts` imports and executes the real `examples/*/atelier.ts` modules (
    ```
    Re-run `bun ts/trials/ewfq/run.ts`. The editor's `revise` step after 1 report is now refused with:
    `Revision "r1" has 1 referee report(s); policy requires at least 2.`
+   The Journal scenario stops right after that failed setup step and reports the actual state (`status=review, revision=r1, reports=1, responseLetters=0, decisions=none`).
 2. **Film — require studio QC to pass before selecting a take**:
    Open [examples/film/atelier.ts](examples/film/atelier.ts) and extend `shot` with `takePassedQc` (retaining `takeExists`, `uniqueTakeNumber`, and exact take selection):
    ```ts

@@ -26,7 +26,7 @@ import {
   TranslationData,
   translationFreshness,
 } from "./examples/localization/catalog.ts"
-import { runAll, runExamplesTypecheck } from "./run.ts"
+import { runAll, runExamplesTypecheck, runJournalCase } from "./run.ts"
 import {
   analyzeStatusLoops,
   type ApplyContext,
@@ -98,7 +98,7 @@ describe("atelier-ewfq trial runner", () => {
     }
   })
 
-  test("negative typecheck: tsc rejects invalid statuses, unknown required disciplines, wrong rules, and transition collisions", () => {
+  test("negative typecheck: tsc rejects invalid statuses, unknown required disciplines, wrong rules, mismatched added inputs, and transition collisions", () => {
     const workflowPath = join(import.meta.dir, "workflow.ts")
     const composePath = join(import.meta.dir, "compose.ts")
     const engineeringPath = join(import.meta.dir, "engineering.ts")
@@ -185,6 +185,68 @@ export const wf = extendWorkflow(shot, {
 })
 `)
     expect(wrongInputRule.exitCode).not.toBe(0)
+
+    const badAddedApply = runTempTypecheck(`
+import { extendWorkflow } from ${JSON.stringify(composePath)}
+import { addTake, SelectTakeInput, shot } from ${JSON.stringify(screeningPath)}
+
+export const wf = extendWorkflow(shot, {
+  add: {
+    bad: {
+      from: ["review"],
+      input: SelectTakeInput,
+      apply: addTake,
+    },
+  },
+})
+`)
+    expect(badAddedApply.exitCode).not.toBe(0)
+
+    const badAddedValidate = runTempTypecheck(`
+import { extendWorkflow } from ${JSON.stringify(composePath)}
+import { SelectTakeInput, shot, uniqueTakeNumber } from ${JSON.stringify(screeningPath)}
+
+export const wf = extendWorkflow(shot, {
+  add: {
+    bad: {
+      from: ["review"],
+      input: SelectTakeInput,
+      validate: [uniqueTakeNumber],
+    },
+  },
+})
+`)
+    expect(badAddedValidate.exitCode).not.toBe(0)
+
+    const badAddedNoInputApply = runTempTypecheck(`
+import { extendWorkflow } from ${JSON.stringify(composePath)}
+import { addTake, shot } from ${JSON.stringify(screeningPath)}
+
+export const wf = extendWorkflow(shot, {
+  add: {
+    bad: {
+      from: ["review"],
+      apply: addTake,
+    },
+  },
+})
+`)
+    expect(badAddedNoInputApply.exitCode).not.toBe(0)
+
+    const badAddedNoInputValidate = runTempTypecheck(`
+import { extendWorkflow } from ${JSON.stringify(composePath)}
+import { shot, takeExists } from ${JSON.stringify(screeningPath)}
+
+export const wf = extendWorkflow(shot, {
+  add: {
+    bad: {
+      from: ["review"],
+      validate: [takeExists],
+    },
+  },
+})
+`)
+    expect(badAddedNoInputValidate.exitCode).not.toBe(0)
   })
 
   test("the five examples contain no storage/Git imports, untyped casts, or empty rule arrays", () => {
@@ -291,6 +353,46 @@ describe("policy authoring variants, defaults, immutability, and invalid configu
     expect(() => atLeastReports(-2)).toThrow(RangeError)
     expect(() => atLeastReports(1.5)).toThrow(RangeError)
     expect(() => atLeastReports(Number.NaN)).toThrow(RangeError)
+  })
+
+  test("Journal walkthrough stops after failed revise under atLeastReports(2) with actual r1 evidence and no r2 mislabeling", () => {
+    const strictJournal = {
+      manuscript: extendWorkflow(journalProject.manuscript, {
+        update: {
+          revise: (tr) => ({ ...tr, requires: [atLeastReports(2)] }),
+        },
+      }),
+    }
+
+    const result = runJournalCase(strictJournal)
+    expect(result.passed).toBe(false)
+    expect(result.steps.map((s) => `${s.transition}:${s.ok}`)).toEqual([
+      "submit:true",
+      "revise:false",
+      "report:true",
+      "revise:false",
+    ])
+    expect(result.steps.every((s) => s.otherItemsUnchanged)).toBe(true)
+    expect(result.steps[3]?.reasons[0]).toContain(
+      'Revision "r1" has 1 referee report(s); policy requires at least 2.',
+    )
+    expect(result.failures).toHaveLength(1)
+    expect(result.failures[0]).toContain("policy requires at least 2")
+    expect(result.highlights).toHaveLength(1)
+    expect(result.highlights[0]).toContain("status=review")
+    expect(result.highlights[0]).toContain("revision=r1")
+    expect(result.highlights[0]).toContain("reports=1")
+    expect(result.highlights[0]).toContain("responseLetters=0")
+    expect(result.highlights[0]).toContain("decisions=none")
+    for (const h of result.highlights) {
+      expect(h).not.toContain("r2")
+      expect(h).not.toContain("accepted")
+    }
+    for (const s of result.steps) {
+      expect(s.transition).not.toBe("returnRevision")
+      expect(s.transition).not.toBe("accept")
+      expect(s.transition).not.toBe("consult")
+    }
   })
 
   test("Film: default allows pending take 3; appending takePassedQc blocks pending take 3 while retaining takeExists, duplicate check, and base immutability", () => {

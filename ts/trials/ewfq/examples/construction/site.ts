@@ -211,24 +211,17 @@ function appendReplyFor(specialists: SpecialistDisciplines) {
   }
 }
 
-function hasRequiredDisciplines(
-  requiredReplies: readonly string[],
+export function hasReplyFrom(
+  discipline: string,
   specialists: SpecialistDisciplines,
 ): StateRule<RfiData, RfiStatus> {
   return ({ item }) => {
-    const currentReplies = repliesForCurrentDrawing(item.data)
-    const reasons: string[] = []
-    for (const discipline of requiredReplies) {
-      const matched = currentReplies.some(
-        (r) => disciplineForActor(specialists, r.specialist) === discipline && r.discipline === discipline,
-      )
-      if (!matched) {
-        reasons.push(
-          `Drawing "${item.data.drawingRevision}" has no reply from a mapped "${discipline}" specialist yet.`,
-        )
-      }
+    const matched = repliesForCurrentDrawing(item.data).some(
+      (r) => disciplineForActor(specialists, r.specialist) === discipline && r.discipline === discipline,
+    )
+    if (!matched) {
+      return `Drawing "${item.data.drawingRevision}" has no reply from a mapped "${discipline}" specialist yet.`
     }
-    return reasons
   }
 }
 
@@ -240,30 +233,20 @@ export function requestForInformation<
   if (entries.length === 0) {
     throw new Error("requestForInformation requires at least one mapped specialist.")
   }
-
-  const specialistMap: Record<string, string> = {}
-  const mappedDisciplines = new Set<string>()
   for (const [actor, discipline] of entries) {
-    if (actor.trim().length === 0) {
-      throw new Error("Specialist actor identifier cannot be blank.")
-    }
+    if (actor.trim().length === 0) throw new Error("Specialist actor identifier cannot be blank.")
     if (discipline.trim().length === 0) {
       throw new Error(`Specialist "${actor}" cannot have a blank discipline.`)
     }
-    specialistMap[actor] = discipline
-    mappedDisciplines.add(discipline)
   }
 
-  const required: string[] = []
-  for (const discipline of options.requiredReplies ?? []) {
-    if (discipline.trim().length === 0) {
-      throw new Error("Required reply discipline cannot be blank.")
-    }
+  const specialists: SpecialistDisciplines = Object.freeze(Object.fromEntries(entries))
+  const mappedDisciplines = new Set(Object.values(specialists))
+  const required = [...new Set(options.requiredReplies ?? [])]
+  for (const discipline of required) {
+    if (discipline.trim().length === 0) throw new Error("Required reply discipline cannot be blank.")
     if (!mappedDisciplines.has(discipline)) {
       throw new Error(`Required discipline "${discipline}" has no mapped specialist.`)
-    }
-    if (!required.includes(discipline)) {
-      required.push(discipline)
     }
   }
 
@@ -275,17 +258,17 @@ export function requestForInformation<
       reply: {
         description: "Mapped specialist records a reply (discipline derived from roster) without leaving open.",
         from: ["open"] as const,
-        by: mappedSpecialist(specialistMap),
+        by: mappedSpecialist(specialists),
         input: ReplyInput,
-        validate: [rejectMismatchedDiscipline(specialistMap)],
-        apply: appendReplyFor(specialistMap),
+        validate: [rejectMismatchedDiscipline(specialists)],
+        apply: appendReplyFor(specialists),
       },
       designate: {
         description: "Manager designates an official reply for the current drawing revision.",
         from: ["open"] as const,
         by: role("manager"),
         input: DesignateInput,
-        ...(required.length > 0 ? { requires: [hasRequiredDisciplines(required, specialistMap)] } : {}),
+        requires: required.map((discipline) => hasReplyFrom(discipline, specialists)),
         validate: [replyMatchesCurrentDrawing],
         apply: selectReply,
       },

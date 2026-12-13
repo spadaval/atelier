@@ -20,6 +20,17 @@ export type TransitionUpdater<Data, Status extends string, Input> = (
   current: Transition<Data, Status, Input>,
 ) => Transition<Data, Status, Input>
 
+type NormalizedAddedInput<I> = [unknown] extends [I] ? undefined : I
+
+export type AddedTransition<Data, Status extends string, Input = undefined> = Transition<
+  Data,
+  Status,
+  NormalizedAddedInput<Input>
+> &
+  ([undefined] extends [NormalizedAddedInput<Input>]
+    ? { readonly input?: DataSchema<Input> }
+    : { readonly input: DataSchema<Input> })
+
 /** Explicitly append state prerequisites while keeping existing ones intact. */
 export function appendRequires<Data, Status extends string, Input = any>(
   first: StateRule<Data, Status>,
@@ -77,9 +88,7 @@ export function extendWorkflow<
   Data,
   Status extends string,
   Base extends Record<string, Transition<Data, Status, any>>,
-  const Added extends Record<string, Transition<NoInfer<Data>, NoInfer<Status>, any>> & {
-    readonly [K in keyof NoInfer<Base>]?: never
-  } = {},
+  AddedInputs extends Record<string, unknown> = {},
 >(
   base: Workflow<Data, Status, Base>,
   edits: {
@@ -90,7 +99,11 @@ export function extendWorkflow<
         TransitionInput<NoInfer<Base>[K]>
       >
     }
-    readonly add?: Added
+    readonly add?: {
+      readonly [K in keyof AddedInputs]: K extends keyof NoInfer<Base>
+        ? never
+        : AddedTransition<NoInfer<Data>, NoInfer<Status>, AddedInputs[K]>
+    }
   },
 ): Workflow<
   Data,
@@ -98,10 +111,10 @@ export function extendWorkflow<
   {
     readonly [K in keyof Base]: Transition<Data, Status, TransitionInput<Base[K]>>
   } & {
-    readonly [K in Exclude<keyof Added, keyof Base>]: Transition<
+    readonly [K in Exclude<keyof AddedInputs, keyof Base>]: Transition<
       Data,
       Status,
-      TransitionInput<Added[K]>
+      NormalizedAddedInput<AddedInputs[K]>
     >
   }
 > {
@@ -151,10 +164,10 @@ export function extendWorkflow<
     transitions: transitions as {
       readonly [K in keyof Base]: Transition<Data, Status, TransitionInput<Base[K]>>
     } & {
-      readonly [K in Exclude<keyof Added, keyof Base>]: Transition<
+      readonly [K in Exclude<keyof AddedInputs, keyof Base>]: Transition<
         Data,
         Status,
-        TransitionInput<Added[K]>
+        NormalizedAddedInput<AddedInputs[K]>
       >
     },
   }

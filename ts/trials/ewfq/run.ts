@@ -12,7 +12,7 @@ import { requestForInformation, RfiData } from "./examples/construction/site.ts"
 import filmProject from "./examples/film/atelier.ts"
 import { ShotData } from "./examples/film/screening.ts"
 import journalProject from "./examples/journal/atelier.ts"
-import { ManuscriptData } from "./examples/journal/journal.ts"
+import { ManuscriptData, type ManuscriptStatus } from "./examples/journal/journal.ts"
 import kilnProject from "./examples/kiln/atelier.ts"
 import {
   assessQuestionFitness,
@@ -33,6 +33,7 @@ import {
   type DependencyCycleReport,
   type StatusLoopReport,
   type TransitionOutcome,
+  type Workflow,
   type WorkItem,
 } from "./workflow.ts"
 
@@ -514,14 +515,16 @@ export function runKilnCase(): CaseResult {
 // Case 2: Journal publishing
 // ---------------------------------------------------------------------------
 
-export function runJournalCase(): CaseResult {
+export function runJournalCase(
+  project: { readonly manuscript: Workflow<ManuscriptData, ManuscriptStatus> } = journalProject,
+): CaseResult {
   const steps: StepRecord[] = []
   const highlights: string[] = []
   const failures: string[] = []
 
   // Helper to build a fresh manuscript up through revision r2 at the editor's desk.
   function runToEditorOnR2(recordSharedSteps: boolean) {
-    const app = createProject(journalProject)
+    const app = createProject(project)
     app.create("manuscript", "ms-101", {
       title: "Composable Workflows for Multi-Discipline Teams",
       revision: "r1",
@@ -532,16 +535,17 @@ export function runJournalCase(): CaseResult {
     const localSteps = recordSharedSteps ? steps : []
     const localFailures = recordSharedSteps ? failures : []
 
-    execStep(app, localSteps, localFailures, {
+    const submit = execStep(app, localSteps, localFailures, {
       label: "Author submits draft r1",
       itemId: "ms-101",
       transition: "submit",
       actor: "author:nina",
       expectOk: true,
     })
+    if (!submit.ok) return { app, ready: false as const, failedStep: "Author submits draft r1" }
 
     if (recordSharedSteps) {
-      execStep(app, localSteps, localFailures, {
+      const prematureRevise = execStep(app, localSteps, localFailures, {
         label: "Editor revise refused before any referee report",
         itemId: "ms-101",
         transition: "revise",
@@ -549,9 +553,16 @@ export function runJournalCase(): CaseResult {
         input: { letter: "Premature revise" },
         expectOk: false,
       })
+      if (prematureRevise.ok) {
+        return {
+          app,
+          ready: false as const,
+          failedStep: "Editor revise refused before any referee report",
+        }
+      }
     }
 
-    execStep(app, localSteps, localFailures, {
+    const report = execStep(app, localSteps, localFailures, {
       label: "Referee files report on r1",
       itemId: "ms-101",
       transition: "report",
@@ -559,8 +570,9 @@ export function runJournalCase(): CaseResult {
       input: { recommendation: "revise", summary: "Clarify section 3 evaluation." },
       expectOk: true,
     })
+    if (!report.ok) return { app, ready: false as const, failedStep: "Referee files report on r1" }
 
-    execStep(app, localSteps, localFailures, {
+    const revise = execStep(app, localSteps, localFailures, {
       label: "Editor requests revision on r1",
       itemId: "ms-101",
       transition: "revise",
@@ -568,8 +580,9 @@ export function runJournalCase(): CaseResult {
       input: { letter: "Please address referee Omar's section 3 comments." },
       expectOk: true,
     })
+    if (!revise.ok) return { app, ready: false as const, failedStep: "Editor requests revision on r1" }
 
-    execStep(app, localSteps, localFailures, {
+    const returned = execStep(app, localSteps, localFailures, {
       label: "Author returns revision r2 with response letter",
       itemId: "ms-101",
       transition: "returnRevision",
@@ -577,14 +590,42 @@ export function runJournalCase(): CaseResult {
       input: { revision: "r2", letter: "Expanded section 3 with full trace." },
       expectOk: true,
     })
+    if (!returned.ok) {
+      return { app, ready: false as const, failedStep: "Author returns revision r2 with response letter" }
+    }
 
-    return app
+    const ms = app.read(ManuscriptData, "ms-101")!
+    if (ms.status !== "editor" || ms.data.revision !== "r2") {
+      if (recordSharedSteps) {
+        failures.push(
+          `Expected manuscript ms-101 at editor desk on r2 after setup, got status="${ms.status}" revision="${ms.data.revision}".`,
+        )
+      }
+      return { app, ready: false as const, failedStep: "Reach editor desk on r2" }
+    }
+
+    return { app, ready: true as const }
   }
 
   // Path A: editor accepts r2 directly from editor desk.
-  const pathA = runToEditorOnR2(true)
+  const setupA = runToEditorOnR2(true)
+  if (!setupA.ready) {
+    const ms = setupA.app.read(ManuscriptData, "ms-101")!
+    highlights.push(
+      `Stopped after failed setup ("${setupA.failedStep}"): status=${ms.status}, revision=${ms.data.revision}, reports=${ms.data.reports.length}, responseLetters=${ms.data.responseLetters.length}, decisions=${ms.data.decisions.map((d) => d.outcome).join("->") || "none"}`,
+    )
+    return {
+      name: "Journal publishing",
+      entryFile: "ts/trials/ewfq/examples/journal/atelier.ts",
+      passed: false,
+      steps,
+      highlights,
+      failures,
+    }
+  }
+  const pathA = setupA.app
   execStep(pathA, steps, failures, {
-    label: "Path A: Editor accepts r2 directly from editor desk",
+    label: `Path A: Editor accepts ${pathA.read(ManuscriptData, "ms-101")!.data.revision} directly from editor desk`,
     itemId: "ms-101",
     transition: "accept",
     actor: "editor:lin",
@@ -593,13 +634,29 @@ export function runJournalCase(): CaseResult {
   })
   const msA = pathA.read(ManuscriptData, "ms-101")!
   highlights.push(
-    `Path A (direct accept on r2): status=${msA.status}, reports=${msA.data.reports.length}, responseLetters=${msA.data.responseLetters.length}, decisions=${msA.data.decisions.map((d) => d.outcome).join("->")}`,
+    `Path A (direct accept on ${msA.data.revision}): status=${msA.status}, reports=${msA.data.reports.length}, responseLetters=${msA.data.responseLetters.length}, decisions=${msA.data.decisions.map((d) => d.outcome).join("->")}`,
   )
 
   // Path B: from the exact same r2 state, editor consults another referee.
-  const pathB = runToEditorOnR2(false)
+  const setupB = runToEditorOnR2(false)
+  if (!setupB.ready) {
+    const ms = setupB.app.read(ManuscriptData, "ms-101")!
+    failures.push(`Path B setup failed at "${setupB.failedStep}".`)
+    highlights.push(
+      `Path B stopped after failed setup ("${setupB.failedStep}"): status=${ms.status}, revision=${ms.data.revision}, reports=${ms.data.reports.length}, responseLetters=${ms.data.responseLetters.length}, decisions=${ms.data.decisions.map((d) => d.outcome).join("->") || "none"}`,
+    )
+    return {
+      name: "Journal publishing",
+      entryFile: "ts/trials/ewfq/examples/journal/atelier.ts",
+      passed: false,
+      steps,
+      highlights,
+      failures,
+    }
+  }
+  const pathB = setupB.app
   execStep(pathB, steps, failures, {
-    label: "Path B: Editor consults again on the same r2",
+    label: `Path B: Editor consults again on the same ${pathB.read(ManuscriptData, "ms-101")!.data.revision}`,
     itemId: "ms-101",
     transition: "consult",
     actor: "editor:lin",
@@ -635,7 +692,7 @@ export function runJournalCase(): CaseResult {
   })
 
   execStep(pathB, steps, failures, {
-    label: "Path B: Editor accepts r2 after consultation",
+    label: `Path B: Editor accepts ${pathB.read(ManuscriptData, "ms-101")!.data.revision} after consultation`,
     itemId: "ms-101",
     transition: "accept",
     actor: "editor:lin",
@@ -645,13 +702,18 @@ export function runJournalCase(): CaseResult {
 
   const msB = pathB.read(ManuscriptData, "ms-101")!
   highlights.push(
-    `Path B (consult on same r2): status=${msB.status}, reports=${msB.data.reports.length}, responseLetters=${msB.data.responseLetters.length}, decisions=${msB.data.decisions.map((d) => d.outcome).join("->")}`,
+    `Path B (consult on same ${msB.data.revision}): status=${msB.status}, reports=${msB.data.reports.length}, responseLetters=${msB.data.responseLetters.length}, decisions=${msB.data.decisions.map((d) => d.outcome).join("->")}`,
   )
 
-  if (msA.status !== "accepted" || msA.data.decisions.length !== 2) {
+  if (msA.status !== "accepted" || msA.data.revision !== "r2" || msA.data.decisions.length !== 2) {
     failures.push("Path A did not preserve expected direct-accept evidence.")
   }
-  if (msB.status !== "accepted" || msB.data.reports.length !== 2 || msB.data.decisions.length !== 3) {
+  if (
+    msB.status !== "accepted" ||
+    msB.data.revision !== "r2" ||
+    msB.data.reports.length !== 2 ||
+    msB.data.decisions.length !== 3
+  ) {
     failures.push("Path B did not preserve expected consult-and-accept evidence.")
   }
 

@@ -375,9 +375,10 @@ describe("Construction requestForInformation actor mapping and required discipli
   })
 
   test("zero required disciplines allows designating an MEP-only reply on the current drawing", () => {
-    const zeroApp = createProject({
-      rfi: requestForInformation({ specialists }),
-    })
+    const wf = requestForInformation({ specialists })
+    expect(wf.transitions.designate.requires).toEqual([])
+
+    const zeroApp = createProject({ rfi: wf })
     zeroApp.create("rfi", "rfi-zero", emptyRfi)
 
     expect(
@@ -393,6 +394,37 @@ describe("Construction requestForInformation actor mapping and required discipli
     })
     expect(designated.ok).toBe(true)
     expect(zeroApp.run("rfi-zero", "close", "manager:pat").ok).toBe(true)
+  })
+
+  test("requestForInformation snapshots the roster and deduplicates per-discipline rules", () => {
+    const mutableRoster: Record<string, string> = {
+      "specialist:mep": "mep",
+      "specialist:structural": "structural",
+    }
+    const mutableRequired = ["structural", "structural"]
+    const wf = requestForInformation({
+      specialists: mutableRoster,
+      requiredReplies: mutableRequired,
+    })
+
+    // Mutating inputs after construction does not alter the built workflow.
+    mutableRoster["specialist:mep"] = "structural"
+    mutableRoster["specialist:late"] = "structural"
+    mutableRequired.length = 0
+
+    expect(wf.transitions.designate.requires).toHaveLength(1)
+
+    const app = createProject({ rfi: wf })
+    app.create("rfi", "rfi-snap", emptyRfi)
+    expect(app.run("rfi-snap", "reply", "specialist:late", { body: "Late addition" }).ok).toBe(false)
+    expect(app.run("rfi-snap", "reply", "specialist:mep", { body: "MEP reply" }).ok).toBe(true)
+    expect(app.read(RfiData, "rfi-snap")!.data.replies[0]?.discipline).toBe("mep")
+    expect(
+      app.run("rfi-snap", "designate", "manager:pat", {
+        replyId: "reply-1",
+        note: "Still requires structural from original snapshot",
+      }).ok,
+    ).toBe(false)
   })
 
   test("several required disciplines enforces every required discipline on both initial and reopened drawings", () => {
