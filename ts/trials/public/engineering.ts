@@ -23,6 +23,8 @@ export type EngineeringPreset = "default" | "latest"
 
 export interface EngineeringOptions {
   readonly preset?: EngineeringPreset
+  readonly kind?: string
+  readonly kinds?: readonly string[]
   readonly reviewRules?: RuleAdjustment<ReviewRule>
   readonly mergeRules?: RuleAdjustment<MergeRule>
   readonly blockers?: (item: WorkItem, work: WorkQuery) => readonly Blocker[]
@@ -276,7 +278,8 @@ export function engineering(options: EngineeringOptions = {}): WorkflowDefinitio
 
   return workflow({
     name: `engineering:${preset}`,
-    kind: "change",
+    kind: options.kind ?? "change",
+    ...(options.kinds ? { kinds: options.kinds } : {}),
     initialStage: "open",
     terminalStages: ["done"],
     blockers: computeBlockers,

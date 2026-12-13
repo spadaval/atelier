@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { createFixedEngine } from "../engines/fixed.ts"
-import { createProgrammableEngine } from "../engines/programmable.ts"
+import { WorkflowRoutingError, createProgrammableEngine } from "../engines/programmable.ts"
 import type { ActionOffer, WorkflowEngine } from "../engines/types.ts"
 import type { ChangeContext, WorkItem } from "../public/workflow.ts"
 import {
@@ -19,6 +19,7 @@ import {
   ensureBranchForWrite,
   mergeBranchToBase,
   postReviewDiff,
+  readFileAt,
   refCommit,
   resolveBase,
   resolveItemRef,
@@ -98,7 +99,7 @@ function buildChangeContext(
   const acceptedBaseRef = located.source === "revision" ? located.ref : base.ref
   const serializable = {
     branch: located.branch,
-    baseCommit: base.tip,
+    baseCommit: acceptedBaseCommit,
     mergeBaseCommit: snapshot.mergeBaseCommit,
     acceptedBaseRef,
     acceptedBaseCommit,
@@ -113,6 +114,8 @@ function buildChangeContext(
       ...serializable,
       codeBlobs: snapshot.codeBlobs,
       codePatch: snapshot.codePatch,
+      readFile: (path) => readFileAt(dir, located.commit, path),
+      readAcceptedBaseFile: (path) => readFileAt(dir, acceptedBaseCommit, path),
       blobHash: (relPath: string) => blobHashAt(dir, located.commit, relPath),
       acceptedBaseBlobHash: (relPath: string) => blobHashAt(dir, acceptedBaseCommit, relPath),
     },
@@ -349,23 +352,32 @@ export async function runCli(
     let policy: PolicyLoadResult = loadedPolicy
     let blockers: readonly { readonly id: string; readonly reason: string }[] | undefined
     let engineMeta: Record<string, unknown> | undefined
+    let routingError: { readonly itemKind: string; readonly registeredKinds: readonly string[]; readonly message: string } | undefined
     if (loadedPolicy.status === "loaded" || loadedPolicy.status === "default") {
       try {
         const engine = buildEngine(loadedPolicy.definition, read.item.kind)
         blockers = engine.blockers(read.item, work)
         engineMeta = { design: engine.design, name: engine.name, ...engine.metadata }
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        policy = {
-          status: "load-error",
-          source: loadedPolicy.source,
-          commit: loadedPolicy.commit,
-          preview: loadedPolicy.preview,
-          reason: `Failed while evaluating ${loadedPolicy.source}: ${message}`,
-          projectCodeAttempted: loadedPolicy.projectCodeAttempted,
-          projectCodeExecuted: loadedPolicy.projectCodeExecuted,
-          projectCodeState: loadedPolicy.status === "loaded" ? "attempted-failed" : "not-attempted",
-          unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
+        if (err instanceof WorkflowRoutingError) {
+          routingError = {
+            itemKind: err.itemKind,
+            registeredKinds: err.registeredKinds,
+            message: err.message,
+          }
+        } else {
+          const message = err instanceof Error ? err.message : String(err)
+          policy = {
+            status: "load-error",
+            source: loadedPolicy.source,
+            commit: loadedPolicy.commit,
+            preview: loadedPolicy.preview,
+            reason: `Failed while evaluating ${loadedPolicy.source}: ${message}`,
+            projectCodeAttempted: loadedPolicy.projectCodeAttempted,
+            projectCodeExecuted: loadedPolicy.projectCodeExecuted,
+            projectCodeState: loadedPolicy.status === "loaded" ? "attempted-failed" : "not-attempted",
+            unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
+          }
         }
       }
     }
@@ -378,6 +390,7 @@ export async function runCli(
       policy: formatPolicyJson(policy),
       ...(blockers ? { blockers } : {}),
       ...(engineMeta ? { engine: engineMeta } : {}),
+      ...(routingError ? { routingError } : {}),
     }
     return {
       code: 0,
@@ -464,6 +477,7 @@ export async function runCli(
     const { change, serializable: changeJson } = buildChangeContext(dir, base, located, read.item)
     const divergenceWarning = located.diverged ? divergenceMessage(id, base, located, read.item) : undefined
     let engine: WorkflowEngine
+    const source = located.source === "revision" ? "historical-revision" : "accepted-base"
     let offers: readonly ActionOffer[]
     try {
       engine = buildEngine(policy.definition, read.item.kind)
@@ -475,6 +489,21 @@ export async function runCli(
         reviews: read.reviews,
       })
     } catch (err) {
+      if (err instanceof WorkflowRoutingError) {
+        const payload = {
+          ok: false,
+          refused: true,
+          command: "actions",
+          errorKind: "routing-error",
+          item: id,
+          actor,
+          itemKind: err.itemKind,
+          registeredKinds: err.registeredKinds,
+          policy: formatPolicyJson(policy),
+          reasons: [err.message],
+        }
+        return { code: 1, out: emit(payload, () => `Refused (routing-error): ${err.message}`) }
+      }
       const message = err instanceof Error ? err.message : String(err)
       const failedPolicy: PolicyLoadResult = {
         status: "load-error",
@@ -512,6 +541,11 @@ export async function runCli(
       located,
       ...(divergenceWarning ? { divergenceWarning } : {}),
       change: changeJson,
+      readSources: {
+        decisionRecord: `${located.ref}@${located.commit}`,
+        candidateFiles: `${located.ref}@${located.commit}`,
+        acceptedBaseFiles: `${source}:${changeJson.acceptedBaseRef}@${changeJson.acceptedBaseCommit}`,
+      },
       policy: formatPolicyJson(policy),
       engine: {
         design: engine.design,
@@ -596,7 +630,28 @@ export async function runCli(
     const input = parseInput(values.input, values["input-file"])
     const work = readWorkQuery(dir, base)
     const { change } = buildChangeContext(dir, base, located, read.item)
-    const engine = buildEngine(policy.definition, read.item.kind)
+    let engine: WorkflowEngine
+    try {
+      engine = buildEngine(policy.definition, read.item.kind)
+    } catch (err) {
+      if (err instanceof WorkflowRoutingError) {
+        const payload = {
+          ok: false,
+          refused: true,
+          command: "act",
+          errorKind: "routing-error",
+          item: id,
+          action,
+          actor,
+          itemKind: err.itemKind,
+          registeredKinds: err.registeredKinds,
+          policy: formatPolicyJson(policy),
+          reasons: [err.message],
+        }
+        return { code: 1, out: emit(payload, () => `Action ${action} on ${id} refused (routing-error):\n- ${err.message}`) }
+      }
+      throw err
+    }
     const result = engine.execute(
       {
         item: read.item,
@@ -610,10 +665,16 @@ export async function runCli(
     )
 
     if (!result.ok) {
+      const errorKind =
+        result.errorKind ??
+        (policy.design === "fixed" && result.reasons.some((r) => r.startsWith("unknown action "))
+          ? "missing-capability"
+          : "policy-refusal")
       const payload = {
         ok: false,
         refused: true,
         command: "act",
+        errorKind,
         item: id,
         action,
         actor,
@@ -622,7 +683,7 @@ export async function runCli(
       }
       return {
         code: 1,
-        out: emit(payload, () => `Action ${action} on ${id} refused:\n${result.reasons.map((r) => `- ${r}`).join("\n")}`),
+        out: emit(payload, () => `Action ${action} on ${id} refused (${errorKind}):\n${result.reasons.map((r) => `- ${r}`).join("\n")}`),
       }
     }
 
