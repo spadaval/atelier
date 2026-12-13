@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8gf9
 title: Make the workflow trial prove refusals and report when project code ran
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa9791ff6-f066-4de4-9b0f-6f8d44f4e86c%3Adelegate-task%3A2a07faa5-731e-492c-9bde-928a29cfd205
 ready: null
 trivial: null
 caused_by: atelier-u3i8
