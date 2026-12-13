@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ewfq
 title: Run five case studies with one workflow per item type and one write per transition
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A7a74e372-f428-43c7-982d-127504147c0b%3Adelegate-task%3A04ad436f-5bdb-4636-8fa6-78b85508802d
 ready: null
 trivial: null
 caused_by: null
