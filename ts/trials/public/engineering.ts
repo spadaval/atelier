@@ -5,6 +5,7 @@ import {
   type ActionContext,
   type ActionDiscoverContext,
   type Blocker,
+  type ChangeContext,
   type Guard,
   type MergeRule,
   type ReviewAssessment,
@@ -107,6 +108,13 @@ export const omissionsRequiredRule: ReviewRule = {
       : ["Latest preset requires explicit `omissions` (state what was not checked, or [\"none\"])."],
 }
 
+function isApprovalStale(item: WorkItem, change: ChangeContext): boolean {
+  if (!item.reviewedCommit) return true
+  if (change.reviewedCommitIsAncestor === false) return true
+  if ((change.codePathsSinceReview?.length ?? 0) > 0) return true
+  return false
+}
+
 export const approvedReviewFreshRule: MergeRule = {
   id: "approved-review-fresh",
   description: "Merge requires an approval targeting the branch's submitted revision with no later unreviewed code edits.",
@@ -116,6 +124,22 @@ export const approvedReviewFreshRule: MergeRule = {
     }
     if (!ctx.item.reviewedCommit) {
       return ["Item is missing reviewedCommit."]
+    }
+    if (ctx.latestReview.commit !== ctx.item.reviewedCommit) {
+      return [
+        `Latest approving review targets ${ctx.latestReview.commit}, which does not match reviewedCommit ${ctx.item.reviewedCommit}.`,
+      ]
+    }
+    if (ctx.change.reviewedCommitIsAncestor === false) {
+      return [
+        `Reviewed commit ${ctx.item.reviewedCommit} is not an ancestor of branch head ${ctx.change.headCommit}; re-submit and re-review before merging.`,
+      ]
+    }
+    const edited = ctx.change.codePathsSinceReview ?? []
+    if (edited.length > 0) {
+      return [
+        `Stale approval: unreviewed code changed after reviewedCommit ${ctx.item.reviewedCommit} (${edited.join(", ")}); re-submit and re-review before merging.`,
+      ]
     }
     return []
   },
@@ -298,7 +322,7 @@ export function engineering(options: EngineeringOptions = {}): WorkflowDefinitio
 
       submit: {
         description: "Submit the current branch for review.",
-        from: ["building", "changes_requested"],
+        from: ["building", "changes_requested", "approved"],
         to: "in_review",
         git: "commit-branch",
         by: (ctx) =>
@@ -306,6 +330,15 @@ export function engineering(options: EngineeringOptions = {}): WorkflowDefinitio
             ? []
             : [`only an implementer of ${ctx.item.id} (${implementersOf(ctx.item).join(", ") || "none"}) may submit.`],
         requires: [
+          {
+            id: "submit-needed",
+            description: "An approved item can only be re-submitted after its approval becomes stale.",
+            scope: "discover",
+            check: (ctx) =>
+              ctx.item.stage === "approved" && !isApprovalStale(ctx.item, ctx.change)
+                ? ["Item already has a fresh approval; merge it or commit code changes before re-submitting."]
+                : [],
+          },
           {
             id: "summary-required",
             description: "Submission must include a non-empty summary of what changed.",
@@ -343,11 +376,16 @@ export function engineering(options: EngineeringOptions = {}): WorkflowDefinitio
           const short = ctx.change.headCommit.slice(0, 7)
           const reviewId = `${round}-${short}`
           const relativePath = `.atelier/items/${ctx.item.id}/reviews/${reviewId}.yaml`
+          const patchPath = ctx.change.codePatch ? `.atelier/items/${ctx.item.id}/reviews/${reviewId}.patch` : undefined
+          const baseCommit = ctx.change.mergeBaseCommit ?? ctx.change.baseCommit
           const createdAt = new Date().toISOString()
           const assessment: ReviewAssessment = {
             id: reviewId,
             round,
             commit: parsed.commit,
+            baseCommit,
+            ...(ctx.change.codeBlobs ? { codeBlobs: ctx.change.codeBlobs } : {}),
+            ...(patchPath ? { patchFile: patchPath } : {}),
             reviewer: ctx.actor,
             verdict: parsed.verdict,
             checked: parsed.checked,
@@ -375,6 +413,9 @@ export function engineering(options: EngineeringOptions = {}): WorkflowDefinitio
                 relativePath,
                 content: assessment as unknown as Record<string, unknown>,
               },
+              ...(patchPath && ctx.change.codePatch
+                ? [{ relativePath: patchPath, content: ctx.change.codePatch }]
+                : []),
             ],
             commitMessage: `review ${ctx.item.id} (${parsed.verdict} at ${short})`,
           }

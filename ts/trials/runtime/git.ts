@@ -149,7 +149,11 @@ export interface LocatedRef {
   readonly ref: string
   readonly branch: string
   readonly commit: string
-  readonly source: "local-branch" | "remote-branch" | "base" | "revision"
+  readonly source: "local-branch" | "remote-branch" | "base" | "revision" | "diverged"
+  readonly diverged?: {
+    readonly localCommit: string
+    readonly remoteCommit: string
+  }
 }
 
 export function resolveItemRef(dir: string, base: BaseInfo, itemId: string, atRev?: string): LocatedRef {
@@ -163,12 +167,27 @@ export function resolveItemRef(dir: string, base: BaseInfo, itemId: string, atRe
 
   const localRef = `refs/heads/${itemId}`
   const remoteRef = `refs/remotes/origin/${itemId}`
-  const localTip = refCommit(dir, localRef)
-  const remoteTip = refCommit(dir, remoteRef)
+  const rawLocalTip = refCommit(dir, localRef)
+  const rawRemoteTip = refCommit(dir, remoteRef)
+  // Branches already merged into the accepted base do not shadow subsequent base commits.
+  const localTip = rawLocalTip && !isAncestor(dir, rawLocalTip, base.tip) ? rawLocalTip : undefined
+  const remoteTip = rawRemoteTip && !isAncestor(dir, rawRemoteTip, base.tip) ? rawRemoteTip : undefined
 
   if (localTip && remoteTip) {
-    if (localTip !== remoteTip && isAncestor(dir, localTip, remoteTip)) {
-      return { ref: remoteRef, branch: itemId, commit: remoteTip, source: "remote-branch" }
+    if (localTip !== remoteTip) {
+      if (isAncestor(dir, localTip, remoteTip)) {
+        return { ref: remoteRef, branch: itemId, commit: remoteTip, source: "remote-branch" }
+      }
+      if (isAncestor(dir, remoteTip, localTip)) {
+        return { ref: localRef, branch: itemId, commit: localTip, source: "local-branch" }
+      }
+      return {
+        ref: remoteRef,
+        branch: itemId,
+        commit: remoteTip,
+        source: "diverged",
+        diverged: { localCommit: localTip, remoteCommit: remoteTip },
+      }
     }
     return { ref: localRef, branch: itemId, commit: localTip, source: "local-branch" }
   }
@@ -181,6 +200,15 @@ export function resolveItemRef(dir: string, base: BaseInfo, itemId: string, atRe
   return { ref: base.ref, branch: base.branch, commit: base.tip, source: "base" }
 }
 
+function diffPaths(dir: string, from: string, to: string): string[] {
+  // A move into .atelier/ also deletes the source. Count both paths for
+  // approval freshness and for actions that may publish only records.
+  const args = ["diff", "--no-renames", "--name-only", "-z", from, to, "--"]
+  const result = git(dir, args)
+  if (!result.ok) throw new GitCommandError(args, result.stderr.trim() || `exited ${result.code}`)
+  return result.stdout.split("\0").filter(Boolean)
+}
+
 export function changedPaths(
   dir: string,
   baseCommit: string,
@@ -189,13 +217,73 @@ export function changedPaths(
   if (baseCommit === headCommit) return { paths: [], codePaths: [] }
   const mb = git(dir, ["merge-base", baseCommit, headCommit])
   const from = mb.ok && mb.stdout.trim() ? mb.stdout.trim() : baseCommit
-  const diff = gitText(dir, ["diff", "--name-only", `${from}..${headCommit}`])
-  const paths = diff
-    .split("\n")
-    .map((p) => p.trim())
-    .filter(Boolean)
+  const paths = diffPaths(dir, from, headCommit)
   const codePaths = paths.filter((p) => !p.startsWith(".atelier/"))
   return { paths, codePaths }
+}
+
+export function postReviewDiff(
+  dir: string,
+  reviewedCommit: string,
+  headCommit: string,
+): {
+  readonly reviewedCommitIsAncestor: boolean
+  readonly pathsSinceReview: readonly string[]
+  readonly codePathsSinceReview: readonly string[]
+} {
+  if (!refCommit(dir, reviewedCommit) || !isAncestor(dir, reviewedCommit, headCommit)) {
+    return {
+      reviewedCommitIsAncestor: false,
+      pathsSinceReview: [],
+      codePathsSinceReview: [],
+    }
+  }
+  if (reviewedCommit === headCommit) {
+    return {
+      reviewedCommitIsAncestor: true,
+      pathsSinceReview: [],
+      codePathsSinceReview: [],
+    }
+  }
+  const pathsSinceReview = diffPaths(dir, reviewedCommit, headCommit)
+  const codePathsSinceReview = pathsSinceReview.filter((p) => !p.startsWith(".atelier/"))
+  return {
+    reviewedCommitIsAncestor: true,
+    pathsSinceReview,
+    codePathsSinceReview,
+  }
+}
+
+export function blobHashAt(dir: string, commit: string, relPath: string): string | undefined {
+  const r = git(dir, ["rev-parse", "--verify", "--quiet", `${commit}:${relPath}`])
+  return r.ok ? r.stdout.trim() : undefined
+}
+
+export function reviewedCodeSnapshot(
+  dir: string,
+  baseCommit: string,
+  headCommit: string,
+): {
+  readonly mergeBaseCommit: string
+  readonly codeBlobs: Readonly<Record<string, string | null>>
+  readonly codePatch: string
+} {
+  const mb = git(dir, ["merge-base", baseCommit, headCommit])
+  const mergeBaseCommit = mb.ok && mb.stdout.trim() ? mb.stdout.trim() : baseCommit
+  const diff = changedPaths(dir, baseCommit, headCommit)
+  const codeBlobs: Record<string, string | null> = {}
+  for (const relPath of diff.codePaths) {
+    codeBlobs[relPath] = blobHashAt(dir, headCommit, relPath) ?? null
+  }
+  let codePatch = ""
+  if (diff.codePaths.length > 0) {
+    const res = git(dir, ["diff", "--full-index", "--binary", `${mergeBaseCommit}..${headCommit}`, "--", ...diff.codePaths])
+    if (!res.ok) {
+      throw new GitCommandError(["diff", `${mergeBaseCommit}..${headCommit}`], res.stderr.trim() || `exited ${res.code}`)
+    }
+    codePatch = res.stdout
+  }
+  return { mergeBaseCommit, codeBlobs, codePatch }
 }
 
 export function ensureBranchForWrite(
@@ -222,32 +310,35 @@ export function ensureBranchForWrite(
   }
 
   // mode === "update"
-  if (localTip && remoteTip && localTip !== remoteTip) {
-    if (isAncestor(dir, localTip, remoteTip)) {
+  const activeLocalTip = localTip && !isAncestor(dir, localTip, base.tip) ? localTip : undefined
+  const activeRemoteTip = remoteTip && !isAncestor(dir, remoteTip, base.tip) ? remoteTip : undefined
+
+  if (activeLocalTip && activeRemoteTip && activeLocalTip !== activeRemoteTip) {
+    if (isAncestor(dir, activeLocalTip, activeRemoteTip)) {
       gitText(dir, ["checkout", "-q", itemId])
-      gitText(dir, ["merge", "--ff-only", "-q", remoteTip])
+      gitText(dir, ["merge", "--ff-only", "-q", activeRemoteTip])
       return gitText(dir, ["rev-parse", "HEAD"])
     }
-    if (!isAncestor(dir, remoteTip, localTip)) {
+    if (!isAncestor(dir, activeRemoteTip, activeLocalTip)) {
       throw new GitCommandError(
         ["checkout", itemId],
-        `local branch ${itemId} (${localTip.slice(0, 8)}) has diverged from origin/${itemId} (${remoteTip.slice(0, 8)})`,
+        `local branch ${itemId} (${activeLocalTip.slice(0, 8)}) has diverged from origin/${itemId} (${activeRemoteTip.slice(0, 8)})`,
       )
     }
   }
 
-  if (localTip) {
+  if (activeLocalTip) {
     if (currentBranch(dir) !== itemId) {
       gitText(dir, ["checkout", "-q", itemId])
     }
     return gitText(dir, ["rev-parse", "HEAD"])
   }
-  if (remoteTip) {
-    gitText(dir, ["checkout", "-q", "-b", itemId, remoteTip])
+  if (activeRemoteTip) {
+    gitText(dir, ["checkout", "-q", "-B", itemId, activeRemoteTip])
     return gitText(dir, ["rev-parse", "HEAD"])
   }
-  // No branch exists yet (e.g. first commit-branch action on a workflow without a separate claim step).
-  gitText(dir, ["checkout", "-q", "-b", itemId, base.tip])
+  // No active unmerged branch exists (new branch or previously merged into base).
+  gitText(dir, ["checkout", "-q", "-B", itemId, base.tip])
   return gitText(dir, ["rev-parse", "HEAD"])
 }
 
@@ -272,6 +363,7 @@ export function mergeBranchToBase(
   base: BaseInfo,
   itemId: string,
   message: string,
+  opts: { readonly squash?: boolean } = {},
 ): string {
   if (!isClean(dir)) {
     throw new GitCommandError(["status"], "working tree has uncommitted changes")
@@ -285,7 +377,12 @@ export function mergeBranchToBase(
       gitText(dir, ["merge", "--ff-only", "-q", base.tip])
     }
   }
-  gitText(dir, ["merge", "--no-ff", "-q", "-m", message, itemId])
+  if (opts.squash) {
+    gitText(dir, ["merge", "--squash", "-q", itemId])
+    gitText(dir, ["commit", "-q", "-m", message])
+  } else {
+    gitText(dir, ["merge", "--no-ff", "-q", "-m", message, itemId])
+  }
   return gitText(dir, ["rev-parse", "HEAD"])
 }
 

@@ -235,10 +235,13 @@ describe("round-1 finding regressions (freshness, maker-kit audit, film takes, i
       // Historical inspection (`--at <v1DecisionCommit>`) stays pinned to the requested revision!
       const v1DecisionCommit = owner.gitText("rev-parse", "lance-cooling")
       const histDisc = cliJson<{
+        readonly change: { readonly baseCommit: string; readonly acceptedBaseCommit: string }
         readonly readSources?: { readonly acceptedBaseFiles: string }
         readonly actions: readonly { readonly action: string; readonly allowed: boolean }[]
       }>(owner.dir, ["actions", "lance-cooling", "--at", v1DecisionCommit], "design-owner:sumeet")
       expect(histDisc.code).toBe(0)
+      expect(histDisc.json.change.baseCommit).toBe(v1DecisionCommit)
+      expect(histDisc.json.change.acceptedBaseCommit).toBe(v1DecisionCommit)
       expect(histDisc.json.readSources?.acceptedBaseFiles).toContain("historical-revision:")
       expect(histDisc.json.actions.find((a) => a.action === "verify")?.allowed).toBe(true)
 
