@@ -3,7 +3,7 @@
 // dependency cycles vs reopen loops, requirement rechecking, and frozen read refs.
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { CodeData, type CodeStatus, engineering } from "./engineering.ts"
+import { CodeData, type CodeStatus, engineering, unfinishedDependencies } from "./engineering.ts"
 import constructionProject from "./examples/construction/atelier.ts"
 import { rfi as baseRfi } from "./examples/construction/site.ts"
 import filmProject from "./examples/film/atelier.ts"
@@ -125,6 +125,81 @@ function execStep(
     failures.push(`${spec.label}: transition on "${spec.itemId}" unexpectedly mutated another item!`)
   }
   return outcome
+}
+
+function nonSucceededItemsUnchanged(
+  before: Readonly<Record<string, WorkItem>>,
+  after: Readonly<Record<string, WorkItem>>,
+  succeededIds: ReadonlySet<string>,
+): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+  for (const key of keys) {
+    if (succeededIds.has(key)) continue
+    if (!sameJson(before[key], after[key])) return false
+  }
+  return true
+}
+
+function execBatch(
+  runner: ReturnType<typeof createProject>,
+  steps: StepRecord[],
+  failures: string[],
+  actor: string,
+  specs: readonly {
+    readonly label: string
+    readonly itemId: string
+    readonly transition: string
+    readonly input?: unknown
+    readonly expectOk: boolean
+  }[],
+): readonly TransitionOutcome[] {
+  const before = runner.snapshot()
+  const outcomes = runner.runBatch(
+    specs.map((s) => ({
+      itemId: s.itemId,
+      transition: s.transition,
+      ...(s.input !== undefined ? { input: s.input } : {}),
+    })),
+    actor,
+  )
+  const after = runner.snapshot()
+
+  if (outcomes.length !== specs.length) {
+    failures.push(`Batch for "${actor}" returned ${outcomes.length} outcomes for ${specs.length} requests.`)
+  }
+
+  const succeededIds = new Set(outcomes.filter((o) => o.ok).map((o) => o.itemId))
+  const untouched = nonSucceededItemsUnchanged(before, after, succeededIds)
+  if (!untouched) {
+    failures.push(`Batch for "${actor}" unexpectedly mutated a refused or unrelated item!`)
+  }
+
+  for (let i = 0; i < specs.length; i++) {
+    const spec = specs[i]!
+    const outcome = outcomes[i]
+    if (!outcome) {
+      failures.push(`${spec.label}: missing batch outcome at index ${i}.`)
+      continue
+    }
+    steps.push({
+      label: spec.label,
+      itemId: outcome.itemId,
+      transition: outcome.transition,
+      actor: outcome.actor,
+      ok: outcome.ok,
+      expectedOk: spec.expectOk,
+      fromStatus: outcome.fromStatus,
+      toStatus: outcome.toStatus,
+      reasons: outcome.reasons,
+      otherItemsUnchanged: untouched,
+    })
+    if (outcome.ok !== spec.expectOk) {
+      failures.push(
+        `${spec.label}: expected ok=${spec.expectOk} but got ok=${outcome.ok} (reasons: ${outcome.reasons.join("; ") || "none"})`,
+      )
+    }
+  }
+  return outcomes
 }
 
 export function runExamplesTypecheck(): TypecheckResult {
@@ -1120,7 +1195,144 @@ export function runCoordinationAndSafetyCase(): CaseResult {
 
   highlights.push("Parent/children closed in order: child-a -> child-b -> child-late -> release-parent (recheck caught late child on execution).")
 
-  // 6B. Mandatory dependency cycle vs ordinary reopen loop.
+  // 6B. Missing explicit dependency holds up both start and completion in discovery and execution.
+  const missingApp = createProject({ code: engineering })
+  missingApp.create("code", "blocked-start", {
+    ...baseCode,
+    title: "Open item with missing blocker",
+    blockedBy: ["ghost-dep"],
+  })
+  missingApp.create(
+    "code",
+    "blocked-complete",
+    {
+      ...baseCode,
+      title: "Approved item with passing checks and missing blocker",
+      blockedBy: ["ghost-dep"],
+      implementer: "agent:dev",
+      reviewer: "reviewer:ada",
+      reviewNote: "Approved",
+      checks: [{ name: "ci", passed: true }],
+    },
+    "approved",
+  )
+
+  const startAvailMissing = missingApp.available("blocked-start", "agent:dev").find((t) => t.transition === "start")
+  const completeAvailMissing = missingApp
+    .available("blocked-complete", "agent:dev")
+    .find((t) => t.transition === "complete")
+  if (startAvailMissing?.allowed !== false || !startAvailMissing.reasons.some((r) => r.includes("ghost-dep"))) {
+    failures.push("Expected discovery to block start on blocked-start and name ghost-dep.")
+  }
+  if (
+    completeAvailMissing?.allowed !== false ||
+    !completeAvailMissing.reasons.some((r) => r.includes("ghost-dep"))
+  ) {
+    failures.push("Expected discovery to block complete on blocked-complete and name ghost-dep.")
+  }
+
+  const missingStartOutcome = execStep(missingApp, steps, failures, {
+    label: "Start refused for missing explicit dependency ghost-dep",
+    itemId: "blocked-start",
+    transition: "start",
+    actor: "agent:dev",
+    expectOk: false,
+  })
+  const missingCompleteOutcome = execStep(missingApp, steps, failures, {
+    label: "Complete refused for approved item with passing checks and missing dependency ghost-dep",
+    itemId: "blocked-complete",
+    transition: "complete",
+    actor: "agent:dev",
+    input: { outcome: "should-not-complete" },
+    expectOk: false,
+  })
+  if (!missingStartOutcome.reasons.some((r) => r.includes("ghost-dep"))) {
+    failures.push("Expected blocked-start start refusal to name ghost-dep.")
+  }
+  if (!missingCompleteOutcome.reasons.some((r) => r.includes("ghost-dep"))) {
+    failures.push("Expected blocked-complete complete refusal to name ghost-dep.")
+  }
+
+  const missingDepQueryStart = unfinishedDependencies({
+    item: missingApp.read(engineering, "blocked-start")!,
+    work: missingApp.view(),
+  })
+  const missingDepQueryComplete = unfinishedDependencies({
+    item: missingApp.read(engineering, "blocked-complete")!,
+    work: missingApp.view(),
+  })
+  const missingCycleReport = missingApp.findDependencyCycles()
+  if (
+    !sameJson(missingDepQueryStart, ["ghost-dep"]) ||
+    !sameJson(missingDepQueryComplete, ["ghost-dep"]) ||
+    !sameJson(missingCycleReport.edges["blocked-start"], ["ghost-dep"]) ||
+    !sameJson(missingCycleReport.edges["blocked-complete"], ["ghost-dep"]) ||
+    !sameJson(missingCycleReport.missingDependencies["blocked-start"], ["ghost-dep"]) ||
+    !sameJson(missingCycleReport.missingDependencies["blocked-complete"], ["ghost-dep"]) ||
+    missingCycleReport.cycles.length !== 0
+  ) {
+    failures.push(
+      `Missing dependency queries and cycle report were inconsistent: ${JSON.stringify(missingCycleReport)}`,
+    )
+  }
+
+  // Resolve the missing dependency: create ghost-dep (still unfinished), then complete it.
+  missingApp.create("code", "ghost-dep", { ...baseCode, title: "Previously missing prerequisite" })
+  const stillHeldReport = missingApp.findDependencyCycles()
+  if (Object.keys(stillHeldReport.missingDependencies).length !== 0) {
+    failures.push("Expected missingDependencies to clear once ghost-dep exists in the store.")
+  }
+  execStep(missingApp, steps, failures, {
+    label: "Complete still refused while newly created ghost-dep is open",
+    itemId: "blocked-complete",
+    transition: "complete",
+    actor: "agent:dev",
+    input: { outcome: "still-waiting" },
+    expectOk: false,
+  })
+
+  execStep(missingApp, steps, failures, { label: "Start ghost-dep", itemId: "ghost-dep", transition: "start", actor: "agent:dev", expectOk: true })
+  execStep(missingApp, steps, failures, { label: "Submit ghost-dep", itemId: "ghost-dep", transition: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
+  execStep(missingApp, steps, failures, { label: "Approve ghost-dep", itemId: "ghost-dep", transition: "approve", actor: "reviewer:ada", input: { note: "Verified prerequisite." }, expectOk: true })
+  execStep(missingApp, steps, failures, { label: "Complete ghost-dep", itemId: "ghost-dep", transition: "complete", actor: "agent:dev", input: { outcome: "ghost-dep-done" }, expectOk: true })
+
+  const startAvailResolved = missingApp.available("blocked-start", "agent:dev").find((t) => t.transition === "start")
+  const completeAvailResolved = missingApp
+    .available("blocked-complete", "agent:dev")
+    .find((t) => t.transition === "complete")
+  if (!startAvailResolved?.allowed || !completeAvailResolved?.allowed) {
+    failures.push("Expected discovery to allow start and complete after ghost-dep finished.")
+  }
+
+  execStep(missingApp, steps, failures, {
+    label: "Start blocked-start succeeds once ghost-dep is resolved",
+    itemId: "blocked-start",
+    transition: "start",
+    actor: "agent:dev",
+    expectOk: true,
+  })
+  execStep(missingApp, steps, failures, {
+    label: "Complete blocked-complete succeeds once ghost-dep is resolved",
+    itemId: "blocked-complete",
+    transition: "complete",
+    actor: "agent:dev",
+    input: { outcome: "completed-after-ghost-dep" },
+    expectOk: true,
+  })
+
+  const resolvedCycleReport = missingApp.findDependencyCycles()
+  if (
+    !sameJson(resolvedCycleReport.edges["blocked-start"], []) ||
+    !sameJson(resolvedCycleReport.edges["blocked-complete"], []) ||
+    Object.keys(resolvedCycleReport.missingDependencies).length !== 0
+  ) {
+    failures.push(`Expected resolved dependency edges to be empty: ${JSON.stringify(resolvedCycleReport)}`)
+  }
+  highlights.push(
+    "Missing explicit dependency ghost-dep held up both start and complete in discovery, execution, and dependency/cycle reports until created and completed.",
+  )
+
+  // 6C. Mandatory dependency cycle vs ordinary reopen loop.
   const cycleApp = createProject({ code: engineering })
   cycleApp.create("code", "cyc-a", { ...baseCode, title: "Cycle A", blockedBy: ["cyc-b"] })
   cycleApp.create("code", "cyc-b", { ...baseCode, title: "Cycle B", blockedBy: ["cyc-c"] })
@@ -1175,7 +1387,7 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     failures.push("Failed to distinguish ordinary reopen/revision loops from dependency cycles.")
   }
 
-  // 6C. Write attempt through a read reference MUST be blocked and leave other items untouched.
+  // 6D. Write attempt through a read reference MUST be blocked and leave other items untouched.
   const rogueProject = {
     code: {
       ...engineering,
@@ -1227,6 +1439,257 @@ export function runCoordinationAndSafetyCase(): CaseResult {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Case 7: Ordered Batch of Individual Transitions & Partial Success
+// ---------------------------------------------------------------------------
+
+export function runOrderedBatchCase(): CaseResult {
+  const steps: StepRecord[] = []
+  const highlights: string[] = []
+  const failures: string[] = []
+
+  const app = createProject({ code: engineering })
+  const approvedCode = {
+    parentId: null as string | null,
+    blockedBy: [] as string[],
+    implementer: "agent:dev",
+    reviewer: "reviewer:ada",
+    reviewNote: "Approved",
+    checks: [{ name: "ci", passed: true }],
+    outcome: null as string | null,
+  }
+
+  // Unrelated item that must stay untouched across every batch.
+  app.create("code", "unrelated-99", {
+    title: "Unrelated docs cleanup",
+    parentId: null,
+    blockedBy: [],
+    implementer: null,
+    reviewer: null,
+    reviewNote: null,
+    checks: [],
+    outcome: null,
+  })
+  const unrelatedBefore = app.get("unrelated-99")
+
+  // 7A. A bug and its related issue finishing together in one ordered batch.
+  app.create("code", "bug-41", { ...approvedCode, title: "Fix parser crash on empty input" }, "approved")
+  app.create(
+    "code",
+    "issue-41",
+    { ...approvedCode, title: "Close customer report for parser crash", blockedBy: ["bug-41"] },
+    "approved",
+  )
+
+  const issue41BeforeBatch = app.available("issue-41", "agent:dev").find((t) => t.transition === "complete")
+  if (issue41BeforeBatch?.allowed !== false) {
+    failures.push("Expected issue-41 complete to be blocked by bug-41 before the batch.")
+  }
+
+  const pairOutcomes = execBatch(app, steps, failures, "agent:dev", [
+    {
+      label: "Batch 1 [1/2]: complete bug-41",
+      itemId: "bug-41",
+      transition: "complete",
+      input: { outcome: "parser-null-guard-landed" },
+      expectOk: true,
+    },
+    {
+      label: "Batch 1 [2/2]: complete related issue-41 after live recheck sees bug-41 done",
+      itemId: "issue-41",
+      transition: "complete",
+      input: { outcome: "customer-report-closed-with-bug-41" },
+      expectOk: true,
+    },
+  ])
+  const bug41AfterPair = app.get("bug-41")
+  const issue41AfterPair = app.get("issue-41")
+  highlights.push(
+    `Bug + related issue batch: ${pairOutcomes.map((o) => `${o.itemId}=${o.ok ? o.toStatus : "refused"}`).join(", ")}`,
+  )
+
+  // 7B. Children followed by their epic in one batch, with a blocked child between two successful siblings.
+  app.create("code", "epic-10", { ...approvedCode, title: "Checkout v2 epic" }, "approved")
+  app.create("code", "blocker-10b", { ...approvedCode, title: "Payments webhook secret rotation" }, "approved")
+  app.create("code", "task-10a", { ...approvedCode, title: "Cart totals", parentId: "epic-10" }, "approved")
+  app.create(
+    "code",
+    "task-10b",
+    {
+      ...approvedCode,
+      title: "Webhook retry handler",
+      parentId: "epic-10",
+      blockedBy: ["blocker-10b"],
+    },
+    "approved",
+  )
+  app.create("code", "task-10c", { ...approvedCode, title: "Receipt email template", parentId: "epic-10" }, "approved")
+
+  const epicBatchOutcomes = execBatch(app, steps, failures, "agent:dev", [
+    {
+      label: "Batch 2 [1/4]: complete first sibling task-10a",
+      itemId: "task-10a",
+      transition: "complete",
+      input: { outcome: "cart-totals-done" },
+      expectOk: true,
+    },
+    {
+      label: "Batch 2 [2/4]: blocked middle sibling task-10b refused (continues batch)",
+      itemId: "task-10b",
+      transition: "complete",
+      input: { outcome: "webhook-retry-done" },
+      expectOk: false,
+    },
+    {
+      label: "Batch 2 [3/4]: complete third sibling task-10c after refusal",
+      itemId: "task-10c",
+      transition: "complete",
+      input: { outcome: "receipt-template-done" },
+      expectOk: true,
+    },
+    {
+      label: "Batch 2 [4/4]: epic-10 refused naming only remaining blocked child task-10b",
+      itemId: "epic-10",
+      transition: "complete",
+      input: { outcome: "checkout-v2-shipped" },
+      expectOk: false,
+    },
+  ])
+
+  const task10bOutcome = epicBatchOutcomes[1]
+  const epicOutcome = epicBatchOutcomes[3]
+  if (!task10bOutcome?.reasons.some((r) => r.includes("blocker-10b"))) {
+    failures.push(`Expected task-10b refusal to name blocker-10b, got ${JSON.stringify(task10bOutcome?.reasons)}`)
+  }
+  const epicReasonText = epicOutcome?.reasons.join(" ") ?? ""
+  if (!epicReasonText.includes("task-10b") || epicReasonText.includes("task-10a") || epicReasonText.includes("task-10c")) {
+    failures.push(
+      `Expected epic-10 refusal to name only blocked child task-10b, got ${JSON.stringify(epicOutcome?.reasons)}`,
+    )
+  }
+
+  const task10aAfterBatch2 = app.get("task-10a")
+  const task10cAfterBatch2 = app.get("task-10c")
+  if (task10aAfterBatch2?.status !== "done" || task10cAfterBatch2?.status !== "done") {
+    failures.push("Expected both successful siblings (task-10a and task-10c) to remain done with no rollback.")
+  }
+
+  highlights.push(
+    `Partial-success epic batch: ${epicBatchOutcomes.map((o) => `${o.itemId}=${o.ok ? o.toStatus : "refused"}`).join(", ")} (epic refusal named task-10b only)`,
+  )
+
+  // 7C. Follow-up batch finishes ONLY the outstanding work; original successes and unrelated items stay unchanged.
+  const logCountBeforeFollowUp = app.log.length
+  const followUpOutcomes = execBatch(app, steps, failures, "agent:dev", [
+    {
+      label: "Batch 3 [1/3]: complete blocker-10b",
+      itemId: "blocker-10b",
+      transition: "complete",
+      input: { outcome: "webhook-secret-rotated" },
+      expectOk: true,
+    },
+    {
+      label: "Batch 3 [2/3]: complete previously blocked task-10b",
+      itemId: "task-10b",
+      transition: "complete",
+      input: { outcome: "webhook-retry-done" },
+      expectOk: true,
+    },
+    {
+      label: "Batch 3 [3/3]: complete epic-10 now that all children are done",
+      itemId: "epic-10",
+      transition: "complete",
+      input: { outcome: "checkout-v2-shipped" },
+      expectOk: true,
+    },
+  ])
+
+  const followUpLog = app.log.slice(logCountBeforeFollowUp)
+  const touchedInFollowUp = new Set(followUpLog.map((e) => e.itemId))
+  for (const id of ["task-10a", "task-10c", "bug-41", "issue-41", "unrelated-99"]) {
+    if (touchedInFollowUp.has(id)) {
+      failures.push(`Follow-up batch should not have touched "${id}".`)
+    }
+  }
+  if (!sameJson(app.get("task-10a"), task10aAfterBatch2) || !sameJson(app.get("task-10c"), task10cAfterBatch2)) {
+    failures.push("Original successful sibling records changed during follow-up batch.")
+  }
+  if (!sameJson(app.get("bug-41"), bug41AfterPair) || !sameJson(app.get("issue-41"), issue41AfterPair)) {
+    failures.push("Original bug/issue records changed during later batches.")
+  }
+  if (!sameJson(app.get("unrelated-99"), unrelatedBefore)) {
+    failures.push("Unrelated record unrelated-99 changed during ordered batches.")
+  }
+
+  highlights.push(
+    `Follow-up batch finished only outstanding work: ${followUpOutcomes.map((o) => `${o.itemId}=${o.toStatus}`).join(", ")} (task-10a, task-10c, bug-41, issue-41, unrelated-99 unchanged)`,
+  )
+
+  // 7D. Batch reuses input schema and authority checks in order and continues after refusals.
+  app.create(
+    "code",
+    "review-guard",
+    {
+      title: "Needs independent reviewer approval",
+      parentId: null,
+      blockedBy: [],
+      implementer: "agent:other",
+      reviewer: null,
+      reviewNote: null,
+      checks: [{ name: "ci", passed: true }],
+      outcome: null,
+    },
+    "in_review",
+  )
+  app.create("code", "input-guard", { ...approvedCode, title: "Rejects blank outcome" }, "approved")
+  app.create("code", "after-refusals", { ...approvedCode, title: "Finishes after earlier refusals" }, "approved")
+
+  const guardOutcomes = execBatch(app, steps, failures, "agent:dev", [
+    {
+      label: "Batch 4 [1/3]: non-reviewer approve refused by authority check (continues batch)",
+      itemId: "review-guard",
+      transition: "approve",
+      input: { note: "unauthorized" },
+      expectOk: false,
+    },
+    {
+      label: "Batch 4 [2/3]: blank outcome refused by input schema (continues batch)",
+      itemId: "input-guard",
+      transition: "complete",
+      input: { outcome: "   " },
+      expectOk: false,
+    },
+    {
+      label: "Batch 4 [3/3]: valid item still completes after authority and input refusals",
+      itemId: "after-refusals",
+      transition: "complete",
+      input: { outcome: "completed-after-refusals" },
+      expectOk: true,
+    },
+  ])
+  if (!guardOutcomes[0]?.reasons.some((r) => r.includes("not authorized"))) {
+    failures.push(`Expected authority refusal for review-guard, got ${JSON.stringify(guardOutcomes[0]?.reasons)}`)
+  }
+  if (!guardOutcomes[1]?.reasons.some((r) => r.includes("Invalid input"))) {
+    failures.push(`Expected schema input refusal for input-guard, got ${JSON.stringify(guardOutcomes[1]?.reasons)}`)
+  }
+  if (!sameJson(app.get("unrelated-99"), unrelatedBefore)) {
+    failures.push("Unrelated record unrelated-99 changed during guard batch.")
+  }
+  highlights.push(
+    `Authority & input reuse batch: ${guardOutcomes.map((o) => `${o.itemId}=${o.ok ? o.toStatus : "refused"}`).join(", ")}`,
+  )
+
+  return {
+    name: "Ordered Batch & Partial Success",
+    entryFile: "ts/trials/ewfq/workflow.ts + ts/trials/ewfq/engineering.ts",
+    passed: failures.length === 0,
+    steps,
+    highlights,
+    failures,
+  }
+}
+
 export const TRIAL_LIMITS: readonly string[] = [
   "In-memory runner only: no Git commits, branches, merges, worktrees, or on-disk YAML/Markdown serialization; offline readability without running TypeScript is not tested here.",
   "No live external integrations: no real GitHub/CI checks, no Kiln ADE 3D viewport/SQLite store, and no studio media servers.",
@@ -1244,6 +1707,7 @@ export function runAll(): TrialReport {
     runLocalizationCase(),
     runFilmCase(),
     runCoordinationAndSafetyCase(),
+    runOrderedBatchCase(),
   ]
   const passed = typecheck.ok && cases.every((c) => c.passed)
   return { typecheck, cases, passed, limits: TRIAL_LIMITS }

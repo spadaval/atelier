@@ -103,6 +103,12 @@ export interface AvailableTransition {
   readonly reasons: readonly string[]
 }
 
+export interface TransitionRequest {
+  readonly itemId: string
+  readonly transition: string
+  readonly input?: unknown
+}
+
 export interface TransitionOutcome<Data = unknown, Status extends string = string> {
   readonly ok: boolean
   readonly itemId: string
@@ -132,7 +138,9 @@ export interface DependencyCycleReport {
   readonly cycles: readonly (readonly string[])[]
   /** Every item blocked directly or transitively by a cycle -> blocking cycle IDs. */
   readonly blockedByCycle: Readonly<Record<string, readonly string[]>>
-  /** Per-item unfinished dependency edges observed in the store. */
+  /** Every item with unresolved dependency IDs not present in the store -> missing IDs. */
+  readonly missingDependencies: Readonly<Record<string, readonly string[]>>
+  /** Per-item unfinished or missing dependency edges returned by workflow queries. */
   readonly edges: Readonly<Record<string, readonly string[]>>
 }
 
@@ -223,6 +231,7 @@ export interface ProjectRunner<P extends Project> {
   snapshot(): Readonly<Record<string, WorkItem>>
   available(id: string, actor: string): readonly AvailableTransition[]
   run(id: string, transitionName: string, actor: string, rawInput?: unknown): TransitionOutcome
+  runBatch(requests: readonly TransitionRequest[], actor: string): readonly TransitionOutcome[]
   findDependencyCycles(): DependencyCycleReport
 }
 
@@ -518,6 +527,13 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
     })
   }
 
+  function runBatch(
+    requests: readonly TransitionRequest[],
+    actor: string,
+  ): readonly TransitionOutcome[] {
+    return [...requests].map((req) => run(req.itemId, req.transition, actor, req.input))
+  }
+
   function snapshot(): Readonly<Record<string, WorkItem>> {
     const out: Record<string, WorkItem> = {}
     for (const [id, item] of items.entries()) {
@@ -538,6 +554,7 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
     snapshot,
     available,
     run,
+    runBatch,
     findDependencyCycles: () => findDependencyCycles(project, makeWorkView()),
   }
 }
@@ -547,9 +564,10 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
  * Returns every strongly connected cycle plus every downstream item blocked by a cycle.
  */
 export function findDependencyCycles(project: Project, work: WorkView): DependencyCycleReport {
-  const allItems = work.all()
+  const allItems = [...work.all()].sort((a, b) => a.id.localeCompare(b.id))
   const ids = new Set(allItems.map((i) => i.id))
   const edges: Record<string, readonly string[]> = {}
+  const missingDependencies: Record<string, readonly string[]> = {}
 
   for (const item of allItems) {
     const wf = project[item.type]
@@ -557,8 +575,12 @@ export function findDependencyCycles(project: Project, work: WorkView): Dependen
       edges[item.id] = []
       continue
     }
-    const deps = wf.dependencies({ item, work }).filter((depId) => ids.has(depId))
-    edges[item.id] = [...new Set(deps)]
+    const deps = [...new Set(wf.dependencies({ item, work }))].sort()
+    edges[item.id] = deps
+    const missing = deps.filter((depId) => !ids.has(depId))
+    if (missing.length > 0) {
+      missingDependencies[item.id] = missing
+    }
   }
 
   // Tarjan's strongly connected components algorithm.
@@ -577,6 +599,7 @@ export function findDependencyCycles(project: Project, work: WorkView): Dependen
     onStack.add(v)
 
     for (const w of edges[v] ?? []) {
+      if (!ids.has(w)) continue
       if (!indices.has(w)) {
         strongConnect(w)
         lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!))
@@ -620,7 +643,7 @@ export function findDependencyCycles(project: Project, work: WorkView): Dependen
     }
     // BFS to check if id transitively depends on any cycle node.
     const seen = new Set<string>([id])
-    const queue = [...(edges[id] ?? [])]
+    const queue = (edges[id] ?? []).filter((depId) => ids.has(depId))
     const blocking = new Set<string>()
     while (queue.length > 0) {
       const cur = queue.shift()!
@@ -631,7 +654,7 @@ export function findDependencyCycles(project: Project, work: WorkView): Dependen
         for (const c of cyc) blocking.add(c)
       }
       for (const next of edges[cur] ?? []) {
-        if (!seen.has(next)) queue.push(next)
+        if (ids.has(next) && !seen.has(next)) queue.push(next)
       }
     }
     if (blocking.size > 0) {
@@ -639,7 +662,7 @@ export function findDependencyCycles(project: Project, work: WorkView): Dependen
     }
   }
 
-  return { cycles, blockedByCycle, edges }
+  return { cycles, blockedByCycle, missingDependencies, edges }
 }
 
 /**
