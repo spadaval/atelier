@@ -3,22 +3,36 @@ import { describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { CodeData, type CodeStatus, engineering, unfinishedDependencies } from "./engineering.ts"
-import constructionProject from "./examples/construction/atelier.ts"
-import { rfi as baseRfi } from "./examples/construction/site.ts"
+import { appendRequires, appendValidate, extendWorkflow } from "./compose.ts"
+import {
+  allChecksPassed,
+  CodeData,
+  type CodeStatus,
+  engineering,
+  noUnfinishedDependencies,
+  unfinishedDependencies,
+} from "./engineering.ts"
+import constructionProject, { specialists } from "./examples/construction/atelier.ts"
+import { requestForInformation } from "./examples/construction/site.ts"
 import filmProject from "./examples/film/atelier.ts"
-import { takePassedQc } from "./examples/film/screening.ts"
+import { shot, takePassedQc } from "./examples/film/screening.ts"
 import journalProject from "./examples/journal/atelier.ts"
-import { hasTwoReportsForCurrentRevision } from "./examples/journal/journal.ts"
+import { atLeastReports } from "./examples/journal/journal.ts"
 import kilnProject from "./examples/kiln/atelier.ts"
 import localizationProject from "./examples/localization/atelier.ts"
-import { TranslationData, translationFreshness } from "./examples/localization/catalog.ts"
+import {
+  source,
+  translation,
+  TranslationData,
+  translationFreshness,
+} from "./examples/localization/catalog.ts"
 import { runAll, runExamplesTypecheck } from "./run.ts"
 import {
   analyzeStatusLoops,
   type ApplyContext,
   createProject,
   type ReadContext,
+  type Workflow,
 } from "./workflow.ts"
 
 const BASE_CODE = {
@@ -29,6 +43,44 @@ const BASE_CODE = {
   reviewNote: null,
   checks: [] as { name: string; passed: boolean }[],
   outcome: null,
+}
+
+function runTempTypecheck(sourceCode: string): { exitCode: number | null; output: string } {
+  const tsRoot = join(import.meta.dir, "../..")
+  const tscBin = join(tsRoot, "node_modules/.bin/tsc")
+  const dir = mkdtempSync(join(tmpdir(), "atelier-ewfq-neg-tsc-"))
+  try {
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, "check.ts"), sourceCode, "utf8")
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          target: "ESNext",
+          module: "Preserve",
+          moduleResolution: "bundler",
+          allowImportingTsExtensions: true,
+          verbatimModuleSyntax: true,
+          skipLibCheck: true,
+          noEmit: true,
+        },
+        include: ["./check.ts"],
+      }),
+      "utf8",
+    )
+    const proc = Bun.spawnSync([tscBin, "--noEmit", "-p", join(dir, "tsconfig.json")], {
+      cwd: tsRoot,
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    return {
+      exitCode: proc.exitCode,
+      output: proc.stdout.toString() + proc.stderr.toString(),
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 describe("atelier-ewfq trial runner", () => {
@@ -46,17 +98,15 @@ describe("atelier-ewfq trial runner", () => {
     }
   })
 
-  test("negative typecheck: tsc rejects a broken status or field in an atelier.ts example", () => {
-    const tsRoot = join(import.meta.dir, "../..")
-    const tscBin = join(tsRoot, "node_modules/.bin/tsc")
-    const dir = mkdtempSync(join(tmpdir(), "atelier-ewfq-neg-tsc-"))
-    try {
-      const workflowPath = join(import.meta.dir, "workflow.ts")
-      const screeningPath = join(import.meta.dir, "examples/film/screening.ts")
-      mkdirSync(dir, { recursive: true })
-      writeFileSync(
-        join(dir, "broken.ts"),
-        `import type { Project, Workflow } from ${JSON.stringify(workflowPath)}
+  test("negative typecheck: tsc rejects invalid statuses, unknown required disciplines, wrong rules, and transition collisions", () => {
+    const workflowPath = join(import.meta.dir, "workflow.ts")
+    const composePath = join(import.meta.dir, "compose.ts")
+    const engineeringPath = join(import.meta.dir, "engineering.ts")
+    const screeningPath = join(import.meta.dir, "examples/film/screening.ts")
+    const sitePath = join(import.meta.dir, "examples/construction/site.ts")
+
+    const badStatus = runTempTypecheck(`
+import type { Project, Workflow } from ${JSON.stringify(workflowPath)}
 import { ShotData, SHOT_STATUSES, type ShotStatus } from ${JSON.stringify(screeningPath)}
 
 export default {
@@ -67,39 +117,77 @@ export default {
     transitions: {},
   } satisfies Workflow<ShotData, ShotStatus>,
 } satisfies Project
-`,
-        "utf8",
-      )
-      writeFileSync(
-        join(dir, "tsconfig.json"),
-        JSON.stringify({
-          compilerOptions: {
-            strict: true,
-            target: "ESNext",
-            module: "Preserve",
-            moduleResolution: "bundler",
-            allowImportingTsExtensions: true,
-            verbatimModuleSyntax: true,
-            skipLibCheck: true,
-            noEmit: true,
-          },
-          include: ["./broken.ts"],
-        }),
-        "utf8",
-      )
-      const proc = Bun.spawnSync([tscBin, "--noEmit", "-p", join(dir, "tsconfig.json")], {
-        cwd: tsRoot,
-        stdout: "pipe",
-        stderr: "pipe",
-      })
-      expect(proc.exitCode).not.toBe(0)
-      expect(proc.stdout.toString() + proc.stderr.toString()).toContain("nonexistent_status")
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
+`)
+    expect(badStatus.exitCode).not.toBe(0)
+    expect(badStatus.output).toContain("nonexistent_status")
+
+    const badRequiredDiscipline = runTempTypecheck(`
+import { requestForInformation } from ${JSON.stringify(sitePath)}
+
+export const wf = requestForInformation({
+  specialists: {
+    "specialist:mep": "mep",
+    "specialist:structural": "structural",
+  },
+  requiredReplies: ["plumbing"],
+})
+`)
+    expect(badRequiredDiscipline.exitCode).not.toBe(0)
+    expect(badRequiredDiscipline.output).toContain("plumbing")
+
+    const badUpdateKey = runTempTypecheck(`
+import { appendRequires, extendWorkflow } from ${JSON.stringify(composePath)}
+import { engineering, noUnfinishedDependencies } from ${JSON.stringify(engineeringPath)}
+
+export const wf = extendWorkflow(engineering, {
+  update: {
+    nonexistentTransition: appendRequires(noUnfinishedDependencies),
+  },
+})
+`)
+    expect(badUpdateKey.exitCode).not.toBe(0)
+    expect(badUpdateKey.output).toContain("nonexistentTransition")
+
+    const collidingAddKey = runTempTypecheck(`
+import { extendWorkflow } from ${JSON.stringify(composePath)}
+import { engineering } from ${JSON.stringify(engineeringPath)}
+
+export const wf = extendWorkflow(engineering, {
+  add: {
+    complete: engineering.transitions.complete,
+  },
+})
+`)
+    expect(collidingAddKey.exitCode).not.toBe(0)
+    expect(collidingAddKey.output).toContain("TS2322")
+
+    const wrongDomainRule = runTempTypecheck(`
+import { appendRequires, extendWorkflow } from ${JSON.stringify(composePath)}
+import { engineering } from ${JSON.stringify(engineeringPath)}
+import { hasCurrentDesignation } from ${JSON.stringify(sitePath)}
+
+export const wf = extendWorkflow(engineering, {
+  update: {
+    complete: appendRequires(hasCurrentDesignation),
+  },
+})
+`)
+    expect(wrongDomainRule.exitCode).not.toBe(0)
+
+    const wrongInputRule = runTempTypecheck(`
+import { appendValidate, extendWorkflow } from ${JSON.stringify(composePath)}
+import { shot, uniqueTakeNumber } from ${JSON.stringify(screeningPath)}
+
+export const wf = extendWorkflow(shot, {
+  update: {
+    select: appendValidate(uniqueTakeNumber),
+  },
+})
+`)
+    expect(wrongInputRule.exitCode).not.toBe(0)
   })
 
-  test("the five examples contain no storage/Git imports or untyped field casts", () => {
+  test("the five examples contain no storage/Git imports, untyped casts, or empty rule arrays", () => {
     const exampleFiles = [
       "examples/kiln/atelier.ts",
       "examples/kiln/drydock.ts",
@@ -122,23 +210,54 @@ export default {
       expect(src).not.toContain("node:child_process")
       expect(src).not.toContain("Bun.spawn")
       expect(nonImportLines).not.toMatch(/\bas\s+(?!const\b)[A-Za-z{[]/)
+      expect(src).not.toMatch(/\b(?:requires|validate):\s*\[\s*\]/)
+    }
+  })
+
+  test("all five authoring paths produce ordinary plain Workflow values", () => {
+    const workflows: readonly Workflow<any, any>[] = [
+      constructionProject.rfi,
+      journalProject.manuscript,
+      filmProject.shot,
+      localizationProject.source,
+      localizationProject.translation,
+      kilnProject.code,
+      kilnProject.delivery,
+      kilnProject.ship,
+      kilnProject.designQuestion,
+    ]
+    for (const wf of workflows) {
+      expect(Object.getPrototypeOf(wf)).toBe(Object.prototype)
+      expect(wf.statuses.includes(wf.initial)).toBe(true)
+      expect(Object.keys(wf.transitions).length).toBeGreaterThan(0)
     }
   })
 })
 
-describe("policy edits with plain object and array spread", () => {
-  test("Journal: spreading hasTwoReportsForCurrentRevision requires two reports before revise", () => {
+describe("policy authoring variants, defaults, immutability, and invalid configuration", () => {
+  test("Journal: default requires 1 report; parameterized atLeastReports(2) requires 2 while keeping both editor paths", () => {
+    // Unchanged default allows revise after 1 report.
+    const defaultApp = createProject(journalProject)
+    defaultApp.create("manuscript", "ms-1", {
+      title: "Default Peer Review",
+      revision: "r1",
+      reports: [],
+      responseLetters: [],
+      decisions: [],
+    })
+    expect(defaultApp.run("ms-1", "submit", "author:nina").ok).toBe(true)
+    expect(
+      defaultApp.run("ms-1", "report", "referee:one", { recommendation: "revise", summary: "Fix proof." }).ok,
+    ).toBe(true)
+    expect(defaultApp.run("ms-1", "revise", "editor:lin", { letter: "Please revise." }).ok).toBe(true)
+
+    // Policy variant: require 2 reports for requesting revisions.
     const strictJournal = {
-      manuscript: {
-        ...journalProject.manuscript,
-        transitions: {
-          ...journalProject.manuscript.transitions,
-          revise: {
-            ...journalProject.manuscript.transitions.revise,
-            requires: [hasTwoReportsForCurrentRevision],
-          },
+      manuscript: extendWorkflow(journalProject.manuscript, {
+        update: {
+          revise: (tr) => ({ ...tr, requires: [atLeastReports(2)] }),
         },
-      },
+      }),
     }
     const app = createProject(strictJournal)
     app.create("manuscript", "ms-2", {
@@ -161,37 +280,85 @@ describe("policy edits with plain object and array spread", () => {
       app.run("ms-2", "report", "referee:two", { recommendation: "revise", summary: "Check table 2." }).ok,
     ).toBe(true)
     expect(app.run("ms-2", "revise", "editor:lin", { letter: "Please revise." }).ok).toBe(true)
+    expect(
+      app.run("ms-2", "returnRevision", "author:nina", { revision: "r2", letter: "Fixed both." }).ok,
+    ).toBe(true)
+    // Direct editor acceptance path still works after 2-report revision rule.
+    expect(app.run("ms-2", "accept", "editor:lin", { letter: "Accepted on r2." }).ok).toBe(true)
+
+    // Invalid report counts are rejected immediately.
+    expect(() => atLeastReports(0)).toThrow(RangeError)
+    expect(() => atLeastReports(-2)).toThrow(RangeError)
+    expect(() => atLeastReports(1.5)).toThrow(RangeError)
+    expect(() => atLeastReports(Number.NaN)).toThrow(RangeError)
   })
 
-  test("Film: spreading takePassedQc onto select.validate refuses pending take 3 and allows passed take 4", () => {
+  test("Film: default allows pending take 3; appending takePassedQc blocks pending take 3 while retaining takeExists, duplicate check, and base immutability", () => {
     const strictFilm = {
-      shot: {
-        ...filmProject.shot,
-        transitions: {
-          ...filmProject.shot.transitions,
-          select: {
-            ...filmProject.shot.transitions.select,
-            validate: [...filmProject.shot.transitions.select.validate, takePassedQc],
-          },
+      shot: extendWorkflow(shot, {
+        update: {
+          select: appendValidate(takePassedQc),
         },
-      },
+      }),
     }
+
+    // Unchanged default shot workflow was not mutated and still selects pending take 3.
+    expect(shot.transitions.select.validate).toHaveLength(1)
+    const defaultApp = createProject(filmProject)
+    defaultApp.create("shot", "shot-default", { shotCode: "SH008", takes: [], selection: null })
+    expect(
+      defaultApp.run("shot-default", "submitTake", "artist:maya", {
+        takeNumber: 3,
+        mediaUri: "studio://SH008/take-3.exr",
+        mediaDigest: "sha-3",
+        qcStatus: "pending",
+        notes: "Good acting",
+      }).ok,
+    ).toBe(true)
+    expect(
+      defaultApp.run("shot-default", "select", "supervisor:kiran", {
+        takeNumber: 3,
+        rationale: "Default allows pending take 3",
+      }).ok,
+    ).toBe(true)
+
+    // Extended QC workflow refuses pending take 3, retains duplicate and takeExists protections, and allows passed take 4.
     const app = createProject(strictFilm)
     app.create("shot", "shot-9", { shotCode: "SH009", takes: [], selection: null })
-    app.run("shot-9", "submitTake", "artist:maya", {
-      takeNumber: 3,
-      mediaUri: "studio://SH009/take-3.exr",
-      mediaDigest: "sha-3",
-      qcStatus: "pending",
-      notes: "Good acting",
+    expect(
+      app.run("shot-9", "submitTake", "artist:maya", {
+        takeNumber: 3,
+        mediaUri: "studio://SH009/take-3.exr",
+        mediaDigest: "sha-3",
+        qcStatus: "pending",
+        notes: "Good acting",
+      }).ok,
+    ).toBe(true)
+    expect(
+      app.run("shot-9", "submitTake", "artist:maya", {
+        takeNumber: 3,
+        mediaUri: "studio://SH009/take-3-dup.exr",
+        mediaDigest: "sha-dup",
+        qcStatus: "passed",
+        notes: "Duplicate should fail",
+      }).ok,
+    ).toBe(false)
+    expect(
+      app.run("shot-9", "submitTake", "artist:maya", {
+        takeNumber: 4,
+        mediaUri: "studio://SH009/take-4.exr",
+        mediaDigest: "sha-4",
+        qcStatus: "passed",
+        notes: "Passed QC",
+      }).ok,
+    ).toBe(true)
+
+    const missingTake = app.run("shot-9", "select", "supervisor:kiran", {
+      takeNumber: 99,
+      rationale: "Missing take",
     })
-    app.run("shot-9", "submitTake", "artist:maya", {
-      takeNumber: 4,
-      mediaUri: "studio://SH009/take-4.exr",
-      mediaDigest: "sha-4",
-      qcStatus: "passed",
-      notes: "Passed QC",
-    })
+    expect(missingTake.ok).toBe(false)
+    expect(missingTake.reasons[0]).toContain("does not exist")
 
     const refused = app.run("shot-9", "select", "supervisor:kiran", {
       takeNumber: 3,
@@ -207,32 +374,49 @@ describe("policy edits with plain object and array spread", () => {
     expect(ok.ok).toBe(true)
   })
 
-  test("Construction: base rfi permits MEP-only designate while composed atelier.ts requires structural reply", () => {
-    const base = createProject({ rfi: baseRfi })
-    const composed = createProject(constructionProject)
-    const init = {
-      title: "Sleeve opening",
-      drawingRevision: "rev-A",
-      replies: [],
-      designatedReplyId: null,
-      designatedForRevision: null,
-      designatedBy: null,
-      designationNote: null,
-      officialAnswers: [],
+  test("Localization: default composes reusable source and translation workflows, and translation can be extended without mutation", () => {
+    expect(localizationProject.source).toBe(source)
+    expect(localizationProject.translation).toBe(translation)
+
+    const strictLocale = {
+      source,
+      translation: extendWorkflow(translation, {
+        update: {
+          approve: appendRequires(({ item }) => {
+            if (item.data.text.trim().length < 5) {
+              return `Translation "${item.id}" is too short to approve.`
+            }
+          }),
+        },
+      }),
     }
-    base.create("rfi", "r1", init)
-    composed.create("rfi", "r1", init)
+    // Base translation workflow keeps its original 2 requirements.
+    expect(translation.transitions.approve.requires).toHaveLength(2)
 
-    base.run("r1", "reply", "specialist:mep", { discipline: "mep", body: "Need 200mm." })
-    composed.run("r1", "reply", "specialist:mep", { discipline: "mep", body: "Need 200mm." })
-
-    expect(base.run("r1", "designate", "manager:pat", { replyId: "reply-1", note: "OK" }).ok).toBe(true)
-    const refused = composed.run("r1", "designate", "manager:pat", { replyId: "reply-1", note: "OK" })
-    expect(refused.ok).toBe(false)
-    expect(refused.reasons[0]).toContain('"structural"')
+    const app = createProject(strictLocale)
+    app.create("source", "src-1", { key: "k", text: "Hi {n}", revision: 1 })
+    app.create("translation", "tr-fr", {
+      sourceId: "src-1",
+      locale: "fr-FR",
+      text: "{n}",
+      approvals: [],
+    })
+    const tooShort = app.run("tr-fr", "approve", "reviewer:fr-FR", { note: "Try approving" })
+    expect(tooShort.ok).toBe(false)
+    expect(tooShort.reasons[0]).toContain("too short")
+    // Typed locale authority is preserved.
+    const wrongLocale = app.run("tr-fr", "approve", "reviewer:ja-JP", { note: "Wrong locale" })
+    expect(wrongLocale.ok).toBe(false)
+    expect(wrongLocale.reasons[0]).toContain('requires "reviewer:fr-FR"')
   })
 
-  test("Kiln: DeliveryData.workIds owns delivery links without adding fields to shared CodeData", () => {
+  test("Kiln: extends engineering without mutating it, preserves ordinary checks, and enforces linked deliveries", () => {
+    // Imported engineering definition must remain unmutated.
+    expect("recordProgress" in engineering.transitions).toBe(false)
+    expect(engineering.transitions.complete.requires).toEqual([noUnfinishedDependencies, allChecksPassed])
+    expect(kilnProject.code.transitions.complete.requires).toHaveLength(3)
+
+    // Ordinary engineering still refuses failing checks in Kiln.
     const app = createProject(kilnProject)
     app.create("delivery", "del-1", {
       title: "Shared pipeline",
@@ -242,12 +426,20 @@ describe("policy edits with plain object and array spread", () => {
     })
     app.create("code", "linked-task", { ...BASE_CODE, title: "Linked task" })
     app.create("code", "unlinked-task", { ...BASE_CODE, title: "Unlinked task" })
+    app.create("code", "failing-checks", { ...BASE_CODE, title: "Failing checks task" })
 
     for (const id of ["linked-task", "unlinked-task"]) {
       expect(app.run(id, "start", "agent:dev").ok).toBe(true)
       expect(app.run(id, "submit", "agent:dev", { checks: [{ name: "ci", passed: true }] }).ok).toBe(true)
       expect(app.run(id, "approve", "reviewer:ada", { note: "Approved" }).ok).toBe(true)
     }
+
+    expect(app.run("failing-checks", "start", "agent:dev").ok).toBe(true)
+    expect(app.run("failing-checks", "submit", "agent:dev", { checks: [{ name: "ci", passed: false }] }).ok).toBe(true)
+    expect(app.run("failing-checks", "approve", "reviewer:ada", { note: "Approved" }).ok).toBe(true)
+    const failedCheckComplete = app.run("failing-checks", "complete", "agent:dev", { outcome: "nope" })
+    expect(failedCheckComplete.ok).toBe(false)
+    expect(failedCheckComplete.reasons[0]).toContain("Failing check(s)")
 
     // Linked task is blocked until del-1 lands.
     const blocked = app.run("linked-task", "complete", "agent:dev", { outcome: "done" })
@@ -264,18 +456,104 @@ describe("policy edits with plain object and array spread", () => {
     expect(completed.ok).toBe(true)
     expect(completed.toStatus).toBe("done")
     expect(app.read(CodeData, "unlinked-task")?.data.outcome).toBe("independent-done")
+
+    // Extended workflow remains an ordinary Workflow and can be extended further without mutating kilnProject.code.
+    const chained = extendWorkflow(kilnProject.code, {
+      update: {
+        recordProgress: appendValidate(({ input }) => {
+          if (input.outcome.length < 5) return "Progress note must be at least 5 characters."
+        }),
+      },
+    })
+    expect(kilnProject.code.transitions.recordProgress.validate).toBeUndefined()
+    const chainedApp = createProject({ ...kilnProject, code: chained })
+    chainedApp.create(
+      "delivery",
+      "del-2",
+      { title: "Landed", workIds: ["t-1"], suitePassed: true, landedRevision: "rev-1" },
+      "landed",
+    )
+    chainedApp.create(
+      "code",
+      "t-1",
+      { ...BASE_CODE, title: "Progress item", implementer: "agent:dev" },
+      "approved",
+    )
+    const shortNote = chainedApp.run("t-1", "recordProgress", "agent:dev", { outcome: "wip" })
+    expect(shortNote.ok).toBe(false)
+    expect(shortNote.reasons[0]).toContain("at least 5 characters")
+    expect(chainedApp.run("t-1", "recordProgress", "agent:dev", { outcome: "partial-ok" }).ok).toBe(true)
+  })
+
+  test("compose helpers reject invalid configuration without mutating base workflows", () => {
+    expect(() =>
+      extendWorkflow(engineering, {
+        update: {
+          unknown: appendRequires(allChecksPassed),
+        } as never,
+      }),
+    ).toThrow(/unknown transition "unknown"/)
+
+    expect(() =>
+      extendWorkflow(engineering, {
+        add: {
+          complete: engineering.transitions.complete,
+        } as never,
+      }),
+    ).toThrow(/already exists/)
+
+    expect(() =>
+      extendWorkflow(engineering, {
+        add: {
+          badFrom: {
+            from: ["missing_status" as CodeStatus],
+          },
+        },
+      }),
+    ).toThrow(/unknown from status "missing_status"/)
+
+    expect(() =>
+      extendWorkflow(engineering, {
+        update: {
+          start: (tr) => ({ ...tr, to: "missing_to" as CodeStatus }),
+        },
+      }),
+    ).toThrow(/unknown to status "missing_to"/)
+
+    expect(() => (appendRequires as unknown as () => unknown)()).toThrow(TypeError)
+    expect(() => (appendValidate as unknown as () => unknown)()).toThrow(TypeError)
+  })
+
+  test("Construction: requestForInformation validates invalid configuration and builds independent workflows", () => {
+    expect(() => requestForInformation({ specialists: {} })).toThrow(/at least one mapped specialist/)
+    expect(() =>
+      requestForInformation({ specialists: { "   ": "mep" } }),
+    ).toThrow(/actor identifier cannot be blank/)
+    expect(() =>
+      requestForInformation({ specialists: { "specialist:mep": "   " } }),
+    ).toThrow(/blank discipline/)
+    expect(() =>
+      requestForInformation({
+        specialists,
+        requiredReplies: ["plumbing" as never],
+      }),
+    ).toThrow(/has no mapped specialist/)
+    expect(() =>
+      requestForInformation({
+        specialists,
+        requiredReplies: ["   " as never],
+      }),
+    ).toThrow(/cannot be blank/)
   })
 })
 
 describe("read-reference isolation, requirement recheck, and schema decoding", () => {
   test("blocks direct property write, nested array mutation, and rule-time mutation through read refs", () => {
     const rogue = {
-      code: {
-        ...engineering,
-        transitions: {
-          ...engineering.transitions,
+      code: extendWorkflow(engineering, {
+        add: {
           mutatePeerField: {
-            from: ["open"] as const,
+            from: ["open"],
             apply: ({ item, work }: ApplyContext<CodeData, CodeStatus, undefined>) => {
               const peer = work.read(CodeData, "peer")
               if (peer) (peer.data as { title: string }).title = "HACKED"
@@ -283,7 +561,7 @@ describe("read-reference isolation, requirement recheck, and schema decoding", (
             },
           },
           mutatePeerArray: {
-            from: ["open"] as const,
+            from: ["open"],
             apply: ({ item, work }: ApplyContext<CodeData, CodeStatus, undefined>) => {
               const peers = work.list(CodeData)
               const peer = peers.find((p) => p.id === "peer")
@@ -292,7 +570,7 @@ describe("read-reference isolation, requirement recheck, and schema decoding", (
             },
           },
           mutateInRule: {
-            from: ["open"] as const,
+            from: ["open"],
             requires: [
               ({ work }: ReadContext<CodeData, CodeStatus>) => {
                 const peer = work.get("peer")
@@ -303,7 +581,7 @@ describe("read-reference isolation, requirement recheck, and schema decoding", (
             apply: ({ item }: ApplyContext<CodeData, CodeStatus, undefined>) => item.data,
           },
           reflectSetPeer: {
-            from: ["open"] as const,
+            from: ["open"],
             apply: ({ item, work }: ApplyContext<CodeData, CodeStatus, undefined>) => {
               const peer = work.read(CodeData, "peer")
               if (peer) Reflect.set(peer.data, "title", "SILENT_HACK")
@@ -311,7 +589,7 @@ describe("read-reference isolation, requirement recheck, and schema decoding", (
             },
           },
         },
-      },
+      }),
     }
 
     const app = createProject(rogue)

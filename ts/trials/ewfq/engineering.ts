@@ -1,5 +1,4 @@
 // Reusable engineering workflow built from ordinary schemas, objects, and functions.
-// Projects import `engineering` directly and edit policy with plain object/array spread.
 import { Schema as S } from "effect"
 import {
   type ApplyContext,
@@ -173,7 +172,6 @@ export const engineering = {
       to: "in_review" as const,
       by: onlyImplementer,
       input: SubmitInput,
-      requires: [],
       apply: recordSubmission,
     },
     approve: {

@@ -1,11 +1,10 @@
 // Journal publishing project: PLOS One-inspired editorial review.
-// Try editing `revise.requires` to `[hasTwoReportsForCurrentRevision]` and re-run `bun ts/trials/ewfq/run.ts`.
 import { type Project, role, type Workflow } from "../../workflow.ts"
 import {
   appendReport,
+  atLeastReports,
   DecisionInput,
   hasEvidenceToAccept,
-  hasReportForCurrentRevision,
   MANUSCRIPT_STATUSES,
   ManuscriptData,
   type ManuscriptStatus,
@@ -27,14 +26,12 @@ export default {
         from: ["draft"],
         to: "review",
         by: role("author"),
-        requires: [],
       },
       report: {
         description: "Referee records a report without moving the manuscript.",
         from: ["review"],
         by: role("referee"),
         input: ReportInput,
-        requires: [],
         apply: appendReport,
       },
       revise: {
@@ -43,7 +40,7 @@ export default {
         to: "revision",
         by: role("editor"),
         input: DecisionInput,
-        requires: [hasReportForCurrentRevision],
+        requires: [atLeastReports(1)],
         apply: recordDecision("revise"),
       },
       returnRevision: {
@@ -52,7 +49,6 @@ export default {
         to: "editor",
         by: role("author"),
         input: ReturnRevisionInput,
-        requires: [],
         validate: [newRevisionDiffers],
         apply: recordReturn,
       },
@@ -62,7 +58,6 @@ export default {
         to: "review",
         by: role("editor"),
         input: DecisionInput,
-        requires: [],
         apply: recordDecision("consult"),
       },
       accept: {

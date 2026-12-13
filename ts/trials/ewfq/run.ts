@@ -3,9 +3,12 @@
 // dependency cycles vs reopen loops, requirement rechecking, and frozen read refs.
 import { existsSync } from "node:fs"
 import { join } from "node:path"
+import { extendWorkflow } from "./compose.ts"
 import { CodeData, type CodeStatus, engineering, unfinishedDependencies } from "./engineering.ts"
-import constructionProject from "./examples/construction/atelier.ts"
-import { rfi as baseRfi } from "./examples/construction/site.ts"
+import constructionProject, {
+  specialists as constructionSpecialists,
+} from "./examples/construction/atelier.ts"
+import { requestForInformation, RfiData } from "./examples/construction/site.ts"
 import filmProject from "./examples/film/atelier.ts"
 import { ShotData } from "./examples/film/screening.ts"
 import journalProject from "./examples/journal/atelier.ts"
@@ -434,9 +437,9 @@ export function runKilnCase(): CaseResult {
     })
   }
 
-  // Refusal from Kiln's spread policy edit: cannot complete before linked delivery lands.
+  // Refusal from Kiln's extended complete transition: cannot complete before linked delivery lands.
   execStep(app, steps, failures, {
-    label: "Complete tsk-70 refused before delivery lands (spread rule)",
+    label: "Complete tsk-70 before linked delivery lands",
     itemId: "tsk-70",
     transition: "complete",
     actor: "agent:dev",
@@ -671,33 +674,7 @@ export function runConstructionCase(): CaseResult {
   const highlights: string[] = []
   const failures: string[] = []
 
-  // First prove the uncomposed base workflow allows MEP-only designation,
-  // whereas construction/atelier.ts adds hasStructuralReply OUTSIDE the base workflow.
-  const baseApp = createProject({ rfi: baseRfi })
-  baseApp.create("rfi", "rfi-base", {
-    title: "Beam penetration clearance",
-    drawingRevision: "rev-A",
-    replies: [],
-    designatedReplyId: null,
-    designatedForRevision: null,
-    designatedBy: null,
-    designationNote: null,
-    officialAnswers: [],
-  })
-  baseApp.run("rfi-base", "reply", "specialist:mep", {
-    discipline: "mep",
-    body: "Route duct 50mm lower.",
-  })
-  const baseDesignate = baseApp.run("rfi-base", "designate", "manager:pat", {
-    replyId: "reply-1",
-    note: "Base workflow permits MEP-only designation.",
-  })
-  if (!baseDesignate.ok) {
-    failures.push("Expected uncomposed base rfi workflow to allow designating reply-1 without structural reply.")
-  }
-
-  const app = createProject(constructionProject)
-  app.create("rfi", "rfi-042", {
+  const emptyRfi = {
     title: "Level 3 mechanical duct beam penetration",
     drawingRevision: "rev-A",
     replies: [],
@@ -706,22 +683,82 @@ export function runConstructionCase(): CaseResult {
     designatedBy: null,
     designationNote: null,
     officialAnswers: [],
-  })
+  }
 
-  // Specialist MEP replies -> RFI stays open.
+  // Zero required disciplines: MEP-only designation succeeds on the current drawing.
+  const zeroApp = createProject({
+    rfi: requestForInformation({ specialists: constructionSpecialists }),
+  })
+  zeroApp.create("rfi", "rfi-zero", emptyRfi)
+  zeroApp.run("rfi-zero", "reply", "specialist:mep", {
+    body: "Route duct 50mm lower.",
+  })
+  const zeroDesignate = zeroApp.run("rfi-zero", "designate", "manager:pat", {
+    replyId: "reply-1",
+    note: "Zero required disciplines allows MEP-only designation.",
+  })
+  if (!zeroDesignate.ok) {
+    failures.push("Expected zero requiredReplies to allow designating reply-1 without a structural reply.")
+  }
+
+  // Several required disciplines: both structural and fire must reply on the current drawing.
+  const multiApp = createProject({
+    rfi: requestForInformation({
+      specialists: {
+        ...constructionSpecialists,
+        "specialist:fire": "fire",
+      },
+      requiredReplies: ["structural", "fire"],
+    }),
+  })
+  multiApp.create("rfi", "rfi-multi", emptyRfi)
+  multiApp.run("rfi-multi", "reply", "specialist:mep", { body: "Sleeve through fire-rated beam." })
+  const multiMissingBoth = multiApp.run("rfi-multi", "designate", "manager:pat", {
+    replyId: "reply-1",
+    note: "Missing structural and fire replies.",
+  })
+  multiApp.run("rfi-multi", "reply", "specialist:structural", { body: "12mm collar plate OK." })
+  const multiMissingFire = multiApp.run("rfi-multi", "designate", "manager:pat", {
+    replyId: "reply-2",
+    note: "Still missing fire reply.",
+  })
+  multiApp.run("rfi-multi", "reply", "specialist:fire", { body: "Intumescent firestop collar required." })
+  const multiReady = multiApp.run("rfi-multi", "designate", "manager:pat", {
+    replyId: "reply-3",
+    note: "Install 12mm collar with intumescent firestop.",
+  })
+  if (multiMissingBoth.ok || multiMissingFire.ok || !multiReady.ok) {
+    failures.push("Expected multi-discipline RFI to wait for both structural and fire replies before designating.")
+  }
+
+  // Project policy from examples/construction/atelier.ts: requiredReplies: ["structural"].
+  const app = createProject(constructionProject)
+  app.create("rfi", "rfi-042", emptyRfi)
+
+  // Specialist MEP replies without passing discipline -> derived as "mep" from specialists mapping.
   const r1 = execStep(app, steps, failures, {
-    label: "MEP specialist replies on rev-A (RFI stays open)",
+    label: "MEP specialist replies on rev-A (discipline derived from roster; RFI stays open)",
     itemId: "rfi-042",
     transition: "reply",
     actor: "specialist:mep",
-    input: { discipline: "mep", body: "Need 200mm sleeve through beam B4." },
+    input: { body: "Need 200mm sleeve through beam B4." },
     expectOk: true,
   })
   if (r1.toStatus !== "open") failures.push(`Expected RFI to stay open after reply, got ${r1.toStatus}`)
 
-  // Composed structural requirement refuses MEP-only designation!
-  execStep(app, steps, failures, {
-    label: "Manager designate refused before structural reply (composed outside base)",
+  // Refusal: MEP specialist cannot claim another discipline.
+  const spoofReply = execStep(app, steps, failures, {
+    label: "MEP specialist claims structural discipline on rev-A",
+    itemId: "rfi-042",
+    transition: "reply",
+    actor: "specialist:mep",
+    input: { discipline: "structural", body: "Attempting to sign off as structural." },
+    expectOk: false,
+  })
+
+  // Required-discipline policy refuses MEP-only designation!
+  const mepOnlyDesignateRevA = execStep(app, steps, failures, {
+    label: "Manager designates reply-1 on rev-A before structural reply",
     itemId: "rfi-042",
     transition: "designate",
     actor: "manager:pat",
@@ -729,13 +766,13 @@ export function runConstructionCase(): CaseResult {
     expectOk: false,
   })
 
-  // Structural specialist replies -> RFI still stays open.
+  // Structural specialist replies -> RFI still stays open, discipline derived as "structural".
   const r2 = execStep(app, steps, failures, {
-    label: "Structural specialist replies on rev-A (RFI stays open)",
+    label: "Structural specialist replies on rev-A (discipline derived from roster; RFI stays open)",
     itemId: "rfi-042",
     transition: "reply",
     actor: "specialist:structural",
-    input: { discipline: "structural", body: "Approved with 12mm collar plate." },
+    input: { body: "Approved with 12mm collar plate." },
     expectOk: true,
   })
   if (r2.toStatus !== "open") failures.push(`Expected RFI to stay open after second reply, got ${r2.toStatus}`)
@@ -801,12 +838,12 @@ export function runConstructionCase(): CaseResult {
     itemId: "rfi-042",
     transition: "reply",
     actor: "specialist:mep",
-    input: { discipline: "mep", body: "Updated sleeve center to match shifted beam." },
+    input: { body: "Updated sleeve center to match shifted beam." },
     expectOk: true,
   })
 
-  execStep(app, steps, failures, {
-    label: "Designate refused on rev-B without structural reply",
+  const mepOnlyDesignateRevB = execStep(app, steps, failures, {
+    label: "Manager designates reply-3 on rev-B before structural reply",
     itemId: "rfi-042",
     transition: "designate",
     actor: "manager:pat",
@@ -819,7 +856,7 @@ export function runConstructionCase(): CaseResult {
     itemId: "rfi-042",
     transition: "reply",
     actor: "specialist:structural",
-    input: { discipline: "structural", body: "Shifted sleeve approved with 15mm collar plate." },
+    input: { body: "Shifted sleeve approved with 15mm collar plate." },
     expectOk: true,
   })
 
@@ -840,9 +877,20 @@ export function runConstructionCase(): CaseResult {
     expectOk: true,
   })
 
-  const finalRfi = app.read(baseRfi.schema, "rfi-042")!
+  const finalRfi = app.read(RfiData, "rfi-042")!
+  const derivedDisciplines = finalRfi.data.replies.map((r) => `${r.id}=${r.discipline}`).join(", ")
+  if (
+    finalRfi.data.replies[0]?.discipline !== "mep" ||
+    finalRfi.data.replies[1]?.discipline !== "structural"
+  ) {
+    failures.push(`Expected derived reply disciplines mep/structural, got ${derivedDisciplines}`)
+  }
+  const multiEnforced = !multiMissingBoth.ok && !multiMissingFire.ok && multiReady.ok
   highlights.push(
-    `Base rfi allowed MEP-only designate=${baseDesignate.ok}; composed atelier.ts enforced structural reply on both rev-A and rev-B.`,
+    `atelier.ts MEP-only designate: rev-A=${mepOnlyDesignateRevA.ok ? "allowed" : "refused"}, rev-B=${mepOnlyDesignateRevB.ok ? "allowed" : "refused"} (variants: 0 required allowed=${zeroDesignate.ok}, 2 required ["structural", "fire"] enforced=${multiEnforced}).`,
+  )
+  highlights.push(
+    `Reply disciplines derived from actor mapping (${derivedDisciplines}); spoofed discipline claim ${spoofReply.ok ? "allowed" : "refused"}.`,
   )
   highlights.push(
     `Historical official answers preserved: ${finalRfi.data.officialAnswers.map((a) => `${a.drawingRevision}:${a.replyId}`).join(", ")} (total replies=${finalRfi.data.replies.length})`,
@@ -1092,7 +1140,9 @@ export function runFilmCase(): CaseResult {
   const shotNow = app.read(ShotData, "shot-042")!
   const sel = shotNow.data.selection
   highlights.push(
-    `Selected take=${sel?.takeNumber} (takes recorded=${shotNow.data.takes.length}, uri=${sel?.mediaUri}, rationale="${sel?.rationale}")`,
+    sel
+      ? `Selected take=${sel.takeNumber} (takes recorded=${shotNow.data.takes.length}, uri=${sel.mediaUri}, rationale="${sel.rationale}")`
+      : `No take selected (takes recorded=${shotNow.data.takes.length}, status=${shotNow.status})`,
   )
   if (!sel || sel.takeNumber !== 3 || sel.mediaDigest !== "sha-t3" || shotNow.data.takes.length !== 4) {
     failures.push("Film selection did not retain exact take 3 metadata while preserving all 4 takes.")
@@ -1389,15 +1439,12 @@ export function runCoordinationAndSafetyCase(): CaseResult {
 
   // 6D. Write attempt through a read reference MUST be blocked and leave other items untouched.
   const rogueProject = {
-    code: {
-      ...engineering,
-      transitions: {
-        ...engineering.transitions,
+    code: extendWorkflow(engineering, {
+      add: {
         tamperOther: {
           description: "Test-only transition attempting to mutate another item via work.read.",
-          from: ["open"] as const,
+          from: ["open"],
           by: engineering.transitions.start.by,
-          requires: [],
           apply: ({ item, work }: ApplyContext<CodeData, CodeStatus, undefined>) => {
             const other = work.read(CodeData, "victim")
             if (other) {
@@ -1408,7 +1455,7 @@ export function runCoordinationAndSafetyCase(): CaseResult {
           },
         },
       },
-    },
+    }),
   }
   const guardApp = createProject(rogueProject)
   guardApp.create("code", "victim", { ...baseCode, title: "Untouchable peer item" })

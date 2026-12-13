@@ -5,6 +5,8 @@ import {
   type ApplyContext,
   NonBlankString,
   type ReadContext,
+  role,
+  type Workflow,
 } from "../../workflow.ts"
 
 export const PositiveInt = S.Int.check(S.isGreaterThan(0))
@@ -78,7 +80,7 @@ export function takeExists({
   }
 }
 
-/** Optional policy rule: require selected take to have passed studio QC. */
+/** Optional selection check: require the chosen take to have passed studio QC. */
 export function takePassedQc({
   item,
   input,
@@ -132,4 +134,28 @@ export function chooseTake({
   }
 }
 
-// Pure helper functions and schemas live above; `atelier.ts` defines the shot workflow.
+export const shot = {
+  schema: ShotData,
+  statuses: SHOT_STATUSES,
+  initial: "review" as const,
+  transitions: {
+    submitTake: {
+      description: "Artist records a new take pointer (media stays in studio storage).",
+      from: ["review"] as const,
+      by: role("artist"),
+      input: SubmitTakeInput,
+      validate: [uniqueTakeNumber],
+      apply: addTake,
+    },
+    select: {
+      description: "Supervisor selects an exact take (even an earlier one) with rationale.",
+      from: ["review"] as const,
+      to: "selected" as const,
+      by: role("supervisor"),
+      input: SelectTakeInput,
+      requires: [hasAnyTake],
+      validate: [takeExists],
+      apply: chooseTake,
+    },
+  },
+} satisfies Workflow<ShotData, ShotStatus>
