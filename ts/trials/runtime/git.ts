@@ -1,0 +1,303 @@
+// Real Git access shared by both trial designs.
+// Reads commits, trees, diffs, and branches directly through `git`; mutates
+// only when an action explicitly writes records or lands a branch.
+import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+
+export interface GitResult {
+  readonly ok: boolean
+  readonly code: number
+  readonly stdout: string
+  readonly stderr: string
+}
+
+export class GitCommandError extends Error {
+  constructor(
+    readonly args: readonly string[],
+    message: string,
+  ) {
+    super(`git ${args.join(" ")}: ${message}`)
+  }
+}
+
+export function git(dir: string, args: readonly string[]): GitResult {
+  const proc = Bun.spawnSync(["git", ...args], {
+    cwd: dir,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  return {
+    ok: proc.exitCode === 0,
+    code: proc.exitCode ?? 1,
+    stdout: proc.stdout.toString(),
+    stderr: proc.stderr.toString(),
+  }
+}
+
+export function gitText(dir: string, args: readonly string[]): string {
+  const r = git(dir, args)
+  if (!r.ok) {
+    throw new GitCommandError(args, r.stderr.trim() || `exited ${r.code}`)
+  }
+  return r.stdout.trim()
+}
+
+export interface BaseInfo {
+  readonly branch: string
+  readonly ref: string
+  readonly tip: string
+  readonly anchored: boolean
+  readonly anchorSource: "config" | "remote" | "none"
+  readonly anchorReason?: string
+}
+
+export function refCommit(dir: string, ref: string): string | undefined {
+  const r = git(dir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`])
+  return r.ok ? r.stdout.trim() : undefined
+}
+
+export function resolveBase(dir: string): BaseInfo {
+  const cfg = git(dir, ["config", "--local", "--get", "atelier.base"])
+  if (cfg.ok && cfg.stdout.trim()) {
+    const branch = cfg.stdout.trim()
+    const remoteRef = `refs/remotes/origin/${branch}`
+    const localRef = `refs/heads/${branch}`
+    const remoteTip = refCommit(dir, remoteRef)
+    const localTip = refCommit(dir, localRef)
+    // Prefer the remote tracking branch when present and ahead of or equal to local,
+    // otherwise use the local base branch.
+    if (remoteTip && (!localTip || isAncestor(dir, localTip, remoteTip))) {
+      return { branch, ref: remoteRef, tip: remoteTip, anchored: true, anchorSource: "config" }
+    }
+    if (localTip) {
+      return { branch, ref: localRef, tip: localTip, anchored: true, anchorSource: "config" }
+    }
+    throw new GitCommandError(["rev-parse", branch], `configured atelier.base ${branch} does not exist`)
+  }
+
+  const sym = git(dir, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])
+  if (sym.ok && sym.stdout.trim().startsWith("refs/remotes/origin/")) {
+    const ref = sym.stdout.trim()
+    const branch = ref.slice("refs/remotes/origin/".length)
+    const tip = refCommit(dir, ref)
+    if (tip) {
+      return { branch, ref, tip, anchored: true, anchorSource: "remote" }
+    }
+  }
+
+  for (const candidate of ["master", "main"]) {
+    const localRef = `refs/heads/${candidate}`
+    const tip = refCommit(dir, localRef)
+    if (tip) {
+      return {
+        branch: candidate,
+        ref: localRef,
+        tip,
+        anchored: false,
+        anchorSource: "none",
+        anchorReason:
+          "nothing outside the branches names this clone's base: no origin/HEAD is set and local git config has no atelier.base (`atelier-trial trust` records it).",
+      }
+    }
+  }
+
+  const headTip = gitText(dir, ["rev-parse", "HEAD"])
+  return {
+    branch: "HEAD",
+    ref: "HEAD",
+    tip: headTip,
+    anchored: false,
+    anchorSource: "none",
+    anchorReason: "repository has no anchored base branch.",
+  }
+}
+
+export function isAncestor(dir: string, ancestor: string, descendant: string): boolean {
+  return git(dir, ["merge-base", "--is-ancestor", ancestor, descendant]).ok
+}
+
+export function readFileAt(dir: string, commit: string, relPath: string): string | undefined {
+  const exists = git(dir, ["cat-file", "-e", `${commit}:${relPath}`])
+  if (!exists.ok) return undefined
+  const shown = git(dir, ["show", `${commit}:${relPath}`])
+  if (!shown.ok) {
+    throw new GitCommandError(["show", `${commit}:${relPath}`], shown.stderr.trim())
+  }
+  return shown.stdout
+}
+
+export function listFilesAt(dir: string, commit: string, prefix: string): string[] {
+  const r = git(dir, ["ls-tree", "-r", "--name-only", commit, "--", prefix])
+  if (!r.ok) return []
+  return r.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+export function currentBranch(dir: string): string | undefined {
+  const r = git(dir, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+  return r.ok ? r.stdout.trim() : undefined
+}
+
+export function isClean(dir: string): boolean {
+  const r = git(dir, ["status", "--porcelain"])
+  return r.ok && r.stdout.trim() === ""
+}
+
+export interface LocatedRef {
+  readonly ref: string
+  readonly branch: string
+  readonly commit: string
+  readonly source: "local-branch" | "remote-branch" | "base" | "revision"
+}
+
+export function resolveItemRef(dir: string, base: BaseInfo, itemId: string, atRev?: string): LocatedRef {
+  if (atRev) {
+    const commit = refCommit(dir, atRev)
+    if (!commit) {
+      throw new GitCommandError(["rev-parse", atRev], `revision ${atRev} does not exist`)
+    }
+    return { ref: atRev, branch: atRev, commit, source: "revision" }
+  }
+
+  const localRef = `refs/heads/${itemId}`
+  const remoteRef = `refs/remotes/origin/${itemId}`
+  const localTip = refCommit(dir, localRef)
+  const remoteTip = refCommit(dir, remoteRef)
+
+  if (localTip && remoteTip) {
+    if (localTip !== remoteTip && isAncestor(dir, localTip, remoteTip)) {
+      return { ref: remoteRef, branch: itemId, commit: remoteTip, source: "remote-branch" }
+    }
+    return { ref: localRef, branch: itemId, commit: localTip, source: "local-branch" }
+  }
+  if (localTip) {
+    return { ref: localRef, branch: itemId, commit: localTip, source: "local-branch" }
+  }
+  if (remoteTip) {
+    return { ref: remoteRef, branch: itemId, commit: remoteTip, source: "remote-branch" }
+  }
+  return { ref: base.ref, branch: base.branch, commit: base.tip, source: "base" }
+}
+
+export function changedPaths(
+  dir: string,
+  baseCommit: string,
+  headCommit: string,
+): { readonly paths: readonly string[]; readonly codePaths: readonly string[] } {
+  if (baseCommit === headCommit) return { paths: [], codePaths: [] }
+  const mb = git(dir, ["merge-base", baseCommit, headCommit])
+  const from = mb.ok && mb.stdout.trim() ? mb.stdout.trim() : baseCommit
+  const diff = gitText(dir, ["diff", "--name-only", `${from}..${headCommit}`])
+  const paths = diff
+    .split("\n")
+    .map((p) => p.trim())
+    .filter(Boolean)
+  const codePaths = paths.filter((p) => !p.startsWith(".atelier/"))
+  return { paths, codePaths }
+}
+
+export function ensureBranchForWrite(
+  dir: string,
+  base: BaseInfo,
+  itemId: string,
+  mode: "claim" | "update",
+): string {
+  if (!isClean(dir)) {
+    throw new GitCommandError(["status"], "working tree has uncommitted changes; commit or stash them first")
+  }
+  const localTip = refCommit(dir, `refs/heads/${itemId}`)
+  const remoteTip = refCommit(dir, `refs/remotes/origin/${itemId}`)
+
+  if (mode === "claim") {
+    if (localTip || remoteTip) {
+      throw new GitCommandError(
+        ["checkout", "-b", itemId],
+        `branch ${itemId} already exists (${localTip ? "local" : "origin"}); item may already be claimed`,
+      )
+    }
+    gitText(dir, ["checkout", "-q", "-b", itemId, base.tip])
+    return gitText(dir, ["rev-parse", "HEAD"])
+  }
+
+  // mode === "update"
+  if (localTip && remoteTip && localTip !== remoteTip) {
+    if (isAncestor(dir, localTip, remoteTip)) {
+      gitText(dir, ["checkout", "-q", itemId])
+      gitText(dir, ["merge", "--ff-only", "-q", remoteTip])
+      return gitText(dir, ["rev-parse", "HEAD"])
+    }
+    if (!isAncestor(dir, remoteTip, localTip)) {
+      throw new GitCommandError(
+        ["checkout", itemId],
+        `local branch ${itemId} (${localTip.slice(0, 8)}) has diverged from origin/${itemId} (${remoteTip.slice(0, 8)})`,
+      )
+    }
+  }
+
+  if (localTip) {
+    if (currentBranch(dir) !== itemId) {
+      gitText(dir, ["checkout", "-q", itemId])
+    }
+    return gitText(dir, ["rev-parse", "HEAD"])
+  }
+  if (remoteTip) {
+    gitText(dir, ["checkout", "-q", "-b", itemId, remoteTip])
+    return gitText(dir, ["rev-parse", "HEAD"])
+  }
+  // No branch exists yet (e.g. first commit-branch action on a workflow without a separate claim step).
+  gitText(dir, ["checkout", "-q", "-b", itemId, base.tip])
+  return gitText(dir, ["rev-parse", "HEAD"])
+}
+
+export function commitFiles(
+  dir: string,
+  files: Readonly<Record<string, string>>,
+  message: string,
+): string {
+  const paths = Object.keys(files)
+  for (const rel of paths) {
+    const abs = join(dir, rel)
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, files[rel]!, "utf8")
+  }
+  gitText(dir, ["add", "--", ...paths])
+  gitText(dir, ["commit", "-q", "-m", message])
+  return gitText(dir, ["rev-parse", "HEAD"])
+}
+
+export function mergeBranchToBase(
+  dir: string,
+  base: BaseInfo,
+  itemId: string,
+  message: string,
+): string {
+  if (!isClean(dir)) {
+    throw new GitCommandError(["status"], "working tree has uncommitted changes")
+  }
+  const localBaseTip = refCommit(dir, `refs/heads/${base.branch}`)
+  if (!localBaseTip) {
+    gitText(dir, ["checkout", "-q", "-b", base.branch, base.tip])
+  } else {
+    gitText(dir, ["checkout", "-q", base.branch])
+    if (localBaseTip !== base.tip && isAncestor(dir, localBaseTip, base.tip)) {
+      gitText(dir, ["merge", "--ff-only", "-q", base.tip])
+    }
+  }
+  gitText(dir, ["merge", "--no-ff", "-q", "-m", message, itemId])
+  return gitText(dir, ["rev-parse", "HEAD"])
+}
+
+export function listBranchNames(dir: string): string[] {
+  const r = git(dir, ["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes/origin"])
+  if (!r.ok) return []
+  const names = new Set<string>()
+  for (const raw of r.stdout.split("\n")) {
+    const line = raw.trim()
+    if (!line || line === "origin/HEAD") continue
+    if (line.startsWith("origin/")) names.add(line.slice("origin/".length))
+    else names.add(line)
+  }
+  return [...names]
+}

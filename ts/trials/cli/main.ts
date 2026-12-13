@@ -1,0 +1,528 @@
+#!/usr/bin/env bun
+// Standalone trial CLI (`atelier-trial`) driving both the fixed-lifecycle and
+// programmable-workflow designs against real Git repositories and shared YAML
+// records. Compiled with `bun build --compile` and exercised outside the source
+// tree without an ambient dependency install.
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { parseArgs } from "node:util"
+import { createFixedEngine } from "../engines/fixed.ts"
+import { createProgrammableEngine } from "../engines/programmable.ts"
+import type { ActionOffer, WorkflowEngine } from "../engines/types.ts"
+import type { WorkItem } from "../public/workflow.ts"
+import {
+  changedPaths,
+  commitFiles,
+  ensureBranchForWrite,
+  mergeBranchToBase,
+  refCommit,
+  resolveBase,
+  resolveItemRef,
+} from "../runtime/git.ts"
+import {
+  type DesignKind,
+  type LoadedDefinition,
+  type PolicyLoadResult,
+  loadPolicy,
+  setTrust,
+  trustState,
+} from "../runtime/loader.ts"
+import {
+  itemYamlPath,
+  readItemAt,
+  readTrialConfig,
+  readWorkQuery,
+  serializeYaml,
+} from "../runtime/records.ts"
+
+const HELP = `atelier-trial: standalone trial CLI for comparing fixed-lifecycle and programmable workflows.
+
+Commands:
+  trust [--revoke]                        trust (or revoke) this clone's atelier.ts in local Git config
+  actions <ID> [--actor A] [--preview]    discover allowed & disallowed actions for an item
+  act <ID> <ACTION> [--actor A] [--input JSON | --input-file PATH]
+                                          validate and execute an action, committing YAML changes to Git
+  show <ID> [--at REV] [--no-code]        inspect an item and its full review assessments from Git
+  status [--no-code]                      show repository base, trust state, policy status, and items
+
+Options:
+  --repo DIR             checkout path (default: .)
+  --engine E             default engine when no atelier.ts exists: programmable | fixed (default: programmable)
+  --actor ID             actor identity (default: $ATELIER_ACTOR or agent:unknown)
+  --preview              (actions only) preview policy from the item branch (or --preview-ref / --preview-worktree)
+  --preview-ref REF      explicit Git ref to load preview policy from
+  --preview-worktree     load preview policy from current working tree files
+  --at REV               read records (and historical policy) at a specific Git revision
+  --no-code              never execute project TypeScript; inspect recorded YAML facts honestly
+  --json                 output machine-readable JSON
+  -h, --help
+`
+
+function buildEngine(def: LoadedDefinition, itemKind: string): WorkflowEngine {
+  if (def.__design === "fixed") return createFixedEngine(def)
+  return createProgrammableEngine(def, itemKind)
+}
+
+function parseInput(raw?: string, file?: string): Record<string, unknown> {
+  const text = file ? readFileSync(file, "utf8") : raw
+  if (!text) return {}
+  const parsed = JSON.parse(text)
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("action input must be a JSON object")
+  }
+  return parsed as Record<string, unknown>
+}
+
+function formatActionsText(
+  id: string,
+  item: WorkItem,
+  headCommit: string,
+  branch: string,
+  policy: PolicyLoadResult,
+  offers: readonly ActionOffer[],
+  actor: string,
+): string {
+  const lines: string[] = [
+    `Item: ${id} (${item.stage}) on ${branch} @ ${headCommit.slice(0, 12)}`,
+    `Actor: ${actor}`,
+    `Policy: ${policy.source}${policy.preview ? " [PREVIEW — NOT AUTHORITATIVE]" : ""}`,
+  ]
+  if (policy.status === "loaded" || policy.status === "default") {
+    lines.push(`Engine: ${policy.design}`)
+  }
+  lines.push("")
+  for (const offer of offers) {
+    lines.push(`${offer.allowed ? "ALLOWED" : "REFUSED"}  ${offer.action} — ${offer.description}`)
+    for (const reason of offer.reasons) lines.push(`  reason: ${reason}`)
+    for (const guide of offer.guidance) lines.push(`  guidance: ${guide}`)
+    for (const rule of offer.inputRules) lines.push(`  requires: ${rule.id} — ${rule.description}`)
+  }
+  return lines.join("\n")
+}
+
+export async function runCli(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<{ readonly code: number; readonly out: string }> {
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    allowPositionals: true,
+    options: {
+      repo: { type: "string", default: "." },
+      engine: { type: "string", default: "programmable" },
+      actor: { type: "string" },
+      input: { type: "string" },
+      "input-file": { type: "string" },
+      preview: { type: "boolean", default: false },
+      "preview-ref": { type: "string" },
+      "preview-worktree": { type: "boolean", default: false },
+      at: { type: "string" },
+      "no-code": { type: "boolean", default: false },
+      revoke: { type: "boolean", default: false },
+      json: { type: "boolean", default: false },
+      help: { type: "boolean", short: "h", default: false },
+    },
+  })
+
+  const command = positionals[0]
+  if (values.help || !command) {
+    return { code: 0, out: HELP.trimEnd() }
+  }
+
+  const defaultDesign = values.engine === "fixed" ? ("fixed" satisfies DesignKind) : ("programmable" satisfies DesignKind)
+  if (values.engine !== "fixed" && values.engine !== "programmable") {
+    return { code: 2, out: `Invalid --engine ${JSON.stringify(values.engine)}: expected programmable or fixed` }
+  }
+
+  const dir = resolve(values.repo ?? ".")
+  const actor = values.actor ?? env.ATELIER_ACTOR ?? "agent:unknown"
+  const emit = (jsonObj: unknown, textFn: () => string) =>
+    values.json ? JSON.stringify(jsonObj, null, 2) : textFn()
+
+  const base = resolveBase(dir)
+  const config = readTrialConfig(dir, base.tip)
+
+  if (command === "trust") {
+    setTrust(dir, config.slug, base, !values.revoke)
+    const now = trustState(dir, config.slug, {})
+    const refreshedBase = resolveBase(dir)
+    const payload = {
+      slug: config.slug,
+      trusted: now.trusted,
+      base: refreshedBase,
+    }
+    return {
+      code: 0,
+      out: emit(payload, () =>
+        now.trusted
+          ? `Trusted ${config.slug} in local Git config (base ${refreshedBase.branch} anchored by ${refreshedBase.anchorSource}).`
+          : `Revoked trust for ${config.slug} in local Git config.`,
+      ),
+    }
+  }
+
+  if (command === "status") {
+    const work = readWorkQuery(dir, base, values.at)
+    const atCommit = values.at ? refCommit(dir, values.at) : undefined
+    const policy = await loadPolicy({
+      dir,
+      base,
+      slug: config.slug,
+      env,
+      defaultDesign,
+      atCommit,
+      noCode: values["no-code"],
+    })
+    const trust = trustState(dir, config.slug, env)
+    const payload = {
+      slug: config.slug,
+      base,
+      trust,
+      policy:
+        policy.status === "loaded" || policy.status === "default"
+          ? {
+              status: policy.status,
+              design: policy.design,
+              source: policy.source,
+              commit: policy.commit,
+              importedFiles: policy.importedFiles,
+            }
+          : {
+              status: policy.status,
+              source: policy.source,
+              commit: policy.commit,
+              reason: policy.reason,
+              unavailableJudgments: policy.unavailableJudgments,
+            },
+      items: work.all().map((i) => ({ id: i.id, kind: i.kind, stage: i.stage, title: i.title })),
+    }
+    return {
+      code: 0,
+      out: emit(payload, () => {
+        const lines = [
+          `Project: ${config.slug} (base ${base.branch} @ ${base.tip.slice(0, 12)}, anchored=${base.anchored})`,
+          `Trust: ${trust.trusted ? `trusted (${trust.by})` : "untrusted"}`,
+          `Policy: ${policy.status} — ${policy.source}`,
+        ]
+        if (policy.status !== "loaded" && policy.status !== "default") {
+          lines.push(`Reason: ${policy.reason}`)
+          lines.push(`Unavailable live judgments: ${policy.unavailableJudgments.join(", ")}`)
+        }
+        for (const i of payload.items) {
+          lines.push(`  - ${i.id} [${i.stage}] ${i.title}`)
+        }
+        return lines.join("\n")
+      }),
+    }
+  }
+
+  if (command === "show") {
+    const id = positionals[1]
+    if (!id) return { code: 2, out: "Usage: atelier-trial show <ID> [--at REV] [--no-code]" }
+    const located = resolveItemRef(dir, base, id, values.at)
+    const read = readItemAt(dir, located.commit, id)
+    if (!read) {
+      return { code: 1, out: `Item ${id} not found at ${located.ref} (${located.commit.slice(0, 12)}).` }
+    }
+    const atCommit = values.at ? located.commit : undefined
+    const policy = await loadPolicy({
+      dir,
+      base,
+      slug: config.slug,
+      env,
+      defaultDesign,
+      atCommit,
+      noCode: values["no-code"],
+    })
+    const work = readWorkQuery(dir, base, values.at)
+    let blockers: readonly { readonly id: string; readonly reason: string }[] | undefined
+    let engineMeta: Record<string, unknown> | undefined
+    if (policy.status === "loaded" || policy.status === "default") {
+      const engine = buildEngine(policy.definition, read.item.kind)
+      blockers = engine.blockers(read.item, work)
+      engineMeta = { design: engine.design, name: engine.name, ...engine.metadata }
+    }
+    const payload = {
+      item: read.item,
+      reviews: read.reviews,
+      located,
+      policy:
+        policy.status === "loaded" || policy.status === "default"
+          ? {
+              status: policy.status,
+              design: policy.design,
+              source: policy.source,
+              commit: policy.commit,
+              importedFiles: policy.importedFiles,
+              projectCodeExecuted: policy.status === "loaded",
+            }
+          : {
+              status: policy.status,
+              source: policy.source,
+              commit: policy.commit,
+              reason: policy.reason,
+              projectCodeExecuted: false,
+              unavailableJudgments: policy.unavailableJudgments,
+            },
+      ...(blockers ? { blockers } : {}),
+      ...(engineMeta ? { engine: engineMeta } : {}),
+    }
+    return {
+      code: 0,
+      out: emit(payload, () => {
+        const lines = [
+          `Item ${read.item.id}: ${read.item.title}`,
+          `Kind: ${read.item.kind} | Stage: ${read.item.stage}`,
+          `Read from: ${located.ref} @ ${located.commit.slice(0, 12)} (${located.source})`,
+          ...(read.item.implementer ? [`Implementer: ${read.item.implementer}`] : []),
+          ...(read.item.submittedCommit ? [`Submitted commit: ${read.item.submittedCommit}`] : []),
+          ...(read.item.reviewedCommit ? [`Reviewed commit: ${read.item.reviewedCommit}`] : []),
+          `Policy: ${policy.status} (${policy.source})`,
+        ]
+        if (policy.status !== "loaded" && policy.status !== "default") {
+          lines.push(`Notice: ${policy.reason}`)
+          lines.push(`Unavailable live judgments: ${policy.unavailableJudgments.join(", ")}`)
+        }
+        if (read.reviews.length) {
+          lines.push("", "Reviews:")
+          for (const rev of read.reviews) {
+            lines.push(`  - ${rev.id} (round ${rev.round}, ${rev.verdict}) by ${rev.reviewer} at ${rev.commit}`)
+            lines.push(`    rationale: ${rev.rationale}`)
+            lines.push(`    checked: ${rev.checked.join("; ")}`)
+            if (rev.omissions.length) lines.push(`    omissions: ${rev.omissions.join("; ")}`)
+            if (rev.uncertainty) lines.push(`    uncertainty: ${rev.uncertainty}`)
+          }
+        }
+        return lines.join("\n")
+      }),
+    }
+  }
+
+  if (command === "actions") {
+    const id = positionals[1]
+    if (!id) return { code: 2, out: "Usage: atelier-trial actions <ID> [--actor A] [--preview]" }
+    const located = resolveItemRef(dir, base, id, values.at)
+    const read = readItemAt(dir, located.commit, id)
+    if (!read) {
+      return { code: 1, out: `Item ${id} not found at ${located.ref}.` }
+    }
+    const previewRef = values["preview-ref"]
+    const previewCommit = values.preview
+      ? previewRef
+        ? refCommit(dir, previewRef)
+        : located.commit
+      : undefined
+    if (values.preview && previewRef && !previewCommit) {
+      return { code: 1, out: `Preview ref ${previewRef} does not exist.` }
+    }
+    const policy = await loadPolicy({
+      dir,
+      base,
+      slug: config.slug,
+      env,
+      defaultDesign,
+      previewCommit: values["preview-worktree"] ? undefined : previewCommit,
+      previewWorktree: values["preview-worktree"],
+      noCode: values["no-code"],
+    })
+    if (policy.status !== "loaded" && policy.status !== "default") {
+      const payload = {
+        refused: true,
+        item: id,
+        policy,
+      }
+      return {
+        code: 1,
+        out: emit(payload, () => `Refused (${policy.status}): ${policy.reason}\nUnavailable live judgments: ${policy.unavailableJudgments.join(", ")}`),
+      }
+    }
+    const work = readWorkQuery(dir, base)
+    const diff = changedPaths(dir, base.tip, located.commit)
+    const engine = buildEngine(policy.definition, read.item.kind)
+    const offers = engine.discover({
+      item: read.item,
+      actor,
+      change: {
+        branch: located.branch,
+        baseCommit: base.tip,
+        headCommit: located.commit,
+        paths: diff.paths,
+        codePaths: diff.codePaths,
+      },
+      work,
+      reviews: read.reviews,
+    })
+    const payload = {
+      item: read.item.id,
+      stage: read.item.stage,
+      actor,
+      located,
+      change: {
+        branch: located.branch,
+        baseCommit: base.tip,
+        headCommit: located.commit,
+        paths: diff.paths,
+        codePaths: diff.codePaths,
+      },
+      policy: {
+        status: policy.status,
+        design: policy.design,
+        source: policy.source,
+        commit: policy.commit,
+        preview: policy.preview,
+        authoritative: !policy.preview,
+        importedFiles: policy.importedFiles,
+      },
+      engine: {
+        design: engine.design,
+        name: engine.name,
+        ...engine.metadata,
+      },
+      actions: offers,
+    }
+    return {
+      code: 0,
+      out: emit(payload, () => formatActionsText(id, read.item, located.commit, located.branch, policy, offers, actor)),
+    }
+  }
+
+  if (command === "act") {
+    const id = positionals[1]
+    const action = positionals[2]
+    if (!id || !action) {
+      return { code: 2, out: "Usage: atelier-trial act <ID> <ACTION> [--actor A] [--input JSON]" }
+    }
+    if (values.preview || values["preview-ref"] || values["preview-worktree"]) {
+      const msg = "Refused: --preview is read-only. Authoritative actions always run the accepted base policy."
+      return { code: 1, out: emit({ refused: true, reasons: [msg] }, () => msg) }
+    }
+    const policy = await loadPolicy({
+      dir,
+      base,
+      slug: config.slug,
+      env,
+      defaultDesign,
+      noCode: values["no-code"],
+    })
+    if (policy.status !== "loaded" && policy.status !== "default") {
+      const payload = { refused: true, item: id, action, policy, reasons: [policy.reason] }
+      return {
+        code: 1,
+        out: emit(payload, () => `Refused (${policy.status}): ${policy.reason}`),
+      }
+    }
+
+    const located = resolveItemRef(dir, base, id)
+    const read = readItemAt(dir, located.commit, id)
+    if (!read) {
+      const msg = `Item ${id} not found at ${located.ref}.`
+      return { code: 1, out: emit({ refused: true, reasons: [msg] }, () => msg) }
+    }
+
+    const input = parseInput(values.input, values["input-file"])
+    const work = readWorkQuery(dir, base)
+    const diff = changedPaths(dir, base.tip, located.commit)
+    const engine = buildEngine(policy.definition, read.item.kind)
+    const result = engine.execute(
+      {
+        item: read.item,
+        actor,
+        change: {
+          branch: located.branch,
+          baseCommit: base.tip,
+          headCommit: located.commit,
+          paths: diff.paths,
+          codePaths: diff.codePaths,
+        },
+        work,
+        reviews: read.reviews,
+      },
+      action,
+      input,
+    )
+
+    if (!result.ok) {
+      const payload = {
+        ok: false,
+        refused: true,
+        item: id,
+        action,
+        actor,
+        policy: {
+          design: policy.design,
+          source: policy.source,
+          commit: policy.commit,
+          importedFiles: policy.importedFiles,
+        },
+        reasons: result.reasons,
+      }
+      return {
+        code: 1,
+        out: emit(payload, () => `Action ${action} on ${id} refused:\n${result.reasons.map((r) => `- ${r}`).join("\n")}`),
+      }
+    }
+
+    const updatedItem: WorkItem = {
+      ...read.item,
+      ...result.patch.item,
+    }
+    const filesToWrite: Record<string, string> = {
+      [itemYamlPath(id)]: serializeYaml(updatedItem as unknown as Record<string, unknown>),
+    }
+    for (const sidecar of result.patch.sidecars ?? []) {
+      filesToWrite[sidecar.relativePath] = serializeYaml(sidecar.content)
+    }
+
+    let commitSha = ""
+    if (result.git === "claim-branch") {
+      ensureBranchForWrite(dir, base, id, "claim")
+      commitSha = commitFiles(dir, filesToWrite, result.patch.commitMessage)
+    } else if (result.git === "commit-branch") {
+      ensureBranchForWrite(dir, base, id, "update")
+      commitSha = commitFiles(dir, filesToWrite, result.patch.commitMessage)
+    } else if (result.git === "merge-branch") {
+      ensureBranchForWrite(dir, base, id, "update")
+      commitFiles(dir, filesToWrite, `${result.patch.commitMessage} (record)`)
+      commitSha = mergeBranchToBase(dir, base, id, result.patch.commitMessage)
+    }
+
+    const payload = {
+      ok: true,
+      item: id,
+      action,
+      actor,
+      fromStage: read.item.stage,
+      toStage: result.nextStage,
+      commit: commitSha,
+      writtenFiles: Object.keys(filesToWrite),
+      policy: {
+        design: policy.design,
+        source: policy.source,
+        commit: policy.commit,
+        importedFiles: policy.importedFiles,
+      },
+    }
+    return {
+      code: 0,
+      out: emit(
+        payload,
+        () =>
+          `${id}: ${action} (${read.item.stage} -> ${result.nextStage}) committed at ${commitSha.slice(0, 12)} [${Object.keys(filesToWrite).join(", ")}]`,
+      ),
+    }
+  }
+
+  return { code: 2, out: `Unknown command ${JSON.stringify(command)}\n\n${HELP.trimEnd()}` }
+}
+
+if (import.meta.main) {
+  runCli(Bun.argv.slice(2), process.env)
+    .then((r) => {
+      if (r.out) console.log(r.out)
+      process.exit(r.code)
+    })
+    .catch((err) => {
+      console.error(err instanceof Error ? err.message : String(err))
+      process.exit(1)
+    })
+}
