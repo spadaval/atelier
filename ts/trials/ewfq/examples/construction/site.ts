@@ -4,9 +4,11 @@
 import { Schema as S } from "effect"
 import {
   type ApplyContext,
+  type InputRule,
   NonBlankString,
   type ReadContext,
   role,
+  type StateRule,
   type Workflow,
 } from "../../workflow.ts"
 
@@ -98,14 +100,63 @@ export function newDrawingDiffers({
 }
 
 /**
+ * Project-level actor-to-discipline mapping.
+ * Models actor roles in a fixture and makes no claim to authenticate people.
+ */
+export type SpecialistDisciplines = Readonly<Record<string, string>>
+
+export function disciplineForActor(
+  disciplines: SpecialistDisciplines,
+  actor: string,
+): string | undefined {
+  return Object.hasOwn(disciplines, actor) ? disciplines[actor] : undefined
+}
+
+/**
+ * Policy rule composed OUTSIDE the base `rfi` workflow in `construction/atelier.ts`:
+ * binds a replying specialist's claimed discipline to the project's actor mapping.
+ */
+export function actorMatchesDiscipline(
+  disciplines: SpecialistDisciplines,
+): InputRule<RfiData, RfiStatus, ReplyInput> {
+  return ({ actor, input }) => {
+    const mapped = disciplineForActor(disciplines, actor)
+    if (!mapped) {
+      return `Actor "${actor}" is not mapped to any specialist discipline in this project.`
+    }
+    if (mapped !== input.discipline) {
+      return `Actor "${actor}" is mapped to discipline "${mapped}", not "${input.discipline}".`
+    }
+  }
+}
+
+/**
+ * Policy rule composed OUTSIDE the base `rfi` workflow in `construction/atelier.ts`:
+ * requires at least one reply for the current drawing from an actor mapped to `discipline`
+ * in the project's actor mapping.
+ */
+export function hasDisciplineReply(
+  discipline: string,
+  disciplines: SpecialistDisciplines,
+): StateRule<RfiData, RfiStatus> {
+  return ({ item }) => {
+    const matched = repliesForCurrentDrawing(item.data).some(
+      (r) => disciplineForActor(disciplines, r.specialist) === discipline && r.discipline === discipline,
+    )
+    if (!matched) {
+      return `Drawing "${item.data.drawingRevision}" has no reply from a mapped "${discipline}" specialist yet.`
+    }
+  }
+}
+
+/**
  * Policy rule composed OUTSIDE the base `rfi` workflow in `construction/atelier.ts`:
  * requires at least one structural specialist reply for the current drawing before designating.
  */
-export function hasStructuralReply({ item }: ReadContext<RfiData, RfiStatus>) {
-  const hasStructural = repliesForCurrentDrawing(item.data).some((r) => r.discipline === "structural")
-  if (!hasStructural) {
-    return `Drawing "${item.data.drawingRevision}" has no reply from the "structural" discipline yet.`
-  }
+export function hasStructuralReply(
+  disciplines: SpecialistDisciplines,
+): StateRule<RfiData, RfiStatus> {
+  return hasDisciplineReply("structural", disciplines)
 }
 
 export function appendReply({
@@ -188,6 +239,7 @@ export const rfi = {
       by: role("specialist"),
       input: ReplyInput,
       requires: [],
+      validate: [],
       apply: appendReply,
     },
     designate: {

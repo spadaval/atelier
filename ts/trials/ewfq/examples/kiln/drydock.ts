@@ -12,18 +12,6 @@ import {
   type WorkView,
 } from "../../workflow.ts"
 
-/** Deterministic 64-bit hex digest (pure TS, no runtime I/O). */
-export function shortDigest(payload: string): string {
-  let h1 = 0x811c9dc5
-  let h2 = 0x9e3779b9
-  for (let i = 0; i < payload.length; i++) {
-    const ch = payload.charCodeAt(i)
-    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0
-    h2 = Math.imul(h2 ^ (ch + (i & 0xff)), 0x85ebca6b) >>> 0
-  }
-  return `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`
-}
-
 // ---------------------------------------------------------------------------
 // 1. Ship workflow: tracks accepted ship revisions and sim-checker evidence
 // ---------------------------------------------------------------------------
@@ -64,12 +52,21 @@ export const EditMakerKitInput = S.Struct({
 })
 export type EditMakerKitInput = typeof EditMakerKitInput.Type
 
-/** Pure derivation: accepted ship revision string from current ship evidence. */
+/** Pure derivation: lossless canonical revision identity from current ship evidence. */
 export function shipRevision(data: ShipData): string {
-  const parts = data.simChecker.tracksMakerKit
-    ? `${data.blueprintDigest}:${data.toolDigest}:${data.makerKitDigest}`
-    : `${data.blueprintDigest}:${data.toolDigest}`
-  return `ship-${shortDigest(parts)}`
+  return JSON.stringify(
+    data.simChecker.tracksMakerKit
+      ? {
+          blueprint: data.blueprintDigest,
+          tool: data.toolDigest,
+          makerKit: data.makerKitDigest,
+        }
+      : {
+          blueprint: data.blueprintDigest,
+          tool: data.toolDigest,
+          makerKit: null,
+        },
+  )
 }
 
 export function applyShipRevision({
@@ -132,6 +129,7 @@ export const ship = {
 export const Judgment = S.Struct({
   shipRevision: NonBlankString,
   blueprintDigest: NonBlankString,
+  toolDigest: NonBlankString,
   makerKitDigest: NonBlankString,
   tracksMakerKit: S.Boolean,
   answer: NonBlankString,
@@ -187,6 +185,7 @@ export function appendJudgment({
   const nextJudgment: Judgment = {
     shipRevision: shipRevision(target.data),
     blueprintDigest: target.data.blueprintDigest,
+    toolDigest: target.data.toolDigest,
     makerKitDigest: target.data.makerKitDigest,
     tracksMakerKit: target.data.simChecker.tracksMakerKit,
     answer: input.answer,
@@ -249,12 +248,20 @@ export function assessQuestionFitness(
     }
   }
 
-  if (latest.shipRevision !== currentRev) {
+  const changedFields: string[] = []
+  if (latest.blueprintDigest !== target.data.blueprintDigest) changedFields.push("blueprint")
+  if (latest.toolDigest !== target.data.toolDigest) changedFields.push("tool")
+  if (latest.makerKitDigest !== target.data.makerKitDigest) changedFields.push("maker-kit")
+  if (latest.tracksMakerKit !== target.data.simChecker.tracksMakerKit) {
+    changedFields.push("maker-kit tracking")
+  }
+
+  if (changedFields.length > 0) {
     return {
       state: "stale",
       currentShipRevision: currentRev,
       judgedShipRevision: latest.shipRevision,
-      reason: `Ship moved from ${latest.shipRevision} to ${currentRev}; prior judgment aged without rewriting the question.`,
+      reason: `Ship ${changedFields.join(", ")} changed (${latest.shipRevision} -> ${currentRev}); prior judgment aged without rewriting the question.`,
     }
   }
 
