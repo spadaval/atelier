@@ -25,7 +25,6 @@ export const CodeData = S.Struct({
   reviewer: S.NullOr(NonBlankString),
   reviewNote: S.NullOr(NonBlankString),
   checks: S.Array(CheckResult),
-  deliveryId: S.NullOr(NonBlankString),
   outcome: S.NullOr(NonBlankString),
 })
 export type CodeData = typeof CodeData.Type

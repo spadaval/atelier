@@ -196,6 +196,7 @@ export function runKilnCase(): CaseResult {
 
   app.create("delivery", "drydock-ships-pipeline", {
     title: "Drydock ship compiler and runtime pipeline",
+    workIds: ["tsk-70", "tsk-72"],
     suitePassed: false,
     landedRevision: null,
   })
@@ -208,7 +209,6 @@ export function runKilnCase(): CaseResult {
     reviewer: null,
     reviewNote: null,
     checks: [],
-    deliveryId: "drydock-ships-pipeline",
     outcome: null,
   })
 
@@ -220,7 +220,6 @@ export function runKilnCase(): CaseResult {
     reviewer: null,
     reviewNote: null,
     checks: [],
-    deliveryId: "drydock-ships-pipeline",
     outcome: null,
   })
 
@@ -232,7 +231,6 @@ export function runKilnCase(): CaseResult {
     reviewer: null,
     reviewNote: null,
     checks: [],
-    deliveryId: null,
     outcome: null,
   })
 
@@ -1054,7 +1052,6 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     reviewer: null,
     reviewNote: null,
     checks: [] as { name: string; passed: boolean }[],
-    deliveryId: null,
     outcome: null,
   }
 

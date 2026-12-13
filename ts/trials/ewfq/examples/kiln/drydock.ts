@@ -289,6 +289,7 @@ export const designQuestion = {
 
 export const DeliveryData = S.Struct({
   title: NonBlankString,
+  workIds: S.Array(NonBlankString),
   suitePassed: S.Boolean,
   landedRevision: S.NullOr(NonBlankString),
 })
@@ -340,13 +341,22 @@ export const delivery = {
 
 /** Policy rule composed onto engineering's `complete` via array spread in kiln/atelier.ts. */
 export function linkedDeliveryLanded({ item, work }: ReadContext<CodeData, CodeStatus>) {
-  if (!item.data.deliveryId) return undefined
-  const del = work.read(delivery, item.data.deliveryId)
-  if (!del) {
-    return `Linked delivery "${item.data.deliveryId}" does not exist.`
+  const linked = work.list(delivery).filter((d) => d.data.workIds.includes(item.id))
+  const unlanded = linked.filter((d) => d.status !== "landed")
+  if (unlanded.length > 0) {
+    return unlanded.map((d) => `Linked delivery "${d.id}" is "${d.status}", not "landed".`)
   }
-  if (del.status !== "landed") {
-    return `Linked delivery "${del.id}" is "${del.status}", not "landed".`
+}
+
+/** Policy rule for `recordProgress`: requires at least one landed delivery linked to this item. */
+export function hasLandedDelivery({ item, work }: ReadContext<CodeData, CodeStatus>) {
+  const linked = work.list(delivery).filter((d) => d.data.workIds.includes(item.id))
+  if (linked.length === 0) {
+    return `Item "${item.id}" is not linked to any delivery.`
+  }
+  const unlanded = linked.filter((d) => d.status !== "landed")
+  if (unlanded.length > 0) {
+    return unlanded.map((d) => `Linked delivery "${d.id}" is "${d.status}", not "landed".`)
   }
 }
 

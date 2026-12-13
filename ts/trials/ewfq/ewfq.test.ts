@@ -28,7 +28,6 @@ const BASE_CODE = {
   reviewer: null,
   reviewNote: null,
   checks: [] as { name: string; passed: boolean }[],
-  deliveryId: null,
   outcome: null,
 }
 
@@ -231,6 +230,35 @@ describe("policy edits with plain object and array spread", () => {
     const refused = composed.run("r1", "designate", "manager:pat", { replyId: "reply-1", note: "OK" })
     expect(refused.ok).toBe(false)
     expect(refused.reasons[0]).toContain('"structural"')
+  })
+
+  test("Kiln: DeliveryData.workIds owns delivery links without adding fields to shared CodeData", () => {
+    const app = createProject(kilnProject)
+    app.create("delivery", "del-1", {
+      title: "Shared pipeline",
+      workIds: ["linked-task"],
+      suitePassed: false,
+      landedRevision: null,
+    })
+    app.create("code", "linked-task", { ...BASE_CODE, title: "Linked task" })
+    app.create("code", "unlinked-task", { ...BASE_CODE, title: "Unlinked task" })
+
+    for (const id of ["linked-task", "unlinked-task"]) {
+      expect(app.run(id, "start", "agent:dev").ok).toBe(true)
+      expect(app.run(id, "submit", "agent:dev", { checks: [{ name: "ci", passed: true }] }).ok).toBe(true)
+      expect(app.run(id, "approve", "reviewer:ada", { note: "Approved" }).ok).toBe(true)
+    }
+
+    // Linked task is blocked until del-1 lands; unlinked task can complete immediately.
+    const blocked = app.run("linked-task", "complete", "agent:dev", { outcome: "done" })
+    expect(blocked.ok).toBe(false)
+    expect(blocked.reasons[0]).toContain('Linked delivery "del-1" is "open"')
+
+    expect(app.run("unlinked-task", "complete", "agent:dev", { outcome: "independent-done" }).ok).toBe(true)
+
+    // Unlinked task cannot call recordProgress against a nonexistent delivery link.
+    const noDel = app.run("linked-task", "recordProgress", "agent:dev", { outcome: "partial" })
+    expect(noDel.ok).toBe(false)
   })
 })
 
