@@ -1,0 +1,1296 @@
+// Single-command runner for the atelier-ewfq API trial.
+// Exercises all five editable atelier.ts projects, parent/child ordering,
+// dependency cycles vs reopen loops, requirement rechecking, and frozen read refs.
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { CodeData, type CodeStatus, engineering } from "./engineering.ts"
+import constructionProject from "./examples/construction/atelier.ts"
+import { rfi as baseRfi } from "./examples/construction/site.ts"
+import filmProject from "./examples/film/atelier.ts"
+import { ShotData } from "./examples/film/screening.ts"
+import journalProject from "./examples/journal/atelier.ts"
+import { ManuscriptData } from "./examples/journal/journal.ts"
+import kilnProject from "./examples/kiln/atelier.ts"
+import {
+  assessQuestionFitness,
+  DesignQuestionData,
+  ShipData,
+  shipRevision,
+} from "./examples/kiln/drydock.ts"
+import localizationProject from "./examples/localization/atelier.ts"
+import {
+  SourceData,
+  TranslationData,
+  translationFreshness,
+} from "./examples/localization/catalog.ts"
+import {
+  analyzeStatusLoops,
+  type ApplyContext,
+  createProject,
+  type DependencyCycleReport,
+  type StatusLoopReport,
+  type TransitionOutcome,
+  type WorkItem,
+} from "./workflow.ts"
+
+export interface StepRecord {
+  readonly label: string
+  readonly itemId: string
+  readonly transition: string
+  readonly actor: string
+  readonly ok: boolean
+  readonly expectedOk: boolean
+  readonly fromStatus: string | null
+  readonly toStatus: string | null
+  readonly reasons: readonly string[]
+  readonly otherItemsUnchanged: boolean
+}
+
+export interface CaseResult {
+  readonly name: string
+  readonly entryFile: string
+  readonly passed: boolean
+  readonly steps: readonly StepRecord[]
+  readonly highlights: readonly string[]
+  readonly failures: readonly string[]
+}
+
+export interface TypecheckResult {
+  readonly ok: boolean
+  readonly command: string
+  readonly diagnostics: string
+}
+
+export interface TrialReport {
+  readonly typecheck: TypecheckResult
+  readonly cases: readonly CaseResult[]
+  readonly passed: boolean
+  readonly limits: readonly string[]
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
+
+function otherItemsUnchanged(
+  before: Readonly<Record<string, WorkItem>>,
+  after: Readonly<Record<string, WorkItem>>,
+  targetId: string,
+): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)])
+  for (const key of keys) {
+    if (key === targetId) continue
+    if (!sameJson(before[key], after[key])) return false
+  }
+  return true
+}
+
+function execStep(
+  runner: ReturnType<typeof createProject>,
+  steps: StepRecord[],
+  failures: string[],
+  spec: {
+    readonly label: string
+    readonly itemId: string
+    readonly transition: string
+    readonly actor: string
+    readonly input?: unknown
+    readonly expectOk: boolean
+  },
+): TransitionOutcome {
+  const before = runner.snapshot()
+  const outcome = runner.run(spec.itemId, spec.transition, spec.actor, spec.input)
+  const after = runner.snapshot()
+  const untouched = otherItemsUnchanged(before, after, spec.itemId)
+
+  steps.push({
+    label: spec.label,
+    itemId: spec.itemId,
+    transition: spec.transition,
+    actor: spec.actor,
+    ok: outcome.ok,
+    expectedOk: spec.expectOk,
+    fromStatus: outcome.fromStatus,
+    toStatus: outcome.toStatus,
+    reasons: outcome.reasons,
+    otherItemsUnchanged: untouched,
+  })
+
+  if (outcome.ok !== spec.expectOk) {
+    failures.push(
+      `${spec.label}: expected ok=${spec.expectOk} but got ok=${outcome.ok} (reasons: ${outcome.reasons.join("; ") || "none"})`,
+    )
+  }
+  if (!untouched) {
+    failures.push(`${spec.label}: transition on "${spec.itemId}" unexpectedly mutated another item!`)
+  }
+  return outcome
+}
+
+export function runExamplesTypecheck(): TypecheckResult {
+  const tsRoot = join(import.meta.dir, "../..")
+  const tscBin = join(tsRoot, "node_modules/.bin/tsc")
+  const tsconfigPath = join(import.meta.dir, "examples/tsconfig.json")
+  const command = "tsc --noEmit -p ts/trials/ewfq/examples/tsconfig.json"
+
+  if (!existsSync(tscBin)) {
+    return {
+      ok: false,
+      command,
+      diagnostics: `TypeScript compiler not found at ${tscBin}. Run: cd ts && bun install --frozen-lockfile`,
+    }
+  }
+
+  const proc = Bun.spawnSync([tscBin, "--noEmit", "-p", tsconfigPath], {
+    cwd: tsRoot,
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  const diagnostics = [proc.stdout.toString().trim(), proc.stderr.toString().trim()]
+    .filter(Boolean)
+    .join("\n")
+
+  return {
+    ok: proc.exitCode === 0,
+    command,
+    diagnostics,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Case 1: Kiln / Drydock
+// ---------------------------------------------------------------------------
+
+export function runKilnCase(): CaseResult {
+  const steps: StepRecord[] = []
+  const highlights: string[] = []
+  const failures: string[] = []
+
+  const app = createProject(kilnProject)
+
+  app.create(
+    "ship",
+    "lance",
+    {
+      name: "Lance Corvette",
+      blueprintDigest: "bp-v1",
+      toolDigest: "sim-v1",
+      makerKitDigest: "mk-v1",
+      simChecker: {
+        passed: true,
+        blueprintDigest: "bp-v1",
+        toolDigest: "sim-v1",
+        tracksMakerKit: true,
+        makerKitDigest: "mk-v1",
+      },
+    },
+    "accepted",
+  )
+
+  app.create("designQuestion", "lance-cooling", {
+    title: "Approve split cooling loop routing",
+    shipId: "lance",
+    part: "cooling-loop",
+    judgments: [],
+  })
+
+  app.create("delivery", "drydock-ships-pipeline", {
+    title: "Drydock ship compiler and runtime pipeline",
+    workIds: ["tsk-70", "tsk-72"],
+    suitePassed: false,
+    landedRevision: null,
+  })
+
+  app.create("code", "tsk-70", {
+    title: "Ship blueprint compiler",
+    parentId: null,
+    blockedBy: [],
+    implementer: null,
+    reviewer: null,
+    reviewNote: null,
+    checks: [],
+    outcome: null,
+  })
+
+  app.create("code", "tsk-72", {
+    title: "Game runtime network sim integration",
+    parentId: null,
+    blockedBy: [],
+    implementer: null,
+    reviewer: null,
+    reviewNote: null,
+    checks: [],
+    outcome: null,
+  })
+
+  app.create("code", "tsk-77", {
+    title: "Unrelated hull geometry generator",
+    parentId: null,
+    blockedBy: [],
+    implementer: null,
+    reviewer: null,
+    reviewNote: null,
+    checks: [],
+    outcome: null,
+  })
+
+  const unrelatedBefore = app.get("tsk-77")
+
+  // Refusal: non-owner cannot decide a design question.
+  execStep(app, steps, failures, {
+    label: "Non-owner attempt to decide lance-cooling",
+    itemId: "lance-cooling",
+    transition: "decide",
+    actor: "agent:shipwright",
+    input: { answer: "approve", rationale: "trying without authority" },
+    expectOk: false,
+  })
+
+  // Design owner decides against accepted ship V1.
+  execStep(app, steps, failures, {
+    label: "Design owner decides lance-cooling on V1",
+    itemId: "lance-cooling",
+    transition: "decide",
+    actor: "design-owner:sumeet",
+    input: { answer: "approve-split-loop", rationale: "Thermal margins pass on V1." },
+    expectOk: true,
+  })
+
+  const qV1 = app.read(DesignQuestionData, "lance-cooling")!
+  const fitV1 = assessQuestionFitness(qV1, app.view())
+  highlights.push(`After V1 decision: fitness=${fitV1.state} (${fitV1.reason})`)
+  if (fitV1.state !== "fresh") failures.push(`Expected V1 fitness fresh, got ${fitV1.state}`)
+
+  // Ship advances to V2: only `lance` is written; `lance-cooling` is untouched and ages to stale.
+  const qBeforeShipV2 = app.get("lance-cooling")
+  execStep(app, steps, failures, {
+    label: "Accept ship revision V2 (ages prior judgment without rewriting question)",
+    itemId: "lance",
+    transition: "acceptRevision",
+    actor: "shipwright:ada",
+    input: {
+      blueprintDigest: "bp-v2",
+      toolDigest: "sim-v1",
+      makerKitDigest: "mk-v1",
+      simChecker: {
+        passed: true,
+        blueprintDigest: "bp-v2",
+        toolDigest: "sim-v1",
+        tracksMakerKit: true,
+        makerKitDigest: "mk-v1",
+      },
+    },
+    expectOk: true,
+  })
+
+  const qAfterShipV2 = app.read(DesignQuestionData, "lance-cooling")!
+  if (!sameJson(qBeforeShipV2, qAfterShipV2)) {
+    failures.push("Expected lance-cooling to remain unrewritten when lance moved to V2.")
+  }
+  const fitAfterV2 = assessQuestionFitness(qAfterShipV2, app.view())
+  highlights.push(`After ship V2: fitness=${fitAfterV2.state} (judgments kept=${qAfterShipV2.data.judgments.length})`)
+  if (fitAfterV2.state !== "stale") failures.push(`Expected stale after V2, got ${fitAfterV2.state}`)
+
+  // Re-decide for V2, then omit maker-kit evidence (Kiln TSK-79) -> fitness becomes unknown.
+  execStep(app, steps, failures, {
+    label: "Design owner re-decides lance-cooling on V2",
+    itemId: "lance-cooling",
+    transition: "decide",
+    actor: "design-owner:sumeet",
+    input: { answer: "approve-split-loop-v2", rationale: "Verified radiator clearance on V2." },
+    expectOk: true,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Maker-kit edited without sim-checker tracking (TSK-79 unknown fitness)",
+    itemId: "lance",
+    transition: "editMakerKit",
+    actor: "shipwright:ada",
+    input: {
+      makerKitDigest: "mk-v2",
+      tracksMakerKit: false,
+      recordedMakerKitDigest: null,
+    },
+    expectOk: true,
+  })
+
+  const qAfterMakerKit = app.read(DesignQuestionData, "lance-cooling")!
+  const fitUnknown = assessQuestionFitness(qAfterMakerKit, app.view())
+  highlights.push(`After untracked maker-kit edit: fitness=${fitUnknown.state} (${fitUnknown.reason})`)
+  if (fitUnknown.state !== "unknown") failures.push(`Expected unknown fitness, got ${fitUnknown.state}`)
+
+  // Compiler (tsk-70) and runtime (tsk-72) proceed through imported engineering workflow.
+  for (const id of ["tsk-70", "tsk-72"]) {
+    execStep(app, steps, failures, {
+      label: `Start ${id}`,
+      itemId: id,
+      transition: "start",
+      actor: "agent:dev",
+      expectOk: true,
+    })
+    execStep(app, steps, failures, {
+      label: `Submit ${id}`,
+      itemId: id,
+      transition: "submit",
+      actor: "agent:dev",
+      input: { checks: [{ name: "unit", passed: true }] },
+      expectOk: true,
+    })
+  }
+
+  // Self-review refusal from imported engineering workflow.
+  execStep(app, steps, failures, {
+    label: "Implementer cannot self-approve tsk-70",
+    itemId: "tsk-70",
+    transition: "approve",
+    actor: "agent:dev",
+    input: { note: "looks good to me" },
+    expectOk: false,
+  })
+
+  for (const id of ["tsk-70", "tsk-72"]) {
+    execStep(app, steps, failures, {
+      label: `Independent review approves ${id}`,
+      itemId: id,
+      transition: "approve",
+      actor: "reviewer:sol",
+      input: { note: `Reviewed ${id} against delivery plan.` },
+      expectOk: true,
+    })
+  }
+
+  // Refusal from Kiln's spread policy edit: cannot complete before linked delivery lands.
+  execStep(app, steps, failures, {
+    label: "Complete tsk-70 refused before delivery lands (spread rule)",
+    itemId: "tsk-70",
+    transition: "complete",
+    actor: "agent:dev",
+    input: { outcome: "compiler-complete" },
+    expectOk: false,
+  })
+
+  // Refusal: delivery cannot land with failing integration suite.
+  execStep(app, steps, failures, {
+    label: "Delivery land refused while suitePassed=false",
+    itemId: "drydock-ships-pipeline",
+    transition: "land",
+    actor: "shipwright:ada",
+    input: { revision: "rev-del-1", suitePassed: false },
+    expectOk: false,
+  })
+
+  // Land delivery once suite passes, then complete compiler and record partial runtime progress.
+  execStep(app, steps, failures, {
+    label: "Land shared delivery drydock-ships-pipeline",
+    itemId: "drydock-ships-pipeline",
+    transition: "land",
+    actor: "shipwright:ada",
+    input: { revision: "rev-del-1", suitePassed: true },
+    expectOk: true,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Complete compiler task tsk-70 against landed delivery",
+    itemId: "tsk-70",
+    transition: "complete",
+    actor: "agent:dev",
+    input: { outcome: "compiler-complete" },
+    expectOk: true,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Record partial runtime progress on tsk-72 (stays open)",
+    itemId: "tsk-72",
+    transition: "recordProgress",
+    actor: "agent:dev",
+    input: { outcome: "compiler-delivered-runtime-not-integrated" },
+    expectOk: true,
+  })
+
+  const tsk70 = app.read(CodeData, "tsk-70")!
+  const tsk72 = app.read(CodeData, "tsk-72")!
+  const unrelatedAfter = app.get("tsk-77")
+  const shipNow = app.read(ShipData, "lance")!
+  highlights.push(
+    `Delivery outcomes: tsk-70=${tsk70.status} (${tsk70.data.outcome}), tsk-72=${tsk72.status} (${tsk72.data.outcome}), tsk-77 untouched=${sameJson(unrelatedBefore, unrelatedAfter)}`,
+  )
+  highlights.push(`Current ship revision digest: ${shipRevision(shipNow.data)}`)
+
+  if (tsk70.status !== "done") failures.push(`Expected tsk-70 done, got ${tsk70.status}`)
+  if (tsk72.status !== "open") failures.push(`Expected tsk-72 open, got ${tsk72.status}`)
+  if (!sameJson(unrelatedBefore, unrelatedAfter)) {
+    failures.push("Unrelated work item tsk-77 was modified.")
+  }
+
+  return {
+    name: "Kiln / Drydock",
+    entryFile: "ts/trials/ewfq/examples/kiln/atelier.ts",
+    passed: failures.length === 0,
+    steps,
+    highlights,
+    failures,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Case 2: Journal publishing
+// ---------------------------------------------------------------------------
+
+export function runJournalCase(): CaseResult {
+  const steps: StepRecord[] = []
+  const highlights: string[] = []
+  const failures: string[] = []
+
+  // Helper to build a fresh manuscript up through revision r2 at the editor's desk.
+  function runToEditorOnR2(recordSharedSteps: boolean) {
+    const app = createProject(journalProject)
+    app.create("manuscript", "ms-101", {
+      title: "Composable Workflows for Multi-Discipline Teams",
+      revision: "r1",
+      reports: [],
+      responseLetters: [],
+      decisions: [],
+    })
+    const localSteps = recordSharedSteps ? steps : []
+    const localFailures = recordSharedSteps ? failures : []
+
+    execStep(app, localSteps, localFailures, {
+      label: "Author submits draft r1",
+      itemId: "ms-101",
+      transition: "submit",
+      actor: "author:nina",
+      expectOk: true,
+    })
+
+    if (recordSharedSteps) {
+      execStep(app, localSteps, localFailures, {
+        label: "Editor revise refused before any referee report",
+        itemId: "ms-101",
+        transition: "revise",
+        actor: "editor:lin",
+        input: { letter: "Premature revise" },
+        expectOk: false,
+      })
+    }
+
+    execStep(app, localSteps, localFailures, {
+      label: "Referee files report on r1",
+      itemId: "ms-101",
+      transition: "report",
+      actor: "referee:omar",
+      input: { recommendation: "revise", summary: "Clarify section 3 evaluation." },
+      expectOk: true,
+    })
+
+    execStep(app, localSteps, localFailures, {
+      label: "Editor requests revision on r1",
+      itemId: "ms-101",
+      transition: "revise",
+      actor: "editor:lin",
+      input: { letter: "Please address referee Omar's section 3 comments." },
+      expectOk: true,
+    })
+
+    execStep(app, localSteps, localFailures, {
+      label: "Author returns revision r2 with response letter",
+      itemId: "ms-101",
+      transition: "returnRevision",
+      actor: "author:nina",
+      input: { revision: "r2", letter: "Expanded section 3 with full trace." },
+      expectOk: true,
+    })
+
+    return app
+  }
+
+  // Path A: editor accepts r2 directly from editor desk.
+  const pathA = runToEditorOnR2(true)
+  execStep(pathA, steps, failures, {
+    label: "Path A: Editor accepts r2 directly from editor desk",
+    itemId: "ms-101",
+    transition: "accept",
+    actor: "editor:lin",
+    input: { letter: "Author response resolves all r1 concerns; accepted." },
+    expectOk: true,
+  })
+  const msA = pathA.read(ManuscriptData, "ms-101")!
+  highlights.push(
+    `Path A (direct accept on r2): status=${msA.status}, reports=${msA.data.reports.length}, responseLetters=${msA.data.responseLetters.length}, decisions=${msA.data.decisions.map((d) => d.outcome).join("->")}`,
+  )
+
+  // Path B: from the exact same r2 state, editor consults another referee.
+  const pathB = runToEditorOnR2(false)
+  execStep(pathB, steps, failures, {
+    label: "Path B: Editor consults again on the same r2",
+    itemId: "ms-101",
+    transition: "consult",
+    actor: "editor:lin",
+    input: { letter: "Seeking second opinion on r2 evaluation." },
+    expectOk: true,
+  })
+
+  execStep(pathB, steps, failures, {
+    label: "Path B: Editor accept refused before new r2 referee report",
+    itemId: "ms-101",
+    transition: "accept",
+    actor: "editor:lin",
+    input: { letter: "Accepting too early" },
+    expectOk: false,
+  })
+
+  execStep(pathB, steps, failures, {
+    label: "Path B: Second referee submits favorable report on r2",
+    itemId: "ms-101",
+    transition: "report",
+    actor: "referee:chen",
+    input: { recommendation: "favorable", summary: "Section 3 is solid." },
+    expectOk: true,
+  })
+
+  execStep(pathB, steps, failures, {
+    label: "Path B: Favorable referee cannot accept manuscript",
+    itemId: "ms-101",
+    transition: "accept",
+    actor: "referee:chen",
+    input: { letter: "I recommend accept." },
+    expectOk: false,
+  })
+
+  execStep(pathB, steps, failures, {
+    label: "Path B: Editor accepts r2 after consultation",
+    itemId: "ms-101",
+    transition: "accept",
+    actor: "editor:lin",
+    input: { letter: "Accepted following favorable r2 consultation." },
+    expectOk: true,
+  })
+
+  const msB = pathB.read(ManuscriptData, "ms-101")!
+  highlights.push(
+    `Path B (consult on same r2): status=${msB.status}, reports=${msB.data.reports.length}, responseLetters=${msB.data.responseLetters.length}, decisions=${msB.data.decisions.map((d) => d.outcome).join("->")}`,
+  )
+
+  if (msA.status !== "accepted" || msA.data.decisions.length !== 2) {
+    failures.push("Path A did not preserve expected direct-accept evidence.")
+  }
+  if (msB.status !== "accepted" || msB.data.reports.length !== 2 || msB.data.decisions.length !== 3) {
+    failures.push("Path B did not preserve expected consult-and-accept evidence.")
+  }
+
+  return {
+    name: "Journal publishing",
+    entryFile: "ts/trials/ewfq/examples/journal/atelier.ts",
+    passed: failures.length === 0,
+    steps,
+    highlights,
+    failures,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Case 3: Construction coordination
+// ---------------------------------------------------------------------------
+
+export function runConstructionCase(): CaseResult {
+  const steps: StepRecord[] = []
+  const highlights: string[] = []
+  const failures: string[] = []
+
+  // First prove the uncomposed base workflow allows MEP-only designation,
+  // whereas construction/atelier.ts adds hasStructuralReply OUTSIDE the base workflow.
+  const baseApp = createProject({ rfi: baseRfi })
+  baseApp.create("rfi", "rfi-base", {
+    title: "Beam penetration clearance",
+    drawingRevision: "rev-A",
+    replies: [],
+    designatedReplyId: null,
+    designatedForRevision: null,
+    designatedBy: null,
+    designationNote: null,
+    officialAnswers: [],
+  })
+  baseApp.run("rfi-base", "reply", "specialist:mep", {
+    discipline: "mep",
+    body: "Route duct 50mm lower.",
+  })
+  const baseDesignate = baseApp.run("rfi-base", "designate", "manager:pat", {
+    replyId: "reply-1",
+    note: "Base workflow permits MEP-only designation.",
+  })
+  if (!baseDesignate.ok) {
+    failures.push("Expected uncomposed base rfi workflow to allow designating reply-1 without structural reply.")
+  }
+
+  const app = createProject(constructionProject)
+  app.create("rfi", "rfi-042", {
+    title: "Level 3 mechanical duct beam penetration",
+    drawingRevision: "rev-A",
+    replies: [],
+    designatedReplyId: null,
+    designatedForRevision: null,
+    designatedBy: null,
+    designationNote: null,
+    officialAnswers: [],
+  })
+
+  // Specialist MEP replies -> RFI stays open.
+  const r1 = execStep(app, steps, failures, {
+    label: "MEP specialist replies on rev-A (RFI stays open)",
+    itemId: "rfi-042",
+    transition: "reply",
+    actor: "specialist:mep",
+    input: { discipline: "mep", body: "Need 200mm sleeve through beam B4." },
+    expectOk: true,
+  })
+  if (r1.toStatus !== "open") failures.push(`Expected RFI to stay open after reply, got ${r1.toStatus}`)
+
+  // Composed structural requirement refuses MEP-only designation!
+  execStep(app, steps, failures, {
+    label: "Manager designate refused before structural reply (composed outside base)",
+    itemId: "rfi-042",
+    transition: "designate",
+    actor: "manager:pat",
+    input: { replyId: "reply-1", note: "Trying to designate before structural check." },
+    expectOk: false,
+  })
+
+  // Structural specialist replies -> RFI still stays open.
+  const r2 = execStep(app, steps, failures, {
+    label: "Structural specialist replies on rev-A (RFI stays open)",
+    itemId: "rfi-042",
+    transition: "reply",
+    actor: "specialist:structural",
+    input: { discipline: "structural", body: "Approved with 12mm collar plate." },
+    expectOk: true,
+  })
+  if (r2.toStatus !== "open") failures.push(`Expected RFI to stay open after second reply, got ${r2.toStatus}`)
+
+  // Refusals: specialist cannot designate; manager cannot close before designating.
+  execStep(app, steps, failures, {
+    label: "Specialist cannot designate official reply",
+    itemId: "rfi-042",
+    transition: "designate",
+    actor: "specialist:structural",
+    input: { replyId: "reply-2", note: "Not a manager" },
+    expectOk: false,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Manager cannot close before designating official reply",
+    itemId: "rfi-042",
+    transition: "close",
+    actor: "manager:pat",
+    expectOk: false,
+  })
+
+  // Manager designates reply-2 and closes rev-A.
+  execStep(app, steps, failures, {
+    label: "Manager designates reply-2 on rev-A",
+    itemId: "rfi-042",
+    transition: "designate",
+    actor: "manager:pat",
+    input: { replyId: "reply-2", note: "Install 200mm sleeve with 12mm collar plate." },
+    expectOk: true,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Manager closes RFI for rev-A",
+    itemId: "rfi-042",
+    transition: "close",
+    actor: "manager:pat",
+    expectOk: true,
+  })
+
+  // Revised drawing rev-B reopens RFI while keeping rev-A official answer intact.
+  execStep(app, steps, failures, {
+    label: "Manager reopens RFI for revised drawing rev-B",
+    itemId: "rfi-042",
+    transition: "reopen",
+    actor: "manager:pat",
+    input: { drawingRevision: "rev-B", reason: "Beam B4 shifted 150mm east in rev-B." },
+    expectOk: true,
+  })
+
+  // Cannot immediately close rev-B with cleared/historical rev-A designation.
+  execStep(app, steps, failures, {
+    label: "Close refused immediately after reopen for rev-B",
+    itemId: "rfi-042",
+    transition: "close",
+    actor: "manager:pat",
+    expectOk: false,
+  })
+
+  // On rev-B: MEP replies, designate still refused until structural replies, then close.
+  execStep(app, steps, failures, {
+    label: "MEP specialist replies on rev-B",
+    itemId: "rfi-042",
+    transition: "reply",
+    actor: "specialist:mep",
+    input: { discipline: "mep", body: "Updated sleeve center to match shifted beam." },
+    expectOk: true,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Designate refused on rev-B without structural reply",
+    itemId: "rfi-042",
+    transition: "designate",
+    actor: "manager:pat",
+    input: { replyId: "reply-3", note: "Missing structural check on rev-B" },
+    expectOk: false,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Structural specialist replies on rev-B",
+    itemId: "rfi-042",
+    transition: "reply",
+    actor: "specialist:structural",
+    input: { discipline: "structural", body: "Shifted sleeve approved with 15mm collar plate." },
+    expectOk: true,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Manager designates reply-4 on rev-B",
+    itemId: "rfi-042",
+    transition: "designate",
+    actor: "manager:pat",
+    input: { replyId: "reply-4", note: "Use 15mm collar plate per rev-B structural reply." },
+    expectOk: true,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Manager closes RFI for rev-B",
+    itemId: "rfi-042",
+    transition: "close",
+    actor: "manager:pat",
+    expectOk: true,
+  })
+
+  const finalRfi = app.read(baseRfi.schema, "rfi-042")!
+  highlights.push(
+    `Base rfi allowed MEP-only designate=${baseDesignate.ok}; composed atelier.ts enforced structural reply on both rev-A and rev-B.`,
+  )
+  highlights.push(
+    `Historical official answers preserved: ${finalRfi.data.officialAnswers.map((a) => `${a.drawingRevision}:${a.replyId}`).join(", ")} (total replies=${finalRfi.data.replies.length})`,
+  )
+  if (finalRfi.data.officialAnswers.length !== 2) {
+    failures.push(`Expected 2 preserved official answers, got ${finalRfi.data.officialAnswers.length}`)
+  }
+
+  return {
+    name: "Construction coordination",
+    entryFile: "ts/trials/ewfq/examples/construction/atelier.ts",
+    passed: failures.length === 0,
+    steps,
+    highlights,
+    failures,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Case 4: Localization
+// ---------------------------------------------------------------------------
+
+export function runLocalizationCase(): CaseResult {
+  const steps: StepRecord[] = []
+  const highlights: string[] = []
+  const failures: string[] = []
+
+  const app = createProject(localizationProject)
+
+  app.create("source", "checkout-count", {
+    key: "checkout.items_count",
+    text: "{count} items in cart",
+    revision: 1,
+  })
+
+  app.create("translation", "tr-fr", {
+    sourceId: "checkout-count",
+    locale: "fr-FR",
+    text: "{count} articles dans le panier",
+    approvals: [],
+  })
+
+  app.create("translation", "tr-ja", {
+    sourceId: "checkout-count",
+    locale: "ja-JP",
+    text: "カートに {count} 件の商品",
+    approvals: [],
+  })
+
+  // Refusal: wrong-locale reviewer cannot approve ja-JP.
+  execStep(app, steps, failures, {
+    label: "French reviewer refused on Japanese translation",
+    itemId: "tr-ja",
+    transition: "approve",
+    actor: "reviewer:fr-FR",
+    input: { note: "wrong locale" },
+    expectOk: false,
+  })
+
+  // Approve both locales.
+  execStep(app, steps, failures, {
+    label: "Approve fr-FR translation",
+    itemId: "tr-fr",
+    transition: "approve",
+    actor: "reviewer:fr-FR",
+    input: { note: "Initial French approval." },
+    expectOk: true,
+  })
+
+  execStep(app, steps, failures, {
+    label: "Approve ja-JP translation",
+    itemId: "tr-ja",
+    transition: "approve",
+    actor: "reviewer:ja-JP",
+    input: { note: "Initial Japanese approval." },
+    expectOk: true,
+  })
+
+  // Local text edit on fr-FR: only tr-fr is written; ja-JP stays fresh!
+  execStep(app, steps, failures, {
+    label: "Local text edit on fr-FR (only tr-fr written)",
+    itemId: "tr-fr",
+    transition: "edit",
+    actor: "translator:claire",
+    input: { text: "{count} articles dans votre panier" },
+    expectOk: true,
+  })
+
+  const frAfterLocal = translationFreshness(app.read(TranslationData, "tr-fr")!, app.view())
+  const jaAfterLocal = translationFreshness(app.read(TranslationData, "tr-ja")!, app.view())
+  highlights.push(`After local fr-FR edit: fr-FR=${frAfterLocal.state}, ja-JP=${jaAfterLocal.state}`)
+  if (frAfterLocal.state !== "stale" || !frAfterLocal.localTextChanged) {
+    failures.push(`Expected fr-FR stale by local text edit, got ${JSON.stringify(frAfterLocal)}`)
+  }
+  if (jaAfterLocal.state !== "fresh") {
+    failures.push(`Expected ja-JP to remain fresh after fr-FR local edit, got ${jaAfterLocal.state}`)
+  }
+
+  // Re-approve fr-FR so both locales are fresh before shared source edit.
+  execStep(app, steps, failures, {
+    label: "Re-approve updated fr-FR translation",
+    itemId: "tr-fr",
+    transition: "approve",
+    actor: "reviewer:fr-FR",
+    input: { note: "Approved polite phrasing." },
+    expectOk: true,
+  })
+
+  // Shared source edit: ONLY `checkout-count` is written (zero cascading writes!).
+  const frBeforeSource = app.get("tr-fr")
+  const jaBeforeSource = app.get("tr-ja")
+  execStep(app, steps, failures, {
+    label: "Shared source edit (zero cascading writes to locales)",
+    itemId: "checkout-count",
+    transition: "edit",
+    actor: "writer:alex",
+    input: { text: "{count} items ready for checkout" },
+    expectOk: true,
+  })
+
+  const frAfterSourceItem = app.read(TranslationData, "tr-fr")!
+  const jaAfterSourceItem = app.read(TranslationData, "tr-ja")!
+  if (!sameJson(frBeforeSource, frAfterSourceItem) || !sameJson(jaBeforeSource, jaAfterSourceItem)) {
+    failures.push("Shared source edit unexpectedly rewrote translation item(s).")
+  }
+
+  const frAfterSource = translationFreshness(frAfterSourceItem, app.view())
+  const jaAfterSource = translationFreshness(jaAfterSourceItem, app.view())
+  const srcNow = app.read(SourceData, "checkout-count")!
+  highlights.push(
+    `After shared source edit (rev ${srcNow.data.revision}): fr-FR=${frAfterSource.state}, ja-JP=${jaAfterSource.state} (prior fr-FR approvals kept=${frAfterSourceItem.data.approvals.length}, cascading writes=0)`,
+  )
+  if (frAfterSource.state !== "stale" || !frAfterSource.sourceChanged) {
+    failures.push(`Expected fr-FR stale from source change, got ${JSON.stringify(frAfterSource)}`)
+  }
+  if (jaAfterSource.state !== "stale" || !jaAfterSource.sourceChanged) {
+    failures.push(`Expected ja-JP stale from source change, got ${JSON.stringify(jaAfterSource)}`)
+  }
+
+  return {
+    name: "Localization",
+    entryFile: "ts/trials/ewfq/examples/localization/atelier.ts",
+    passed: failures.length === 0,
+    steps,
+    highlights,
+    failures,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Case 5: Film production
+// ---------------------------------------------------------------------------
+
+export function runFilmCase(): CaseResult {
+  const steps: StepRecord[] = []
+  const highlights: string[] = []
+  const failures: string[] = []
+
+  const app = createProject(filmProject)
+  app.create("shot", "shot-042", {
+    shotCode: "SH042",
+    takes: [],
+    selection: null,
+  })
+
+  for (const take of [
+    { takeNumber: 1, mediaUri: "studio://shots/SH042/take-001.exr", mediaDigest: "sha-t1", qcStatus: "passed", notes: "Blocking pass" },
+    { takeNumber: 2, mediaUri: "studio://shots/SH042/take-002.exr", mediaDigest: "sha-t2", qcStatus: "passed", notes: "Camera drift" },
+    { takeNumber: 3, mediaUri: "studio://shots/SH042/take-003.exr", mediaDigest: "sha-t3", qcStatus: "pending", notes: "Best actor eyeline" },
+    { takeNumber: 4, mediaUri: "studio://shots/SH042/take-004.exr", mediaDigest: "sha-t4", qcStatus: "passed", notes: "Brighter key light, stiffer timing" },
+  ] as const) {
+    execStep(app, steps, failures, {
+      label: `Artist submits take ${take.takeNumber}`,
+      itemId: "shot-042",
+      transition: "submitTake",
+      actor: "artist:maya",
+      input: take,
+      expectOk: true,
+    })
+  }
+
+  // Refusal: duplicate take 3.
+  execStep(app, steps, failures, {
+    label: "Duplicate take 3 refused",
+    itemId: "shot-042",
+    transition: "submitTake",
+    actor: "artist:maya",
+    input: {
+      takeNumber: 3,
+      mediaUri: "studio://shots/SH042/take-003-overwrite.exr",
+      mediaDigest: "sha-dup",
+      qcStatus: "passed",
+      notes: "Should be rejected",
+    },
+    expectOk: false,
+  })
+
+  // Refusal: schema rejects non-positive take number (zero manual input decoding!).
+  execStep(app, steps, failures, {
+    label: "Non-positive take 0 refused by schema",
+    itemId: "shot-042",
+    transition: "submitTake",
+    actor: "artist:maya",
+    input: {
+      takeNumber: 0,
+      mediaUri: "studio://shots/SH042/take-000.exr",
+      mediaDigest: "sha-0",
+      qcStatus: "passed",
+      notes: "Invalid take number",
+    },
+    expectOk: false,
+  })
+
+  // Refusal: artist cannot select take.
+  execStep(app, steps, failures, {
+    label: "Artist cannot select take",
+    itemId: "shot-042",
+    transition: "select",
+    actor: "artist:maya",
+    input: { takeNumber: 3, rationale: "Artist preference" },
+    expectOk: false,
+  })
+
+  // Refusal: nonexistent take 99.
+  execStep(app, steps, failures, {
+    label: "Nonexistent take 99 refused",
+    itemId: "shot-042",
+    transition: "select",
+    actor: "supervisor:kiran",
+    input: { takeNumber: 99, rationale: "Does not exist" },
+    expectOk: false,
+  })
+
+  // Supervisor selects earlier take 3 while take 4 exists!
+  execStep(app, steps, failures, {
+    label: "Supervisor selects take 3 while take 4 exists",
+    itemId: "shot-042",
+    transition: "select",
+    actor: "supervisor:kiran",
+    input: {
+      takeNumber: 3,
+      rationale: "Take 3 has the natural eyeline; lighting match in comp beats take 4's timing.",
+    },
+    expectOk: true,
+  })
+
+  const shotNow = app.read(ShotData, "shot-042")!
+  const sel = shotNow.data.selection
+  highlights.push(
+    `Selected take=${sel?.takeNumber} (takes recorded=${shotNow.data.takes.length}, uri=${sel?.mediaUri}, rationale="${sel?.rationale}")`,
+  )
+  if (!sel || sel.takeNumber !== 3 || sel.mediaDigest !== "sha-t3" || shotNow.data.takes.length !== 4) {
+    failures.push("Film selection did not retain exact take 3 metadata while preserving all 4 takes.")
+  }
+
+  return {
+    name: "Film production",
+    entryFile: "ts/trials/ewfq/examples/film/atelier.ts",
+    passed: failures.length === 0,
+    steps,
+    highlights,
+    failures,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Case 6: Parent/Children, Dependency Cycles vs Reopen Loops,
+//         Requirement Recheck, and Frozen Read-Reference Protection
+// ---------------------------------------------------------------------------
+
+export function runCoordinationAndSafetyCase(): CaseResult {
+  const steps: StepRecord[] = []
+  const highlights: string[] = []
+  const failures: string[] = []
+
+  // 6A. Parent waiting on unfinished children, closed in order.
+  const app = createProject({ code: engineering })
+  const baseCode = {
+    parentId: null,
+    blockedBy: [] as string[],
+    implementer: null,
+    reviewer: null,
+    reviewNote: null,
+    checks: [] as { name: string; passed: boolean }[],
+    outcome: null,
+  }
+
+  app.create("code", "release-parent", { ...baseCode, title: "Release v1.0 umbrella" })
+  app.create("code", "child-a", { ...baseCode, title: "Migrate schema", parentId: "release-parent" })
+  app.create("code", "child-b", {
+    ...baseCode,
+    title: "Switch CLI writer",
+    parentId: "release-parent",
+    blockedBy: ["child-a"],
+  })
+
+  // Move parent to approved; completing it must fail while children are unfinished.
+  execStep(app, steps, failures, { label: "Start release-parent", itemId: "release-parent", transition: "start", actor: "agent:lead", expectOk: true })
+  execStep(app, steps, failures, { label: "Submit release-parent", itemId: "release-parent", transition: "submit", actor: "agent:lead", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
+  execStep(app, steps, failures, { label: "Approve release-parent", itemId: "release-parent", transition: "approve", actor: "reviewer:ada", input: { note: "Release checklist ready." }, expectOk: true })
+
+  execStep(app, steps, failures, {
+    label: "Parent complete refused while child-a and child-b are unfinished",
+    itemId: "release-parent",
+    transition: "complete",
+    actor: "agent:lead",
+    input: { outcome: "released" },
+    expectOk: false,
+  })
+
+  execStep(app, steps, failures, {
+    label: "child-b start refused while blocker child-a is unfinished",
+    itemId: "child-b",
+    transition: "start",
+    actor: "agent:dev",
+    expectOk: false,
+  })
+
+  // Complete child-a, then child-b, then test recheck-on-execution before closing release-parent!
+  for (const childId of ["child-a", "child-b"]) {
+    execStep(app, steps, failures, { label: `Start ${childId}`, itemId: childId, transition: "start", actor: "agent:dev", expectOk: true })
+    execStep(app, steps, failures, { label: `Submit ${childId}`, itemId: childId, transition: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
+    execStep(app, steps, failures, { label: `Approve ${childId}`, itemId: childId, transition: "approve", actor: "reviewer:ada", input: { note: "Looks good." }, expectOk: true })
+    execStep(app, steps, failures, { label: `Complete ${childId}`, itemId: childId, transition: "complete", actor: "agent:dev", input: { outcome: `${childId}-done` }, expectOk: true })
+  }
+
+  // Recheck-on-execution demonstration:
+  // 1) Discovery says release-parent `complete` is now allowed!
+  const beforeLateChild = app.available("release-parent", "agent:lead").find((a) => a.transition === "complete")
+  if (!beforeLateChild?.allowed) {
+    failures.push("Expected release-parent complete to be allowed once child-a and child-b completed.")
+  }
+  // 2) Before executing `complete`, a new unfinished child arrives!
+  app.create("code", "child-late", { ...baseCode, title: "Late hotfix", parentId: "release-parent" })
+  // 3) Executing `complete` MUST recheck requirements live and refuse!
+  execStep(app, steps, failures, {
+    label: "Recheck on execution refuses release-parent complete after child-late arrives",
+    itemId: "release-parent",
+    transition: "complete",
+    actor: "agent:lead",
+    input: { outcome: "released" },
+    expectOk: false,
+  })
+  // Complete child-late, then close release-parent cleanly.
+  execStep(app, steps, failures, { label: "Start child-late", itemId: "child-late", transition: "start", actor: "agent:dev", expectOk: true })
+  execStep(app, steps, failures, { label: "Submit child-late", itemId: "child-late", transition: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
+  execStep(app, steps, failures, { label: "Approve child-late", itemId: "child-late", transition: "approve", actor: "reviewer:ada", input: { note: "Hotfix verified." }, expectOk: true })
+  execStep(app, steps, failures, { label: "Complete child-late", itemId: "child-late", transition: "complete", actor: "agent:dev", input: { outcome: "hotfix-done" }, expectOk: true })
+  execStep(app, steps, failures, { label: "Complete release-parent after all children finish", itemId: "release-parent", transition: "complete", actor: "agent:lead", input: { outcome: "released-v1" }, expectOk: true })
+
+  highlights.push("Parent/children closed in order: child-a -> child-b -> child-late -> release-parent (recheck caught late child on execution).")
+
+  // 6B. Mandatory dependency cycle vs ordinary reopen loop.
+  const cycleApp = createProject({ code: engineering })
+  cycleApp.create("code", "cyc-a", { ...baseCode, title: "Cycle A", blockedBy: ["cyc-b"] })
+  cycleApp.create("code", "cyc-b", { ...baseCode, title: "Cycle B", blockedBy: ["cyc-c"] })
+  cycleApp.create("code", "cyc-c", { ...baseCode, title: "Cycle C", blockedBy: ["cyc-a"] })
+  cycleApp.create("code", "downstream-d", { ...baseCode, title: "Waiting on cycle", blockedBy: ["cyc-a"] })
+
+  const cycleReport: DependencyCycleReport = cycleApp.findDependencyCycles()
+  execStep(cycleApp, steps, failures, {
+    label: "Cycle member cyc-a cannot start",
+    itemId: "cyc-a",
+    transition: "start",
+    actor: "agent:dev",
+    expectOk: false,
+  })
+  execStep(cycleApp, steps, failures, {
+    label: "Downstream item downstream-d blocked by cycle",
+    itemId: "downstream-d",
+    transition: "start",
+    actor: "agent:dev",
+    expectOk: false,
+  })
+
+  const rfiLoops: StatusLoopReport = analyzeStatusLoops(constructionProject.rfi)
+  const journalLoops: StatusLoopReport = analyzeStatusLoops(journalProject.manuscript)
+  const rfiLiveApp = createProject(constructionProject)
+  rfiLiveApp.create("rfi", "rfi-loop-check", {
+    title: "Loop check",
+    drawingRevision: "rev-A",
+    replies: [],
+    designatedReplyId: null,
+    designatedForRevision: null,
+    designatedBy: null,
+    designationNote: null,
+    officialAnswers: [],
+  })
+  const rfiDepCycles = rfiLiveApp.findDependencyCycles()
+
+  highlights.push(
+    `Mandatory dependency cycle detected: [${cycleReport.cycles.map((c) => c.join(" <-> ")).join("; ")}] blocking items [${Object.keys(cycleReport.blockedByCycle).join(", ")}].`,
+  )
+  highlights.push(
+    `Ordinary reopen/revision status loops (0 dependency deadlocks): Construction=[${rfiLoops.reopenLoops.map((l) => l.join(" -> ")).join(", ")}], Journal=[${journalLoops.reopenLoops.map((l) => l.join(" -> ")).join(", ")}].`,
+  )
+
+  if (cycleReport.cycles.length !== 1 || cycleReport.cycles[0]?.join(",") !== "cyc-a,cyc-b,cyc-c") {
+    failures.push(`Expected cycle [cyc-a,cyc-b,cyc-c], got ${JSON.stringify(cycleReport.cycles)}`)
+  }
+  if (!cycleReport.blockedByCycle["downstream-d"]) {
+    failures.push("Expected downstream-d to be reported as blocked by the dependency cycle.")
+  }
+  if (rfiDepCycles.cycles.length !== 0 || rfiLoops.reopenLoops.length === 0 || journalLoops.reopenLoops.length === 0) {
+    failures.push("Failed to distinguish ordinary reopen/revision loops from dependency cycles.")
+  }
+
+  // 6C. Write attempt through a read reference MUST be blocked and leave other items untouched.
+  const rogueProject = {
+    code: {
+      ...engineering,
+      transitions: {
+        ...engineering.transitions,
+        tamperOther: {
+          description: "Test-only transition attempting to mutate another item via work.read.",
+          from: ["open"] as const,
+          by: engineering.transitions.start.by,
+          requires: [],
+          apply: ({ item, work }: ApplyContext<CodeData, CodeStatus, undefined>) => {
+            const other = work.read(CodeData, "victim")
+            if (other) {
+              // Deliberate illegal write through a read reference!
+              ;(other.data as { title: string }).title = "TAMPERED"
+            }
+            return item.data
+          },
+        },
+      },
+    },
+  }
+  const guardApp = createProject(rogueProject)
+  guardApp.create("code", "victim", { ...baseCode, title: "Untouchable peer item" })
+  guardApp.create("code", "attacker", { ...baseCode, title: "Calls tamperOther" })
+
+  const tamperOutcome = execStep(guardApp, steps, failures, {
+    label: "Write attempt through read reference blocked",
+    itemId: "attacker",
+    transition: "tamperOther",
+    actor: "agent:dev",
+    expectOk: false,
+  })
+  const victimNow = guardApp.read(CodeData, "victim")!
+  highlights.push(
+    `Write-through-read-ref test: blocked=${!tamperOutcome.ok}, victim.title="${victimNow.data.title}" (${tamperOutcome.reasons[0] ?? "none"})`,
+  )
+  if (victimNow.data.title !== "Untouchable peer item") {
+    failures.push(`Victim item was mutated through read reference: ${victimNow.data.title}`)
+  }
+
+  return {
+    name: "Coordination, Cycles, Recheck & Read Isolation",
+    entryFile: "ts/trials/ewfq/workflow.ts + ts/trials/ewfq/engineering.ts",
+    passed: failures.length === 0,
+    steps,
+    highlights,
+    failures,
+  }
+}
+
+export const TRIAL_LIMITS: readonly string[] = [
+  "In-memory runner only: no Git commits, branches, merges, worktrees, or on-disk YAML/Markdown serialization; offline readability without running TypeScript is not tested here.",
+  "No live external integrations: no real GitHub/CI checks, no Kiln ADE 3D viewport/SQLite store, and no studio media servers.",
+  "Unauthenticated local actor strings (e.g. 'editor:lin', 'design-owner:sumeet'): cannot prove human identity or stop a local agent from passing another actor string (same limit as atelier-kmb9).",
+  "Single-process sequential execution: concurrent stale-write races across worktrees/HTTP clients and draft preservation are outside this in-memory API trial (exercised separately in atelier-ygil).",
+  "No production CLI, Desk UI integration, v3 record migration, or measurement of production maintenance cost.",
+]
+
+export function runAll(): TrialReport {
+  const typecheck = runExamplesTypecheck()
+  const cases: readonly CaseResult[] = [
+    runKilnCase(),
+    runJournalCase(),
+    runConstructionCase(),
+    runLocalizationCase(),
+    runFilmCase(),
+    runCoordinationAndSafetyCase(),
+  ]
+  const passed = typecheck.ok && cases.every((c) => c.passed)
+  return { typecheck, cases, passed, limits: TRIAL_LIMITS }
+}
+
+function formatReport(report: TrialReport): string {
+  const lines: string[] = []
+  lines.push("=== Atelier API Trial (atelier-ewfq): One Workflow Per Item Type, One Write Per Transition ===")
+  lines.push(
+    `Typecheck (${report.typecheck.command}): ${report.typecheck.ok ? "PASS" : "FAIL"}${report.typecheck.diagnostics ? `\n${report.typecheck.diagnostics}` : ""}`,
+  )
+
+  for (const c of report.cases) {
+    lines.push("")
+    lines.push(`--- ${c.name} (${c.entryFile}) [${c.passed ? "PASS" : "FAIL"}] ---`)
+    for (const s of c.steps) {
+      const statusMove =
+        s.fromStatus === s.toStatus ? `${s.fromStatus ?? "none"}` : `${s.fromStatus} -> ${s.toStatus}`
+      const tag = s.ok ? "OK " : "REFUSED"
+      const match = s.ok === s.expectedOk ? "" : ` [UNEXPECTED: expected ${s.expectedOk ? "OK" : "REFUSED"}]`
+      const reasonText = s.reasons.length > 0 ? ` | reasons: ${s.reasons.join(" ; ")}` : ""
+      lines.push(`  [${tag}] (${s.actor}) ${s.itemId}.${s.transition} [${statusMove}] — ${s.label}${reasonText}${match}`)
+    }
+    for (const h of c.highlights) {
+      lines.push(`  * ${h}`)
+    }
+    for (const f of c.failures) {
+      lines.push(`  ! FAILURE: ${f}`)
+    }
+  }
+
+  lines.push("")
+  lines.push("--- Trial Limits ---")
+  for (const lim of report.limits) {
+    lines.push(`  - ${lim}`)
+  }
+
+  lines.push("")
+  lines.push(`Overall: ${report.passed ? "PASS" : "FAIL"} (${report.cases.filter((c) => c.passed).length}/${report.cases.length} cases passed)`)
+  return lines.join("\n")
+}
+
+if (import.meta.main) {
+  const report = runAll()
+  const asJson = process.argv.includes("--json")
+  console.log(asJson ? JSON.stringify(report, null, 2) : formatReport(report))
+  if (!report.passed) {
+    process.exitCode = 1
+  }
+}
