@@ -108,7 +108,6 @@ export const ship = {
       to: "accepted" as const,
       by: role("shipwright"),
       input: AcceptShipRevisionInput,
-      requires: [],
       apply: applyShipRevision,
     },
     editMakerKit: {
@@ -116,7 +115,6 @@ export const ship = {
       from: ["accepted"] as const,
       by: role("shipwright"),
       input: EditMakerKitInput,
-      requires: [],
       apply: applyMakerKitEdit,
     },
   },
@@ -339,14 +337,13 @@ export const delivery = {
       to: "landed" as const,
       by: role("shipwright"),
       input: LandDeliveryInput,
-      requires: [],
       validate: [suiteMustPass],
       apply: applyLandDelivery,
     },
   },
 } satisfies Workflow<DeliveryData, DeliveryStatus>
 
-/** Policy rule composed onto engineering's `complete` via array spread in kiln/atelier.ts. */
+/** Requires every delivery linked to this code item to have landed. */
 export function linkedDeliveryLanded({ item, work }: ReadContext<CodeData, CodeStatus>) {
   const linked = work.list(delivery).filter((d) => d.data.workIds.includes(item.id))
   const unlanded = linked.filter((d) => d.status !== "landed")

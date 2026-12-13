@@ -1,7 +1,7 @@
-// Kiln / Drydock: imported engineering workflow alongside Kiln's own workflows.
-// Policy edits use plain object and array spread — no builders, presets, or merge rules.
-import { type CodeData, type CodeStatus, engineering } from "../../engineering.ts"
-import type { Project, Workflow } from "../../workflow.ts"
+// Kiln / Drydock: extends engineering for shared deliveries alongside ship and design workflows.
+import { appendRequires, extendWorkflow } from "../../compose.ts"
+import { engineering } from "../../engineering.ts"
+import type { Project } from "../../workflow.ts"
 import {
   delivery,
   DeliveryProgressInput,
@@ -13,16 +13,11 @@ import {
 } from "./drydock.ts"
 
 export default {
-  code: {
-    ...engineering,
-    transitions: {
-      ...engineering.transitions,
-      // Real policy edit via spread: code linked to a delivery cannot complete until it lands.
-      complete: {
-        ...engineering.transitions.complete,
-        requires: [...engineering.transitions.complete.requires, linkedDeliveryLanded],
-      },
-      // Additional transition via spread: record partial delivery outcome without closing.
+  code: extendWorkflow(engineering, {
+    update: {
+      complete: appendRequires(linkedDeliveryLanded),
+    },
+    add: {
       recordProgress: {
         description: "Record partial outcome against a landed delivery while keeping work open.",
         from: ["building", "in_review", "approved"],
@@ -33,7 +28,7 @@ export default {
         apply: recordDeliveryProgress,
       },
     },
-  } satisfies Workflow<CodeData, CodeStatus>,
+  }),
   delivery,
   ship,
   designQuestion,

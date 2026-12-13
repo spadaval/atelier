@@ -2,8 +2,8 @@
 import { describe, expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import constructionProject, { specialistDisciplines } from "./examples/construction/atelier.ts"
-import { hasStructuralReply, rfi as baseRfi, RfiData } from "./examples/construction/site.ts"
+import constructionProject, { specialists } from "./examples/construction/atelier.ts"
+import { requestForInformation, RfiData } from "./examples/construction/site.ts"
 import kilnProject from "./examples/kiln/atelier.ts"
 import {
   assessQuestionFitness,
@@ -264,7 +264,7 @@ describe("Localization freshness with embedded null characters", () => {
   })
 })
 
-describe("Construction actor-to-discipline binding", () => {
+describe("Construction requestForInformation actor mapping and required disciplines", () => {
   const emptyRfi = {
     title: "Beam penetration clearance",
     drawingRevision: "rev-A",
@@ -276,11 +276,11 @@ describe("Construction actor-to-discipline binding", () => {
     officialAnswers: [],
   }
 
-  test('specialist:mep replying with discipline "structural" cannot satisfy the structural rule, while actual structural specialist unblocks designation', () => {
+  test("derives reply discipline from actor mapping, rejects claiming another discipline, and enforces one required discipline", () => {
     const app = createProject(constructionProject)
     app.create("rfi", "rfi-1", emptyRfi)
 
-    // specialist:mep attempting to claim discipline "structural" is refused by actor mapping.
+    // specialist:mep attempting to claim discipline "structural" is refused.
     const spoofedReply = app.run("rfi-1", "reply", "specialist:mep", {
       discipline: "structural",
       body: "Claiming structural approval from MEP actor.",
@@ -289,7 +289,7 @@ describe("Construction actor-to-discipline binding", () => {
     expect(spoofedReply.reasons[0]).toContain('mapped to discipline "mep"')
     expect(app.read(RfiData, "rfi-1")!.data.replies).toHaveLength(0)
 
-    // Unmapped specialist cannot spoof structural either.
+    // Unmapped specialist cannot reply or spoof structural either.
     const unmappedReply = app.run("rfi-1", "reply", "specialist:plumbing", {
       discipline: "structural",
       body: "Unmapped actor claiming structural.",
@@ -297,13 +297,21 @@ describe("Construction actor-to-discipline binding", () => {
     expect(unmappedReply.ok).toBe(false)
     expect(unmappedReply.reasons[0]).toContain("not mapped")
 
-    // Legitimate MEP reply succeeds, but designation remains blocked without structural specialist.
+    // Manager cannot pose as a specialist.
+    const managerReply = app.run("rfi-1", "reply", "manager:pat", {
+      body: "Managers cannot submit specialist replies.",
+    })
+    expect(managerReply.ok).toBe(false)
+    expect(managerReply.reasons[0]).toContain("not mapped")
+
+    // Legitimate MEP reply without explicit discipline derives "mep" from specialists.
     const mepReply = app.run("rfi-1", "reply", "specialist:mep", {
-      discipline: "mep",
       body: "Need 200mm duct sleeve through beam B4.",
     })
     expect(mepReply.ok).toBe(true)
+    expect(app.read(RfiData, "rfi-1")!.data.replies[0]?.discipline).toBe("mep")
 
+    // Designation remains blocked without a structural specialist reply on rev-A.
     const blockedDesignate = app.run("rfi-1", "designate", "manager:pat", {
       replyId: "reply-1",
       note: "Trying to designate with MEP-only reply.",
@@ -311,12 +319,13 @@ describe("Construction actor-to-discipline binding", () => {
     expect(blockedDesignate.ok).toBe(false)
     expect(blockedDesignate.reasons[0]).toContain('"structural"')
 
-    // Actual mapped structural specialist replies and unblocks designation.
+    // Explicit matching discipline is also accepted, and discipline is still derived from mapping.
     const structuralReply = app.run("rfi-1", "reply", "specialist:structural", {
       discipline: "structural",
       body: "Approved with 12mm collar plate.",
     })
     expect(structuralReply.ok).toBe(true)
+    expect(app.read(RfiData, "rfi-1")!.data.replies[1]?.discipline).toBe("structural")
 
     const designated = app.run("rfi-1", "designate", "manager:pat", {
       replyId: "reply-2",
@@ -329,72 +338,190 @@ describe("Construction actor-to-discipline binding", () => {
     expect(closed.toStatus).toBe("closed")
   })
 
-  test('hasStructuralReply refuses designation even if a pre-existing reply has specialist:mep with discipline "structural"', () => {
-    // Compose only hasStructuralReply (without reply-time actorMatchesDiscipline) to prove
-    // the structural rule itself binds discipline to the project's actor mapping.
-    const designateOnly = createProject({
-      rfi: {
-        ...baseRfi,
-        transitions: {
-          ...baseRfi.transitions,
-          designate: {
-            ...baseRfi.transitions.designate,
-            requires: [
-              ...baseRfi.transitions.designate.requires,
-              hasStructuralReply(specialistDisciplines),
-            ],
-          },
+  test('refuses designation even if a pre-existing reply has specialist:mep with discipline "structural"', () => {
+    const app = createProject(constructionProject)
+    app.create("rfi", "rfi-pre", {
+      ...emptyRfi,
+      replies: [
+        {
+          id: "reply-1",
+          drawingRevision: "rev-A",
+          specialist: "specialist:mep",
+          discipline: "structural",
+          body: "Pre-existing mislabeled reply from MEP actor.",
         },
-      },
+      ],
     })
-    designateOnly.create("rfi", "rfi-pre", emptyRfi)
 
-    // Reply succeeds on the workflow without reply-time validation, recording specialist:mep + "structural".
-    const reply = designateOnly.run("rfi-pre", "reply", "specialist:mep", {
-      discipline: "structural",
-      body: "Mislabeled structural reply from MEP actor.",
-    })
-    expect(reply.ok).toBe(true)
-
-    // Designation MUST still be refused because specialist:mep is mapped to "mep", not "structural".
-    const refused = designateOnly.run("rfi-pre", "designate", "manager:pat", {
+    const refused = app.run("rfi-pre", "designate", "manager:pat", {
       replyId: "reply-1",
       note: "Should not pass structural rule.",
     })
     expect(refused.ok).toBe(false)
     expect(refused.reasons[0]).toContain('mapped "structural" specialist')
 
-    // Actual structural specialist still unblocks designation.
+    // Actual mapped structural specialist unblocks designation.
     expect(
-      designateOnly.run("rfi-pre", "reply", "specialist:structural", {
-        discipline: "structural",
+      app.run("rfi-pre", "reply", "specialist:structural", {
         body: "Verified beam capacity.",
       }).ok,
     ).toBe(true)
     expect(
-      designateOnly.run("rfi-pre", "designate", "manager:pat", {
+      app.run("rfi-pre", "designate", "manager:pat", {
         replyId: "reply-2",
         note: "Verified by mapped structural specialist.",
       }).ok,
     ).toBe(true)
   })
 
-  test("ordinary base rfi remains usable without the extra structural prerequisite", () => {
-    const base = createProject({ rfi: baseRfi })
-    base.create("rfi", "rfi-ordinary", emptyRfi)
+  test("zero required disciplines allows designating an MEP-only reply on the current drawing", () => {
+    const wf = requestForInformation({ specialists })
+    expect(wf.transitions.designate.requires).toEqual([])
+
+    const zeroApp = createProject({ rfi: wf })
+    zeroApp.create("rfi", "rfi-zero", emptyRfi)
 
     expect(
-      base.run("rfi-ordinary", "reply", "specialist:mep", {
-        discipline: "mep",
+      zeroApp.run("rfi-zero", "reply", "specialist:mep", {
         body: "Route duct 50mm lower.",
       }).ok,
     ).toBe(true)
+    expect(zeroApp.read(RfiData, "rfi-zero")!.data.replies[0]?.discipline).toBe("mep")
 
-    const designated = base.run("rfi-ordinary", "designate", "manager:pat", {
+    const designated = zeroApp.run("rfi-zero", "designate", "manager:pat", {
       replyId: "reply-1",
-      note: "Ordinary RFI closes without extra structural prerequisite.",
+      note: "No specific discipline required.",
     })
     expect(designated.ok).toBe(true)
-    expect(base.run("rfi-ordinary", "close", "manager:pat").ok).toBe(true)
+    expect(zeroApp.run("rfi-zero", "close", "manager:pat").ok).toBe(true)
+  })
+
+  test("requestForInformation snapshots the roster and deduplicates per-discipline rules", () => {
+    const mutableRoster: Record<string, string> = {
+      "specialist:mep": "mep",
+      "specialist:structural": "structural",
+    }
+    const mutableRequired = ["structural", "structural"]
+    const wf = requestForInformation({
+      specialists: mutableRoster,
+      requiredReplies: mutableRequired,
+    })
+
+    // Mutating inputs after construction does not alter the built workflow.
+    mutableRoster["specialist:mep"] = "structural"
+    mutableRoster["specialist:late"] = "structural"
+    mutableRequired.length = 0
+
+    expect(wf.transitions.designate.requires).toHaveLength(1)
+
+    const app = createProject({ rfi: wf })
+    app.create("rfi", "rfi-snap", emptyRfi)
+    expect(app.run("rfi-snap", "reply", "specialist:late", { body: "Late addition" }).ok).toBe(false)
+    expect(app.run("rfi-snap", "reply", "specialist:mep", { body: "MEP reply" }).ok).toBe(true)
+    expect(app.read(RfiData, "rfi-snap")!.data.replies[0]?.discipline).toBe("mep")
+    expect(
+      app.run("rfi-snap", "designate", "manager:pat", {
+        replyId: "reply-1",
+        note: "Still requires structural from original snapshot",
+      }).ok,
+    ).toBe(false)
+  })
+
+  test("several required disciplines enforces every required discipline on both initial and reopened drawings", () => {
+    const multiApp = createProject({
+      rfi: requestForInformation({
+        specialists: {
+          ...specialists,
+          "specialist:fire": "fire",
+        },
+        requiredReplies: ["structural", "fire"],
+      }),
+    })
+    multiApp.create("rfi", "rfi-multi", emptyRfi)
+
+    // MEP reply alone is missing both structural and fire.
+    expect(
+      multiApp.run("rfi-multi", "reply", "specialist:mep", {
+        body: "Sleeve through fire-rated beam.",
+      }).ok,
+    ).toBe(true)
+    const missingBoth = multiApp.run("rfi-multi", "designate", "manager:pat", {
+      replyId: "reply-1",
+      note: "Too early.",
+    })
+    expect(missingBoth.ok).toBe(false)
+    expect(missingBoth.reasons.join(" ")).toContain('"structural"')
+    expect(missingBoth.reasons.join(" ")).toContain('"fire"')
+
+    // Structural reply still leaves fire missing.
+    expect(
+      multiApp.run("rfi-multi", "reply", "specialist:structural", {
+        body: "12mm collar plate approved.",
+      }).ok,
+    ).toBe(true)
+    const missingFire = multiApp.run("rfi-multi", "designate", "manager:pat", {
+      replyId: "reply-2",
+      note: "Still missing fire.",
+    })
+    expect(missingFire.ok).toBe(false)
+    expect(missingFire.reasons.join(" ")).not.toContain('"structural"')
+    expect(missingFire.reasons.join(" ")).toContain('"fire"')
+
+    // Fire reply unblocks rev-A designation and closing.
+    expect(
+      multiApp.run("rfi-multi", "reply", "specialist:fire", {
+        body: "Use intumescent firestop.",
+      }).ok,
+    ).toBe(true)
+    expect(
+      multiApp.run("rfi-multi", "designate", "manager:pat", {
+        replyId: "reply-3",
+        note: "Approved with collar and firestop.",
+      }).ok,
+    ).toBe(true)
+    expect(multiApp.run("rfi-multi", "close", "manager:pat").ok).toBe(true)
+
+    // Reopening for rev-B requires fresh structural and fire replies on rev-B while preserving rev-A answer.
+    expect(
+      multiApp.run("rfi-multi", "reopen", "manager:pat", {
+        drawingRevision: "rev-B",
+        reason: "Beam shifted in rev-B.",
+      }).ok,
+    ).toBe(true)
+    expect(
+      multiApp.run("rfi-multi", "reply", "specialist:structural", {
+        body: "rev-B collar plate updated to 15mm.",
+      }).ok,
+    ).toBe(true)
+    const revBMissingFire = multiApp.run("rfi-multi", "designate", "manager:pat", {
+      replyId: "reply-4",
+      note: "Missing rev-B fire reply.",
+    })
+    expect(revBMissingFire.ok).toBe(false)
+    expect(revBMissingFire.reasons.join(" ")).toContain('"fire"')
+
+    expect(
+      multiApp.run("rfi-multi", "reply", "specialist:fire", {
+        body: "rev-B firestop confirmed.",
+      }).ok,
+    ).toBe(true)
+    expect(
+      multiApp.run("rfi-multi", "designate", "manager:pat", {
+        replyId: "reply-5",
+        note: "rev-B official answer.",
+      }).ok,
+    ).toBe(true)
+    expect(multiApp.run("rfi-multi", "close", "manager:pat").ok).toBe(true)
+
+    const final = multiApp.read(RfiData, "rfi-multi")!
+    expect(final.data.officialAnswers.map((a) => `${a.drawingRevision}:${a.replyId}`)).toEqual([
+      "rev-A:reply-3",
+      "rev-B:reply-5",
+    ])
+  })
+
+  test("site.ts exports no prebuilt rfi workflow to patch", () => {
+    const siteSrc = readFileSync(join(import.meta.dir, "examples/construction/site.ts"), "utf8")
+    expect(siteSrc).not.toMatch(/export const rfi\b/)
   })
 })

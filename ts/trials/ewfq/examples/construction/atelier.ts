@@ -1,44 +1,16 @@
-// Construction coordination project: composes the structural response requirement
-// and actor-to-discipline mapping OUTSIDE the base `rfi` workflow using plain
-// object and array spread.
-import type { Project, Workflow } from "../../workflow.ts"
-import {
-  actorMatchesDiscipline,
-  hasStructuralReply,
-  rfi,
-  type RfiData,
-  type RfiStatus,
-  type SpecialistDisciplines,
-} from "./site.ts"
+// Construction coordination project: specialists map to disciplines and structural
+// must reply on the current drawing before a manager can designate an official answer.
+import type { Project } from "../../workflow.ts"
+import { requestForInformation } from "./site.ts"
 
-/**
- * Project fixture mapping specialist actors to their disciplines.
- * Models actor roles in a fixture and makes no claim to authenticate people.
- */
-export const specialistDisciplines: SpecialistDisciplines = {
+export const specialists = {
   "specialist:mep": "mep",
   "specialist:structural": "structural",
-}
+} as const
 
 export default {
-  rfi: {
-    ...rfi,
-    transitions: {
-      ...rfi.transitions,
-      reply: {
-        ...rfi.transitions.reply,
-        validate: [
-          ...rfi.transitions.reply.validate,
-          actorMatchesDiscipline(specialistDisciplines),
-        ],
-      },
-      designate: {
-        ...rfi.transitions.designate,
-        requires: [
-          ...rfi.transitions.designate.requires,
-          hasStructuralReply(specialistDisciplines),
-        ],
-      },
-    },
-  } satisfies Workflow<RfiData, RfiStatus>,
+  rfi: requestForInformation({
+    specialists,
+    requiredReplies: ["structural"],
+  }),
 } satisfies Project

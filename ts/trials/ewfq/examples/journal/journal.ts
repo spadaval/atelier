@@ -1,10 +1,10 @@
 // Journal publishing helpers (PLOS One-inspired editorial review).
-// Ordinary schemas, plain objects, and pure functions — zero storage or manual decoding.
 import { Schema as S } from "effect"
 import {
   type ApplyContext,
   NonBlankString,
   type ReadContext,
+  type StateRule,
 } from "../../workflow.ts"
 
 export const RefereeReport = S.Struct({
@@ -64,17 +64,15 @@ export function reportsOnCurrentRevision(data: ManuscriptData): readonly Referee
   return data.reports.filter((r) => r.revision === data.revision)
 }
 
-export function hasReportForCurrentRevision({ item }: ReadContext<ManuscriptData, ManuscriptStatus>) {
-  const count = reportsOnCurrentRevision(item.data).length
-  if (count < 1) {
-    return `Revision "${item.data.revision}" has no referee report yet.`
+export function atLeastReports(minReports: number): StateRule<ManuscriptData, ManuscriptStatus> {
+  if (!Number.isInteger(minReports) || minReports < 1) {
+    throw new RangeError(`atLeastReports requires a positive integer, got ${minReports}.`)
   }
-}
-
-export function hasTwoReportsForCurrentRevision({ item }: ReadContext<ManuscriptData, ManuscriptStatus>) {
-  const count = reportsOnCurrentRevision(item.data).length
-  if (count < 2) {
-    return `Revision "${item.data.revision}" has ${count} referee report(s); policy requires at least 2.`
+  return ({ item }) => {
+    const count = reportsOnCurrentRevision(item.data).length
+    if (count < minReports) {
+      return `Revision "${item.data.revision}" has ${count} referee report(s); policy requires at least ${minReports}.`
+    }
   }
 }
 
@@ -158,5 +156,3 @@ export function recordDecision(outcome: "revise" | "consult" | "accept") {
     ],
   })
 }
-
-// Pure helper functions and schemas live above; `atelier.ts` defines the manuscript workflow.

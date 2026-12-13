@@ -6,6 +6,8 @@ import {
   type ApplyContext,
   NonBlankString,
   type ReadContext,
+  role,
+  type Workflow,
   type WorkItem,
   type WorkView,
 } from "../../workflow.ts"
@@ -50,7 +52,20 @@ export function applySourceEdit({
   }
 }
 
-// Pure helper functions and schemas live above; `atelier.ts` defines the source & translation workflows.
+export const source = {
+  schema: SourceData,
+  statuses: SOURCE_STATUSES,
+  initial: "active" as const,
+  transitions: {
+    edit: {
+      description: "Writer edits the shared source string (writes only the source item).",
+      from: ["active"] as const,
+      by: role("writer"),
+      input: EditTextInput,
+      apply: applySourceEdit,
+    },
+  },
+} satisfies Workflow<SourceData, SourceStatus>
 
 // ---------------------------------------------------------------------------
 // 2. Per-locale translation workflow
@@ -104,7 +119,7 @@ export function sourceExists({ item, work }: ReadContext<TranslationData, Transl
   }
 }
 
-/** Optional policy rule: every `{placeholder}` in source must appear in local text. */
+/** Requires every `{placeholder}` in the shared source string to appear in the local text. */
 export function placeholdersMatch({ item, work }: ReadContext<TranslationData, TranslationStatus>) {
   const src = work.read(SourceData, item.data.sourceId)
   if (!src) return undefined
@@ -149,6 +164,29 @@ export function appendApproval({
     approvals: [...item.data.approvals, approval],
   }
 }
+
+export const translation = {
+  schema: TranslationData,
+  statuses: TRANSLATION_STATUSES,
+  initial: "active" as const,
+  transitions: {
+    edit: {
+      description: "Translator edits this locale's text without rewriting other items.",
+      from: ["active"] as const,
+      by: role("translator"),
+      input: EditTextInput,
+      apply: applyLocalEdit,
+    },
+    approve: {
+      description: "Locale reviewer approves current (source, local text) pair.",
+      from: ["active"] as const,
+      by: isLocaleReviewer,
+      input: ApproveInput,
+      requires: [sourceExists, placeholdersMatch],
+      apply: appendApproval,
+    },
+  },
+} satisfies Workflow<TranslationData, TranslationStatus>
 
 /**
  * Pure derived query: compute per-locale approval freshness from shared source + local text
@@ -208,5 +246,3 @@ export function translationFreshness(
     reason: `Approval aged because ${cause} (approved ${latest.fingerprint}, current ${current}).`,
   }
 }
-
-// End of localization helpers.
