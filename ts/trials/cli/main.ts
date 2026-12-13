@@ -23,6 +23,7 @@ import {
   type DesignKind,
   type LoadedDefinition,
   type PolicyLoadResult,
+  UNAVAILABLE_JUDGMENTS_NO_CODE,
   loadPolicy,
   setTrust,
   trustState,
@@ -73,6 +74,52 @@ function parseInput(raw?: string, file?: string): Record<string, unknown> {
   return parsed as Record<string, unknown>
 }
 
+function formatPolicyJson(policy: PolicyLoadResult): Record<string, unknown> {
+  if (policy.status === "loaded" || policy.status === "default") {
+    return {
+      status: policy.status,
+      design: policy.design,
+      source: policy.source,
+      commit: policy.commit,
+      preview: policy.preview,
+      authoritative: !policy.preview,
+      importedFiles: policy.importedFiles,
+      projectCodeAttempted: policy.projectCodeAttempted,
+      projectCodeExecuted: policy.projectCodeExecuted,
+      projectCodeState: policy.projectCodeState,
+    }
+  }
+  return {
+    status: policy.status,
+    source: policy.source,
+    commit: policy.commit,
+    preview: policy.preview,
+    authoritative: false,
+    reason: policy.reason,
+    projectCodeAttempted: policy.projectCodeAttempted,
+    projectCodeExecuted: policy.projectCodeExecuted,
+    projectCodeState: policy.projectCodeState,
+    unavailableJudgments: policy.unavailableJudgments,
+  }
+}
+
+function formatProjectCodeLine(policy: PolicyLoadResult): string {
+  switch (policy.projectCodeState) {
+    case "executed":
+      return "Project code: executed"
+    case "not-present":
+      return "Project code: not-present (bundled default; no project code executed)"
+    case "skipped":
+      return "Project code: skipped (not executed)"
+    case "not-attempted":
+      return "Project code: not-attempted (failed before import; no project code executed)"
+    case "attempted-failed":
+      return policy.projectCodeExecuted === true
+        ? "Project code: attempted-failed (imported and executed, then failed)"
+        : "Project code: attempted-failed (import attempted and failed; project code may have run)"
+  }
+}
+
 function formatActionsText(
   id: string,
   item: WorkItem,
@@ -86,6 +133,7 @@ function formatActionsText(
     `Item: ${id} (${item.stage}) on ${branch} @ ${headCommit.slice(0, 12)}`,
     `Actor: ${actor}`,
     `Policy: ${policy.source}${policy.preview ? " [PREVIEW — NOT AUTHORITATIVE]" : ""}`,
+    formatProjectCodeLine(policy),
   ]
   if (policy.status === "loaded" || policy.status === "default") {
     lines.push(`Engine: ${policy.design}`)
@@ -162,6 +210,10 @@ export async function runCli(
   }
 
   if (command === "status") {
+    if (values.preview || values["preview-ref"] || values["preview-worktree"]) {
+      const msg = "Refused: --preview flags are only supported by `actions`."
+      return { code: 1, out: emit({ ok: false, refused: true, command: "status", reasons: [msg] }, () => msg) }
+    }
     const work = readWorkQuery(dir, base, values.at)
     const atCommit = values.at ? refCommit(dir, values.at) : undefined
     const policy = await loadPolicy({
@@ -178,22 +230,7 @@ export async function runCli(
       slug: config.slug,
       base,
       trust,
-      policy:
-        policy.status === "loaded" || policy.status === "default"
-          ? {
-              status: policy.status,
-              design: policy.design,
-              source: policy.source,
-              commit: policy.commit,
-              importedFiles: policy.importedFiles,
-            }
-          : {
-              status: policy.status,
-              source: policy.source,
-              commit: policy.commit,
-              reason: policy.reason,
-              unavailableJudgments: policy.unavailableJudgments,
-            },
+      policy: formatPolicyJson(policy),
       items: work.all().map((i) => ({ id: i.id, kind: i.kind, stage: i.stage, title: i.title })),
     }
     return {
@@ -203,6 +240,7 @@ export async function runCli(
           `Project: ${config.slug} (base ${base.branch} @ ${base.tip.slice(0, 12)}, anchored=${base.anchored})`,
           `Trust: ${trust.trusted ? `trusted (${trust.by})` : "untrusted"}`,
           `Policy: ${policy.status} — ${policy.source}`,
+          formatProjectCodeLine(policy),
         ]
         if (policy.status !== "loaded" && policy.status !== "default") {
           lines.push(`Reason: ${policy.reason}`)
@@ -219,13 +257,18 @@ export async function runCli(
   if (command === "show") {
     const id = positionals[1]
     if (!id) return { code: 2, out: "Usage: atelier-trial show <ID> [--at REV] [--no-code]" }
+    if (values.preview || values["preview-ref"] || values["preview-worktree"]) {
+      const msg = "Refused: --preview flags are only supported by `actions`."
+      return { code: 1, out: emit({ ok: false, refused: true, command: "show", item: id, reasons: [msg] }, () => msg) }
+    }
     const located = resolveItemRef(dir, base, id, values.at)
     const read = readItemAt(dir, located.commit, id)
     if (!read) {
-      return { code: 1, out: `Item ${id} not found at ${located.ref} (${located.commit.slice(0, 12)}).` }
+      const msg = `Item ${id} not found at ${located.ref} (${located.commit.slice(0, 12)}).`
+      return { code: 1, out: emit({ ok: false, refused: true, command: "show", item: id, reasons: [msg] }, () => msg) }
     }
     const atCommit = values.at ? located.commit : undefined
-    const policy = await loadPolicy({
+    const loadedPolicy = await loadPolicy({
       dir,
       base,
       slug: config.slug,
@@ -235,35 +278,34 @@ export async function runCli(
       noCode: values["no-code"],
     })
     const work = readWorkQuery(dir, base, values.at)
+    let policy: PolicyLoadResult = loadedPolicy
     let blockers: readonly { readonly id: string; readonly reason: string }[] | undefined
     let engineMeta: Record<string, unknown> | undefined
-    if (policy.status === "loaded" || policy.status === "default") {
-      const engine = buildEngine(policy.definition, read.item.kind)
-      blockers = engine.blockers(read.item, work)
-      engineMeta = { design: engine.design, name: engine.name, ...engine.metadata }
+    if (loadedPolicy.status === "loaded" || loadedPolicy.status === "default") {
+      try {
+        const engine = buildEngine(loadedPolicy.definition, read.item.kind)
+        blockers = engine.blockers(read.item, work)
+        engineMeta = { design: engine.design, name: engine.name, ...engine.metadata }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        policy = {
+          status: "load-error",
+          source: loadedPolicy.source,
+          commit: loadedPolicy.commit,
+          preview: loadedPolicy.preview,
+          reason: `Failed while evaluating ${loadedPolicy.source}: ${message}`,
+          projectCodeAttempted: loadedPolicy.projectCodeAttempted,
+          projectCodeExecuted: loadedPolicy.projectCodeExecuted,
+          projectCodeState: loadedPolicy.status === "loaded" ? "attempted-failed" : "not-attempted",
+          unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
+        }
+      }
     }
     const payload = {
       item: read.item,
       reviews: read.reviews,
       located,
-      policy:
-        policy.status === "loaded" || policy.status === "default"
-          ? {
-              status: policy.status,
-              design: policy.design,
-              source: policy.source,
-              commit: policy.commit,
-              importedFiles: policy.importedFiles,
-              projectCodeExecuted: policy.status === "loaded",
-            }
-          : {
-              status: policy.status,
-              source: policy.source,
-              commit: policy.commit,
-              reason: policy.reason,
-              projectCodeExecuted: false,
-              unavailableJudgments: policy.unavailableJudgments,
-            },
+      policy: formatPolicyJson(policy),
       ...(blockers ? { blockers } : {}),
       ...(engineMeta ? { engine: engineMeta } : {}),
     }
@@ -278,6 +320,7 @@ export async function runCli(
           ...(read.item.submittedCommit ? [`Submitted commit: ${read.item.submittedCommit}`] : []),
           ...(read.item.reviewedCommit ? [`Reviewed commit: ${read.item.reviewedCommit}`] : []),
           `Policy: ${policy.status} (${policy.source})`,
+          formatProjectCodeLine(policy),
         ]
         if (policy.status !== "loaded" && policy.status !== "default") {
           lines.push(`Notice: ${policy.reason}`)
@@ -304,7 +347,8 @@ export async function runCli(
     const located = resolveItemRef(dir, base, id, values.at)
     const read = readItemAt(dir, located.commit, id)
     if (!read) {
-      return { code: 1, out: `Item ${id} not found at ${located.ref}.` }
+      const msg = `Item ${id} not found at ${located.ref}.`
+      return { code: 1, out: emit({ ok: false, refused: true, command: "actions", item: id, actor, reasons: [msg] }, () => msg) }
     }
     const previewRef = values["preview-ref"]
     const previewCommit = previewRef
@@ -313,7 +357,8 @@ export async function runCli(
         ? located.commit
         : undefined
     if (previewRef && !previewCommit) {
-      return { code: 1, out: `Preview ref ${previewRef} does not exist.` }
+      const msg = `Preview ref ${previewRef} does not exist.`
+      return { code: 1, out: emit({ ok: false, refused: true, command: "actions", item: id, actor, reasons: [msg] }, () => msg) }
     }
     const policy = await loadPolicy({
       dir,
@@ -327,31 +372,73 @@ export async function runCli(
     })
     if (policy.status !== "loaded" && policy.status !== "default") {
       const payload = {
+        ok: false,
         refused: true,
+        command: "actions",
         item: id,
-        policy,
+        actor,
+        policy: formatPolicyJson(policy),
+        reasons: [policy.reason],
       }
       return {
         code: 1,
-        out: emit(payload, () => `Refused (${policy.status}): ${policy.reason}\nUnavailable live judgments: ${policy.unavailableJudgments.join(", ")}`),
+        out: emit(
+          payload,
+          () =>
+            `Refused (${policy.status}): ${policy.reason}\n${formatProjectCodeLine(policy)}\nUnavailable live judgments: ${policy.unavailableJudgments.join(", ")}`,
+        ),
       }
     }
     const work = readWorkQuery(dir, base)
     const diff = changedPaths(dir, base.tip, located.commit)
-    const engine = buildEngine(policy.definition, read.item.kind)
-    const offers = engine.discover({
-      item: read.item,
-      actor,
-      change: {
-        branch: located.branch,
-        baseCommit: base.tip,
-        headCommit: located.commit,
-        paths: diff.paths,
-        codePaths: diff.codePaths,
-      },
-      work,
-      reviews: read.reviews,
-    })
+    let engine: WorkflowEngine
+    let offers: readonly ActionOffer[]
+    try {
+      engine = buildEngine(policy.definition, read.item.kind)
+      offers = engine.discover({
+        item: read.item,
+        actor,
+        change: {
+          branch: located.branch,
+          baseCommit: base.tip,
+          headCommit: located.commit,
+          paths: diff.paths,
+          codePaths: diff.codePaths,
+        },
+        work,
+        reviews: read.reviews,
+      })
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      const failedPolicy: PolicyLoadResult = {
+        status: "load-error",
+        source: policy.source,
+        commit: policy.commit,
+        preview: policy.preview,
+        reason: `Failed while evaluating ${policy.source}: ${message}`,
+        projectCodeAttempted: policy.projectCodeAttempted,
+        projectCodeExecuted: policy.projectCodeExecuted,
+        projectCodeState: policy.status === "loaded" ? "attempted-failed" : "not-attempted",
+        unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
+      }
+      const payload = {
+        ok: false,
+        refused: true,
+        command: "actions",
+        item: id,
+        actor,
+        policy: formatPolicyJson(failedPolicy),
+        reasons: [failedPolicy.reason],
+      }
+      return {
+        code: 1,
+        out: emit(
+          payload,
+          () =>
+            `Refused (${failedPolicy.status}): ${failedPolicy.reason}\n${formatProjectCodeLine(failedPolicy)}\nUnavailable live judgments: ${failedPolicy.unavailableJudgments.join(", ")}`,
+        ),
+      }
+    }
     const payload = {
       item: read.item.id,
       stage: read.item.stage,
@@ -364,15 +451,7 @@ export async function runCli(
         paths: diff.paths,
         codePaths: diff.codePaths,
       },
-      policy: {
-        status: policy.status,
-        design: policy.design,
-        source: policy.source,
-        commit: policy.commit,
-        preview: policy.preview,
-        authoritative: !policy.preview,
-        importedFiles: policy.importedFiles,
-      },
+      policy: formatPolicyJson(policy),
       engine: {
         design: engine.design,
         name: engine.name,
@@ -394,7 +473,10 @@ export async function runCli(
     }
     if (values.preview || values["preview-ref"] || values["preview-worktree"]) {
       const msg = "Refused: --preview is read-only. Authoritative actions always run the accepted base policy."
-      return { code: 1, out: emit({ refused: true, reasons: [msg] }, () => msg) }
+      return {
+        code: 1,
+        out: emit({ ok: false, refused: true, command: "act", item: id, action, actor, reasons: [msg] }, () => msg),
+      }
     }
     const policy = await loadPolicy({
       dir,
@@ -405,10 +487,19 @@ export async function runCli(
       noCode: values["no-code"],
     })
     if (policy.status !== "loaded" && policy.status !== "default") {
-      const payload = { refused: true, item: id, action, policy, reasons: [policy.reason] }
+      const payload = {
+        ok: false,
+        refused: true,
+        command: "act",
+        item: id,
+        action,
+        actor,
+        policy: formatPolicyJson(policy),
+        reasons: [policy.reason],
+      }
       return {
         code: 1,
-        out: emit(payload, () => `Refused (${policy.status}): ${policy.reason}`),
+        out: emit(payload, () => `Refused (${policy.status}): ${policy.reason}\n${formatProjectCodeLine(policy)}`),
       }
     }
 
@@ -416,7 +507,10 @@ export async function runCli(
     const read = readItemAt(dir, located.commit, id)
     if (!read) {
       const msg = `Item ${id} not found at ${located.ref}.`
-      return { code: 1, out: emit({ refused: true, reasons: [msg] }, () => msg) }
+      return {
+        code: 1,
+        out: emit({ ok: false, refused: true, command: "act", item: id, action, actor, reasons: [msg] }, () => msg),
+      }
     }
 
     const input = parseInput(values.input, values["input-file"])
@@ -445,15 +539,11 @@ export async function runCli(
       const payload = {
         ok: false,
         refused: true,
+        command: "act",
         item: id,
         action,
         actor,
-        policy: {
-          design: policy.design,
-          source: policy.source,
-          commit: policy.commit,
-          importedFiles: policy.importedFiles,
-        },
+        policy: formatPolicyJson(policy),
         reasons: result.reasons,
       }
       return {
@@ -488,6 +578,7 @@ export async function runCli(
 
     const payload = {
       ok: true,
+      command: "act",
       item: id,
       action,
       actor,
@@ -495,12 +586,7 @@ export async function runCli(
       toStage: result.nextStage,
       commit: commitSha,
       writtenFiles: Object.keys(filesToWrite),
-      policy: {
-        design: policy.design,
-        source: policy.source,
-        commit: policy.commit,
-        importedFiles: policy.importedFiles,
-      },
+      policy: formatPolicyJson(policy),
     }
     return {
       code: 0,
