@@ -65,3 +65,9 @@ Built the thin paired slice comparing the programmable-workflow design (`@atelie
 ### Still Simulated
 
 Documented in `ts/trials/u3i8/comparison.md`: local bare Git remote instead of GitHub PRs/branch protection/CI; explicit `--actor` flags instead of forge/harness-authenticated identity; local `--no-ff` merge instead of forge merge API; CLI-only surface without Desk UI or Kiln/ADE integration; disposable trial YAML repos separate from live v3 records.
+
+### Responses
+
+- 1-goo8.1: fixed in 4500b15dee88c25024afcb0637f768d28404acba
+- 1-goo8.2: fixed in 4500b15dee88c25024afcb0637f768d28404acba
+- 1-goo8.3: fixed in 4500b15dee88c25024afcb0637f768d28404acba
