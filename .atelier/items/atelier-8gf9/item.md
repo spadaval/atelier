@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8gf9
 title: Make the workflow trial prove refusals and report when project code ran
-status: in_review
+status: approved
 mission: atelier-ghx8
 labels: []
 priority: medium
