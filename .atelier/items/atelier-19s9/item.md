@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-19s9
 title: Compare engineering handoffs on the rewrite and a grouped delivery
-status: changes_requested
+status: in_review
 mission: atelier-ghx8
 labels: []
 priority: medium
@@ -43,19 +43,25 @@ Built the paired engineering-handoff, rewrite-replay, and grouped-delivery trial
   - Extended `ChangeContext` in `ts/trials/public/workflow.ts`, `postReviewDiff` in `ts/trials/runtime/git.ts`, and `buildChangeContext` in `ts/trials/cli/main.ts` to compute `reviewedCommit`, `reviewedCommitIsAncestor`, `pathsSinceReview`, and `codePathsSinceReview`.
   - Updated `approved-review-fresh` in both `ts/trials/public/engineering.ts` and `ts/trials/engines/fixed.ts` to reject merges whenever `latestReview.commit !== item.reviewedCommit`, `reviewedCommit` is not an ancestor of branch head, or any non-`.atelier/` code path changed after `reviewedCommit`, while allowing `.atelier/`-only commits and unlocking `submit` from stale `approved` so implementers can re-submit for re-review.
 - **Shared trial runtime & fixture additions** (leaving `ts/trials/engines/programmable.ts` untouched at 159 lines):
-  - `ts/trials/public/workflow.ts` & `ts/trials/runtime/records.ts`: widened `requiredFor` to `string | readonly string[]`, added pure `blobHash(path)` to `ChangeContext`, and added `relatedItems` to `ActionPatch`.
-  - `ts/trials/runtime/git.ts` & `ts/trials/cli/main.ts`: added diverged local/remote branch detection with explicit winner + recovery refusal on `act`, `--squash` support on `act <id> merge`, and `relatedItems` patch application.
+  - `ts/trials/public/workflow.ts` & `ts/trials/runtime/records.ts`: widened `requiredFor` to `string | readonly string[]`; added reviewed-content snapshot fields (`mergeBaseCommit`, `codeBlobs`, `codePatch`), separated candidate `blobHash(path)` from accepted-base `acceptedBaseBlobHash(path)` (`acceptedBaseRef`, `acceptedBaseCommit`) on `ChangeContext`; added `baseCommit`, `codeBlobs`, and `patchFile` to `ReviewAssessment`; widened `SidecarWrite.content` for `.patch` sidecars; added `relatedItems` to `ActionPatch`.
+  - `ts/trials/runtime/git.ts` & `ts/trials/cli/main.ts`: added `reviewedCodeSnapshot`, diverged-branch detection with explicit winner + recovery refusal on `act`, already-merged-branch handling in `resolveItemRef`/`ensureBranchForWrite`, `--squash` support on `act <id> merge`, `relatedItems` patch application, and `acceptedBaseBlobHash` (pinned to `--at` revision for historical reads). Integrated `origin/master` (`atelier-8gf9` / `f00e20360`) preserving all `atelier-8gf9` reporting, preview-deletion, and code-execution tracking behavior.
   - `ts/trials/runner/git-fixture.ts`: added `enableProtectedBaseHook()` (simulated local `hooks/pre-receive` rejecting direct unmerged pushes to `master` and force-pushes to claimed branches), `deleteRemoteBranch()`, and `clone(name, { noLocal: true })` so fresh post-squash clones only transfer reachable Git objects.
-- **Consuming examples & paired trial drivers**:
+- **Consuming examples & paired trial drivers (including round-1 fixes for `1-3wr3`)**:
   - `ts/trials/19s9/examples/rules/blockers.ts`, `{programmable,fixed}-{derived,naive-siblings}.ts`, and `programmable-grouped-delivery.ts` (all 5 pass external strict `tsc --noEmit` against public imports only).
-  - `ts/trials/19s9/bug-fix.ts`: bug record + failing (`exit=1`) then passing (`exit=0`) `bun test test/window.test.ts` + squash merge + branch deletion + Git-only fresh `--no-local` clone recovery (honestly recording that the un-squashed `reviewedCommit` object is unreachable once the branch is deleted without a forge PR ref).
-  - `ts/trials/19s9/rewrite-replay.ts`: replays `atelier-lbf7` events (`e7cb6b359` `gz5j` split, `7189a9321` `svrd` round-cap ruling creating `lg09`, `98f355815`/`ca009d5db`/`aa93f1f6e` `k2if` prerequisite splits + post-cutover follow-up `zmho`) across `explicit-unbatched`, `explicit-batched`, `derived-links`, and `naive-siblings` on both engines.
-  - `ts/trials/19s9/delivery.ts`: competing claims from disconnected clones (winner + explicit recovery rule), stale-approval refusal + rewritten-history refusal + requested revision + squash recovery of all 3 rounds, and grouped delivery with distinct results (`item-compiler` done, `item-runtime` partial) + post-delivery asset drift detection (`programmable` expresses `deliver` and `reverify` in `atelier.ts`; `fixed` refuses both as unknown actions and requires extra manual steps).
-  - `ts/trials/19s9/run.ts`, `ts/trials/19s9/19s9.test.ts`, and `ts/trials/19s9/comparison.md` (full metrics, manual steps, repeatable failure commands, and simulated branch protection vs actual forge coverage table).
+  - `ts/trials/19s9/bug-fix.ts` (`1-3wr3.1`): bug record + failing (`exit=1`) then passing (`exit=0`) `bun test test/window.test.ts` + squash merge + branch deletion + Git-only fresh `--no-local` clone verification proving the persisted review `baseCommit`, `.patch` sidecar, and `codeBlobs` match the landed squash tree byte-for-byte and reconstruct the reviewed blob OIDs via `git apply` (plus negative tests proving missing or tampered reviewed content fails verification).
+  - `ts/trials/19s9/rewrite-replay.ts` (`1-3wr3.4`): replays `atelier-lbf7` events (`e7cb6b359`, `7189a9321`, `98f355815`, `ca009d5db`, `aa93f1f6e`) across `explicit-unbatched`, `explicit-batched`, `derived-links`, and `naive-siblings` on both engines, checking refusal reasons and verifying all reported protected-base merges (`19` vs `12`: `10`/`3` coordination + `9` common landings) and replay record writes (`20` vs `16`/`15`/`18`) directly against Git history while labeling modeled human interruptions as scripted estimates.
+  - `ts/trials/19s9/delivery.ts` (`1-3wr3.2`, `1-3wr3.3`): competing claims with specific refusal checks; stale-approval refusal + rewritten-history refusal + 3-round revision loop with post-squash reviewed-content verification; grouped delivery contrasting programmable `deliver --squash` against the fair batched fixed fallback (both land D1 in 1 squash commit / 1 merge; fixed requires a manual pre-merge `.atelier/` commit without workflow input validation); end-to-end programmable `reverify` (`git: "merge-branch"`, `acceptedBaseBlobHash`, rechecked on `act`) publishing D2 onto `master`, detecting D3 from both a second checkout and an open decision branch holding D2's older asset copy, keeping `--at` historical reads pinned, and reporting unknown freshness when the accepted asset is missing.
+  - `ts/trials/19s9/run.ts`, `ts/trials/19s9/19s9.test.ts`, and `ts/trials/19s9/comparison.md` (proportionate metrics, Git-verified totals vs scripted estimates, fair fixed fallback, and simulated vs untested forge coverage without unverified forge claims).
 
 ### Verification
 
-- `cd ts && bun install --frozen-lockfile && bun run typecheck`: exited 0.
-- `bun ts/trials/19s9/run.ts`: exited 0; 5/5 external `tsc --noEmit` fixtures passed and 16/16 paired design/scenario variants passed.
-- `cd ts && bun test trials/19s9/19s9.test.ts trials/u3i8/u3i8.test.ts packages/cli/test/dogfood.test.ts`: 28 pass, 0 fail (512 assertions).
+- `cd ts && bun run typecheck`: exited 0.
+- `cd ts && bun test trials/u3i8/u3i8.test.ts trials/19s9/19s9.test.ts packages/cli/test/dogfood.test.ts`: 37 pass, 0 fail (1,078 assertions — covers `atelier-8gf9` reporting/preview/refusal suites, all 5 external `tsc --noEmit` fixtures, all 16 `run19s9Trial()` design/scenario variants, negative reviewed-content verification checks, and unknown-freshness checks).
 - `atelier check`: verified clean before submit; production CLI (`ts/packages/*`) and live v3 records outside `atelier-19s9` are untouched.
+
+### Responses
+
+- 1-3wr3.1: fixed in ecf9aee36aa2dccf53a41b1c69ee80c2269ebb9c
+- 1-3wr3.2: fixed in ecf9aee36aa2dccf53a41b1c69ee80c2269ebb9c
+- 1-3wr3.3: fixed in ecf9aee36aa2dccf53a41b1c69ee80c2269ebb9c
+- 1-3wr3.4: fixed in ecf9aee36aa2dccf53a41b1c69ee80c2269ebb9c
