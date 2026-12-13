@@ -66,6 +66,25 @@ revision there. Preserve unsaved work. Distinguish direct and relayed
 answers and the limits of local identity (atelier-kmb9). Count interruptions.
 Use real clients on copies and identify any fixture-only interactions.
 
+## Which revision does a decision cover?
+
+In both trials, a branch that records a decision can still hold an old
+copy of the asset. The first reviews of atelier-19s9 and atelier-ygil
+found that reading that copy made a later accepted change invisible.
+
+- Read the proposed change from the candidate revision under review.
+  Keep the subject revision and rationale with the decision.
+- For a linked asset in Git, evaluate current fitness against the latest
+  fetched accepted base. Read the decision from its own branch. Name
+  the source of each read. A local fetch says nothing about subsequent
+  changes on the remote.
+- Check again at execution. Keep historical inspection pinned to the
+  requested revision. If the owning tool cannot account for a relevant
+  input, report freshness as unknown.
+- In a second checkout, advance the accepted asset while the decision
+  branch stays open. Show what the actor sees, try the action and
+  demonstrate how a new judgment becomes visible to the next actor.
+
 ## After the architecture decision
 
 Keep TypeScript, Effect and Bun. Start with core handling record access,
