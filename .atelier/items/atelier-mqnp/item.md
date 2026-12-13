@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-mqnp
 title: Make the five examples express project policy without nested workflow overrides
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Afaa3da4c-7ad5-4234-9013-5e964355bf80%3Adelegate-task%3A3757d67f-047e-4143-a807-6c819324f7ce
 ready: null
 trivial: null
 caused_by: null
