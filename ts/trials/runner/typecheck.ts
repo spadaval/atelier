@@ -2,7 +2,7 @@
 // completely outside the Atelier source tree, maps ONLY the public SDK imports
 // (`@atelier/workflow`, `@atelier/engineering`, `@atelier/fixed`), and runs
 // strict `tsc --noEmit`.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import type { TypecheckOutcome } from "./contract.ts"
@@ -15,6 +15,13 @@ export function typecheckExternalFixture(spec: {
   readonly name: string
   readonly files: Readonly<Record<string, string>>
 }): TypecheckOutcome {
+  if (!existsSync(TSC_BIN)) {
+    return {
+      fixtureName: spec.name,
+      ok: false,
+      diagnostics: `Missing locked TypeScript compiler at ${TSC_BIN}. From a clean checkout, install locked dependencies first: (cd ts && bun install --frozen-lockfile)`,
+    }
+  }
   const dir = mkdtempSync(join(tmpdir(), "atelier-ext-typecheck-"))
   try {
     for (const [rel, content] of Object.entries(spec.files)) {

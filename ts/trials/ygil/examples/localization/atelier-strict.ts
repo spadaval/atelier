@@ -4,8 +4,9 @@ import { fingerprint, localeReviewer, placeholderParityRule, translation } from 
 
 export default decision({
   kind: "translation",
-  subject: (item, ctx) => translation(item, ctx),
+  subject: (item, ctx) => translation(item, ctx, { source: "accepted-base" }),
   revision: (t) => fingerprint(t.source, t.text),
+  subjectSource: (t) => `${t.readSource} @ ${t.sourceCommit.slice(0, 12)}`,
   decideBy: (_item, t) => localeReviewer(t.locale),
   rules: [placeholderParityRule],
 })

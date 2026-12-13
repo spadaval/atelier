@@ -2,6 +2,7 @@
 // Pure ESNext TypeScript importing only `@atelier/workflow` — zero Node/Bun imports.
 import {
   type ActionDiscoverContext,
+  type DecisionRule,
   type FreshnessAssessment,
   type MergeRule,
   type WorkItem,
@@ -30,19 +31,39 @@ export interface KilnCheckResult {
   readonly makerKitDigest?: string
 }
 
+export type ShipReadSource = "accepted-base" | "candidate"
+
 export interface ShipSnapshot {
   readonly id: string
+  readonly readSource: ShipReadSource
+  readonly sourceCommit: string
   readonly blueprintPath: string
   readonly makerKitPath: string
   readonly blueprintDigest: string
   readonly toolDigest: string
   readonly makerKitDigest: string
+  readonly tracksMakerKit: boolean
   readonly digest: string
   readonly kilnResult?: KilnCheckResult
   readonly openFlags: readonly string[]
 }
 
-export function ship(assetId: string, ctx: ActionDiscoverContext): ShipSnapshot {
+/**
+ * Read a ship asset snapshot. Defaults to `"accepted-base"` (via
+ * `ctx.change.readAcceptedBaseFile`) so linked design-question decisions
+ * evaluate against the current accepted base rather than a stale copy on the
+ * decision branch. Pass `{ source: "candidate" }` (or call `candidateShip`)
+ * for candidate branch certification or explicit historical inspection.
+ */
+export function ship(
+  assetId: string,
+  ctx: ActionDiscoverContext,
+  opts: { readonly source?: ShipReadSource } = {},
+): ShipSnapshot {
+  const readSource: ShipReadSource = opts.source ?? "accepted-base"
+  const reader = readSource === "accepted-base" ? ctx.change.readAcceptedBaseFile : ctx.change.readFile
+  const sourceCommit = readSource === "accepted-base" ? ctx.change.baseCommit : ctx.change.headCommit
+
   const fields = ctx.item.fields ?? {}
   const blueprintPath =
     typeof fields.blueprint === "string" ? fields.blueprint : `src/ships/fleet/${assetId}.ts`
@@ -51,10 +72,10 @@ export function ship(assetId: string, ctx: ActionDiscoverContext): ShipSnapshot 
   const toolPath = "tools/sim-checker/check.ts"
   const resultPath = ".kiln/results/sim-checker/result.json"
 
-  const blueprintText = ctx.change.readFile?.(blueprintPath) ?? ""
-  const toolText = ctx.change.readFile?.(toolPath) ?? ""
-  const makerKitText = ctx.change.readFile?.(makerKitPath) ?? ""
-  const resultRaw = ctx.change.readFile?.(resultPath)
+  const blueprintText = reader?.(blueprintPath) ?? ""
+  const toolText = reader?.(toolPath) ?? ""
+  const makerKitText = reader?.(makerKitPath) ?? ""
+  const resultRaw = reader?.(resultPath)
 
   let kilnResult: KilnCheckResult | undefined
   if (resultRaw) {
@@ -68,8 +89,14 @@ export function ship(assetId: string, ctx: ActionDiscoverContext): ShipSnapshot 
   const blueprintDigest = shortHash(`${blueprintPath}\0${blueprintText}`)
   const toolDigest = shortHash(`${toolPath}\0${toolText}`)
   const makerKitDigest = shortHash(`${makerKitPath}\0${makerKitText}`)
-  // Mirrors Kiln's current computeAssetDigest + sim-checker hash (blueprint + tool, without maker-kit).
-  const digest = `ship-${shortHash(`${blueprintDigest}:${toolDigest}`)}`
+  const tracksMakerKit = kilnResult?.tracksMakerKit === true
+  // Audited checks (`tracksMakerKit: true`) bind the ship's revision contract
+  // to blueprint + sim-checker + maker-kit so subsequent maker-kit edits age
+  // both checks and decisions. Untracked checks (`tracksMakerKit: false`,
+  // reproducing Kiln TSK-79) intentionally omit maker-kit from the digest.
+  const digest = tracksMakerKit
+    ? `ship-${shortHash(`${blueprintDigest}:${toolDigest}:${makerKitDigest}`)}`
+    : `ship-${shortHash(`${blueprintDigest}:${toolDigest}`)}`
 
   const openFlags = Array.isArray(fields.openFlags)
     ? fields.openFlags.filter((f): f is string => typeof f === "string")
@@ -77,21 +104,34 @@ export function ship(assetId: string, ctx: ActionDiscoverContext): ShipSnapshot 
 
   return {
     id: assetId,
+    readSource,
+    sourceCommit,
     blueprintPath,
     makerKitPath,
     blueprintDigest,
     toolDigest,
     makerKitDigest,
+    tracksMakerKit,
     digest,
     ...(kilnResult ? { kilnResult } : {}),
     openFlags,
   }
 }
 
+export function candidateShip(assetId: string, ctx: ActionDiscoverContext): ShipSnapshot {
+  return ship(assetId, ctx, { source: "candidate" })
+}
+
 /**
  * Determine freshness of a ship check or design decision, explicitly naming
- * which system made the determination and surfacing the TSK-79 maker-kit gap
- * as `freshness: "unknown"` when Kiln does not track transitive maker-kit inputs.
+ * which system made the determination:
+ * - Tracked inputs (`blueprint`, `sim-checker`, and `maker-kit` when
+ *   `tracksMakerKit === true`) validate the check's stored digest against live
+ *   bytes and report `freshness: "stale"` (`kiln:sim-checker`) when out of date.
+ * - Untracked maker-kit edits (`tracksMakerKit !== true`, Kiln TSK-79) are
+ *   kept separately marked `freshness: "unknown"` (`atelier:untracked-dependency-check`).
+ * - A recorded decision revision that differs from live `snapshot.digest` is
+ *   `freshness: "stale"` (`kiln:asset-digest`).
  */
 export function assessShipFreshness(
   snapshot: ShipSnapshot,
@@ -104,14 +144,6 @@ export function assessShipFreshness(
       ? fields.recordedMakerKitDigest
       : snapshot.kilnResult?.makerKitDigest
 
-  if (recordedRevision && recordedRevision !== snapshot.digest) {
-    return {
-      status: "stale",
-      reason: `Ship blueprint or sim-checker changed (recorded=${recordedRevision}, live=${snapshot.digest}).`,
-      determinedBy: "kiln:asset-digest",
-    }
-  }
-
   if (snapshot.kilnResult) {
     if (
       snapshot.kilnResult.blueprintDigest !== snapshot.blueprintDigest ||
@@ -123,11 +155,15 @@ export function assessShipFreshness(
         determinedBy: "kiln:sim-checker",
       }
     }
-    if (
-      snapshot.kilnResult.tracksMakerKit === false &&
-      recordedMakerKit &&
-      recordedMakerKit !== snapshot.makerKitDigest
-    ) {
+    if (snapshot.kilnResult.tracksMakerKit === true) {
+      if (!snapshot.kilnResult.makerKitDigest || snapshot.kilnResult.makerKitDigest !== snapshot.makerKitDigest) {
+        return {
+          status: "stale",
+          reason: `Kiln audited sim-checker result is stale: tracked maker kit (${snapshot.makerKitPath}) changed from ${snapshot.kilnResult.makerKitDigest ?? "missing"} to ${snapshot.makerKitDigest}.`,
+          determinedBy: "kiln:sim-checker",
+        }
+      }
+    } else if (recordedMakerKit && recordedMakerKit !== snapshot.makerKitDigest) {
       return {
         status: "unknown",
         reason: `Upstream maker kit (${snapshot.makerKitPath}) changed from ${recordedMakerKit} to ${snapshot.makerKitDigest}, which Kiln sim-checker does not track (TSK-79).`,
@@ -142,6 +178,14 @@ export function assessShipFreshness(
     }
   }
 
+  if (recordedRevision && recordedRevision !== snapshot.digest) {
+    return {
+      status: "stale",
+      reason: `Ship revision changed (recorded=${recordedRevision}, live=${snapshot.digest}).`,
+      determinedBy: "kiln:asset-digest",
+    }
+  }
+
   if (!recordedRevision) {
     return {
       status: "stale",
@@ -152,9 +196,34 @@ export function assessShipFreshness(
 
   return {
     status: "fresh",
-    reason: `Matches ship digest ${snapshot.digest} and latest sim-checker run.`,
+    reason: snapshot.tracksMakerKit
+      ? `Matches audited ship digest ${snapshot.digest} (including tracked maker kit) and latest sim-checker run.`
+      : `Matches ship digest ${snapshot.digest} and latest sim-checker run.`,
     determinedBy: "kiln:asset-digest",
   }
+}
+
+/**
+ * Strict decision rule: refuse recording a new design-owner decision while the
+ * underlying Kiln sim-checker result is missing, failed, stale (including
+ * tracked maker-kit edits), or has unknown freshness (untracked TSK-79 edits).
+ */
+export const simCheckerFreshRule: DecisionRule<ShipSnapshot> = {
+  id: "sim-checker-fresh",
+  description: "Strict policy requires a passing, up-to-date Kiln sim-checker result matching live inputs.",
+  check: (ctx) => {
+    const snap = ctx.subject
+    if (!snap.kilnResult) return ["Kiln sim-checker result is missing (.kiln/results/sim-checker/result.json)."]
+    if (!snap.kilnResult.passed) return ["Kiln sim-checker reported passed=false."]
+    const checkFreshness = assessShipFreshness(snap, snap.digest, ctx.item)
+    if (checkFreshness.status === "stale") {
+      return [`stale check (${checkFreshness.determinedBy}): ${checkFreshness.reason}`]
+    }
+    if (checkFreshness.status === "unknown") {
+      return [`unknown freshness (${checkFreshness.determinedBy}): ${checkFreshness.reason}`]
+    }
+    return []
+  },
 }
 
 /** Build a Kiln ADE deep link matching Kiln's `packages/ade/src/ade-url.ts` schema. */
@@ -189,7 +258,7 @@ export function shipStagesWorkflow(opts: { readonly strictFreshness?: boolean } 
   const strictFreshness = Boolean(opts.strictFreshness)
 
   const checkSimFresh = (ctx: ActionDiscoverContext): readonly string[] => {
-    const snap = ship(ctx.item.id, ctx)
+    const snap = candidateShip(ctx.item.id, ctx)
     if (!snap.kilnResult) return ["Kiln sim-checker result is missing (.kiln/results/sim-checker/result.json)."]
     if (!snap.kilnResult.passed) return ["Kiln sim-checker reported passed=false."]
     const freshness = assessShipFreshness(snap, snap.digest, ctx.item)
@@ -235,7 +304,7 @@ export function shipStagesWorkflow(opts: { readonly strictFreshness?: boolean } 
           },
         ],
         apply: (ctx) => {
-          const snap = ship(ctx.item.id, ctx)
+          const snap = candidateShip(ctx.item.id, ctx)
           return {
             item: {
               stage: "systems",
@@ -307,7 +376,7 @@ export function shipStagesWorkflow(opts: { readonly strictFreshness?: boolean } 
             description: "Certification must target the live ship digest and include rationale.",
             scope: "execute",
             check: (ctx) => {
-              const snap = ship(ctx.item.id, ctx)
+              const snap = candidateShip(ctx.item.id, ctx)
               const errs: string[] = []
               if (ctx.input.digest !== snap.digest) {
                 errs.push(`stale certification: input digest ${String(ctx.input.digest ?? "missing")} !== live ${snap.digest}.`)
@@ -320,7 +389,7 @@ export function shipStagesWorkflow(opts: { readonly strictFreshness?: boolean } 
           },
         ],
         apply: (ctx) => {
-          const snap = ship(ctx.item.id, ctx)
+          const snap = candidateShip(ctx.item.id, ctx)
           const sidecarPath = `.atelier/items/${ctx.item.id}/certifications/${snap.digest}.yaml`
           return {
             item: {

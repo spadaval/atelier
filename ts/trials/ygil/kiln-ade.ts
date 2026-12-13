@@ -97,10 +97,13 @@ export function buildSimCheckerResult(spec: {
   readonly passed?: boolean
   readonly tracksMakerKit?: boolean
 }): DisposableKilnCheckRecord {
+  const tracksMakerKit = spec.tracksMakerKit ?? false
   const blueprintDigest = shortHash(`${spec.blueprintPath}\0${spec.blueprintText}`)
   const toolDigest = shortHash(`tools/sim-checker/check.ts\0${spec.toolText}`)
   const makerKitDigest = shortHash(`${spec.makerKitPath}\0${spec.makerKitText}`)
-  const shipDigest = `ship-${shortHash(`${blueprintDigest}:${toolDigest}`)}`
+  const shipDigest = tracksMakerKit
+    ? `ship-${shortHash(`${blueprintDigest}:${toolDigest}:${makerKitDigest}`)}`
+    : `ship-${shortHash(`${blueprintDigest}:${toolDigest}`)}`
   return {
     check: "sim-checker",
     target: spec.target,
@@ -108,7 +111,7 @@ export function buildSimCheckerResult(spec: {
     blueprintPath: spec.blueprintPath,
     blueprintDigest,
     toolDigest,
-    tracksMakerKit: spec.tracksMakerKit ?? false,
+    tracksMakerKit,
     makerKitDigest,
     shipDigest,
     ranAt: new Date().toISOString(),
@@ -295,6 +298,13 @@ export const SANITIZED_MAKER_KIT_V2 = `// Sanitized disposable fixture: maker-ki
 export const ironvaneKit = {
   exchangerEffectiveness: 0.72,
   nominalCoolantTempK: 368,
+}
+`
+
+export const SANITIZED_MAKER_KIT_V3 = `// Sanitized disposable fixture: subsequent maker-kit edit after audit repair (tracked when tracksMakerKit=true).
+export const ironvaneKit = {
+  exchangerEffectiveness: 0.68,
+  nominalCoolantTempK: 374,
 }
 `
 

@@ -8,6 +8,8 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
+import { Effect } from "effect"
+import { Git, bodyOf, checkGoAhead } from "../../packages/core/src/index.ts"
 import { Fixture } from "../../packages/core/test/fixture.ts"
 import { FakeGitHub } from "../../packages/delivery/test/fake-forge.ts"
 import { parseConfig } from "../../packages/desk/src/config.ts"
@@ -90,6 +92,20 @@ export interface RespondResult {
   readonly message: string
 }
 
+export interface RecoveredPlanAuthorization {
+  readonly ok: boolean
+  readonly planId: string
+  readonly branchTip: string | null
+  readonly authorizedCommit: string | null
+  readonly authorizedBy: string | null
+  readonly relayedBy: string | null
+  readonly authorizedAt: string | null
+  readonly direction: string | null
+  readonly validCount: number
+  readonly invalidLines: readonly string[]
+  readonly error?: string
+}
+
 export interface AgentRecoveryReport {
   readonly checkoutUsed: string
   readonly adeStoreAccessible: false
@@ -109,9 +125,16 @@ export interface AgentRecoveryReport {
     readonly planAuthorization: {
       readonly planId: string
       readonly authorizedCommit: string
+      readonly authorizedBy: string
+      readonly relayedBy: string | null
+      readonly authorizedAt: string
       readonly direction: string
       readonly branchTip: string
+      readonly matchesSubmittedTarget: boolean
     }
+  }
+  readonly negativeRecoveryChecks: {
+    readonly missingAuthorizationRejected: boolean
   }
   readonly invisibleWithoutAde: readonly string[]
   readonly uncertainties: {
@@ -145,7 +168,109 @@ export interface AttentionTrialOutcome {
   readonly agentRecoveryWithoutAde: AgentRecoveryReport
   readonly clientClassification: {
     readonly realClientsOnCopies: readonly string[]
+    readonly simulatedAde: readonly string[]
     readonly fixtureOnlyInteractions: readonly string[]
+  }
+}
+
+/**
+ * Independently recover a plan's authorization strictly from a Git clone's
+ * records using `@atelier/core`'s `checkGoAhead` parser/verifier. Takes zero
+ * inbox, Desk, or ADE client state so retained client objects cannot
+ * manufacture a recovered commit or attribution.
+ */
+export async function recoverPlanAuthorizationFromClone(
+  cloneDir: string,
+  planId: string,
+  ref = `refs/remotes/origin/${planId}`,
+): Promise<RecoveredPlanAuthorization> {
+  let branchTip: string
+  try {
+    branchTip = gitText(cloneDir, ["rev-parse", "--verify", `${ref}^{commit}`])
+  } catch (err) {
+    return {
+      ok: false,
+      planId,
+      branchTip: null,
+      authorizedCommit: null,
+      authorizedBy: null,
+      relayedBy: null,
+      authorizedAt: null,
+      direction: null,
+      validCount: 0,
+      invalidLines: [],
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+
+  const missionPath = `.atelier/missions/${planId}/mission.md`
+  const missionMd = readFileAt(cloneDir, branchTip, missionPath)
+  if (!missionMd) {
+    return {
+      ok: false,
+      planId,
+      branchTip,
+      authorizedCommit: null,
+      authorizedBy: null,
+      relayedBy: null,
+      authorizedAt: null,
+      direction: null,
+      validCount: 0,
+      invalidLines: [],
+      error: `${missionPath} not found at ${branchTip}`,
+    }
+  }
+
+  let body: string
+  try {
+    body = bodyOf(missionMd)
+  } catch (err) {
+    return {
+      ok: false,
+      planId,
+      branchTip,
+      authorizedCommit: null,
+      authorizedBy: null,
+      relayedBy: null,
+      authorizedAt: null,
+      direction: null,
+      validCount: 0,
+      invalidLines: [],
+      error: err instanceof Error ? err.message : String(err),
+    }
+  }
+
+  const check = await Effect.runPromise(checkGoAhead(new Git(cloneDir), missionPath, body))
+  if (check.invalid.length > 0 || !check.covering) {
+    return {
+      ok: false,
+      planId,
+      branchTip,
+      authorizedCommit: null,
+      authorizedBy: null,
+      relayedBy: null,
+      authorizedAt: null,
+      direction: null,
+      validCount: check.given,
+      invalidLines: check.invalid,
+      error:
+        check.invalid.length > 0
+          ? `invalid go-ahead line(s): ${check.invalid.join("; ")}`
+          : `no covering go-ahead found in ${missionPath} at ${branchTip.slice(0, 12)}`,
+    }
+  }
+
+  return {
+    ok: true,
+    planId,
+    branchTip,
+    authorizedCommit: check.covering.commit,
+    authorizedBy: check.covering.from,
+    relayedBy: check.covering.relayedBy,
+    authorizedAt: check.covering.at,
+    direction: check.covering.direction,
+    validCount: check.given,
+    invalidLines: [],
   }
 }
 
@@ -374,7 +499,7 @@ export async function runAttentionTrial(cli: CompiledTrialCli): Promise<Attentio
           freshness: lance.freshness,
           determinedBy: lance.determinedBy,
         },
-        writeTarget: `atelier-trial CLI (branch lance-cooling:.atelier/items/lance-cooling.yaml + decisions sidecar) & disposable ADE store`,
+        writeTarget: `atelier-trial CLI (branch lance-cooling:.atelier/items/lance-cooling.yaml + decisions sidecar) & simulated ADE store (ade-store.json)`,
         adeLink: lance.adeLink,
         ...(ade.drafts["lance-cooling"] ? { unsavedDraft: ade.drafts["lance-cooling"] } : {}),
         uncommittedPins: lancePins,
@@ -627,7 +752,8 @@ export async function runAttentionTrial(cli: CompiledTrialCli): Promise<Attentio
       }),
     })
 
-    // Step 4: RACE! While the human's draft is open, an agent edits Lance AND another agent edits plan t-p9!
+    // Step 4: RACE! While the human's draft is open, an agent delivers Lance V2 to master
+    // (the accepted base, separate from the lance-cooling decision branch!) AND another agent edits plan t-p9!
     const simV2 = buildSimCheckerResult({
       target: "lance",
       blueprintPath: "src/ships/fleet/lance.ts",
@@ -638,16 +764,16 @@ export async function runAttentionTrial(cli: CompiledTrialCli): Promise<Attentio
       passed: true,
       tracksMakerKit: false,
     })
-    agentDrydock.gitText("checkout", "-q", "-b", "lance-cooling", "origin/master")
+    agentDrydock.gitText("checkout", "-q", "master")
     agentDrydock.commit(
       {
         "src/ships/fleet/lance.ts": SANITIZED_LANCE_BLUEPRINT_V2,
         ".kiln/results/sim-checker/result.json": `${JSON.stringify(simV2, null, 2)}\n`,
       },
-      "Agent shipwright adds CV-204 bypass valve and raises radiator margin to 58 kW",
+      "Agent shipwright delivers CV-204 bypass valve and 58 kW radiator margin to master",
     )
-    const pushedAgentLance = agentDrydock.push("lance-cooling")
-    if (!pushedAgentLance.ok) throw new Error(`agent lance push failed: ${pushedAgentLance.stderr}`)
+    const pushedAgentLance = agentDrydock.push("master")
+    if (!pushedAgentLance.ok) throw new Error(`agent lance push to master failed: ${pushedAgentLance.stderr}`)
 
     // Meanwhile an agent also updates plan t-p9 on its remote branch!
     const otherPlanClone = mkdtempSync(join(recoveryRoot, "plan-agent-"))
@@ -813,19 +939,23 @@ export async function runAttentionTrial(cli: CompiledTrialCli): Promise<Attentio
     const freshPlanDir = join(recoveryRoot, "fresh-plan")
     gitText(recoveryRoot, ["clone", "-q", fakeGh.bare, freshPlanDir])
     gitText(freshPlanDir, ["fetch", "-q", "origin", "t-p9"])
-    const freshPlanTip = gitText(freshPlanDir, ["rev-parse", "refs/remotes/origin/t-p9"])
-    const missionMd = readFileAt(freshPlanDir, freshPlanTip, ".atelier/missions/t-p9/mission.md") ?? ""
-    const dirLine =
-      missionMd
-        .split("\n")
-        .find((l) => l.includes("Reviewed revised t-p9 notes"))
-    if (!dirLine) {
-      throw new Error(`Expected authorized direction line in fresh clone mission.md, got:\n${missionMd}`)
+    // Derive commit, attribution, and direction strictly from the fresh clone via `@atelier/core`'s `checkGoAhead`.
+    const recoveredPlan = await recoverPlanAuthorizationFromClone(freshPlanDir, "t-p9")
+    if (!recoveredPlan.ok || !recoveredPlan.authorizedCommit || !recoveredPlan.branchTip) {
+      throw new Error(`Independent plan recovery from fresh clone failed: ${recoveredPlan.error ?? "unknown error"}`)
+    }
+    // Negative check on the pre-authorization commit in the same fresh clone: must NOT report recovered!
+    const preAuthRecovery = await recoverPlanAuthorizationFromClone(freshPlanDir, "t-p9", planCommitV1)
+    const matchesSubmittedTarget = recoveredPlan.authorizedCommit === freshPlan.versionJudging.commit
+    if (!matchesSubmittedTarget) {
+      throw new Error(
+        `Independently recovered authorizedCommit ${recoveredPlan.authorizedCommit} !== submitted target ${freshPlan.versionJudging.commit}`,
+      )
     }
     const channelsRecorded = decisions.map((d) => String(d.channel ?? "unknown"))
 
     const agentRecoveryWithoutAde: AgentRecoveryReport = {
-      checkoutUsed: "fresh Git clone (no .kiln/ade-store.json, --no-code)",
+      checkoutUsed: "fresh Git clone (no .kiln/ade-store.json, --no-code, core checkGoAhead)",
       adeStoreAccessible: false,
       recovered: {
         lanceQuestion: {
@@ -841,14 +971,21 @@ export async function runAttentionTrial(cli: CompiledTrialCli): Promise<Attentio
           channelsRecorded,
         },
         planAuthorization: {
-          planId: "t-p9",
-          authorizedCommit: freshPlan.versionJudging.commit,
-          direction: dirLine.trim(),
-          branchTip: freshPlanTip,
+          planId: recoveredPlan.planId,
+          authorizedCommit: recoveredPlan.authorizedCommit,
+          authorizedBy: recoveredPlan.authorizedBy!,
+          relayedBy: recoveredPlan.relayedBy,
+          authorizedAt: recoveredPlan.authorizedAt!,
+          direction: recoveredPlan.direction!,
+          branchTip: recoveredPlan.branchTip,
+          matchesSubmittedTarget,
         },
       },
+      negativeRecoveryChecks: {
+        missingAuthorizationRejected: !preAuthRecovery.ok && preAuthRecovery.authorizedCommit === null,
+      },
       invisibleWithoutAde: [
-        `Uncommitted ADE draft pin (${movedPinRes.pin.pinId} at [${movedPinRes.pin.coords.join(", ")}]: "${movedPinRes.pin.note}") lives only in local ade-store.json, never in Git.`,
+        `Uncommitted ADE draft pin (${movedPinRes.pin.pinId} at [${movedPinRes.pin.coords.join(", ")}]: "${movedPinRes.pin.note}") lives only in simulated local ade-store.json, never in Git.`,
         "Rendered 3D viewport camera pose and visual appearance seen in ADE are not stored in Git.",
         "Any unsaved browser draft text sitting in ADE/inbox before conflict resolution is invisible in Git.",
       ],
@@ -858,7 +995,7 @@ export async function runAttentionTrial(cli: CompiledTrialCli): Promise<Attentio
           "Relayed decision round 2 explicitly records channel=relayed and relayedBy=agent:lead, so an independent reader knows trust depends on the relaying agent rather than direct human proof.",
         ],
         evidence: [
-          "Git preserves the ship digest, ADE deep link, and text rationale, but NOT the rendered 3D frame or uncaptured visual geometry inspected in ADE.",
+          "Git preserves the ship digest, ADE deep link, and text rationale, but NOT the rendered 3D viewport or uncaptured visual geometry inspected in ADE.",
           "If an untracked upstream input (e.g. maker-kit under Kiln TSK-79) changes without invalidating Kiln's blueprint+tool digest, freshness is uncertain (`unknown`) unless transitive inputs are hashed.",
         ],
         updateConflicts: [
@@ -894,10 +1031,12 @@ export async function runAttentionTrial(cli: CompiledTrialCli): Promise<Attentio
         realClientsOnCopies: [
           "Real Atelier Desk server (`ts/packages/desk/src/server.ts`) handling `/api/repos/.../missions/t-p9` and `POST /api/action` (authorize + stale-commit refusal) against a disposable v3 Git copy and bare forge.",
           "Real standalone compiled `atelier-trial` CLI binary running outside the source tree against disposable multi-checkout Drydock Git repositories.",
-          "Real local HTTP Trial Inbox (`Bun.serve` on ephemeral loopback port) exercising `GET /api/inbox`, `GET /ade/open`, `POST /api/ade/pin`, `POST /api/draft`, and `POST /api/respond` with write-target revision rechecks.",
+          "Local HTTP Trial Inbox coordinator (`Bun.serve` on ephemeral loopback port) serving `GET /api/inbox`, `POST /api/draft`, and `POST /api/respond` with live write-target revision rechecks against Desk and `atelier-trial` (excluding the simulated ADE routes below).",
+        ],
+        simulatedAde: [
+          "Simulated Kiln ADE link router & local store (`GET /ade/open`, `POST /api/ade/pin`, `DisposableAdeStore` in `ade-store.json` outside Git) — NOT the real Kiln ADE app, 3D WebGL viewport, or SQLite store; mirrors only Kiln's `ade-url.ts` URL schema.",
         ],
         fixtureOnlyInteractions: [
-          "Kiln ADE 3D browser viewport & WebGL canvas are not launched; `GET /ade/open` and `DisposableAdeStore` (`ade-store.json`) stand in for Kiln ADE's local SQLite/anchor store and browser deep-link router (using Kiln's real `ade-url.ts` schema).",
           "FakeGitHub over a local bare remote stands in for GitHub PR API and remote branch protection.",
           "Sanitized Lance blueprint/maker-kit/sim-checker files stand in for private Drydock experience assets.",
         ],

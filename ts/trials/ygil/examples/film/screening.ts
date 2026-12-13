@@ -84,6 +84,24 @@ export function shotWorkflow(opts: { readonly requireQcPass?: boolean } = {}): W
         by: roleCheck("artist"),
         requires: [
           {
+            id: "take-number-unique",
+            description: "Explicit `takeNumber` must be a positive integer not already used on this shot.",
+            scope: "execute",
+            check: (ctx) => {
+              const raw = ctx.input.takeNumber
+              if (raw === undefined) return []
+              if (typeof raw !== "number" || !Number.isInteger(raw) || raw <= 0) {
+                return [`takeNumber must be a positive integer, got ${JSON.stringify(raw)}.`]
+              }
+              if (takesOf(ctx).some((t) => t.takeNumber === raw)) {
+                return [
+                  `take ${raw} already exists on shot ${ctx.item.id}; take numbers are immutable and cannot be reused.`,
+                ]
+              }
+              return []
+            },
+          },
+          {
             id: "take-metadata",
             description: "Take requires `mediaUri` (non-repo studio URI), `mediaDigest`, and `notes`.",
             scope: "execute",
@@ -105,10 +123,11 @@ export function shotWorkflow(opts: { readonly requireQcPass?: boolean } = {}): W
         ],
         apply: (ctx) => {
           const prior = takesOf(ctx)
+          const maxExisting = prior.reduce((m, t) => Math.max(m, t.takeNumber), 0)
           const takeNumber =
             typeof ctx.input.takeNumber === "number" && Number.isInteger(ctx.input.takeNumber)
               ? ctx.input.takeNumber
-              : prior.length + 1
+              : maxExisting + 1
           const id = `take-${String(takeNumber).padStart(3, "0")}`
           const file = `.atelier/items/${ctx.item.id}/takes/${id}.yaml`
           const qcRaw = ctx.input.qcStatus
@@ -167,6 +186,7 @@ export function shotWorkflow(opts: { readonly requireQcPass?: boolean } = {}): W
             shotId: ctx.item.id,
             selectedTakeNumber: chosen.takeNumber,
             selectedTakeId: chosen.id,
+            takeFile: chosen.file,
             mediaUri: chosen.mediaUri,
             mediaDigest: chosen.mediaDigest,
             comparedTakes: allTakeNumbers,

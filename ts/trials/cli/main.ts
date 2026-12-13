@@ -370,16 +370,21 @@ export async function runCli(
       }
       throw err
     }
+    const acceptedBaseCommit = values.at ? located.commit : base.tip
+    const acceptedBaseSource = values.at
+      ? `historical-revision:${located.ref}@${located.commit}`
+      : `accepted-base:${base.ref}@${base.tip}`
     const offers = engine.discover({
       item: read.item,
       actor,
       change: {
         branch: located.branch,
-        baseCommit: base.tip,
+        baseCommit: acceptedBaseCommit,
         headCommit: located.commit,
         paths: diff.paths,
         codePaths: diff.codePaths,
         readFile: (repoPath) => readFileAt(dir, located.commit, repoPath),
+        readAcceptedBaseFile: (repoPath) => readFileAt(dir, acceptedBaseCommit, repoPath),
       },
       work,
       reviews: read.reviews,
@@ -389,9 +394,14 @@ export async function runCli(
       stage: read.item.stage,
       actor,
       located,
+      readSources: {
+        decisionRecord: `${located.ref}@${located.commit}`,
+        candidateFiles: `${located.ref}@${located.commit}`,
+        acceptedBaseFiles: acceptedBaseSource,
+      },
       change: {
         branch: located.branch,
-        baseCommit: base.tip,
+        baseCommit: acceptedBaseCommit,
         headCommit: located.commit,
         paths: diff.paths,
         codePaths: diff.codePaths,
@@ -485,6 +495,7 @@ export async function runCli(
           paths: diff.paths,
           codePaths: diff.codePaths,
           readFile: (repoPath) => readFileAt(dir, located.commit, repoPath),
+          readAcceptedBaseFile: (repoPath) => readFileAt(dir, base.tip, repoPath),
         },
         work,
         reviews: read.reviews,

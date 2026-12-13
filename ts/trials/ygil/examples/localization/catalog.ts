@@ -2,15 +2,24 @@
 // (inspired by Weblate translation states).
 import type { ActionDiscoverContext, DecisionRule, ReviewRule, WorkItem } from "@atelier/workflow"
 
+export type CatalogReadSource = "accepted-base" | "candidate"
+
 export interface TranslationSubject {
   readonly key: string
   readonly locale: string
   readonly source: string
   readonly text: string
+  readonly readSource: CatalogReadSource
+  readonly sourceCommit: string
 }
 
-function readJsonMap(ctx: ActionDiscoverContext, repoPath: string): Readonly<Record<string, string>> {
-  const raw = ctx.change.readFile?.(repoPath)
+function readJsonMap(
+  ctx: ActionDiscoverContext,
+  repoPath: string,
+  source: CatalogReadSource,
+): Readonly<Record<string, string>> {
+  const reader = source === "accepted-base" ? ctx.change.readAcceptedBaseFile : ctx.change.readFile
+  const raw = reader?.(repoPath)
   if (!raw) return {}
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>
@@ -24,16 +33,29 @@ function readJsonMap(ctx: ActionDiscoverContext, repoPath: string): Readonly<Rec
   }
 }
 
-export function translation(item: WorkItem, ctx: ActionDiscoverContext): TranslationSubject {
+/**
+ * Read a linked translation entry. Defaults to `"accepted-base"` so shared
+ * locale files on the accepted base invalidate decisions on separate branches
+ * without deleting or merging those branches; pass `{ source: "candidate" }`
+ * only for explicit candidate/historical inspection.
+ */
+export function translation(
+  item: WorkItem,
+  ctx: ActionDiscoverContext,
+  opts: { readonly source?: CatalogReadSource } = {},
+): TranslationSubject {
+  const readSource: CatalogReadSource = opts.source ?? "accepted-base"
   const key = String(item.fields?.stringKey ?? item.id)
   const locale = String(item.fields?.locale ?? "en-US")
-  const sources = readJsonMap(ctx, "locales/source.json")
-  const localized = readJsonMap(ctx, `locales/${locale}.json`)
+  const sources = readJsonMap(ctx, "locales/source.json", readSource)
+  const localized = readJsonMap(ctx, `locales/${locale}.json`, readSource)
   return {
     key,
     locale,
     source: sources[key] ?? String(item.fields?.source ?? ""),
     text: localized[key] ?? String(item.fields?.text ?? ""),
+    readSource,
+    sourceCommit: readSource === "accepted-base" ? ctx.change.baseCommit : ctx.change.headCommit,
   }
 }
 

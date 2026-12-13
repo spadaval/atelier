@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
-// Single-command runner for trial `atelier-ygil`:
-//   bun ts/trials/ygil/run.ts [--json]
+// Single-command runner for trial `atelier-ygil` (usable from a clean checkout):
+//   (cd ts && bun install --frozen-lockfile) && bun ts/trials/ygil/run.ts [--json]
 //
 // 1. Typechecks all six projects' external `atelier.ts` examples (programmable,
 //    changed-rule, and fixed) outside the Atelier source tree against public
@@ -11,9 +11,10 @@
 //    Drydock linked asset vs project-defined ship, grouped delivery without
 //    closing unrelated tasks, and routing error vs missing capability).
 // 4. Runs the `architecture.md` Attention trial (unified inbox combining real
-//    Atelier Desk + compiled CLI + disposable Kiln ADE, draft pin move without
-//    committing, stale revision race preserving unsaved work, direct vs relayed
-//    answers + local identity limits, and Git-only agent recovery without ADE).
+//    Atelier Desk + compiled CLI + simulated Kiln ADE store/router, draft pin
+//    move without committing, stale revision race preserving unsaved work,
+//    direct vs relayed answers + local identity limits, and independent
+//    Git-only agent recovery without ADE).
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { CompiledTrialCli } from "../runner/cli-harness.ts"
@@ -28,6 +29,7 @@ import {
   SANITIZED_LANCE_BLUEPRINT_V2,
   SANITIZED_MAKER_KIT_V1,
   SANITIZED_MAKER_KIT_V2,
+  SANITIZED_MAKER_KIT_V3,
   SANITIZED_SIM_CHECKER_V1,
   SANITIZED_SIM_CHECKER_V2,
   buildSimCheckerResult,
@@ -585,7 +587,8 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
       (r) => `errorKind=${r.json?.errorKind ?? "none"} (merge belongs to code, not design-question)`,
     )
 
-    // B. Linked-asset design question: decide, age on blueprint edit, then maker-kit unknown freshness!
+    // B. Linked-asset design question: decide on branch `lance-cooling`, then edit
+    // the linked ship on `master` (cross-branch, WITHOUT merging or deleting `lance-cooling`)!
     const nonOwnerRefused = callCli(
       cli,
       dev,
@@ -614,17 +617,19 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
       steps,
       () => `decided lance-cooling @ ${simV1.shipDigest}`,
     )
-    // Edit blueprint -> recorded decision ages (stale, determined by kiln:asset-digest)!
-    dev.commit({ "src/ships/fleet/lance.ts": SANITIZED_LANCE_BLUEPRINT_V2 }, "Edit Lance cooling loop blueprint")
-    const staleAfterBlueprintEdit = callCli(
+    dev.push("lance-cooling")
+    const verifyV1Fresh = callCli(
       cli,
       dev,
       "agent:shipwright",
       ["act", "lance-cooling", "verify"],
       steps,
-      () => "refused: decision stale after blueprint edit (kiln:asset-digest)",
+      () => `verified lance-cooling fresh @ ${simV1.shipDigest}`,
     )
-    // Re-run sim-checker on V2 and re-decide
+    dev.push("lance-cooling")
+
+    // Separate code delivery updates the ship blueprint + matching sim-checker result on `master`
+    // while `lance-cooling` stays untouched on its own decision branch!
     const simV2 = buildSimCheckerResult({
       target: "lance",
       blueprintPath: "src/ships/fleet/lance.ts",
@@ -635,9 +640,49 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
       passed: true,
       tracksMakerKit: false,
     })
-    dev.commit(
-      { ".kiln/results/sim-checker/result.json": `${JSON.stringify(simV2, null, 2)}\n` },
-      "Rerun sim-checker on Lance V2",
+    rev.gitText("checkout", "-q", "master")
+    rev.commit(
+      {
+        "src/ships/fleet/lance.ts": SANITIZED_LANCE_BLUEPRINT_V2,
+        ".kiln/results/sim-checker/result.json": `${JSON.stringify(simV2, null, 2)}\n`,
+      },
+      "Separate delivery: update Lance blueprint V2 and matching sim-checker on master",
+    )
+    rev.push("master")
+    dev.fetch()
+
+    // Cross-branch discovery AND execution must both see the aged decision against accepted base V2!
+    const crossBranchDiscoveryAfterV2 = cli.exec<{
+      readonly actions: readonly { readonly action: string; readonly allowed: boolean; readonly reasons: readonly string[]; readonly guidance: readonly string[] }[]
+    }>(dev.dir, ["actions", "lance-cooling"], { actor: "design-owner:sumeet", json: true })
+    const verifyOfferAfterV2 = crossBranchDiscoveryAfterV2.json?.actions.find((a) => a.action === "verify")
+    const decideOfferAfterV2 = crossBranchDiscoveryAfterV2.json?.actions.find((a) => a.action === "decide")
+    const crossBranchDiscoveryStale =
+      verifyOfferAfterV2?.allowed === false &&
+      verifyOfferAfterV2.reasons.some((r) => r.includes("stale")) &&
+      Boolean(decideOfferAfterV2?.guidance.some((g) => g.includes(simV2.shipDigest)))
+
+    const staleAfterBlueprintEdit = callCli(
+      cli,
+      dev,
+      "agent:shipwright",
+      ["act", "lance-cooling", "verify"],
+      steps,
+      () => "refused cross-branch: decision stale after master delivered Lance V2 (kiln:asset-digest)",
+    )
+    const staleV1DecideRefused = callCli(
+      cli,
+      dev,
+      "design-owner:sumeet",
+      [
+        "act",
+        "lance-cooling",
+        "decide",
+        "--input",
+        JSON.stringify({ revision: simV1.shipDigest, choice: "approve-v1-again", rationale: "Targeting stale V1." }),
+      ],
+      steps,
+      () => "refused cross-branch: decide targeting stale V1 rejected on live master V2",
     )
     callCli(
       cli,
@@ -651,17 +696,31 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
         JSON.stringify({ revision: simV2.shipDigest, choice: "approve-v2", rationale: "Approved V2 with CV-204 valve." }),
       ],
       steps,
-      () => `re-decided lance-cooling @ ${simV2.shipDigest}`,
+      () => `re-decided lance-cooling @ ${simV2.shipDigest} (without merging master into lance-cooling)`,
     )
-    // Now edit MAKER KIT (TSK-79 gap): Kiln digest stays simV2.shipDigest, but freshness is UNKNOWN!
-    dev.commit({ "src/ships/maker-kit/ironvane.ts": SANITIZED_MAKER_KIT_V2 }, "Edit Ironvane maker kit (untracked by Kiln sim-checker)")
+    dev.push("lance-cooling")
+
+    // Edit MAKER KIT on `master` (TSK-79 untracked gap: `tracksMakerKit: false`):
+    // Kiln digest stays simV2.shipDigest, while freshness is UNKNOWN on both discovery and execution!
+    rev.commit(
+      { "src/ships/maker-kit/ironvane.ts": SANITIZED_MAKER_KIT_V2 },
+      "Separate delivery: edit Ironvane maker kit V2 on master (untracked by Kiln sim-checker, TSK-79)",
+    )
+    rev.push("master")
+    dev.fetch()
+    const unknownDiscoveryAfterKitV2 = cli.exec<{
+      readonly actions: readonly { readonly action: string; readonly allowed: boolean; readonly reasons: readonly string[] }[]
+    }>(dev.dir, ["actions", "lance-cooling"], { actor: "agent:shipwright", json: true })
+    const unknownDiscoveryReported =
+      unknownDiscoveryAfterKitV2.json?.actions.find((a) => a.action === "verify")?.allowed === false &&
+      Boolean(unknownDiscoveryAfterKitV2.json?.actions.find((a) => a.action === "verify")?.reasons.some((r) => r.includes("unknown")))
     const unknownAfterMakerKitEdit = callCli(
       cli,
       dev,
       "agent:shipwright",
       ["act", "lance-cooling", "verify"],
       steps,
-      () => "refused: freshness unknown after maker-kit edit (atelier:untracked-dependency-check)",
+      () => "refused cross-branch: freshness unknown after maker-kit edit on master (atelier:untracked-dependency-check)",
     )
 
     // C. Grouped delivery without closing unrelated tasks (ships-pipeline):
@@ -773,9 +832,17 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
       { "atelier.ts": readExample("drydock/atelier-ship-stages.ts") },
       "Adopt project-defined ship certification stages in atelier.ts",
     )
-    // First edit sim-checker tool without rerunning -> verify-systems refused as stale!
+    // Start candidate ship branch `lance-ship` with V1 blueprint/maker-kit and updated V2 sim-checker tool (without rerunning)
+    // -> verify-systems refused as stale!
     dev.gitText("checkout", "-q", "-b", "lance-ship")
-    dev.commit({ "tools/sim-checker/check.ts": SANITIZED_SIM_CHECKER_V2 }, "Update sim-checker threshold without rerunning")
+    dev.commit(
+      {
+        "src/ships/fleet/lance.ts": SANITIZED_LANCE_BLUEPRINT_V1,
+        "src/ships/maker-kit/ironvane.ts": SANITIZED_MAKER_KIT_V1,
+        "tools/sim-checker/check.ts": SANITIZED_SIM_CHECKER_V2,
+      },
+      "Candidate ship branch: update sim-checker threshold without rerunning",
+    )
     const staleToolRefused = callCli(
       cli,
       dev,
@@ -839,7 +906,7 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
       steps,
       () => "refused by strict changed rule: unknown freshness after maker-kit edit",
     )
-    // Now audit & record updated maker-kit digest + sim-checker run -> certification succeeds (`lighting -> certified`)!
+    // First audit repair: rerun sim-checker with `tracksMakerKit: true` -> certification succeeds (`lighting -> certified`)!
     dev.gitText("checkout", "-q", "lance-ship")
     const simShipAudited = buildSimCheckerResult({
       target: "lance",
@@ -861,7 +928,7 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
           fields: { ...curShipFields, recordedMakerKitDigest: simShipAudited.makerKitDigest },
         }),
       },
-      "Rerun sim-checker with maker-kit input audit",
+      "Rerun sim-checker with maker-kit input audit (tracksMakerKit: true)",
     )
     const shipCertified = callCli(
       cli,
@@ -875,7 +942,123 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
         JSON.stringify({ digest: simShipAudited.shipDigest, rationale: "Maker-kit heat exchanger change audited and sim-checker rerun passed." }),
       ],
       steps,
-      () => "lighting -> certified (with certification sidecar)",
+      () => `lighting -> certified @ ${simShipAudited.shipDigest} (audited maker-kit digest included)`,
+    )
+
+    // Extend strict audited path beyond first repair (Finding 2):
+    // 1. Land audited sim-checker (`tracksMakerKit: true`) for maker kit V2 on `master` and decide `lance-cooling`.
+    const simBaseAuditedV2 = buildSimCheckerResult({
+      target: "lance",
+      blueprintPath: "src/ships/fleet/lance.ts",
+      blueprintText: SANITIZED_LANCE_BLUEPRINT_V2,
+      toolText: SANITIZED_SIM_CHECKER_V1,
+      makerKitPath: "src/ships/maker-kit/ironvane.ts",
+      makerKitText: SANITIZED_MAKER_KIT_V2,
+      passed: true,
+      tracksMakerKit: true,
+    })
+    rev.fetch()
+    rev.gitText("checkout", "-q", "master")
+    rev.gitText("merge", "--ff-only", "-q", "origin/master")
+    rev.commit(
+      { ".kiln/results/sim-checker/result.json": `${JSON.stringify(simBaseAuditedV2, null, 2)}\n` },
+      "Land audited sim-checker (tracksMakerKit: true) on master for maker kit V2",
+    )
+    rev.push("master")
+    dev.fetch()
+    const decidedAuditedV2 = callCli(
+      cli,
+      dev,
+      "design-owner:sumeet",
+      [
+        "act",
+        "lance-cooling",
+        "decide",
+        "--input",
+        JSON.stringify({ revision: simBaseAuditedV2.shipDigest, choice: "approve-audited-v2", rationale: "Audited maker kit V2 passes sim-checker." }),
+      ],
+      steps,
+      () => `decided lance-cooling on audited revision ${simBaseAuditedV2.shipDigest}`,
+    )
+    dev.push("lance-cooling")
+
+    // 2. Edit maker kit AGAIN (V2 -> V3) on `master` WITHOUT rerunning audited sim-checker:
+    //    both the old check AND the old decision must be refused as STALE!
+    const simBaseAuditedV3 = buildSimCheckerResult({
+      target: "lance",
+      blueprintPath: "src/ships/fleet/lance.ts",
+      blueprintText: SANITIZED_LANCE_BLUEPRINT_V2,
+      toolText: SANITIZED_SIM_CHECKER_V1,
+      makerKitPath: "src/ships/maker-kit/ironvane.ts",
+      makerKitText: SANITIZED_MAKER_KIT_V3,
+      passed: true,
+      tracksMakerKit: true,
+    })
+    rev.commit(
+      { "src/ships/maker-kit/ironvane.ts": SANITIZED_MAKER_KIT_V3 },
+      "Second maker-kit edit (V2 -> V3) on master after audit repair",
+    )
+    rev.push("master")
+    dev.fetch()
+    const postAuditOldCheckRefusedOnVerify = callCli(
+      cli,
+      dev,
+      "agent:shipwright",
+      ["act", "lance-cooling", "verify"],
+      steps,
+      () => "refused post-audit: tracked maker-kit V2 -> V3 invalidated sim-checker check (kiln:sim-checker stale)",
+    )
+    const postAuditStaleCheckRefusedOnDecide = callCli(
+      cli,
+      dev,
+      "design-owner:sumeet",
+      [
+        "act",
+        "lance-cooling",
+        "decide",
+        "--input",
+        JSON.stringify({ revision: simBaseAuditedV3.shipDigest, choice: "approve-v3-premature", rationale: "Deciding before rerunning audited check." }),
+      ],
+      steps,
+      () => "refused post-audit: strict sim-checker-fresh refused decision before audited check rerun",
+    )
+
+    // 3. Rerun audited sim-checker on V3 -> revision changes (`V3 !== V2`), so the OLD V2 decision is STILL stale!
+    rev.commit(
+      { ".kiln/results/sim-checker/result.json": `${JSON.stringify(simBaseAuditedV3, null, 2)}\n` },
+      "Rerun audited sim-checker (tracksMakerKit: true) on maker kit V3",
+    )
+    rev.push("master")
+    dev.fetch()
+    const postAuditOldDecisionStillStale = callCli(
+      cli,
+      dev,
+      "agent:shipwright",
+      ["act", "lance-cooling", "verify"],
+      steps,
+      () => "refused post-audit: old V2 decision still stale against new audited V3 revision (kiln:asset-digest)",
+    )
+    const postAuditNewDecision = callCli(
+      cli,
+      dev,
+      "design-owner:sumeet",
+      [
+        "act",
+        "lance-cooling",
+        "decide",
+        "--input",
+        JSON.stringify({ revision: simBaseAuditedV3.shipDigest, choice: "approve-audited-v3", rationale: "Reran audited sim-checker on maker kit V3; cooling margin verified." }),
+      ],
+      steps,
+      () => `decided lance-cooling on new audited revision ${simBaseAuditedV3.shipDigest}`,
+    )
+    const postAuditVerifyFresh = callCli(
+      cli,
+      dev,
+      "agent:shipwright",
+      ["act", "lance-cooling", "verify"],
+      steps,
+      () => `verified lance-cooling fresh @ ${simBaseAuditedV3.shipDigest}`,
     )
 
     // E. Fixed comparison: code tasks work, but `decide` and `verify-systems` fail with missing-capability!
@@ -893,13 +1076,18 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
       { actor: "agent:shipwright", json: true },
     )
 
+    const auditedRevisionChangedOnKitEdit = simBaseAuditedV3.shipDigest !== simBaseAuditedV2.shipDigest
     const passed =
       routeErrUnregisteredKind.code !== 0 &&
       routeErrUnregisteredKind.json?.errorKind === "routing-error" &&
       routeErrWrongAction.code !== 0 &&
       routeErrWrongAction.json?.errorKind === "routing-error" &&
       nonOwnerRefused.code !== 0 &&
+      verifyV1Fresh.code === 0 &&
+      crossBranchDiscoveryStale &&
       staleAfterBlueprintEdit.code !== 0 &&
+      staleV1DecideRefused.code !== 0 &&
+      unknownDiscoveryReported &&
       unknownAfterMakerKitEdit.code !== 0 &&
       unrelatedTasksUntouched &&
       groupedStages["tsk-70"] === "done" &&
@@ -911,6 +1099,13 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
       nonStrictAllowedCertifyOnUnknown &&
       strictUnknownCertifyRefused.code !== 0 &&
       shipCertified.code === 0 &&
+      decidedAuditedV2.code === 0 &&
+      auditedRevisionChangedOnKitEdit &&
+      postAuditOldCheckRefusedOnVerify.code !== 0 &&
+      postAuditStaleCheckRefusedOnDecide.code !== 0 &&
+      postAuditOldDecisionStillStale.code !== 0 &&
+      postAuditNewDecision.code === 0 &&
+      postAuditVerifyFresh.code === 0 &&
       fixedCodeClaim.code === 0 &&
       fixedDecideMissing.code !== 0 &&
       fixedDecideMissing.json?.errorKind === "missing-capability" &&
@@ -920,11 +1115,11 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
     return {
       project: "2. Kiln, Drydock",
       passed,
-      helpers: ["examples/drydock/drydock.ts (ship, assessShipFreshness, openInAde, suitePassed, shipStagesWorkflow)"],
-      inputsSummary: "lance-cooling (design-question), lance-ship (ship), tsk-70/71/72/77/79 (grouped ships-pipeline code tasks)",
+      helpers: ["examples/drydock/drydock.ts (ship, candidateShip, assessShipFreshness, simCheckerFreshRule, openInAde, suitePassed, shipStagesWorkflow)"],
+      inputsSummary: "lance-cooling (design-question on accepted base), lance-ship (candidate ship), tsk-70/71/72/77/79 (grouped ships-pipeline code tasks)",
       programmableSteps: steps,
       changedRuleSummary:
-        "Tightened Drydock policy (`strictFreshness: true`) to refuse ship certification when Kiln's baseline check misses a maker-kit change (TSK-79 freshness=unknown).",
+        "Tightened Drydock policy (`strictFreshness: true` + `simCheckerFreshRule`) to refuse ship certification/decisions when TSK-79 maker-kit freshness is unknown, and once audited (`tracksMakerKit: true`), to invalidate both old checks and old decisions on subsequent maker-kit edits.",
       fixedComparison: {
         supported: [
           "Code tasks (`tsk-70`..`tsk-79`) with `suitePassed` merge rule work cleanly",
@@ -949,14 +1144,29 @@ function runDrydockScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
         routingErrorWrongAction: routeErrWrongAction.json?.errorKind,
         fixedMissingCapabilityDecide: fixedDecideMissing.json?.errorKind,
         fixedMissingCapabilityShip: fixedShipMissing.json?.errorKind,
+        crossBranchLinkedFreshness: {
+          discoveryReportedStale: crossBranchDiscoveryStale,
+          executionRefusedStale: staleAfterBlueprintEdit.code !== 0,
+          unknownDiscoveryReported,
+          unknownExecutionRefused: unknownAfterMakerKitEdit.code !== 0,
+        },
+        postAuditMakerKitInvalidation: {
+          auditedRevisionV2: simBaseAuditedV2.shipDigest,
+          auditedRevisionV3: simBaseAuditedV3.shipDigest,
+          auditedRevisionChangedOnKitEdit,
+          oldCheckRefused: postAuditOldCheckRefusedOnVerify.code !== 0 && postAuditStaleCheckRefusedOnDecide.code !== 0,
+          oldDecisionRefusedAfterRerun: postAuditOldDecisionStillStale.code !== 0,
+          newDecisionVerifiedFresh: postAuditNewDecision.code === 0 && postAuditVerifyFresh.code === 0,
+        },
         groupedDeliveryStages: groupedStages,
         unrelatedTasksUntouched,
         nonStrictAllowedCertifyOnUnknown,
         shipCertifiedAfterAudit: shipCertified.code === 0,
         freshnessBoundaries: {
-          blueprintEdit: "stale (determined by kiln:asset-digest)",
+          blueprintEditOnAcceptedBase: "stale cross-branch (determined by kiln:asset-digest)",
           simCheckerToolEdit: "stale (determined by kiln:sim-checker)",
-          makerKitEdit: "unknown (Kiln TSK-79 gap flagged by atelier:untracked-dependency-check)",
+          untrackedMakerKitEdit: "unknown (Kiln TSK-79 gap flagged by atelier:untracked-dependency-check)",
+          auditedMakerKitEdit: "stale (tracked by kiln:sim-checker and included in audited ship digest)",
         },
       },
     }
@@ -1442,44 +1652,50 @@ function runLocalizationScenario(cli: CompiledTrialCli): ProjectScenarioOutcome 
       () => "refused: reviewer:fr-FR cannot approve ja-JP",
     )
 
-    // Both locales approved cleanly
+    // Both locales approved cleanly on their own decision branches — NEVER deleted or merged into master!
     callCli(
       cli,
       l10n,
       "reviewer:fr-FR",
       ["act", "tr-checkout-fr", "decide", "--input", JSON.stringify({ revision: frRev1, choice: "approve", rationale: "Natural French phrasing with {count}." })],
       steps,
-      () => `approved fr-FR @ ${frRev1}`,
+      () => `approved fr-FR @ ${frRev1} (on separate branch tr-checkout-fr)`,
     )
-    l10n.gitText("checkout", "-q", "master")
-    l10n.gitText("merge", "--no-ff", "-q", "-m", "Record fr-FR approval", "tr-checkout-fr")
-    l10n.push("master")
+    l10n.push("tr-checkout-fr")
     callCli(
       cli,
       l10n,
       "reviewer:ja-JP",
       ["act", "tr-checkout-ja", "decide", "--input", JSON.stringify({ revision: jaRev1, choice: "approve", rationale: "Concise Japanese button label with {count}." })],
       steps,
-      () => `approved ja-JP @ ${jaRev1}`,
+      () => `approved ja-JP @ ${jaRev1} (on separate branch tr-checkout-ja)`,
     )
-    l10n.gitText("checkout", "-q", "master")
-    l10n.gitText("merge", "--no-ff", "-q", "-m", "Record ja-JP approval", "tr-checkout-ja")
-    l10n.push("master")
-    // Delete merged item branches so master is the single source of truth for shared locale files
-    l10n.gitText("branch", "-D", "tr-checkout-fr", "tr-checkout-ja")
-    l10n.fetch()
+    l10n.push("tr-checkout-ja")
 
-    // Edit ONE translation (`fr-FR` only) -> fr-FR becomes STALE, while ja-JP remains CURRENT!
-    l10n.commit({ "locales/fr-FR.json": frV2MissingPlaceholder }, "Edit fr-FR translation only (drops {count})")
-    l10n.push("master")
-    l10n.fetch()
-    const frStaleAfterFrEdit = callCli(cli, l10n, "reviewer:fr-FR", ["act", "tr-checkout-fr", "verify"], steps, () => "refused: fr-FR stale after fr-FR edit")
-    const jaStillFreshAfterFrEdit = callCli(cli, l10n, "reviewer:ja-JP", ["act", "tr-checkout-ja", "verify"], steps, () => "ja-JP still fresh after fr-FR edit")
+    // Edit ONE translation (`fr-FR` only) on accepted base `master` while both decision branches remain separate!
+    // -> fr-FR becomes STALE (discovery + execution), while ja-JP remains FRESH!
     l10n.gitText("checkout", "-q", "master")
-    l10n.gitText("merge", "--no-ff", "-q", "-m", "Record ja-JP verify", "tr-checkout-ja")
+    l10n.commit({ "locales/fr-FR.json": frV2MissingPlaceholder }, "Edit fr-FR translation only on master (drops {count})")
     l10n.push("master")
-    l10n.gitText("branch", "-D", "tr-checkout-ja")
     l10n.fetch()
+    const frDiscoveryAfterFrEdit = cli.exec<{ readonly actions: readonly { action: string; allowed: boolean; reasons: readonly string[] }[] }>(
+      l10n.dir,
+      ["actions", "tr-checkout-fr"],
+      { actor: "reviewer:fr-FR", json: true },
+    )
+    const jaDiscoveryAfterFrEdit = cli.exec<{ readonly actions: readonly { action: string; allowed: boolean }[] }>(
+      l10n.dir,
+      ["actions", "tr-checkout-ja"],
+      { actor: "reviewer:ja-JP", json: true },
+    )
+    const frDiscoveryStaleAfterFrEdit =
+      frDiscoveryAfterFrEdit.json?.actions.find((a) => a.action === "verify")?.allowed === false &&
+      Boolean(frDiscoveryAfterFrEdit.json?.actions.find((a) => a.action === "verify")?.reasons.some((r) => r.includes("stale")))
+    const jaDiscoveryFreshAfterFrEdit =
+      jaDiscoveryAfterFrEdit.json?.actions.find((a) => a.action === "verify")?.allowed === true
+    const frStaleAfterFrEdit = callCli(cli, l10n, "reviewer:fr-FR", ["act", "tr-checkout-fr", "verify"], steps, () => "refused cross-branch: fr-FR stale after master fr-FR edit")
+    const jaStillFreshAfterFrEdit = callCli(cli, l10n, "reviewer:ja-JP", ["act", "tr-checkout-ja", "verify"], steps, () => "ja-JP still fresh cross-branch after master fr-FR edit")
+    l10n.push("tr-checkout-ja")
 
     // Changed rule: enforce `{placeholder}` parity -> approving frV2MissingPlaceholder is REFUSED!
     swapPolicyOnBase(
@@ -1496,8 +1712,9 @@ function runLocalizationScenario(cli: CompiledTrialCli): ProjectScenarioOutcome 
       steps,
       () => "refused by changed rule: missing {count} placeholder",
     )
-    // Fix fr-FR placeholder and approve -> old fr-FR judgment remains readable in history!
-    l10n.commit({ "locales/fr-FR.json": frV3Fixed }, "Restore {count} placeholder in fr-FR")
+    // Fix fr-FR placeholder on master and re-approve on branch tr-checkout-fr -> old fr-FR judgment remains readable in history!
+    l10n.gitText("checkout", "-q", "master")
+    l10n.commit({ "locales/fr-FR.json": frV3Fixed }, "Restore {count} placeholder in fr-FR on master")
     l10n.push("master")
     l10n.fetch()
     const frRev3 = readRev(l10n, "tr-checkout-fr", "reviewer:fr-FR")
@@ -1507,20 +1724,30 @@ function runLocalizationScenario(cli: CompiledTrialCli): ProjectScenarioOutcome 
       "reviewer:fr-FR",
       ["act", "tr-checkout-fr", "decide", "--input", JSON.stringify({ revision: frRev3, choice: "approve", rationale: "Restored {count} placeholder." })],
       steps,
-      () => `re-approved fr-FR @ ${frRev3}`,
+      () => `re-approved fr-FR @ ${frRev3} (branch tr-checkout-fr kept separate)`,
     )
-    l10n.gitText("checkout", "-q", "master")
-    l10n.gitText("merge", "--no-ff", "-q", "-m", "Record fr-FR v3 approval", "tr-checkout-fr")
-    l10n.push("master")
-    l10n.gitText("branch", "-D", "tr-checkout-fr")
-    l10n.fetch()
+    l10n.push("tr-checkout-fr")
 
-    // Edit SHARED SOURCE -> BOTH fr-FR and ja-JP become STALE, and old judgments remain readable!
-    l10n.commit({ "locales/source.json": sourceV2 }, "Edit shared English source string for checkout.submit")
+    // Edit SHARED SOURCE on master -> BOTH fr-FR and ja-JP become STALE on discovery + execution WITHOUT deleting branches!
+    l10n.gitText("checkout", "-q", "master")
+    l10n.commit({ "locales/source.json": sourceV2 }, "Edit shared English source string on master for checkout.submit")
     l10n.push("master")
     l10n.fetch()
-    const frStaleAfterSourceEdit = callCli(cli, l10n, "reviewer:fr-FR", ["act", "tr-checkout-fr", "verify"], steps, () => "refused: fr-FR stale after shared source edit")
-    const jaStaleAfterSourceEdit = callCli(cli, l10n, "reviewer:ja-JP", ["act", "tr-checkout-ja", "verify"], steps, () => "refused: ja-JP stale after shared source edit")
+    const frDiscoveryAfterSource = cli.exec<{ readonly actions: readonly { action: string; allowed: boolean }[] }>(
+      l10n.dir,
+      ["actions", "tr-checkout-fr"],
+      { actor: "reviewer:fr-FR", json: true },
+    )
+    const jaDiscoveryAfterSource = cli.exec<{ readonly actions: readonly { action: string; allowed: boolean }[] }>(
+      l10n.dir,
+      ["actions", "tr-checkout-ja"],
+      { actor: "reviewer:ja-JP", json: true },
+    )
+    const bothDiscoveryStaleAfterSource =
+      frDiscoveryAfterSource.json?.actions.find((a) => a.action === "verify")?.allowed === false &&
+      jaDiscoveryAfterSource.json?.actions.find((a) => a.action === "verify")?.allowed === false
+    const frStaleAfterSourceEdit = callCli(cli, l10n, "reviewer:fr-FR", ["act", "tr-checkout-fr", "verify"], steps, () => "refused cross-branch: fr-FR stale after master shared source edit")
+    const jaStaleAfterSourceEdit = callCli(cli, l10n, "reviewer:ja-JP", ["act", "tr-checkout-ja", "verify"], steps, () => "refused cross-branch: ja-JP stale after master shared source edit")
     const frShow = cli.exec<{ readonly item: { readonly fields?: Record<string, unknown> } }>(l10n.dir, ["show", "tr-checkout-fr"], { json: true })
     const frHistory = (frShow.json?.item.fields?.decisions as readonly unknown[] | undefined) ?? []
 
@@ -1535,9 +1762,12 @@ function runLocalizationScenario(cli: CompiledTrialCli): ProjectScenarioOutcome 
 
     const passed =
       wrongLocaleRefused.code !== 0 &&
+      frDiscoveryStaleAfterFrEdit &&
+      jaDiscoveryFreshAfterFrEdit &&
       frStaleAfterFrEdit.code !== 0 &&
       jaStillFreshAfterFrEdit.code === 0 &&
       placeholderRefused.code !== 0 &&
+      bothDiscoveryStaleAfterSource &&
       frStaleAfterSourceEdit.code !== 0 &&
       jaStaleAfterSourceEdit.code !== 0 &&
       frHistory.length === 2 &&
@@ -1548,7 +1778,7 @@ function runLocalizationScenario(cli: CompiledTrialCli): ProjectScenarioOutcome 
       project: "5. Localization",
       passed,
       helpers: ["examples/localization/catalog.ts (translation, fingerprint, localeReviewer, placeholderParityRule)"],
-      inputsSummary: "checkout.submit across locales/source.json, locales/fr-FR.json, and locales/ja-JP.json",
+      inputsSummary: "checkout.submit across locales/source.json, locales/fr-FR.json, and locales/ja-JP.json (separate decision branches against accepted base)",
       programmableSteps: steps,
       changedRuleSummary: "Added `placeholderParityRule`: approving a French translation that dropped `{count}` was refused until `{count}` was restored.",
       fixedComparison: {
@@ -1564,6 +1794,7 @@ function runLocalizationScenario(cli: CompiledTrialCli): ProjectScenarioOutcome 
           "Fixed couples freshness to branch tip `reviewedCommit`, not `fingerprint(source, text)`; tracking independent per-locale staleness against a shared source file forces duplicating fingerprinting and invalidation logic outside fixed.",
       },
       highlights: {
+        decisionBranchesKeptSeparate: true,
         afterFrEdit: { frFR: "stale", jaJP: "fresh" },
         afterSharedSourceEdit: { frFR: "stale", jaJP: "stale" },
         oldFrJudgmentsPreserved: frHistory.length,
@@ -1611,12 +1842,12 @@ function runFilmScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
     cli.exec(studio.dir, ["trust"], { json: true })
     cli.exec(reader.dir, ["trust"], { json: true })
 
-    // Artist submits takes 1, 2, 3 (qcStatus=pending), and 4 (qcStatus=passed); media stays at studio:// URIs!
+    // Artist submits takes 1, 2, 3 (explicit) and 4 (auto-allocated without colliding); media stays at studio:// URIs!
     for (const t of [
       { takeNumber: 1, mediaUri: "studio://sq03/sh042/take-001.exr", mediaDigest: "exr-111", qcStatus: "passed", notes: "Initial blockout pass" },
       { takeNumber: 2, mediaUri: "studio://sq03/sh042/take-002.exr", mediaDigest: "exr-222", qcStatus: "passed", notes: "Added volumetric dust" },
       { takeNumber: 3, mediaUri: "studio://sq03/sh042/take-003.exr", mediaDigest: "exr-333", qcStatus: "pending", notes: "Sharper rim light on nozzle; best pacing" },
-      { takeNumber: 4, mediaUri: "studio://sq03/sh042/take-004.exr", mediaDigest: "exr-444", qcStatus: "passed", notes: "Heavier bloom (clips speculars)" },
+      { mediaUri: "studio://sq03/sh042/take-004.exr", mediaDigest: "exr-444", qcStatus: "passed", notes: "Heavier bloom (clips speculars)" },
     ]) {
       callCli(
         cli,
@@ -1624,9 +1855,52 @@ function runFilmScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
         "artist:maya",
         ["act", "shot-042", "submit", "--input", JSON.stringify(t)],
         steps,
-        () => `submitted take-${String(t.takeNumber).padStart(3, "0")} (${t.mediaUri})`,
+        () => `submitted ${t.takeNumber !== undefined ? `take-${String(t.takeNumber).padStart(3, "0")}` : "auto-numbered take-004"} (${t.mediaUri})`,
       )
     }
+
+    // Refused: duplicate take number 3 must NOT overwrite take-003.yaml or append an ambiguous duplicate!
+    const duplicateTakeRefused = callCli(
+      cli,
+      studio,
+      "artist:maya",
+      [
+        "act",
+        "shot-042",
+        "submit",
+        "--input",
+        JSON.stringify({
+          takeNumber: 3,
+          mediaUri: "studio://sq03/sh042/take-003-overwrite.exr",
+          mediaDigest: "exr-333-bad",
+          qcStatus: "passed",
+          notes: "Duplicate take 3 attempt",
+        }),
+      ],
+      steps,
+      () => "refused: duplicate takeNumber 3 rejected (take numbers are immutable)",
+    )
+    // Refused: non-positive take number 0
+    const nonPositiveTakeRefused = callCli(
+      cli,
+      studio,
+      "artist:maya",
+      [
+        "act",
+        "shot-042",
+        "submit",
+        "--input",
+        JSON.stringify({
+          takeNumber: 0,
+          mediaUri: "studio://sq03/sh042/take-000.exr",
+          mediaDigest: "exr-000",
+          qcStatus: "passed",
+          notes: "Invalid zero take",
+        }),
+      ],
+      steps,
+      () => "refused: non-positive takeNumber 0 rejected",
+    )
 
     // Refused #1: artist cannot select
     const artistSelectRefused = callCli(
@@ -1697,8 +1971,15 @@ function runFilmScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
       ["show", "shot-042"],
       { json: true },
     )
-    const trackedFiles = listFilesAt(reader.dir, reader.gitText("rev-parse", "refs/remotes/origin/shot-042"), "")
+    const readerTip = reader.gitText("rev-parse", "refs/remotes/origin/shot-042")
+    const trackedFiles = listFilesAt(reader.dir, readerTip, "")
     const mediaBinariesInGit = trackedFiles.filter((f) => /\.(exr|mov|mp4|png|jpg)$/i.test(f))
+    const take3SidecarRaw = readFileAt(reader.dir, readerTip, ".atelier/items/shot-042/takes/take-003.yaml") ?? ""
+    const take3Sidecar = take3SidecarRaw ? (Bun.YAML.parse(take3SidecarRaw) as Record<string, unknown>) : {}
+    const selectedMatchesTakeSidecar =
+      take3Sidecar.mediaUri === "studio://sq03/sh042/take-003.exr" &&
+      take3Sidecar.mediaDigest === "exr-333" &&
+      take3Sidecar.takeNumber === 3
 
     // Fixed comparison
     const fixedStudio = fixedRepo.clone("fixed-studio")
@@ -1711,12 +1992,15 @@ function runFilmScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
 
     const fields = independentShow.json?.item.fields ?? {}
     const passed =
+      duplicateTakeRefused.code !== 0 &&
+      nonPositiveTakeRefused.code !== 0 &&
       artistSelectRefused.code !== 0 &&
       badTakeRefused.code !== 0 &&
       qcRefusedTake3.code !== 0 &&
       independentShow.json?.item.stage === "selected" &&
       fields.selectedTakeNumber === 3 &&
       fields.selectedMediaUri === "studio://sq03/sh042/take-003.exr" &&
+      selectedMatchesTakeSidecar &&
       fields.latestTakeNumber === 4 &&
       mediaBinariesInGit.length === 0 &&
       fixedSelectMissing.code !== 0 &&
@@ -1746,6 +2030,8 @@ function runFilmScenario(cli: CompiledTrialCli): ProjectScenarioOutcome {
         selectedTakeNumber: fields.selectedTakeNumber,
         latestTakeNumber: fields.latestTakeNumber,
         selectedMediaUri: fields.selectedMediaUri,
+        selectedMatchesTakeSidecar,
+        duplicateTakeRefused: duplicateTakeRefused.code !== 0,
         mediaBinariesInGitCount: mediaBinariesInGit.length,
       },
     }
@@ -1816,7 +2102,7 @@ export function formatYgilReport(report: YgilTrialReport): string {
   }
 
   const a = report.attention
-  lines.push("--- Attention Trial (Unified Inbox: Real Atelier Desk + Compiled CLI + Disposable Kiln ADE) ---")
+  lines.push("--- Attention Trial (Unified Inbox: Real Atelier Desk + Compiled CLI + Simulated Kiln ADE Store/Router) ---")
   for (const entry of a.inboxInitial) {
     lines.push(
       `  Inbox [${entry.source}] ${entry.id} (${entry.stage}): act=${entry.whoCanAct.join(",")} | rev=${entry.versionJudging.subjectRevision.slice(0, 16)} (${entry.versionJudging.freshness} by ${entry.versionJudging.determinedBy})`,
@@ -1824,8 +2110,8 @@ export function formatYgilReport(report: YgilTrialReport): string {
     lines.push(`    writeTarget: ${entry.writeTarget}`)
     if (entry.adeLink) lines.push(`    adeLink: ${entry.adeLink}`)
   }
-  lines.push(`  ADE opened: target=${a.adeLinkOpened.parsed.target} part=${a.adeLinkOpened.parsed.part} flag=${a.adeLinkOpened.parsed.flag}`)
-  lines.push(`  Moved draft pin (uncommitted): ${a.movedDraftPin.pinId} -> [${a.movedDraftPin.coords.join(", ")}]`)
+  lines.push(`  Simulated ADE link router opened: target=${a.adeLinkOpened.parsed.target} part=${a.adeLinkOpened.parsed.part} flag=${a.adeLinkOpened.parsed.flag}`)
+  lines.push(`  Simulated ADE draft pin (uncommitted): ${a.movedDraftPin.pinId} -> [${a.movedDraftPin.coords.join(", ")}]`)
   lines.push(
     `  Lance stale race: status=${a.lanceRaceRefusal.status} conflict=${a.lanceRaceRefusal.conflict} draftPreserved=${a.lanceRaceRefusal.draftPreserved} pinsPreserved=${a.lanceRaceRefusal.uncommittedPinsPreserved}`,
   )
@@ -1844,10 +2130,14 @@ export function formatYgilReport(report: YgilTrialReport): string {
     `  Interruptions: bundled=${a.interruptions.totalBundled} (initial=${a.interruptions.bundledInboxInitialTouch} + raceRetry=${a.interruptions.raceRetryTouch}) vs unbundledSeparateTools=${a.interruptions.unbundledSeparateToolsEstimate}`,
   )
   lines.push(
-    `  Git-only agent recovery (no ADE): lance=${a.agentRecoveryWithoutAde.recovered.lanceQuestion.selectedChoice} @ ${a.agentRecoveryWithoutAde.recovered.lanceQuestion.decidedRevision} (history=${a.agentRecoveryWithoutAde.recovered.lanceQuestion.historyCount}); plan=${a.agentRecoveryWithoutAde.recovered.planAuthorization.authorizedCommit.slice(0, 12)}`,
+    `  Git-only agent recovery (no ADE, core checkGoAhead): lance=${a.agentRecoveryWithoutAde.recovered.lanceQuestion.selectedChoice} @ ${a.agentRecoveryWithoutAde.recovered.lanceQuestion.decidedRevision} (history=${a.agentRecoveryWithoutAde.recovered.lanceQuestion.historyCount}); plan=${a.agentRecoveryWithoutAde.recovered.planAuthorization.authorizedCommit.slice(0, 12)} by ${a.agentRecoveryWithoutAde.recovered.planAuthorization.authorizedBy} (matchesTarget=${a.agentRecoveryWithoutAde.recovered.planAuthorization.matchesSubmittedTarget}, missingAuthRejected=${a.agentRecoveryWithoutAde.negativeRecoveryChecks.missingAuthorizationRejected})`,
   )
   lines.push(`  Invisible without ADE: ${a.agentRecoveryWithoutAde.invisibleWithoutAde.length} items (draft pin, 3D viewport, unsaved drafts)`)
   lines.push("")
+  lines.push("Real clients on disposable copies:")
+  for (const r of a.clientClassification.realClientsOnCopies) lines.push(`  - ${r}`)
+  lines.push("Simulated ADE (not real Kiln ADE app/viewport/SQLite):")
+  for (const s of a.clientClassification.simulatedAde) lines.push(`  - ${s}`)
   lines.push("Simulated integrations:")
   for (const s of report.simulated) lines.push(`  - ${s}`)
   return lines.join("\n")
@@ -1864,6 +2154,8 @@ if (import.meta.main) {
     report.attention.lanceRaceRefusal.draftPreserved &&
     report.attention.planRaceRefusal.conflict &&
     report.attention.lanceDirectDecision.ok &&
-    report.attention.planAuthorization.ok
+    report.attention.planAuthorization.ok &&
+    report.attention.agentRecoveryWithoutAde.recovered.planAuthorization.matchesSubmittedTarget &&
+    report.attention.agentRecoveryWithoutAde.negativeRecoveryChecks.missingAuthorizationRejected
   process.exit(allOk ? 0 : 1)
 }

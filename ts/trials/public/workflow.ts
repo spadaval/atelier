@@ -48,8 +48,10 @@ export interface ChangeContext {
   readonly headCommit: string
   readonly paths: readonly string[]
   readonly codePaths: readonly string[]
-  /** Read a UTF-8 file from the item's evaluated Git revision, if present. */
+  /** Read a UTF-8 file from the item's evaluated/candidate Git revision (`headCommit`), if present. */
   readonly readFile?: (repoPath: string) => string | undefined
+  /** Read a UTF-8 file from the repository's current accepted base revision (`baseCommit`), if present. */
+  readonly readAcceptedBaseFile?: (repoPath: string) => string | undefined
 }
 
 export interface WorkQuery {
@@ -231,6 +233,7 @@ export interface DecisionOptions<TSubject = unknown> {
   readonly kind: string
   readonly subject: (item: WorkItem, ctx: ActionDiscoverContext) => TSubject
   readonly revision: (subject: TSubject, item: WorkItem) => string
+  readonly subjectSource?: (subject: TSubject, ctx: ActionDiscoverContext) => string
   readonly freshness?: (
     subject: TSubject,
     recordedRevision: string | undefined,
@@ -283,10 +286,11 @@ export function decision<TSubject = unknown>(options: DecisionOptions<TSubject>)
               determinedBy: "workflow:decision",
             }
     const openLink = options.open ? options.open(subj, ctx.item) : undefined
+    const subjectSource = options.subjectSource ? options.subjectSource(subj, ctx) : undefined
     const allowedRoles = normalizeRoles(
       typeof options.decideBy === "function" ? options.decideBy(ctx.item, subj) : options.decideBy,
     )
-    return { subj, rev, decidedRevision, freshness, openLink, allowedRoles }
+    return { subj, rev, decidedRevision, freshness, openLink, subjectSource, allowedRoles }
   }
 
   return workflow({
@@ -311,10 +315,15 @@ export function decision<TSubject = unknown>(options: DecisionOptions<TSubject>)
             : [`actor ${ctx.actor} is not authorized; requires ${allowedRoles.join(" or ")}.`]
         },
         guidance: (ctx) => {
-          const { rev, decidedRevision, freshness, openLink, allowedRoles } = evaluate(ctx)
+          const { rev, decidedRevision, freshness, openLink, subjectSource, allowedRoles } = evaluate(ctx)
           const lines = [
             `Authorized decider: ${allowedRoles.join(" or ")}`,
             `Current subject revision: ${rev}`,
+            ...(subjectSource
+              ? [
+                  `Subject source: ${subjectSource} (decision record from ${ctx.change.branch} @ ${ctx.change.headCommit.slice(0, 12)})`,
+                ]
+              : []),
             `Freshness: ${freshness.status} (${freshness.reason})${freshness.determinedBy ? ` [by ${freshness.determinedBy}]` : ""}`,
           ]
           if (decidedRevision) lines.push(`Previous decided revision: ${decidedRevision}`)
@@ -446,9 +455,14 @@ export function decision<TSubject = unknown>(options: DecisionOptions<TSubject>)
         from: "decided",
         git: "commit-branch",
         guidance: (ctx) => {
-          const { rev, decidedRevision, freshness } = evaluate(ctx)
+          const { rev, decidedRevision, freshness, subjectSource } = evaluate(ctx)
           return [
             `Recorded revision: ${decidedRevision ?? "none"} | Live revision: ${rev}`,
+            ...(subjectSource
+              ? [
+                  `Subject source: ${subjectSource} (decision record from ${ctx.change.branch} @ ${ctx.change.headCommit.slice(0, 12)})`,
+                ]
+              : []),
             `Freshness: ${freshness.status} (${freshness.reason})`,
           ]
         },
