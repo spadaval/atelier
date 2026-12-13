@@ -48,9 +48,47 @@ Because `run.ts` imports and executes the real `examples/*/atelier.ts` modules (
 3. **Construction — remove the composed structural requirement**:
    In [examples/construction/atelier.ts](examples/construction/atelier.ts), replace `rfi: { ... }` with `rfi` directly. Designating an MEP-only reply on `rev-A` now succeeds instead of refusing.
 
+## Ordered Batches and Partial Success
+
+`app.runBatch(requests, actor)` runs an ordered list of single-item transition requests for one actor by calling `app.run(...)` on each item in sequence. Workflows stay completely unaware of batching and still write only one target item per transition. Each request rechecks input schema, authority, and live prerequisites against the current store; a refusal is returned in place and the batch continues with no rollback or automatic retry.
+
+Run a self-contained example from the repository root (after `cd ts && bun install --frozen-lockfile`):
+
+```bash
+bun -e '
+import { createProject } from "./ts/trials/ewfq/workflow.ts"
+import { engineering } from "./ts/trials/ewfq/engineering.ts"
+
+const app = createProject({ code: engineering })
+const ready = {
+  parentId: null, blockedBy: [], implementer: "agent:dev",
+  reviewer: "reviewer:ada", reviewNote: "OK",
+  checks: [{ name: "ci", passed: true }], outcome: null,
+}
+app.create("code", "epic-1", { ...ready, title: "Checkout epic" }, "approved")
+app.create("code", "blocker-1", { ...ready, title: "Rotate secret" }, "approved")
+app.create("code", "c1", { ...ready, title: "Cart totals", parentId: "epic-1" }, "approved")
+app.create("code", "c2", { ...ready, title: "Webhook retry", parentId: "epic-1", blockedBy: ["blocker-1"] }, "approved")
+app.create("code", "c3", { ...ready, title: "Receipt email", parentId: "epic-1" }, "approved")
+
+console.log("Batch 1:", app.runBatch([
+  { itemId: "c1", transition: "complete", input: { outcome: "c1-done" } },
+  { itemId: "c2", transition: "complete", input: { outcome: "c2-done" } },
+  { itemId: "c3", transition: "complete", input: { outcome: "c3-done" } },
+  { itemId: "epic-1", transition: "complete", input: { outcome: "epic-done" } },
+], "agent:dev").map((o) => ({ id: o.itemId, ok: o.ok, status: o.toStatus, reasons: o.reasons })))
+
+console.log("Follow-up:", app.runBatch([
+  { itemId: "blocker-1", transition: "complete", input: { outcome: "rotated" } },
+  { itemId: "c2", transition: "complete", input: { outcome: "c2-done" } },
+  { itemId: "epic-1", transition: "complete", input: { outcome: "epic-done" } },
+], "agent:dev").map((o) => ({ id: o.itemId, ok: o.ok, status: o.toStatus })))
+'
+```
+
 ## Dependency Cycles vs Ordinary Reopen Loops
 
-- **Mandatory dependency cycle (deadlock)**: `findDependencyCycles()` walks unfinished item dependencies (`blockedBy` + unfinished children). When items form a cycle (`cyc-a <-> cyc-b <-> cyc-c`), none can start or finish, and downstream work (`downstream-d`) is reported as transitively blocked by that cycle.
+- **Mandatory dependency cycle (deadlock)**: `findDependencyCycles()` walks unfinished and missing item dependencies (`blockedBy` + unfinished children). When items form a cycle (`cyc-a <-> cyc-b <-> cyc-c`), none can start or finish, and downstream work (`downstream-d`) is reported as transitively blocked by that cycle. Explicit `blockedBy` IDs that do not exist in the store hold up both `start` and `complete` in discovery and execution (naming the missing ID) and appear in `edges` and `missingDependencies` without creating false cycles.
 - **Ordinary reopen / revision loop**: `analyzeStatusLoops()` inspects a workflow's `from -> to` status graph (`open -> closed -> open` in Construction, `review -> revision -> editor -> review` in Journal). These are valid status loops with zero dependency deadlocks; eligible actors always have an unblocked next transition.
 
 ## Limits of This Trial

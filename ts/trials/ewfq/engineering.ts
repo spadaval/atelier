@@ -47,7 +47,7 @@ export const CompleteInput = S.Struct({
 })
 export type CompleteInput = typeof CompleteInput.Type
 
-/** Unfinished items that block this code item: explicit blockers + unfinished children. */
+/** Unfinished or missing items that block this code item: explicit blockers + unfinished children. */
 export function unfinishedDependencies({
   item,
   work,
@@ -59,7 +59,7 @@ export function unfinishedDependencies({
   const blockers = new Set<string>()
   for (const depId of item.data.blockedBy) {
     const dep = work.get(depId)
-    if (dep && dep.status !== "done") blockers.add(depId)
+    if (!dep || dep.status !== "done") blockers.add(depId)
   }
   for (const other of work.list(CodeData)) {
     if (other.id !== item.id && other.data.parentId === item.id && other.status !== "done") {
@@ -70,20 +70,46 @@ export function unfinishedDependencies({
 }
 
 export function noUnfinishedBlockers({ item, work }: ReadContext<CodeData, CodeStatus>) {
-  const open = item.data.blockedBy.filter((depId) => {
+  const missing = new Set<string>()
+  const unfinished = new Set<string>()
+  for (const depId of item.data.blockedBy) {
     const dep = work.get(depId)
-    return dep !== undefined && dep.status !== "done"
-  })
-  if (open.length > 0) {
-    return `Cannot start "${item.id}" while blocker(s) remain unfinished: ${open.join(", ")}.`
+    if (!dep) {
+      missing.add(depId)
+    } else if (dep.status !== "done") {
+      unfinished.add(depId)
+    }
   }
+  const reasons: string[] = []
+  if (missing.size > 0) {
+    reasons.push(`Cannot start "${item.id}" while blocker(s) are missing: ${[...missing].sort().join(", ")}.`)
+  }
+  if (unfinished.size > 0) {
+    reasons.push(`Cannot start "${item.id}" while blocker(s) remain unfinished: ${[...unfinished].sort().join(", ")}.`)
+  }
+  return reasons
 }
 
 export function noUnfinishedDependencies({ item, work }: ReadContext<CodeData, CodeStatus>) {
-  const open = unfinishedDependencies({ item, work })
-  if (open.length > 0) {
-    return `Cannot complete "${item.id}" while dependent work remains unfinished: ${open.join(", ")}.`
+  const deps = unfinishedDependencies({ item, work })
+  if (deps.length === 0) return undefined
+  const missing: string[] = []
+  const unfinished: string[] = []
+  for (const depId of deps) {
+    if (!work.get(depId)) {
+      missing.push(depId)
+    } else {
+      unfinished.push(depId)
+    }
   }
+  const reasons: string[] = []
+  if (missing.length > 0) {
+    reasons.push(`Cannot complete "${item.id}" while dependency/dependencies are missing: ${missing.join(", ")}.`)
+  }
+  if (unfinished.length > 0) {
+    reasons.push(`Cannot complete "${item.id}" while dependent work remains unfinished: ${unfinished.join(", ")}.`)
+  }
+  return reasons
 }
 
 export function onlyImplementer({ item, actor }: ReadContext<CodeData, CodeStatus>) {
@@ -134,7 +160,7 @@ export const engineering = {
   dependencies: unfinishedDependencies,
   transitions: {
     start: {
-      description: "Claim open work when no explicit blockers remain unfinished.",
+      description: "Claim open work when no explicit blockers are missing or unfinished.",
       from: ["open"] as const,
       to: "building" as const,
       by: role("agent"),

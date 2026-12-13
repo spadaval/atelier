@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { CodeData, type CodeStatus, engineering } from "./engineering.ts"
+import { CodeData, type CodeStatus, engineering, unfinishedDependencies } from "./engineering.ts"
 import constructionProject from "./examples/construction/atelier.ts"
 import { rfi as baseRfi } from "./examples/construction/site.ts"
 import filmProject from "./examples/film/atelier.ts"
@@ -36,7 +36,7 @@ describe("atelier-ewfq trial runner", () => {
     const report = runAll()
     expect(report.typecheck.ok).toBe(true)
     expect(report.passed).toBe(true)
-    expect(report.cases.length).toBe(6)
+    expect(report.cases.length).toBe(7)
     for (const c of report.cases) {
       expect(c.passed).toBe(true)
       expect(c.failures).toEqual([])
@@ -420,5 +420,268 @@ describe("dependency cycles vs ordinary reopen loops", () => {
   test("examples typecheck passes cleanly", () => {
     const tc = runExamplesTypecheck()
     expect(tc.ok).toBe(true)
+  })
+})
+
+describe("ordered batch execution and partial success", () => {
+  const APPROVED_CODE = {
+    ...BASE_CODE,
+    implementer: "agent:dev",
+    reviewer: "reviewer:ada",
+    reviewNote: "Approved",
+    checks: [{ name: "ci", passed: true }],
+  }
+
+  test("closes a bug and its related issue together in one ordered batch without touching unrelated items", () => {
+    const app = createProject({ code: engineering })
+    app.create("code", "bug-1", { ...APPROVED_CODE, title: "Fix crash" }, "approved")
+    app.create(
+      "code",
+      "issue-1",
+      { ...APPROVED_CODE, title: "Customer crash report", blockedBy: ["bug-1"] },
+      "approved",
+    )
+    app.create("code", "other-1", { ...BASE_CODE, title: "Unrelated work" })
+    const otherBefore = app.get("other-1")
+
+    const outcomes = app.runBatch(
+      [
+        { itemId: "bug-1", transition: "complete", input: { outcome: "bug-fixed" } },
+        { itemId: "issue-1", transition: "complete", input: { outcome: "issue-closed" } },
+      ],
+      "agent:dev",
+    )
+
+    expect(outcomes.map((o) => ({ id: o.itemId, ok: o.ok, to: o.toStatus }))).toEqual([
+      { id: "bug-1", ok: true, to: "done" },
+      { id: "issue-1", ok: true, to: "done" },
+    ])
+    expect(app.get("bug-1")?.status).toBe("done")
+    expect(app.get("issue-1")?.status).toBe("done")
+    expect(app.get("other-1")).toEqual(otherBefore)
+  })
+
+  test("keeps both successful siblings around a blocked child, names blocked child on parent, and finishes only outstanding work later", () => {
+    const app = createProject({ code: engineering })
+    app.create("code", "epic-1", { ...APPROVED_CODE, title: "Epic" }, "approved")
+    app.create("code", "ext-blocker", { ...APPROVED_CODE, title: "Blocker" }, "approved")
+    app.create("code", "c1", { ...APPROVED_CODE, title: "Sibling 1", parentId: "epic-1" }, "approved")
+    app.create(
+      "code",
+      "c2",
+      { ...APPROVED_CODE, title: "Blocked sibling", parentId: "epic-1", blockedBy: ["ext-blocker"] },
+      "approved",
+    )
+    app.create("code", "c3", { ...APPROVED_CODE, title: "Sibling 3", parentId: "epic-1" }, "approved")
+    app.create("code", "unrelated", { ...BASE_CODE, title: "Unrelated" })
+
+    const unrelatedBefore = app.get("unrelated")
+    const first = app.runBatch(
+      [
+        { itemId: "c1", transition: "complete", input: { outcome: "c1-done" } },
+        { itemId: "c2", transition: "complete", input: { outcome: "c2-done" } },
+        { itemId: "c3", transition: "complete", input: { outcome: "c3-done" } },
+        { itemId: "epic-1", transition: "complete", input: { outcome: "epic-done" } },
+      ],
+      "agent:dev",
+    )
+
+    expect(first.map((o) => o.ok)).toEqual([true, false, true, false])
+    expect(first[1]!.reasons.join(" ")).toContain("ext-blocker")
+    expect(first[3]!.reasons.join(" ")).toContain("c2")
+    expect(first[3]!.reasons.join(" ")).not.toContain("c1")
+    expect(first[3]!.reasons.join(" ")).not.toContain("c3")
+    expect(app.get("c1")?.status).toBe("done")
+    expect(app.get("c2")?.status).toBe("approved")
+    expect(app.get("c3")?.status).toBe("done")
+    expect(app.get("epic-1")?.status).toBe("approved")
+    expect(app.get("unrelated")).toEqual(unrelatedBefore)
+
+    const c1AfterFirst = app.get("c1")
+    const c3AfterFirst = app.get("c3")
+    const logLenBeforeFollowUp = app.log.length
+
+    const followUp = app.runBatch(
+      [
+        { itemId: "ext-blocker", transition: "complete", input: { outcome: "blocker-done" } },
+        { itemId: "c2", transition: "complete", input: { outcome: "c2-done" } },
+        { itemId: "epic-1", transition: "complete", input: { outcome: "epic-done" } },
+      ],
+      "agent:dev",
+    )
+
+    expect(followUp.map((o) => o.ok)).toEqual([true, true, true])
+    expect(app.get("c2")?.status).toBe("done")
+    expect(app.get("epic-1")?.status).toBe("done")
+    expect(app.get("c1")).toEqual(c1AfterFirst)
+    expect(app.get("c3")).toEqual(c3AfterFirst)
+    expect(app.get("unrelated")).toEqual(unrelatedBefore)
+    expect(app.log.slice(logLenBeforeFollowUp).map((e) => e.itemId)).toEqual([
+      "ext-blocker",
+      "c2",
+      "epic-1",
+    ])
+  })
+
+  test("reuses existing input, authority, and live prerequisite checks, continues after refusals, and never rolls back or retries", () => {
+    const app = createProject({ code: engineering })
+    app.create("code", "ok-first", { ...APPROVED_CODE, title: "First ready item" }, "approved")
+    app.create("code", "bad-input", { ...APPROVED_CODE, title: "Bad input item" }, "approved")
+    app.create(
+      "code",
+      "needs-reviewer",
+      { ...BASE_CODE, title: "In review item", implementer: "agent:other" },
+      "in_review",
+    )
+    app.create("code", "ok-last", { ...APPROVED_CODE, title: "Last ready item" }, "approved")
+
+    const outcomes = app.runBatch(
+      [
+        { itemId: "ok-first", transition: "complete", input: { outcome: "done-1" } },
+        { itemId: "bad-input", transition: "complete", input: { outcome: "   " } },
+        { itemId: "needs-reviewer", transition: "approve", input: { note: "wrong role" } },
+        { itemId: "nonexistent", transition: "complete", input: { outcome: "x" } },
+        { itemId: "ok-last", transition: "unknownTransition" },
+        { itemId: "ok-last", transition: "complete", input: { outcome: "done-2" } },
+      ],
+      "agent:dev",
+    )
+
+    expect(outcomes.map((o) => o.ok)).toEqual([true, false, false, false, false, true])
+    expect(outcomes[1]!.reasons.some((r) => r.includes("Invalid input"))).toBe(true)
+    expect(outcomes[2]!.reasons.some((r) => r.includes("not authorized"))).toBe(true)
+    expect(outcomes[3]!.reasons.some((r) => r.includes("does not exist"))).toBe(true)
+    expect(outcomes[4]!.reasons.some((r) => r.includes("Unknown transition"))).toBe(true)
+    expect(app.get("ok-first")?.status).toBe("done")
+    expect(app.get("bad-input")?.status).toBe("approved")
+    expect(app.get("needs-reviewer")?.status).toBe("in_review")
+    expect(app.get("ok-last")?.status).toBe("done")
+
+    // Ordering matters: parent before child is NOT automatically retried after child completes.
+    const retryApp = createProject({ code: engineering })
+    retryApp.create("code", "parent", { ...APPROVED_CODE, title: "Parent" }, "approved")
+    retryApp.create("code", "child", { ...APPROVED_CODE, title: "Child", parentId: "parent" }, "approved")
+
+    const wrongOrder = retryApp.runBatch(
+      [
+        { itemId: "parent", transition: "complete", input: { outcome: "too-early" } },
+        { itemId: "child", transition: "complete", input: { outcome: "child-done" } },
+      ],
+      "agent:dev",
+    )
+    expect(wrongOrder.map((o) => o.ok)).toEqual([false, true])
+    expect(retryApp.get("parent")?.status).toBe("approved")
+    expect(retryApp.get("child")?.status).toBe("done")
+
+    // Empty batch is a no-op.
+    const beforeEmpty = retryApp.snapshot()
+    const logLen = retryApp.log.length
+    expect(retryApp.runBatch([], "agent:dev")).toEqual([])
+    expect(retryApp.snapshot()).toEqual(beforeEmpty)
+    expect(retryApp.log.length).toBe(logLen)
+  })
+})
+
+describe("missing explicit dependencies", () => {
+  test("holds up start and completion in discovery and execution, reports consistently, and unblocks when resolved", () => {
+    const app = createProject({ code: engineering })
+    app.create("code", "open-waiting", {
+      ...BASE_CODE,
+      title: "Open item with missing blocker",
+      blockedBy: ["missing-dep", "missing-dep"],
+    })
+    app.create(
+      "code",
+      "approved-waiting",
+      {
+        ...BASE_CODE,
+        title: "Approved item with passing checks and missing blocker",
+        blockedBy: ["missing-dep"],
+        implementer: "agent:dev",
+        reviewer: "reviewer:ada",
+        reviewNote: "Approved",
+        checks: [{ name: "ci", passed: true }],
+      },
+      "approved",
+    )
+
+    // Discovery refuses both start and complete and names the missing ID.
+    const startAvail = app.available("open-waiting", "agent:dev").find((t) => t.transition === "start")
+    expect(startAvail?.allowed).toBe(false)
+    expect(startAvail?.reasons.some((r) => r.includes("missing-dep"))).toBe(true)
+
+    const completeAvail = app
+      .available("approved-waiting", "agent:dev")
+      .find((t) => t.transition === "complete")
+    expect(completeAvail?.allowed).toBe(false)
+    expect(completeAvail?.reasons.some((r) => r.includes("missing-dep"))).toBe(true)
+
+    // Execution refuses both start and complete and names the missing ID.
+    const startRun = app.run("open-waiting", "start", "agent:dev")
+    expect(startRun.ok).toBe(false)
+    expect(startRun.reasons.some((r) => r.includes("missing-dep"))).toBe(true)
+    expect(app.get("open-waiting")?.status).toBe("open")
+
+    const completeRun = app.run("approved-waiting", "complete", "agent:dev", { outcome: "nope" })
+    expect(completeRun.ok).toBe(false)
+    expect(completeRun.reasons.some((r) => r.includes("missing-dep"))).toBe(true)
+    expect(app.get("approved-waiting")?.status).toBe("approved")
+
+    // Dependency queries and cycle reporting agree on missing-dep without false cycle detection.
+    expect(unfinishedDependencies({ item: app.read(engineering, "open-waiting")!, work: app.view() })).toEqual([
+      "missing-dep",
+    ])
+    expect(unfinishedDependencies({ item: app.read(engineering, "approved-waiting")!, work: app.view() })).toEqual([
+      "missing-dep",
+    ])
+    const reportMissing = app.findDependencyCycles()
+    expect(reportMissing.cycles).toEqual([])
+    expect(reportMissing.blockedByCycle).toEqual({})
+    expect(reportMissing.edges["open-waiting"]).toEqual(["missing-dep"])
+    expect(reportMissing.edges["approved-waiting"]).toEqual(["missing-dep"])
+    expect(reportMissing.missingDependencies).toEqual({
+      "approved-waiting": ["missing-dep"],
+      "open-waiting": ["missing-dep"],
+    })
+
+    // Creating missing-dep clears missingDependencies, but keeps both blocked while it is unfinished.
+    app.create("code", "missing-dep", { ...BASE_CODE, title: "Prerequisite" })
+    const reportCreated = app.findDependencyCycles()
+    expect(reportCreated.missingDependencies).toEqual({})
+    expect(reportCreated.edges["open-waiting"]).toEqual(["missing-dep"])
+    expect(reportCreated.edges["approved-waiting"]).toEqual(["missing-dep"])
+    expect(app.run("open-waiting", "start", "agent:dev").ok).toBe(false)
+    expect(app.run("approved-waiting", "complete", "agent:dev", { outcome: "still-blocked" }).ok).toBe(false)
+
+    // Completing missing-dep resolves the dependency in discovery, execution, and dependency queries.
+    expect(app.run("missing-dep", "start", "agent:dev").ok).toBe(true)
+    expect(app.run("missing-dep", "submit", "agent:dev", { checks: [{ name: "ci", passed: true }] }).ok).toBe(true)
+    expect(app.run("missing-dep", "approve", "reviewer:ada", { note: "OK" }).ok).toBe(true)
+    expect(app.run("missing-dep", "complete", "agent:dev", { outcome: "done" }).ok).toBe(true)
+
+    expect(app.available("open-waiting", "agent:dev").find((t) => t.transition === "start")?.allowed).toBe(true)
+    expect(app.available("approved-waiting", "agent:dev").find((t) => t.transition === "complete")?.allowed).toBe(true)
+    expect(app.run("open-waiting", "start", "agent:dev").ok).toBe(true)
+    expect(app.run("approved-waiting", "complete", "agent:dev", { outcome: "unblocked" }).ok).toBe(true)
+    expect(app.findDependencyCycles().edges["open-waiting"]).toEqual([])
+    expect(app.findDependencyCycles().edges["approved-waiting"]).toEqual([])
+  })
+
+  test("reports both a real cycle and a missing dependency on the same item consistently", () => {
+    const app = createProject({ code: engineering })
+    app.create("code", "a", { ...BASE_CODE, title: "A", blockedBy: ["b", "ghost"] })
+    app.create("code", "b", { ...BASE_CODE, title: "B", blockedBy: ["a"] })
+
+    const report = app.findDependencyCycles()
+    expect(report.cycles).toEqual([["a", "b"]])
+    expect(report.blockedByCycle).toEqual({ a: ["a", "b"], b: ["a", "b"] })
+    expect(report.edges["a"]).toEqual(["b", "ghost"])
+    expect(report.edges["b"]).toEqual(["a"])
+    expect(report.missingDependencies).toEqual({ a: ["ghost"] })
+
+    const startA = app.run("a", "start", "agent:dev")
+    expect(startA.ok).toBe(false)
+    expect(startA.reasons.some((r) => r.includes("ghost"))).toBe(true)
+    expect(startA.reasons.some((r) => r.includes("b"))).toBe(true)
   })
 })
