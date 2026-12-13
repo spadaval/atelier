@@ -48,6 +48,10 @@ export interface ChangeContext {
   readonly headCommit: string
   readonly paths: readonly string[]
   readonly codePaths: readonly string[]
+  /** Read a UTF-8 file from the item's evaluated/candidate Git revision (`headCommit`), if present. */
+  readonly readFile?: (repoPath: string) => string | undefined
+  /** Read a UTF-8 file from the repository's current accepted base revision (`baseCommit`), if present. */
+  readonly readAcceptedBaseFile?: (repoPath: string) => string | undefined
 }
 
 export interface WorkQuery {
@@ -164,6 +168,7 @@ export interface WorkflowDefinition {
   readonly __design: "programmable"
   readonly name: string
   readonly kind: string
+  readonly kinds?: readonly string[]
   readonly initialStage: string
   readonly terminalStages: readonly string[]
   readonly actions: Readonly<Record<string, ActionDefinition<Record<string, unknown>>>>
@@ -196,4 +201,302 @@ export function defineReviewRule(rule: ReviewRule): ReviewRule {
 
 export function defineMergeRule(rule: MergeRule): MergeRule {
   return rule
+}
+
+export type FreshnessStatus = "fresh" | "stale" | "unknown"
+
+export interface FreshnessAssessment {
+  readonly status: FreshnessStatus
+  readonly reason: string
+  readonly determinedBy?: string
+}
+
+export interface DecisionRuleContext<TSubject = unknown> {
+  readonly item: WorkItem
+  readonly actor: string
+  readonly subject: TSubject
+  readonly revision: string
+  readonly freshness: FreshnessAssessment
+  readonly input: Readonly<Record<string, unknown>>
+  readonly change: ChangeContext
+  readonly work: WorkQuery
+}
+
+export interface DecisionRule<TSubject = unknown> {
+  readonly id: string
+  readonly description: string
+  readonly check: (ctx: DecisionRuleContext<TSubject>) => readonly string[]
+}
+
+export interface DecisionOptions<TSubject = unknown> {
+  readonly name?: string
+  readonly kind: string
+  readonly subject: (item: WorkItem, ctx: ActionDiscoverContext) => TSubject
+  readonly revision: (subject: TSubject, item: WorkItem) => string
+  readonly subjectSource?: (subject: TSubject, ctx: ActionDiscoverContext) => string
+  readonly freshness?: (
+    subject: TSubject,
+    recordedRevision: string | undefined,
+    item: WorkItem,
+    ctx: ActionDiscoverContext,
+  ) => FreshnessAssessment
+  readonly open?: (subject: TSubject, item: WorkItem) => string | undefined
+  readonly decideBy: string | ((item: WorkItem, subject: TSubject) => string | readonly string[])
+  readonly rules?: readonly DecisionRule<TSubject>[]
+  readonly strictFreshness?: boolean
+}
+
+function normalizeRoles(roles: string | readonly string[]): readonly string[] {
+  return typeof roles === "string" ? [roles] : roles
+}
+
+function actorMatchesRole(actor: string, allowed: readonly string[]): boolean {
+  return allowed.some((role) => actor === role || actor.startsWith(`${role}:`))
+}
+
+function sanitizeIdPart(raw: string): string {
+  return raw.replace(/[^a-zA-Z0-9._-]/g, "-").slice(0, 16) || "rev"
+}
+
+/**
+ * Generic, domain-agnostic revision-bound decision workflow built strictly on
+ * `workflow(...)`. Tracks a subject's current revision, freshness (`fresh`,
+ * `stale`, or `unknown`), an optional link into the owning application, and
+ * durable decision history in sidecar YAML files.
+ */
+export function decision<TSubject = unknown>(options: DecisionOptions<TSubject>): WorkflowDefinition {
+  const evaluate = (ctx: ActionDiscoverContext) => {
+    const subj = options.subject(ctx.item, ctx)
+    const rev = options.revision(subj, ctx.item)
+    const fields = ctx.item.fields ?? {}
+    const decidedRevision = typeof fields.decidedRevision === "string" ? fields.decidedRevision : undefined
+    const freshness: FreshnessAssessment = options.freshness
+      ? options.freshness(subj, decidedRevision, ctx.item, ctx)
+      : !decidedRevision
+        ? { status: "stale", reason: "No decision recorded yet for this subject.", determinedBy: "workflow:decision" }
+        : decidedRevision === rev
+          ? {
+              status: "fresh",
+              reason: `Decision matches current revision ${rev}.`,
+              determinedBy: "workflow:decision",
+            }
+          : {
+              status: "stale",
+              reason: `Recorded decision targeted ${decidedRevision}, but live revision is ${rev}.`,
+              determinedBy: "workflow:decision",
+            }
+    const openLink = options.open ? options.open(subj, ctx.item) : undefined
+    const subjectSource = options.subjectSource ? options.subjectSource(subj, ctx) : undefined
+    const allowedRoles = normalizeRoles(
+      typeof options.decideBy === "function" ? options.decideBy(ctx.item, subj) : options.decideBy,
+    )
+    return { subj, rev, decidedRevision, freshness, openLink, subjectSource, allowedRoles }
+  }
+
+  return workflow({
+    name: options.name ?? `decision:${options.kind}`,
+    kind: options.kind,
+    initialStage: "open",
+    terminalStages: ["decided"],
+    metadata: {
+      pattern: "decision",
+      strictFreshness: Boolean(options.strictFreshness),
+    },
+    actions: {
+      decide: {
+        description: "Record an authoritative decision against the subject's current revision.",
+        from: ["open", "decided"],
+        to: "decided",
+        git: "commit-branch",
+        by: (ctx) => {
+          const { allowedRoles } = evaluate(ctx)
+          return actorMatchesRole(ctx.actor, allowedRoles)
+            ? []
+            : [`actor ${ctx.actor} is not authorized; requires ${allowedRoles.join(" or ")}.`]
+        },
+        guidance: (ctx) => {
+          const { rev, decidedRevision, freshness, openLink, subjectSource, allowedRoles } = evaluate(ctx)
+          const lines = [
+            `Authorized decider: ${allowedRoles.join(" or ")}`,
+            `Current subject revision: ${rev}`,
+            ...(subjectSource
+              ? [
+                  `Subject source: ${subjectSource} (decision record from ${ctx.change.branch} @ ${ctx.change.headCommit.slice(0, 12)})`,
+                ]
+              : []),
+            `Freshness: ${freshness.status} (${freshness.reason})${freshness.determinedBy ? ` [by ${freshness.determinedBy}]` : ""}`,
+          ]
+          if (decidedRevision) lines.push(`Previous decided revision: ${decidedRevision}`)
+          if (openLink) lines.push(`Open in owning app: ${openLink}`)
+          return lines
+        },
+        requires: [
+          {
+            id: "revision-match",
+            description: "Decision input must name the subject's current revision.",
+            scope: "execute",
+            check: (ctx) => {
+              const { rev } = evaluate(ctx)
+              const target = typeof ctx.input.revision === "string" ? ctx.input.revision.trim() : ""
+              if (!target) return ["Decision input must include `revision` naming the exact subject version judged."]
+              if (target !== rev) {
+                return [`stale decision: input targeted revision ${target}, but current revision is ${rev}.`]
+              }
+              return []
+            },
+          },
+          {
+            id: "choice-and-rationale",
+            description: "Decision must record a non-empty `choice` and `rationale`.",
+            scope: "execute",
+            check: (ctx) => {
+              const errs: string[] = []
+              if (typeof ctx.input.choice !== "string" || !ctx.input.choice.trim()) {
+                errs.push("Decision input must include a non-empty `choice`.")
+              }
+              if (typeof ctx.input.rationale !== "string" || !ctx.input.rationale.trim()) {
+                errs.push("Decision input must include a non-empty `rationale`.")
+              }
+              return errs
+            },
+          },
+          ...(options.strictFreshness
+            ? [
+                {
+                  id: "freshness-known",
+                  description: "Strict freshness policy refuses decisions when subject freshness is unknown.",
+                  scope: "execute" as const,
+                  check: (ctx: ActionContext) => {
+                    const { freshness } = evaluate(ctx)
+                    return freshness.status === "unknown"
+                      ? [`freshness is unknown (${freshness.reason}); resolve untracked inputs before deciding.`]
+                      : []
+                  },
+                },
+              ]
+            : []),
+          ...(options.rules ?? []).map((rule) => ({
+            id: rule.id,
+            description: rule.description,
+            scope: "execute" as const,
+            check: (ctx: ActionContext) => {
+              const { subj, rev, freshness } = evaluate(ctx)
+              return rule.check({
+                item: ctx.item,
+                actor: ctx.actor,
+                subject: subj,
+                revision: rev,
+                freshness,
+                input: ctx.input,
+                change: ctx.change,
+                work: ctx.work,
+              })
+            },
+          })),
+        ],
+        apply: (ctx) => {
+          const { rev, openLink, freshness } = evaluate(ctx)
+          const existingFields = ctx.item.fields ?? {}
+          const priorHistory = Array.isArray(existingFields.decisions)
+            ? (existingFields.decisions as readonly Record<string, unknown>[])
+            : []
+          const round = priorHistory.length + 1
+          const decisionId = `${round}-${sanitizeIdPart(rev)}`
+          const relativePath = `.atelier/items/${ctx.item.id}/decisions/${decisionId}.yaml`
+          const choice = String(ctx.input.choice).trim()
+          const rationale = String(ctx.input.rationale).trim()
+          const channel = ctx.input.channel === "relayed" ? "relayed" : "direct"
+          const relayedBy = typeof ctx.input.relayedBy === "string" ? ctx.input.relayedBy.trim() : undefined
+          const attributedTo = typeof ctx.input.attributedTo === "string" ? ctx.input.attributedTo.trim() : undefined
+          const record: Record<string, unknown> = {
+            id: decisionId,
+            round,
+            revision: rev,
+            choice,
+            rationale,
+            decidedBy: ctx.actor,
+            channel,
+            ...(relayedBy ? { relayedBy } : {}),
+            ...(attributedTo ? { attributedTo } : {}),
+            ...(openLink ? { link: openLink } : {}),
+            freshnessAtDecision: freshness.status,
+            recordedAt: new Date().toISOString(),
+          }
+          const pointer: Record<string, unknown> = {
+            id: decisionId,
+            round,
+            revision: rev,
+            choice,
+            decidedBy: ctx.actor,
+            channel,
+            file: relativePath,
+          }
+          return {
+            item: {
+              stage: "decided",
+              fields: {
+                ...existingFields,
+                decidedRevision: rev,
+                selectedChoice: choice,
+                decidedBy: ctx.actor,
+                decisionChannel: channel,
+                ...(openLink ? { link: openLink } : {}),
+                decisions: [...priorHistory, pointer],
+              },
+            },
+            sidecars: [{ relativePath, content: record }],
+            commitMessage: `decide ${ctx.item.id} (${choice} @ ${sanitizeIdPart(rev)})`,
+          }
+        },
+      },
+
+      verify: {
+        description: "Verify that the recorded decision still applies to the subject's current revision.",
+        from: "decided",
+        git: "commit-branch",
+        guidance: (ctx) => {
+          const { rev, decidedRevision, freshness, subjectSource } = evaluate(ctx)
+          return [
+            `Recorded revision: ${decidedRevision ?? "none"} | Live revision: ${rev}`,
+            ...(subjectSource
+              ? [
+                  `Subject source: ${subjectSource} (decision record from ${ctx.change.branch} @ ${ctx.change.headCommit.slice(0, 12)})`,
+                ]
+              : []),
+            `Freshness: ${freshness.status} (${freshness.reason})`,
+          ]
+        },
+        requires: [
+          {
+            id: "decision-current",
+            description: "Recorded decision must still be fresh for the current subject revision.",
+            scope: "discover",
+            check: (ctx) => {
+              const { rev, decidedRevision, freshness } = evaluate(ctx)
+              if (freshness.status === "stale") {
+                return [`stale decision: ${freshness.reason} (recorded=${decidedRevision ?? "none"}, live=${rev}).`]
+              }
+              if (freshness.status === "unknown") {
+                return [`freshness unknown: ${freshness.reason} (cannot confirm recorded=${decidedRevision ?? "none"} still applies).`]
+              }
+              return []
+            },
+          },
+        ],
+        apply: (ctx) => {
+          const { rev, freshness } = evaluate(ctx)
+          return {
+            item: {
+              fields: {
+                ...(ctx.item.fields ?? {}),
+                lastVerifiedRevision: rev,
+                lastVerifiedFreshness: freshness.status,
+              },
+            },
+            commitMessage: `verify ${ctx.item.id} current @ ${sanitizeIdPart(rev)}`,
+          }
+        },
+      },
+    },
+  })
 }

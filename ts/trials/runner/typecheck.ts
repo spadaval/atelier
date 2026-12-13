@@ -43,6 +43,7 @@ export function typecheckExternalFixture(spec: {
           "@atelier/workflow": [join(PUBLIC_DIR, "workflow.ts")],
           "@atelier/engineering": [join(PUBLIC_DIR, "engineering.ts")],
           "@atelier/fixed": [join(PUBLIC_DIR, "fixed.ts")],
+          "@atelier/github": [join(PUBLIC_DIR, "github.ts")],
         },
       },
       include: ["./**/*.ts"],
