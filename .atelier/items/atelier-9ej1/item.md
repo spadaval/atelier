@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9ej1
 title: Keep judgments tied to the right revision and specialist in three cases
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad998a2b0-4d04-49ca-9c29-6dc72cd69537%3Adelegate-task%3Afae9445a-e743-4129-873a-6add24ce74bb
 ready: null
 trivial: null
 caused_by: null
