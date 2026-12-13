@@ -11,6 +11,7 @@ priority: medium
 blocked_by:
 - atelier-19s9
 - atelier-ygil
+- atelier-8gf9
 implementers: []
 ready: null
 trivial: null
