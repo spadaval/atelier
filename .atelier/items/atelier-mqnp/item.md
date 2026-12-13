@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-mqnp
 title: Make the five examples express project policy without nested workflow overrides
-status: in_review
+status: approved
 mission: atelier-ghx8
 labels: []
 priority: medium
