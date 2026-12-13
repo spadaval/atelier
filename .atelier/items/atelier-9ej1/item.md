@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9ej1
 title: Keep judgments tied to the right revision and specialist in three cases
-status: in_review
+status: approved
 mission: atelier-ghx8
 labels: []
 priority: medium
