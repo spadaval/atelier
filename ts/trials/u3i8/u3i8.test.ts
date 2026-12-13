@@ -3,9 +3,9 @@
 // multi-checkout Git repositories and external TypeScript fixtures for BOTH
 // the programmable-workflow and fixed-lifecycle designs.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 import type { ActionOffer } from "../engines/types.ts"
 import { CompiledTrialCli } from "../runner/cli-harness.ts"
 import { TrialRepo } from "../runner/git-fixture.ts"
@@ -500,6 +500,47 @@ export const requireCliTranscript: ReviewRule = {
         ?.guidance.some((g) => g.includes("PREVIEW ONLY: transcript waived")),
     ).toBe(true)
     expect(existsSync(branchMarker)).toBe(true)
+
+    // Regression (1-goo8.2): `--preview-ref <ref>` works standalone without requiring `--preview`.
+    rmSync(branchMarker, { force: true })
+    const previewByRef = cli.exec<{ policy: { preview: boolean; authoritative: boolean }; actions: ActionOffer[] }>(
+      reviewer.dir,
+      ["actions", ITEM_ID, "--preview-ref", `origin/${ITEM_ID}`],
+      { actor: REV, engine: design, json: true },
+    )
+    expect(previewByRef.code).toBe(0)
+    expect(previewByRef.json?.policy.preview).toBe(true)
+    expect(previewByRef.json?.policy.authoritative).toBe(false)
+    expect(
+      previewByRef.json?.actions
+        .find((a) => a.action === "review")
+        ?.guidance.some((g) => g.includes("PREVIEW ONLY: transcript waived")),
+    ).toBe(true)
+    expect(existsSync(branchMarker)).toBe(true)
+
+    // Regression (1-goo8.1): `show --at origin/<id>` and `status --at origin/<id>` must NOT execute
+    // unaccepted branch code even on a trusted clone.
+    rmSync(branchMarker, { force: true })
+    const showUnaccepted = cli.exec<{ policy: { status: string; projectCodeExecuted: boolean; unavailableJudgments: string[] } }>(
+      reviewer.dir,
+      ["show", ITEM_ID, "--at", `origin/${ITEM_ID}`],
+      { engine: design, json: true },
+    )
+    expect(showUnaccepted.code).toBe(0)
+    expect(showUnaccepted.json?.policy.status).toBe("unanchored")
+    expect(showUnaccepted.json?.policy.projectCodeExecuted).toBe(false)
+    expect(showUnaccepted.json?.policy.unavailableJudgments).toContain("allowed-actions")
+    expect(existsSync(branchMarker)).toBe(false)
+
+    const statusUnaccepted = cli.exec<{ policy: { status: string; unavailableJudgments: string[] } }>(
+      reviewer.dir,
+      ["status", "--at", `origin/${ITEM_ID}`],
+      { engine: design, json: true },
+    )
+    expect(statusUnaccepted.code).toBe(0)
+    expect(statusUnaccepted.json?.policy.status).toBe("unanchored")
+    expect(statusUnaccepted.json?.policy.unavailableJudgments).toContain("allowed-actions")
+    expect(existsSync(branchMarker)).toBe(false)
   })
 
   test("trust lifecycle (untrusted -> trusted -> revoked), unanchored local repo, and honest historical inspection with no project code", () => {
@@ -552,12 +593,17 @@ export const requireCliTranscript: ReviewRule = {
     gitText(localDir, ["init", "-q", "-b", "master"])
     gitText(localDir, ["config", "user.name", "Local"])
     gitText(localDir, ["config", "user.email", "local@atelier.invalid"])
-    Bun.write(join(localDir, TRIAL_CONFIG_PATH), serializeYaml({ slug: "local-only" }))
-    Bun.write(
-      join(localDir, itemYamlPath(ITEM_ID)),
+    const writeSyncFile = (rel: string, content: string) => {
+      const abs = join(localDir, rel)
+      mkdirSync(dirname(abs), { recursive: true })
+      writeFileSync(abs, content, "utf8")
+    }
+    writeSyncFile(TRIAL_CONFIG_PATH, serializeYaml({ slug: "local-only" }))
+    writeSyncFile(
+      itemYamlPath(ITEM_ID),
       serializeYaml({ id: ITEM_ID, kind: "change", stage: "open", title: "Local item", goal: "Test anchoring" }),
     )
-    Bun.write(join(localDir, "atelier.ts"), readExample(`${design}-latest.ts`))
+    writeSyncFile("atelier.ts", readExample(`${design}-latest.ts`))
     gitText(localDir, ["add", "."])
     gitText(localDir, ["commit", "-q", "-m", "init"])
 
@@ -569,6 +615,16 @@ export const requireCliTranscript: ReviewRule = {
     })
     expect(unanchored.code).toBe(1)
     expect(unanchored.json?.policy.status).toBe("unanchored")
+
+    // Regression (1-goo8.1): `show --at HEAD` on an unanchored repo must not bypass base anchoring.
+    const unanchoredShowAt = cli.exec<{ policy: { status: string; projectCodeExecuted: boolean } }>(
+      localDir,
+      ["show", ITEM_ID, "--at", "HEAD"],
+      { engine: design, env: { ATELIER_TRUST_WORKFLOW: "1" }, json: true },
+    )
+    expect(unanchoredShowAt.code).toBe(0)
+    expect(unanchoredShowAt.json?.policy.status).toBe("unanchored")
+    expect(unanchoredShowAt.json?.policy.projectCodeExecuted).toBe(false)
 
     // `atelier-trial trust` anchors atelier.base and enables trusted execution.
     expect(cli.exec(localDir, ["trust"], { json: true }).code).toBe(0)

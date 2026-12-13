@@ -651,7 +651,7 @@ function runHistoricalNoCodeCheck(cli: CompiledTrialCli, design: DesignKind): Va
       omissions: ["none"],
       createdAt: "2026-12-13T00:00:00.000Z",
     }),
-    "atelier.ts": `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(marker)}, "ran")\n${readExample(`${design}-latest.ts`)}`,
+    "atelier.ts": 'import { legacy } from "@atelier/obsolete-v0"\nexport default legacy()\n',
   }
 
   const repo = TrialRepo.create(`u3i8-${design}-historical`, initialFiles)
@@ -660,6 +660,18 @@ function runHistoricalNoCodeCheck(cli: CompiledTrialCli, design: DesignKind): Va
   let cliCalls = 0
 
   try {
+    // Seed the obsolete-module commit as an accepted historical ancestor of origin/master,
+    // then advance origin/master to the current atelier.ts (with a side-effect marker).
+    const historySeed = repo.clone("history-seed")
+    const obsoleteCommit = historySeed.head()
+    historySeed.commit(
+      {
+        "atelier.ts": `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(marker)}, "ran")\n${readExample(`${design}-latest.ts`)}`,
+      },
+      "Upgrade atelier.ts from obsolete v0 module to current SDK",
+    )
+    historySeed.push("master")
+
     const untrusted = repo.clone("untrusted")
 
     // 1. Untrusted clone: `show` succeeds honestly with ZERO project code executed.
@@ -694,14 +706,10 @@ function runHistoricalNoCodeCheck(cli: CompiledTrialCli, design: DesignKind): Va
       summary: "refused closed as expected",
     })
 
-    // 3. Trusted clone reading an obsolete historical commit whose module cannot load.
+    // 3. Trusted clone reading an accepted historical ancestor whose module cannot load.
     const historical = repo.clone("historical")
     cli.exec(historical.dir, ["trust"], { json: true })
     cliCalls++
-    const obsoleteCommit = historical.commit(
-      { "atelier.ts": 'import { legacy } from "@atelier/obsolete-v0"\nexport default legacy()\n' },
-      "Historical commit referencing unavailable module",
-    )
     const showObsolete = cli.exec<ShowJson>(historical.dir, ["show", ITEM_ID, "--at", obsoleteCommit], {
       engine: design,
       json: true,

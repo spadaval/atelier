@@ -26,7 +26,7 @@ cd ts && bun test trials/u3i8/u3i8.test.ts
 - **Engines & standalone CLI**:
   - `ts/trials/engines/programmable.ts` — generic workflow engine (159 lines; zero engineering stages or review logic)
   - `ts/trials/engines/fixed.ts` — fixed-lifecycle engine (411 lines; hardcoded engineering stages and operations)
-  - `ts/trials/runtime/{git,records,loader}.ts` — shared Git access, YAML item + sidecar review storage, anchored-base policy loader with local relative import materialization and `Bun.plugin` virtual modules (785 lines total)
+  - `ts/trials/runtime/{git,records,loader}.ts` — shared Git access, YAML item + sidecar review storage, anchored-base policy loader with local relative import materialization and `Bun.plugin` virtual modules (796 lines total)
   - `ts/trials/cli/main.ts` — standalone CLI (`atelier-trial`, 528 lines)
 - **Consuming examples**:
   - `ts/trials/u3i8/examples/rules/review-rules.ts` — shared local helper (`requireCliTranscript`, `soloLocalReview`)
@@ -92,7 +92,7 @@ Replacing the preset's review rules explicitly (e.g., for a solo local repositor
 
 ### Shared Infrastructure (Identical Cost in Both Designs)
 
-Both designs needed the exact same 785 lines of shared runtime infrastructure (`runtime/git.ts`: 303, `runtime/records.ts`: 182, `runtime/loader.ts`: 300), plus 528 lines in `cli/main.ts` and 55 lines in `engines/types.ts`:
+Both designs needed the exact same 796 lines of shared runtime infrastructure (`runtime/git.ts`: 303, `runtime/records.ts`: 182, `runtime/loader.ts`: 311), plus 528 lines in `cli/main.ts` and 55 lines in `engines/types.ts`:
 - **Standalone compiled CLI module resolution:** `bun build --compile` does not intercept bare specifiers via `onResolve`, so the CLI registers `@atelier/workflow`, `@atelier/engineering`, and `@atelier/fixed` via `Bun.plugin`'s `build.module(...)`. That runs external `atelier.ts` files outside the source tree with zero `node_modules`.
 - **Anchored-base relative import materialization:** Existing `ts/packages/workflow/src/engine.ts` only reads a single file from the base commit and fails on relative imports. `runtime/loader.ts` uses `Bun.Transpiler.scan()` to walk transitive `./` and `../` imports (including extensionless imports and re-exports), extracts every file strictly from the anchored base commit into a private temp directory, and refuses any path escaping the repository root.
 

@@ -307,12 +307,12 @@ export async function runCli(
       return { code: 1, out: `Item ${id} not found at ${located.ref}.` }
     }
     const previewRef = values["preview-ref"]
-    const previewCommit = values.preview
-      ? previewRef
-        ? refCommit(dir, previewRef)
-        : located.commit
-      : undefined
-    if (values.preview && previewRef && !previewCommit) {
+    const previewCommit = previewRef
+      ? refCommit(dir, previewRef)
+      : values.preview
+        ? located.commit
+        : undefined
+    if (previewRef && !previewCommit) {
       return { code: 1, out: `Preview ref ${previewRef} does not exist.` }
     }
     const policy = await loadPolicy({

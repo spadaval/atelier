@@ -16,7 +16,7 @@ import * as fixedSdk from "../public/fixed.ts"
 import * as workflowSdk from "../public/workflow.ts"
 import type { FixedEngineeringConfig } from "../public/fixed.ts"
 import type { ProjectDefinition, WorkflowDefinition } from "../public/workflow.ts"
-import { type BaseInfo, git, gitText, readFileAt } from "./git.ts"
+import { type BaseInfo, git, gitText, isAncestor, readFileAt } from "./git.ts"
 
 export const POLICY_ENTRY = "atelier.ts"
 export const TRUST_KEY = "atelier.trust"
@@ -244,13 +244,24 @@ export async function loadPolicy(opts: LoadPolicyOptions): Promise<PolicyLoadRes
     }
   }
 
-  if (!opts.atCommit && !opts.base.anchored) {
+  if (!opts.base.anchored) {
     return {
       status: "unanchored",
       source: sourceLabel,
       commit: targetCommit,
       preview,
       reason: opts.base.anchorReason ?? "Base branch is not anchored outside the branches.",
+      unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
+    }
+  }
+
+  if (opts.atCommit && !preview && !isAncestor(opts.dir, opts.atCommit, opts.base.tip)) {
+    return {
+      status: "unanchored",
+      source: sourceLabel,
+      commit: targetCommit,
+      preview,
+      reason: `Revision ${opts.atCommit.slice(0, 12)} is not an ancestor of accepted base ${opts.base.branch} (${opts.base.tip.slice(0, 12)}); refusing to execute unaccepted project code.`,
       unavailableJudgments: UNAVAILABLE_JUDGMENTS_NO_CODE,
     }
   }
