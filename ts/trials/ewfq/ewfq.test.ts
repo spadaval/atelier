@@ -249,16 +249,21 @@ describe("policy edits with plain object and array spread", () => {
       expect(app.run(id, "approve", "reviewer:ada", { note: "Approved" }).ok).toBe(true)
     }
 
-    // Linked task is blocked until del-1 lands; unlinked task can complete immediately.
+    // Linked task is blocked until del-1 lands.
     const blocked = app.run("linked-task", "complete", "agent:dev", { outcome: "done" })
     expect(blocked.ok).toBe(false)
     expect(blocked.reasons[0]).toContain('Linked delivery "del-1" is "open"')
 
-    expect(app.run("unlinked-task", "complete", "agent:dev", { outcome: "independent-done" }).ok).toBe(true)
-
-    // Unlinked task cannot call recordProgress against a nonexistent delivery link.
-    const noDel = app.run("linked-task", "recordProgress", "agent:dev", { outcome: "partial" })
+    // Unlinked task cannot call recordProgress before completion because it has no delivery link.
+    const noDel = app.run("unlinked-task", "recordProgress", "agent:dev", { outcome: "partial" })
     expect(noDel.ok).toBe(false)
+    expect(noDel.reasons).toEqual(['Item "unlinked-task" is not linked to any delivery.'])
+
+    // Unlinked task can still complete independently without a linked delivery.
+    const completed = app.run("unlinked-task", "complete", "agent:dev", { outcome: "independent-done" })
+    expect(completed.ok).toBe(true)
+    expect(completed.toStatus).toBe("done")
+    expect(app.read(CodeData, "unlinked-task")?.data.outcome).toBe("independent-done")
   })
 })
 

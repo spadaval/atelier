@@ -10,17 +10,9 @@ import {
   type WorkView,
 } from "../../workflow.ts"
 
-/** Deterministic pure-TS fingerprint of (source text, localized text). */
+/** Lossless canonical identity for a (source text, localized text) pair. */
 export function fingerprint(sourceText: string, localText: string): string {
-  const payload = `${sourceText}\0${localText}`
-  let h1 = 0x811c9dc5
-  let h2 = 0x9e3779b9
-  for (let i = 0; i < payload.length; i++) {
-    const ch = payload.charCodeAt(i)
-    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0
-    h2 = Math.imul(h2 ^ (ch + (i & 0xff)), 0x85ebca6b) >>> 0
-  }
-  return `tr-${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`
+  return JSON.stringify([sourceText, localText])
 }
 
 export function extractPlaceholders(text: string): readonly string[] {
@@ -191,7 +183,7 @@ export function translationFreshness(
   }
   const sourceChanged = latest.sourceText !== src.data.text
   const localTextChanged = latest.text !== item.data.text
-  if (latest.fingerprint === current) {
+  if (!sourceChanged && !localTextChanged) {
     return {
       state: "fresh",
       currentFingerprint: current,
