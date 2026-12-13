@@ -9,7 +9,7 @@ the examples. The prior independent design reviews inform these forks.
 Try the whole workflow in project TypeScript. Give the fixed engineering
 alternative the same facts and reusable tools. Earlier configurable stages
 changed together across five projects (atelier-lbf7 decisions). The 23
-record-only merges among 58 on `cf749726e^..5f56d045d` include worthwhile
+record-only merges among 58 first-parent merges on `cf749726e^..5f56d045d` include worthwhile
 plan changes. Repeated blocker edits could disappear under either design.
 Charge both for glue, duplicated policy, special cases in core and steps
 the team still has to remember. Prefer the smaller implementation if both

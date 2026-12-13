@@ -18,10 +18,12 @@ created_at: 2026-12-13T07:03:28.888511044Z
 
 ## Goal
 
-Prove that a fresh team can deliver a useful change through the assembled system and recover the reasoning afterward. Leave one supported implementation of each responsibility.
+Prove that a fresh team can deliver a useful change through the assembled system and recover the reasoning afterward. Remove redundant trial code while preserving the current install path until adoption.
 
 ## Done when
 
+- [ ] Rehearse the ordinary install from master in an isolated prefix. On an unconverted v3 copy, read status in CLI and Desk, advance an open item through review and confirm no unsolicited conversion. Repeat the bug trial on the chosen system.
+- [ ] Before the fresh mission, define the required facts for each reconstruction category in mission.md. Score the independent account against the actual work. Fail on any missing or incorrect required fact, including the reviewer, rationale or unfinished work.
 - [ ] Use an isolated project with real, previously unsolved work, separate lead, implementer and reviewer, a falsifiable acceptance check and an independent fresh-clone assessment. Record the result and unproven claims.
 - [ ] Repeat the examples, historical comparisons and applicable build, test and CI checks on the final system. Account for retired paths, residual duplication and rollback constraints. Document setup and the limits of adoption.
 

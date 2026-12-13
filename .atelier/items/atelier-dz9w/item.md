@@ -22,6 +22,7 @@ Deliver the selected design for projects using Git-backed YAML records and trust
 
 ## Done when
 
+- [ ] Change an accepted project definition while work is open. Rename a field or remove a stage. Recover the old judgment and subject, then show how to advance, convert or explain a refusal without losing work.
 - [ ] An external consumer can define and inspect its work, relations and permitted operations. The agreed trials run against the delivered runtime with documented differences.
 - [ ] The built tool executes accepted imports and exposes preview limits. Historical reads and a reversible conversion on copies preserve open work and past outcomes.
 

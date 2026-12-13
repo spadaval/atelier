@@ -23,9 +23,9 @@ Those decisions belong with the work.
 
 An ordinary project gets a working engineering process without configuration.
 A team can open `atelier.ts`, change how work moves between people and
-agents, and see the same change through its tools. Atelier itself uses those
-public capabilities. The team can keep a bug, its fix and the reason the
-reviewer accepted it together in Git.
+agents, and see the same change through its tools. Atelier’s bundled
+engineering workflow uses the public API on a copy of Atelier. The team can
+keep a bug, its fix and the reason the reviewer accepted it together in Git.
 
 ## Success criteria
 
@@ -35,11 +35,17 @@ reviewer accepted it together in Git.
 - Run the [paired trials](architecture.md) against the same inputs. Before
   production work, show Sumeet what each design can express, where it needs
   special treatment and what it costs. Record his choice in decisions.md.
+- Land a bug fix and its record in the same changeset. From a fresh clone
+  after a squash, recover the bug, the fix, the revision examined and the
+  reviewer's reason for accepting it. Reproduce the failure before the fix
+  and show the same check passing afterward.
 - Run the chosen system on a fresh, useful engineering mission with separate
   agents in an isolated repository. From a clean clone, an independent
   agent reconstructs intent, assignments, contested decisions, review
   evidence, omissions, delivery and remaining work. Check that account
-  against the actual changes and judgments. Assess the combined result.
+  against the actual changes and judgments. A missing or incorrect material
+  fact in any category fails the reconstruction. Separately check the
+  integrated result against the mission's acceptance test.
 - Exercise the built CLI and Desk together. Agreement on next actions,
   refusals, applied answers and stale decisions must survive a changed
   revision. Run the TypeScript checks, affected client suites, repository
@@ -69,9 +75,13 @@ changes, or accept irreversible loss. No simulated human decision can
 satisfy that checkpoint.
 
 Use reviewed Atelier branches and pull requests. Keep this mission's own
-records readable by the installed tool. Keep experimental records and
-writes to other projects in disposable repositories. No release, host
-upgrade, live migration, Kiln adoption, replacement ADE, or agent launcher.
+records readable by the installed tool. Keep experimental records
+and writes to other projects in disposable repositories. The ordinary
+install from master must still work on current v3 repositories without
+conversion. Keep any incompatible runtime opt-in until separate adoption.
+Leave the linked Agent Factory skill and AGENTS.md workflow instructions
+to atelier-zmho. No release, host upgrade, live migration, Kiln adoption,
+replacement ADE, or agent launcher.
 The trials cannot establish production adoption costs or improved model
 judgment. Kiln adoption remains a separate decision in atelier-z7m8.
 
