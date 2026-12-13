@@ -117,3 +117,12 @@ item type and one target per transition across Kiln, journal, construction,
 localization and film. Other items are readable. Sequence changes and derive
 freshness. Keep the original comparison available. This iteration stays
 inside the trial at atelier-75lp. Delivery still needs Sumeet's decision.
+
+## Several actions in one request
+
+Sumeet wants to close related issues together without requiring atomicity.
+The lead tried an ordered list on the merged five-project trial. Two children
+completed despite a blocked sibling, and the parent stayed open. A missing
+blocker incorrectly allowed completion. Keep this experiment and fix the
+missing dependency in atelier-ze6x. Each operation rechecks the current
+item and can succeed or fail independently.
