@@ -79,9 +79,9 @@ cd ts && bun test trials/ewfq/ewfq.test.ts
 
 - `cd ts && bun run typecheck`: exited 0.
 - `cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json`: exited 0 (plus negative typecheck in `ewfq.test.ts` confirmed `tsc` catches invalid status literals).
-- `bun ts/trials/ewfq/run.ts`: exited 0 (`6/6` cases passed; every transition verified `otherItemsUnchanged: true`, including blocked write attempts through `work.read`, `work.list`, `work.get`, and `Reflect.set`, live requirement recheck after `child-late` and source placeholder edits, parent/child closing order, mandatory dependency cycle `cyc-a <-> cyc-b <-> cyc-c` blocking `downstream-d`, and ordinary reopen loops in Construction and Journal).
-- `cd ts && bun test trials/ewfq/ewfq.test.ts packages/cli/test/dogfood.test.ts`: 19 pass, 0 fail (300 assertions).
-- `cd ts && bun test packages/workflow/test/workflow.test.ts trials/ewfq/ewfq.test.ts`: 67 pass, 0 fail (450 assertions).
+- `bun ts/trials/ewfq/run.ts`: exited 0 (`6/6` cases passed; every transition verified `otherItemsUnchanged: true`, including blocked write attempt through `work.read`, live requirement recheck after `child-late`, parent/child closing order, mandatory dependency cycle `cyc-a <-> cyc-b <-> cyc-c` blocking `downstream-d`, and ordinary reopen loops in Construction and Journal).
+- `cd ts && bun test trials/ewfq/ewfq.test.ts`: 14 pass, 0 fail (188 assertions — covering `work.list`, `work.get`, and `Reflect.set` read-reference isolation, live source placeholder edit recheck, Kiln `DeliveryData.workIds` linking without fields on shared `CodeData`, spread policy edits, and negative typecheck).
+- `cd ts && bun test packages/cli/test/dogfood.test.ts packages/workflow/test/workflow.test.ts`: 60 pass, 0 fail.
 - `atelier check`: exited 0 (all records valid).
 
 ### Limits of the Trial
@@ -99,3 +99,7 @@ cd ts && bun test trials/ewfq/ewfq.test.ts
 3. **`Schema` vs `Workflow` targets in `work.read` / `work.list`**: passing a `Schema` (`work.read(SourceData, id)`) avoids circular references and survives workflow spreads, but widens `.status` to `string` instead of the target workflow's literal union (passing a `Workflow` narrows `.status`).
 4. **Per-workflow `satisfies Workflow<Data, Status>`**: because `Project` maps arbitrary keys to heterogeneous workflows (`Record<string, Workflow<any, any>>`), `satisfies Project` alone does not constrain `initial`/`from`/`to` against each workflow's `statuses` union; adding `satisfies Workflow<Data, Status>` on each workflow literal enforces it at compile time (and removes the need for `as const` on status literals), while standalone helper functions still take an explicit `ApplyContext<Data, Status, Input>` annotation.
 5. **Derived views live outside the workflow object**: freshness functions (`assessQuestionFitness`, `translationFreshness`) are plain functions `(item, work) => ...` rather than declared slots on `Workflow`, keeping core tiny but leaving UI/Desk discovery of derived views as an open question for production design.
+
+### Responses
+
+- 1-3zt4.1: fixed in 5ada09810527ea553052d43dbaa9937dd2899b8d
