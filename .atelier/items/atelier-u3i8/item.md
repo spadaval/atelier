@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-u3i8
 title: Try a real Atelier review through a project workflow and a fixed lifecycle
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A1b97153b-cc88-49d0-91cb-3f766a065c09%3Adelegate-task%3Ad58de7a7-d8f8-4156-9dfb-43f0949cad6a
 ready: null
 trivial: null
 caused_by: null
