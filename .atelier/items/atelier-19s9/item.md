@@ -59,9 +59,22 @@ Built the paired engineering-handoff, rewrite-replay, and grouped-delivery trial
 - `cd ts && bun test trials/u3i8/u3i8.test.ts trials/19s9/19s9.test.ts packages/cli/test/dogfood.test.ts`: 37 pass, 0 fail (1,078 assertions — covers `atelier-8gf9` reporting/preview/refusal suites, all 5 external `tsc --noEmit` fixtures, all 16 `run19s9Trial()` design/scenario variants, negative reviewed-content verification checks, and unknown-freshness checks).
 - `atelier check`: verified clean before submit; production CLI (`ts/packages/*`) and live v3 records outside `atelier-19s9` are untouched.
 
+### Round 2
+
+The mission lead applied the reviewer's specified condition directly
+because the only remaining change was a guard on the example's
+reverification action. A compiled CLI regression showed that a source
+edit and a move into `.atelier/` both advanced the base. The guard
+alone stopped the edit. Counting both paths of a move also stopped
+the second case. Approval freshness uses the same path calculation.
+
+The typecheck and both new tests passed. Discovery and execution name
+the affected source and refuse the action. Neither branch moves.
+
 ### Responses
 
 - 1-3wr3.1: fixed in ecf9aee36aa2dccf53a41b1c69ee80c2269ebb9c
 - 1-3wr3.2: fixed in ecf9aee36aa2dccf53a41b1c69ee80c2269ebb9c
 - 1-3wr3.3: fixed in ecf9aee36aa2dccf53a41b1c69ee80c2269ebb9c
 - 1-3wr3.4: fixed in ecf9aee36aa2dccf53a41b1c69ee80c2269ebb9c
+- 2-7ve7.5: fixed in b17cb994d7fba88b8427dd691c155d5de4d6419f
