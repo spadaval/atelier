@@ -85,4 +85,9 @@ replacement ADE, or agent launcher.
 The trials cannot establish production adoption costs or improved model
 judgment. Kiln adoption remains a separate decision in atelier-z7m8.
 
+## Plan responses
+
+- 1-mdlx.1: fixed in 2ec9f501de476c57b1cca481841c0d154c447e2d
+- 1-mdlx.2: fixed in 2ec9f501de476c57b1cca481841c0d154c447e2d
+
 ## Result
