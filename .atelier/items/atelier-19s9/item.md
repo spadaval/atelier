@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-19s9
 title: Compare engineering handoffs on the rewrite and a grouped delivery
-status: in_review
+status: changes_requested
 mission: atelier-ghx8
 labels: []
 priority: medium
