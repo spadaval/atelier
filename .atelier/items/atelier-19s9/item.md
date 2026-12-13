@@ -11,6 +11,7 @@ blocked_by:
 - atelier-u3i8
 implementers:
 - thread:delegated-task:command%3Amcp%3Aa9791ff6-f066-4de4-9b0f-6f8d44f4e86c%3Adelegate-task%3A03117bfd-0606-4fc9-8957-f62bf80a428d
+- thread:delegated-task:command%3Amcp%3A67e0e7c4-5631-496d-b37a-5cbe498b6d28%3Adelegate-task%3A21c4ae8b-c089-4e44-8f4e-50c0586540b4
 ready: null
 trivial: null
 caused_by: null
