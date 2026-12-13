@@ -33,6 +33,7 @@ Wrap each of the three existing lines in parentheses, so each is `(cd ts && <exi
 
 ## Finding 2: Useful: Journal's two-report walkthrough still labels an r1 acceptance as r2
 Recommendation: defer
+Dropped by mcp:launch:074ab8f919541de3f29861f33c9afdde9e740ba2c7fd6e3defdd9ea7a74fff25: Already fixed in 27292562a and independently verified on 89e97bd81. With two reports required, a refused revision stops the trial at r1.
 
 With the documented `atLeastReports(2)` edit in `ts/trials/ewfq/README.md:41`, `runJournalCase` in `ts/trials/ewfq/run.ts:575` continues after the one-report revision request is refused. Returning r2 then fails because the manuscript is still in review on r1, but `accept` is valid from review after a report, so the runner accepts r1. Both highlights at `run.ts:596` and `run.ts:648` nevertheless say the acceptance was on r2, and Path B's supposed consultation on r2 also never happens. Reproduction yields `status=accepted, reports=1, responseLetters=0, decisions=accept` under the r2 labels.
 
@@ -41,6 +42,7 @@ The same behavior exists on `master` with the former two-report rule, so it is d
 
 ## Finding 3: Useful: Check input compatibility for added transitions as well as updates
 Recommendation: defer
+Dropped by mcp:launch:074ab8f919541de3f29861f33c9afdde9e740ba2c7fd6e3defdd9ea7a74fff25: Already fixed in 27292562a and independently verified on 89e97bd81. Type checks now reject mismatched callbacks on added transitions.
 
 The `Added` constraint in `ts/trials/ewfq/compose.ts:80` uses `Transition<..., any>`, so it does not connect an added transition's input schema to its `validate` or `apply` callbacks. For example, importing `shot`, `SelectTakeInput` and `addTake` from the Film helper and calling this compiles under strict TypeScript without casts:
 
