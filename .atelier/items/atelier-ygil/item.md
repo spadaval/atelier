@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ygil
 title: Try Drydock and four other professions through working atelier.ts examples
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by:
 - atelier-u3i8
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa9791ff6-f066-4de4-9b0f-6f8d44f4e86c%3Adelegate-task%3A34f75a3a-7973-42e9-8332-acc9d8aec0e6
 ready: null
 trivial: null
 caused_by: null
