@@ -13,6 +13,7 @@ import { dirname, join, posix } from "node:path"
 import { pathToFileURL } from "node:url"
 import * as engineeringSdk from "../public/engineering.ts"
 import * as fixedSdk from "../public/fixed.ts"
+import * as githubSdk from "../public/github.ts"
 import * as workflowSdk from "../public/workflow.ts"
 import type { FixedEngineeringConfig } from "../public/fixed.ts"
 import type { ProjectDefinition, WorkflowDefinition } from "../public/workflow.ts"
@@ -72,6 +73,10 @@ export async function ensureSdkPlugin(): Promise<void> {
       }))
       build.module("@atelier/fixed", () => ({
         exports: fixedSdk,
+        loader: "object",
+      }))
+      build.module("@atelier/github", () => ({
+        exports: githubSdk,
         loader: "object",
       }))
     },

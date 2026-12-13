@@ -15,11 +15,42 @@ import type {
 } from "../public/workflow.ts"
 import type { ActionOffer, EngineContext, ExecutionResult, WorkflowEngine } from "./types.ts"
 
+export class WorkflowRoutingError extends Error {
+  readonly errorKind = "routing-error" as const
+  constructor(
+    readonly itemKind: string,
+    readonly registeredKinds: readonly string[],
+    message: string,
+  ) {
+    super(message)
+    this.name = "WorkflowRoutingError"
+  }
+}
+
+function workflowMatchesKind(wf: WorkflowDefinition, kind: string): boolean {
+  return wf.kind === kind || Boolean(wf.kinds?.includes(kind))
+}
+
 function selectWorkflow(def: WorkflowDefinition | ProjectDefinition, kind: string): WorkflowDefinition {
-  if (def.__design === "programmable") return def
-  const match = def.workflows.find((w) => w.kind === kind) ?? def.workflows[0]
+  if (def.__design === "programmable") {
+    if (def.kinds && !workflowMatchesKind(def, kind)) {
+      const registered = [def.kind, ...def.kinds]
+      throw new WorkflowRoutingError(
+        kind,
+        registered,
+        `routing error: workflow ${def.name} handles kinds [${registered.join(", ")}], not ${JSON.stringify(kind)}.`,
+      )
+    }
+    return def
+  }
+  const match = def.workflows.find((w) => workflowMatchesKind(w, kind))
   if (!match) {
-    throw new Error(`project defines no workflow for item kind ${JSON.stringify(kind)}`)
+    const registered = def.workflows.flatMap((w) => (w.kinds ? [w.kind, ...w.kinds] : [w.kind]))
+    throw new WorkflowRoutingError(
+      kind,
+      registered,
+      `routing error: project defines no workflow for item kind ${JSON.stringify(kind)} (registered kinds: ${registered.join(", ") || "none"}).`,
+    )
   }
   return match
 }
@@ -100,9 +131,25 @@ export function createProgrammableEngine(
       const action = wf.actions[actionName]
       if (!action) {
         const names = Object.keys(wf.actions)
+        if (def.__design === "programmable-project") {
+          const owners = def.workflows.filter((other) => other !== wf && actionName in other.actions)
+          if (owners.length > 0) {
+            const ownerKinds = owners.map((o) => o.kind).join(", ")
+            return {
+              ok: false,
+              errorKind: "routing-error",
+              reasons: [
+                `routing error: action ${JSON.stringify(actionName)} belongs to workflow kind ${ownerKinds}, not ${JSON.stringify(wf.kind)}; workflow ${wf.name} defines ${names.join(", ")}.`,
+              ],
+            }
+          }
+        }
         return {
           ok: false,
-          reasons: [`unknown action ${JSON.stringify(actionName)}; workflow ${wf.name} defines ${names.join(", ")}.`],
+          errorKind: "missing-capability",
+          reasons: [
+            `unknown action ${JSON.stringify(actionName)}; workflow ${wf.name} defines ${names.join(", ")}.`,
+          ],
         }
       }
       const actionCtx: ActionContext = {

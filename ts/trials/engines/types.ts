@@ -42,6 +42,7 @@ export type ExecutionResult =
     }
   | {
       readonly ok: false
+      readonly errorKind?: "routing-error" | "missing-capability" | "policy-refusal"
       readonly reasons: readonly string[]
     }
 
