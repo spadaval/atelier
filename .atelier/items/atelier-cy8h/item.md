@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-cy8h
 title: Let agents inspect typed transition tables and see exactly which condition failed
-status: changes_requested
+status: in_review
 mission: atelier-ghx8
 labels: []
 priority: medium
