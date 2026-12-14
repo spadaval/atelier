@@ -4,8 +4,8 @@
 // current checkout's `.atelier/work/` without staging, committing, or
 // publishing Git changes.
 import { Effect } from "effect"
-import { existsSync, readFileSync, statSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import vm from "node:vm"
 import { ConfigError, Git, GitError, identity, readable } from "@atelier/core"
@@ -32,14 +32,14 @@ import {
   type WorkItem,
   type WriteOptions,
 } from "@atelier/workflows"
-import { collectTopLevelDeclaredNames, rewriteModuleSpecifiers } from "./eval-js.ts"
+import { collectTopLevelDeclaredNames } from "./eval-js.ts"
 import {
   EVAL_VIRTUAL_NAMESPACE,
   cleanTempPaths,
   ensureEvalSdkPlugin,
   loadTrustedProject,
+  registerEvalFileOverride,
   registerEvalVirtualModule,
-  rewriteSdkSpecifier,
   type EvalLoadFailure,
   type LoadedProjectSource,
 } from "./eval-loader.ts"
@@ -596,72 +596,9 @@ function isCompileSyntaxError(err: unknown): boolean {
   return false
 }
 
-function resolveLocalDiskFile(fromFile: string, specifier: string): string | undefined {
-  const base = resolve(dirname(fromFile), specifier)
-  const candidates: string[] = [base]
-  if (base.endsWith(".js")) {
-    candidates.push(`${base.slice(0, -3)}.ts`, `${base.slice(0, -3)}.tsx`)
-  } else if (base.endsWith(".jsx")) {
-    candidates.push(`${base.slice(0, -4)}.tsx`)
-  } else if (base.endsWith(".mjs")) {
-    candidates.push(`${base.slice(0, -4)}.mts`)
-  } else if (base.endsWith(".cjs")) {
-    candidates.push(`${base.slice(0, -4)}.cts`)
-  }
-  for (const ext of [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".json"]) {
-    candidates.push(`${base}${ext}`)
-  }
-  for (const idx of ["/index.ts", "/index.tsx", "/index.mts", "/index.js", "/index.jsx", "/index.mjs"]) {
-    candidates.push(`${base}${idx}`)
-  }
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      try {
-        if (statSync(candidate).isFile()) return candidate
-      } catch {
-        // ignore unreadable candidate
-      }
-    }
-  }
-  return undefined
-}
-
-function fileNeedsSdkRewrite(absPath: string, memo: Map<string, boolean>, visiting = new Set<string>()): boolean {
-  const cached = memo.get(absPath)
-  if (cached !== undefined) return cached
-  if (absPath.endsWith(".json") || visiting.has(absPath)) return false
-  visiting.add(absPath)
-  try {
-    const src = readFileSync(absPath, "utf8")
-    const scanned = evalTranspilerFor(absPath).scan(src)
-    let needed = false
-    for (const imp of scanned.imports) {
-      if (rewriteSdkSpecifier(imp.path) !== undefined) {
-        needed = true
-        break
-      }
-      if (imp.path.startsWith("./") || imp.path.startsWith("../")) {
-        const target = resolveLocalDiskFile(absPath, imp.path)
-        if (target && fileNeedsSdkRewrite(target, memo, visiting)) {
-          needed = true
-          break
-        }
-      }
-    }
-    memo.set(absPath, needed)
-    return needed
-  } catch {
-    memo.set(absPath, false)
-    return false
-  } finally {
-    visiting.delete(absPath)
-  }
-}
-
 async function evaluateFile(
   filePath: string,
   bindings: Readonly<Record<string, unknown>>,
-  virtualPathMap: Map<string, string>,
 ): Promise<unknown> {
   const absPath = resolve(filePath)
   const source = readFileSync(absPath, "utf8")
@@ -693,47 +630,15 @@ async function evaluateFile(
   await ensureEvalSdkPlugin()
   const seq = ++moduleEvalSeq
   const disposers: Array<() => void> = []
-  const sdkMemo = new Map<string, boolean>()
-  const virtualHelpers = new Map<string, string>()
-  let helperSeq = 0
-
-  const rewriteLocalOrSdk = (fromFile: string, spec: string): string | undefined => {
-    const sdk = rewriteSdkSpecifier(spec)
-    if (sdk) return sdk
-    if (!spec.startsWith("./") && !spec.startsWith("../")) return undefined
-    const target = resolveLocalDiskFile(fromFile, spec)
-    if (!target) {
-      return pathToFileURL(resolve(dirname(fromFile), spec)).href
-    }
-    if (!fileNeedsSdkRewrite(target, sdkMemo)) {
-      return pathToFileURL(target).href
-    }
-    const existing = virtualHelpers.get(target)
-    if (existing) return existing
-    const helperPath = `file/${seq}/${++helperSeq}`
-    const helperSpec = `${EVAL_VIRTUAL_NAMESPACE}:${helperPath}`
-    virtualHelpers.set(target, helperSpec)
-    virtualPathMap.set(helperSpec, target)
-    const helperSrc = readFileSync(target, "utf8")
-    const helperJs = evalTranspilerFor(target).transformSync(helperSrc)
-    const rewrittenHelper = rewriteModuleSpecifiers(helperJs, (s) => rewriteLocalOrSdk(target, s))
-    disposers.push(registerEvalVirtualModule(helperPath, { contents: rewrittenHelper, loader: "js" }))
-    return helperSpec
-  }
 
   try {
-    const rewrittenEntry = rewriteModuleSpecifiers(jsCode, (spec) => rewriteLocalOrSdk(absPath, spec))
     const declared = collectTopLevelDeclaredNames(jsCode)
     const injectableKeys = Object.keys(bindings).filter((k) => !declared.has(k))
 
-    const ctxPath = `ctx/${seq}`
-    const ctxSpec = `${EVAL_VIRTUAL_NAMESPACE}:${ctxPath}`
-    const entryPath = `entry/${seq}`
-    const entrySpec = `${EVAL_VIRTUAL_NAMESPACE}:${entryPath}`
-    virtualPathMap.set(entrySpec, absPath)
-
-    let moduleSource = rewrittenEntry
+    let moduleSource = jsCode
     if (injectableKeys.length > 0) {
+      const ctxPath = `ctx/${seq}`
+      const ctxSpec = `${EVAL_VIRTUAL_NAMESPACE}:${ctxPath}`
       const ctxExports: Record<string, unknown> = Object.create(null)
       for (const k of injectableKeys) {
         Object.defineProperty(ctxExports, k, {
@@ -744,14 +649,18 @@ async function evaluateFile(
         })
       }
       disposers.push(registerEvalVirtualModule(ctxPath, { exports: ctxExports, loader: "object" }))
-      moduleSource = `import { ${injectableKeys.join(", ")} } from ${JSON.stringify(ctxSpec)};\n${rewrittenEntry}`
+      moduleSource = `${jsCode}\nimport { ${injectableKeys.join(", ")} } from ${JSON.stringify(ctxSpec)};\n`
     }
 
-    disposers.push(registerEvalVirtualModule(entryPath, { contents: moduleSource, loader: "js" }))
+    // Load the caller file natively from its real file URL using a scoped
+    // `onLoad` override so `import.meta.url`, `import.meta.dir`, sibling assets,
+    // computed dynamic relative imports, local `node_modules` packages, and
+    // SDK-using helpers all keep their real filesystem location and resolution.
+    disposers.push(await registerEvalFileOverride(absPath, { contents: moduleSource, loader: "js" }))
 
     let mod: Record<string, unknown>
     try {
-      mod = (await import(entrySpec)) as Record<string, unknown>
+      mod = (await import(pathToFileURL(absPath).href)) as Record<string, unknown>
     } catch (err) {
       if (isCompileSyntaxError(err)) {
         throw new EvalSyntaxError(absPath, formatBuildOrSyntaxError(err))
@@ -769,7 +678,7 @@ async function evaluateFile(
     }
     return undefined
   } finally {
-    for (const dispose of disposers) dispose()
+    for (let i = disposers.length - 1; i >= 0; i--) disposers[i]!()
   }
 }
 
@@ -929,14 +838,6 @@ function formatLoadFailure(failure: EvalLoadFailure, print: Print): Out {
   }
 }
 
-function cleanEvalPaths(text: string, tempDir: string, virtualPathMap: ReadonlyMap<string, string>): string {
-  let out = cleanTempPaths(text, tempDir)
-  for (const [virtualSpec, realPath] of virtualPathMap) {
-    out = out.split(virtualSpec).join(realPath)
-  }
-  return out
-}
-
 function safeReadErrorProp(err: unknown, prop: "name" | "message" | "stack"): string | undefined {
   if (!(err instanceof Error)) return undefined
   try {
@@ -959,16 +860,15 @@ function formatRuntimeError(
   err: unknown,
   sourceLabel: string,
   tempDir: string,
-  virtualPathMap: ReadonlyMap<string, string>,
   source: LoadedProjectSource,
   writes: readonly CompletedWrite[],
   print: Print,
 ): Out {
   const name = safeReadErrorProp(err, "name") ?? "Error"
   const rawMessage = safeReadErrorProp(err, "message") ?? safeStringifyThrown(err)
-  const message = cleanEvalPaths(rawMessage, tempDir, virtualPathMap)
+  const message = cleanTempPaths(rawMessage, tempDir)
   const rawStackProp = safeReadErrorProp(err, "stack")
-  const rawStack = rawStackProp ? cleanEvalPaths(rawStackProp, tempDir, virtualPathMap) : undefined
+  const rawStack = rawStackProp ? cleanTempPaths(rawStackProp, tempDir) : undefined
   const stackLines = rawStack
     ? rawStack
         .split("\n")
@@ -1076,7 +976,6 @@ export function runEval(
 
     try {
       const completedWrites: CompletedWrite[] = []
-      const virtualPathMap = new Map<string, string>()
       let currentItem: WorkItem | undefined
       const onItemSync: ItemSyncCallback | undefined =
         itemId !== undefined
@@ -1238,7 +1137,7 @@ export function runEval(
       const evalOutcome = yield* Effect.tryPromise({
         try: async () =>
           filePath !== undefined
-            ? await evaluateFile(filePath, bindings, virtualPathMap)
+            ? await evaluateFile(filePath, bindings)
             : await evaluateScriptSource(inlineCode!, "<eval>", bindings, true),
         catch: (e) => e,
       }).pipe(Effect.result)
@@ -1273,7 +1172,6 @@ export function runEval(
             displayErr,
             sourceLabel,
             proj.tempDir,
-            virtualPathMap,
             proj.source,
             completedWrites,
             print,
@@ -1331,7 +1229,7 @@ export function runEval(
           code: 1,
         }
       }
-      return formatRuntimeError(err, sourceLabel, proj.tempDir, virtualPathMap, proj.source, completedWrites, print)
+      return formatRuntimeError(err, sourceLabel, proj.tempDir, proj.source, completedWrites, print)
     } finally {
       proj.cleanup()
     }

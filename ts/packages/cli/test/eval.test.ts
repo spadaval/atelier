@@ -5,9 +5,10 @@
 // isolation from existing v3 commands.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { pathToFileURL } from "node:url"
 import { Fixture } from "../../core/test/fixture.ts"
 import { ensureEvalSdkPlugin } from "../src/eval-loader.ts"
 import { UsageError, run } from "../src/main.ts"
@@ -1134,6 +1135,299 @@ export async function loadDynamic() {
     expect(JSON.parse(freshProc.out)).toEqual({
       title: "persisted-before-refusal",
       status: "inProgress",
+    })
+  })
+
+  test("--file ES modules and SDK-using helpers keep real paths, import.meta, sibling assets, dynamic imports, and local packages", async () => {
+    const f = makeProjectRepo()
+    const orig = readFileSync(join(f.dir, "atelier.ts"), "utf8")
+    writeRel(
+      f.dir,
+      "atelier.ts",
+      `${orig}
+export const Date = Schema.String
+export const Object = { marker: "project-object" }
+export const Symbol = "project-symbol"
+export const globalThis = { marker: "project-globalThis" }
+`,
+    )
+    f.commit("Add global-named exports for caller path regression test")
+
+    const toolsDir = realpathSync(tempDir("atelier-eval-real-paths-"))
+    writeFileSync(join(toolsDir, "data.json"), JSON.stringify({ value: 42 }), "utf8")
+    writeFileSync(join(toolsDir, "helper.ts"), `export const value = 42\n`, "utf8")
+
+    const pkgDir = join(toolsDir, "node_modules", "review-local-package")
+    mkdirSync(pkgDir, { recursive: true })
+    writeFileSync(
+      join(pkgDir, "package.json"),
+      JSON.stringify({ name: "review-local-package", main: "index.js" }),
+      "utf8",
+    )
+    writeFileSync(join(pkgDir, "index.js"), `export const value = 42\n`, "utf8")
+
+    // SDK-using sibling helper that also reads a sibling asset via `import.meta.url`
+    const sdkHelper = join(toolsDir, "sdk-helper.ts")
+    writeFileSync(
+      sdkHelper,
+      `import { Schema } from "@atelier/workflows"
+import { SchemaTransformation } from "effect"
+import { readFileSync } from "node:fs"
+
+export const readSiblingAsset = async () => ({
+  hasSchema: Boolean(Schema),
+  hasTransform: typeof SchemaTransformation === "object",
+  url: import.meta.url,
+  dir: import.meta.dir,
+  fromFs: JSON.parse(readFileSync(new URL("./data.json", import.meta.url), "utf8")),
+  fromBun: await Bun.file(new URL("./data.json", import.meta.url)).json(),
+})
+`,
+      "utf8",
+    )
+
+    // 1. Metadata + sibling asset via readFileSync(new URL("./data.json", import.meta.url))
+    const metaAssetFile = join(toolsDir, "meta-asset.ts")
+    writeFileSync(
+      metaAssetFile,
+      `import { readFileSync } from "node:fs"
+export default {
+  url: import.meta.url,
+  dir: import.meta.dir,
+  path: import.meta.path,
+  data: JSON.parse(readFileSync(new URL("./data.json", import.meta.url), "utf8")),
+  actor,
+  version: helperVersion(),
+  exportedSymbol: Symbol,
+}
+`,
+      "utf8",
+    )
+    const metaProc = spawnCli(f.dir, ["eval", "--file", metaAssetFile, "--json"])
+    expect(metaProc.code).toBe(0)
+    expect(metaProc.err).toBe("")
+    expect(JSON.parse(metaProc.out).result).toEqual({
+      url: pathToFileURL(metaAssetFile).href,
+      dir: toolsDir,
+      path: metaAssetFile,
+      data: { value: 42 },
+      actor: "dev:alice",
+      version: "base-v1",
+      exportedSymbol: "project-symbol",
+    })
+
+    // 2. Computed relative dynamic import
+    const dynamicFile = join(toolsDir, "dynamic.ts")
+    writeFileSync(
+      dynamicFile,
+      `const path = "./helper.ts"
+export default (await import(path)).value
+`,
+      "utf8",
+    )
+    const dynProc = spawnCli(f.dir, ["eval", "--file", dynamicFile, "--json"])
+    expect(dynProc.code).toBe(0)
+    expect(dynProc.err).toBe("")
+    expect(JSON.parse(dynProc.out).result).toBe(42)
+
+    // 3. Local package from script directory's node_modules
+    const pkgFile = join(toolsDir, "pkg.ts")
+    writeFileSync(
+      pkgFile,
+      `import { value } from "review-local-package"
+export default value
+`,
+      "utf8",
+    )
+    const pkgProc = spawnCli(f.dir, ["eval", "--file", pkgFile, "--json"])
+    expect(pkgProc.code).toBe(0)
+    expect(pkgProc.err).toBe("")
+    expect(JSON.parse(pkgProc.out).result).toBe(42)
+
+    // 4. Caller file importing an SDK-using helper that resolves sibling assets + writes to store
+    const viaHelperFile = join(toolsDir, "via-helper.ts")
+    writeFileSync(
+      viaHelperFile,
+      `import { readSiblingAsset } from "./sdk-helper"
+const created = collections.task.create({ id: "task-real-path", data: { title: "From real path" } })
+export default {
+  entryUrl: import.meta.url,
+  helper: await readSiblingAsset(),
+  createdId: created.id,
+  actor,
+}
+`,
+      "utf8",
+    )
+    const helperProc = spawnCli(f.dir, ["eval", "--file", viaHelperFile, "--json"])
+    expect(helperProc.code).toBe(0)
+    expect(helperProc.err).toBe("")
+    const helperJson = JSON.parse(helperProc.out)
+    expect(helperJson.result).toEqual({
+      entryUrl: pathToFileURL(viaHelperFile).href,
+      helper: {
+        hasSchema: true,
+        hasTransform: true,
+        url: pathToFileURL(sdkHelper).href,
+        dir: toolsDir,
+        fromFs: { value: 42 },
+        fromBun: { value: 42 },
+      },
+      createdId: "task-real-path",
+      actor: "dev:alice",
+    })
+    expect(helperJson.completedWrites).toHaveLength(1)
+
+    // 5. Re-evaluating the same caller file in the same process receives fresh lexical bindings without stale cache
+    const reuseFile = join(toolsDir, "reuse #1 (test) [x].ts")
+    writeFileSync(
+      reuseFile,
+      `import { readFileSync } from "node:fs"
+export default {
+  actor,
+  url: import.meta.url,
+  val: JSON.parse(readFileSync(new URL("./data.json", import.meta.url), "utf8")).value,
+}
+`,
+      "utf8",
+    )
+    const firstInProc = await cli(f.dir, ["eval", "--file", reuseFile, "--actor", "dev:first", "--json"])
+    expect(firstInProc.code).toBe(0)
+    expect(JSON.parse(firstInProc.out).result).toEqual({
+      actor: "dev:first",
+      url: pathToFileURL(reuseFile).href,
+      val: 42,
+    })
+    const secondInProc = await cli(f.dir, ["eval", "--file", reuseFile, "--actor", "dev:second", "--json"])
+    expect(secondInProc.code).toBe(0)
+    expect(JSON.parse(secondInProc.out).result).toEqual({
+      actor: "dev:second",
+      url: pathToFileURL(reuseFile).href,
+      val: 42,
+    })
+
+    // 6. Read-only caller directory and file work without creating or editing any files there
+    const roDir = join(toolsDir, "readonly")
+    mkdirSync(roDir)
+    writeFileSync(join(roDir, "asset.json"), JSON.stringify({ ro: true }), "utf8")
+    const roScript = join(roDir, "script.ts")
+    writeFileSync(
+      roScript,
+      `import { readFileSync } from "node:fs"
+export default {
+  url: import.meta.url,
+  asset: JSON.parse(readFileSync(new URL("./asset.json", import.meta.url), "utf8")),
+  actor,
+}
+`,
+      "utf8",
+    )
+    chmodSync(roScript, 0o444)
+    chmodSync(roDir, 0o555)
+    try {
+      const roProc = spawnCli(f.dir, ["eval", "--file", roScript, "--json"])
+      expect(roProc.code).toBe(0)
+      expect(roProc.err).toBe("")
+      expect(JSON.parse(roProc.out).result).toEqual({
+        url: pathToFileURL(roScript).href,
+        asset: { ro: true },
+        actor: "dev:alice",
+      })
+    } finally {
+      chmodSync(roDir, 0o755)
+      chmodSync(roScript, 0o644)
+    }
+
+    // Host globals in this process remain clean
+    expect(typeof globalThis.Date).toBe("function")
+    expect(typeof globalThis.Object).toBe("function")
+    expect(typeof globalThis.Symbol).toBe("function")
+    expect(globalThis.globalThis).toBe(globalThis)
+  })
+
+  test("TSX and JSX files with SDK imports preserve literal JSX text without corruption", async () => {
+    const f = makeProjectRepo()
+    writeRel(
+      f.dir,
+      "lib/jsx-text.tsx",
+      `/** @jsxRuntime classic */
+/** @jsx h */
+import { Schema } from "effect"
+import { isWorkflowValue } from "@atelier/workflows"
+
+export function h(tag: string, _props: Record<string, unknown> | null, ...children: unknown[]): string {
+  return \`<\${tag}>\${children.join("")}</\${tag}>\`
+}
+export const label = () => <tag>from "effect"</tag>
+export const workflowsLabel = () => <tag>from "@atelier/workflows" import "effect" require("effect")</tag>
+export const sdkOk = () => Boolean(Schema) && typeof isWorkflowValue === "function"
+`,
+    )
+    writeRel(
+      f.dir,
+      "lib/jsx-plain.jsx",
+      `/** @jsxRuntime classic */
+/** @jsx h */
+import { Schema } from "effect"
+
+export function h(tag, _props, ...children) {
+  return \`<\${tag}>\${children.join("")}</\${tag}>\`
+}
+export const jsxLabel = () => (Schema ? <tag>from "effect"</tag> : "")
+`,
+    )
+    const orig = readFileSync(join(f.dir, "atelier.ts"), "utf8")
+    writeRel(
+      f.dir,
+      "atelier.ts",
+      `import { label, sdkOk, workflowsLabel } from "./lib/jsx-text.tsx"
+import { jsxLabel } from "./lib/jsx-plain.jsx"
+${orig}
+export { label, workflowsLabel, sdkOk, jsxLabel }
+`,
+    )
+    f.commit("Add TSX and JSX helpers with quoted SDK names in JSX text")
+
+    const projRes = await cli(
+      f.dir,
+      ["eval", "({ label: label(), workflowsLabel: workflowsLabel(), jsxLabel: jsxLabel(), sdkOk: sdkOk() })"],
+    )
+    expect(projRes.code).toBe(0)
+    expect(JSON.parse(projRes.out)).toEqual({
+      label: '<tag>from "effect"</tag>',
+      workflowsLabel: '<tag>from "@atelier/workflows" import "effect" require("effect")</tag>',
+      jsxLabel: '<tag>from "effect"</tag>',
+      sdkOk: true,
+    })
+
+    // Also verify a caller `--file` `.tsx` script with SDK imports keeps literal JSX text and real `import.meta.url`
+    const scriptsDir = realpathSync(tempDir("atelier-eval-caller-tsx-"))
+    const callerTsx = join(scriptsDir, "render.tsx")
+    writeFileSync(
+      callerTsx,
+      `/** @jsxRuntime classic */
+/** @jsx h */
+import { Schema } from "effect"
+import { isWorkflowRefusalError } from "@atelier/workflows"
+
+function h(tag: string, _props: Record<string, unknown> | null, ...children: unknown[]): string {
+  return \`<\${tag}>\${children.join("")}</\${tag}>\`
+}
+export default {
+  text: <tag>from "effect" and from "@atelier/workflows" ({actor})</tag>,
+  hasSdk: Boolean(Schema) && typeof isWorkflowRefusalError === "function",
+  url: import.meta.url,
+}
+`,
+      "utf8",
+    )
+    const callerRes = spawnCli(f.dir, ["eval", "--file", callerTsx, "--json"])
+    expect(callerRes.code).toBe(0)
+    expect(callerRes.err).toBe("")
+    expect(JSON.parse(callerRes.out).result).toEqual({
+      text: '<tag>from "effect" and from "@atelier/workflows" (dev:alice)</tag>',
+      hasSdk: true,
+      url: pathToFileURL(callerTsx).href,
     })
   })
 })

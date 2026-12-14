@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
+import { pathToFileURL } from "node:url"
 
 const tsDir = join(import.meta.dir, "../../..")
 const sourceRoot = realpathSync(join(tsDir, ".."))
@@ -101,11 +102,13 @@ beforeAll(() => {
     "lib/badge.tsx",
     `/** @jsxRuntime classic */
 /** @jsx h */
+import { Schema } from "effect"
 import { EDITION } from "./shared/format"
 export function h(tag: string, _props: Record<string, unknown> | null, ...children: unknown[]): string {
   return \`<\${tag}>\${children.join("")}</\${tag}>\`
 }
-export const renderTag = (label: string) => <tag>{EDITION}:{label}</tag>
+export const renderTag = (label: string) => (Schema ? <tag>{EDITION}:{label}</tag> : "")
+export const literalSdkText = () => <tag>from "effect" and from "@atelier/workflows"</tag>
 `,
   )
   writeRel(
@@ -115,7 +118,7 @@ export const renderTag = (label: string) => <tag>{EDITION}:{label}</tag>
 import { Schema, SchemaTransformation } from "effect"
 import { defineModel, type ProjectStore } from "@atelier/workflows"
 import { edition, makeBadge } from "./lib/rules"
-import { renderTag } from "./lib/badge.tsx"
+import { renderTag, literalSdkText } from "./lib/badge.tsx"
 
 writeFileSync(${JSON.stringify(markerFile)}, "loaded:" + edition())
 
@@ -161,7 +164,7 @@ export const ticket = ticketModel.workflow({
 export const workflows = { ticket }
 export const currentEdition = () => edition()
 export const hasFullEffect = () => typeof SchemaTransformation === "object" && SchemaTransformation !== null
-export { renderTag }
+export { renderTag, literalSdkText }
 export function claimWithBadge(store: ProjectStore<any>, id: string, label: string) {
   return store.transition(id, ticket.states.active, {
     owner: store.actor,
@@ -202,7 +205,7 @@ describe("standalone atelier eval outside source tree", () => {
     const ro = sh([
       "atelier",
       "eval",
-      '({ edition: currentEdition(), items: store.list().length, fullEffect: hasFullEffect(), tsx: renderTag("ok") })',
+      '({ edition: currentEdition(), items: store.list().length, fullEffect: hasFullEffect(), tsx: renderTag("ok"), jsxLiteral: literalSdkText() })',
     ])
     expect(ro.code).toBe(0)
     expect(JSON.parse(ro.out)).toEqual({
@@ -210,6 +213,7 @@ describe("standalone atelier eval outside source tree", () => {
       items: 0,
       fullEffect: true,
       tsx: "<tag>accepted-v1:ok</tag>",
+      jsxLiteral: '<tag>from "effect" and from "@atelier/workflows"</tag>',
     })
     expect(readFileSync(markerFile, "utf8")).toBe("loaded:accepted-v1")
     expect(existsSync(join(repoDir, ".atelier/work"))).toBe(false)
@@ -267,6 +271,57 @@ export default ({ collections, store, claimWithBadge, ticket }: any) => {
       badge: "accepted-v1:P1",
       t2Status: "open",
       caughtRefusal: true,
+    })
+
+    // 5b. Caller `--file` ES module & SDK-using helper keep real paths, import.meta, sibling assets, dynamic imports, and local packages
+    writeFileSync(join(scriptsDir, "value.json"), JSON.stringify({ answer: 42 }), "utf8")
+    writeFileSync(join(scriptsDir, "neighbor.ts"), `export const answer = 42\n`, "utf8")
+    writeRel(scriptsDir, "node_modules/standalone-local-pkg/package.json", JSON.stringify({ name: "standalone-local-pkg", main: "index.js" }))
+    writeRel(scriptsDir, "node_modules/standalone-local-pkg/index.js", `export const answer = 42\n`)
+    const sdkHelper = join(scriptsDir, "sdk-helper.ts")
+    writeFileSync(
+      sdkHelper,
+      `import { Schema } from "@atelier/workflows"
+export const readFromHelper = async () => ({
+  hasSchema: Boolean(Schema),
+  url: import.meta.url,
+  asset: await Bun.file(new URL("./value.json", import.meta.url)).json(),
+})
+`,
+      "utf8",
+    )
+    const realPathScript = join(scriptsDir, "real-paths.ts")
+    writeFileSync(
+      realPathScript,
+      `import { answer as pkgAnswer } from "standalone-local-pkg"
+import { readFromHelper } from "./sdk-helper"
+const dynPath = "./neighbor.ts"
+export default {
+  url: import.meta.url,
+  dir: import.meta.dir,
+  asset: await Bun.file(new URL("./value.json", import.meta.url)).json(),
+  dynAnswer: (await import(dynPath)).answer,
+  pkgAnswer,
+  helper: await readFromHelper(),
+  actor,
+}
+`,
+      "utf8",
+    )
+    const realPathRes = sh(["atelier", "eval", "--file", realPathScript, "--json"])
+    expect(realPathRes.code).toBe(0)
+    expect(JSON.parse(realPathRes.out).result).toEqual({
+      url: pathToFileURL(realpathSync(realPathScript)).href,
+      dir: realpathSync(scriptsDir),
+      asset: { answer: 42 },
+      dynAnswer: 42,
+      pkgAnswer: 42,
+      helper: {
+        hasSchema: true,
+        url: pathToFileURL(realpathSync(sdkHelper)).href,
+        asset: { answer: 42 },
+      },
+      actor: "dev:alice",
     })
 
     // 6. Live `item` handle writes + partial failure across separate OS processes:

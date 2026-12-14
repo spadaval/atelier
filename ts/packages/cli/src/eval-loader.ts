@@ -2,18 +2,17 @@
 // - Uses core's `resolveBase` and workflow's `unanchored`/`trusted` boundary so
 //   untrusted or unanchored clones fail closed before reading or executing any
 //   project module.
-// - Materializes `atelier.ts` and all transitive relative imports strictly from
+// - Materializes `atelier.ts` and all transitive relative imports verbatim from
 //   the accepted base commit into a private temporary directory, refusing
 //   symlinks, path escapes, absolute paths, and unsupported external packages.
-// - Registers scoped internal virtual modules under the `atelier-eval`
-//   namespace via `Bun.plugin` (backed by the genuine `@atelier/workflows` and
-//   `effect` modules) and rewrites only eval-loaded files' SDK specifiers, so
-//   the compiled standalone CLI resolves the public API outside this source
-//   tree without ever shadowing real packages process-wide.
+// - Registers native `Bun.plugin` modules for `@atelier/workflows` and the
+//   genuine full `effect` namespace, plus private `atelier-eval` context
+//   modules and per-file `onLoad` overrides so accepted project files and
+//   caller `--file` modules load at their real paths without source rewriting.
 import * as effectSdk from "effect"
 import { Effect } from "effect"
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
-import { isBuiltin } from "node:module"
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { createRequire, isBuiltin } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join, posix } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -21,7 +20,6 @@ import { type Base, ConfigError, Git, GitError, resolveBase } from "@atelier/cor
 import { TRUST_ENV, trusted, unanchored } from "@atelier/workflow"
 import * as workflowsSdk from "@atelier/workflows"
 import { isWorkflowValue, validateProjectDefinition, type WorkflowsMap } from "@atelier/workflows"
-import { rewriteModuleSpecifiers } from "./eval-js.ts"
 
 export const PROJECT_ENTRY = "atelier.ts"
 
@@ -77,15 +75,34 @@ export type LoadProjectResult =
   | { readonly ok: false; readonly failure: EvalLoadFailure }
 
 export const EVAL_VIRTUAL_NAMESPACE = "atelier-eval"
-export const EVAL_WORKFLOWS_MODULE = `${EVAL_VIRTUAL_NAMESPACE}:sdk/workflows`
-export const EVAL_EFFECT_MODULE = `${EVAL_VIRTUAL_NAMESPACE}:sdk/effect`
 
 export type EvalVirtualModule =
   | { readonly exports: Record<string, unknown>; readonly loader: "object" }
   | { readonly contents: string; readonly loader: "js" | "ts" | "jsx" | "tsx" }
 
 const virtualModules = new Map<string, EvalVirtualModule>()
+const activeFileOverrides = new Map<string, EvalVirtualModule>()
+const hookedFilePaths = new Set<string>()
+const moduleCache = createRequire(import.meta.url).cache
 let sdkPluginRegistered = false
+let fileHookSeq = 0
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+function fileLoaderFor(filePath: string): "js" | "ts" | "jsx" | "tsx" {
+  if (filePath.endsWith(".tsx")) return "tsx"
+  if (filePath.endsWith(".jsx")) return "jsx"
+  if (filePath.endsWith(".js") || filePath.endsWith(".mjs") || filePath.endsWith(".cjs")) return "js"
+  return "ts"
+}
+
+function clearModuleCache(filePath: string): void {
+  if (moduleCache) {
+    delete moduleCache[filePath]
+  }
+}
 
 export function registerEvalVirtualModule(path: string, mod: EvalVirtualModule): () => void {
   virtualModules.set(path, mod)
@@ -94,17 +111,63 @@ export function registerEvalVirtualModule(path: string, mod: EvalVirtualModule):
   }
 }
 
-export function rewriteSdkSpecifier(specifier: string): string | undefined {
-  if (specifier === "@atelier/workflows") return EVAL_WORKFLOWS_MODULE
-  if (specifier === "effect") return EVAL_EFFECT_MODULE
-  return undefined
+/**
+ * Registers a temporary native `onLoad` override for a real caller file path
+ * (and its resolved symlink target, when different) so `import(fileURL)` loads
+ * the file at its genuine location—preserving `import.meta.url`, `import.meta.dir`,
+ * sibling assets, computed dynamic relative imports, and local `node_modules`
+ * resolution—without modifying any file on disk.
+ */
+export async function registerEvalFileOverride(absPath: string, mod: EvalVirtualModule): Promise<() => void> {
+  const targets = new Set<string>([absPath])
+  try {
+    targets.add(realpathSync(absPath))
+  } catch {
+    // Keep absPath if realpath is unavailable.
+  }
+
+  for (const target of targets) {
+    if (!hookedFilePaths.has(target)) {
+      hookedFilePaths.add(target)
+      const filter = new RegExp(`^${escapeRegExp(target)}$`)
+      await Bun.plugin({
+        name: `${EVAL_VIRTUAL_NAMESPACE}-file-${++fileHookSeq}`,
+        setup(build) {
+          build.onLoad({ filter }, (args) => {
+            const override = activeFileOverrides.get(args.path)
+            if (override) return override
+            return {
+              contents: readFileSync(args.path, "utf8"),
+              loader: fileLoaderFor(args.path),
+            }
+          })
+        },
+      })
+    }
+  }
+
+  const previous = new Map<string, EvalVirtualModule | undefined>()
+  for (const target of targets) {
+    previous.set(target, activeFileOverrides.get(target))
+    activeFileOverrides.set(target, mod)
+    clearModuleCache(target)
+  }
+
+  return () => {
+    for (const target of targets) {
+      const prev = previous.get(target)
+      if (prev === undefined) activeFileOverrides.delete(target)
+      else activeFileOverrides.set(target, prev)
+      clearModuleCache(target)
+    }
+  }
 }
 
 /**
- * Registers the private `atelier-eval` plugin namespace for eval-scoped SDK
- * modules (`@atelier/workflows` and the genuine full `effect` namespace) and
- * per-invocation virtual eval modules. Never shadows real package names
- * process-wide.
+ * Registers `@atelier/workflows` and the genuine full `effect` namespace via
+ * `Bun.plugin`, plus the private `atelier-eval` namespace for per-invocation
+ * lexical context modules. Enables standalone binaries and out-of-tree projects
+ * or caller helpers to import the SDK natively without rewriting source files.
  */
 export async function ensureEvalSdkPlugin(): Promise<void> {
   if (sdkPluginRegistered) return
@@ -114,13 +177,9 @@ export async function ensureEvalSdkPlugin(): Promise<void> {
   await Bun.plugin({
     name: EVAL_VIRTUAL_NAMESPACE,
     setup(build) {
+      build.module("@atelier/workflows", () => ({ exports: workflowsExports, loader: "object" }))
+      build.module("effect", () => ({ exports: effectExports, loader: "object" }))
       build.onLoad({ filter: /.*/, namespace: EVAL_VIRTUAL_NAMESPACE }, (args) => {
-        if (args.path === "sdk/workflows") {
-          return { exports: workflowsExports, loader: "object" }
-        }
-        if (args.path === "sdk/effect") {
-          return { exports: effectExports, loader: "object" }
-        }
         const mod = virtualModules.get(args.path)
         if (!mod) {
           throw new Error(`internal atelier-eval module not found: ${args.path}`)
@@ -270,11 +329,9 @@ function materializeGraph(
         }
       }
 
-      const needsSdkRewrite = scanned?.imports.some((imp) => rewriteSdkSpecifier(imp.path) !== undefined) ?? false
-      const materializedText = needsSdkRewrite ? rewriteModuleSpecifiers(read.text, rewriteSdkSpecifier) : read.text
       const dest = join(tempDir, current)
       mkdirSync(dirname(dest), { recursive: true })
-      writeFileSync(dest, materializedText, { mode: 0o600 })
+      writeFileSync(dest, read.text, { mode: 0o600 })
 
       if (!scanned) continue
       for (const imp of scanned.imports) {
@@ -327,15 +384,7 @@ function materializeGraph(
 export function cleanTempPaths(text: string, tempDir: string): string {
   const fileUrlPrefix = `${pathToFileURL(tempDir).href}/`
   const dirPrefix = `${tempDir}/`
-  return text
-    .split(fileUrlPrefix)
-    .join("")
-    .split(dirPrefix)
-    .join("")
-    .split(EVAL_WORKFLOWS_MODULE)
-    .join("@atelier/workflows")
-    .split(EVAL_EFFECT_MODULE)
-    .join("effect")
+  return text.split(fileUrlPrefix).join("").split(dirPrefix).join("")
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

@@ -1608,20 +1608,24 @@ TypeScript helpers.
   await import(p)`) are not statically discoverable, will not be materialized
   from the accepted base, and never fall back to the working tree. Symbolic
   links, `../` root escapes, absolute paths, and unsupported external packages
-  are refused before any module is imported. In compiled standalone builds,
-  scoped internal virtual modules under the private `atelier-eval` plugin
-  namespace resolve `@atelier/workflows` and the full `effect` module for
-  eval-loaded files without requiring this workspace or `node_modules` on disk
-  and without shadowing real packages process-wide.
+  are refused before any module is imported. In compiled standalone builds and
+  out-of-tree projects, native `Bun.plugin` module registrations expose
+  `@atelier/workflows` and the full `effect` module without requiring this
+  workspace or `node_modules` on disk and without rewriting project or caller
+  source files.
 - **Fail closed before execution**: when the base is unanchored or the clone
   has not trusted the repository (`atelier trust`, or
   `ATELIER_TRUST_EXTENSIONS=1` for one process), `atelier eval` refuses before
   materializing or importing any project module.
 - **Caller-specified code vs. accepted project code**: inline `'<code>'` and
   `--file <PATH>` are explicitly supplied by the caller on the command line,
-  whereas `atelier.ts` and its local helpers come from the accepted base. Both
-  trusted project code and caller-specified code run with the user's normal
-  process privileges (there is no sandbox).
+  whereas `atelier.ts` and its local helpers come from the accepted base.
+  Caller `--file` ES modules and their helpers load natively from their real
+  file paths so `import.meta.url` / `import.meta.dir`, sibling assets,
+  computed relative imports, and local `node_modules` resolution work as in
+  native Bun while injected eval bindings stay lexically scoped. Both trusted
+  project code and caller-specified code run with the user's normal process
+  privileges (there is no sandbox).
 
 ### Bindings and name collisions
 

@@ -1,7 +1,4 @@
-// Lightweight JS/TS lexical helpers for `atelier eval`:
-// - `rewriteModuleSpecifiers`: rewrites static `import`/`export ... from` and
-//   static-literal `import(...)` / `require(...)` specifiers without touching
-//   comments, template text, or ordinary string literals.
+// Lightweight JavaScript lexical helper for `atelier eval`:
 // - `collectTopLevelDeclaredNames`: collects module-level declared/imported
 //   identifiers from transpiled ESM JavaScript so injected eval bindings never
 //   collide with a `--file` module's own top-level declarations.
@@ -14,8 +11,6 @@ interface Token {
   readonly start: number
   readonly end: number
   readonly line: number
-  /** Decoded string value when `kind === "string"`. */
-  readonly decoded?: string
 }
 
 const REGEX_PREV_KEYWORDS = new Set([
@@ -62,96 +57,6 @@ function canStartRegex(prev: Token | undefined, code: string, index: number): bo
   if (prev.kind === "punct") return !REGEX_NON_START_PUNCT.has(prev.value)
   if (prev.kind === "ident") return REGEX_PREV_KEYWORDS.has(prev.value)
   return false
-}
-
-function decodeJsString(raw: string): string {
-  const quote = raw[0]
-  if (quote === '"') {
-    try {
-      return JSON.parse(raw) as string
-    } catch {
-      // fall through to manual unescape
-    }
-  }
-  let out = ""
-  for (let i = 1; i < raw.length - 1; i++) {
-    const ch = raw[i]!
-    if (ch !== "\\") {
-      out += ch
-      continue
-    }
-    i++
-    if (i >= raw.length - 1) break
-    const esc = raw[i]!
-    switch (esc) {
-      case "n":
-        out += "\n"
-        break
-      case "r":
-        out += "\r"
-        break
-      case "t":
-        out += "\t"
-        break
-      case "b":
-        out += "\b"
-        break
-      case "f":
-        out += "\f"
-        break
-      case "v":
-        out += "\v"
-        break
-      case "0":
-        out += "\0"
-        break
-      case "\\":
-      case "'":
-      case '"':
-        out += esc
-        break
-      case "\n":
-        break
-      case "\r":
-        if (raw[i + 1] === "\n") i++
-        break
-      case "x": {
-        const hex = raw.slice(i + 1, i + 3)
-        if (/^[0-9a-fA-F]{2}$/.test(hex)) {
-          out += String.fromCharCode(Number.parseInt(hex, 16))
-          i += 2
-        } else {
-          out += esc
-        }
-        break
-      }
-      case "u": {
-        if (raw[i + 1] === "{") {
-          const close = raw.indexOf("}", i + 2)
-          if (close !== -1) {
-            const hex = raw.slice(i + 2, close)
-            if (/^[0-9a-fA-F]+$/.test(hex)) {
-              out += String.fromCodePoint(Number.parseInt(hex, 16))
-              i = close
-              break
-            }
-          }
-        } else {
-          const hex = raw.slice(i + 1, i + 5)
-          if (/^[0-9a-fA-F]{4}$/.test(hex)) {
-            out += String.fromCharCode(Number.parseInt(hex, 16))
-            i += 4
-            break
-          }
-        }
-        out += esc
-        break
-      }
-      default:
-        out += esc
-    }
-  }
-  return out
 }
 
 function tokenize(code: string): Token[] {
@@ -257,11 +162,9 @@ function tokenize(code: string): Token[] {
         i++
       }
       if (closed) {
-        const raw = code.slice(start, i)
         tokens.push({
           kind: "string",
-          value: raw,
-          decoded: decodeJsString(raw),
+          value: code.slice(start, i),
           start,
           end: i,
           line: startLine,
@@ -371,90 +274,6 @@ function tokenize(code: string): Token[] {
   }
 
   return tokens
-}
-
-/**
- * Rewrites module specifiers in static `import`/`export ... from` statements and
- * static string-literal `import("...")` / `require("...")` calls.
- * Preserves line numbers and leaves comments, template literals, and ordinary
- * string literals untouched.
- */
-export function rewriteModuleSpecifiers(
-  code: string,
-  rewrite: (specifier: string) => string | undefined,
-): string {
-  const tokens = tokenize(code)
-  const replacements: Array<{ readonly start: number; readonly end: number; readonly text: string }> = []
-
-  const consider = (tok: Token | undefined): void => {
-    if (!tok || tok.kind !== "string" || tok.decoded === undefined) return
-    const next = rewrite(tok.decoded)
-    if (next !== undefined && next !== tok.decoded) {
-      replacements.push({ start: tok.start, end: tok.end, text: JSON.stringify(next) })
-    }
-  }
-
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i]!
-    const prev = i > 0 ? tokens[i - 1] : undefined
-    const isPropertyAccess = prev?.kind === "punct" && (prev.value === "." || prev.value === "?.")
-    if (isPropertyAccess) continue
-
-    // 1. `import ... from "spec"` or `export ... from "spec"`
-    if (tok.kind === "ident" && tok.value === "from") {
-      const next = tokens[i + 1]
-      if (next?.kind === "string") {
-        // In valid JS/TS, `from` immediately followed by a string literal only occurs in import/export clauses.
-        consider(next)
-        i++
-      }
-      continue
-    }
-
-    // 2. Side-effect `import "spec"` or dynamic `import("spec" ...)`
-    if (tok.kind === "ident" && tok.value === "import") {
-      const next = tokens[i + 1]
-      if (next?.kind === "string") {
-        consider(next)
-        i++
-        continue
-      }
-      if (next?.kind === "punct" && next.value === "(") {
-        const arg = tokens[i + 2]
-        const after = tokens[i + 3]
-        if (arg?.kind === "string" && after?.kind === "punct" && (after.value === ")" || after.value === ",")) {
-          consider(arg)
-          i += 2
-        }
-      }
-      continue
-    }
-
-    // 3. Static `require("spec")`
-    if (tok.kind === "ident" && tok.value === "require") {
-      const next = tokens[i + 1]
-      if (next?.kind === "punct" && next.value === "(") {
-        const arg = tokens[i + 2]
-        const after = tokens[i + 3]
-        if (arg?.kind === "string" && after?.kind === "punct" && after.value === ")") {
-          consider(arg)
-          i += 2
-        }
-      }
-    }
-  }
-
-  if (replacements.length === 0) return code
-
-  let out = ""
-  let cursor = 0
-  for (const rep of replacements) {
-    out += code.slice(cursor, rep.start)
-    out += rep.text
-    cursor = rep.end
-  }
-  out += code.slice(cursor)
-  return out
 }
 
 const STATEMENT_START_KEYWORDS = new Set([
