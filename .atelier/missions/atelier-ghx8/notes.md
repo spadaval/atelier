@@ -161,3 +161,13 @@ can use a constructor or a merge function to produce it. In atelier-mqnp
 rework the five examples in place, starting with the construction team's
 specialist roster and required replies. Keep one workflow per type, one
 write target per transition and the ordered batch behavior.
+
+## Reading a whole workflow
+
+Sumeet wants to judge the total code behind a workflow. At 4e70eb0df,
+construction asks the reader to combine a short entry point with a
+294-line helper. In atelier-wy9y, keep data, authority, requirements and
+changes together and remove unnecessary ceremony across the five cases.
+Use one file per workflow as a guide. A project can still import shared
+code and combine independent workflows. Compare against the 101 actions
+in the seven existing scenarios.
