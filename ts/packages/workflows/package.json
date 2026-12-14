@@ -1,0 +1,14 @@
+{
+  "name": "@atelier/workflows",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@atelier/core": "workspace:*",
+    "effect": "4.2.1",
+    "yaml": "2.9.1"
+  }
+}

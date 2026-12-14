@@ -15,6 +15,14 @@ The public API must work without the CLI, an operation registry or a
 project-specific exception. Read malformed or obsolete work for diagnosis
 without running a transition. Reopen it after the user fixes the file.
 
+For deterministic predicates in a fixed context, a successful creation or
+mutation must reopen as the same readable typed target. Persist only data
+that survives the codec, YAML and public snapshot round trip, and refuse
+unsupported decoded containers or class instances with a useful
+diagnostic. Validate the proposed snapshot using the same bounded rules
+as a fresh read before publishing. Each call remains one item write,
+never a transaction over multiple items or calls.
+
 The CLI owns argument parsing, project loading, evaluation and output.
 Use the existing clone trust boundary. Load the project and its relative
 helpers together from the accepted base. Read and write work in the

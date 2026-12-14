@@ -31,6 +31,11 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
 - `packages/workflow` (`@atelier/workflow`): guidance, briefs and validators
   from the bundled workflows and a project's trusted extension (atelier-svrd).
   See [Guidance and extensions](#guidance-and-extensions).
+- `packages/workflows` (`@atelier/workflows`): opt-in public TypeScript API
+  for typed per-item-type workflows, runtime graph and eligibility inspection,
+  and durable Git-friendly YAML/Markdown persistence under `.atelier/work/`
+  (atelier-dz9w). Independent of v3 records and CLI commands; see
+  [packages/workflows/README.md](packages/workflows/README.md).
 - `packages/delivery` (`@atelier/delivery`): landing reviewed work
   (atelier-2463). The merge (`merge.ts`), the base's merge checks
   (`checks.ts`), component descriptors and which checks a merge selects
