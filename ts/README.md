@@ -46,8 +46,11 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   its checkouts (`worktrees.ts`) and pruning landed work (`prune.ts`,
   atelier-65c9). It reads `branchChanges` and the gates from core and the
   validators from the workflow package. See [Delivery](#delivery).
-- `packages/cli` (`@atelier/cli`): `atelier`, which only words what the
-  core decided (`src/render.ts`).
+- `packages/cli` (`@atelier/cli`): `atelier`, which words what the core
+  decided (`src/render.ts`) and provides the opt-in `atelier eval` command
+  and trusted accepted-base project loader (`src/eval.ts`,
+  `src/eval-loader.ts`, `src/eval-js.ts`; atelier-8kyf). See
+  [Project workflows and `atelier eval`](#project-workflows-and-atelier-eval).
 - `packages/desk` (`@atelier/desk`): `atelier-desk`, the Desk's HTTP
   service on the shared model (atelier-9gat). It serves the Rust
   `atelier-desk`'s reading routes in the shapes of `desk/src/api/`. See
@@ -1550,6 +1553,176 @@ own output run as a process, is checked for the token. `bun test/controls.ts`, f
 without it; CI's `ts` job runs both. CI's `extension` job runs the T3
 extension's tests against this service alone, built from the same commit
 (`ts/dist/atelier-desk`); CI builds no Rust.
+
+## Project workflows and `atelier eval`
+
+`atelier eval` (mission atelier-ghx8, item atelier-8kyf) is an **opt-in**
+command in the TypeScript build that runs short TypeScript expressions,
+statement sequences, or `--file script.ts` against a project's `atelier.ts`
+workflows (`@atelier/workflows`) and `.atelier/work/` records.
+
+### Opt-in boundary vs. installed v3 behavior
+
+- Installed v3 commands (`status`, `show`, `list`, `check`, `start`, `submit`,
+  `review`, `verdict`, `merge`, `publish`, `guide`, `brief`, `validate`) keep
+  their existing v3 behavior on `.atelier/items/`, `.atelier/missions/`, and
+  `.atelier/config.toml`.
+- Ordinary v3 commands **never** load or execute `atelier.ts` and **never**
+  read or write `.atelier/work/`, even in a trusted clone that has `atelier.ts`.
+- Only `atelier eval` loads `atelier.ts` and opens `.atelier/work/`.
+
+### Usage
+
+```sh
+atelier eval '<code>' [--actor A] [--repo DIR] [--json]
+atelier eval <ID> '<code>' [--actor A] [--repo DIR] [--json]
+atelier eval --file <PATH> [--actor A] [--repo DIR] [--json]
+atelier eval <ID> --file <PATH> [--actor A] [--repo DIR] [--json]
+atelier eval --help
+```
+
+`--actor` (or `--thread` when `--actor` is omitted) sets the current actor;
+otherwise it resolves via Atelier's thread identity (`T3CODE_THREAD_ID`,
+`CLAUDE_CODE_SESSION_ID`, `CODEX_SESSION_ID`/`CODEX_THREAD_ID`,
+`GROK_SESSION_ID`, or `"human"`). Passing both `--actor` and `--thread` with
+different values is refused. `--at` and `--workflow` do not apply to `eval`.
+
+### Project module (`atelier.ts`), trust boundary, and privileges
+
+A project opts in by committing `atelier.ts` at the repository root on its
+base branch, exporting workflows keyed by item type (`export const workflows =
+{ ... }` or `export default { workflows: { ... } }`) alongside ordinary named
+TypeScript helpers.
+
+`atelier eval` uses the existing clone trust boundary (`resolveBase` +
+`unanchored` + `atelier.trust` / `ATELIER_TRUST_EXTENSIONS=1`):
+
+- **Accepted project code**: `atelier.ts` and all of its **statically
+  discoverable** transitive relative local imports (`.ts`, `.tsx`, `.mts`,
+  `.js`, `.jsx`, `.mjs`, `.json`, extensionless, `.js`/`.jsx` -> `.ts`/`.tsx`,
+  and `/index.*`, scanned with the matching TS, TSX, JS, or JSX parser) are
+  materialized strictly from the anchored accepted base commit into a private
+  temporary directory. Branch commits and dirty working-tree edits to
+  `atelier.ts` or its local helpers do not take effect until accepted on the
+  base. Computed runtime dynamic imports (such as `const p = "./lazy.ts";
+  await import(p)`) are not statically discoverable, will not be materialized
+  from the accepted base, and never fall back to the working tree. Symbolic
+  links, `../` root escapes, absolute paths, and unsupported external packages
+  are refused before any module is imported. In compiled standalone builds and
+  out-of-tree projects, native `Bun.plugin` module registrations expose
+  `@atelier/workflows` and the full `effect` module without requiring this
+  workspace or `node_modules` on disk and without rewriting project or caller
+  source files.
+- **Fail closed before execution**: when the base is unanchored or the clone
+  has not trusted the repository (`atelier trust`, or
+  `ATELIER_TRUST_EXTENSIONS=1` for one process), `atelier eval` refuses before
+  materializing or importing any project module.
+- **Caller-specified code vs. accepted project code**: inline `'<code>'` and
+  `--file <PATH>` are explicitly supplied by the caller on the command line,
+  whereas `atelier.ts` and its local helpers come from the accepted base.
+  Caller `--file` ES modules and their helpers load natively from their real
+  file paths so `import.meta.url` / `import.meta.dir`, sibling assets,
+  computed relative imports, and local `node_modules` resolution work as in
+  native Bun while injected eval bindings stay lexically scoped. Both trusted
+  project code and caller-specified code run with the user's normal process
+  privileges (there is no sandbox).
+
+### Bindings and name collisions
+
+Every evaluation receives these built-in bindings:
+
+| Binding | Meaning |
+| --- | --- |
+| `store` | Live `ProjectStore` from `openProject({ root, workflows, actor, env })` on `.atelier/work/` |
+| `workflows` | Workflows map exported by `atelier.ts` |
+| `collections` | Frozen map of workflow type key to typed `WorkflowCollection` (`store.collection(type)`) |
+| `actor` | Resolved current actor string |
+| `inspect` | Read-only helper: `inspect()` -> `store.inspect(itemId)` (with `<ID>`) or `inspectProject({ workflows })` (without `<ID>`); `inspect(workflow)` -> `inspectWorkflow(workflow)`; `inspect(id, actor?)` -> `store.inspect(id, actor)` |
+| `project` | Frozen object holding every export of `atelier.ts` |
+| `api` | The `@atelier/workflows` public module namespace (`Schema`, `WorkflowRefusalError`, `isWorkflowRefusalError`, `inspectWorkflow`, `inspectProject`, ...) |
+| `item` | Live `WorkItem` handle for `<ID>` when given and valid; `undefined` otherwise. Exposes direct `item.update(patch, options?)` and `item.transition(toState, patch?, options?)` delegating to the same observed `store`. Property reads (`item.id`, `item.status`, `item.data`, ...) stay current after writes through `item`, `store`, `collections`, or `collection` in the same script, and display/serialize as a clean `WorkItem` snapshot (methods are non-enumerable). Invalid items leave `item` `undefined` while keeping `inspect()` usable. |
+| `itemId` | The `<ID>` string when given; `undefined` otherwise |
+| `workflow` | The item's `Workflow` when `<ID>` is given and its type is registered; `undefined` otherwise |
+| `collection` | The item's `WorkflowCollection` when `<ID>` is given and its type is registered; `undefined` otherwise |
+
+In addition, every ordinary named export of `atelier.ts` whose name is a valid
+JavaScript identifier (and not `default`) is injected into the caller's lexical
+scope without overwriting host JavaScript globals (`Date`, `Object`, `Symbol`,
+`globalThis`, etc.) used by the CLI, `@atelier/workflows`, or `effect`.
+
+**Collisions and limits**:
+- The built-in names above always win in the top-level scope and are never
+  overwritten by project exports. Any colliding project export (other than
+  `workflows`, which matches the project's workflows map) remains available on
+  `project.<name>` and is listed in `--json`'s `collisions` array.
+- In `--file` ES modules, the script's own top-level `import` and declaration
+  names take precedence over injected bindings (while `export default (ctx) =>
+  ...` still receives the full bindings object).
+- `item.update` and `item.transition` are thin delegates to the observed public
+  `store` (no separate operations layer or transactional rollback). `item`
+  tracks writes made through `item`, `store`, `collections`, `collection`, and
+  `store.as(...)` (plus `store.get`/`read`), not direct raw filesystem edits
+  that bypass `store`; destructuring a snapshot field earlier in a script (e.g.
+  `const { data } = item`) keeps the snapshot object from that moment.
+
+### Code modes and result display
+
+- **Inline expressions** (including bare object literals like `'{ a: 1 }'`)
+  evaluate directly and return their value.
+- **Statement sequences** support TypeScript annotations (and `import type`),
+  returning either an explicit top-level `return` value or the final
+  expression statement's ECMAScript completion value. Inline code cannot use
+  runtime `import` or `export` statements (use the injected bindings or
+  `--file`).
+- **`--file <PATH>`** evaluates plain scripts (with the same expression,
+  completion-value, and `return` support) as well as ES modules containing
+  runtime `import` / `export` statements (`.ts`, `.tsx`, `.mts`, `.js`, `.jsx`,
+  `.mjs`; resolving `@atelier/workflows`, `effect`, and paths relative to the
+  script file; if `export default` is a function it is called with the bindings
+  object, otherwise the default export value is used).
+- **Text result display**: `undefined` prints nothing; `string` prints
+  verbatim; scalars (`number`, `boolean`, `bigint`, `null`) print via
+  `String()`; `Date` prints its ISO string; plain JSON-safe objects/arrays
+  (including the live `item` handle) print pretty JSON without running `--json`
+  conversion; functions, circular structures, and non-JSON values print via
+  `Bun.inspect`.
+- **`--json` output**: prints `{ ok: true, hasResult, result?, actor, source,
+  itemId?, collisions?, completedWrites }` on success (preserving own
+  `__proto__` keys on result objects) and `{ ok: false, kind, message, ...,
+  completedWrites? }` on refusal or error.
+- **Error boundaries**: compilation errors produce `syntax_error`; runtime
+  `SyntaxError`s (such as `JSON.parse("{")`) and exceptions raised while
+  displaying or converting a result (such as throwing getters or proxies) are
+  caught inside the eval diagnostic boundary as `runtime_error` (exit `1`) with
+  truthful `completedWrites` in both text and JSON output.
+
+### Durability, invalid items, and Git
+
+- Each `create`, `update`, or `transition` writes immediately to
+  `.atelier/work/` in the current checkout. If a later step throws an uncaught
+  `WorkflowRefusalError` or runtime exception, earlier successful writes stay
+  on disk (no rollback) and are listed truthfully in `completedWrites` (and
+  in the error output).
+- Catching a `WorkflowRefusalError` inside the script (e.g. with
+  `api.isWorkflowRefusalError(e)`) lets the script handle it and exit `0`
+  while leaving the refused target unchanged.
+- Read-only scripts do not create `.atelier/work/`.
+- If an accepted `atelier.ts` change removes an occupied state or invalidates
+  an existing record, the item remains inspectable via `atelier eval <ID>
+  'inspect()'` and `store.problems()`, refuses writes until manually repaired
+  in `.atelier/work/<ID>/item.yaml`, and resumes normally afterward.
+- `atelier eval` never stages, commits, pushes, or publishes Git changes.
+
+### Exit statuses
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Evaluation succeeded (including scripts that catch a refusal) |
+| `1` | Operational refusal or failure: unanchored base, missing `atelier.ts`, untrusted clone, project load/validation error, unknown/invalid item ID, unreadable `--file`, syntax error, uncaught `WorkflowRefusalError`, or uncaught runtime error |
+| `2` | CLI usage error (invalid flags, missing or extra arguments, empty inline code, conflicting `--actor`/`--thread`, `--at`/`--workflow` on `eval`, or `--file`/`--actor` on non-`eval` commands) |
+
+Unit tests live in `packages/cli/test/eval.test.ts`; standalone compiled-binary
+tests outside the source tree live in `packages/cli/test/eval-standalone.test.ts`.
 
 ## Not yet here
 

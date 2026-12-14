@@ -258,5 +258,7 @@ history:
   functions report `unavailable`.
 - **Unauthenticated local actor strings**: actor values identify local threads
   or roles by string and do not cryptographically authenticate humans.
-- **No CLI eval loader here**: `atelier eval`, trusted base-commit module
-  loading, and CLI flags belong to `atelier-8kyf`.
+- **Package independence from CLI**: `@atelier/workflows` stays independent of
+  CLI flags and module loading; the opt-in `atelier eval` CLI command and
+  trusted accepted-base project loader live in `@atelier/cli` (see
+  `ts/README.md`, "Project workflows and `atelier eval`").

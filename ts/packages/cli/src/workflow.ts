@@ -40,7 +40,7 @@ export const WORKFLOW_HELP = `Guidance (from the base's policy, .atelier/workflo
   brief <ID> [--details] [--workflow W]
                                  the workflow's brief for reviewing an item or a plan
   validate [<ID>] [--verdict V]  run the project's validators on an item's latest review; exit 1 unless it passes
-  trust [--revoke]               let this clone run its project's extension (local Git config, never committed)`
+  trust [--revoke]               let this clone run its project's extension and accepted atelier.ts (local Git config, never committed)`
 
 type Out = { out: string; code: number }
 type Print = (json: unknown, text: () => string) => string
@@ -92,7 +92,7 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
       // Report what the clone's config now says, not what was asked for.
       const now = yield* trusted(s.git, s.view.config, {})
       if (now.trusted === !!values.revoke) return yield* Effect.fail(new PolicyError(`the clone's config still ${now.trusted ? "trusts" : "does not trust"} the extension after \`trust${values.revoke ? " --revoke" : ""}\``))
-      const said = values.revoke ? `This clone no longer runs ${s.view.config.slug}'s project extension.` : `This clone now runs ${s.view.config.slug}'s project extension, as the base's policy names it, for \`brief\` and \`validate\`.`
+      const said = values.revoke ? `This clone no longer runs ${s.view.config.slug}'s project extension or accepted atelier.ts.` : `This clone now runs ${s.view.config.slug}'s project extension (for \`brief\` and \`validate\`) and accepted \`atelier.ts\` (for \`eval\`).`
       return { out: print({ trusted: !values.revoke, slug: s.view.config.slug }, () => said), code: 0 }
     }
     // The policy is read at the base's tip. When only the checkout named the
