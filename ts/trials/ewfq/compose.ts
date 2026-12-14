@@ -1,16 +1,9 @@
 // Pure helpers for extending typed state-machine Workflow objects without mutating
-// the base workflow or losing provenance / nominal workflow ownership.
+// the base workflow or breaking nominal ownership (so operations built against base
+// states continue working automatically on the extended workflow).
 import {
-  type Action,
-  type ActionDef,
-  type ActionInput,
-  type ActionsMap,
   attachWorkflowMeta,
-  captureCallSite,
-  getRuleMeta,
   getWorkflowMeta,
-  type InputPredicate,
-  isActionValue,
   isRoleValue,
   isStateValue,
   KIND,
@@ -18,51 +11,44 @@ import {
   OWNER,
   OWNER_TOKEN,
   type PredicateInput,
-  type PredicateOrigin,
   type Role,
   type RoleDef,
   type RolesMap,
-  type RowProvenance,
   type State,
   type StatePredicate,
   type TransitionRow,
   type TransitionRowSpec,
+  type UpdateRow,
+  type UpdateRowSpec,
   validateWorkflowDefinition,
   type Workflow,
+  type WritePredicate,
 } from "./workflow.ts"
 
-export interface RowUpdateSpec<
-  Data,
-  S extends State<any, any>,
-  A extends Action<any, any, any>,
-  R extends Role<any, any, any, any>,
+export interface TransitionUpdateSpec<
+  Data = any,
+  S extends State<any, any, any, any> = State<any, any, any, any>,
+  R extends Role<any, any, any, any> = Role<any, any, any, any>,
 > {
   readonly from: S
-  readonly on: A
+  readonly to: S
   readonly description?: string
-  readonly to?: S
   readonly by?: R | StatePredicate<Data, S["id"]>
   readonly appendRequires?: PredicateInput<StatePredicate<Data, S["id"]>>
   readonly replaceRequires?: PredicateInput<StatePredicate<Data, S["id"]>>
-  readonly appendValidate?: PredicateInput<InputPredicate<Data, S["id"], ActionInput<NoInfer<A>>>>
-  readonly replaceValidate?: PredicateInput<InputPredicate<Data, S["id"], ActionInput<NoInfer<A>>>>
+  readonly appendCheck?: PredicateInput<WritePredicate<Data, S["id"], Data, S["id"]>>
+  readonly replaceCheck?: PredicateInput<WritePredicate<Data, S["id"], Data, S["id"]>>
 }
 
-export type TransitionTableBuilder<
-  Data,
-  S extends State<any, any>,
-  A extends Action<any, any, any>,
-  R extends Role<any, any, any, any>,
-> = <const RowActions extends readonly A[]>(
-  rows: { readonly [K in keyof RowActions]: TransitionRowSpec<Data, S, RowActions[K], R> },
-) => readonly TransitionRowSpec<Data, S, A, R>[]
+export interface StateInvariantUpdateSpec<Data = any, S extends State<any, any, any, any> = State<any, any, any, any>> {
+  readonly state: S
+  readonly appendInvariants?: PredicateInput<StatePredicate<Data, S["id"]>>
+  readonly replaceInvariants?: PredicateInput<StatePredicate<Data, S["id"]>>
+}
 
 type NonCollidingSpecs<Base, Added> = {
   readonly [K in keyof Added]: K extends keyof Base ? never : Added[K]
 }
-
-type SafeAddedActions<Specs extends Record<string, ActionDef<any>>, Owner extends string> =
-  string extends keyof Specs ? {} : ActionsMap<Specs, Owner>
 
 type SafeAddedRoles<
   Specs extends Record<string, RoleDef<any, any>>,
@@ -72,51 +58,49 @@ type SafeAddedRoles<
 > = string extends keyof Specs ? {} : RolesMap<Specs, Owner, Data, Status>
 
 /**
- * Return a new ordinary Workflow with optional added actions/roles, row updates matched
- * by typed (from, on), and added transition rows. Never mutates `base`.
+ * Return a new ordinary Workflow with optional added roles, state invariant edits,
+ * transition updates matched by typed (from, to), added updates, and added transitions.
+ * Never mutates `base` and preserves `ownerToken` so existing operations keep working.
  */
 export function extendWorkflow<
   Data,
   Owner extends string,
-  States extends Record<string, State<any, Owner>>,
+  States extends Record<string, State<any, Owner, any, Data>>,
   BaseRoles extends Record<string, Role<any, Owner, any, any>>,
-  BaseActions extends Record<string, Action<any, any, Owner>>,
   const AddedRoleSpecs extends Record<string, RoleDef<Data, States[keyof States]["id"]>> = {},
-  const AddedActionSpecs extends Record<string, ActionDef<any>> = {},
-  const UpdateActions extends readonly BaseActions[keyof BaseActions][] = readonly [],
 >(
-  base: Workflow<Data, Owner, States, BaseRoles, BaseActions>,
+  base: Workflow<Data, Owner, States, BaseRoles>,
   edits: {
     readonly description?: string
     readonly roles?: AddedRoleSpecs & NonCollidingSpecs<BaseRoles, AddedRoleSpecs>
-    readonly actions?: AddedActionSpecs & NonCollidingSpecs<BaseActions, AddedActionSpecs>
-    readonly update?: {
-      readonly [K in keyof UpdateActions]: RowUpdateSpec<
-        NoInfer<Data>,
-        States[keyof States],
-        UpdateActions[K],
-        (BaseRoles & SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)[keyof (BaseRoles &
-          SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)]
-      >
-    }
+    readonly states?: readonly StateInvariantUpdateSpec<NoInfer<Data>, States[keyof States]>[]
+    readonly update?: readonly TransitionUpdateSpec<
+      NoInfer<Data>,
+      States[keyof States],
+      (BaseRoles &
+        SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)[keyof (BaseRoles &
+        SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)]
+    >[]
+    readonly addUpdates?: (vocab: {
+      readonly states: States
+      readonly roles: BaseRoles &
+        SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>
+    }) => readonly UpdateRowSpec<
+      NoInfer<Data>,
+      States[keyof States],
+      (BaseRoles &
+        SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)[keyof (BaseRoles &
+        SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)]
+    >[]
     readonly add?: (vocab: {
       readonly states: States
-      readonly roles: BaseRoles & SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>
-      readonly actions: BaseActions & SafeAddedActions<NoInfer<AddedActionSpecs>, Owner>
-      readonly transitions: TransitionTableBuilder<
-        NoInfer<Data>,
-        States[keyof States],
-        (BaseActions & SafeAddedActions<NoInfer<AddedActionSpecs>, Owner>)[keyof (BaseActions &
-          SafeAddedActions<NoInfer<AddedActionSpecs>, Owner>)],
-        (BaseRoles & SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)[keyof (BaseRoles &
-          SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)]
-      >
+      readonly roles: BaseRoles &
+        SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>
     }) => readonly TransitionRowSpec<
       NoInfer<Data>,
       States[keyof States],
-      (BaseActions & SafeAddedActions<NoInfer<AddedActionSpecs>, Owner>)[keyof (BaseActions &
-        SafeAddedActions<NoInfer<AddedActionSpecs>, Owner>)],
-      (BaseRoles & SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)[keyof (BaseRoles &
+      (BaseRoles &
+        SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)[keyof (BaseRoles &
         SafeAddedRoles<NoInfer<AddedRoleSpecs>, Owner, NoInfer<Data>, States[keyof States]["id"]>)]
     >[]
   },
@@ -124,24 +108,64 @@ export function extendWorkflow<
   Data,
   Owner,
   States,
-  BaseRoles & SafeAddedRoles<AddedRoleSpecs, Owner, Data, States[keyof States]["id"]>,
-  BaseActions & SafeAddedActions<AddedActionSpecs, Owner>
+  BaseRoles & SafeAddedRoles<AddedRoleSpecs, Owner, Data, States[keyof States]["id"]>
 > {
   validateWorkflowDefinition(base, base.id)
   const baseMeta = getWorkflowMeta(base)!
   const ownerToken = baseMeta.ownerToken
-  const extendSite = captureCallSite()
+
+  const statesRecord: Record<string, State<any, Owner, any, Data>> = { ...base.states }
+  if (edits.states) {
+    for (let i = 0; i < edits.states.length; i++) {
+      const edit = edits.states[i]!
+      if (!isStateValue(edit.state) || edit.state[OWNER_TOKEN] !== ownerToken) {
+        throw new Error(`extendWorkflow states[${i}] must be a State owned by "${base.id}".`)
+      }
+      if (edit.appendInvariants !== undefined && edit.replaceInvariants !== undefined) {
+        throw new Error(
+          `extendWorkflow states[${i}] cannot specify both appendInvariants and replaceInvariants.`,
+        )
+      }
+      const current = statesRecord[edit.state.id]
+      if (!current) {
+        throw new Error(`Unknown state "${edit.state.id}" on workflow "${base.id}".`)
+      }
+      let nextInvariants = [...current.invariants]
+      if (edit.replaceInvariants !== undefined) {
+        nextInvariants = [
+          ...normalizePredicateList(
+            edit.replaceInvariants,
+            `extendWorkflow states[${i}].replaceInvariants`,
+          ),
+        ]
+      } else if (edit.appendInvariants !== undefined) {
+        nextInvariants = [
+          ...nextInvariants,
+          ...normalizePredicateList(
+            edit.appendInvariants,
+            `extendWorkflow states[${i}].appendInvariants`,
+          ),
+        ]
+      }
+      statesRecord[edit.state.id] = Object.freeze({
+        ...current,
+        invariants: Object.freeze(nextInvariants),
+      })
+    }
+  }
+  Object.freeze(statesRecord)
+  const nextStates = statesRecord as States
 
   const rolesRecord: Record<string, Role<any, Owner, any, any>> = { ...base.roles }
-  const roleOrigins: Record<string, PredicateOrigin> = { ...baseMeta.roleOrigins }
-
   if (edits.roles) {
     for (const [key, def] of Object.entries(edits.roles)) {
       if (Object.hasOwn(rolesRecord, key)) {
         throw new Error(`Role "${key}" already exists on workflow "${base.id}".`)
       }
       if (!def || typeof def.description !== "string" || def.description.trim().length === 0) {
-        throw new Error(`Added role "${key}" on workflow "${base.id}" requires a non-blank description.`)
+        throw new Error(
+          `Added role "${key}" on workflow "${base.id}" requires a non-blank description.`,
+        )
       }
       if (def.matches !== undefined && typeof def.matches !== "function") {
         throw new TypeError(`Added role "${key}" matches must be a predicate function.`)
@@ -154,53 +178,48 @@ export function extendWorkflow<
         description: def.description,
         ...(def.matches ? { matches: def.matches } : {}),
       })
-      roleOrigins[key] = def.matches
-        ? {
-            kind: "extend-role",
-            site: extendSite,
-            roleId: key,
-            ...(getRuleMeta(def.matches) ? { ruleMeta: getRuleMeta(def.matches) } : {}),
-          }
-        : { kind: "role-prefix", roleId: key }
     }
   }
   Object.freeze(rolesRecord)
+  const combinedRoles = rolesRecord as BaseRoles &
+    SafeAddedRoles<AddedRoleSpecs, Owner, Data, States[keyof States]["id"]>
 
-  const actionsRecord: Record<string, Action<any, any, Owner>> = { ...base.actions }
-  if (edits.actions) {
-    for (const [key, def] of Object.entries(edits.actions)) {
-      if (Object.hasOwn(actionsRecord, key)) {
-        throw new Error(`Action "${key}" already exists on workflow "${base.id}".`)
+  const rebindState = (st: State<any, any, any, any>): State<any, any, any, any> =>
+    nextStates[st.id] ?? st
+
+  const nextUpdates: UpdateRow<any, any>[] = base.updates.map((row) => ({
+    ...row,
+    state: rebindState(row.state),
+    requires: [...row.requires],
+    check: [...row.check],
+  }))
+
+  if (edits.addUpdates) {
+    const added = edits.addUpdates({ states: nextStates, roles: combinedRoles })
+    if (!Array.isArray(added)) {
+      throw new TypeError(`extendWorkflow "addUpdates" must return an array.`)
+    }
+    for (let i = 0; i < added.length; i++) {
+      const raw = added[i]!
+      if (!isStateValue(raw.state) || raw.state[OWNER_TOKEN] !== ownerToken) {
+        throw new Error(`extendWorkflow addUpdates[${i}] "state" must be a State owned by "${base.id}".`)
       }
-      if (!def || typeof def.description !== "string" || def.description.trim().length === 0) {
-        throw new Error(`Added action "${key}" on workflow "${base.id}" requires a non-blank description.`)
-      }
-      actionsRecord[key] = Object.freeze({
-        [KIND]: "action" as const,
-        [OWNER]: base.id,
-        [OWNER_TOKEN]: ownerToken,
-        id: key,
-        description: def.description,
-        ...(def.input ? { input: def.input } : {}),
+      nextUpdates.push({
+        ...(raw.description !== undefined ? { description: raw.description } : {}),
+        state: rebindState(raw.state),
+        by: raw.by,
+        requires: normalizePredicateList(raw.requires, `extendWorkflow addUpdates[${i}].requires`),
+        check: normalizePredicateList(raw.check, `extendWorkflow addUpdates[${i}].check`),
       })
     }
   }
-  Object.freeze(actionsRecord)
 
-  const combinedRoles = rolesRecord as BaseRoles &
-    SafeAddedRoles<AddedRoleSpecs, Owner, Data, States[keyof States]["id"]>
-  const combinedActions = actionsRecord as BaseActions & SafeAddedActions<AddedActionSpecs, Owner>
-
-  // Clone base rows & origins without mutating base.
-  const nextRows: TransitionRow<any, any, any, any>[] = base.transitions.map((row) => ({
+  const nextTransitions: TransitionRow<any, any>[] = base.transitions.map((row) => ({
     ...row,
+    from: rebindState(row.from),
+    to: rebindState(row.to),
     requires: [...row.requires],
-    validate: [...row.validate],
-  }))
-  const nextOrigins: RowProvenance[] = baseMeta.rowOrigins.map((o) => ({
-    ...(o.by ? { by: o.by } : {}),
-    requires: [...o.requires],
-    validate: [...o.validate],
+    check: [...row.check],
   }))
 
   if (edits.update) {
@@ -209,216 +228,89 @@ export function extendWorkflow<
       if (!isStateValue(upd.from) || upd.from[OWNER_TOKEN] !== ownerToken) {
         throw new Error(`extendWorkflow update[${u}] "from" must be a State owned by "${base.id}".`)
       }
-      if (!isActionValue(upd.on) || upd.on[OWNER_TOKEN] !== ownerToken) {
-        throw new Error(`extendWorkflow update[${u}] "on" must be an Action owned by "${base.id}".`)
+      if (!isStateValue(upd.to) || upd.to[OWNER_TOKEN] !== ownerToken) {
+        throw new Error(`extendWorkflow update[${u}] "to" must be a State owned by "${base.id}".`)
       }
       if (upd.appendRequires !== undefined && upd.replaceRequires !== undefined) {
-        throw new Error(`extendWorkflow update[${u}] cannot specify both appendRequires and replaceRequires.`)
+        throw new Error(
+          `extendWorkflow update[${u}] cannot specify both appendRequires and replaceRequires.`,
+        )
       }
-      if (upd.appendValidate !== undefined && upd.replaceValidate !== undefined) {
-        throw new Error(`extendWorkflow update[${u}] cannot specify both appendValidate and replaceValidate.`)
+      if (upd.appendCheck !== undefined && upd.replaceCheck !== undefined) {
+        throw new Error(
+          `extendWorkflow update[${u}] cannot specify both appendCheck and replaceCheck.`,
+        )
       }
-
-      const rowIndex = nextRows.findIndex(
-        (r) => r.from.id === upd.from.id && r.on.id === upd.on.id,
+      const rowIndex = nextTransitions.findIndex(
+        (r) => r.from.id === upd.from.id && r.to.id === upd.to.id,
       )
       if (rowIndex === -1) {
         throw new Error(
-          `Cannot update unknown transition row (state="${upd.from.id}", action="${upd.on.id}") on workflow "${base.id}".`,
+          `Cannot update unknown transition (${upd.from.id} -> ${upd.to.id}) on workflow "${base.id}".`,
         )
       }
+      const current = nextTransitions[rowIndex]!
 
-      const currentRow = nextRows[rowIndex]!
-      const currentOrigin = nextOrigins[rowIndex]!
-
-      let nextTo = currentRow.to
-      if (upd.to !== undefined) {
-        if (!isStateValue(upd.to) || upd.to[OWNER_TOKEN] !== ownerToken) {
-          throw new Error(`extendWorkflow update[${u}] "to" must be a State owned by "${base.id}".`)
-        }
-        nextTo = upd.to
-      }
-
-      let nextBy = currentRow.by
-      let nextByOrigin = currentOrigin.by
+      let nextBy = current.by
       if (upd.by !== undefined) {
-        nextBy = upd.by
-        if (isRoleValue(upd.by)) {
-          nextByOrigin = roleOrigins[upd.by.id] ?? { kind: "role-prefix", roleId: upd.by.id }
-        } else if (typeof upd.by === "function") {
-          const ruleMeta = getRuleMeta(upd.by)
-          nextByOrigin = {
-            kind: "extend-update",
-            site: extendSite,
-            updateIndex: u,
-            field: "by",
-            predicateIndex: 0,
-            single: true,
-            ...(ruleMeta ? { ruleMeta } : {}),
-          }
+        if (isRoleValue(upd.by) && upd.by[OWNER_TOKEN] !== ownerToken) {
+          throw new Error(`extendWorkflow update[${u}] "by" role belongs to a foreign workflow.`)
         }
+        nextBy = upd.by
       }
 
-      let nextRequires = [...currentRow.requires]
-      let nextReqOrigins = [...currentOrigin.requires]
+      let nextRequires = [...current.requires]
       if (upd.replaceRequires !== undefined) {
-        const norm = normalizePredicateList(upd.replaceRequires, `update[${u}].replaceRequires`)
-        nextRequires = [...norm.items]
-        nextReqOrigins = norm.items.map((fn, j) => {
-          const ruleMeta = getRuleMeta(fn)
-          return {
-            kind: "extend-update" as const,
-            site: extendSite,
-            updateIndex: u,
-            field: "replaceRequires" as const,
-            predicateIndex: j,
-            single: norm.single,
-            ...(ruleMeta ? { ruleMeta } : {}),
-          }
-        })
+        nextRequires = [
+          ...normalizePredicateList(upd.replaceRequires, `update[${u}].replaceRequires`),
+        ]
       } else if (upd.appendRequires !== undefined) {
-        const norm = normalizePredicateList(upd.appendRequires, `update[${u}].appendRequires`)
-        nextRequires = [...nextRequires, ...norm.items]
-        nextReqOrigins = [
-          ...nextReqOrigins,
-          ...norm.items.map((fn, j) => {
-            const ruleMeta = getRuleMeta(fn)
-            return {
-              kind: "extend-update" as const,
-              site: extendSite,
-              updateIndex: u,
-              field: "appendRequires" as const,
-              predicateIndex: j,
-              single: norm.single,
-              ...(ruleMeta ? { ruleMeta } : {}),
-            }
-          }),
+        nextRequires = [
+          ...nextRequires,
+          ...normalizePredicateList(upd.appendRequires, `update[${u}].appendRequires`),
         ]
       }
 
-      let nextValidate = [...currentRow.validate]
-      let nextValOrigins = [...currentOrigin.validate]
-      if (upd.replaceValidate !== undefined) {
-        const norm = normalizePredicateList(upd.replaceValidate, `update[${u}].replaceValidate`)
-        nextValidate = [...norm.items]
-        nextValOrigins = norm.items.map((fn, j) => {
-          const ruleMeta = getRuleMeta(fn)
-          return {
-            kind: "extend-update" as const,
-            site: extendSite,
-            updateIndex: u,
-            field: "replaceValidate" as const,
-            predicateIndex: j,
-            single: norm.single,
-            ...(ruleMeta ? { ruleMeta } : {}),
-          }
-        })
-      } else if (upd.appendValidate !== undefined) {
-        const norm = normalizePredicateList(upd.appendValidate, `update[${u}].appendValidate`)
-        nextValidate = [...nextValidate, ...norm.items]
-        nextValOrigins = [
-          ...nextValOrigins,
-          ...norm.items.map((fn, j) => {
-            const ruleMeta = getRuleMeta(fn)
-            return {
-              kind: "extend-update" as const,
-              site: extendSite,
-              updateIndex: u,
-              field: "appendValidate" as const,
-              predicateIndex: j,
-              single: norm.single,
-              ...(ruleMeta ? { ruleMeta } : {}),
-            }
-          }),
+      let nextCheck = [...current.check]
+      if (upd.replaceCheck !== undefined) {
+        nextCheck = [...normalizePredicateList(upd.replaceCheck, `update[${u}].replaceCheck`)]
+      } else if (upd.appendCheck !== undefined) {
+        nextCheck = [
+          ...nextCheck,
+          ...normalizePredicateList(upd.appendCheck, `update[${u}].appendCheck`),
         ]
       }
 
-      nextRows[rowIndex] = {
-        ...currentRow,
+      nextTransitions[rowIndex] = {
+        ...current,
         ...(upd.description !== undefined ? { description: upd.description } : {}),
-        to: nextTo,
         ...(nextBy !== undefined ? { by: nextBy } : {}),
         requires: nextRequires,
-        validate: nextValidate,
-      }
-      nextOrigins[rowIndex] = {
-        ...(nextByOrigin ? { by: nextByOrigin } : {}),
-        requires: nextReqOrigins,
-        validate: nextValOrigins,
+        check: nextCheck,
       }
     }
   }
 
   if (edits.add) {
-    const addedRaw = edits.add({
-      states: base.states,
-      roles: combinedRoles,
-      actions: combinedActions,
-      transitions: (rows) => rows as readonly TransitionRowSpec<any, any, any, any>[],
-    })
-    if (!Array.isArray(addedRaw)) {
+    const added = edits.add({ states: nextStates, roles: combinedRoles })
+    if (!Array.isArray(added)) {
       throw new TypeError(`extendWorkflow "add" must return an array of transition rows.`)
     }
-    for (let a = 0; a < addedRaw.length; a++) {
-      const raw = addedRaw[a]!
-      const reqNorm = normalizePredicateList(raw.requires, `extendWorkflow add[${a}].requires`)
-      const valNorm = normalizePredicateList(raw.validate, `extendWorkflow add[${a}].validate`)
-
-      nextRows.push({
-        ...(raw.description !== undefined ? { description: raw.description } : {}),
-        from: raw.from,
-        on: raw.on,
-        to: raw.to,
-        ...(raw.by !== undefined ? { by: raw.by } : {}),
-        requires: reqNorm.items,
-        validate: valNorm.items,
-        ...(raw.apply !== undefined ? { apply: raw.apply } : {}),
-      })
-
-      let byOrigin: PredicateOrigin | undefined
-      if (raw.by !== undefined) {
-        if (isRoleValue(raw.by)) {
-          byOrigin = roleOrigins[raw.by.id] ?? { kind: "role-prefix", roleId: raw.by.id }
-        } else if (typeof raw.by === "function") {
-          const ruleMeta = getRuleMeta(raw.by)
-          byOrigin = {
-            kind: "extend-add",
-            site: extendSite,
-            addIndex: a,
-            field: "by",
-            predicateIndex: 0,
-            single: true,
-            ...(ruleMeta ? { ruleMeta } : {}),
-          }
-        }
+    for (let a = 0; a < added.length; a++) {
+      const raw = added[a]!
+      if (!isStateValue(raw.from) || raw.from[OWNER_TOKEN] !== ownerToken) {
+        throw new Error(`extendWorkflow add[${a}] "from" must be a State owned by "${base.id}".`)
       }
-
-      nextOrigins.push({
-        ...(byOrigin ? { by: byOrigin } : {}),
-        requires: reqNorm.items.map((fn, j) => {
-          const ruleMeta = getRuleMeta(fn)
-          return {
-            kind: "extend-add" as const,
-            site: extendSite,
-            addIndex: a,
-            field: "requires" as const,
-            predicateIndex: j,
-            single: reqNorm.single,
-            ...(ruleMeta ? { ruleMeta } : {}),
-          }
-        }),
-        validate: valNorm.items.map((fn, j) => {
-          const ruleMeta = getRuleMeta(fn)
-          return {
-            kind: "extend-add" as const,
-            site: extendSite,
-            addIndex: a,
-            field: "validate" as const,
-            predicateIndex: j,
-            single: valNorm.single,
-            ...(ruleMeta ? { ruleMeta } : {}),
-          }
-        }),
+      if (!isStateValue(raw.to) || raw.to[OWNER_TOKEN] !== ownerToken) {
+        throw new Error(`extendWorkflow add[${a}] "to" must be a State owned by "${base.id}".`)
+      }
+      nextTransitions.push({
+        ...(raw.description !== undefined ? { description: raw.description } : {}),
+        from: rebindState(raw.from),
+        to: rebindState(raw.to),
+        ...(raw.by !== undefined ? { by: raw.by } : {}),
+        requires: normalizePredicateList(raw.requires, `extendWorkflow add[${a}].requires`),
+        check: normalizePredicateList(raw.check, `extendWorkflow add[${a}].check`),
       })
     }
   }
@@ -427,24 +319,18 @@ export function extendWorkflow<
     Data,
     Owner,
     States,
-    BaseRoles & SafeAddedRoles<AddedRoleSpecs, Owner, Data, States[keyof States]["id"]>,
-    BaseActions & SafeAddedActions<AddedActionSpecs, Owner>
+    BaseRoles & SafeAddedRoles<AddedRoleSpecs, Owner, Data, States[keyof States]["id"]>
   > = {
     ...base,
     ...(edits.description !== undefined ? { description: edits.description } : {}),
+    states: nextStates,
     roles: combinedRoles,
-    actions: combinedActions,
-    transitions: nextRows,
+    initial: rebindState(base.initial) as States[keyof States],
+    updates: nextUpdates,
+    transitions: nextTransitions,
   }
 
-  attachWorkflowMeta(extended, {
-    ownerToken,
-    modelSite: baseMeta.modelSite,
-    workflowSite: baseMeta.workflowSite,
-    roleOrigins,
-    rowOrigins: nextOrigins,
-  })
-
+  attachWorkflowMeta(extended, { ownerToken })
   validateWorkflowDefinition(extended, extended.id)
   return extended
 }

@@ -2,15 +2,17 @@
 // Ship revisions and linked design questions live in ./ship.ts.
 import { Schema as S } from "effect"
 import { extendWorkflow } from "../../compose.ts"
-import { type CodeData, type CodeStatus, engineering } from "../../engineering.ts"
+import { type CodeData, engineering, engineeringOperations } from "../../engineering.ts"
 import {
   defineModel,
   NonBlankString,
+  onlyChanges,
+  operation,
   type Project,
   type ReadContext,
   type WorkView,
 } from "../../workflow.ts"
-import { designQuestion, ship } from "./ship.ts"
+import { acceptRevision, decide, designQuestion, editMakerKit, ship } from "./ship.ts"
 
 export const DeliveryData = S.Struct({
   title: NonBlankString.annotate({ description: "Shared integration delivery title." }),
@@ -21,6 +23,12 @@ export const DeliveryData = S.Struct({
   landedRevision: S.NullOr(NonBlankString).annotate({
     description: "Revision identifier recorded when the delivery landed.",
   }),
+})
+type Delivery = typeof DeliveryData.Type
+
+const LandedDeliveryData = S.Struct({
+  ...DeliveryData.fields,
+  landedRevision: NonBlankString,
 })
 
 const LandInput = S.Struct({
@@ -34,16 +42,15 @@ const deliveryModel = defineModel({
   schema: DeliveryData,
   states: {
     open: { description: "Delivery is open and has not yet landed its integration suite." },
-    landed: { description: "Delivery has landed with a passing integration suite.", complete: true },
+    landed: {
+      description: "Delivery has landed with a passing integration suite.",
+      complete: true,
+      schema: LandedDeliveryData,
+      invariants: ({ item }) => item.data.suitePassed,
+    },
   },
   roles: {
     shipwright: { description: "Shipwright authorized to land shared Drydock deliveries." },
-  },
-  actions: {
-    land: {
-      description: "Land the shared delivery once its integration suite passes.",
-      input: LandInput,
-    },
   },
 })
 
@@ -52,17 +59,24 @@ export const delivery = deliveryModel.workflow({
   transitions: [
     {
       from: deliveryModel.states.open,
-      on: deliveryModel.actions.land,
       to: deliveryModel.states.landed,
+      description: "Land the shared delivery once its integration suite passes.",
       by: deliveryModel.roles.shipwright,
-      validate: ({ input }) => input.suitePassed,
-      apply: ({ item, input }) => ({
-        ...item.data,
-        suitePassed: input.suitePassed,
-        landedRevision: input.revision,
-      }),
+      check: onlyChanges<Delivery>("suitePassed", "landedRevision"),
     },
   ],
+})
+
+export const land = operation({
+  description: "Land the shared delivery once its integration suite passes.",
+  state: deliveryModel.states.open,
+  by: deliveryModel.roles.shipwright,
+  input: LandInput,
+  run: ({ item, input }) =>
+    item.transition(deliveryModel.states.landed, {
+      suitePassed: input.suitePassed,
+      landedRevision: input.revision,
+    }),
 })
 
 const linkedDeliveries = (itemId: string, work: WorkView) =>
@@ -71,65 +85,78 @@ const linkedDeliveries = (itemId: string, work: WorkView) =>
 const unlandedDeliveries = (itemId: string, work: WorkView) =>
   linkedDeliveries(itemId, work).filter((d) => d.status !== "landed")
 
-const hasLinkedDelivery = ({ item, work }: ReadContext<CodeData, CodeStatus>): boolean =>
+const hasLinkedDelivery = ({ item, work }: ReadContext<CodeData, string>): boolean =>
   linkedDeliveries(item.id, work).length > 0
 
-const allLinkedDeliveriesLanded = ({ item, work }: ReadContext<CodeData, CodeStatus>): boolean =>
+const allLinkedDeliveriesLanded = ({ item, work }: ReadContext<CodeData, string>): boolean =>
   unlandedDeliveries(item.id, work).length === 0
 
-const { open, building, in_review, approved } = engineering.states
+const recordedPartialOutcome = ({ next }: { readonly next: { readonly data: CodeData } }): boolean =>
+  next.data.outcome !== null
+
+const reopenRequires = [hasLinkedDelivery, allLinkedDeliveriesLanded] as const
+const reopenChecks = [onlyChanges<CodeData>("outcome"), recordedPartialOutcome] as const
+
+const { open, building, in_review, approved, done } = engineering.states
 const { agent } = engineering.roles
-const { complete } = engineering.actions
 
 export const code = extendWorkflow(engineering, {
   description: "Kiln engineering workflow gating completion on linked Drydock deliveries.",
-  actions: {
-    recordProgress: {
-      description: "Record partial outcome against a landed delivery while returning work to open.",
-      input: S.Struct({
-        outcome: NonBlankString.annotate({ description: "Summary of the partial progress delivered." }),
-      }),
-    },
-  },
   update: [
     {
       from: approved,
-      on: complete,
+      to: done,
       appendRequires: allLinkedDeliveriesLanded,
     },
   ],
-  add: ({ actions: { recordProgress }, transitions }) =>
-    transitions([
-      {
-        from: building,
-        on: recordProgress,
-        to: open,
-        by: agent,
-        requires: [hasLinkedDelivery, allLinkedDeliveriesLanded],
-        apply: ({ item, input }) => ({ ...item.data, outcome: input.outcome }),
-      },
-      {
-        from: in_review,
-        on: recordProgress,
-        to: open,
-        by: agent,
-        requires: [hasLinkedDelivery, allLinkedDeliveriesLanded],
-        apply: ({ item, input }) => ({ ...item.data, outcome: input.outcome }),
-      },
-      {
-        from: approved,
-        on: recordProgress,
-        to: open,
-        by: agent,
-        requires: [hasLinkedDelivery, allLinkedDeliveriesLanded],
-        apply: ({ item, input }) => ({ ...item.data, outcome: input.outcome }),
-      },
-    ]),
+  add: ({ states }) => [
+    {
+      from: states.building,
+      to: states.open,
+      description: "Return building work to open after recording partial progress on a landed delivery.",
+      by: agent,
+      requires: reopenRequires,
+      check: reopenChecks,
+    },
+    {
+      from: states.in_review,
+      to: states.open,
+      description: "Return in-review work to open after recording partial progress on a landed delivery.",
+      by: agent,
+      requires: reopenRequires,
+      check: reopenChecks,
+    },
+    {
+      from: states.approved,
+      to: states.open,
+      description: "Return approved work to open after recording partial progress on a landed delivery.",
+      by: agent,
+      requires: reopenRequires,
+      check: reopenChecks,
+    },
+  ],
+})
+
+const ProgressInput = S.Struct({
+  outcome: NonBlankString.annotate({ description: "Summary of the partial progress delivered." }),
+})
+
+export const recordProgress = operation({
+  description: "Record partial outcome against a landed delivery while returning work to open.",
+  states: [building, in_review, approved],
+  by: agent,
+  input: ProgressInput,
+  run: ({ item, input }) => item.transition(open, { outcome: input.outcome }),
 })
 
 export default {
-  code,
-  delivery,
-  ship,
-  designQuestion,
+  workflows: { code, delivery, ship, designQuestion },
+  operations: {
+    ...engineeringOperations,
+    recordProgress,
+    land,
+    acceptRevision,
+    editMakerKit,
+    decide,
+  },
 } satisfies Project

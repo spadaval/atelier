@@ -3,8 +3,11 @@
 // ship revision or dropping maker-kit evidence ages judgments without rewriting them.
 import { Schema as S } from "effect"
 import {
+  appendsEntry,
   defineModel,
   NonBlankString,
+  onlyChanges,
+  operation,
   type WorkItem,
   type WorkView,
 } from "../../workflow.ts"
@@ -34,6 +37,8 @@ export const ShipData = S.Struct({
   name: NonBlankString.annotate({ description: "Display name of the ship." }),
   ...ShipRevisionFields,
 })
+
+const ShipRevisionInput = S.Struct(ShipRevisionFields)
 
 const EditMakerKitInput = S.Struct({
   makerKitDigest: NonBlankString.annotate({ description: "New maker-kit digest after editing." }),
@@ -66,79 +71,82 @@ const shipModel = defineModel({
   roles: {
     shipwright: { description: "Shipwright authorized to accept ship revisions and record maker-kit edits." },
   },
-  actions: {
-    acceptRevision: {
-      description: "Accept a new ship revision with blueprint, tool, and sim-checker evidence.",
-      input: S.Struct(ShipRevisionFields),
-    },
-    editMakerKit: {
-      description: "Record a maker-kit change on an accepted ship.",
-      input: EditMakerKitInput,
-    },
-  },
 })
 
 const { draft, accepted } = shipModel.states
 const { shipwright } = shipModel.roles
-const { acceptRevision, editMakerKit } = shipModel.actions
 
 export const ship = shipModel.workflow({
   initial: draft,
+  updates: [
+    {
+      state: accepted,
+      description: "Advance an accepted ship to a newer revision or record a maker-kit edit without rewriting questions.",
+      by: shipwright,
+    },
+  ],
   transitions: [
     {
       from: draft,
-      on: acceptRevision,
       to: accepted,
-      by: shipwright,
       description: "Accept the initial revision for a draft ship.",
-      apply: ({ item, input }) => ({ ...item.data, ...input }),
-    },
-    {
-      from: accepted,
-      on: acceptRevision,
-      to: accepted,
       by: shipwright,
-      description: "Advance an already-accepted ship to a newer revision without rewriting questions.",
-      apply: ({ item, input }) => ({ ...item.data, ...input }),
-    },
-    {
-      from: accepted,
-      on: editMakerKit,
-      to: accepted,
-      by: shipwright,
-      apply: ({ item, input }) => ({
-        ...item.data,
-        makerKitDigest: input.makerKitDigest,
-        simChecker: {
-          ...item.data.simChecker,
-          tracksMakerKit: input.tracksMakerKit,
-          makerKitDigest: input.recordedMakerKitDigest,
-        },
-      }),
     },
   ],
+})
+
+export const acceptRevision = operation({
+  description: "Accept a new ship revision with blueprint, tool, and sim-checker evidence.",
+  states: [draft, accepted],
+  by: shipwright,
+  input: ShipRevisionInput,
+  run: ({ item, input }) =>
+    item.status === "draft" ? item.transition(accepted, input) : item.update(input),
+})
+
+export const editMakerKit = operation({
+  description: "Record a maker-kit change on an accepted ship.",
+  state: accepted,
+  by: shipwright,
+  input: EditMakerKitInput,
+  run: ({ item, input }) =>
+    item.update({
+      makerKitDigest: input.makerKitDigest,
+      simChecker: {
+        ...item.data.simChecker,
+        tracksMakerKit: input.tracksMakerKit,
+        makerKitDigest: input.recordedMakerKitDigest,
+      },
+    }),
 })
 
 // ---------------------------------------------------------------------------
 // 2. Design question workflow & derived fitness
 // ---------------------------------------------------------------------------
 
+const Judgment = S.Struct({
+  shipRevision: NonBlankString,
+  blueprintDigest: NonBlankString,
+  toolDigest: NonBlankString,
+  makerKitDigest: NonBlankString,
+  tracksMakerKit: S.Boolean,
+  answer: NonBlankString,
+  decidedBy: NonBlankString,
+  rationale: NonBlankString,
+})
+
 export const DesignQuestionData = S.Struct({
   title: NonBlankString.annotate({ description: "Design question posed to the design owner." }),
   shipId: NonBlankString.annotate({ description: "ID of the linked ship item this question evaluates." }),
   part: NonBlankString.annotate({ description: "Subsystem or ship part under review." }),
-  judgments: S.Array(
-    S.Struct({
-      shipRevision: NonBlankString,
-      blueprintDigest: NonBlankString,
-      toolDigest: NonBlankString,
-      makerKitDigest: NonBlankString,
-      tracksMakerKit: S.Boolean,
-      answer: NonBlankString,
-      decidedBy: NonBlankString,
-      rationale: NonBlankString,
-    }),
-  ).annotate({ description: "Recorded design judgments bound to exact accepted ship revisions." }),
+  judgments: S.Array(Judgment).annotate({
+    description: "Recorded design judgments bound to exact accepted ship revisions.",
+  }),
+})
+
+const DecidedQuestionData = S.Struct({
+  ...DesignQuestionData.fields,
+  judgments: S.NonEmptyArray(Judgment),
 })
 
 const DecideInput = S.Struct({
@@ -149,6 +157,25 @@ const DecideInput = S.Struct({
 const linkedShipAccepted = (shipId: string, work: WorkView): boolean =>
   work.read(ship, shipId)?.status === "accepted"
 
+type DesignQuestion = typeof DesignQuestionData.Type
+
+const appendedJudgmentChecks = [
+  onlyChanges<DesignQuestion>("judgments"),
+  appendsEntry<DesignQuestion, "judgments">("judgments", ({ item, actor, work, added }) => {
+    const target = work.read(ship, item.data.shipId)
+    return (
+      target !== undefined &&
+      target.status === "accepted" &&
+      added.decidedBy === actor &&
+      added.shipRevision === shipRevision(target.data) &&
+      added.blueprintDigest === target.data.blueprintDigest &&
+      added.toolDigest === target.data.toolDigest &&
+      added.makerKitDigest === target.data.makerKitDigest &&
+      added.tracksMakerKit === target.data.simChecker.tracksMakerKit
+    )
+  }),
+]
+
 const designQuestionModel = defineModel({
   id: "designQuestion",
   description: "Design question whose recorded judgments age automatically as linked ship evidence changes.",
@@ -158,70 +185,67 @@ const designQuestionModel = defineModel({
     decided: {
       description: "Question has at least one recorded judgment; owners may re-decide on newer ship revisions.",
       complete: true,
+      schema: DecidedQuestionData,
     },
   },
   roles: {
     "design-owner": { description: "Design owner authorized to record judgments on design questions." },
   },
-  actions: {
-    decide: {
-      description: "Record a judgment bound to the currently accepted revision of the linked ship.",
-      input: DecideInput,
-    },
-  },
 })
 
 const { open, decided } = designQuestionModel.states
 const designOwner = designQuestionModel.roles["design-owner"]
-const { decide } = designQuestionModel.actions
-
-const appendJudgment = (
-  data: typeof DesignQuestionData.Type,
-  actor: string,
-  work: WorkView,
-  input: typeof DecideInput.Type,
-): typeof DesignQuestionData.Type => {
-  const target = work.read(ship, data.shipId)!
-  return {
-    ...data,
-    judgments: [
-      ...data.judgments,
-      {
-        shipRevision: shipRevision(target.data),
-        blueprintDigest: target.data.blueprintDigest,
-        toolDigest: target.data.toolDigest,
-        makerKitDigest: target.data.makerKitDigest,
-        tracksMakerKit: target.data.simChecker.tracksMakerKit,
-        answer: input.answer,
-        decidedBy: actor,
-        rationale: input.rationale,
-      },
-    ],
-  }
-}
 
 export const designQuestion = designQuestionModel.workflow({
   initial: open,
+  updates: [
+    {
+      state: decided,
+      description: "Re-decide an existing question against a newer accepted ship revision.",
+      by: designOwner,
+      requires: ({ item, work }) => linkedShipAccepted(item.data.shipId, work),
+      check: appendedJudgmentChecks,
+    },
+  ],
   transitions: [
     {
       from: open,
-      on: decide,
       to: decided,
-      by: designOwner,
       description: "Record the initial design judgment against an accepted ship revision.",
-      requires: ({ item, work }) => linkedShipAccepted(item.data.shipId, work),
-      apply: ({ item, actor, work, input }) => appendJudgment(item.data, actor, work, input),
-    },
-    {
-      from: decided,
-      on: decide,
-      to: decided,
       by: designOwner,
-      description: "Re-decide an existing question against a newer accepted ship revision.",
       requires: ({ item, work }) => linkedShipAccepted(item.data.shipId, work),
-      apply: ({ item, actor, work, input }) => appendJudgment(item.data, actor, work, input),
+      check: appendedJudgmentChecks,
     },
   ],
+})
+
+export const decide = operation({
+  description: "Record a judgment bound to the currently accepted revision of the linked ship.",
+  states: [open, decided],
+  by: designOwner,
+  input: DecideInput,
+  run: ({ item, actor, work, input }) => {
+    const target = work.read(ship, item.data.shipId)
+    const judgments =
+      target && target.status === "accepted"
+        ? [
+            ...item.data.judgments,
+            {
+              shipRevision: shipRevision(target.data),
+              blueprintDigest: target.data.blueprintDigest,
+              toolDigest: target.data.toolDigest,
+              makerKitDigest: target.data.makerKitDigest,
+              tracksMakerKit: target.data.simChecker.tracksMakerKit,
+              answer: input.answer,
+              decidedBy: actor,
+              rationale: input.rationale,
+            },
+          ]
+        : item.data.judgments
+    return item.status === "open"
+      ? item.transition(decided, { judgments })
+      : item.update({ judgments })
+  },
 })
 
 export interface FitnessAssessment {
@@ -260,7 +284,6 @@ export function assessQuestionFitness(
     }
   }
 
-  // Missing maker-kit evidence (Kiln TSK-79): check does not track maker-kit or omits digest.
   if (!target.data.simChecker.tracksMakerKit || target.data.simChecker.makerKitDigest === null) {
     return {
       state: "unknown",
