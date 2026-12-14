@@ -9,7 +9,23 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
+import { ensureEvalSdkPlugin } from "../src/eval-loader.ts"
 import { UsageError, run } from "../src/main.ts"
+
+const cliEntry = join(import.meta.dir, "../src/main.ts")
+
+function spawnCli(
+  dir: string,
+  args: readonly string[],
+  env: Readonly<Record<string, string | undefined>> = { T3CODE_THREAD_ID: "dev:alice" },
+) {
+  const r = Bun.spawnSync([process.execPath, cliEntry, ...args, "--repo", dir], {
+    env: { ...process.env, ...env },
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() }
+}
 
 const cleanupDirs: string[] = []
 const fixtures: Fixture[] = []
@@ -690,5 +706,434 @@ export default m.workflow({ initial: m.states.open, transitions: [] })
     expect(bareWf.code).toBe(1)
     expect(JSON.parse(bareWf.out).kind).toBe("load_error")
     expect(JSON.parse(bareWf.out).message).toContain("keyed by item type")
+  })
+
+  test("scoped SDK plugin never shadows real effect or @atelier/workflows imports after eval", async () => {
+    const f = makeProjectRepo()
+    await ensureEvalSdkPlugin()
+
+    // Use `SchemaTransformation` from `effect` inside both `atelier.ts` and a `--file` module helper.
+    writeRel(
+      f.dir,
+      "lib/effect-check.ts",
+      `import { SchemaTransformation } from "effect"\nexport const hasTransform = () => typeof SchemaTransformation === "object" && SchemaTransformation !== null\n`,
+    )
+    const orig = readFileSync(join(f.dir, "atelier.ts"), "utf8")
+    writeRel(
+      f.dir,
+      "atelier.ts",
+      `import { hasTransform } from "./lib/effect-check.ts"\n${orig}\nexport { hasTransform }\n`,
+    )
+    f.commit("Verify full effect exports inside project")
+
+    const evalRes = await cli(f.dir, ["eval", "hasTransform()"])
+    expect(evalRes).toEqual({ out: "true", code: 0 })
+
+    // A `--file` module and a sibling helper it imports also resolve full `effect` via scoped rewrite.
+    const scriptsDir = tempDir("atelier-eval-effect-mod-")
+    writeFileSync(
+      join(scriptsDir, "helper.ts"),
+      `import { SchemaTransformation } from "effect"\nexport const check = () => typeof SchemaTransformation\n`,
+    )
+    const modFile = join(scriptsDir, "run.ts")
+    writeFileSync(
+      modFile,
+      `import { SchemaTransformation } from "effect"\nimport { check } from "./helper.ts"\nexport default () => ({ direct: typeof SchemaTransformation, helper: check() })\n`,
+    )
+    const modRes = await cli(f.dir, ["eval", "--file", modFile])
+    expect(modRes.code).toBe(0)
+    expect(JSON.parse(modRes.out)).toEqual({ direct: "object", helper: "object" })
+
+    // Later dynamic import of genuine `effect` in the same process stays completely intact (not truncated).
+    const realEffect = await import("effect")
+    expect(typeof realEffect.SchemaTransformation).toBe("object")
+    expect(Object.keys(realEffect).length).toBeGreaterThan(10)
+  })
+
+  test("project exports named after JS globals stay scoped and never clobber host globals or statement bootstrap", async () => {
+    const f = makeProjectRepo()
+    const orig = readFileSync(join(f.dir, "atelier.ts"), "utf8")
+    writeRel(
+      f.dir,
+      "atelier.ts",
+      `${orig}
+export const Date = Schema.String
+export const Object = { marker: "project-object" }
+export const Symbol = "project-symbol"
+export const globalThis = { marker: "project-globalThis" }
+`,
+    )
+    f.commit("Export JS global names from atelier.ts")
+
+    await cli(f.dir, ["eval", 'collections.task.create({ id: "task-1", data: { title: "Initial" } })'])
+
+    // Inline statement completion with `Symbol` and `globalThis` exports must not throw TDZ ReferenceError.
+    const stmt = await cli(f.dir, ["eval", "const x = 2; x + 1"])
+    expect(stmt).toEqual({ out: "3", code: 0 })
+
+    // Caller code still sees the exported bindings locally while host globals remain intact.
+    const localView = await cli(f.dir, ["eval", "const a = Symbol; ({ a, obj: Object.marker, gt: globalThis.marker })"])
+    expect(localView.code).toBe(0)
+    expect(JSON.parse(localView.out)).toEqual({
+      a: "project-symbol",
+      obj: "project-object",
+      gt: "project-globalThis",
+    })
+
+    // Module script performing store.update (which calls `new Date().toISOString()` in core) succeeds without clobbering globals.
+    const scriptsDir = tempDir("atelier-eval-globals-")
+    const modDefault = join(scriptsDir, "update-default.ts")
+    writeFileSync(
+      modDefault,
+      `import "node:fs"
+export default ({ store }: any) => store.update("task-1", { title: "changed via default" })
+`,
+    )
+    const rDefault = await cli(f.dir, ["eval", "--file", modDefault, "--json"])
+    expect(rDefault.code).toBe(0)
+    expect(JSON.parse(rDefault.out).result.data.title).toBe("changed via default")
+
+    // Module script using top-level bindings + declaring its own top-level `const actor` also works cleanly.
+    const modTop = join(scriptsDir, "update-top.ts")
+    writeFileSync(
+      modTop,
+      `import "node:fs"
+const actor = "local-override"
+const updated = store.update("task-1", { title: "changed at top level" })
+export default { actor, title: updated.data.title, exportedSymbol: Symbol }
+`,
+    )
+    const rTop = await cli(f.dir, ["eval", "--file", modTop])
+    expect(rTop.code).toBe(0)
+    expect(JSON.parse(rTop.out)).toEqual({
+      actor: "local-override",
+      title: "changed at top level",
+      exportedSymbol: "project-symbol",
+    })
+
+    // Separate CLI process confirms no hang or global breakage with Date/Object/Symbol/globalThis exports.
+    const proc = spawnCli(f.dir, ["eval", "--file", modDefault])
+    expect(proc.code).toBe(0)
+    expect(proc.err).toBe("")
+    expect(JSON.parse(proc.out).data.title).toBe("changed via default")
+
+    // Host globals in this process remain genuine.
+    expect(typeof globalThis.Date).toBe("function")
+    expect(typeof globalThis.Object).toBe("function")
+    expect(typeof globalThis.Symbol).toBe("function")
+    expect(globalThis.globalThis).toBe(globalThis)
+  })
+
+  test("module runtime SyntaxError preserves runtime_error and reports completedWrites in text and JSON", async () => {
+    const f = makeProjectRepo()
+    await cli(f.dir, ["eval", 'collections.task.create({ id: "task-1", data: { title: "Before parse" } })'])
+
+    const scriptsDir = tempDir("atelier-eval-runtime-syntax-")
+    const topLevelScript = join(scriptsDir, "top-json-parse.ts")
+    writeFileSync(
+      topLevelScript,
+      `import "node:fs"
+store.update("task-1", { title: "changed before JSON parse" })
+JSON.parse("{")
+`,
+    )
+
+    // Separate-process text run: must NOT mislabel as syntax error and MUST show completedWrites.
+    const textProc = spawnCli(f.dir, ["eval", "--file", topLevelScript])
+    expect(textProc.code).toBe(1)
+    expect(textProc.err).toBe("")
+    expect(textProc.out).toContain("runtime error")
+    expect(textProc.out).toContain("SyntaxError")
+    expect(textProc.out).toContain("Completed store writes already persisted to disk")
+    expect(textProc.out).toContain("update task-1")
+
+    // Fresh process confirms write persisted on disk.
+    const verifyProc = spawnCli(f.dir, ["eval", "task-1", "item.data.title"])
+    expect(verifyProc.code).toBe(0)
+    expect(verifyProc.out.trim()).toBe("changed before JSON parse")
+
+    // JSON mode also reports runtime_error with completedWrites.
+    const jsonRun = await cli(f.dir, ["eval", "--file", topLevelScript, "--json"])
+    expect(jsonRun.code).toBe(1)
+    const parsed = JSON.parse(jsonRun.out)
+    expect(parsed.kind).toBe("runtime_error")
+    expect(parsed.name).toBe("SyntaxError")
+    expect(parsed.completedWrites).toEqual([
+      { action: "update", id: "task-1", type: "task", status: "open", actor: "dev:alice" },
+    ])
+
+    // Default-exported function throwing runtime SyntaxError after write behaves identically.
+    const defaultFnScript = join(scriptsDir, "default-json-parse.ts")
+    writeFileSync(
+      defaultFnScript,
+      `import "node:fs"
+export default ({ store }: any) => {
+  store.update("task-1", { title: "changed in default fn" })
+  JSON.parse("{")
+}
+`,
+    )
+    const defText = await cli(f.dir, ["eval", "--file", defaultFnScript])
+    expect(defText.code).toBe(1)
+    expect(defText.out).toContain("runtime error")
+    expect(defText.out).toContain("SyntaxError")
+    expect(defText.out).toContain("update task-1")
+
+    const defJson = await cli(f.dir, ["eval", "--file", defaultFnScript, "--json"])
+    expect(defJson.code).toBe(1)
+    expect(JSON.parse(defJson.out).kind).toBe("runtime_error")
+    expect(JSON.parse(defJson.out).completedWrites).toEqual([
+      { action: "update", id: "task-1", type: "task", status: "open", actor: "dev:alice" },
+    ])
+
+    // Actual compilation errors in the entry module or an imported sibling still report `syntax_error`.
+    const badEntry = join(scriptsDir, "bad-entry.ts")
+    writeFileSync(badEntry, `import "node:fs"\nconst broken = (;\n`)
+    const badEntryRes = await cli(f.dir, ["eval", "--file", badEntry, "--json"])
+    expect(badEntryRes.code).toBe(1)
+    expect(JSON.parse(badEntryRes.out).kind).toBe("syntax_error")
+
+    writeFileSync(join(scriptsDir, "bad-sibling.ts"), `export const broken = (;\n`)
+    const importsBad = join(scriptsDir, "imports-bad.ts")
+    writeFileSync(importsBad, `import { broken } from "./bad-sibling.ts"\nexport default broken\n`)
+    const badSibRes = await cli(f.dir, ["eval", "--file", importsBad, "--json"])
+    expect(badSibRes.code).toBe(1)
+    expect(JSON.parse(badSibRes.out).kind).toBe("syntax_error")
+  })
+
+  test("result conversion and display exceptions stay inside the eval diagnostic boundary with completedWrites", async () => {
+    const f = makeProjectRepo()
+    await cli(f.dir, ["eval", 'collections.task.create({ id: "task-1", data: { title: "Start" } })'])
+
+    const getterCode = `store.update("task-1", { title: "saved before getter throw" }); ({ get title() { throw new Error("result getter") } })`
+
+    // Separate-process text mode: no unhandled stack trace on stderr, clean runtime error + completedWrites.
+    const textProc = spawnCli(f.dir, ["eval", getterCode])
+    expect(textProc.code).toBe(1)
+    expect(textProc.err).toBe("")
+    expect(textProc.out).toContain("runtime error")
+    expect(textProc.out).toContain("result getter")
+    expect(textProc.out).toContain("Completed store writes already persisted to disk")
+    expect(textProc.out).toContain("update task-1")
+
+    // Separate-process JSON mode: valid JSON envelope with completedWrites and no unhandled stderr.
+    const jsonProc = spawnCli(f.dir, ["eval", getterCode, "--json"])
+    expect(jsonProc.code).toBe(1)
+    expect(jsonProc.err).toBe("")
+    const jsonErr = JSON.parse(jsonProc.out)
+    expect(jsonErr.ok).toBe(false)
+    expect(jsonErr.kind).toBe("runtime_error")
+    expect(jsonErr.message).toContain("result getter")
+    expect(jsonErr.completedWrites).toEqual([
+      { action: "update", id: "task-1", type: "task", status: "open", actor: "dev:alice" },
+    ])
+
+    // Fresh process confirms the write survived.
+    expect(spawnCli(f.dir, ["eval", "task-1", "item.data.title"]).out.trim()).toBe("saved before getter throw")
+
+    // Throwing Proxy trap is also caught cleanly with completedWrites.
+    const proxyRes = await cli(f.dir, [
+      "eval",
+      `store.update("task-1", { title: "saved before proxy" }); new Proxy({}, { ownKeys() { throw new Error("proxy ownKeys") } })`,
+      "--json",
+    ])
+    expect(proxyRes.code).toBe(1)
+    expect(JSON.parse(proxyRes.out).kind).toBe("runtime_error")
+    expect(JSON.parse(proxyRes.out).message).toContain("proxy ownKeys")
+    expect(JSON.parse(proxyRes.out).completedWrites[0].id).toBe("task-1")
+
+    // Text mode avoids running `toJsonValue`: a Map with a throwing enumerable getter renders via Bun.inspect without invoking toJsonValue.
+    const textOnly = await cli(f.dir, [
+      "eval",
+      `const m: any = new Map([["k", 1]]); Object.defineProperty(m, "extra", { enumerable: true, get() { throw new Error("unexpected getter") } }); m`,
+    ])
+    expect(textOnly.code).toBe(0)
+    expect(textOnly.out).toContain("Map")
+  })
+
+  test("JSON and text display preserve own __proto__ result properties", async () => {
+    const f = makeProjectRepo()
+
+    const literalJson = await cli(f.dir, [
+      "eval",
+      '({ ["__proto__"]: { foo: 123 }, title: "retained" })',
+      "--json",
+    ])
+    expect(literalJson.code).toBe(0)
+    expect(literalJson.out).toContain('"__proto__"');
+    const parsedLit = JSON.parse(literalJson.out)
+    expect(Object.getOwnPropertyDescriptor(parsedLit.result, "__proto__")?.value).toEqual({ foo: 123 })
+    expect(parsedLit.result.title).toBe("retained")
+
+    const parsedJson = await cli(f.dir, [
+      "eval",
+      'JSON.parse(\'{"__proto__":{"foo":123},"title":"retained"}\')',
+      "--json",
+    ])
+    expect(parsedJson.code).toBe(0)
+    const parsedRes = JSON.parse(parsedJson.out)
+    expect(Object.getOwnPropertyDescriptor(parsedRes.result, "__proto__")?.value).toEqual({ foo: 123 })
+    expect(parsedRes.result.title).toBe("retained")
+
+    const textProto = await cli(f.dir, [
+      "eval",
+      'JSON.parse(\'{"__proto__":{"foo":123},"title":"retained"}\')',
+    ])
+    expect(textProto.code).toBe(0)
+    expect(textProto.out).toContain('"__proto__"');
+  })
+
+  test("JSX-bearing TSX project imports are scanned and loaded from accepted base; dynamic computed imports stay unmaterialized", async () => {
+    const f = makeProjectRepo()
+    writeRel(
+      f.dir,
+      "lib/badge.tsx",
+      `/** @jsxRuntime classic */
+/** @jsx h */
+import { Schema } from "effect"
+import { formatTag } from "./shared/tag"
+
+export const BadgeSchema = Schema.String
+export function h(tag: string, _props: Record<string, unknown> | null, ...children: unknown[]): string {
+  return \`<\${tag}>\${children.join("")}</\${tag}>\`
+}
+export const renderBadge = (raw: string) => <badge>{formatTag(raw)}</badge>
+`,
+    )
+    writeRel(f.dir, "lib/lazy.ts", `export const value = "lazy-from-base"\n`)
+    const orig = readFileSync(join(f.dir, "atelier.ts"), "utf8")
+    writeRel(
+      f.dir,
+      "atelier.ts",
+      `import { BadgeSchema, renderBadge } from "./lib/badge.tsx"
+${orig}
+export { BadgeSchema, renderBadge }
+export async function loadDynamic() {
+  const path = "./lib/lazy.ts"
+  return (await import(path)).value
+}
+`,
+    )
+    f.commit("Add TSX helper and dynamic import check")
+
+    const tsxRes = await cli(f.dir, ["eval", '({ rendered: renderBadge("  Ship  "), hasSchema: Boolean(BadgeSchema) })'])
+    expect(tsxRes.code).toBe(0)
+    expect(JSON.parse(tsxRes.out)).toEqual({
+      rendered: "<badge>[base-v1] ship</badge>",
+      hasSchema: true,
+    })
+
+    // Computed dynamic relative import is not statically materialized and never falls back to working tree.
+    const dynRes = await cli(f.dir, ["eval", "loadDynamic()", "--json"])
+    expect(dynRes.code).toBe(1)
+    expect(JSON.parse(dynRes.out).kind).toBe("runtime_error")
+    expect(JSON.parse(dynRes.out).message).toContain("lazy.ts")
+  })
+
+  test("item binding supports direct update/transition via observed store, stays live after writes, and serializes cleanly", async () => {
+    const f = makeProjectRepo()
+    await cli(f.dir, ["eval", 'collections.task.create({ id: "task-1", data: { title: "Old title" } })'])
+
+    // 1. Direct `item.update` and `item.transition` with options, updating `item` immediately and recording `completedWrites`.
+    const directRes = await cli(f.dir, [
+      "eval",
+      "task-1",
+      `item.update({ title: "New title" }, { body: "Updated body", note: "rename" });
+       item.transition(task.states.inProgress, { assignee: actor }, { note: "claim" });
+       ({ id: item.id, status: item.status, title: item.data.title, assignee: item.data.assignee, body: item.body })`,
+      "--json",
+    ])
+    expect(directRes.code).toBe(0)
+    const directJson = JSON.parse(directRes.out)
+    expect(directJson.result).toEqual({
+      id: "task-1",
+      status: "inProgress",
+      title: "New title",
+      assignee: "dev:alice",
+      body: "Updated body\n",
+    })
+    expect(directJson.completedWrites).toEqual([
+      { action: "update", id: "task-1", type: "task", status: "open", actor: "dev:alice" },
+      { action: "transition", id: "task-1", type: "task", status: "inProgress", actor: "dev:alice" },
+    ])
+
+    // 2. `store.update`, `collection.update`, and `store.as(...).update` keep `item` current in the same script.
+    const storeSync = await cli(f.dir, [
+      "eval",
+      "task-1",
+      `store.update(itemId, { title: "from-store" });
+       const afterStore = item.data.title;
+       collection.update(itemId, { title: "from-collection" });
+       const afterCollection = item.data.title;
+       store.as("reviewer:bob").update(itemId, { reviewer: "reviewer:bob" });
+       ({ afterStore, afterCollection, reviewer: item.data.reviewer, currentTitle: item.data.title })`,
+    ])
+    expect(storeSync.code).toBe(0)
+    expect(JSON.parse(storeSync.out)).toEqual({
+      afterStore: "from-store",
+      afterCollection: "from-collection",
+      reviewer: "reviewer:bob",
+      currentTitle: "from-collection",
+    })
+
+    // 3. Returning `item` directly displays/serializes as a clean WorkItem snapshot with current values and no function keys.
+    const snapText = await cli(f.dir, [
+      "eval",
+      "task-1",
+      `store.update(itemId, { title: "snapshot-check" }); item`,
+    ])
+    expect(snapText.code).toBe(0)
+    const snapTextObj = JSON.parse(snapText.out)
+    expect(snapTextObj.id).toBe("task-1")
+    expect(snapTextObj.status).toBe("inProgress")
+    expect(snapTextObj.data.title).toBe("snapshot-check")
+    expect("update" in snapTextObj).toBe(false)
+    expect("transition" in snapTextObj).toBe(false)
+
+    const snapJson = await cli(f.dir, [
+      "eval",
+      "task-1",
+      `item.update({ title: "snapshot-json" }); item`,
+      "--json",
+    ])
+    expect(snapJson.code).toBe(0)
+    const snapJsonObj = JSON.parse(snapJson.out)
+    expect(snapJsonObj.result.data.title).toBe("snapshot-json")
+    expect(Object.keys(snapJsonObj.result).sort()).toEqual([
+      "body",
+      "createdAt",
+      "createdBy",
+      "data",
+      "history",
+      "id",
+      "status",
+      "type",
+      "updatedAt",
+      "updatedBy",
+    ])
+    expect(snapJsonObj.completedWrites).toEqual([
+      { action: "update", id: "task-1", type: "task", status: "inProgress", actor: "dev:alice" },
+    ])
+
+    // 4. Non-transactional partial failure through `item.update` + refused `item.transition` persists the first write across processes.
+    const partialProc = spawnCli(f.dir, [
+      "eval",
+      "task-1",
+      `item.update({ title: "persisted-before-refusal" }); item.transition(task.states.done)`,
+      "--json",
+    ])
+    expect(partialProc.code).toBe(1)
+    const partialJson = JSON.parse(partialProc.out)
+    expect(partialJson.kind).toBe("refusal")
+    expect(partialJson.completedWrites).toEqual([
+      { action: "update", id: "task-1", type: "task", status: "inProgress", actor: "dev:alice" },
+    ])
+
+    const freshProc = spawnCli(f.dir, ["eval", "task-1", "({ title: item.data.title, status: item.status })"])
+    expect(freshProc.code).toBe(0)
+    expect(JSON.parse(freshProc.out)).toEqual({
+      title: "persisted-before-refusal",
+      status: "inProgress",
+    })
   })
 })

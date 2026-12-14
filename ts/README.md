@@ -49,7 +49,7 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
 - `packages/cli` (`@atelier/cli`): `atelier`, which words what the core
   decided (`src/render.ts`) and provides the opt-in `atelier eval` command
   and trusted accepted-base project loader (`src/eval.ts`,
-  `src/eval-loader.ts`; atelier-8kyf). See
+  `src/eval-loader.ts`, `src/eval-js.ts`; atelier-8kyf). See
   [Project workflows and `atelier eval`](#project-workflows-and-atelier-eval).
 - `packages/desk` (`@atelier/desk`): `atelier-desk`, the Desk's HTTP
   service on the shared model (atelier-9gat). It serves the Rust
@@ -1597,16 +1597,22 @@ TypeScript helpers.
 `atelier eval` uses the existing clone trust boundary (`resolveBase` +
 `unanchored` + `atelier.trust` / `ATELIER_TRUST_EXTENSIONS=1`):
 
-- **Accepted project code**: `atelier.ts` and all of its transitive relative
-  local imports (`.ts`, `.mts`, `.tsx`, `.js`, `.mjs`, `.json`, extensionless,
-  `.js` -> `.ts`, and `/index.ts`) are materialized strictly from the anchored
-  accepted base commit into a private temporary directory. Branch commits and
-  dirty working-tree edits to `atelier.ts` or its local helpers do not take
-  effect until accepted on the base. Symbolic links, `../` root escapes,
-  absolute paths, and unsupported external packages are refused before any
-  module is imported. In compiled standalone builds, virtual `Bun.plugin`
-  modules resolve `@atelier/workflows` and `effect` (`Effect`, `Schema`)
-  without requiring this workspace or `node_modules` on disk.
+- **Accepted project code**: `atelier.ts` and all of its **statically
+  discoverable** transitive relative local imports (`.ts`, `.tsx`, `.mts`,
+  `.js`, `.jsx`, `.mjs`, `.json`, extensionless, `.js`/`.jsx` -> `.ts`/`.tsx`,
+  and `/index.*`, scanned with the matching TS, TSX, JS, or JSX parser) are
+  materialized strictly from the anchored accepted base commit into a private
+  temporary directory. Branch commits and dirty working-tree edits to
+  `atelier.ts` or its local helpers do not take effect until accepted on the
+  base. Computed runtime dynamic imports (such as `const p = "./lazy.ts";
+  await import(p)`) are not statically discoverable, will not be materialized
+  from the accepted base, and never fall back to the working tree. Symbolic
+  links, `../` root escapes, absolute paths, and unsupported external packages
+  are refused before any module is imported. In compiled standalone builds,
+  scoped internal virtual modules under the private `atelier-eval` plugin
+  namespace resolve `@atelier/workflows` and the full `effect` module for
+  eval-loaded files without requiring this workspace or `node_modules` on disk
+  and without shadowing real packages process-wide.
 - **Fail closed before execution**: when the base is unanchored or the clone
   has not trusted the repository (`atelier trust`, or
   `ATELIER_TRUST_EXTENSIONS=1` for one process), `atelier eval` refuses before
@@ -1630,18 +1636,30 @@ Every evaluation receives these built-in bindings:
 | `inspect` | Read-only helper: `inspect()` -> `store.inspect(itemId)` (with `<ID>`) or `inspectProject({ workflows })` (without `<ID>`); `inspect(workflow)` -> `inspectWorkflow(workflow)`; `inspect(id, actor?)` -> `store.inspect(id, actor)` |
 | `project` | Frozen object holding every export of `atelier.ts` |
 | `api` | The `@atelier/workflows` public module namespace (`Schema`, `WorkflowRefusalError`, `isWorkflowRefusalError`, `inspectWorkflow`, `inspectProject`, ...) |
-| `item` | Valid `WorkItem` snapshot for `<ID>` when given and valid; `undefined` otherwise |
+| `item` | Live `WorkItem` handle for `<ID>` when given and valid; `undefined` otherwise. Exposes direct `item.update(patch, options?)` and `item.transition(toState, patch?, options?)` delegating to the same observed `store`. Property reads (`item.id`, `item.status`, `item.data`, ...) stay current after writes through `item`, `store`, `collections`, or `collection` in the same script, and display/serialize as a clean `WorkItem` snapshot (methods are non-enumerable). Invalid items leave `item` `undefined` while keeping `inspect()` usable. |
 | `itemId` | The `<ID>` string when given; `undefined` otherwise |
 | `workflow` | The item's `Workflow` when `<ID>` is given and its type is registered; `undefined` otherwise |
 | `collection` | The item's `WorkflowCollection` when `<ID>` is given and its type is registered; `undefined` otherwise |
 
 In addition, every ordinary named export of `atelier.ts` whose name is a valid
-JavaScript identifier (and not `default`) is injected into the top-level scope.
+JavaScript identifier (and not `default`) is injected into the caller's lexical
+scope without overwriting host JavaScript globals (`Date`, `Object`, `Symbol`,
+`globalThis`, etc.) used by the CLI, `@atelier/workflows`, or `effect`.
 
-**Collisions**: the built-in names above always win in the top-level scope and
-are never overwritten by project exports. Any colliding project export (other
-than `workflows`, which matches the project's workflows map) remains available
-on `project.<name>` and is listed in `--json`'s `collisions` array.
+**Collisions and limits**:
+- The built-in names above always win in the top-level scope and are never
+  overwritten by project exports. Any colliding project export (other than
+  `workflows`, which matches the project's workflows map) remains available on
+  `project.<name>` and is listed in `--json`'s `collisions` array.
+- In `--file` ES modules, the script's own top-level `import` and declaration
+  names take precedence over injected bindings (while `export default (ctx) =>
+  ...` still receives the full bindings object).
+- `item.update` and `item.transition` are thin delegates to the observed public
+  `store` (no separate operations layer or transactional rollback). `item`
+  tracks writes made through `item`, `store`, `collections`, `collection`, and
+  `store.as(...)` (plus `store.get`/`read`), not direct raw filesystem edits
+  that bypass `store`; destructuring a snapshot field earlier in a script (e.g.
+  `const { data } = item`) keeps the snapshot object from that moment.
 
 ### Code modes and result display
 
@@ -1654,18 +1672,25 @@ on `project.<name>` and is listed in `--json`'s `collisions` array.
   `--file`).
 - **`--file <PATH>`** evaluates plain scripts (with the same expression,
   completion-value, and `return` support) as well as ES modules containing
-  runtime `import` / `export` statements (resolving `@atelier/workflows`,
-  `effect`, and paths relative to the script file; if `export default` is a
-  function it is called with the bindings object, otherwise the default export
-  value is used).
+  runtime `import` / `export` statements (`.ts`, `.tsx`, `.mts`, `.js`, `.jsx`,
+  `.mjs`; resolving `@atelier/workflows`, `effect`, and paths relative to the
+  script file; if `export default` is a function it is called with the bindings
+  object, otherwise the default export value is used).
 - **Text result display**: `undefined` prints nothing; `string` prints
   verbatim; scalars (`number`, `boolean`, `bigint`, `null`) print via
   `String()`; `Date` prints its ISO string; plain JSON-safe objects/arrays
-  print pretty JSON; functions, circular structures, and non-JSON values print
-  via `Bun.inspect`.
+  (including the live `item` handle) print pretty JSON without running `--json`
+  conversion; functions, circular structures, and non-JSON values print via
+  `Bun.inspect`.
 - **`--json` output**: prints `{ ok: true, hasResult, result?, actor, source,
-  itemId?, collisions?, completedWrites }` on success and `{ ok: false, kind,
-  message, ..., completedWrites? }` on refusal or error.
+  itemId?, collisions?, completedWrites }` on success (preserving own
+  `__proto__` keys on result objects) and `{ ok: false, kind, message, ...,
+  completedWrites? }` on refusal or error.
+- **Error boundaries**: compilation errors produce `syntax_error`; runtime
+  `SyntaxError`s (such as `JSON.parse("{")`) and exceptions raised while
+  displaying or converting a result (such as throwing getters or proxies) are
+  caught inside the eval diagnostic boundary as `runtime_error` (exit `1`) with
+  truthful `completedWrites` in both text and JSON output.
 
 ### Durability, invalid items, and Git
 

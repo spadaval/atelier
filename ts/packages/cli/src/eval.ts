@@ -4,8 +4,8 @@
 // current checkout's `.atelier/work/` without staging, committing, or
 // publishing Git changes.
 import { Effect } from "effect"
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { dirname, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import vm from "node:vm"
 import { ConfigError, Git, GitError, identity, readable } from "@atelier/core"
@@ -24,16 +24,22 @@ import {
   type ProjectStore,
   type Role,
   type State,
+  type StateBaseData,
+  type StateIdOf,
   type Workflow,
   type WorkflowCollection,
   type WorkflowsMap,
   type WorkItem,
   type WriteOptions,
 } from "@atelier/workflows"
+import { collectTopLevelDeclaredNames, rewriteModuleSpecifiers } from "./eval-js.ts"
 import {
+  EVAL_VIRTUAL_NAMESPACE,
   cleanTempPaths,
   ensureEvalSdkPlugin,
   loadTrustedProject,
+  registerEvalVirtualModule,
+  rewriteSdkSpecifier,
   type EvalLoadFailure,
   type LoadedProjectSource,
 } from "./eval-loader.ts"
@@ -86,10 +92,13 @@ Opt-in boundary vs. v3 commands:
   atelier.ts or read .atelier/work/. Only \`atelier eval\` opts in to project workflows.
 
 Trust and privileges:
-  - Accepted project code (atelier.ts and its transitive local imports) is loaded strictly
-    from the anchored accepted base commit once this clone trusts the repository
-    (\`atelier trust\` or ATELIER_TRUST_EXTENSIONS=1). Branch and dirty working-tree edits
-    to atelier.ts or its helpers do not take effect until accepted on the base.
+  - Accepted project code (atelier.ts and its statically discoverable transitive relative
+    local imports: .ts, .tsx, .mts, .js, .jsx, .mjs, .json, extensionless, .js/.jsx -> .ts/.tsx,
+    and /index.*) is loaded strictly from the anchored accepted base commit once this clone
+    trusts the repository (\`atelier trust\` or ATELIER_TRUST_EXTENSIONS=1). Branch and dirty
+    working-tree edits to atelier.ts or its helpers do not take effect until accepted on the
+    base. Dynamic runtime relative imports (e.g. \`import(variable)\`) are not materialized and
+    never fall back to the working tree.
   - Caller-specified code (inline '<code>' or --file <PATH>) is explicitly chosen by you.
   - Both trusted project code and caller-specified code execute with your user's normal
     process privileges (no sandbox).
@@ -104,16 +113,23 @@ Bindings in scope:
                     inspect(id, actor?) -> item eligibility, evidence, or invalid-item problems
   project           frozen object with every export of atelier.ts (always available on collision)
   api               the @atelier/workflows public module namespace (Schema, WorkflowRefusalError, ...)
-  item              WorkItem snapshot for <ID> when given and valid; undefined otherwise
+  item              live WorkItem handle for <ID> when given and valid; undefined otherwise.
+                    Provides item.update(patch, options?) and item.transition(toState, patch?, options?)
+                    delegating directly to the observed public store. Property reads (item.id,
+                    item.status, item.data, ...) stay current after writes through item, store, or
+                    collections in the same script, and display/serialize as a clean WorkItem snapshot.
   itemId            the <ID> string when given; undefined otherwise
   workflow          the item's Workflow when <ID> is given and its type is registered; else undefined
   collection        the item's WorkflowCollection when <ID> is given and registered; else undefined
-  <named exports>   ordinary named exports of atelier.ts (helpers, workflows, constants)
+  <named exports>   ordinary named exports of atelier.ts (helpers, workflows, constants), scoped
+                    locally to caller code without overwriting host JavaScript globals
 
 Collisions:
   Built-in binding names above always win in top-level scope and are never overwritten.
   Any colliding named export from atelier.ts remains reachable on \`project.<name>\`
   (and colliding names are listed in \`--json\`). \`workflows\` matches the project's workflows map.
+  In \`--file\` ES modules, the script's own top-level imports and declarations win over injected
+  bindings while \`export default (ctx) => ...\` still receives the full bindings object.
 
 Code modes and result display:
   - Inline expressions (including object literals like '{ a: 1 }'), statement sequences
@@ -218,7 +234,89 @@ const IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/
 const isBindableIdentifier = (name: string): boolean => IDENT.test(name) && !JS_RESERVED.has(name)
 
 // Preserve bare expression statements (e.g. `const x = 1; x`) so completion values work.
-const evalTranspiler = new Bun.Transpiler({ loader: "ts", deadCodeElimination: false })
+const tsEvalTranspiler = new Bun.Transpiler({ loader: "ts", deadCodeElimination: false })
+const tsxEvalTranspiler = new Bun.Transpiler({ loader: "tsx", deadCodeElimination: false })
+const jsEvalTranspiler = new Bun.Transpiler({ loader: "js", deadCodeElimination: false })
+const jsxEvalTranspiler = new Bun.Transpiler({ loader: "jsx", deadCodeElimination: false })
+
+function evalTranspilerFor(filePath?: string): Bun.Transpiler {
+  if (!filePath) return tsEvalTranspiler
+  if (filePath.endsWith(".tsx")) return tsxEvalTranspiler
+  if (filePath.endsWith(".jsx")) return jsxEvalTranspiler
+  if (filePath.endsWith(".js") || filePath.endsWith(".mjs") || filePath.endsWith(".cjs")) return jsEvalTranspiler
+  return tsEvalTranspiler
+}
+
+const WORK_ITEM_SNAPSHOT_KEYS = [
+  "id",
+  "type",
+  "status",
+  "data",
+  "body",
+  "createdAt",
+  "updatedAt",
+  "createdBy",
+  "updatedBy",
+  "history",
+] as const
+
+export interface EvalItemHandle<Data = unknown, Status extends string = string> extends WorkItem<Data, Status> {
+  update(patch: Readonly<Record<string, unknown>>, options?: WriteOptions): WorkItem
+  transition<To extends State<any, any, any, any>>(
+    toState: To,
+    patch?: Partial<StateBaseData<To>>,
+    options?: WriteOptions,
+  ): WorkItem<StateBaseData<To>, StateIdOf<To>>
+}
+
+function createLiveEvalItem(
+  getCurrent: () => WorkItem,
+  store: ProjectStore<WorkflowsMap>,
+  id: string,
+): EvalItemHandle {
+  const handle: Record<string | symbol, unknown> = {}
+  for (const key of WORK_ITEM_SNAPSHOT_KEYS) {
+    Object.defineProperty(handle, key, {
+      get: () => getCurrent()[key],
+      enumerable: true,
+      configurable: false,
+    })
+  }
+  Object.defineProperty(handle, "update", {
+    value: function update(patch: Readonly<Record<string, unknown>>, options?: WriteOptions) {
+      return store.update(id, patch, options)
+    },
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  })
+  Object.defineProperty(handle, "transition", {
+    value: function transition<To extends State<any, any, any, any>>(
+      toState: To,
+      patch?: Partial<StateBaseData<To>>,
+      options?: WriteOptions,
+    ) {
+      return store.transition(id, toState as any, patch as any, options) as WorkItem<StateBaseData<To>, StateIdOf<To>>
+    },
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  })
+  const inspectCustom = () => getCurrent()
+  Object.defineProperty(handle, Symbol.for("nodejs.util.inspect.custom"), {
+    value: inspectCustom,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  })
+  Object.defineProperty(handle, Symbol.for("Bun.inspect.custom"), {
+    value: inspectCustom,
+    enumerable: false,
+    writable: false,
+    configurable: false,
+  })
+  return Object.freeze(handle) as unknown as EvalItemHandle
+}
 
 class EvalSyntaxError extends Error {
   constructor(
@@ -241,6 +339,8 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
   )
 }
 
+type ItemSyncCallback = (item: WorkItem) => void
+
 function observeCollection<
   Data,
   Owner extends string,
@@ -249,9 +349,11 @@ function observeCollection<
 >(
   raw: WorkflowCollection<Data, Owner, States, Roles>,
   writes: CompletedWrite[],
+  onItemSync?: ItemSyncCallback,
 ): WorkflowCollection<Data, Owner, States, Roles> {
   const record = (action: CompletedWrite["action"], item: WorkItem<Data, States[keyof States]["id"]>) => {
     writes.push({ action, id: item.id, type: item.type, status: item.status, actor: item.updatedBy })
+    onItemSync?.(item)
     return item
   }
   return {
@@ -268,7 +370,9 @@ function observeCollection<
       return record("create", raw.create(input))
     },
     read(id: string) {
-      return raw.read(id)
+      const found = raw.read(id)
+      if (found) onItemSync?.(found)
+      return found
     },
     list() {
       return raw.list()
@@ -290,9 +394,14 @@ function observeCollection<
   }
 }
 
-function observeStore<W extends WorkflowsMap>(raw: ProjectStore<W>, writes: CompletedWrite[]): ProjectStore<W> {
+function observeStore<W extends WorkflowsMap>(
+  raw: ProjectStore<W>,
+  writes: CompletedWrite[],
+  onItemSync?: ItemSyncCallback,
+): ProjectStore<W> {
   const record = <T extends WorkItem>(action: CompletedWrite["action"], item: T): T => {
     writes.push({ action, id: item.id, type: item.type, status: item.status, actor: item.updatedBy })
+    onItemSync?.(item)
     return item
   }
   const wrapped: ProjectStore<W> = {
@@ -309,22 +418,26 @@ function observeStore<W extends WorkflowsMap>(raw: ProjectStore<W>, writes: Comp
       return raw.workflows
     },
     as(actor: string) {
-      return observeStore(raw.as(actor), writes)
+      return observeStore(raw.as(actor), writes, onItemSync)
     },
     for(workflow) {
-      return observeCollection(raw.for(workflow), writes)
+      return observeCollection(raw.for(workflow), writes, onItemSync)
     },
     collection(type) {
-      return observeCollection(raw.collection(type) as WorkflowCollection<any, any, any, any>, writes) as any
+      return observeCollection(raw.collection(type) as WorkflowCollection<any, any, any, any>, writes, onItemSync) as any
     },
     create(type, input) {
       return record("create", raw.create(type, input))
     },
     get(id: string) {
-      return raw.get(id)
+      const found = raw.get(id)
+      if (found) onItemSync?.(found)
+      return found
     },
     read(target: any, id: string) {
-      return raw.read(target, id)
+      const found = raw.read(target, id)
+      if (found) onItemSync?.(found)
+      return found
     },
     list(target?: any) {
       return target === undefined ? raw.list() : raw.list(target)
@@ -377,11 +490,22 @@ function formatBuildOrSyntaxError(err: unknown): string {
   return String(err)
 }
 
+function uniqueSlotVar(keys: readonly string[], seq: number): string {
+  const keySet = new Set(keys)
+  let candidate = `__atelier_eval_ctx_${seq}`
+  let n = 0
+  while (keySet.has(candidate)) {
+    candidate = `__atelier_eval_ctx_${seq}_${++n}`
+  }
+  return candidate
+}
+
 async function evaluateScriptSource(
   source: string,
   filename: string,
   bindings: Readonly<Record<string, unknown>>,
   isInline: boolean,
+  transpiler: Bun.Transpiler = tsEvalTranspiler,
 ): Promise<unknown> {
   const keys = Object.keys(bindings)
   const values = keys.map((k) => bindings[k])
@@ -389,7 +513,7 @@ async function evaluateScriptSource(
   // 1. Try single-expression mode (handles object literals like `{ a: 1 }` and simple expressions).
   let exprFn: ((...args: unknown[]) => unknown) | undefined
   try {
-    const exprJs = evalTranspiler.transformSync(`(\n${source}\n)`).trim()
+    const exprJs = transpiler.transformSync(`(\n${source}\n)`).trim()
     if (exprJs.length > 0) {
       exprFn = new Function(...keys, `"use strict";\nreturn (\n${exprJs.replace(/;$/, "")}\n)`) as (
         ...args: unknown[]
@@ -407,8 +531,8 @@ async function evaluateScriptSource(
   let stmtJs: string
   let scanned: ReturnType<Bun.Transpiler["scan"]> | undefined
   try {
-    scanned = evalTranspiler.scan(source)
-    stmtJs = evalTranspiler.transformSync(source)
+    scanned = transpiler.scan(source)
+    stmtJs = transpiler.transformSync(source)
   } catch (err) {
     throw new EvalSyntaxError(filename, formatBuildOrSyntaxError(err))
   }
@@ -421,15 +545,23 @@ async function evaluateScriptSource(
   }
 
   // 3. Try ECMAScript completion-value execution in the same realm (no top-level `return`).
-  const slotName = `__atelier_eval_bindings_${++slotSeq}_${Math.random().toString(36).slice(2)}`
+  // Fetch the bindings object in an outer block where neither `globalThis` nor `Symbol` is
+  // declared, then destructure injected names in a middle block so project exports named
+  // `Symbol`, `globalThis`, `Date`, `Object`, etc. never trigger TDZ errors or overwrite globals.
+  const seq = ++slotSeq
+  const slotName = `__atelier_eval_bindings_${seq}_${Math.random().toString(36).slice(2)}`
   const slotSym = Symbol.for(slotName)
-  const destructure = keys.length > 0 ? `const { ${keys.join(", ")} } = globalThis[Symbol.for(${JSON.stringify(slotName)})];` : ""
-  const wrappedScript = `"use strict";\n{ ${destructure}\n{\n${stmtJs}\n}\n}`
+  const ctxVar = uniqueSlotVar(keys, seq)
+  const wrappedScript =
+    keys.length > 0
+      ? `"use strict";\n{\nconst ${ctxVar} = globalThis[Symbol.for(${JSON.stringify(slotName)})];\n{\nconst { ${keys.join(", ")} } = ${ctxVar};\n{\n${stmtJs}\n}\n}\n}`
+      : `"use strict";\n{\n${stmtJs}\n}`
+  const lineOffset = keys.length > 0 ? -6 : -2
 
   let compiledScript: vm.Script | undefined
   let vmSyntaxErr: unknown
   try {
-    compiledScript = new vm.Script(wrappedScript, { filename, lineOffset: -3 })
+    compiledScript = new vm.Script(wrappedScript, { filename, lineOffset })
   } catch (err) {
     vmSyntaxErr = err
   }
@@ -455,26 +587,90 @@ async function evaluateScriptSource(
   return isThenable(raw) ? await raw : raw
 }
 
-function isProbablySyntaxError(err: unknown): boolean {
-  if (err instanceof SyntaxError || err instanceof EvalSyntaxError) return true
+function isCompileSyntaxError(err: unknown): boolean {
+  if (err instanceof EvalSyntaxError) return true
   if (err && typeof err === "object") {
     const name = (err as { name?: unknown }).name
-    if (name === "SyntaxError" || name === "BuildMessage") return true
+    if (name === "BuildMessage") return true
   }
   return false
+}
+
+function resolveLocalDiskFile(fromFile: string, specifier: string): string | undefined {
+  const base = resolve(dirname(fromFile), specifier)
+  const candidates: string[] = [base]
+  if (base.endsWith(".js")) {
+    candidates.push(`${base.slice(0, -3)}.ts`, `${base.slice(0, -3)}.tsx`)
+  } else if (base.endsWith(".jsx")) {
+    candidates.push(`${base.slice(0, -4)}.tsx`)
+  } else if (base.endsWith(".mjs")) {
+    candidates.push(`${base.slice(0, -4)}.mts`)
+  } else if (base.endsWith(".cjs")) {
+    candidates.push(`${base.slice(0, -4)}.cts`)
+  }
+  for (const ext of [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".json"]) {
+    candidates.push(`${base}${ext}`)
+  }
+  for (const idx of ["/index.ts", "/index.tsx", "/index.mts", "/index.js", "/index.jsx", "/index.mjs"]) {
+    candidates.push(`${base}${idx}`)
+  }
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      try {
+        if (statSync(candidate).isFile()) return candidate
+      } catch {
+        // ignore unreadable candidate
+      }
+    }
+  }
+  return undefined
+}
+
+function fileNeedsSdkRewrite(absPath: string, memo: Map<string, boolean>, visiting = new Set<string>()): boolean {
+  const cached = memo.get(absPath)
+  if (cached !== undefined) return cached
+  if (absPath.endsWith(".json") || visiting.has(absPath)) return false
+  visiting.add(absPath)
+  try {
+    const src = readFileSync(absPath, "utf8")
+    const scanned = evalTranspilerFor(absPath).scan(src)
+    let needed = false
+    for (const imp of scanned.imports) {
+      if (rewriteSdkSpecifier(imp.path) !== undefined) {
+        needed = true
+        break
+      }
+      if (imp.path.startsWith("./") || imp.path.startsWith("../")) {
+        const target = resolveLocalDiskFile(absPath, imp.path)
+        if (target && fileNeedsSdkRewrite(target, memo, visiting)) {
+          needed = true
+          break
+        }
+      }
+    }
+    memo.set(absPath, needed)
+    return needed
+  } catch {
+    memo.set(absPath, false)
+    return false
+  } finally {
+    visiting.delete(absPath)
+  }
 }
 
 async function evaluateFile(
   filePath: string,
   bindings: Readonly<Record<string, unknown>>,
+  virtualPathMap: Map<string, string>,
 ): Promise<unknown> {
   const absPath = resolve(filePath)
   const source = readFileSync(absPath, "utf8")
+  const transpiler = evalTranspilerFor(absPath)
 
   // Detect whether the file uses runtime `import` or `export` statements.
   let isModule = false
   try {
-    const scanned = evalTranspiler.scan(source)
+    const scanned = transpiler.scan(source)
     isModule = scanned.imports.length > 0 || scanned.exports.length > 0
   } catch {
     // Could be an expression-only file (e.g. `{ a: 1 }`) or a syntax error; let evaluateScriptSource handle it.
@@ -482,27 +678,87 @@ async function evaluateFile(
   }
 
   if (!isModule) {
-    return await evaluateScriptSource(source, absPath, bindings, false)
+    return await evaluateScriptSource(source, absPath, bindings, false, transpiler)
+  }
+
+  // Transpile up front so compilation/syntax errors are distinguished from runtime SyntaxErrors
+  // (e.g. `JSON.parse("{")`) and caught before any module code executes.
+  let jsCode: string
+  try {
+    jsCode = transpiler.transformSync(source)
+  } catch (err) {
+    throw new EvalSyntaxError(absPath, formatBuildOrSyntaxError(err))
   }
 
   await ensureEvalSdkPlugin()
-  const prior = new Map<string, PropertyDescriptor | undefined>()
-  const installed: string[] = []
-  for (const key of Object.keys(bindings)) {
-    const desc = Object.getOwnPropertyDescriptor(globalThis, key)
-    if (desc && !desc.configurable) continue
-    prior.set(key, desc)
-    installed.push(key)
-    Object.defineProperty(globalThis, key, {
-      value: bindings[key],
-      configurable: true,
-      writable: true,
-      enumerable: false,
-    })
+  const seq = ++moduleEvalSeq
+  const disposers: Array<() => void> = []
+  const sdkMemo = new Map<string, boolean>()
+  const virtualHelpers = new Map<string, string>()
+  let helperSeq = 0
+
+  const rewriteLocalOrSdk = (fromFile: string, spec: string): string | undefined => {
+    const sdk = rewriteSdkSpecifier(spec)
+    if (sdk) return sdk
+    if (!spec.startsWith("./") && !spec.startsWith("../")) return undefined
+    const target = resolveLocalDiskFile(fromFile, spec)
+    if (!target) {
+      return pathToFileURL(resolve(dirname(fromFile), spec)).href
+    }
+    if (!fileNeedsSdkRewrite(target, sdkMemo)) {
+      return pathToFileURL(target).href
+    }
+    const existing = virtualHelpers.get(target)
+    if (existing) return existing
+    const helperPath = `file/${seq}/${++helperSeq}`
+    const helperSpec = `${EVAL_VIRTUAL_NAMESPACE}:${helperPath}`
+    virtualHelpers.set(target, helperSpec)
+    virtualPathMap.set(helperSpec, target)
+    const helperSrc = readFileSync(target, "utf8")
+    const helperJs = evalTranspilerFor(target).transformSync(helperSrc)
+    const rewrittenHelper = rewriteModuleSpecifiers(helperJs, (s) => rewriteLocalOrSdk(target, s))
+    disposers.push(registerEvalVirtualModule(helperPath, { contents: rewrittenHelper, loader: "js" }))
+    return helperSpec
   }
+
   try {
-    const url = `${pathToFileURL(absPath).href}?atelier_eval=${++moduleEvalSeq}`
-    const mod = (await import(url)) as Record<string, unknown>
+    const rewrittenEntry = rewriteModuleSpecifiers(jsCode, (spec) => rewriteLocalOrSdk(absPath, spec))
+    const declared = collectTopLevelDeclaredNames(jsCode)
+    const injectableKeys = Object.keys(bindings).filter((k) => !declared.has(k))
+
+    const ctxPath = `ctx/${seq}`
+    const ctxSpec = `${EVAL_VIRTUAL_NAMESPACE}:${ctxPath}`
+    const entryPath = `entry/${seq}`
+    const entrySpec = `${EVAL_VIRTUAL_NAMESPACE}:${entryPath}`
+    virtualPathMap.set(entrySpec, absPath)
+
+    let moduleSource = rewrittenEntry
+    if (injectableKeys.length > 0) {
+      const ctxExports: Record<string, unknown> = Object.create(null)
+      for (const k of injectableKeys) {
+        Object.defineProperty(ctxExports, k, {
+          value: bindings[k],
+          enumerable: true,
+          writable: false,
+          configurable: false,
+        })
+      }
+      disposers.push(registerEvalVirtualModule(ctxPath, { exports: ctxExports, loader: "object" }))
+      moduleSource = `import { ${injectableKeys.join(", ")} } from ${JSON.stringify(ctxSpec)};\n${rewrittenEntry}`
+    }
+
+    disposers.push(registerEvalVirtualModule(entryPath, { contents: moduleSource, loader: "js" }))
+
+    let mod: Record<string, unknown>
+    try {
+      mod = (await import(entrySpec)) as Record<string, unknown>
+    } catch (err) {
+      if (isCompileSyntaxError(err)) {
+        throw new EvalSyntaxError(absPath, formatBuildOrSyntaxError(err))
+      }
+      throw err
+    }
+
     if (Object.hasOwn(mod, "default")) {
       const def = mod.default
       if (typeof def === "function") {
@@ -512,20 +768,8 @@ async function evaluateFile(
       return isThenable(def) ? await def : def
     }
     return undefined
-  } catch (err) {
-    if (isProbablySyntaxError(err)) {
-      throw new EvalSyntaxError(absPath, formatBuildOrSyntaxError(err))
-    }
-    throw err
   } finally {
-    for (const key of installed) {
-      const desc = prior.get(key)
-      if (desc) {
-        Object.defineProperty(globalThis, key, desc)
-      } else {
-        delete (globalThis as Record<string, unknown>)[key]
-      }
-    }
+    for (const dispose of disposers) dispose()
   }
 }
 
@@ -559,10 +803,15 @@ function toJsonValue(value: unknown, seen = new WeakSet<object>()): unknown {
       if (value instanceof Set) {
         return [...value.values()].map((v) => toJsonValue(v, seen))
       }
-      const out: Record<string, unknown> = {}
+      const out: Record<string, unknown> = Object.create(null)
       for (const [k, v] of Object.entries(value)) {
         if (v === undefined) continue
-        out[k] = toJsonValue(v, seen)
+        Object.defineProperty(out, k, {
+          value: toJsonValue(v, seen),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        })
       }
       return out
     } finally {
@@ -680,18 +929,46 @@ function formatLoadFailure(failure: EvalLoadFailure, print: Print): Out {
   }
 }
 
+function cleanEvalPaths(text: string, tempDir: string, virtualPathMap: ReadonlyMap<string, string>): string {
+  let out = cleanTempPaths(text, tempDir)
+  for (const [virtualSpec, realPath] of virtualPathMap) {
+    out = out.split(virtualSpec).join(realPath)
+  }
+  return out
+}
+
+function safeReadErrorProp(err: unknown, prop: "name" | "message" | "stack"): string | undefined {
+  if (!(err instanceof Error)) return undefined
+  try {
+    const val = err[prop]
+    return typeof val === "string" ? val : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function safeStringifyThrown(err: unknown): string {
+  try {
+    return String(err)
+  } catch {
+    return "[Unprintable thrown value]"
+  }
+}
+
 function formatRuntimeError(
   err: unknown,
   sourceLabel: string,
   tempDir: string,
+  virtualPathMap: ReadonlyMap<string, string>,
   source: LoadedProjectSource,
   writes: readonly CompletedWrite[],
   print: Print,
 ): Out {
-  const name = err instanceof Error ? err.name : "Error"
-  const rawMessage = err instanceof Error ? err.message : String(err)
-  const message = cleanTempPaths(rawMessage, tempDir)
-  const rawStack = err instanceof Error && err.stack ? cleanTempPaths(err.stack, tempDir) : undefined
+  const name = safeReadErrorProp(err, "name") ?? "Error"
+  const rawMessage = safeReadErrorProp(err, "message") ?? safeStringifyThrown(err)
+  const message = cleanEvalPaths(rawMessage, tempDir, virtualPathMap)
+  const rawStackProp = safeReadErrorProp(err, "stack")
+  const rawStack = rawStackProp ? cleanEvalPaths(rawStackProp, tempDir, virtualPathMap) : undefined
   const stackLines = rawStack
     ? rawStack
         .split("\n")
@@ -799,13 +1076,22 @@ export function runEval(
 
     try {
       const completedWrites: CompletedWrite[] = []
+      const virtualPathMap = new Map<string, string>()
+      let currentItem: WorkItem | undefined
+      const onItemSync: ItemSyncCallback | undefined =
+        itemId !== undefined
+          ? (updated) => {
+              if (updated.id === itemId) currentItem = updated
+            }
+          : undefined
+
       const rawStore = openProject({
         root,
         workflows: proj.workflows,
         actor,
         env,
       })
-      const store = observeStore(rawStore, completedWrites)
+      const store = observeStore(rawStore, completedWrites, onItemSync)
 
       const collectionsObj: Record<string, WorkflowCollection<any, any, any, any>> = {}
       for (const key of Object.keys(proj.workflows)) {
@@ -818,7 +1104,7 @@ export function runEval(
       }
       const collections = Object.freeze(collectionsObj)
 
-      let item: WorkItem | undefined
+      let item: EvalItemHandle | undefined
       let workflow: Workflow<any, any, any, any> | undefined
       let collection: WorkflowCollection<any, any, any, any> | undefined
 
@@ -863,7 +1149,8 @@ export function runEval(
           }
         }
         if (inspection.valid) {
-          item = inspection.item
+          currentItem = inspection.item
+          item = createLiveEvalItem(() => currentItem!, store, itemId)
           const wfType = inspection.item.type
           if (Object.hasOwn(proj.workflows, wfType)) {
             workflow = proj.workflows[wfType]
@@ -892,19 +1179,26 @@ export function runEval(
         throw new TypeError("inspect() expects no arguments, an item ID string, or a Workflow object")
       }
 
-      const bindings: Record<string, unknown> = {
-        store,
-        workflows: proj.workflows,
-        collections,
-        actor,
-        inspect: inspectFn,
-        project: proj.exports,
-        api: workflowsApi,
-        item,
-        itemId,
-        workflow,
-        collection,
+      const bindings: Record<string, unknown> = Object.create(null)
+      const defineBinding = (key: string, value: unknown) => {
+        Object.defineProperty(bindings, key, {
+          value,
+          enumerable: true,
+          writable: false,
+          configurable: false,
+        })
       }
+      defineBinding("store", store)
+      defineBinding("workflows", proj.workflows)
+      defineBinding("collections", collections)
+      defineBinding("actor", actor)
+      defineBinding("inspect", inspectFn)
+      defineBinding("project", proj.exports)
+      defineBinding("api", workflowsApi)
+      defineBinding("item", item)
+      defineBinding("itemId", itemId)
+      defineBinding("workflow", workflow)
+      defineBinding("collection", collection)
 
       const collisions: string[] = []
       for (const [key, value] of Object.entries(proj.namedExports)) {
@@ -914,7 +1208,7 @@ export function runEval(
           continue
         }
         if (!isBindableIdentifier(key)) continue
-        bindings[key] = value
+        defineBinding(key, value)
       }
 
       const sourceLabel = filePath !== undefined ? resolve(filePath) : "<eval>"
@@ -944,7 +1238,7 @@ export function runEval(
       const evalOutcome = yield* Effect.tryPromise({
         try: async () =>
           filePath !== undefined
-            ? await evaluateFile(filePath, bindings)
+            ? await evaluateFile(filePath, bindings, virtualPathMap)
             : await evaluateScriptSource(inlineCode!, "<eval>", bindings, true),
         catch: (e) => e,
       }).pipe(Effect.result)
@@ -952,19 +1246,38 @@ export function runEval(
       if (evalOutcome._tag === "Success") {
         const value = evalOutcome.success
         const hasResult = value !== undefined
-        const jsonPayload = {
-          ok: true,
-          hasResult,
-          ...(hasResult ? { result: toJsonValue(value) } : {}),
-          actor,
-          source: proj.source,
-          ...(itemId !== undefined ? { itemId } : {}),
-          ...(collisions.length > 0 ? { collisions } : {}),
-          completedWrites,
-        }
-        return {
-          out: print(jsonPayload, () => formatTextResult(value)),
-          code: 0,
+        try {
+          if (values.json) {
+            const jsonPayload = {
+              ok: true,
+              hasResult,
+              ...(hasResult ? { result: toJsonValue(value) } : {}),
+              actor,
+              source: proj.source,
+              ...(itemId !== undefined ? { itemId } : {}),
+              ...(collisions.length > 0 ? { collisions } : {}),
+              completedWrites,
+            }
+            return {
+              out: print(jsonPayload, () => ""),
+              code: 0,
+            }
+          }
+          const rendered = formatTextResult(value)
+          return {
+            out: print(null, () => rendered),
+            code: 0,
+          }
+        } catch (displayErr) {
+          return formatRuntimeError(
+            displayErr,
+            sourceLabel,
+            proj.tempDir,
+            virtualPathMap,
+            proj.source,
+            completedWrites,
+            print,
+          )
         }
       }
 
@@ -980,7 +1293,12 @@ export function runEval(
               message: err.message,
               completedWrites,
             },
-            () => `\`eval\` syntax error in ${err.source}:\n- ${err.message}`,
+            () =>
+              [
+                `\`eval\` syntax error in ${err.source}:`,
+                `- ${err.message}`,
+                ...formatCompletedWritesText(completedWrites),
+              ].join("\n"),
           ),
           code: 1,
         }
@@ -988,30 +1306,32 @@ export function runEval(
       if (isWorkflowRefusalError(err)) {
         return {
           out: print(
-            {
-              ok: false,
-              kind: "refusal",
-              message: err.message,
-              refusal: {
-                mode: err.mode,
-                itemId: err.itemId,
-                itemType: err.itemType,
-                actor: err.actor,
-                fromStatus: err.fromStatus,
-                toStatus: err.toStatus,
-                failedConditions: toJsonValue(err.failedConditions),
-                problems: toJsonValue(err.problems),
-                ...(err.dependencies ? { dependencies: err.dependencies } : {}),
-              },
-              completedWrites,
-              source: proj.source,
-            },
+            values.json
+              ? {
+                  ok: false,
+                  kind: "refusal",
+                  message: err.message,
+                  refusal: {
+                    mode: err.mode,
+                    itemId: err.itemId,
+                    itemType: err.itemType,
+                    actor: err.actor,
+                    fromStatus: err.fromStatus,
+                    toStatus: err.toStatus,
+                    failedConditions: toJsonValue(err.failedConditions),
+                    problems: toJsonValue(err.problems),
+                    ...(err.dependencies ? { dependencies: err.dependencies } : {}),
+                  },
+                  completedWrites,
+                  source: proj.source,
+                }
+              : null,
             () => formatRefusalText(err, completedWrites),
           ),
           code: 1,
         }
       }
-      return formatRuntimeError(err, sourceLabel, proj.tempDir, proj.source, completedWrites, print)
+      return formatRuntimeError(err, sourceLabel, proj.tempDir, virtualPathMap, proj.source, completedWrites, print)
     } finally {
       proj.cleanup()
     }

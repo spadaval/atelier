@@ -98,11 +98,24 @@ beforeAll(() => {
   )
   writeRel(
     repoDir,
+    "lib/badge.tsx",
+    `/** @jsxRuntime classic */
+/** @jsx h */
+import { EDITION } from "./shared/format"
+export function h(tag: string, _props: Record<string, unknown> | null, ...children: unknown[]): string {
+  return \`<\${tag}>\${children.join("")}</\${tag}>\`
+}
+export const renderTag = (label: string) => <tag>{EDITION}:{label}</tag>
+`,
+  )
+  writeRel(
+    repoDir,
     "atelier.ts",
     `import { writeFileSync } from "node:fs"
-import { Schema } from "effect"
+import { Schema, SchemaTransformation } from "effect"
 import { defineModel, type ProjectStore } from "@atelier/workflows"
 import { edition, makeBadge } from "./lib/rules"
+import { renderTag } from "./lib/badge.tsx"
 
 writeFileSync(${JSON.stringify(markerFile)}, "loaded:" + edition())
 
@@ -147,6 +160,8 @@ export const ticket = ticketModel.workflow({
 
 export const workflows = { ticket }
 export const currentEdition = () => edition()
+export const hasFullEffect = () => typeof SchemaTransformation === "object" && SchemaTransformation !== null
+export { renderTag }
 export function claimWithBadge(store: ProjectStore<any>, id: string, label: string) {
   return store.transition(id, ticket.states.active, {
     owner: store.actor,
@@ -183,10 +198,19 @@ describe("standalone atelier eval outside source tree", () => {
     expect(sh(["atelier", "check"]).code).toBe(0)
     expect(existsSync(markerFile)).toBe(false)
 
-    // 3. Read-only eval runs trusted accepted base and resolves `@atelier/workflows`, `effect`, and transitive imports
-    const ro = sh(["atelier", "eval", "({ edition: currentEdition(), items: store.list().length })"])
+    // 3. Read-only eval runs trusted accepted base and resolves `@atelier/workflows`, full `effect`, TSX, and transitive imports
+    const ro = sh([
+      "atelier",
+      "eval",
+      '({ edition: currentEdition(), items: store.list().length, fullEffect: hasFullEffect(), tsx: renderTag("ok") })',
+    ])
     expect(ro.code).toBe(0)
-    expect(JSON.parse(ro.out)).toEqual({ edition: "accepted-v1", items: 0 })
+    expect(JSON.parse(ro.out)).toEqual({
+      edition: "accepted-v1",
+      items: 0,
+      fullEffect: true,
+      tsx: "<tag>accepted-v1:ok</tag>",
+    })
     expect(readFileSync(markerFile, "utf8")).toBe("loaded:accepted-v1")
     expect(existsSync(join(repoDir, ".atelier/work"))).toBe(false)
     rmSync(markerFile)
@@ -245,14 +269,33 @@ export default ({ collections, store, claimWithBadge, ticket }: any) => {
       caughtRefusal: true,
     })
 
-    // 6. Partial failure across separate OS processes:
-    // Process 1 updates t-2 (succeeds) then tries illegal open -> done on t-2 (uncaught refusal, exit 1)
+    // 6. Live `item` handle writes + partial failure across separate OS processes:
+    // Direct `item.update` + `store.update` stay live in-script and persist cleanly.
+    const liveItem = sh([
+      "atelier",
+      "eval",
+      "t-2",
+      `item.update({ title: "Direct item update" });
+       const afterDirect = item.data.title;
+       store.update(itemId, { title: "Synced after store update" });
+       ({ afterDirect, afterStore: item.data.title, snapshot: item })`,
+      "--json",
+    ])
+    expect(liveItem.code).toBe(0)
+    const liveJson = JSON.parse(liveItem.out)
+    expect(liveJson.result.afterDirect).toBe("Direct item update")
+    expect(liveJson.result.afterStore).toBe("Synced after store update")
+    expect(liveJson.result.snapshot.data.title).toBe("Synced after store update")
+    expect("update" in liveJson.result.snapshot).toBe(false)
+    expect(liveJson.completedWrites).toHaveLength(2)
+
+    // Process 1 updates t-2 (succeeds) then tries illegal open -> done via `item.transition` (uncaught refusal, exit 1)
     const partial = sh([
       "atelier",
       "eval",
       "t-2",
-      `store.update(item.id, { title: "Updated before refusal" });
-       store.transition(item.id, ticket.states.done);`,
+      `item.update({ title: "Updated before refusal" });
+       item.transition(ticket.states.done);`,
       "--json",
     ])
     expect(partial.code).toBe(1)
@@ -269,6 +312,19 @@ export default ({ collections, store, claimWithBadge, ticket }: any) => {
       title: "Updated before refusal",
       status: "open",
     })
+
+    // Module script throwing runtime SyntaxError after write reports completedWrites in text output.
+    const runtimeSynScript = join(scriptsDir, "runtime-syntax.ts")
+    writeFileSync(
+      runtimeSynScript,
+      `import "node:fs"\nstore.update("t-2", { title: "Before JSON.parse error" })\nJSON.parse("{")\n`,
+    )
+    const runtimeSyn = sh(["atelier", "eval", "--file", runtimeSynScript])
+    expect(runtimeSyn.code).toBe(1)
+    expect(runtimeSyn.err).toBe("")
+    expect(runtimeSyn.out).toContain("runtime error")
+    expect(runtimeSyn.out).toContain("update t-2")
+    expect(sh(["atelier", "eval", "t-2", "item.data.title"]).out.trim()).toBe("Before JSON.parse error")
 
     // 7. No automatic Git commits or staging on the branch
     expect(git(repoDir, "rev-parse", "HEAD")).toBe(branchHead)

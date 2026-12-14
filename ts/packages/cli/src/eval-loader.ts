@@ -5,9 +5,12 @@
 // - Materializes `atelier.ts` and all transitive relative imports strictly from
 //   the accepted base commit into a private temporary directory, refusing
 //   symlinks, path escapes, absolute paths, and unsupported external packages.
-// - Registers virtual `@atelier/workflows` and `effect` modules via `Bun.plugin`
-//   so the compiled standalone CLI resolves the public API outside this source
-//   tree without requiring the workspace on disk.
+// - Registers scoped internal virtual modules under the `atelier-eval`
+//   namespace via `Bun.plugin` (backed by the genuine `@atelier/workflows` and
+//   `effect` modules) and rewrites only eval-loaded files' SDK specifiers, so
+//   the compiled standalone CLI resolves the public API outside this source
+//   tree without ever shadowing real packages process-wide.
+import * as effectSdk from "effect"
 import { Effect } from "effect"
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { isBuiltin } from "node:module"
@@ -18,6 +21,7 @@ import { type Base, ConfigError, Git, GitError, resolveBase } from "@atelier/cor
 import { TRUST_ENV, trusted, unanchored } from "@atelier/workflow"
 import * as workflowsSdk from "@atelier/workflows"
 import { isWorkflowValue, validateProjectDefinition, type WorkflowsMap } from "@atelier/workflows"
+import { rewriteModuleSpecifiers } from "./eval-js.ts"
 
 export const PROJECT_ENTRY = "atelier.ts"
 
@@ -72,28 +76,57 @@ export type LoadProjectResult =
   | { readonly ok: true; readonly project: LoadedProject }
   | { readonly ok: false; readonly failure: EvalLoadFailure }
 
+export const EVAL_VIRTUAL_NAMESPACE = "atelier-eval"
+export const EVAL_WORKFLOWS_MODULE = `${EVAL_VIRTUAL_NAMESPACE}:sdk/workflows`
+export const EVAL_EFFECT_MODULE = `${EVAL_VIRTUAL_NAMESPACE}:sdk/effect`
+
+export type EvalVirtualModule =
+  | { readonly exports: Record<string, unknown>; readonly loader: "object" }
+  | { readonly contents: string; readonly loader: "js" | "ts" | "jsx" | "tsx" }
+
+const virtualModules = new Map<string, EvalVirtualModule>()
 let sdkPluginRegistered = false
 
+export function registerEvalVirtualModule(path: string, mod: EvalVirtualModule): () => void {
+  virtualModules.set(path, mod)
+  return () => {
+    virtualModules.delete(path)
+  }
+}
+
+export function rewriteSdkSpecifier(specifier: string): string | undefined {
+  if (specifier === "@atelier/workflows") return EVAL_WORKFLOWS_MODULE
+  if (specifier === "effect") return EVAL_EFFECT_MODULE
+  return undefined
+}
+
 /**
- * Registers `@atelier/workflows` and `effect` as virtual modules for dynamic
- * imports in compiled standalone executables and out-of-tree projects.
+ * Registers the private `atelier-eval` plugin namespace for eval-scoped SDK
+ * modules (`@atelier/workflows` and the genuine full `effect` namespace) and
+ * per-invocation virtual eval modules. Never shadows real package names
+ * process-wide.
  */
 export async function ensureEvalSdkPlugin(): Promise<void> {
   if (sdkPluginRegistered) return
   sdkPluginRegistered = true
-  const workflowsExports = { ...workflowsSdk }
-  const effectExports = { Effect, Schema: workflowsSdk.Schema }
+  const workflowsExports: Record<string, unknown> = { ...workflowsSdk }
+  const effectExports: Record<string, unknown> = { ...effectSdk }
   await Bun.plugin({
-    name: "atelier-eval-sdk",
+    name: EVAL_VIRTUAL_NAMESPACE,
     setup(build) {
-      build.module("@atelier/workflows", () => ({
-        exports: workflowsExports,
-        loader: "object",
-      }))
-      build.module("effect", () => ({
-        exports: effectExports,
-        loader: "object",
-      }))
+      build.onLoad({ filter: /.*/, namespace: EVAL_VIRTUAL_NAMESPACE }, (args) => {
+        if (args.path === "sdk/workflows") {
+          return { exports: workflowsExports, loader: "object" }
+        }
+        if (args.path === "sdk/effect") {
+          return { exports: effectExports, loader: "object" }
+        }
+        const mod = virtualModules.get(args.path)
+        if (!mod) {
+          throw new Error(`internal atelier-eval module not found: ${args.path}`)
+        }
+        return mod
+      })
     },
   })
 }
@@ -137,10 +170,14 @@ function readRegularBlob(git: Git, commit: string, repoPath: string): Effect.Eff
 }
 
 const tsTranspiler = new Bun.Transpiler({ loader: "ts" })
+const tsxTranspiler = new Bun.Transpiler({ loader: "tsx" })
 const jsTranspiler = new Bun.Transpiler({ loader: "js" })
+const jsxTranspiler = new Bun.Transpiler({ loader: "jsx" })
 
 function transpilerFor(repoPath: string): Bun.Transpiler | undefined {
   if (repoPath.endsWith(".json")) return undefined
+  if (repoPath.endsWith(".tsx")) return tsxTranspiler
+  if (repoPath.endsWith(".jsx")) return jsxTranspiler
   if (repoPath.endsWith(".js") || repoPath.endsWith(".mjs") || repoPath.endsWith(".cjs")) return jsTranspiler
   return tsTranspiler
 }
@@ -158,15 +195,17 @@ function candidateRepoPaths(fromRepoPath: string, specifier: string): string[] {
   const out: string[] = [joined]
   if (joined.endsWith(".js")) {
     out.push(`${joined.slice(0, -3)}.ts`, `${joined.slice(0, -3)}.tsx`)
+  } else if (joined.endsWith(".jsx")) {
+    out.push(`${joined.slice(0, -4)}.tsx`)
   } else if (joined.endsWith(".mjs")) {
     out.push(`${joined.slice(0, -4)}.mts`)
   } else if (joined.endsWith(".cjs")) {
     out.push(`${joined.slice(0, -4)}.cts`)
   }
-  for (const ext of [".ts", ".mts", ".tsx", ".js", ".mjs", ".json"]) {
+  for (const ext of [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".json"]) {
     out.push(`${joined}${ext}`)
   }
-  for (const idx of ["/index.ts", "/index.mts", "/index.js", "/index.mjs"]) {
+  for (const idx of ["/index.ts", "/index.tsx", "/index.mts", "/index.js", "/index.jsx", "/index.mjs"]) {
     out.push(`${joined}${idx}`)
   }
   return [...new Set(out)]
@@ -221,18 +260,23 @@ function materializeGraph(
       visited.add(current)
       ordered.push(current)
 
+      const scanner = transpilerFor(current)
+      let scanned: ReturnType<Bun.Transpiler["scan"]> | undefined
+      if (scanner) {
+        try {
+          scanned = scanner.scan(read.text)
+        } catch (e) {
+          return yield* Effect.fail(new Error(`syntax error while scanning ${current}: ${e instanceof Error ? e.message : String(e)}`))
+        }
+      }
+
+      const needsSdkRewrite = scanned?.imports.some((imp) => rewriteSdkSpecifier(imp.path) !== undefined) ?? false
+      const materializedText = needsSdkRewrite ? rewriteModuleSpecifiers(read.text, rewriteSdkSpecifier) : read.text
       const dest = join(tempDir, current)
       mkdirSync(dirname(dest), { recursive: true })
-      writeFileSync(dest, read.text, { mode: 0o600 })
+      writeFileSync(dest, materializedText, { mode: 0o600 })
 
-      const scanner = transpilerFor(current)
-      if (!scanner) continue
-      let scanned: ReturnType<Bun.Transpiler["scan"]>
-      try {
-        scanned = scanner.scan(read.text)
-      } catch (e) {
-        return yield* Effect.fail(new Error(`syntax error while scanning ${current}: ${e instanceof Error ? e.message : String(e)}`))
-      }
+      if (!scanned) continue
       for (const imp of scanned.imports) {
         const spec = imp.path
         if (spec.startsWith("./") || spec.startsWith("../")) {
@@ -283,7 +327,15 @@ function materializeGraph(
 export function cleanTempPaths(text: string, tempDir: string): string {
   const fileUrlPrefix = `${pathToFileURL(tempDir).href}/`
   const dirPrefix = `${tempDir}/`
-  return text.split(fileUrlPrefix).join("").split(dirPrefix).join("")
+  return text
+    .split(fileUrlPrefix)
+    .join("")
+    .split(dirPrefix)
+    .join("")
+    .split(EVAL_WORKFLOWS_MODULE)
+    .join("@atelier/workflows")
+    .split(EVAL_EFFECT_MODULE)
+    .join("effect")
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
