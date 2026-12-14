@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wy9y
 title: Make each of the five projects readable one workflow at a time
-status: in_review
+status: approved
 mission: atelier-ghx8
 labels: []
 priority: medium
