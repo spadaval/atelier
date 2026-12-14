@@ -1,5 +1,7 @@
-// Film production project: shot review with immutable takes and exact take selection.
+// Film production project: shot review with append-by-convention takes and exact take selection.
 // Media stays in studio tools; records store take pointers, digests, and supervisor rationale.
+// Snapshot invariants check unique take numbers and matching selection pointers; `submitTake`
+// appends by convention, while raw `store.update` calls can still rewrite take history.
 import {
   defineModel,
   NonBlankString,
@@ -30,7 +32,8 @@ const SelectionSchema = S.Struct({
 export const ShotData = S.Struct({
   shotCode: NonBlankString.annotate({ description: "Production shot identifier (e.g. SH042)." }),
   takes: S.Array(TakeRecord).annotate({
-    description: "Immutable history of submitted takes for this shot.",
+    description:
+      "Submitted take pointers for this shot (submitTake appends by convention; uniqueTakeNumbers checks snapshot uniqueness).",
   }),
   selection: S.NullOr(SelectionSchema).annotate({
     description: "Supervisor's selected take metadata and rationale.",
@@ -63,7 +66,7 @@ export function selectionMatchesExistingTake({
 
 const shotModel = defineModel({
   id: "shot",
-  description: "Shot review tracking immutable take pointers and exact supervisor selection.",
+  description: "Shot review tracking uniquely numbered take pointers and exact supervisor selection.",
   schema: ShotData,
   states: {
     review: {
@@ -101,6 +104,9 @@ export const shot = shotModel.workflow({
 
 export const workflows = { shot }
 
+// Helper convention: appends a take while in `review` for an `artist` actor.
+// Raw `store.update` calls enforce only schema and snapshot invariants (`uniqueTakeNumbers`,
+// `selectionMatchesExistingTake`) and can rewrite take history.
 export function submitTake(
   store: ProjectStore<any>,
   id: string,

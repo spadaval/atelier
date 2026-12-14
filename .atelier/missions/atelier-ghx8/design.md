@@ -1,21 +1,8 @@
 # Workflow examples
 
 For the approved API and eval surface see [the delivery contract](architecture.md).
-The six supported, editable projects built on `@atelier/workflows` and `atelier eval`
-live in [`ts/examples/README.md`](../../../ts/examples/README.md) (`atelier-zhpk`):
-
-- Clean-checkout command: `(cd ts && bun install --frozen-lockfile && bun examples/run.ts)`
-- Shared engineering workflow & plain helpers: [`ts/examples/shared/engineering.ts`](../../../ts/examples/shared/engineering.ts)
-- Six editable projects:
-  - [Atelier](../../../ts/examples/atelier/atelier.ts) + multi-step batch script [`complete-batch.ts`](../../../ts/examples/scripts/complete-batch.ts)
-  - [Kiln / Drydock](../../../ts/examples/kiln/atelier.ts) + [`ship.ts`](../../../ts/examples/kiln/ship.ts)
-  - [Journal publishing](../../../ts/examples/journal/atelier.ts)
-  - [Construction coordination](../../../ts/examples/construction/atelier.ts)
-  - [Localization](../../../ts/examples/localization/atelier.ts)
-  - [Film production](../../../ts/examples/film/atelier.ts)
-- Historical comparison trials remain archived as experiments under [`ts/trials/README.md`](../../../ts/trials/README.md).
-
-The sketches below predate the trials and describe the original use cases, including older API shapes.
+Atelier-zhpk will link the runnable examples here. The sketches below
+predate the trials and describe the use cases, including older API shapes.
 
 ## Original walkthrough
 

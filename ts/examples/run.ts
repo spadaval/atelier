@@ -227,10 +227,27 @@ function recordEval(
       summary = `ASSERTION FAILED: ${checkError}`
     }
   } else {
-    const detail =
-      typeof json?.message === "string"
-        ? json.message
-        : (res.out.trim() || res.err.trim()).slice(0, 260)
+    let detail: string
+    if (json?.kind === "refusal" && Array.isArray(json.refusal?.failedConditions)) {
+      const conds = json.refusal.failedConditions
+        .map((c: any) => {
+          const name = c.predicate?.name ?? c.kind ?? "condition"
+          const args = c.predicate?.boundArgs ? `(${JSON.stringify(c.predicate.boundArgs)})` : ""
+          return `${name}${args}`
+        })
+        .join(", ")
+      detail = `${json.message}${conds ? ` [${conds}]` : ""}`
+    } else if (res.code === 0 && json?.ok === true) {
+      detail =
+        json.result && typeof json.result === "object" && "status" in json.result
+          ? `succeeded with status=${JSON.stringify(json.result.status)}`
+          : `succeeded with result=${JSON.stringify(json.result).slice(0, 220)}`
+    } else {
+      detail =
+        typeof json?.message === "string"
+          ? json.message
+          : (res.out.trim() || res.err.trim()).slice(0, 260)
+    }
     summary = `expected exit ${expectedExit}, got exit ${res.code}: ${detail}`
     checkError = summary
   }
@@ -317,6 +334,7 @@ function runAtelierSection(harness: Harness, workRoot: string): SectionResult {
     })
 
     // Static workflow inspection (no writes, no .atelier/work created)
+    let requiredCheckName = "ts"
     recordEval(
       steps,
       harness,
@@ -329,11 +347,12 @@ function runAtelierSection(harness: Harness, workRoot: string): SectionResult {
         assertCondition(Boolean(wf), "missing code workflow inspection")
         const doneEdge = wf.transitions.find((t: any) => t.from === "approved" && t.to === "done")
         const reqCheck = doneEdge?.requires?.find(
-          (c: any) => c.predicate?.boundArgs?.checkName === "ts",
+          (c: any) => typeof c.predicate?.boundArgs?.checkName === "string",
         )
-        assertCondition(Boolean(reqCheck), "expected requireCheck('ts') with boundArgs on approved->done")
+        assertCondition(Boolean(reqCheck), "expected requireCheck with boundArgs.checkName on approved->done")
+        requiredCheckName = reqCheck.predicate.boundArgs.checkName
         assertCondition(!existsSync(join(repoDir, ".atelier/work")), ".atelier/work must not exist after read-only inspect")
-        return `states=${wf.states.length}, transitions=${wf.transitions.length}, requireCheck.boundArgs={checkName:"ts"}`
+        return `states=${wf.states.length}, transitions=${wf.transitions.length}, requireCheck.boundArgs=${JSON.stringify(reqCheck.predicate.boundArgs)}`
       },
     )
 
@@ -469,16 +488,19 @@ function runAtelierSection(harness: Harness, workRoot: string): SectionResult {
       steps,
       harness,
       repoDir,
-      "Complete refuses without required `ts` check (exit 1)",
+      `Complete refuses without required \`${requiredCheckName}\` check (exit 1)`,
       ["eval", "child-1", 'complete(store, itemId, "merged")', "--actor", "agent:dev", "--json"],
       1,
       (_r, json) => {
         assertCondition(json?.kind === "refusal", `expected refusal, got ${json?.kind}`)
-        const missingTs = json?.refusal?.failedConditions?.find(
-          (c: any) => c.predicate?.boundArgs?.checkName === "ts",
+        const missingCheck = json?.refusal?.failedConditions?.find(
+          (c: any) => c.predicate?.boundArgs?.checkName === requiredCheckName,
         )
-        assertCondition(Boolean(missingTs), "expected failed requireCheck('ts') with boundArgs")
-        return `refused missing check: boundArgs=${JSON.stringify(missingTs.predicate.boundArgs)}`
+        assertCondition(
+          Boolean(missingCheck),
+          `expected failed requireCheck('${requiredCheckName}') with boundArgs`,
+        )
+        return `refused missing check: boundArgs=${JSON.stringify(missingCheck.predicate.boundArgs)}`
       },
     )
 
@@ -690,6 +712,73 @@ function runKilnSection(
       },
     )
 
+    const shipYamlPath = join(repoDir, ".atelier/work/ship-lance/item.yaml")
+    const draftShipYaml = readFileSync(shipYamlPath, "utf8")
+
+    recordEval(
+      steps,
+      harness,
+      repoDir,
+      "Non-shipwright cannot accept draft ship via acceptShipRevision (exit 1, no writes)",
+      [
+        "eval",
+        "ship-lance",
+        `acceptShipRevision(store, itemId, {
+           blueprintDigest: "bp-bad",
+           toolDigest: "sim-v1",
+           makerKitDigest: "mk-v1",
+           simChecker: { passed: true, blueprintDigest: "bp-bad", toolDigest: "sim-v1", tracksMakerKit: true, makerKitDigest: "mk-v1" },
+         })`,
+        "--actor",
+        "agent:review",
+        "--json",
+      ],
+      1,
+      (_r, json) => {
+        assertCondition(json?.kind === "refusal", `expected refusal, got ${json?.kind}`)
+        assertCondition(
+          (json?.completedWrites ?? []).length === 0,
+          `expected 0 writes, got ${JSON.stringify(json?.completedWrites)}`,
+        )
+        assertCondition(
+          readFileSync(shipYamlPath, "utf8") === draftShipYaml,
+          "draft ship record must remain unchanged on refusal",
+        )
+        return "draft acceptShipRevision refused for agent:review (authority=shipwright, 0 writes)"
+      },
+    )
+
+    recordEval(
+      steps,
+      harness,
+      repoDir,
+      "Non-shipwright cannot call editMakerKit before ship acceptance (exit 1, no writes)",
+      [
+        "eval",
+        "ship-lance",
+        'editMakerKit(store, itemId, { makerKitDigest: "mk-bad", tracksMakerKit: true, recordedMakerKitDigest: "mk-bad" })',
+        "--actor",
+        "agent:review",
+        "--json",
+      ],
+      1,
+      (_r, json) => {
+        assertCondition(
+          String(json?.message ?? "").includes("shipwright"),
+          `expected shipwright role error, got: ${JSON.stringify(json)}`,
+        )
+        assertCondition(
+          (json?.completedWrites ?? []).length === 0,
+          `expected 0 writes, got ${JSON.stringify(json?.completedWrites)}`,
+        )
+        assertCondition(
+          readFileSync(shipYamlPath, "utf8") === draftShipYaml,
+          "draft ship record must remain unchanged on editMakerKit failure",
+        )
+        return "draft editMakerKit refused for agent:review (shipwright helper check, 0 writes)"
+      },
+    )
+
     recordEval(
       steps,
       harness,
@@ -712,6 +801,75 @@ function runKilnSection(
         assertCondition(json?.result?.status === "decided", "expected decided")
         assertCondition(json?.result?.fitness?.state === "fresh", "expected fresh fitness")
         return "dq-cooling decided on bp-v1 -> fitness=fresh"
+      },
+    )
+
+    const acceptedShipYaml = readFileSync(shipYamlPath, "utf8")
+
+    recordEval(
+      steps,
+      harness,
+      repoDir,
+      "Non-shipwright cannot call acceptShipRevision after acceptance (exit 1, no writes)",
+      [
+        "eval",
+        "ship-lance",
+        `acceptShipRevision(store, itemId, {
+           blueprintDigest: "bp-unauthorized",
+           toolDigest: "sim-v1",
+           makerKitDigest: "mk-v1",
+           simChecker: { passed: true, blueprintDigest: "bp-unauthorized", toolDigest: "sim-v1", tracksMakerKit: true, makerKitDigest: "mk-v1" },
+         })`,
+        "--actor",
+        "agent:review",
+        "--json",
+      ],
+      1,
+      (_r, json) => {
+        assertCondition(
+          String(json?.message ?? "").includes("shipwright"),
+          `expected shipwright role error, got: ${JSON.stringify(json)}`,
+        )
+        assertCondition(
+          (json?.completedWrites ?? []).length === 0,
+          `expected 0 writes, got ${JSON.stringify(json?.completedWrites)}`,
+        )
+        assertCondition(
+          readFileSync(shipYamlPath, "utf8") === acceptedShipYaml,
+          "accepted ship record must remain unchanged on acceptShipRevision failure",
+        )
+        return "accepted acceptShipRevision refused for agent:review (shipwright helper check, 0 writes)"
+      },
+    )
+
+    recordEval(
+      steps,
+      harness,
+      repoDir,
+      "Non-shipwright cannot call editMakerKit after acceptance (exit 1, no writes)",
+      [
+        "eval",
+        "ship-lance",
+        'editMakerKit(store, itemId, { makerKitDigest: "mk-agent", tracksMakerKit: true, recordedMakerKitDigest: "mk-agent" })',
+        "--actor",
+        "agent:review",
+        "--json",
+      ],
+      1,
+      (_r, json) => {
+        assertCondition(
+          String(json?.message ?? "").includes("shipwright"),
+          `expected shipwright role error, got: ${JSON.stringify(json)}`,
+        )
+        assertCondition(
+          (json?.completedWrites ?? []).length === 0,
+          `expected 0 writes, got ${JSON.stringify(json?.completedWrites)}`,
+        )
+        assertCondition(
+          readFileSync(shipYamlPath, "utf8") === acceptedShipYaml,
+          "accepted ship record must remain unchanged on editMakerKit failure",
+        )
+        return "accepted editMakerKit refused for agent:review (shipwright helper check, 0 writes)"
       },
     )
 
@@ -899,10 +1057,10 @@ function runJournalSection(harness: Harness, workRoot: string): SectionResult {
       (_r, json) => {
         assertCondition(json?.kind === "refusal", `expected refusal, got ${json?.kind}`)
         const failed = json?.refusal?.failedConditions?.find(
-          (c: any) => c.predicate?.boundArgs?.minReports === 1,
+          (c: any) => typeof c.predicate?.boundArgs?.minReports === "number" && c.predicate.boundArgs.minReports >= 1,
         )
-        assertCondition(Boolean(failed), "expected atLeastReports(1) refusal with boundArgs")
-        return "refused revise with 0 reports (boundArgs={minReports:1})"
+        assertCondition(Boolean(failed), "expected atLeastReports refusal with boundArgs.minReports")
+        return `refused revise with 0 reports (boundArgs=${JSON.stringify(failed.predicate.boundArgs)})`
       },
     )
 
@@ -1238,7 +1396,7 @@ function runLocalizationSection(harness: Harness, workRoot: string): SectionResu
 }
 
 // ---------------------------------------------------------------------------
-// 6. Film production: immutable takes and exact earlier take selection
+// 6. Film production: unique take numbers, append-by-convention helper, and exact earlier take selection
 // ---------------------------------------------------------------------------
 
 function runFilmSection(harness: Harness, workRoot: string): SectionResult {
@@ -1935,8 +2093,12 @@ if (import.meta.main) {
       for (const step of sec.steps) {
         const sMark = step.ok ? "ok" : "FAIL"
         console.log(`  - [${sMark}] (exit ${step.exitCode}) ${step.label}: ${step.summary}`)
-        if (!step.ok && step.outputExcerpt) {
-          console.log(`      output: ${step.outputExcerpt}`)
+        if (!step.ok) {
+          if (step.failedConditions && step.failedConditions.length > 0) {
+            console.log(`      failedConditions: ${JSON.stringify(step.failedConditions)}`)
+          } else if (step.outputExcerpt) {
+            console.log(`      output: ${step.outputExcerpt}`)
+          }
         }
       }
       if (sec.error) {

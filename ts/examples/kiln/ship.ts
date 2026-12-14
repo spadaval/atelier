@@ -72,6 +72,12 @@ export const ship = shipModel.workflow({
   ],
 })
 
+function assertShipwright(actor: string) {
+  if (actor !== "shipwright" && !actor.startsWith("shipwright:")) {
+    throw new Error(`Actor "${actor}" does not hold the shipwright role.`)
+  }
+}
+
 export function acceptShipRevision(
   store: ProjectStore<any>,
   id: string,
@@ -79,9 +85,11 @@ export function acceptShipRevision(
 ) {
   const current = store.read(ship, id)
   if (!current) throw new Error(`Ship "${id}" does not exist.`)
-  return current.status === "draft"
-    ? store.transition(id, ship.states.accepted, revision)
-    : store.update(id, revision)
+  if (current.status === "draft") {
+    return store.transition(id, ship.states.accepted, revision)
+  }
+  assertShipwright(store.actor)
+  return store.update(id, revision)
 }
 
 export function editMakerKit(
@@ -95,6 +103,7 @@ export function editMakerKit(
 ) {
   const current = store.read(ship, id)
   if (!current) throw new Error(`Ship "${id}" does not exist.`)
+  assertShipwright(store.actor)
   if (current.status !== "accepted") {
     throw new Error(`Ship "${id}" must be accepted before editing maker-kit evidence.`)
   }

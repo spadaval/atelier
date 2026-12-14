@@ -33,6 +33,52 @@ describe("supported editable workflow projects", () => {
       expect("operations" in workflows).toBe(false)
       expect(name.length).toBeGreaterThan(0)
     }
+    // Keep baseline rule bindings strictly verified even as the runner accepts author edits
+    const hasBoundArg = (
+      conditions: readonly { readonly predicate?: { readonly status: string; readonly boundArgs?: Readonly<Record<string, unknown>> } }[] | undefined,
+      key: string,
+      value: unknown,
+    ) =>
+      conditions?.some(
+        (c) => c.predicate?.status === "available" && c.predicate.boundArgs?.[key] === value,
+      ) ?? false
+
+    const atelierInspected = inspectProject({ workflows: atelierWorkflows }).workflows.code!
+    expect(
+      hasBoundArg(atelierInspected.states.find((s) => s.id === "done")?.invariants, "checkName", "ts"),
+    ).toBe(true)
+    expect(
+      hasBoundArg(
+        atelierInspected.transitions.find((t) => t.from === "approved" && t.to === "done")?.requires,
+        "checkName",
+        "ts",
+      ),
+    ).toBe(true)
+
+    const journalInspected = inspectProject({ workflows: journalWorkflows }).workflows.manuscript!
+    expect(
+      hasBoundArg(
+        journalInspected.transitions.find((t) => t.from === "review" && t.to === "revision")?.requires,
+        "minReports",
+        1,
+      ),
+    ).toBe(true)
+    expect(
+      hasBoundArg(
+        journalInspected.transitions.find((t) => t.from === "review" && t.to === "accepted")?.requires,
+        "minReports",
+        1,
+      ),
+    ).toBe(true)
+
+    const constructionInspected = inspectProject({ workflows: constructionWorkflows }).workflows.rfi!
+    expect(
+      hasBoundArg(
+        constructionInspected.transitions.find((t) => t.from === "open" && t.to === "closed")?.requires,
+        "discipline",
+        "structural",
+      ),
+    ).toBe(true)
   })
 
   test("all six projects, rule change, Git recovery, manual repair, and v3 compat pass via real CLI", () => {
@@ -45,5 +91,31 @@ describe("supported editable workflow projects", () => {
       expect(section.steps.length).toBeGreaterThan(0)
     }
     expect(summary.ok).toBe(true)
+
+    const bySection = new Map(summary.sections.map((s) => [s.section, s]))
+    expect(
+      bySection
+        .get("atelier")
+        ?.steps.some((step) => step.summary.includes('requireCheck.boundArgs={"checkName":"ts"}')),
+    ).toBe(true)
+    expect(
+      bySection
+        .get("journal")
+        ?.steps.some((step) => step.summary.includes('boundArgs={"minReports":1}')),
+    ).toBe(true)
+    expect(
+      bySection
+        .get("construction")
+        ?.steps.some((step) =>
+          step.failedConditions?.some(
+            (c: any) => c.predicate?.boundArgs?.discipline === "structural",
+          ),
+        ),
+    ).toBe(true)
+    expect(
+      bySection
+        .get("kiln")
+        ?.steps.filter((step) => step.label.startsWith("Non-shipwright cannot")).length,
+    ).toBe(4)
   }, 60_000)
 })
