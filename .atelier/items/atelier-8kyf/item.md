@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8kyf
 title: Run TypeScript against project workflows and helpers with atelier eval
-status: changes_requested
+status: in_review
 mission: atelier-ghx8
 labels: []
 priority: medium
