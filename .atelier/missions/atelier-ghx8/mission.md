@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-ghx8
 title: Let projects define how agent teams work in atelier.ts
-status: open
+status: done
 labels: []
 lead: mcp:launch:074ab8f919541de3f29861f33c9afdde9e740ba2c7fd6e3defdd9ea7a74fff25
 planners:
@@ -86,3 +86,52 @@ judgment. Kiln adoption remains a separate decision in atelier-z7m8.
 - 1-mdlx.2: fixed in 2ec9f501de476c57b1cca481841c0d154c447e2d
 
 ## Result
+
+Projects can now define one workflow per item type, inspect its states
+and rules, and use ordinary TypeScript functions from `atelier eval`.
+The [public API](../../../ts/packages/workflows/README.md) and the CLI
+share validation and storage. The [decision](decisions.md) explains why
+we kept the typed state machine and deferred operations. The
+[trial comparisons](../../../ts/trials/README.md) remain available.
+
+### Verification on master at `b3038592b`
+
+- A TypeScript consumer outside the checkout created, read, updated and
+  transitioned a record. It inspected named fields, hit a guard, corrected
+  the data and reopened the result. Removing an occupied state preserved
+  the data and prose for diagnosis. Writes resumed after manual repair.
+- A clean clone and a compiled Linux CLI each passed all 63 checks in the
+  [walkthrough](../../../ts/examples/README.md). These cover Atelier, Kiln,
+  Journal, Construction, Localization and Film. All four documented edits
+  reached the changed behavior. With two reports required, Journal showed
+  one report on file and refused the revision request. Filing the second
+  report let the editor retry successfully.
+- The standalone executable passed 46 assertions outside the source
+  tree. Untrusted project code left the marker untouched. After trust,
+  imports used the accepted base despite branch and working tree edits.
+  Inline code and script files could call helpers. A fresh process saw
+  the first write after a later step failed. A fresh clone recovered
+  an earlier Kiln judgment from Git.
+- Typechecking and 149 focused tests passed locally. The
+  [CI job](https://github.com/spadaval/atelier/actions/runs/49405941381/job/152068333017)
+  built both executables and reported 770 passing tests, five skips and
+  zero failures. All 11 checks passed. Ordinary commands on an unconverted
+  v3 checkout could inspect, check and claim work without creating new
+  workflow records.
+- The independent closing assessment found no blockers. An external
+  consumer passed four negative type checks. A fresh clone recovered
+  typed dates, numbers, prose and history. Separate worktrees used the
+  same accepted policy and kept their edits local. The assessor also
+  ran 22 regression tests and reproduced the Film and Journal results.
+
+### Limits
+
+Trusted TypeScript runs with the caller's privileges. Predicates are
+synchronous and actor strings are local claims. Each successful
+write persists independently in `.atelier/work/`. Git publication is
+explicit. Separate branches can claim the same item. The rules validate
+snapshots and transitions. Helpers append film takes by convention.
+A direct edit can replace earlier takes if the selection still matches.
+The examples use disposable repositories. No host, client or live project
+was converted. Engineering adoption, Desk integration and a fresh mission
+remain separate work in atelier-n248, atelier-5l1y and atelier-xgqg.
