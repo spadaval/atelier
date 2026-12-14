@@ -144,8 +144,55 @@ boolean predicates and TypeScript 7 AST/Checker source provenance:
     `bun ts/trials/ewfq/orient.ts all --demo --changed-journal --json`,
     `bun ts/trials/ewfq/orient.ts kiln --demo --json`, `atelier check`, and
     `git diff --check`.
+- **Round-3 takeover & positive-proof refactor**:
+  - **Takeover reason**: Took over `atelier-cy8h` on PR #443 from the round-2
+    implementer thread to address both critical round-2 findings (`2-vzlw.2`,
+    `2-vzlw.3`), preserving local round-2 review commit `98285808f`, and to
+    replace round 2's open-ended dynamic-constructor blacklist with a small
+    positive proof of supported original TypeScript predicate forms.
+  - **Positive-proof predicate provenance (`2-vzlw.2`, `2-vzlw.3`)**: Removed
+    `isFunctionConstructorRef`, `resolveFactoryFunctionNode`,
+    `resolveStaticContainerExpr`, `findUnsupportedDeclarationReason`,
+    `findUnsupportedPredicateReason`, `isVariableReassigned`, and the
+    unwrapped-call heuristic in `ts/trials/ewfq/introspect.ts` (-193 net lines
+    in `introspect.ts`, 2,075 -> 1,882 lines; -72 net lines across all three
+    changed files). Replaced them with `proveFunctionExpression` /
+    `proveDeclaration` / `isModuleNamespaceExpr`: a predicate resolves only if
+    it is a direct arrow/function/method literal, a real `function` declaration
+    with a body (unique value declaration via `resolveSymbol`), a stable
+    `const`/import/re-export/ESM-namespace-import alias traced to one of those,
+    or `defineRule(...)` metadata whose actual resolved factory function AND
+    every returned expression (at least one, no bare `return;`) are likewise
+    proven. All other forms fail closed as `status: "unsupported"` — including
+    named/aliased dynamic `defineRule` factories, `globalThis["Function"]` and
+    other constructors, dot/bracket lookups on plain objects (`helpers.check`
+    with or without spread overrides, `helpers["check"]`), mutable `let`/`var`
+    bindings, arbitrary non-`defineRule` call results, conditionals, and
+    parameters without `defineRule`. Preserved all array/table/object spread
+    guards, ordinary named/imported/namespace helpers, parameter binding, and
+    all five demos (including mapped Construction `hasDisciplineReply` and
+    changed Journal `atLeastReports(2)`).
+  - **Explicit limits & regressions**: Updated `ts/trials/ewfq/README.md` to
+    document the exact positive-proof bounds and added focused regressions in
+    `ts/trials/ewfq/ewfq.test.ts` verifying `2-vzlw`'s named/aliased dynamic
+    `defineRule`, `globalThis["Function"]`, and overridden `helpers.check`
+    reproductions plus representative unknowns and positive named/aliased
+    `defineRule` factories across `inspectWorkflow`, `inspectItem`, and
+    `explainOutcome`.
+  - **Round-3 verification**: `(cd ts && bun run typecheck)`,
+    `(cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json)`,
+    `(cd ts && bun test trials/ewfq/)` (41 pass, 0 fail, 1016 expect calls),
+    `(cd ts && bun test packages/cli/test/dogfood.test.ts)` (6 pass, 0 fail),
+    `bun ts/trials/ewfq/run.ts` (7/7 cases, 101/101 outcomes),
+    `bun ts/trials/ewfq/orient.ts all --demo --changed-journal --json`
+    (66 resolved, 58 role_prefix, 0 unsupported across all five demos +
+    changed Journal), `bun ts/trials/ewfq/orient.ts construction --demo`,
+    `bun ts/trials/ewfq/orient.ts journal --changed-journal`, `atelier check`,
+    and `git diff --check`.
 
 ### Responses
 
 - 1-u038.1: fixed in 9163b485f6d7a66455d9829b6523a64270427e0f
 - 1-u038.2: fixed in 9163b485f6d7a66455d9829b6523a64270427e0f
+- 2-vzlw.2: fixed in 433daf3ceeab84d7f5cb7675cf48fe4ecafb2063
+- 2-vzlw.3: fixed in 433daf3ceeab84d7f5cb7675cf48fe4ecafb2063
