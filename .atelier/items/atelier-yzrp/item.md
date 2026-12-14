@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-yzrp
 title: Let five projects expose typed operations independently of their state machines
-status: in_review
+status: changes_requested
 mission: atelier-ghx8
 labels: []
 priority: medium
