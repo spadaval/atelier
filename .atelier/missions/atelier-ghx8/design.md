@@ -1,8 +1,21 @@
 # Workflow examples
 
-For the approved API and eval surface see [the delivery contract](architecture.md).
-Atelier-zhpk will link the runnable examples here. The sketches below
-predate the trials and describe the use cases, including older API shapes.
+Start with the [six editable projects](../../../ts/examples/README.md).
+They use the public workflow API and `atelier eval` in disposable Git
+repositories. From the repository root, run all six with Git and Bun.
+
+```sh
+(cd ts && bun install --frozen-lockfile && bun examples/run.ts)
+```
+
+The [Journal workflow](../../../ts/examples/journal/atelier.ts) shows how
+an editor can accept a paper from either of two states. Run
+`(cd ts && bun examples/run.ts --project rule-change)` to see a revision
+request blocked by a new two-report minimum, then accepted when the
+second report arrives.
+
+See the [delivery contract](architecture.md) for the current API.
+The sketches below predate the trials and use earlier API designs.
 
 ## Original walkthrough
 

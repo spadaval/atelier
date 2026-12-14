@@ -1,5 +1,17 @@
 # Evidence for the architecture decision
 
+## Resolution of the first plan review
+
+I agree with the two objections in [1-mdlx](reviews/1-mdlx.md) despite
+the approval in [1-7tb3](reviews/1-7tb3.md). The original criteria could
+pass without recovering a bug and its review rationale or checking an
+existing installation. Commit `2ec9f501d` added both requirements.
+The [engineering replay](../../../ts/trials/19s9/comparison.md) covers the
+bug trail. The delivered CLI keeps the new workflow opt-in and the six
+examples include a compatibility check on an unconverted v3 repository.
+Guidance for installed hosts stays with atelier-zmho. The assessment of
+a fresh engineering mission remains separate work under atelier-xgqg.
+
 ## Delivery scope chosen on 14 December 2026
 
 Sumeet approved the public core and eval. See [the decision](decisions.md).
