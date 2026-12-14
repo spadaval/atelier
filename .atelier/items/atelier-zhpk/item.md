@@ -11,6 +11,7 @@ blocked_by:
 - atelier-8kyf
 implementers:
 - thread:delegated-task:command%3Amcp%3A1bd56c70-2dc9-46f8-9932-153c3a8707c6%3Adelegate-task%3Aaae48318-dea8-4605-884c-5b493c87dacb
+- thread:delegated-task:command%3Amcp%3A222cf6ed-7674-4b08-8a83-61e5451c47f4%3Adelegate-task%3A739ee977-2db6-40db-a4d3-975336fc6c33
 ready: null
 trivial: null
 caused_by: null
