@@ -1,10 +1,15 @@
-// Single-command runner for the atelier-ewfq API trial.
-// Exercises all five editable atelier.ts projects, parent/child ordering,
-// dependency cycles vs reopen loops, requirement rechecking, and frozen read refs.
+// Single-command runner for the atelier-ewfq / atelier-yzrp API trial.
+// Verifies all 7 scenarios (101 operation attempts, including 31 refusals) against 5e408c10d,
+// plus direct operationless core writes, parent/child ordering, dependency cycles vs reopen loops,
+// live recheck, and frozen read-reference isolation.
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import { extendWorkflow } from "./compose.ts"
-import { CodeData, engineering, unfinishedDependencies } from "./engineering.ts"
+import {
+  CodeData,
+  engineering,
+  engineeringOperations,
+  unfinishedDependencies,
+} from "./engineering.ts"
 import constructionProject, {
   requestForInformation,
   RfiData,
@@ -30,8 +35,10 @@ import {
   createProject,
   type DependencyCycleReport,
   type DependencyEvidence,
+  operation,
+  type OperationOutcome,
+  type Project,
   type StatusLoopReport,
-  type TransitionOutcome,
   type WorkItem,
 } from "./workflow.ts"
 
@@ -40,6 +47,7 @@ export interface StepFailureSummary {
   readonly index: number
   readonly status: ConditionEvaluation["status"]
   readonly role?: string
+  readonly boundArgs?: Readonly<Record<string, unknown>>
   readonly ruleArgs?: readonly unknown[]
   readonly evidence: ConditionEvaluation["evidence"]
   readonly schemaIssues?: readonly string[]
@@ -49,8 +57,9 @@ export interface StepFailureSummary {
 export interface StepRecord {
   readonly label: string
   readonly itemId: string
-  readonly action: string
+  readonly operation: string
   readonly actor: string
+  readonly writeMode: "update" | "transition" | null
   readonly rowIndex: number | null
   readonly ok: boolean
   readonly expectedOk: boolean
@@ -87,12 +96,13 @@ function sameJson(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-function summarizeFailures(outcome: TransitionOutcome): readonly StepFailureSummary[] {
+function summarizeFailures(outcome: OperationOutcome): readonly StepFailureSummary[] {
   return outcome.failedConditions.map((c) => ({
     kind: c.kind,
     index: c.index,
     status: c.status,
     ...(c.role ? { role: c.role.id } : {}),
+    ...(c.evidence.boundArgs ? { boundArgs: c.evidence.boundArgs } : {}),
     ...(c.evidence.ruleArgs ? { ruleArgs: c.evidence.ruleArgs } : {}),
     evidence: c.evidence,
     ...(c.schemaIssues ? { schemaIssues: c.schemaIssues } : {}),
@@ -105,7 +115,11 @@ function formatFailureShort(failures: readonly StepFailureSummary[]): string {
     .map((f) => {
       const parts = [`${f.kind}[${f.index}]`]
       if (f.role) parts.push(`role=${f.role}`)
-      if (f.ruleArgs) parts.push(`args=${JSON.stringify(f.ruleArgs)}`)
+      if (f.boundArgs && Object.keys(f.boundArgs).length > 0) {
+        parts.push(`args=${JSON.stringify(f.boundArgs)}`)
+      } else if (f.ruleArgs) {
+        parts.push(`args=${JSON.stringify(f.ruleArgs)}`)
+      }
       if (f.schemaIssues?.length) parts.push(`schema=${f.schemaIssues[0]}`)
       if (f.error) parts.push(`error=${f.error}`)
       return parts.join(" ")
@@ -133,14 +147,14 @@ function execStep(
   spec: {
     readonly label: string
     readonly itemId: string
-    readonly action: string
+    readonly operation: string
     readonly actor: string
     readonly input?: unknown
     readonly expectOk: boolean
   },
-): TransitionOutcome {
+): OperationOutcome {
   const before = runner.snapshot()
-  const outcome = runner.run(spec.itemId, spec.action, spec.actor, spec.input)
+  const outcome = runner.run(spec.itemId, spec.operation, spec.actor, spec.input)
   const after = runner.snapshot()
   const untouched = otherItemsUnchanged(before, after, spec.itemId)
   const failedSummaries = summarizeFailures(outcome)
@@ -148,8 +162,9 @@ function execStep(
   steps.push({
     label: spec.label,
     itemId: spec.itemId,
-    action: spec.action,
+    operation: spec.operation,
     actor: spec.actor,
+    writeMode: outcome.writeMode,
     rowIndex: outcome.rowIndex,
     ok: outcome.ok,
     expectedOk: spec.expectOk,
@@ -166,7 +181,7 @@ function execStep(
     )
   }
   if (!untouched) {
-    failures.push(`${spec.label}: action on "${spec.itemId}" unexpectedly mutated another item!`)
+    failures.push(`${spec.label}: operation on "${spec.itemId}" unexpectedly mutated another item!`)
   }
   return outcome
 }
@@ -192,24 +207,26 @@ function execBatch(
   specs: readonly {
     readonly label: string
     readonly itemId: string
-    readonly action: string
+    readonly operation: string
     readonly input?: unknown
     readonly expectOk: boolean
   }[],
-): readonly TransitionOutcome[] {
+): readonly OperationOutcome[] {
   const before = runner.snapshot()
   const outcomes = runner.runBatch(
     specs.map((s) => ({
       itemId: s.itemId,
-      action: s.action,
+      operation: s.operation,
       ...(s.input !== undefined ? { input: s.input } : {}),
     })),
     actor,
-  )
+  ) as readonly OperationOutcome[]
   const after = runner.snapshot()
 
   if (outcomes.length !== specs.length) {
-    failures.push(`Batch for "${actor}" returned ${outcomes.length} outcomes for ${specs.length} requests.`)
+    failures.push(
+      `Batch for "${actor}" returned ${outcomes.length} outcomes for ${specs.length} requests.`,
+    )
   }
 
   const succeededIds = new Set(outcomes.filter((o) => o.ok).map((o) => o.itemId))
@@ -229,8 +246,9 @@ function execBatch(
     steps.push({
       label: spec.label,
       itemId: outcome.itemId,
-      action: outcome.action,
+      operation: outcome.operation,
       actor: outcome.actor,
+      writeMode: outcome.writeMode,
       rowIndex: outcome.rowIndex,
       ok: outcome.ok,
       expectedOk: spec.expectOk,
@@ -280,7 +298,7 @@ export function runExamplesTypecheck(): TypecheckResult {
 }
 
 // ---------------------------------------------------------------------------
-// Case 1: Kiln / Drydock
+// Case 1: Kiln / Drydock (17 attempts, 4 refusals)
 // ---------------------------------------------------------------------------
 
 export function runKilnCase(): CaseResult {
@@ -323,56 +341,38 @@ export function runKilnCase(): CaseResult {
     landedRevision: null,
   })
 
-  app.create("code", "tsk-70", {
-    title: "Ship blueprint compiler",
-    parentId: null,
-    blockedBy: [],
-    implementer: null,
-    reviewer: null,
-    reviewNote: null,
-    checks: [],
-    outcome: null,
-  })
-
-  app.create("code", "tsk-72", {
-    title: "Game runtime network sim integration",
-    parentId: null,
-    blockedBy: [],
-    implementer: null,
-    reviewer: null,
-    reviewNote: null,
-    checks: [],
-    outcome: null,
-  })
-
-  app.create("code", "tsk-77", {
-    title: "Unrelated hull geometry generator",
-    parentId: null,
-    blockedBy: [],
-    implementer: null,
-    reviewer: null,
-    reviewNote: null,
-    checks: [],
-    outcome: null,
-  })
+  for (const [id, title] of [
+    ["tsk-70", "Ship blueprint compiler"],
+    ["tsk-72", "Game runtime network sim integration"],
+    ["tsk-77", "Unrelated hull geometry generator"],
+  ] as const) {
+    app.create("code", id, {
+      title,
+      parentId: null,
+      blockedBy: [],
+      implementer: null,
+      reviewer: null,
+      reviewNote: null,
+      checks: [],
+      outcome: null,
+    })
+  }
 
   const unrelatedBefore = app.get("tsk-77")
 
-  // Refusal: non-owner cannot decide a design question.
   execStep(app, steps, failures, {
     label: "Non-owner attempt to decide lance-cooling",
     itemId: "lance-cooling",
-    action: "decide",
+    operation: "decide",
     actor: "agent:shipwright",
     input: { answer: "approve", rationale: "trying without authority" },
     expectOk: false,
   })
 
-  // Design owner decides against accepted ship V1.
   execStep(app, steps, failures, {
     label: "Design owner decides lance-cooling on V1",
     itemId: "lance-cooling",
-    action: "decide",
+    operation: "decide",
     actor: "design-owner:sumeet",
     input: { answer: "approve-split-loop", rationale: "Thermal margins pass on V1." },
     expectOk: true,
@@ -383,12 +383,11 @@ export function runKilnCase(): CaseResult {
   highlights.push(`After V1 decision: fitness=${fitV1.state} (${fitV1.reason})`)
   if (fitV1.state !== "fresh") failures.push(`Expected V1 fitness fresh, got ${fitV1.state}`)
 
-  // Ship advances to V2: only `lance` is written; `lance-cooling` is untouched and ages to stale.
   const qBeforeShipV2 = app.get("lance-cooling")
   execStep(app, steps, failures, {
     label: "Accept ship revision V2 (ages prior judgment without rewriting question)",
     itemId: "lance",
-    action: "acceptRevision",
+    operation: "acceptRevision",
     actor: "shipwright:ada",
     input: {
       blueprintDigest: "bp-v2",
@@ -410,14 +409,15 @@ export function runKilnCase(): CaseResult {
     failures.push("Expected lance-cooling to remain unrewritten when lance moved to V2.")
   }
   const fitAfterV2 = assessQuestionFitness(qAfterShipV2, app.view())
-  highlights.push(`After ship V2: fitness=${fitAfterV2.state} (judgments kept=${qAfterShipV2.data.judgments.length})`)
+  highlights.push(
+    `After ship V2: fitness=${fitAfterV2.state} (judgments kept=${qAfterShipV2.data.judgments.length})`,
+  )
   if (fitAfterV2.state !== "stale") failures.push(`Expected stale after V2, got ${fitAfterV2.state}`)
 
-  // Re-decide for V2, then omit maker-kit evidence (Kiln TSK-79) -> fitness becomes unknown.
   execStep(app, steps, failures, {
     label: "Design owner re-decides lance-cooling on V2",
     itemId: "lance-cooling",
-    action: "decide",
+    operation: "decide",
     actor: "design-owner:sumeet",
     input: { answer: "approve-split-loop-v2", rationale: "Verified radiator clearance on V2." },
     expectOk: true,
@@ -426,7 +426,7 @@ export function runKilnCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Maker-kit edited without sim-checker tracking (TSK-79 unknown fitness)",
     itemId: "lance",
-    action: "editMakerKit",
+    operation: "editMakerKit",
     actor: "shipwright:ada",
     input: {
       makerKitDigest: "mk-v2",
@@ -439,32 +439,32 @@ export function runKilnCase(): CaseResult {
   const qAfterMakerKit = app.read(DesignQuestionData, "lance-cooling")!
   const fitUnknown = assessQuestionFitness(qAfterMakerKit, app.view())
   highlights.push(`After untracked maker-kit edit: fitness=${fitUnknown.state} (${fitUnknown.reason})`)
-  if (fitUnknown.state !== "unknown") failures.push(`Expected unknown fitness, got ${fitUnknown.state}`)
+  if (fitUnknown.state !== "unknown") {
+    failures.push(`Expected unknown fitness, got ${fitUnknown.state}`)
+  }
 
-  // Compiler (tsk-70) and runtime (tsk-72) proceed through imported engineering workflow.
   for (const id of ["tsk-70", "tsk-72"]) {
     execStep(app, steps, failures, {
       label: `Start ${id}`,
       itemId: id,
-      action: "start",
+      operation: "start",
       actor: "agent:dev",
       expectOk: true,
     })
     execStep(app, steps, failures, {
       label: `Submit ${id}`,
       itemId: id,
-      action: "submit",
+      operation: "submit",
       actor: "agent:dev",
       input: { checks: [{ name: "unit", passed: true }] },
       expectOk: true,
     })
   }
 
-  // Self-review refusal from imported engineering workflow.
   execStep(app, steps, failures, {
     label: "Implementer cannot self-approve tsk-70",
     itemId: "tsk-70",
-    action: "approve",
+    operation: "approve",
     actor: "agent:dev",
     input: { note: "looks good to me" },
     expectOk: false,
@@ -474,38 +474,35 @@ export function runKilnCase(): CaseResult {
     execStep(app, steps, failures, {
       label: `Independent review approves ${id}`,
       itemId: id,
-      action: "approve",
+      operation: "approve",
       actor: "reviewer:sol",
       input: { note: `Reviewed ${id} against delivery plan.` },
       expectOk: true,
     })
   }
 
-  // Refusal from Kiln's extended complete transition: cannot complete before linked delivery lands.
   execStep(app, steps, failures, {
     label: "Complete tsk-70 before linked delivery lands",
     itemId: "tsk-70",
-    action: "complete",
+    operation: "complete",
     actor: "agent:dev",
     input: { outcome: "compiler-complete" },
     expectOk: false,
   })
 
-  // Refusal: delivery cannot land with failing integration suite.
   execStep(app, steps, failures, {
     label: "Delivery land refused while suitePassed=false",
     itemId: "drydock-ships-pipeline",
-    action: "land",
+    operation: "land",
     actor: "shipwright:ada",
     input: { revision: "rev-del-1", suitePassed: false },
     expectOk: false,
   })
 
-  // Land delivery once suite passes, then complete compiler and record partial runtime progress.
   execStep(app, steps, failures, {
     label: "Land shared delivery drydock-ships-pipeline",
     itemId: "drydock-ships-pipeline",
-    action: "land",
+    operation: "land",
     actor: "shipwright:ada",
     input: { revision: "rev-del-1", suitePassed: true },
     expectOk: true,
@@ -514,7 +511,7 @@ export function runKilnCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Complete compiler task tsk-70 against landed delivery",
     itemId: "tsk-70",
-    action: "complete",
+    operation: "complete",
     actor: "agent:dev",
     input: { outcome: "compiler-complete" },
     expectOk: true,
@@ -523,7 +520,7 @@ export function runKilnCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Record partial runtime progress on tsk-72 (stays open)",
     itemId: "tsk-72",
-    action: "recordProgress",
+    operation: "recordProgress",
     actor: "agent:dev",
     input: { outcome: "compiler-delivered-runtime-not-integrated" },
     expectOk: true,
@@ -555,15 +552,16 @@ export function runKilnCase(): CaseResult {
 }
 
 // ---------------------------------------------------------------------------
-// Case 2: Journal publishing
+// Case 2: Journal publishing (11 attempts, 3 refusals)
 // ---------------------------------------------------------------------------
 
-export function runJournalCase(project: typeof journalProject = journalProject): CaseResult {
+export function runJournalCase(project: Project = journalProject): CaseResult {
   const steps: StepRecord[] = []
   const highlights: string[] = []
   const failures: string[] = []
+  const readMs = (app: ReturnType<typeof createProject>) =>
+    app.get("ms-101") as WorkItem<typeof ManuscriptData.Type> | undefined
 
-  // Helper to build a fresh manuscript up through revision r2 at the editor's desk.
   function runToEditorOnR2(recordSharedSteps: boolean) {
     const app = createProject(project)
     app.create("manuscript", "ms-101", {
@@ -579,7 +577,7 @@ export function runJournalCase(project: typeof journalProject = journalProject):
     const submit = execStep(app, localSteps, localFailures, {
       label: "Author submits draft r1",
       itemId: "ms-101",
-      action: "submit",
+      operation: "submit",
       actor: "author:nina",
       expectOk: true,
     })
@@ -589,7 +587,7 @@ export function runJournalCase(project: typeof journalProject = journalProject):
       const prematureRevise = execStep(app, localSteps, localFailures, {
         label: "Editor revise refused before any referee report",
         itemId: "ms-101",
-        action: "revise",
+        operation: "revise",
         actor: "editor:lin",
         input: { letter: "Premature revise" },
         expectOk: false,
@@ -604,9 +602,9 @@ export function runJournalCase(project: typeof journalProject = journalProject):
     }
 
     const report = execStep(app, localSteps, localFailures, {
-      label: "Referee files report on r1",
+      label: "Referee files report on r1 (in-state update, no transition)",
       itemId: "ms-101",
-      action: "report",
+      operation: "report",
       actor: "referee:omar",
       input: { recommendation: "revise", summary: "Clarify section 3 evaluation." },
       expectOk: true,
@@ -616,7 +614,7 @@ export function runJournalCase(project: typeof journalProject = journalProject):
     const revise = execStep(app, localSteps, localFailures, {
       label: "Editor requests revision on r1",
       itemId: "ms-101",
-      action: "revise",
+      operation: "revise",
       actor: "editor:lin",
       input: { letter: "Please address referee Omar's section 3 comments." },
       expectOk: true,
@@ -626,16 +624,20 @@ export function runJournalCase(project: typeof journalProject = journalProject):
     const returned = execStep(app, localSteps, localFailures, {
       label: "Author returns revision r2 with response letter",
       itemId: "ms-101",
-      action: "returnRevision",
+      operation: "returnRevision",
       actor: "author:nina",
       input: { revision: "r2", letter: "Expanded section 3 with full trace." },
       expectOk: true,
     })
     if (!returned.ok) {
-      return { app, ready: false as const, failedStep: "Author returns revision r2 with response letter" }
+      return {
+        app,
+        ready: false as const,
+        failedStep: "Author returns revision r2 with response letter",
+      }
     }
 
-    const ms = app.read(ManuscriptData, "ms-101")!
+    const ms = readMs(app)!
     if (ms.status !== "editor" || ms.data.revision !== "r2") {
       if (recordSharedSteps) {
         failures.push(
@@ -648,10 +650,9 @@ export function runJournalCase(project: typeof journalProject = journalProject):
     return { app, ready: true as const }
   }
 
-  // Path A: editor accepts r2 directly from editor desk.
   const setupA = runToEditorOnR2(true)
   if (!setupA.ready) {
-    const ms = setupA.app.read(ManuscriptData, "ms-101")!
+    const ms = readMs(setupA.app)!
     highlights.push(
       `Stopped after failed setup ("${setupA.failedStep}"): status=${ms.status}, revision=${ms.data.revision}, reports=${ms.data.reports.length}, responseLetters=${ms.data.responseLetters.length}, decisions=${ms.data.decisions.map((d) => d.outcome).join("->") || "none"}`,
     )
@@ -666,22 +667,21 @@ export function runJournalCase(project: typeof journalProject = journalProject):
   }
   const pathA = setupA.app
   execStep(pathA, steps, failures, {
-    label: `Path A: Editor accepts ${pathA.read(ManuscriptData, "ms-101")!.data.revision} directly from editor desk`,
+    label: `Path A: Editor accepts ${readMs(pathA)!.data.revision} directly from editor desk`,
     itemId: "ms-101",
-    action: "accept",
+    operation: "accept",
     actor: "editor:lin",
     input: { letter: "Author response resolves all r1 concerns; accepted." },
     expectOk: true,
   })
-  const msA = pathA.read(ManuscriptData, "ms-101")!
+  const msA = readMs(pathA)!
   highlights.push(
     `Path A (direct accept on ${msA.data.revision}): status=${msA.status}, reports=${msA.data.reports.length}, responseLetters=${msA.data.responseLetters.length}, decisions=${msA.data.decisions.map((d) => d.outcome).join("->")}`,
   )
 
-  // Path B: from the exact same r2 state, editor consults another referee.
   const setupB = runToEditorOnR2(false)
   if (!setupB.ready) {
-    const ms = setupB.app.read(ManuscriptData, "ms-101")!
+    const ms = readMs(setupB.app)!
     failures.push(`Path B setup failed at "${setupB.failedStep}".`)
     highlights.push(
       `Path B stopped after failed setup ("${setupB.failedStep}"): status=${ms.status}, revision=${ms.data.revision}, reports=${ms.data.reports.length}, responseLetters=${ms.data.responseLetters.length}, decisions=${ms.data.decisions.map((d) => d.outcome).join("->") || "none"}`,
@@ -697,9 +697,9 @@ export function runJournalCase(project: typeof journalProject = journalProject):
   }
   const pathB = setupB.app
   execStep(pathB, steps, failures, {
-    label: `Path B: Editor consults again on the same ${pathB.read(ManuscriptData, "ms-101")!.data.revision}`,
+    label: `Path B: Editor consults again on the same ${readMs(pathB)!.data.revision}`,
     itemId: "ms-101",
-    action: "consult",
+    operation: "consult",
     actor: "editor:lin",
     input: { letter: "Seeking second opinion on r2 evaluation." },
     expectOk: true,
@@ -708,7 +708,7 @@ export function runJournalCase(project: typeof journalProject = journalProject):
   execStep(pathB, steps, failures, {
     label: "Path B: Editor accept refused before new r2 referee report",
     itemId: "ms-101",
-    action: "accept",
+    operation: "accept",
     actor: "editor:lin",
     input: { letter: "Accepting too early" },
     expectOk: false,
@@ -717,7 +717,7 @@ export function runJournalCase(project: typeof journalProject = journalProject):
   execStep(pathB, steps, failures, {
     label: "Path B: Second referee submits favorable report on r2",
     itemId: "ms-101",
-    action: "report",
+    operation: "report",
     actor: "referee:chen",
     input: { recommendation: "favorable", summary: "Section 3 is solid." },
     expectOk: true,
@@ -726,22 +726,22 @@ export function runJournalCase(project: typeof journalProject = journalProject):
   execStep(pathB, steps, failures, {
     label: "Path B: Favorable referee cannot accept manuscript",
     itemId: "ms-101",
-    action: "accept",
+    operation: "accept",
     actor: "referee:chen",
     input: { letter: "I recommend accept." },
     expectOk: false,
   })
 
   execStep(pathB, steps, failures, {
-    label: `Path B: Editor accepts ${pathB.read(ManuscriptData, "ms-101")!.data.revision} after consultation`,
+    label: `Path B: Editor accepts ${readMs(pathB)!.data.revision} after consultation`,
     itemId: "ms-101",
-    action: "accept",
+    operation: "accept",
     actor: "editor:lin",
     input: { letter: "Accepted following favorable r2 consultation." },
     expectOk: true,
   })
 
-  const msB = pathB.read(ManuscriptData, "ms-101")!
+  const msB = readMs(pathB)!
   highlights.push(
     `Path B (consult on same ${msB.data.revision}): status=${msB.status}, reports=${msB.data.reports.length}, responseLetters=${msB.data.responseLetters.length}, decisions=${msB.data.decisions.map((d) => d.outcome).join("->")}`,
   )
@@ -769,7 +769,7 @@ export function runJournalCase(project: typeof journalProject = journalProject):
 }
 
 // ---------------------------------------------------------------------------
-// Case 3: Construction coordination
+// Case 3: Construction coordination (15 attempts, 6 refusals)
 // ---------------------------------------------------------------------------
 
 export function runConstructionCase(): CaseResult {
@@ -785,34 +785,33 @@ export function runConstructionCase(): CaseResult {
     officialAnswers: [],
   }
 
-  // Zero required disciplines: MEP-only designation succeeds on the current drawing.
-  const zeroApp = createProject({
-    rfi: requestForInformation({ specialists: constructionSpecialists }),
-  })
+  // Zero required disciplines variant.
+  const zeroApp = createProject(
+    requestForInformation({ specialists: constructionSpecialists }),
+  )
   zeroApp.create("rfi", "rfi-zero", emptyRfi)
-  zeroApp.run("rfi-zero", "reply", "specialist:mep", {
-    body: "Route duct 50mm lower.",
-  })
+  zeroApp.run("rfi-zero", "reply", "specialist:mep", { body: "Route duct 50mm lower." })
   const zeroDesignate = zeroApp.run("rfi-zero", "designate", "manager:pat", {
     replyId: "reply-1",
     note: "Zero required disciplines allows MEP-only designation.",
   })
   if (!zeroDesignate.ok) {
-    failures.push("Expected zero requiredReplies to allow designating reply-1 without a structural reply.")
+    failures.push(
+      "Expected zero requiredReplies to allow designating reply-1 without a structural reply.",
+    )
   }
 
-  // Several required disciplines: both structural and fire must reply on the current drawing.
-  const multiApp = createProject({
-    rfi: requestForInformation({
-      specialists: {
-        ...constructionSpecialists,
-        "specialist:fire": "fire",
-      },
+  // Multiple required disciplines variant.
+  const multiApp = createProject(
+    requestForInformation({
+      specialists: { ...constructionSpecialists, "specialist:fire": "fire" },
       requiredReplies: ["structural", "fire"],
     }),
-  })
+  )
   multiApp.create("rfi", "rfi-multi", emptyRfi)
-  multiApp.run("rfi-multi", "reply", "specialist:mep", { body: "Sleeve through fire-rated beam." })
+  multiApp.run("rfi-multi", "reply", "specialist:mep", {
+    body: "Sleeve through fire-rated beam.",
+  })
   const multiMissingBoth = multiApp.run("rfi-multi", "designate", "manager:pat", {
     replyId: "reply-1",
     note: "Missing structural and fire replies.",
@@ -822,66 +821,66 @@ export function runConstructionCase(): CaseResult {
     replyId: "reply-2",
     note: "Still missing fire reply.",
   })
-  multiApp.run("rfi-multi", "reply", "specialist:fire", { body: "Intumescent firestop collar required." })
+  multiApp.run("rfi-multi", "reply", "specialist:fire", {
+    body: "Intumescent firestop collar required.",
+  })
   const multiReady = multiApp.run("rfi-multi", "designate", "manager:pat", {
     replyId: "reply-3",
     note: "Install 12mm collar with intumescent firestop.",
   })
   if (multiMissingBoth.ok || multiMissingFire.ok || !multiReady.ok) {
-    failures.push("Expected multi-discipline RFI to wait for both structural and fire replies before designating.")
+    failures.push(
+      "Expected multi-discipline RFI to wait for both structural and fire replies before designating.",
+    )
   }
 
-  // Project policy from examples/construction/atelier.ts: requiredReplies: ["structural"].
   const app = createProject(constructionProject)
   app.create("rfi", "rfi-042", emptyRfi)
 
-  // Specialist MEP replies without passing discipline -> derived as "mep" from specialists mapping.
   const r1 = execStep(app, steps, failures, {
     label: "MEP specialist replies on rev-A (discipline derived from roster; RFI stays open)",
     itemId: "rfi-042",
-    action: "reply",
+    operation: "reply",
     actor: "specialist:mep",
     input: { body: "Need 200mm sleeve through beam B4." },
     expectOk: true,
   })
   if (r1.toStatus !== "open") failures.push(`Expected RFI to stay open after reply, got ${r1.toStatus}`)
 
-  // Refusal: MEP specialist cannot claim another discipline.
   const spoofReply = execStep(app, steps, failures, {
     label: "MEP specialist claims structural discipline on rev-A",
     itemId: "rfi-042",
-    action: "reply",
+    operation: "reply",
     actor: "specialist:mep",
     input: { discipline: "structural", body: "Attempting to sign off as structural." },
     expectOk: false,
   })
 
-  // Required-discipline policy refuses MEP-only designation!
   const mepOnlyDesignateRevA = execStep(app, steps, failures, {
     label: "Manager designates reply-1 on rev-A before structural reply",
     itemId: "rfi-042",
-    action: "designate",
+    operation: "designate",
     actor: "manager:pat",
     input: { replyId: "reply-1", note: "Trying to designate before structural check." },
     expectOk: false,
   })
 
-  // Structural specialist replies -> RFI still stays open, discipline derived as "structural".
   const r2 = execStep(app, steps, failures, {
     label: "Structural specialist replies on rev-A (discipline derived from roster; RFI stays open)",
     itemId: "rfi-042",
-    action: "reply",
+    operation: "reply",
     actor: "specialist:structural",
     input: { body: "Approved with 12mm collar plate." },
     expectOk: true,
   })
-  if (r2.toStatus !== "open") failures.push(`Expected RFI to stay open after second reply, got ${r2.toStatus}`)
+  if (r2.toStatus !== "open") {
+    failures.push(`Expected RFI to stay open after second reply, got ${r2.toStatus}`)
+  }
 
-  // Refusals: specialist cannot designate; manager cannot close before designating.
   execStep(app, steps, failures, {
     label: "Specialist cannot designate official reply",
     itemId: "rfi-042",
-    action: "designate",
+    operation: "designate",
     actor: "specialist:structural",
     input: { replyId: "reply-2", note: "Not a manager" },
     expectOk: false,
@@ -890,16 +889,15 @@ export function runConstructionCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Manager cannot close before designating official reply",
     itemId: "rfi-042",
-    action: "close",
+    operation: "close",
     actor: "manager:pat",
     expectOk: false,
   })
 
-  // Manager designates reply-2 and closes rev-A.
   execStep(app, steps, failures, {
     label: "Manager designates reply-2 on rev-A",
     itemId: "rfi-042",
-    action: "designate",
+    operation: "designate",
     actor: "manager:pat",
     input: { replyId: "reply-2", note: "Install 200mm sleeve with 12mm collar plate." },
     expectOk: true,
@@ -908,35 +906,32 @@ export function runConstructionCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Manager closes RFI for rev-A",
     itemId: "rfi-042",
-    action: "close",
+    operation: "close",
     actor: "manager:pat",
     expectOk: true,
   })
 
-  // Revised drawing rev-B reopens RFI while keeping rev-A official answer intact.
   execStep(app, steps, failures, {
     label: "Manager reopens RFI for revised drawing rev-B",
     itemId: "rfi-042",
-    action: "reopen",
+    operation: "reopen",
     actor: "manager:pat",
     input: { drawingRevision: "rev-B", reason: "Beam B4 shifted 150mm east in rev-B." },
     expectOk: true,
   })
 
-  // Cannot immediately close rev-B with cleared/historical rev-A designation.
   execStep(app, steps, failures, {
     label: "Close refused immediately after reopen for rev-B",
     itemId: "rfi-042",
-    action: "close",
+    operation: "close",
     actor: "manager:pat",
     expectOk: false,
   })
 
-  // On rev-B: MEP replies, designate still refused until structural replies, then close.
   execStep(app, steps, failures, {
     label: "MEP specialist replies on rev-B",
     itemId: "rfi-042",
-    action: "reply",
+    operation: "reply",
     actor: "specialist:mep",
     input: { body: "Updated sleeve center to match shifted beam." },
     expectOk: true,
@@ -945,7 +940,7 @@ export function runConstructionCase(): CaseResult {
   const mepOnlyDesignateRevB = execStep(app, steps, failures, {
     label: "Manager designates reply-3 on rev-B before structural reply",
     itemId: "rfi-042",
-    action: "designate",
+    operation: "designate",
     actor: "manager:pat",
     input: { replyId: "reply-3", note: "Missing structural check on rev-B" },
     expectOk: false,
@@ -954,7 +949,7 @@ export function runConstructionCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Structural specialist replies on rev-B",
     itemId: "rfi-042",
-    action: "reply",
+    operation: "reply",
     actor: "specialist:structural",
     input: { body: "Shifted sleeve approved with 15mm collar plate." },
     expectOk: true,
@@ -963,7 +958,7 @@ export function runConstructionCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Manager designates reply-4 on rev-B",
     itemId: "rfi-042",
-    action: "designate",
+    operation: "designate",
     actor: "manager:pat",
     input: { replyId: "reply-4", note: "Use 15mm collar plate per rev-B structural reply." },
     expectOk: true,
@@ -972,7 +967,7 @@ export function runConstructionCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Manager closes RFI for rev-B",
     itemId: "rfi-042",
-    action: "close",
+    operation: "close",
     actor: "manager:pat",
     expectOk: true,
   })
@@ -1010,7 +1005,7 @@ export function runConstructionCase(): CaseResult {
 }
 
 // ---------------------------------------------------------------------------
-// Case 4: Localization
+// Case 4: Localization (6 attempts, 1 refusal)
 // ---------------------------------------------------------------------------
 
 export function runLocalizationCase(): CaseResult {
@@ -1025,14 +1020,12 @@ export function runLocalizationCase(): CaseResult {
     text: "{count} items in cart",
     revision: 1,
   })
-
   app.create("translation", "tr-fr", {
     sourceId: "checkout-count",
     locale: "fr-FR",
     text: "{count} articles dans le panier",
     approvals: [],
   })
-
   app.create("translation", "tr-ja", {
     sourceId: "checkout-count",
     locale: "ja-JP",
@@ -1040,21 +1033,19 @@ export function runLocalizationCase(): CaseResult {
     approvals: [],
   })
 
-  // Refusal: wrong-locale reviewer cannot approve ja-JP.
   execStep(app, steps, failures, {
     label: "French reviewer refused on Japanese translation",
     itemId: "tr-ja",
-    action: "approve",
+    operation: "approve",
     actor: "reviewer:fr-FR",
     input: { note: "wrong locale" },
     expectOk: false,
   })
 
-  // Approve both locales.
   execStep(app, steps, failures, {
     label: "Approve fr-FR translation",
     itemId: "tr-fr",
-    action: "approve",
+    operation: "approve",
     actor: "reviewer:fr-FR",
     input: { note: "Initial French approval." },
     expectOk: true,
@@ -1063,17 +1054,16 @@ export function runLocalizationCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "Approve ja-JP translation",
     itemId: "tr-ja",
-    action: "approve",
+    operation: "approve",
     actor: "reviewer:ja-JP",
     input: { note: "Initial Japanese approval." },
     expectOk: true,
   })
 
-  // Local text edit on fr-FR: only tr-fr is written; ja-JP stays fresh!
   execStep(app, steps, failures, {
     label: "Local text edit on fr-FR (only tr-fr written)",
     itemId: "tr-fr",
-    action: "edit",
+    operation: "editTranslation",
     actor: "translator:claire",
     input: { text: "{count} articles dans votre panier" },
     expectOk: true,
@@ -1089,23 +1079,21 @@ export function runLocalizationCase(): CaseResult {
     failures.push(`Expected ja-JP to remain fresh after fr-FR local edit, got ${jaAfterLocal.state}`)
   }
 
-  // Re-approve fr-FR so both locales are fresh before shared source edit.
   execStep(app, steps, failures, {
     label: "Re-approve updated fr-FR translation",
     itemId: "tr-fr",
-    action: "approve",
+    operation: "approve",
     actor: "reviewer:fr-FR",
     input: { note: "Approved polite phrasing." },
     expectOk: true,
   })
 
-  // Shared source edit: ONLY `checkout-count` is written (zero cascading writes!).
   const frBeforeSource = app.get("tr-fr")
   const jaBeforeSource = app.get("tr-ja")
   execStep(app, steps, failures, {
     label: "Shared source edit (zero cascading writes to locales)",
     itemId: "checkout-count",
-    action: "edit",
+    operation: "editSource",
     actor: "writer:alex",
     input: { text: "{count} items ready for checkout" },
     expectOk: true,
@@ -1141,7 +1129,7 @@ export function runLocalizationCase(): CaseResult {
 }
 
 // ---------------------------------------------------------------------------
-// Case 5: Film production
+// Case 5: Film production (9 attempts, 4 refusals)
 // ---------------------------------------------------------------------------
 
 export function runFilmCase(): CaseResult {
@@ -1150,11 +1138,7 @@ export function runFilmCase(): CaseResult {
   const failures: string[] = []
 
   const app = createProject(filmProject)
-  app.create("shot", "shot-042", {
-    shotCode: "SH042",
-    takes: [],
-    selection: null,
-  })
+  app.create("shot", "shot-042", { shotCode: "SH042", takes: [], selection: null })
 
   for (const take of [
     { takeNumber: 1, mediaUri: "studio://shots/SH042/take-001.exr", mediaDigest: "sha-t1", qcStatus: "passed", notes: "Blocking pass" },
@@ -1165,18 +1149,17 @@ export function runFilmCase(): CaseResult {
     execStep(app, steps, failures, {
       label: `Artist submits take ${take.takeNumber}`,
       itemId: "shot-042",
-      action: "submitTake",
+      operation: "submitTake",
       actor: "artist:maya",
       input: take,
       expectOk: true,
     })
   }
 
-  // Refusal: duplicate take 3.
   execStep(app, steps, failures, {
     label: "Duplicate take 3 refused",
     itemId: "shot-042",
-    action: "submitTake",
+    operation: "submitTake",
     actor: "artist:maya",
     input: {
       takeNumber: 3,
@@ -1188,11 +1171,10 @@ export function runFilmCase(): CaseResult {
     expectOk: false,
   })
 
-  // Refusal: schema rejects non-positive take number (zero manual input decoding!).
   execStep(app, steps, failures, {
     label: "Non-positive take 0 refused by schema",
     itemId: "shot-042",
-    action: "submitTake",
+    operation: "submitTake",
     actor: "artist:maya",
     input: {
       takeNumber: 0,
@@ -1204,31 +1186,28 @@ export function runFilmCase(): CaseResult {
     expectOk: false,
   })
 
-  // Refusal: artist cannot select take.
   execStep(app, steps, failures, {
     label: "Artist cannot select take",
     itemId: "shot-042",
-    action: "select",
+    operation: "select",
     actor: "artist:maya",
     input: { takeNumber: 3, rationale: "Artist preference" },
     expectOk: false,
   })
 
-  // Refusal: nonexistent take 99.
   execStep(app, steps, failures, {
     label: "Nonexistent take 99 refused",
     itemId: "shot-042",
-    action: "select",
+    operation: "select",
     actor: "supervisor:kiran",
     input: { takeNumber: 99, rationale: "Does not exist" },
     expectOk: false,
   })
 
-  // Supervisor selects earlier take 3 while take 4 exists!
   execStep(app, steps, failures, {
     label: "Supervisor selects take 3 while take 4 exists",
     itemId: "shot-042",
-    action: "select",
+    operation: "select",
     actor: "supervisor:kiran",
     input: {
       takeNumber: 3,
@@ -1260,7 +1239,7 @@ export function runFilmCase(): CaseResult {
 
 // ---------------------------------------------------------------------------
 // Case 6: Parent/Children, Dependency Cycles vs Reopen Loops,
-//         Requirement Recheck, and Frozen Read-Reference Protection
+//         Requirement Recheck, Read Isolation & Operationless Core (31 attempts, 9 refusals)
 // ---------------------------------------------------------------------------
 
 export function runCoordinationAndSafetyCase(): CaseResult {
@@ -1268,8 +1247,11 @@ export function runCoordinationAndSafetyCase(): CaseResult {
   const highlights: string[] = []
   const failures: string[] = []
 
-  // 6A. Parent waiting on unfinished children, closed in order.
-  const app = createProject({ code: engineering })
+  const engProject: Project = {
+    workflows: { code: engineering },
+    operations: engineeringOperations,
+  }
+
   const baseCode = {
     parentId: null,
     blockedBy: [] as string[],
@@ -1280,6 +1262,28 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     outcome: null,
   }
 
+  // Direct operationless core verification (zero operations installed).
+  const coreOnlyApp = createProject({ workflows: { code: engineering } })
+  coreOnlyApp.create("code", "direct-1", { ...baseCode, title: "Direct API item" })
+  const directStart = coreOnlyApp.transition("direct-1", engineering.states.building, "agent:dev", {
+    implementer: "agent:dev",
+  })
+  const directUpdate = coreOnlyApp.update("direct-1", "agent:dev", {
+    checks: [{ name: "unit", passed: true }],
+  })
+  const directBypass = coreOnlyApp.update("direct-1", "agent:dev", {
+    reviewer: "agent:dev",
+  })
+  if (!directStart.ok || !directUpdate.ok || directBypass.ok) {
+    failures.push("Operationless core direct transition/update/bypass-guard check failed.")
+  } else {
+    highlights.push(
+      "Operationless core verified: direct transition(building, patch) + update(checks) succeeded; direct reviewer tamper refused.",
+    )
+  }
+
+  // 6A. Parent waiting on unfinished children, closed in order.
+  const app = createProject(engProject)
   app.create("code", "release-parent", { ...baseCode, title: "Release v1.0 umbrella" })
   app.create("code", "child-a", { ...baseCode, title: "Migrate schema", parentId: "release-parent" })
   app.create("code", "child-b", {
@@ -1289,15 +1293,14 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     blockedBy: ["child-a"],
   })
 
-  // Move parent to approved; completing it must fail while children are unfinished.
-  execStep(app, steps, failures, { label: "Start release-parent", itemId: "release-parent", action: "start", actor: "agent:lead", expectOk: true })
-  execStep(app, steps, failures, { label: "Submit release-parent", itemId: "release-parent", action: "submit", actor: "agent:lead", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
-  execStep(app, steps, failures, { label: "Approve release-parent", itemId: "release-parent", action: "approve", actor: "reviewer:ada", input: { note: "Release checklist ready." }, expectOk: true })
+  execStep(app, steps, failures, { label: "Start release-parent", itemId: "release-parent", operation: "start", actor: "agent:lead", expectOk: true })
+  execStep(app, steps, failures, { label: "Submit release-parent", itemId: "release-parent", operation: "submit", actor: "agent:lead", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
+  execStep(app, steps, failures, { label: "Approve release-parent", itemId: "release-parent", operation: "approve", actor: "reviewer:ada", input: { note: "Release checklist ready." }, expectOk: true })
 
   execStep(app, steps, failures, {
     label: "Parent complete refused while child-a and child-b are unfinished",
     itemId: "release-parent",
-    action: "complete",
+    operation: "complete",
     actor: "agent:lead",
     input: { outcome: "released" },
     expectOk: false,
@@ -1306,47 +1309,45 @@ export function runCoordinationAndSafetyCase(): CaseResult {
   execStep(app, steps, failures, {
     label: "child-b start refused while blocker child-a is unfinished",
     itemId: "child-b",
-    action: "start",
+    operation: "start",
     actor: "agent:dev",
     expectOk: false,
   })
 
-  // Complete child-a, then child-b, then test recheck-on-execution before closing release-parent!
   for (const childId of ["child-a", "child-b"]) {
-    execStep(app, steps, failures, { label: `Start ${childId}`, itemId: childId, action: "start", actor: "agent:dev", expectOk: true })
-    execStep(app, steps, failures, { label: `Submit ${childId}`, itemId: childId, action: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
-    execStep(app, steps, failures, { label: `Approve ${childId}`, itemId: childId, action: "approve", actor: "reviewer:ada", input: { note: "Looks good." }, expectOk: true })
-    execStep(app, steps, failures, { label: `Complete ${childId}`, itemId: childId, action: "complete", actor: "agent:dev", input: { outcome: `${childId}-done` }, expectOk: true })
+    execStep(app, steps, failures, { label: `Start ${childId}`, itemId: childId, operation: "start", actor: "agent:dev", expectOk: true })
+    execStep(app, steps, failures, { label: `Submit ${childId}`, itemId: childId, operation: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
+    execStep(app, steps, failures, { label: `Approve ${childId}`, itemId: childId, operation: "approve", actor: "reviewer:ada", input: { note: "Looks good." }, expectOk: true })
+    execStep(app, steps, failures, { label: `Complete ${childId}`, itemId: childId, operation: "complete", actor: "agent:dev", input: { outcome: `${childId}-done` }, expectOk: true })
   }
 
-  // Recheck-on-execution demonstration:
-  // 1) Discovery says release-parent `complete` is now allowed (only needs input)!
-  const beforeLateChild = app.available("release-parent", "agent:lead").find((a) => a.action === "complete")
+  const beforeLateChild = app
+    .available("release-parent", "agent:lead")
+    ?.transitions.find((t) => t.to === "done")
   if (!beforeLateChild?.allowed) {
-    failures.push("Expected release-parent complete to be allowed once child-a and child-b completed.")
+    failures.push("Expected release-parent approved -> done to be allowed once child-a and child-b completed.")
   }
-  // 2) Before executing `complete`, a new unfinished child arrives!
   app.create("code", "child-late", { ...baseCode, title: "Late hotfix", parentId: "release-parent" })
-  // 3) Executing `complete` MUST recheck requirements live and refuse!
   execStep(app, steps, failures, {
     label: "Recheck on execution refuses release-parent complete after child-late arrives",
     itemId: "release-parent",
-    action: "complete",
+    operation: "complete",
     actor: "agent:lead",
     input: { outcome: "released" },
     expectOk: false,
   })
-  // Complete child-late, then close release-parent cleanly.
-  execStep(app, steps, failures, { label: "Start child-late", itemId: "child-late", action: "start", actor: "agent:dev", expectOk: true })
-  execStep(app, steps, failures, { label: "Submit child-late", itemId: "child-late", action: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
-  execStep(app, steps, failures, { label: "Approve child-late", itemId: "child-late", action: "approve", actor: "reviewer:ada", input: { note: "Hotfix verified." }, expectOk: true })
-  execStep(app, steps, failures, { label: "Complete child-late", itemId: "child-late", action: "complete", actor: "agent:dev", input: { outcome: "hotfix-done" }, expectOk: true })
-  execStep(app, steps, failures, { label: "Complete release-parent after all children finish", itemId: "release-parent", action: "complete", actor: "agent:lead", input: { outcome: "released-v1" }, expectOk: true })
+  execStep(app, steps, failures, { label: "Start child-late", itemId: "child-late", operation: "start", actor: "agent:dev", expectOk: true })
+  execStep(app, steps, failures, { label: "Submit child-late", itemId: "child-late", operation: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
+  execStep(app, steps, failures, { label: "Approve child-late", itemId: "child-late", operation: "approve", actor: "reviewer:ada", input: { note: "Hotfix verified." }, expectOk: true })
+  execStep(app, steps, failures, { label: "Complete child-late", itemId: "child-late", operation: "complete", actor: "agent:dev", input: { outcome: "hotfix-done" }, expectOk: true })
+  execStep(app, steps, failures, { label: "Complete release-parent after all children finish", itemId: "release-parent", operation: "complete", actor: "agent:lead", input: { outcome: "released-v1" }, expectOk: true })
 
-  highlights.push("Parent/children closed in order: child-a -> child-b -> child-late -> release-parent (recheck caught late child on execution).")
+  highlights.push(
+    "Parent/children closed in order: child-a -> child-b -> child-late -> release-parent (recheck caught late child on execution).",
+  )
 
   // 6B. Missing explicit dependency holds up both start and completion in discovery and execution.
-  const missingApp = createProject({ code: engineering })
+  const missingApp = createProject(engProject)
   missingApp.create("code", "blocked-start", {
     ...baseCode,
     title: "Open item with missing blocker",
@@ -1367,17 +1368,19 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     "approved",
   )
 
-  const startAvailMissing = missingApp.available("blocked-start", "agent:dev").find((t) => t.action === "start")
+  const startAvailMissing = missingApp
+    .available("blocked-start", "agent:dev")
+    ?.transitions.find((t) => t.to === "building")
   const completeAvailMissing = missingApp
     .available("blocked-complete", "agent:dev")
-    .find((t) => t.action === "complete")
+    ?.transitions.find((t) => t.to === "done")
   if (
     startAvailMissing?.allowed !== false ||
     startAvailMissing.failedConditions[0]?.kind !== "requires" ||
     !startAvailMissing.failedConditions[0]?.evidence.workGets?.some((g) => g.id === "ghost-dep" && !g.found) ||
     !startAvailMissing.dependencies?.missing.includes("ghost-dep")
   ) {
-    failures.push("Expected discovery to block start on blocked-start with failed requires rule and missing ghost-dep evidence.")
+    failures.push("Expected discovery to block open -> building on blocked-start with missing ghost-dep evidence.")
   }
   if (
     completeAvailMissing?.allowed !== false ||
@@ -1385,20 +1388,20 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     !completeAvailMissing.failedConditions[0]?.evidence.workGets?.some((g) => g.id === "ghost-dep" && !g.found) ||
     !completeAvailMissing.dependencies?.missing.includes("ghost-dep")
   ) {
-    failures.push("Expected discovery to block complete on blocked-complete with failed requires rule and missing ghost-dep evidence.")
+    failures.push("Expected discovery to block approved -> done on blocked-complete with missing ghost-dep evidence.")
   }
 
   const missingStartOutcome = execStep(missingApp, steps, failures, {
     label: "Start refused for missing explicit dependency ghost-dep",
     itemId: "blocked-start",
-    action: "start",
+    operation: "start",
     actor: "agent:dev",
     expectOk: false,
   })
   const missingCompleteOutcome = execStep(missingApp, steps, failures, {
     label: "Complete refused for approved item with passing checks and missing dependency ghost-dep",
     itemId: "blocked-complete",
-    action: "complete",
+    operation: "complete",
     actor: "agent:dev",
     input: { outcome: "should-not-complete" },
     expectOk: false,
@@ -1407,13 +1410,13 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     missingStartOutcome.failedConditions[0]?.kind !== "requires" ||
     !missingStartOutcome.failedConditions[0]?.evidence.workGets?.some((g) => g.id === "ghost-dep" && !g.found)
   ) {
-    failures.push("Expected blocked-start start refusal to report failed requires and missing ghost-dep evidence.")
+    failures.push("Expected blocked-start refusal to report failed requires and missing ghost-dep evidence.")
   }
   if (
     missingCompleteOutcome.failedConditions[0]?.kind !== "requires" ||
     !missingCompleteOutcome.failedConditions[0]?.evidence.workGets?.some((g) => g.id === "ghost-dep" && !g.found)
   ) {
-    failures.push("Expected blocked-complete complete refusal to report failed requires and missing ghost-dep evidence.")
+    failures.push("Expected blocked-complete refusal to report failed requires and missing ghost-dep evidence.")
   }
 
   const missingDepQueryStart = unfinishedDependencies({
@@ -1439,7 +1442,6 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     )
   }
 
-  // Resolve the missing dependency: create ghost-dep (still unfinished), then complete it.
   missingApp.create("code", "ghost-dep", { ...baseCode, title: "Previously missing prerequisite" })
   const stillHeldReport = missingApp.findDependencyCycles()
   if (Object.keys(stillHeldReport.missingDependencies).length !== 0) {
@@ -1448,36 +1450,38 @@ export function runCoordinationAndSafetyCase(): CaseResult {
   execStep(missingApp, steps, failures, {
     label: "Complete still refused while newly created ghost-dep is open",
     itemId: "blocked-complete",
-    action: "complete",
+    operation: "complete",
     actor: "agent:dev",
     input: { outcome: "still-waiting" },
     expectOk: false,
   })
 
-  execStep(missingApp, steps, failures, { label: "Start ghost-dep", itemId: "ghost-dep", action: "start", actor: "agent:dev", expectOk: true })
-  execStep(missingApp, steps, failures, { label: "Submit ghost-dep", itemId: "ghost-dep", action: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
-  execStep(missingApp, steps, failures, { label: "Approve ghost-dep", itemId: "ghost-dep", action: "approve", actor: "reviewer:ada", input: { note: "Verified prerequisite." }, expectOk: true })
-  execStep(missingApp, steps, failures, { label: "Complete ghost-dep", itemId: "ghost-dep", action: "complete", actor: "agent:dev", input: { outcome: "ghost-dep-done" }, expectOk: true })
+  execStep(missingApp, steps, failures, { label: "Start ghost-dep", itemId: "ghost-dep", operation: "start", actor: "agent:dev", expectOk: true })
+  execStep(missingApp, steps, failures, { label: "Submit ghost-dep", itemId: "ghost-dep", operation: "submit", actor: "agent:dev", input: { checks: [{ name: "ci", passed: true }] }, expectOk: true })
+  execStep(missingApp, steps, failures, { label: "Approve ghost-dep", itemId: "ghost-dep", operation: "approve", actor: "reviewer:ada", input: { note: "Verified prerequisite." }, expectOk: true })
+  execStep(missingApp, steps, failures, { label: "Complete ghost-dep", itemId: "ghost-dep", operation: "complete", actor: "agent:dev", input: { outcome: "ghost-dep-done" }, expectOk: true })
 
-  const startAvailResolved = missingApp.available("blocked-start", "agent:dev").find((t) => t.action === "start")
+  const startAvailResolved = missingApp
+    .available("blocked-start", "agent:dev")
+    ?.transitions.find((t) => t.to === "building")
   const completeAvailResolved = missingApp
     .available("blocked-complete", "agent:dev")
-    .find((t) => t.action === "complete")
+    ?.transitions.find((t) => t.to === "done")
   if (!startAvailResolved?.allowed || !completeAvailResolved?.allowed) {
-    failures.push("Expected discovery to allow start and complete after ghost-dep finished.")
+    failures.push("Expected discovery to allow start and complete transitions after ghost-dep finished.")
   }
 
   execStep(missingApp, steps, failures, {
     label: "Start blocked-start succeeds once ghost-dep is resolved",
     itemId: "blocked-start",
-    action: "start",
+    operation: "start",
     actor: "agent:dev",
     expectOk: true,
   })
   execStep(missingApp, steps, failures, {
     label: "Complete blocked-complete succeeds once ghost-dep is resolved",
     itemId: "blocked-complete",
-    action: "complete",
+    operation: "complete",
     actor: "agent:dev",
     input: { outcome: "completed-after-ghost-dep" },
     expectOk: true,
@@ -1496,7 +1500,7 @@ export function runCoordinationAndSafetyCase(): CaseResult {
   )
 
   // 6C. Mandatory dependency cycle vs ordinary reopen loop.
-  const cycleApp = createProject({ code: engineering })
+  const cycleApp = createProject(engProject)
   cycleApp.create("code", "cyc-a", { ...baseCode, title: "Cycle A", blockedBy: ["cyc-b"] })
   cycleApp.create("code", "cyc-b", { ...baseCode, title: "Cycle B", blockedBy: ["cyc-c"] })
   cycleApp.create("code", "cyc-c", { ...baseCode, title: "Cycle C", blockedBy: ["cyc-a"] })
@@ -1506,20 +1510,20 @@ export function runCoordinationAndSafetyCase(): CaseResult {
   execStep(cycleApp, steps, failures, {
     label: "Cycle member cyc-a cannot start",
     itemId: "cyc-a",
-    action: "start",
+    operation: "start",
     actor: "agent:dev",
     expectOk: false,
   })
   execStep(cycleApp, steps, failures, {
     label: "Downstream item downstream-d blocked by cycle",
     itemId: "downstream-d",
-    action: "start",
+    operation: "start",
     actor: "agent:dev",
     expectOk: false,
   })
 
-  const rfiLoops: StatusLoopReport = analyzeStatusLoops(constructionProject.rfi)
-  const journalLoops: StatusLoopReport = analyzeStatusLoops(journalProject.manuscript)
+  const rfiLoops: StatusLoopReport = analyzeStatusLoops(constructionProject.workflows.rfi)
+  const journalLoops: StatusLoopReport = analyzeStatusLoops(journalProject.workflows.manuscript)
   const rfiLiveApp = createProject(constructionProject)
   rfiLiveApp.create("rfi", "rfi-loop-check", {
     title: "Loop check",
@@ -1548,40 +1552,29 @@ export function runCoordinationAndSafetyCase(): CaseResult {
   }
 
   // 6D. Write attempt through a read reference MUST be blocked and leave other items untouched.
-  const rogueProject = {
-    code: extendWorkflow(engineering, {
-      actions: {
-        tamperOther: {
-          description: "Test-only action attempting to mutate another item via work.read.",
-        },
-      },
-      add: ({ states, roles, actions, transitions }) =>
-        transitions([
-          {
-            from: states.open,
-            on: actions.tamperOther,
-            to: states.open,
-            by: roles.agent,
-            apply: ({ item, work }) => {
-              const other = work.read(CodeData, "victim")
-              if (other) {
-                // Deliberate illegal write through a read reference!
-                ;(other.data as { title: string }).title = "TAMPERED"
-              }
-              return item.data
-            },
-          },
-        ]),
-    }),
-  }
-  const guardApp = createProject(rogueProject)
+  const tamperOther = operation({
+    description: "Test-only operation attempting to mutate another item via work.read.",
+    state: engineering.states.open,
+    by: engineering.roles.agent,
+    run: ({ item, actor, work }) => {
+      const other = work.read(CodeData, "victim")
+      if (other) {
+        ;(other.data as { title: string }).title = "TAMPERED"
+      }
+      return item.transition(engineering.states.building, { implementer: actor })
+    },
+  })
+  const guardApp = createProject({
+    workflows: { code: engineering },
+    operations: { ...engineeringOperations, tamperOther },
+  })
   guardApp.create("code", "victim", { ...baseCode, title: "Untouchable peer item" })
   guardApp.create("code", "attacker", { ...baseCode, title: "Calls tamperOther" })
 
   const tamperOutcome = execStep(guardApp, steps, failures, {
     label: "Write attempt through read reference blocked",
     itemId: "attacker",
-    action: "tamperOther",
+    operation: "tamperOther",
     actor: "agent:dev",
     expectOk: false,
   })
@@ -1604,7 +1597,7 @@ export function runCoordinationAndSafetyCase(): CaseResult {
 }
 
 // ---------------------------------------------------------------------------
-// Case 7: Ordered Batch of Individual Transitions & Partial Success
+// Case 7: Ordered Batch of Individual Operations & Partial Success (12 attempts, 4 refusals)
 // ---------------------------------------------------------------------------
 
 export function runOrderedBatchCase(): CaseResult {
@@ -1612,7 +1605,10 @@ export function runOrderedBatchCase(): CaseResult {
   const highlights: string[] = []
   const failures: string[] = []
 
-  const app = createProject({ code: engineering })
+  const app = createProject({
+    workflows: { code: engineering },
+    operations: engineeringOperations,
+  })
   const approvedCode = {
     parentId: null as string | null,
     blockedBy: [] as string[],
@@ -1623,7 +1619,6 @@ export function runOrderedBatchCase(): CaseResult {
     outcome: null as string | null,
   }
 
-  // Unrelated item that must stay untouched across every batch.
   app.create("code", "unrelated-99", {
     title: "Unrelated docs cleanup",
     parentId: null,
@@ -1636,7 +1631,6 @@ export function runOrderedBatchCase(): CaseResult {
   })
   const unrelatedBefore = app.get("unrelated-99")
 
-  // 7A. A bug and its related issue finishing together in one ordered batch.
   app.create("code", "bug-41", { ...approvedCode, title: "Fix parser crash on empty input" }, "approved")
   app.create(
     "code",
@@ -1645,23 +1639,25 @@ export function runOrderedBatchCase(): CaseResult {
     "approved",
   )
 
-  const issue41BeforeBatch = app.available("issue-41", "agent:dev").find((t) => t.action === "complete")
+  const issue41BeforeBatch = app
+    .available("issue-41", "agent:dev")
+    ?.transitions.find((t) => t.to === "done")
   if (issue41BeforeBatch?.allowed !== false) {
-    failures.push("Expected issue-41 complete to be blocked by bug-41 before the batch.")
+    failures.push("Expected issue-41 approved -> done to be blocked by bug-41 before the batch.")
   }
 
   const pairOutcomes = execBatch(app, steps, failures, "agent:dev", [
     {
       label: "Batch 1 [1/2]: complete bug-41",
       itemId: "bug-41",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "parser-null-guard-landed" },
       expectOk: true,
     },
     {
       label: "Batch 1 [2/2]: complete related issue-41 after live recheck sees bug-41 done",
       itemId: "issue-41",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "customer-report-closed-with-bug-41" },
       expectOk: true,
     },
@@ -1672,7 +1668,6 @@ export function runOrderedBatchCase(): CaseResult {
     `Bug + related issue batch: ${pairOutcomes.map((o) => `${o.itemId}=${o.ok ? o.toStatus : "refused"}`).join(", ")}`,
   )
 
-  // 7B. Children followed by their epic in one batch, with a blocked child between two successful siblings.
   app.create("code", "epic-10", { ...approvedCode, title: "Checkout v2 epic" }, "approved")
   app.create("code", "blocker-10b", { ...approvedCode, title: "Payments webhook secret rotation" }, "approved")
   app.create("code", "task-10a", { ...approvedCode, title: "Cart totals", parentId: "epic-10" }, "approved")
@@ -1693,28 +1688,28 @@ export function runOrderedBatchCase(): CaseResult {
     {
       label: "Batch 2 [1/4]: complete first sibling task-10a",
       itemId: "task-10a",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "cart-totals-done" },
       expectOk: true,
     },
     {
       label: "Batch 2 [2/4]: blocked middle sibling task-10b refused (continues batch)",
       itemId: "task-10b",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "webhook-retry-done" },
       expectOk: false,
     },
     {
       label: "Batch 2 [3/4]: complete third sibling task-10c after refusal",
       itemId: "task-10c",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "receipt-template-done" },
       expectOk: true,
     },
     {
       label: "Batch 2 [4/4]: epic-10 refused naming only remaining blocked child task-10b",
       itemId: "epic-10",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "checkout-v2-shipped" },
       expectOk: false,
     },
@@ -1749,27 +1744,26 @@ export function runOrderedBatchCase(): CaseResult {
     `Partial-success epic batch: ${epicBatchOutcomes.map((o) => `${o.itemId}=${o.ok ? o.toStatus : "refused"}`).join(", ")} (epic unfinished dependencies: [${epicOutcome?.dependencies?.unfinished.join(", ") ?? ""}])`,
   )
 
-  // 7C. Follow-up batch finishes ONLY the outstanding work; original successes and unrelated items stay unchanged.
   const logCountBeforeFollowUp = app.log.length
   const followUpOutcomes = execBatch(app, steps, failures, "agent:dev", [
     {
       label: "Batch 3 [1/3]: complete blocker-10b",
       itemId: "blocker-10b",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "webhook-secret-rotated" },
       expectOk: true,
     },
     {
       label: "Batch 3 [2/3]: complete previously blocked task-10b",
       itemId: "task-10b",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "webhook-retry-done" },
       expectOk: true,
     },
     {
       label: "Batch 3 [3/3]: complete epic-10 now that all children are done",
       itemId: "epic-10",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "checkout-v2-shipped" },
       expectOk: true,
     },
@@ -1796,7 +1790,6 @@ export function runOrderedBatchCase(): CaseResult {
     `Follow-up batch finished only outstanding work: ${followUpOutcomes.map((o) => `${o.itemId}=${o.toStatus}`).join(", ")} (task-10a, task-10c, bug-41, issue-41, unrelated-99 unchanged)`,
   )
 
-  // 7D. Batch reuses input schema and authority checks in order and continues after refusals.
   app.create(
     "code",
     "review-guard",
@@ -1819,21 +1812,21 @@ export function runOrderedBatchCase(): CaseResult {
     {
       label: "Batch 4 [1/3]: non-reviewer approve refused by authority check (continues batch)",
       itemId: "review-guard",
-      action: "approve",
+      operation: "approve",
       input: { note: "unauthorized" },
       expectOk: false,
     },
     {
       label: "Batch 4 [2/3]: blank outcome refused by input schema (continues batch)",
       itemId: "input-guard",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "   " },
       expectOk: false,
     },
     {
       label: "Batch 4 [3/3]: valid item still completes after authority and input refusals",
       itemId: "after-refusals",
-      action: "complete",
+      operation: "complete",
       input: { outcome: "completed-after-refusals" },
       expectOk: true,
     },
@@ -1873,7 +1866,8 @@ export const TRIAL_LIMITS: readonly string[] = [
   "No live external integrations: no real GitHub/CI checks, no Kiln ADE 3D viewport/SQLite store, and no studio media servers.",
   "Unauthenticated local actor strings (e.g. 'editor:lin', 'design-owner:sumeet'): cannot prove human identity or stop a local agent from passing another actor string (same limit as atelier-kmb9).",
   "Single-process sequential execution: concurrent stale-write races across worktrees/HTTP clients and draft preservation are outside this in-memory API trial (exercised separately in atelier-ygil).",
-  "Source provenance requires readable on-disk TypeScript files parsed by the TypeScript 7 async API; dynamically constructed functions (e.g. new Function, eval, or untracked runtime spreads without defineRule) explicitly report unsupported source provenance.",
+  "Runtime predicate text uses Function.prototype.toString.call on original functions plus explicit defineRule bound arguments; exact TypeScript file/line/column spans and automatic cross-file helper tracing were intentionally dropped, and native, bound, or proxied callables are marked unavailable.",
+  "Discovery never invokes operation.run, so preconditions that live only on the underlying workflow transition or update rule surface under transitions/updates during inspection and on the operation outcome when executed.",
   "No production CLI, Desk UI integration, v3 record migration, or measurement of production maintenance cost.",
 ]
 
@@ -1894,7 +1888,7 @@ export function runAll(): TrialReport {
 
 function formatReport(report: TrialReport): string {
   const lines: string[] = []
-  lines.push("=== Atelier API Trial (atelier-ewfq): Typed Inspectable Transition Tables ===")
+  lines.push("=== Atelier API Trial (atelier-ewfq / atelier-yzrp): Separate Workflows & Operations ===")
   lines.push(
     `Typecheck (${report.typecheck.command}): ${report.typecheck.ok ? "PASS" : "FAIL"}${report.typecheck.diagnostics ? `\n${report.typecheck.diagnostics}` : ""}`,
   )
@@ -1906,26 +1900,23 @@ function formatReport(report: TrialReport): string {
       const statusMove =
         s.fromStatus === s.toStatus ? `${s.fromStatus ?? "none"}` : `${s.fromStatus} -> ${s.toStatus}`
       const tag = s.ok ? "OK " : "REFUSED"
+      const modeTag = s.writeMode ? ` (${s.writeMode})` : ""
       const match = s.ok === s.expectedOk ? "" : ` [UNEXPECTED: expected ${s.expectedOk ? "OK" : "REFUSED"}]`
       const failText = s.failedConditions.length > 0 ? ` | failed: ${formatFailureShort(s.failedConditions)}` : ""
-      lines.push(`  [${tag}] (${s.actor}) ${s.itemId}.${s.action} [${statusMove}] — ${s.label}${failText}${match}`)
+      lines.push(`  [${tag}] (${s.actor}) ${s.itemId}.${s.operation}${modeTag} [${statusMove}] — ${s.label}${failText}${match}`)
     }
-    for (const h of c.highlights) {
-      lines.push(`  * ${h}`)
-    }
-    for (const f of c.failures) {
-      lines.push(`  ! FAILURE: ${f}`)
-    }
+    for (const h of c.highlights) lines.push(`  * ${h}`)
+    for (const f of c.failures) lines.push(`  ! FAILURE: ${f}`)
   }
 
   lines.push("")
   lines.push("--- Trial Limits ---")
-  for (const lim of report.limits) {
-    lines.push(`  - ${lim}`)
-  }
+  for (const lim of report.limits) lines.push(`  - ${lim}`)
 
   lines.push("")
-  lines.push(`Overall: ${report.passed ? "PASS" : "FAIL"} (${report.cases.filter((c) => c.passed).length}/${report.cases.length} cases passed)`)
+  lines.push(
+    `Overall: ${report.passed ? "PASS" : "FAIL"} (${report.cases.filter((c) => c.passed).length}/${report.cases.length} cases passed)`,
+  )
   return lines.join("\n")
 }
 

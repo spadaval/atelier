@@ -1,4 +1,5 @@
-// Focused domain tests for Kiln, Localization, and Construction revision/role accuracy.
+// Focused domain tests for Kiln, Localization, Construction, Journal, and Film accuracy
+// and direct-caller bypass resistance.
 import { describe, expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
@@ -7,6 +8,8 @@ import constructionProject, {
   RfiData,
   specialists,
 } from "./examples/construction/atelier.ts"
+import filmProject, { ShotData } from "./examples/film/atelier.ts"
+import journalProject, { ManuscriptData } from "./examples/journal/atelier.ts"
 import kilnProject from "./examples/kiln/atelier.ts"
 import {
   assessQuestionFitness,
@@ -30,7 +33,7 @@ function projectSources(projectDir: string): readonly string[] {
     .map((name) => readFileSync(join(dir, name), "utf8"))
 }
 
-describe("Kiln revision identity and fitness", () => {
+describe("Kiln revision identity, fitness, and direct-write protection", () => {
   test("detects staleness across delimiter-shifted (blueprint, tool, kit) tuples and preserves unknown state", () => {
     const app = createProject(kilnProject)
 
@@ -54,7 +57,6 @@ describe("Kiln revision identity and fitness", () => {
       judgments: [],
     })
 
-    // Accept tracked ship with (blueprint, tool, kit) = ("bp:a", "b", "mk").
     const acceptV1 = app.run("lance", "acceptRevision", "shipwright:ada", {
       blueprintDigest: "bp:a",
       toolDigest: "b",
@@ -68,20 +70,20 @@ describe("Kiln revision identity and fitness", () => {
       },
     })
     expect(acceptV1.ok).toBe(true)
+    expect(acceptV1.writeMode).toBe("transition")
 
-    // Decide against ("bp:a", "b", "mk").
     const decided = app.run("q-1", "decide", "design-owner:sumeet", {
       answer: "approve-split-loop",
       rationale: "Validated against bp:a with tool b.",
     })
     expect(decided.ok).toBe(true)
+    expect(decided.writeMode).toBe("transition")
 
     const qBefore = app.read(DesignQuestionData, "q-1")!
     const fitV1 = assessQuestionFitness(qBefore, app.view())
     expect(fitV1.state).toBe("fresh")
     const revV1 = shipRevision(app.read(ShipData, "lance")!.data)
 
-    // Accept ("bp", "a:b", "mk") with corresponding passing evidence.
     const acceptV2 = app.run("lance", "acceptRevision", "shipwright:ada", {
       blueprintDigest: "bp",
       toolDigest: "a:b",
@@ -95,11 +97,11 @@ describe("Kiln revision identity and fitness", () => {
       },
     })
     expect(acceptV2.ok).toBe(true)
+    expect(acceptV2.writeMode).toBe("update")
 
     const revV2 = shipRevision(app.read(ShipData, "lance")!.data)
     expect(revV2).not.toBe(revV1)
 
-    // Original decision must stay readable and unrewritten, while fitness becomes stale.
     const qAfter = app.read(DesignQuestionData, "q-1")!
     expect(qAfter).toEqual(qBefore)
     expect(qAfter.data.judgments).toHaveLength(1)
@@ -120,13 +122,12 @@ describe("Kiln revision identity and fitness", () => {
     expect(fitV2.reason).toContain("blueprint")
     expect(fitV2.reason).toContain("tool")
 
-    // Re-decide on V2, then drop maker-kit evidence -> unknown state must remain intact.
-    expect(
-      app.run("q-1", "decide", "design-owner:sumeet", {
-        answer: "approve-split-loop-v2",
-        rationale: "Re-verified on bp + a:b.",
-      }).ok,
-    ).toBe(true)
+    const redecided = app.run("q-1", "decide", "design-owner:sumeet", {
+      answer: "approve-split-loop-v2",
+      rationale: "Re-verified on bp + a:b.",
+    })
+    expect(redecided.ok).toBe(true)
+    expect(redecided.writeMode).toBe("update")
     expect(assessQuestionFitness(app.read(DesignQuestionData, "q-1")!, app.view()).state).toBe("fresh")
 
     expect(
@@ -138,7 +139,6 @@ describe("Kiln revision identity and fitness", () => {
     ).toBe(true)
     expect(assessQuestionFitness(app.read(DesignQuestionData, "q-1")!, app.view()).state).toBe("unknown")
 
-    // Missing maker-kit digest even when tracksMakerKit=true also stays unknown.
     expect(
       app.run("lance", "editMakerKit", "shipwright:ada", {
         makerKitDigest: "mk-v3",
@@ -170,7 +170,6 @@ describe("Kiln revision identity and fitness", () => {
       "accepted",
     )
     const currentRev = shipRevision(app.read(ShipData, "lance")!.data)
-    // Even if shipRevision label matches currentRev, structured fields still decide freshness.
     app.create(
       "designQuestion",
       "q-label",
@@ -197,9 +196,26 @@ describe("Kiln revision identity and fitness", () => {
     const fit = assessQuestionFitness(app.read(DesignQuestionData, "q-label")!, app.view())
     expect(fit.state).toBe("stale")
   })
+
+  test("direct transition cannot land a delivery with suitePassed=false or erase design judgments", () => {
+    const app = createProject({ workflows: kilnProject.workflows })
+    app.create("delivery", "del-1", {
+      title: "Shared pipeline",
+      workIds: [],
+      suitePassed: false,
+      landedRevision: null,
+    })
+    const badLand = app.transition("del-1", kilnProject.workflows.delivery.states.landed, "shipwright:ada", {
+      suitePassed: false,
+      landedRevision: "rev-1",
+    })
+    expect(badLand.ok).toBe(false)
+    expect(badLand.failedConditions[0]?.kind).toBe("invariant")
+    expect(app.get("del-1")?.status).toBe("open")
+  })
 })
 
-describe("Localization freshness with embedded null characters", () => {
+describe("Localization freshness with embedded null characters and direct-write protection", () => {
   test('approving ("a\\0b", "c") then editing to ("a", "b\\0c") reports stale and identifies both changed fields', () => {
     const app = createProject(localizationProject)
     app.create("source", "src-null", {
@@ -218,15 +234,15 @@ describe("Localization freshness with embedded null characters", () => {
       note: "Approved initial pair with embedded null.",
     })
     expect(approved.ok).toBe(true)
+    expect(approved.writeMode).toBe("update")
 
     const freshBefore = translationFreshness(app.read(TranslationData, "tr-fr")!, app.view())
     expect(freshBefore.state).toBe("fresh")
     expect(freshBefore.sourceChanged).toBe(false)
     expect(freshBefore.localTextChanged).toBe(false)
 
-    // Edit source from "a\0b" to "a" and translation from "c" to "b\0c".
-    expect(app.run("src-null", "edit", "writer:alex", { text: "a" }).ok).toBe(true)
-    expect(app.run("tr-fr", "edit", "translator:claire", { text: "b\0c" }).ok).toBe(true)
+    expect(app.run("src-null", "editSource", "writer:alex", { text: "a" }).ok).toBe(true)
+    expect(app.run("tr-fr", "editTranslation", "translator:claire", { text: "b\0c" }).ok).toBe(true)
 
     expect(fingerprint("a\0b", "c")).not.toBe(fingerprint("a", "b\0c"))
 
@@ -264,6 +280,65 @@ describe("Localization freshness with embedded null characters", () => {
     expect(freshness.localTextChanged).toBe(true)
   })
 
+  test("direct update enforces locale authority, placeholders, and translator field boundaries", () => {
+    const app = createProject({ workflows: localizationProject.workflows })
+    app.create("source", "src-1", { key: "k", text: "Hello {name}", revision: 1 })
+    app.create("translation", "tr-fr", {
+      sourceId: "src-1",
+      locale: "fr-FR",
+      text: "Bonjour sans placeholder",
+      approvals: [],
+    })
+
+    // Wrong locale reviewer refused on direct update.
+    expect(
+      app.update("tr-fr", "reviewer:ja-JP", {
+        approvals: [
+          {
+            fingerprint: fingerprint("Hello {name}", "Bonjour sans placeholder"),
+            sourceRevision: 1,
+            sourceText: "Hello {name}",
+            text: "Bonjour sans placeholder",
+            reviewer: "reviewer:ja-JP",
+            note: "wrong locale",
+          },
+        ],
+      }).ok,
+    ).toBe(false)
+
+    // Matching locale reviewer refused while {name} placeholder is missing.
+    const missingPh = app.update("tr-fr", "reviewer:fr-FR", {
+      approvals: [
+        {
+          fingerprint: fingerprint("Hello {name}", "Bonjour sans placeholder"),
+          sourceRevision: 1,
+          sourceText: "Hello {name}",
+          text: "Bonjour sans placeholder",
+          reviewer: "reviewer:fr-FR",
+          note: "missing placeholder",
+        },
+      ],
+    })
+    expect(missingPh.ok).toBe(false)
+    expect(missingPh.failedConditions.some((c) => c.kind === "requires")).toBe(true)
+
+    // Translator cannot forge approvals via direct update.
+    const forgedApproval = app.update("tr-fr", "translator:claire", {
+      approvals: [
+        {
+          fingerprint: fingerprint("Hello {name}", "Bonjour sans placeholder"),
+          sourceRevision: 1,
+          sourceText: "Hello {name}",
+          text: "Bonjour sans placeholder",
+          reviewer: "reviewer:fr-FR",
+          note: "forged",
+        },
+      ],
+    })
+    expect(forgedApproval.ok).toBe(false)
+    expect(forgedApproval.failedConditions[0]?.kind).toBe("write_check")
+  })
+
   test("Kiln and Localization remove duplicated custom hash loops", () => {
     const sources = [...projectSources("kiln"), ...projectSources("localization")]
     expect(sources.length).toBeGreaterThan(0)
@@ -275,7 +350,7 @@ describe("Localization freshness with embedded null characters", () => {
   })
 })
 
-describe("Construction requestForInformation actor mapping and required disciplines", () => {
+describe("Construction requestForInformation actor mapping, required disciplines, and direct bypass checks", () => {
   const emptyRfi = {
     title: "Beam penetration clearance",
     drawingRevision: "rev-A",
@@ -284,11 +359,10 @@ describe("Construction requestForInformation actor mapping and required discipli
     officialAnswers: [],
   }
 
-  test("derives reply discipline from actor mapping, rejects claiming another discipline, and enforces one required discipline", async () => {
+  test("derives reply discipline from actor mapping, rejects claiming another discipline, and enforces one required discipline", () => {
     const app = createProject(constructionProject)
     app.create("rfi", "rfi-1", emptyRfi)
 
-    // specialist:mep attempting to claim discipline "structural" fails input_check with exact input evidence.
     const spoofedReply = app.run("rfi-1", "reply", "specialist:mep", {
       discipline: "structural",
       body: "Claiming structural approval from MEP actor.",
@@ -300,15 +374,15 @@ describe("Construction requestForInformation actor mapping and required discipli
     expect(spoofedReply.failedConditions[0]?.evidence.inputFields?.discipline).toBe("structural")
     expect(app.read(RfiData, "rfi-1")!.data.replies).toHaveLength(0)
 
-    // Unmapped specialist fails specialist role authority check.
     const unmappedReply = app.run("rfi-1", "reply", "specialist:plumbing", {
       discipline: "structural",
       body: "Unmapped actor claiming structural.",
     })
     expect(unmappedReply.ok).toBe(false)
-    expect(unmappedReply.failedConditions.some((c) => c.kind === "authority" && c.role?.id === "specialist")).toBe(true)
+    expect(
+      unmappedReply.failedConditions.some((c) => c.kind === "authority" && c.role?.id === "specialist"),
+    ).toBe(true)
 
-    // Manager cannot pose as a specialist.
     const managerReply = app.run("rfi-1", "reply", "manager:pat", {
       body: "Managers cannot submit specialist replies.",
     })
@@ -316,14 +390,13 @@ describe("Construction requestForInformation actor mapping and required discipli
     expect(managerReply.failedConditions[0]?.kind).toBe("authority")
     expect(managerReply.failedConditions[0]?.role?.id).toBe("specialist")
 
-    // Legitimate MEP reply without explicit discipline derives "mep" from specialists.
     const mepReply = app.run("rfi-1", "reply", "specialist:mep", {
       body: "Need 200mm duct sleeve through beam B4.",
     })
     expect(mepReply.ok).toBe(true)
+    expect(mepReply.writeMode).toBe("update")
     expect(app.read(RfiData, "rfi-1")!.data.replies[0]?.discipline).toBe("mep")
 
-    // Designation remains blocked without a structural specialist reply on rev-A; failed rule reports discipline="structural".
     const blockedDesignate = app.run("rfi-1", "designate", "manager:pat", {
       replyId: "reply-1",
       note: "Trying to designate with MEP-only reply.",
@@ -331,20 +404,37 @@ describe("Construction requestForInformation actor mapping and required discipli
     expect(blockedDesignate.ok).toBe(false)
     expect(blockedDesignate.failedConditions).toHaveLength(1)
     expect(blockedDesignate.failedConditions[0]?.kind).toBe("requires")
+    expect(blockedDesignate.failedConditions[0]?.evidence.boundArgs).toEqual({
+      discipline: "structural",
+    })
     expect(blockedDesignate.failedConditions[0]?.evidence.ruleArgs).toEqual(["structural"])
     expect(blockedDesignate.failedConditions[0]?.evidence.itemFields?.drawingRevision).toBe("rev-A")
 
-    const explained = await explainOutcome(constructionProject.rfi, blockedDesignate)
-    const src = explained.failedConditions[0]?.source
-    expect(src?.status).toBe("resolved")
-    if (src?.status === "resolved") {
-      expect(src.factory?.name).toBe("hasDisciplineReply")
-      expect(src.factory?.args).toEqual([{ name: "discipline", value: "structural" }])
-      expect(src.helpers.some((h) => h.name === "currentDrawingReplies")).toBe(true)
-      expect(src.helpers.some((h) => h.name === "disciplineOf")).toBe(true)
+    const explained = explainOutcome(blockedDesignate)
+    const pred = explained.failedConditions[0]?.predicate
+    expect(pred?.status).toBe("available")
+    if (pred?.status === "available") {
+      expect(pred.name).toBe("hasDisciplineReply")
+      expect(pred.boundArgs).toEqual({ discipline: "structural" })
+      expect(pred.text).toContain("currentDrawingReplies")
     }
 
-    // Explicit matching discipline is also accepted, and discipline is still derived from mapping.
+    // Direct app.update bypass cannot forge a structural reply as specialist:mep!
+    const directSpoof = app.update("rfi-1", "specialist:mep", {
+      replies: [
+        ...app.read(RfiData, "rfi-1")!.data.replies,
+        {
+          id: "reply-fake",
+          drawingRevision: "rev-A",
+          specialist: "specialist:mep",
+          discipline: "structural",
+          body: "Forged via direct update.",
+        },
+      ],
+    })
+    expect(directSpoof.ok).toBe(false)
+    expect(directSpoof.failedConditions[0]?.kind).toBe("write_check")
+
     const structuralReply = app.run("rfi-1", "reply", "specialist:structural", {
       discipline: "structural",
       body: "Approved with 12mm collar plate.",
@@ -386,7 +476,6 @@ describe("Construction requestForInformation actor mapping and required discipli
     expect(refused.failedConditions[0]?.kind).toBe("requires")
     expect(refused.failedConditions[0]?.evidence.ruleArgs).toEqual(["structural"])
 
-    // Actual mapped structural specialist unblocks designation.
     expect(
       app.run("rfi-pre", "reply", "specialist:structural", {
         body: "Verified beam capacity.",
@@ -401,11 +490,11 @@ describe("Construction requestForInformation actor mapping and required discipli
   })
 
   test("zero required disciplines allows designating an MEP-only reply on the current drawing", () => {
-    const wf = requestForInformation({ specialists })
-    const designateRow = wf.transitions.find((r) => r.on.id === "designate")!
-    expect(designateRow.requires).toEqual([])
+    const proj = requestForInformation({ specialists })
+    const managerUpdateRow = proj.workflows.rfi.updates[1]!
+    expect(managerUpdateRow.requires).toEqual([])
 
-    const zeroApp = createProject({ rfi: wf })
+    const zeroApp = createProject(proj)
     zeroApp.create("rfi", "rfi-zero", emptyRfi)
 
     expect(
@@ -429,20 +518,18 @@ describe("Construction requestForInformation actor mapping and required discipli
       "specialist:structural": "structural",
     }
     const mutableRequired = ["structural", "structural"]
-    const wf = requestForInformation({
+    const proj = requestForInformation({
       specialists: mutableRoster,
       requiredReplies: mutableRequired,
     })
 
-    // Mutating inputs after construction does not alter the built workflow.
     mutableRoster["specialist:mep"] = "structural"
     mutableRoster["specialist:late"] = "structural"
     mutableRequired.length = 0
 
-    const designateRow = wf.transitions.find((r) => r.on.id === "designate")!
-    expect(designateRow.requires).toHaveLength(1)
+    expect(proj.workflows.rfi.updates[1]!.requires).toHaveLength(1)
 
-    const app = createProject({ rfi: wf })
+    const app = createProject(proj)
     app.create("rfi", "rfi-snap", emptyRfi)
     expect(app.run("rfi-snap", "reply", "specialist:late", { body: "Late addition" }).ok).toBe(false)
     expect(app.run("rfi-snap", "reply", "specialist:mep", { body: "MEP reply" }).ok).toBe(true)
@@ -456,18 +543,14 @@ describe("Construction requestForInformation actor mapping and required discipli
   })
 
   test("several required disciplines enforces every required discipline on both initial and reopened drawings", () => {
-    const multiApp = createProject({
-      rfi: requestForInformation({
-        specialists: {
-          ...specialists,
-          "specialist:fire": "fire",
-        },
+    const multiApp = createProject(
+      requestForInformation({
+        specialists: { ...specialists, "specialist:fire": "fire" },
         requiredReplies: ["structural", "fire"],
       }),
-    })
+    )
     multiApp.create("rfi", "rfi-multi", emptyRfi)
 
-    // MEP reply alone fails BOTH parameterized discipline rules ("structural" and "fire").
     expect(
       multiApp.run("rfi-multi", "reply", "specialist:mep", {
         body: "Sleeve through fire-rated beam.",
@@ -483,7 +566,6 @@ describe("Construction requestForInformation actor mapping and required discipli
       ["fire"],
     ])
 
-    // Structural reply passes structural rule and leaves only fire failing.
     expect(
       multiApp.run("rfi-multi", "reply", "specialist:structural", {
         body: "12mm collar plate approved.",
@@ -496,7 +578,6 @@ describe("Construction requestForInformation actor mapping and required discipli
     expect(missingFire.ok).toBe(false)
     expect(missingFire.failedConditions.map((c) => c.evidence.ruleArgs)).toEqual([["fire"]])
 
-    // Fire reply unblocks rev-A designation and closing.
     expect(
       multiApp.run("rfi-multi", "reply", "specialist:fire", {
         body: "Use intumescent firestop.",
@@ -510,7 +591,6 @@ describe("Construction requestForInformation actor mapping and required discipli
     ).toBe(true)
     expect(multiApp.run("rfi-multi", "close", "manager:pat").ok).toBe(true)
 
-    // Reopening for rev-B requires fresh structural and fire replies on rev-B while preserving rev-A answer.
     expect(
       multiApp.run("rfi-multi", "reopen", "manager:pat", {
         drawingRevision: "rev-B",
@@ -555,5 +635,91 @@ describe("Construction requestForInformation actor mapping and required discipli
     for (const src of sources) {
       expect(src).not.toMatch(/export const rfi\b/)
     }
+  })
+})
+
+describe("Journal & Film direct-write bypass protection", () => {
+  test("Journal direct update lets referee add a report without transitioning but blocks tampering with decisions or another referee's name", () => {
+    const app = createProject({ workflows: journalProject.workflows })
+    app.create("manuscript", "ms-1", {
+      title: "Direct API manuscript",
+      revision: "r1",
+      reports: [],
+      responseLetters: [],
+      decisions: [],
+    })
+
+    // Direct transition draft -> review by author succeeds.
+    expect(
+      app.transition("ms-1", journalProject.workflows.manuscript.states.review, "author:nina").ok,
+    ).toBe(true)
+
+    // Direct update by referee appending own report succeeds with zero operations installed.
+    const goodReport = app.update("ms-1", "referee:omar", {
+      reports: [
+        {
+          revision: "r1",
+          referee: "referee:omar",
+          recommendation: "favorable",
+          summary: "Solid methodology.",
+        },
+      ],
+    })
+    expect(goodReport.ok).toBe(true)
+    expect(app.read(ManuscriptData, "ms-1")!.data.reports).toHaveLength(1)
+
+    // Direct update spoofing another referee or editing decisions is refused and leaves item unchanged.
+    const beforeTamper = app.get("ms-1")
+    const spoofed = app.update("ms-1", "referee:omar", {
+      reports: [
+        ...app.read(ManuscriptData, "ms-1")!.data.reports,
+        {
+          revision: "r1",
+          referee: "referee:chen",
+          recommendation: "favorable",
+          summary: "Spoofed referee.",
+        },
+      ],
+    })
+    expect(spoofed.ok).toBe(false)
+    expect(app.get("ms-1")).toEqual(beforeTamper)
+
+    const editorTamper = app.update("ms-1", "editor:lin", {
+      decisions: [{ revision: "r1", editor: "editor:lin", outcome: "accept", letter: "Bypass" }],
+    })
+    expect(editorTamper.ok).toBe(false)
+    expect(editorTamper.failedConditions[0]?.kind).toBe("authority")
+    expect(app.get("ms-1")).toEqual(beforeTamper)
+  })
+
+  test("Film direct transition cannot select a nonexistent take or forged mediaDigest", () => {
+    const app = createProject({ workflows: filmProject.workflows })
+    app.create("shot", "shot-1", {
+      shotCode: "SH001",
+      takes: [
+        {
+          takeNumber: 1,
+          mediaUri: "studio://shots/SH001/take-001.exr",
+          mediaDigest: "sha-real",
+          qcStatus: "passed",
+          notes: "Clean",
+          artist: "artist:maya",
+        },
+      ],
+      selection: null,
+    })
+
+    const forged = app.transition("shot-1", filmProject.workflows.shot.states.selected, "supervisor:kiran", {
+      selection: {
+        takeNumber: 1,
+        mediaUri: "studio://shots/SH001/take-001.exr",
+        mediaDigest: "sha-forged",
+        selectedBy: "supervisor:kiran",
+        rationale: "Forged digest.",
+      },
+    })
+    expect(forged.ok).toBe(false)
+    expect(forged.failedConditions[0]?.kind).toBe("invariant")
+    expect(app.read(ShotData, "shot-1")!.status).toBe("review")
   })
 })

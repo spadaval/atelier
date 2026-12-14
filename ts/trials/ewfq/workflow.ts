@@ -1,6 +1,8 @@
-// Typed, introspectable state-machine workflow API and in-memory runner for atelier-ewfq.
-// Ordinary objects, first-class typed states/actions/roles, boolean predicates only,
-// one workflow per item type, and one write per transition.
+// Typed, introspectable state-machine workflow API, independent state-scoped operations,
+// and in-memory runner for atelier-ewfq / atelier-yzrp.
+// Workflows govern valid data, authority, allowed in-state updates, transitions, and continuing
+// invariants with zero operations installed. Operations declare the states they accept and act
+// exclusively through the same public item.update / item.transition API.
 import { Result, Schema as S } from "effect"
 
 /** Any pure Effect Schema whose decoded type is T. */
@@ -16,120 +18,39 @@ export const WORKFLOW_META = Symbol.for("atelier.ewfq.workflowMeta")
 export const RULE_META = Symbol.for("atelier.ewfq.ruleMeta")
 
 // ---------------------------------------------------------------------------
-// Source call-site & provenance descriptors (no Function.toString, no hardcoded lines)
+// Bound rule metadata & runtime predicate text (Function.prototype.toString.call)
 // ---------------------------------------------------------------------------
 
-export interface CallSite {
-  readonly file: string
-  readonly line: number
-  readonly column: number
-}
-
-export interface ParameterizedRuleMeta {
-  readonly kind: "parameterized-rule"
-  readonly definitionSite: CallSite | null
-  readonly callSite: CallSite | null
+export interface BoundRuleMeta {
+  readonly name?: string
+  readonly original: (...args: any[]) => boolean
+  readonly factory: (...args: any[]) => any
+  readonly boundArgs: Readonly<Record<string, unknown>>
   readonly args: readonly unknown[]
 }
 
-export type PredicateOrigin =
+export type PredicateText =
   | {
-      readonly kind: "workflow-row"
-      readonly site: CallSite | null
-      readonly rowIndex: number
-      readonly field: "by" | "requires" | "validate"
-      readonly predicateIndex: number
-      readonly single: boolean
-      readonly ruleMeta?: ParameterizedRuleMeta
+      readonly status: "available"
+      readonly text: string
+      readonly name?: string
+      readonly boundArgs?: Readonly<Record<string, unknown>>
+      readonly args?: readonly unknown[]
     }
   | {
-      readonly kind: "extend-update"
-      readonly site: CallSite | null
-      readonly updateIndex: number
-      readonly field: "by" | "appendRequires" | "replaceRequires" | "appendValidate" | "replaceValidate"
-      readonly predicateIndex: number
-      readonly single: boolean
-      readonly ruleMeta?: ParameterizedRuleMeta
-    }
-  | {
-      readonly kind: "extend-add"
-      readonly site: CallSite | null
-      readonly addIndex: number
-      readonly field: "by" | "requires" | "validate"
-      readonly predicateIndex: number
-      readonly single: boolean
-      readonly ruleMeta?: ParameterizedRuleMeta
-    }
-  | {
-      readonly kind: "model-role"
-      readonly site: CallSite | null
+      readonly status: "role_prefix"
       readonly roleId: string
-      readonly ruleMeta?: ParameterizedRuleMeta
+      readonly pattern: string
     }
   | {
-      readonly kind: "extend-role"
-      readonly site: CallSite | null
-      readonly roleId: string
-      readonly ruleMeta?: ParameterizedRuleMeta
-    }
-  | {
-      readonly kind: "role-prefix"
-      readonly roleId: string
-    }
-  | {
-      readonly kind: "untracked"
+      readonly status: "unavailable"
       readonly reason: string
-      readonly ruleMeta?: ParameterizedRuleMeta
+      readonly name?: string
+      readonly boundArgs?: Readonly<Record<string, unknown>>
+      readonly args?: readonly unknown[]
     }
 
-export interface RowProvenance {
-  readonly by?: PredicateOrigin
-  readonly requires: readonly PredicateOrigin[]
-  readonly validate: readonly PredicateOrigin[]
-}
-
-export interface WorkflowInternalMeta {
-  readonly ownerToken: symbol
-  readonly modelSite: CallSite | null
-  readonly workflowSite: CallSite | null
-  readonly roleOrigins: Readonly<Record<string, PredicateOrigin>>
-  readonly rowOrigins: readonly RowProvenance[]
-}
-
-const INTERNAL_FILES = new Set<string>([
-  import.meta.path,
-  `${import.meta.dir}/compose.ts`,
-])
-
-/** Capture the first stack frame outside internal workflow/compose helpers. */
-export function captureCallSite(extraSkipFiles?: ReadonlySet<string>): CallSite | null {
-  const stack = new Error().stack
-  if (!stack) return null
-  const lines = stack.split("\n").slice(1)
-  for (const rawLine of lines) {
-    const line = rawLine.trim()
-    // Matches both "at fn (/abs/path.ts:12:34)" and "at /abs/path.ts:12:34"
-    const match =
-      /\(([^()]+):(\d+):(\d+)\)$/.exec(line) ?? /^at\s+(.+):(\d+):(\d+)$/.exec(line)
-    if (!match) continue
-    let file = match[1]!
-    if (file.startsWith("file://")) {
-      try {
-        file = new URL(file).pathname
-      } catch {
-        // Keep raw identifier; resolver will report unsupported provenance.
-      }
-    }
-    const lineNum = Number(match[2])
-    const colNum = Number(match[3])
-    if (!Number.isFinite(lineNum) || !Number.isFinite(colNum)) continue
-    if (INTERNAL_FILES.has(file) || extraSkipFiles?.has(file)) continue
-    return { file, line: lineNum, column: colNum }
-  }
-  return null
-}
-
-function snapshotValue(value: unknown, depth = 0): unknown {
+export function snapshotValue(value: unknown, depth = 0): unknown {
   if (depth > 6) return "[max-depth]"
   if (
     value === null ||
@@ -160,49 +81,70 @@ function snapshotValue(value: unknown, depth = 0): unknown {
   return String(value)
 }
 
-export function getRuleMeta(fn: unknown): ParameterizedRuleMeta | undefined {
+export function getRuleMeta(fn: unknown): BoundRuleMeta | undefined {
   if (typeof fn !== "function") return undefined
-  return (fn as unknown as { readonly [RULE_META]?: ParameterizedRuleMeta })[RULE_META]
+  return (fn as unknown as { readonly [RULE_META]?: BoundRuleMeta })[RULE_META]
 }
 
-export function getWorkflowMeta(wf: Workflow<any, any, any, any, any>): WorkflowInternalMeta | undefined {
-  return (wf as unknown as { readonly [WORKFLOW_META]?: WorkflowInternalMeta })[WORKFLOW_META]
-}
+const NATIVE_CODE_RE = /\{\s*\[native code\]\s*\}/
 
-export function attachWorkflowMeta<W extends object>(wf: W, meta: WorkflowInternalMeta): W {
-  Object.defineProperty(wf, WORKFLOW_META, {
-    value: meta,
-    enumerable: false,
-    configurable: false,
-    writable: false,
-  })
-  return wf
+function extractParamNames(fn: (...args: any[]) => any): readonly string[] {
+  try {
+    const raw = Function.prototype.toString.call(fn).trim()
+    if (NATIVE_CODE_RE.test(raw)) return []
+    const parenMatch =
+      /^(?:async\s+)?function(?:\s+[\w$]+)?\s*\(([^)]*)\)/.exec(raw) ??
+      /^(?:async\s+)?\(([^)]*)\)\s*=>/.exec(raw)
+    if (parenMatch) {
+      const inner = parenMatch[1]?.trim() ?? ""
+      if (!inner) return []
+      return inner.split(",").map((part, idx) => {
+        const cleaned = part.trim().replace(/^\.\.\./, "").split("=")[0]?.trim() ?? ""
+        return /^[A-Za-z_$][\w$]*$/.test(cleaned) ? cleaned : `arg${idx}`
+      })
+    }
+    const singleMatch = /^(?:async\s+)?([A-Za-z_$][\w$]*)\s*=>/.exec(raw)
+    if (singleMatch?.[1]) return [singleMatch[1]]
+    return []
+  } catch {
+    return []
+  }
 }
 
 /**
- * Wrap a parameterized predicate factory so runtime orientation records its exact
- * TypeScript definition site, call site, and actual runtime argument values without
- * Function.toString or hand-written rule descriptions.
+ * Wrap a parameterized predicate factory so runtime inspection preserves the original
+ * predicate function and captures explicit bound arguments separately.
  */
-export function defineRule<Args extends readonly unknown[], Pred extends (...args: any[]) => boolean>(
+export function defineRule<
+  Args extends readonly unknown[],
+  Pred extends (...args: any[]) => boolean,
+>(
   factory: (...args: Args) => Pred,
+  paramNames?: readonly string[],
 ): (...args: Args) => Pred {
   if (typeof factory !== "function") {
     throw new TypeError("defineRule expects a factory function.")
   }
-  const definitionSite = captureCallSite()
+  const resolvedNames = paramNames ? [...paramNames] : extractParamNames(factory)
   const wrapped = (...args: Args): Pred => {
-    const callSite = captureCallSite()
-    const predicate = factory(...args)
-    if (typeof predicate !== "function") {
+    const original = factory(...args)
+    if (typeof original !== "function") {
       throw new TypeError("defineRule factory must return a boolean predicate function.")
     }
-    const bound = ((...ctxArgs: unknown[]) => (predicate as (...a: unknown[]) => boolean)(...ctxArgs)) as Pred
-    const meta: ParameterizedRuleMeta = {
-      kind: "parameterized-rule",
-      definitionSite,
-      callSite,
-      args: args.map((arg) => snapshotValue(arg)),
+    const snapped = args.map((arg) => snapshotValue(arg))
+    const boundArgs: Record<string, unknown> = {}
+    for (let i = 0; i < snapped.length; i++) {
+      const key = resolvedNames[i] ?? `arg${i}`
+      boundArgs[key] = snapped[i]
+    }
+    const bound = ((...ctxArgs: unknown[]) =>
+      (original as (...a: unknown[]) => boolean)(...ctxArgs)) as Pred
+    const meta: BoundRuleMeta = {
+      ...(factory.name ? { name: factory.name } : {}),
+      original,
+      factory,
+      boundArgs: Object.freeze(boundArgs),
+      args: Object.freeze(snapped),
     }
     Object.defineProperty(bound, RULE_META, {
       value: meta,
@@ -215,8 +157,142 @@ export function defineRule<Args extends readonly unknown[], Pred extends (...arg
   return wrapped
 }
 
+/**
+ * Extract readable runtime predicate text via Function.prototype.toString.call on the
+ * original function (unwrapping defineRule wrappers) plus explicit bound arguments.
+ * Marks native, bound, proxied, or non-printable functions honestly as unavailable.
+ */
+export function describePredicate(fn: unknown): PredicateText {
+  if (typeof fn !== "function") {
+    return {
+      status: "unavailable",
+      reason: `Expected a predicate function, got ${typeof fn}.`,
+    }
+  }
+  const meta = getRuleMeta(fn)
+  const target = meta ? meta.original : fn
+  const name = meta?.name ?? (target.name ? target.name : undefined)
+  const boundExtra = meta
+    ? {
+        ...(name ? { name } : {}),
+        boundArgs: meta.boundArgs,
+        args: meta.args,
+      }
+    : name
+      ? { name }
+      : {}
+
+  let raw: string
+  try {
+    raw = Function.prototype.toString.call(target).trim()
+  } catch (err) {
+    return {
+      status: "unavailable",
+      reason: `Function.prototype.toString.call failed: ${err instanceof Error ? err.message : String(err)}`,
+      ...boundExtra,
+    }
+  }
+
+  if (!raw) {
+    return {
+      status: "unavailable",
+      reason: "Function.prototype.toString.call returned empty text.",
+      ...boundExtra,
+    }
+  }
+
+  if (NATIVE_CODE_RE.test(raw)) {
+    return {
+      status: "unavailable",
+      reason: "Predicate is a native, bound, or proxied function ([native code]).",
+      ...boundExtra,
+    }
+  }
+
+  return {
+    status: "available",
+    text: raw,
+    ...boundExtra,
+  }
+}
+
+/**
+ * Pure write-check helper: verifies that only the listed top-level data fields changed
+ * between `item.data` and `next.data`. Built with `defineRule` so inspection shows the
+ * predicate text and bound field names.
+ */
+export function onlyChanges<Data extends Record<string, unknown>>(
+  ...fields: readonly (keyof Data & string)[]
+): WritePredicate<Data, any, Data, any> {
+  const rule = defineRule(
+    function onlyChanges(allowedFields: readonly string[]): WritePredicate<Data, any, Data, any> {
+      const allowed = new Set(allowedFields)
+      return ({ item, next }) => {
+        const prev = item.data as Record<string, unknown>
+        const curr = next.data as Record<string, unknown>
+        const keys = new Set([...Object.keys(prev), ...Object.keys(curr)])
+        for (const key of keys) {
+          if (allowed.has(key)) continue
+          if (JSON.stringify(prev[key]) !== JSON.stringify(curr[key])) return false
+        }
+        return true
+      }
+    },
+    ["fields"],
+  )
+  return rule([...fields])
+}
+
+type ArrayFieldKeys<Data> = {
+  [K in keyof Data & string]: Data[K] extends readonly unknown[] ? K : never
+}[keyof Data & string]
+
+type ElementOf<T> = T extends readonly (infer E)[] ? E : never
+
+/**
+ * Pure write-check helper: verifies that an array field grew by exactly one appended entry
+ * while preserving all prior entries unchanged, and optionally checks the added entry.
+ */
+export function appendsEntry<
+  Data extends Record<string, unknown>,
+  K extends ArrayFieldKeys<Data>,
+>(
+  field: K,
+  checkAdded?: (
+    ctx: WriteContext<Data, any, Data, any> & { readonly added: ElementOf<Data[K]> },
+  ) => boolean,
+): WritePredicate<Data, any, Data, any> {
+  const checkDesc = checkAdded ? describePredicate(checkAdded) : undefined
+  const checkSummary =
+    checkDesc?.status === "available"
+      ? checkDesc.text.replace(/\s+/g, " ")
+      : checkDesc?.status === "unavailable"
+        ? `[unavailable: ${checkDesc.reason}]`
+        : undefined
+  const rule = defineRule(
+    function appendsEntry(
+      targetField: string,
+      _entryCheck?: string,
+    ): WritePredicate<Data, any, Data, any> {
+      return (ctx) => {
+        const prevList = (ctx.item.data as Record<string, unknown>)[targetField]
+        const nextList = (ctx.next.data as Record<string, unknown>)[targetField]
+        if (!Array.isArray(prevList) || !Array.isArray(nextList)) return false
+        if (nextList.length !== prevList.length + 1) return false
+        for (let i = 0; i < prevList.length; i++) {
+          if (JSON.stringify(prevList[i]) !== JSON.stringify(nextList[i])) return false
+        }
+        if (!checkAdded) return true
+        return checkAdded({ ...ctx, added: nextList[nextList.length - 1] as ElementOf<Data[K]> })
+      }
+    },
+    checkSummary ? ["field", "entryCheck"] : ["field"],
+  )
+  return checkSummary ? rule(field, checkSummary) : rule(field)
+}
+
 // ---------------------------------------------------------------------------
-// First-class typed State, Role, Action, and Workflow types
+// First-class typed State, Role, Workflow, and Operation types
 // ---------------------------------------------------------------------------
 
 export interface WorkItem<Data = unknown, Status extends string = string> {
@@ -226,14 +302,28 @@ export interface WorkItem<Data = unknown, Status extends string = string> {
   readonly data: Data
 }
 
-export interface State<Id extends string = string, Owner extends string = string> {
+export interface State<
+  Id extends string = string,
+  Owner extends string = string,
+  StateData = any,
+  BaseData = any,
+> {
   readonly [KIND]: "state"
   readonly [OWNER]: Owner
   readonly [OWNER_TOKEN]: symbol
   readonly id: Id
   readonly description: string
   readonly complete: boolean
+  readonly schema?: DataSchema<StateData>
+  readonly invariants: readonly StatePredicate<StateData, Id>[]
+  readonly _data?: (data: StateData) => void
+  readonly _base?: (data: BaseData) => void
 }
+
+export type StateIdOf<S> = S extends State<infer Id, any, any, any> ? Id : never
+export type StateOwner<S> = S extends State<any, infer Owner, any, any> ? Owner : never
+export type StateDataOf<S> = S extends State<any, any, infer StateData, any> ? StateData : never
+export type StateBaseData<S> = S extends State<any, any, any, infer BaseData> ? BaseData : never
 
 export interface Role<
   Id extends string = string,
@@ -249,71 +339,21 @@ export interface Role<
   readonly matches?: StatePredicate<Data, Status>
 }
 
-export interface Action<
-  Id extends string = string,
-  Input = unknown,
-  Owner extends string = string,
-> {
-  readonly [KIND]: "action"
-  readonly [OWNER]: Owner
-  readonly [OWNER_TOKEN]: symbol
-  readonly id: Id
-  readonly description: string
-  readonly input?: DataSchema<Input>
-  readonly _input?: (input: Input) => void
-}
-
-export type StateDef = {
-  readonly description: string
-  readonly complete?: boolean
-}
-
-export type RoleDef<Data = any, Status extends string = any> = {
-  readonly description: string
-  readonly matches?: StatePredicate<Data, Status>
-}
-
-export type ActionDef<Input = undefined> = {
-  readonly description: string
-  readonly input?: DataSchema<Input>
-}
-
-export type ActionInput<A> = A extends Action<any, infer I, any> ? I : never
-
-export type StatesMap<Specs extends Record<string, StateDef>, Owner extends string> = {
-  readonly [K in keyof Specs & string]: State<K, Owner>
-}
-
-export type RolesMap<
-  Specs extends Record<string, RoleDef<any, any>>,
-  Owner extends string,
-  Data = any,
-  Status extends string = any,
-> = {
-  readonly [K in keyof Specs & string]: Role<K, Owner, Data, Status>
-}
-
-export type ActionsMap<Specs extends Record<string, ActionDef<any>>, Owner extends string> = {
-  readonly [K in keyof Specs & string]: Specs[K] extends { readonly input: DataSchema<infer I> }
-    ? Action<K, I, Owner>
-    : Action<K, undefined, Owner>
-}
-
 export interface WorkView {
   /** Read any item by id (deeply frozen snapshot). */
   get(id: string): WorkItem | undefined
   /** List all items in the project (deeply frozen snapshots). */
   all(): readonly WorkItem[]
   /** Read one item typed by its workflow (zero casts). */
-  read<D, States extends Record<string, State<any, any>>>(
-    target: Workflow<D, any, States, any, any>,
+  read<D, States extends Record<string, State<any, any, any, any>>>(
+    target: Workflow<D, any, States, any>,
     id: string,
   ): WorkItem<D, States[keyof States]["id"]> | undefined
   /** Read one item typed by its data schema (zero casts). */
   read<D>(target: DataSchema<D>, id: string): WorkItem<D> | undefined
   /** List all items belonging to a workflow, typed and deeply frozen. */
-  list<D, States extends Record<string, State<any, any>>>(
-    target: Workflow<D, any, States, any, any>,
+  list<D, States extends Record<string, State<any, any, any, any>>>(
+    target: Workflow<D, any, States, any>,
   ): readonly WorkItem<D, States[keyof States]["id"]>[]
   /** List all items whose workflow uses this data schema, typed and deeply frozen. */
   list<D>(target: DataSchema<D>): readonly WorkItem<D>[]
@@ -325,7 +365,16 @@ export interface ReadContext<Data, Status extends string> {
   readonly work: WorkView
 }
 
-export interface ApplyContext<Data, Status extends string, Input> extends ReadContext<Data, Status> {
+export interface WriteContext<
+  Data,
+  Status extends string,
+  NextData = Data,
+  NextStatus extends string = Status,
+> extends ReadContext<Data, Status> {
+  readonly next: WorkItem<NextData, NextStatus>
+}
+
+export interface InputContext<Data, Status extends string, Input> extends ReadContext<Data, Status> {
   readonly input: Input
 }
 
@@ -333,64 +382,122 @@ export type StatePredicate<Data = any, Status extends string = any> = (
   ctx: ReadContext<Data, Status>,
 ) => boolean
 
+export type WritePredicate<
+  Data = any,
+  Status extends string = any,
+  NextData = Data,
+  NextStatus extends string = Status,
+> = (ctx: WriteContext<Data, Status, NextData, NextStatus>) => boolean
+
 export type InputPredicate<Data = any, Status extends string = any, Input = any> = (
-  ctx: ApplyContext<Data, Status, Input>,
+  ctx: InputContext<Data, Status, Input>,
 ) => boolean
 
 export type PredicateInput<P> = P | readonly P[]
 
+export type StateDef<BaseData = any, Id extends string = string> = {
+  readonly description: string
+  readonly complete?: boolean
+  readonly schema?: DataSchema<any>
+  readonly invariants?: PredicateInput<StatePredicate<BaseData, Id>>
+}
+
+export type RoleDef<Data = any, Status extends string = any> = {
+  readonly description: string
+  readonly matches?: StatePredicate<Data, Status>
+}
+
+export type StatesMap<
+  Specs extends Record<string, StateDef<any, any>>,
+  Owner extends string,
+  BaseData,
+> = {
+  readonly [K in keyof Specs & string]: Specs[K] extends { readonly schema: DataSchema<infer Refined> }
+    ? State<K, Owner, Refined, BaseData>
+    : State<K, Owner, BaseData, BaseData>
+}
+
+export type RolesMap<
+  Specs extends Record<string, RoleDef<any, any>>,
+  Owner extends string,
+  Data = any,
+  Status extends string = any,
+> = {
+  readonly [K in keyof Specs & string]: Role<K, Owner, Data, Status>
+}
+
+export interface UpdateRowSpec<
+  Data = any,
+  S extends State<any, any, any, any> = State<any, any, any, any>,
+  R extends Role<any, any, any, any> = Role<any, any, any, any>,
+> {
+  readonly description?: string
+  readonly state: S
+  readonly by: R | StatePredicate<Data, S["id"]>
+  readonly requires?: PredicateInput<StatePredicate<Data, S["id"]>>
+  readonly check?: PredicateInput<WritePredicate<Data, S["id"], Data, S["id"]>>
+}
+
+export interface UpdateRow<
+  S extends State<any, any, any, any> = State<any, any, any, any>,
+  R extends Role<any, any, any, any> = Role<any, any, any, any>,
+> {
+  readonly description?: string
+  readonly state: S
+  readonly by: R | StatePredicate<any, any>
+  readonly requires: readonly StatePredicate<any, any>[]
+  readonly check: readonly WritePredicate<any, any, any, any>[]
+}
+
 export interface TransitionRowSpec<
   Data = any,
-  S extends State<any, any> = State<any, any>,
-  A extends Action<any, any, any> = Action<any, any, any>,
+  S extends State<any, any, any, any> = State<any, any, any, any>,
   R extends Role<any, any, any, any> = Role<any, any, any, any>,
 > {
   readonly description?: string
   readonly from: S
-  readonly on: A
   readonly to: S
   readonly by?: R | StatePredicate<Data, S["id"]>
   readonly requires?: PredicateInput<StatePredicate<Data, S["id"]>>
-  readonly validate?: PredicateInput<InputPredicate<Data, S["id"], ActionInput<NoInfer<A>>>>
-  readonly apply?: (ctx: ApplyContext<Data, S["id"], ActionInput<NoInfer<A>>>) => Data
+  readonly check?: PredicateInput<WritePredicate<Data, S["id"], Data, S["id"]>>
 }
 
 export interface TransitionRow<
-  Data = any,
-  S extends State<any, any> = State<any, any>,
-  A extends Action<any, any, any> = Action<any, any, any>,
+  S extends State<any, any, any, any> = State<any, any, any, any>,
   R extends Role<any, any, any, any> = Role<any, any, any, any>,
 > {
   readonly description?: string
   readonly from: S
-  readonly on: A
   readonly to: S
-  readonly by?: R | StatePredicate<Data, S["id"]>
-  readonly requires: readonly StatePredicate<Data, S["id"]>[]
-  readonly validate: readonly InputPredicate<Data, S["id"], any>[]
-  readonly apply?: (ctx: ApplyContext<Data, S["id"], any>) => Data
+  readonly by?: R | StatePredicate<any, any>
+  readonly requires: readonly StatePredicate<any, any>[]
+  readonly check: readonly WritePredicate<any, any, any, any>[]
+}
+
+export interface WorkflowInternalMeta {
+  readonly ownerToken: symbol
 }
 
 export interface Workflow<
   Data = any,
   Owner extends string = string,
-  States extends Record<string, State<any, Owner>> = Record<string, State<any, Owner>>,
-  Roles extends Record<string, Role<any, Owner, any, any>> = Record<string, Role<any, Owner, any, any>>,
-  Actions extends Record<string, Action<any, any, Owner>> = Record<string, Action<any, any, Owner>>,
+  States extends Record<string, State<any, Owner, any, Data>> = Record<
+    string,
+    State<any, Owner, any, Data>
+  >,
+  Roles extends Record<string, Role<any, Owner, any, any>> = Record<
+    string,
+    Role<any, Owner, any, any>
+  >,
 > {
   readonly id: Owner
   readonly description: string
   readonly schema: DataSchema<Data>
   readonly states: States
   readonly roles: Roles
-  readonly actions: Actions
   readonly initial: States[keyof States]
-  readonly transitions: readonly TransitionRow<
-    Data,
-    States[keyof States],
-    Actions[keyof Actions],
-    Roles[keyof Roles]
-  >[]
+  readonly updates: readonly UpdateRow<States[keyof States], Roles[keyof Roles]>[]
+  readonly transitions: readonly TransitionRow<States[keyof States], Roles[keyof Roles]>[]
   /** Optional pure query returning IDs of unfinished or missing items that block this item. */
   readonly dependencies?: (ctx: {
     readonly item: WorkItem<Data, States[keyof States]["id"]>
@@ -398,66 +505,144 @@ export interface Workflow<
   }) => readonly string[]
 }
 
-export type WorkflowData<W> = W extends Workflow<infer D, any, any, any, any> ? D : never
-export type WorkflowStatus<W> = W extends Workflow<any, any, infer States, any, any>
+export type WorkflowData<W> = W extends Workflow<infer D, any, any, any> ? D : never
+export type WorkflowStatus<W> = W extends Workflow<any, any, infer States, any>
   ? States[keyof States]["id"]
   : string
 
-/** A project is a plain object keyed by work item type. */
-export type Project = Readonly<Record<string, Workflow<any, any, any, any, any>>>
+export interface ItemHandle<
+  BaseData,
+  Owner extends string,
+  StateId extends string,
+  StateData = BaseData,
+> {
+  readonly id: string
+  readonly type: string
+  readonly status: StateId
+  readonly data: StateData
+  update(patch: Partial<BaseData>): WriteOutcome<BaseData, string>
+  transition<To extends State<any, Owner, any, any>>(
+    to: To,
+    patch?: Partial<BaseData>,
+  ): WriteOutcome<BaseData, string>
+}
+
+export type OperationItemHandle<S> = S extends State<
+  infer Id,
+  infer Owner,
+  infer StateData,
+  infer BaseData
+>
+  ? ItemHandle<BaseData, Owner, Id, StateData>
+  : never
+
+export interface OperationRunContext<S extends State<any, any, any, any>, Input> {
+  readonly item: OperationItemHandle<S>
+  readonly actor: string
+  readonly input: Input
+  readonly work: WorkView
+}
+
+export interface Operation<
+  Owner extends string = string,
+  BaseData = any,
+  S extends State<any, Owner, any, BaseData> = State<any, Owner, any, BaseData>,
+  Input = any,
+> {
+  readonly [KIND]: "operation"
+  readonly [OWNER]: Owner
+  readonly [OWNER_TOKEN]: symbol
+  readonly description: string
+  readonly states: readonly S[]
+  readonly by?: Role<any, Owner, any, any> | StatePredicate<any, any>
+  readonly input?: DataSchema<Input>
+  readonly requires: readonly StatePredicate<any, any>[]
+  readonly validate: readonly InputPredicate<any, any, any>[]
+  readonly run: (ctx: OperationRunContext<S, Input>) => WriteOutcome<any, any> | void
+  readonly _input?: (input: Input) => void
+}
+
+/** A project exposes workflows (state machines) and operations as two separate collections. */
+export interface Project<
+  W extends Readonly<Record<string, Workflow<any, any, any, any>>> = Readonly<
+    Record<string, Workflow<any, any, any, any>>
+  >,
+  O extends Readonly<Record<string, Operation<any, any, any, any>>> = Readonly<
+    Record<string, Operation<any, any, any, any>>
+  >,
+> {
+  readonly workflows: W
+  readonly operations?: O
+}
 
 export interface WorkflowModel<
   Owner extends string,
   Data,
-  States extends Record<string, State<any, Owner>>,
+  States extends Record<string, State<any, Owner, any, Data>>,
   Roles extends Record<string, Role<any, Owner, Data, States[keyof States]["id"]>>,
-  Actions extends Record<string, Action<any, any, Owner>>,
 > {
   readonly id: Owner
   readonly description: string
   readonly schema: DataSchema<Data>
   readonly states: States
   readonly roles: Roles
-  readonly actions: Actions
-  workflow<const RowActions extends readonly Actions[keyof Actions][]>(spec: {
+  workflow(spec: {
     readonly initial: States[keyof States]
-    readonly transitions: {
-      readonly [K in keyof RowActions]: TransitionRowSpec<
-        Data,
-        States[keyof States],
-        RowActions[K],
-        Roles[keyof Roles]
-      >
-    }
+    readonly updates?: readonly UpdateRowSpec<Data, States[keyof States], Roles[keyof Roles]>[]
+    readonly transitions: readonly TransitionRowSpec<Data, States[keyof States], Roles[keyof Roles]>[]
     readonly dependencies?: (ctx: {
       readonly item: WorkItem<Data, States[keyof States]["id"]>
       readonly work: WorkView
     }) => readonly string[]
-  }): Workflow<Data, Owner, States, Roles, Actions>
+  }): Workflow<Data, Owner, States, Roles>
 }
 
 // ---------------------------------------------------------------------------
-// Validation & normalization helpers
+// Guards, metadata, and validation
 // ---------------------------------------------------------------------------
 
-export function isStateValue(value: unknown): value is State<any, any> {
-  return typeof value === "object" && value !== null && (value as { [KIND]?: unknown })[KIND] === "state"
+export function isStateValue(value: unknown): value is State<any, any, any, any> {
+  return (
+    typeof value === "object" && value !== null && (value as { [KIND]?: unknown })[KIND] === "state"
+  )
 }
 
 export function isRoleValue(value: unknown): value is Role<any, any, any, any> {
-  return typeof value === "object" && value !== null && (value as { [KIND]?: unknown })[KIND] === "role"
+  return (
+    typeof value === "object" && value !== null && (value as { [KIND]?: unknown })[KIND] === "role"
+  )
 }
 
-export function isActionValue(value: unknown): value is Action<any, any, any> {
-  return typeof value === "object" && value !== null && (value as { [KIND]?: unknown })[KIND] === "action"
+export function isOperationValue(value: unknown): value is Operation<any, any, any, any> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { [KIND]?: unknown })[KIND] === "operation"
+  )
+}
+
+export function getWorkflowMeta(
+  wf: Workflow<any, any, any, any>,
+): WorkflowInternalMeta | undefined {
+  return (wf as unknown as { readonly [WORKFLOW_META]?: WorkflowInternalMeta })[WORKFLOW_META]
+}
+
+export function attachWorkflowMeta<W extends object>(wf: W, meta: WorkflowInternalMeta): W {
+  Object.defineProperty(wf, WORKFLOW_META, {
+    value: meta,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  })
+  return wf
 }
 
 export function normalizePredicateList<P extends (...args: any[]) => boolean>(
   input: PredicateInput<P> | undefined,
   label: string,
-): { readonly items: readonly P[]; readonly single: boolean } {
-  if (input === undefined) return { items: [], single: false }
-  if (typeof input === "function") return { items: [input], single: true }
+): readonly P[] {
+  if (input === undefined) return []
+  if (typeof input === "function") return [input]
   if (!Array.isArray(input)) {
     throw new TypeError(`${label} must be a predicate function or array of predicate functions.`)
   }
@@ -466,7 +651,7 @@ export function normalizePredicateList<P extends (...args: any[]) => boolean>(
       throw new TypeError(`${label}[${i}] must be a predicate function.`)
     }
   }
-  return { items: [...input], single: false }
+  return [...input]
 }
 
 function assertNonBlank(value: unknown, label: string): string {
@@ -477,7 +662,7 @@ function assertNonBlank(value: unknown, label: string): string {
 }
 
 export function validateWorkflowDefinition(
-  wf: Workflow<any, any, any, any, any>,
+  wf: Workflow<any, any, any, any>,
   label = wf?.id ?? "workflow",
 ): void {
   if (!wf || typeof wf !== "object") {
@@ -489,7 +674,9 @@ export function validateWorkflowDefinition(
   const meta = getWorkflowMeta(wf)
   const ownerToken = meta?.ownerToken
   if (!ownerToken) {
-    throw new Error(`Workflow "${label}" was not constructed with defineModel/extendWorkflow (missing ownership token).`)
+    throw new Error(
+      `Workflow "${label}" was not constructed with defineModel/extendWorkflow (missing ownership token).`,
+    )
   }
 
   if (!wf.states || typeof wf.states !== "object" || Object.keys(wf.states).length === 0) {
@@ -499,7 +686,7 @@ export function validateWorkflowDefinition(
     if (!isStateValue(st)) {
       throw new Error(`Workflow "${label}" state "${key}" is not a typed State value.`)
     }
-    if (st[OWNER_TOKEN] !== ownerToken) {
+    if (st[OWNER_TOKEN] !== ownerToken || !Object.hasOwn(wf.states, st.id)) {
       throw new Error(`Workflow "${label}" state "${key}" belongs to a foreign workflow.`)
     }
     if (st.id !== key) {
@@ -508,6 +695,16 @@ export function validateWorkflowDefinition(
     assertNonBlank(st.description, `Workflow "${label}" state "${key}" description`)
     if (typeof st.complete !== "boolean") {
       throw new Error(`Workflow "${label}" state "${key}" complete flag must be boolean.`)
+    }
+    if (!Array.isArray(st.invariants)) {
+      throw new TypeError(`Workflow "${label}" state "${key}" invariants must be an array.`)
+    }
+    for (let j = 0; j < st.invariants.length; j++) {
+      if (typeof st.invariants[j] !== "function") {
+        throw new TypeError(
+          `Workflow "${label}" state "${key}" invariants[${j}] must be a function.`,
+        )
+      }
     }
   }
 
@@ -526,28 +723,16 @@ export function validateWorkflowDefinition(
     }
     assertNonBlank(r.description, `Workflow "${label}" role "${key}" description`)
     if (r.matches !== undefined && typeof r.matches !== "function") {
-      throw new TypeError(`Workflow "${label}" role "${key}" matches must be a predicate function.`)
+      throw new TypeError(
+        `Workflow "${label}" role "${key}" matches must be a predicate function.`,
+      )
     }
-  }
-
-  if (!wf.actions || typeof wf.actions !== "object") {
-    throw new Error(`Workflow "${label}" must declare an actions map.`)
-  }
-  for (const [key, act] of Object.entries(wf.actions)) {
-    if (!isActionValue(act)) {
-      throw new Error(`Workflow "${label}" action "${key}" is not a typed Action value.`)
-    }
-    if (act[OWNER_TOKEN] !== ownerToken) {
-      throw new Error(`Workflow "${label}" action "${key}" belongs to a foreign workflow.`)
-    }
-    if (act.id !== key) {
-      throw new Error(`Workflow "${label}" action key "${key}" does not match action.id "${act.id}".`)
-    }
-    assertNonBlank(act.description, `Workflow "${label}" action "${key}" description`)
   }
 
   if (!isStateValue(wf.initial)) {
-    throw new Error(`Workflow "${label}" initial state must be a typed State value (raw strings are not allowed).`)
+    throw new Error(
+      `Workflow "${label}" initial state must be a typed State value (raw strings are not allowed).`,
+    )
   }
   if (wf.initial[OWNER_TOKEN] !== ownerToken || !Object.is(wf.states[wf.initial.id], wf.initial)) {
     throw new Error(
@@ -555,11 +740,60 @@ export function validateWorkflowDefinition(
     )
   }
 
+  if (!Array.isArray(wf.updates)) {
+    throw new Error(`Workflow "${label}" updates must be an array.`)
+  }
+  for (let i = 0; i < wf.updates.length; i++) {
+    const row = wf.updates[i]
+    if (!row || typeof row !== "object") {
+      throw new Error(`Workflow "${label}" update row ${i} must be an object.`)
+    }
+    if (!isStateValue(row.state)) {
+      throw new Error(
+        `Workflow "${label}" update row ${i} "state" must be a typed State value (got ${String(row.state)}).`,
+      )
+    }
+    if (row.state[OWNER_TOKEN] !== ownerToken || !Object.is(wf.states[row.state.id], row.state)) {
+      throw new Error(
+        `Workflow "${label}" update row ${i} "state" "${row.state.id}" belongs to a foreign workflow or is not declared.`,
+      )
+    }
+    if (isRoleValue(row.by)) {
+      if (row.by[OWNER_TOKEN] !== ownerToken || !Object.is(wf.roles[row.by.id], row.by)) {
+        throw new Error(
+          `Workflow "${label}" update row ${i} "by" role "${row.by.id}" belongs to a foreign workflow or is not declared.`,
+        )
+      }
+    } else if (typeof row.by !== "function") {
+      throw new Error(
+        `Workflow "${label}" update row ${i} "by" must be a typed Role value or boolean predicate function.`,
+      )
+    }
+    if (!Array.isArray(row.requires)) {
+      throw new TypeError(`Workflow "${label}" update row ${i} requires must be an array.`)
+    }
+    for (let j = 0; j < row.requires.length; j++) {
+      if (typeof row.requires[j] !== "function") {
+        throw new TypeError(`Workflow "${label}" update row ${i} requires[${j}] must be a function.`)
+      }
+    }
+    if (!Array.isArray(row.check)) {
+      throw new TypeError(`Workflow "${label}" update row ${i} check must be an array.`)
+    }
+    for (let j = 0; j < row.check.length; j++) {
+      if (typeof row.check[j] !== "function") {
+        throw new TypeError(`Workflow "${label}" update row ${i} check[${j}] must be a function.`)
+      }
+    }
+    if (row.description !== undefined) {
+      assertNonBlank(row.description, `Workflow "${label}" update row ${i} description`)
+    }
+  }
+
   if (!Array.isArray(wf.transitions)) {
     throw new Error(`Workflow "${label}" transitions must be an array of transition rows.`)
   }
-
-  const seenPairs = new Map<string, number>()
+  const seenEdges = new Map<string, number>()
   for (let i = 0; i < wf.transitions.length; i++) {
     const row = wf.transitions[i]
     if (!row || typeof row !== "object") {
@@ -575,19 +809,9 @@ export function validateWorkflowDefinition(
         `Workflow "${label}" transition row ${i} "from" state "${row.from.id}" belongs to a foreign workflow or is not declared.`,
       )
     }
-    if (!isActionValue(row.on)) {
-      throw new Error(
-        `Workflow "${label}" transition row ${i} "on" must be a typed Action value (got ${String(row.on)}).`,
-      )
-    }
-    if (row.on[OWNER_TOKEN] !== ownerToken || !Object.is(wf.actions[row.on.id], row.on)) {
-      throw new Error(
-        `Workflow "${label}" transition row ${i} "on" action "${row.on.id}" belongs to a foreign workflow or is not declared.`,
-      )
-    }
     if (!isStateValue(row.to)) {
       throw new Error(
-        `Workflow "${label}" transition row ${i} "to" must be an explicit typed State value (use an explicit self-loop for same-state actions).`,
+        `Workflow "${label}" transition row ${i} "to" must be a typed State value (got ${String(row.to)}).`,
       )
     }
     if (row.to[OWNER_TOKEN] !== ownerToken || !Object.is(wf.states[row.to.id], row.to)) {
@@ -595,15 +819,19 @@ export function validateWorkflowDefinition(
         `Workflow "${label}" transition row ${i} "to" state "${row.to.id}" belongs to a foreign workflow or is not declared.`,
       )
     }
-
-    const pairKey = `${row.from.id}\0${row.on.id}`
-    const prevIdx = seenPairs.get(pairKey)
-    if (prevIdx !== undefined) {
+    if (row.from.id === row.to.id) {
       throw new Error(
-        `Workflow "${label}" has ambiguous transitions for (state="${row.from.id}", action="${row.on.id}") at rows ${prevIdx} and ${i}.`,
+        `Workflow "${label}" transition row ${i} is a self-loop (${row.from.id} -> ${row.to.id}); declare in-state edits in "updates" instead.`,
       )
     }
-    seenPairs.set(pairKey, i)
+    const edgeKey = `${row.from.id}\0${row.to.id}`
+    const prevIdx = seenEdges.get(edgeKey)
+    if (prevIdx !== undefined) {
+      throw new Error(
+        `Workflow "${label}" has duplicate transition (${row.from.id} -> ${row.to.id}) at rows ${prevIdx} and ${i}.`,
+      )
+    }
+    seenEdges.set(edgeKey, i)
 
     if (row.by !== undefined) {
       if (isRoleValue(row.by)) {
@@ -618,27 +846,25 @@ export function validateWorkflowDefinition(
         )
       }
     }
-
     if (!Array.isArray(row.requires)) {
       throw new TypeError(`Workflow "${label}" transition row ${i} requires must be an array.`)
     }
     for (let j = 0; j < row.requires.length; j++) {
       if (typeof row.requires[j] !== "function") {
-        throw new TypeError(`Workflow "${label}" transition row ${i} requires[${j}] must be a function.`)
+        throw new TypeError(
+          `Workflow "${label}" transition row ${i} requires[${j}] must be a function.`,
+        )
       }
     }
-
-    if (!Array.isArray(row.validate)) {
-      throw new TypeError(`Workflow "${label}" transition row ${i} validate must be an array.`)
+    if (!Array.isArray(row.check)) {
+      throw new TypeError(`Workflow "${label}" transition row ${i} check must be an array.`)
     }
-    for (let j = 0; j < row.validate.length; j++) {
-      if (typeof row.validate[j] !== "function") {
-        throw new TypeError(`Workflow "${label}" transition row ${i} validate[${j}] must be a function.`)
+    for (let j = 0; j < row.check.length; j++) {
+      if (typeof row.check[j] !== "function") {
+        throw new TypeError(
+          `Workflow "${label}" transition row ${i} check[${j}] must be a function.`,
+        )
       }
-    }
-
-    if (row.apply !== undefined && typeof row.apply !== "function") {
-      throw new TypeError(`Workflow "${label}" transition row ${i} apply must be a function.`)
     }
     if (row.description !== undefined) {
       assertNonBlank(row.description, `Workflow "${label}" transition row ${i} description`)
@@ -646,47 +872,115 @@ export function validateWorkflowDefinition(
   }
 }
 
-export function validateProjectDefinition(project: Project): void {
-  for (const [type, wf] of Object.entries(project)) {
-    validateWorkflowDefinition(wf, type)
+export function validateOperationDefinition(
+  op: Operation<any, any, any, any>,
+  label = "operation",
+): void {
+  if (!isOperationValue(op)) {
+    throw new Error(`Operation "${label}" is not a typed Operation created with operation(...).`)
+  }
+  assertNonBlank(op.description, `Operation "${label}" description`)
+  if (!Array.isArray(op.states) || op.states.length === 0) {
+    throw new Error(`Operation "${label}" must declare at least one typed State.`)
+  }
+  const ownerToken = op[OWNER_TOKEN]
+  const seenStates = new Set<string>()
+  for (const st of op.states) {
+    if (!isStateValue(st)) {
+      throw new Error(`Operation "${label}" contains a non-State value in states.`)
+    }
+    if (st[OWNER_TOKEN] !== ownerToken) {
+      throw new Error(
+        `Operation "${label}" mixes states from different workflows ("${st.id}" belongs to a foreign workflow).`,
+      )
+    }
+    if (seenStates.has(st.id)) {
+      throw new Error(`Operation "${label}" lists duplicate state "${st.id}".`)
+    }
+    seenStates.add(st.id)
+  }
+  if (op.by !== undefined) {
+    if (isRoleValue(op.by)) {
+      if (op.by[OWNER_TOKEN] !== ownerToken) {
+        throw new Error(
+          `Operation "${label}" "by" role "${op.by.id}" belongs to a foreign workflow.`,
+        )
+      }
+    } else if (typeof op.by !== "function") {
+      throw new Error(
+        `Operation "${label}" "by" must be a typed Role value or boolean predicate function.`,
+      )
+    }
+  }
+  if (typeof op.run !== "function") {
+    throw new TypeError(`Operation "${label}" run must be a function.`)
   }
 }
 
+export function validateProjectDefinition(project: Project): void {
+  if (!project || typeof project !== "object" || !project.workflows || typeof project.workflows !== "object") {
+    throw new Error("Project must be an object with a workflows map.")
+  }
+  const tokens = new Set<symbol>()
+  for (const [type, wf] of Object.entries(project.workflows)) {
+    validateWorkflowDefinition(wf, type)
+    const token = getWorkflowMeta(wf)!.ownerToken
+    tokens.add(token)
+  }
+  if (project.operations !== undefined) {
+    if (!project.operations || typeof project.operations !== "object") {
+      throw new Error("Project operations must be an object map when provided.")
+    }
+    for (const [opName, op] of Object.entries(project.operations)) {
+      validateOperationDefinition(op, opName)
+      if (!tokens.has(op[OWNER_TOKEN])) {
+        throw new Error(
+          `Operation "${opName}" targets workflow "${op[OWNER]}", which is not present in project.workflows.`,
+        )
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// defineModel & operation constructors
+// ---------------------------------------------------------------------------
+
 /**
- * Define a workflow's typed vocabulary (states, roles, actions) and return a model
- * whose `.workflow(...)` builds an ordinary plain `Workflow` object with full
- * TypeScript inference across transition rows and nominal ownership checks.
+ * Define a workflow's typed vocabulary (states with optional refined schemas & continuing
+ * invariants, plus roles) and return a model whose `.workflow(...)` builds an ordinary plain
+ * `Workflow` object with zero operations baked in.
  */
 export function defineModel<
   const Owner extends string,
   Data,
-  const StateSpecs extends Record<string, StateDef>,
-  const RoleSpecs extends Record<string, RoleDef<Data, keyof StateSpecs & string>>,
-  const ActionSpecs extends Record<string, ActionDef<any>>,
+  const StateSpecs extends Record<string, StateDef<NoInfer<Data>, string>>,
+  const RoleSpecs extends Record<string, RoleDef<NoInfer<Data>, keyof StateSpecs & string>>,
 >(spec: {
   readonly id: Owner
   readonly description: string
   readonly schema: DataSchema<Data>
   readonly states: StateSpecs
   readonly roles: RoleSpecs
-  readonly actions: ActionSpecs
 }): WorkflowModel<
   Owner,
   Data,
-  StatesMap<StateSpecs, Owner>,
-  RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>,
-  ActionsMap<ActionSpecs, Owner>
+  StatesMap<StateSpecs, Owner, Data>,
+  RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>
 > {
   assertNonBlank(spec.id, "Workflow id")
   assertNonBlank(spec.description, `Workflow "${spec.id}" description`)
 
-  const modelSite = captureCallSite()
   const ownerToken = Symbol(spec.id)
 
-  const statesRecord: Record<string, State<string, Owner>> = {}
+  const statesRecord: Record<string, State<string, Owner, any, Data>> = {}
   for (const [key, def] of Object.entries(spec.states)) {
     assertNonBlank(key, `Workflow "${spec.id}" state id`)
     assertNonBlank(def.description, `Workflow "${spec.id}" state "${key}" description`)
+    const invariants = normalizePredicateList(
+      def.invariants,
+      `Workflow "${spec.id}" state "${key}" invariants`,
+    )
     statesRecord[key] = Object.freeze({
       [KIND]: "state" as const,
       [OWNER]: spec.id,
@@ -694,6 +988,8 @@ export function defineModel<
       id: key,
       description: def.description,
       complete: def.complete ?? false,
+      ...(def.schema ? { schema: def.schema } : {}),
+      invariants: Object.freeze(invariants),
     })
   }
   if (Object.keys(statesRecord).length === 0) {
@@ -702,14 +998,15 @@ export function defineModel<
   Object.freeze(statesRecord)
 
   const rolesRecord: Record<string, Role<string, Owner, Data, keyof StateSpecs & string>> = {}
-  const roleOrigins: Record<string, PredicateOrigin> = {}
   for (const [key, def] of Object.entries(spec.roles)) {
     assertNonBlank(key, `Workflow "${spec.id}" role id`)
     assertNonBlank(def.description, `Workflow "${spec.id}" role "${key}" description`)
     if (def.matches !== undefined && typeof def.matches !== "function") {
-      throw new TypeError(`Workflow "${spec.id}" role "${key}" matches must be a predicate function.`)
+      throw new TypeError(
+        `Workflow "${spec.id}" role "${key}" matches must be a predicate function.`,
+      )
     }
-    const roleObj: Role<string, Owner, Data, keyof StateSpecs & string> = Object.freeze({
+    rolesRecord[key] = Object.freeze({
       [KIND]: "role" as const,
       [OWNER]: spec.id,
       [OWNER_TOKEN]: ownerToken,
@@ -717,36 +1014,11 @@ export function defineModel<
       description: def.description,
       ...(def.matches ? { matches: def.matches } : {}),
     })
-    rolesRecord[key] = roleObj
-    roleOrigins[key] = def.matches
-      ? {
-          kind: "model-role",
-          site: modelSite,
-          roleId: key,
-          ...(getRuleMeta(def.matches) ? { ruleMeta: getRuleMeta(def.matches) } : {}),
-        }
-      : { kind: "role-prefix", roleId: key }
   }
   Object.freeze(rolesRecord)
 
-  const actionsRecord: Record<string, Action<string, any, Owner>> = {}
-  for (const [key, def] of Object.entries(spec.actions)) {
-    assertNonBlank(key, `Workflow "${spec.id}" action id`)
-    assertNonBlank(def.description, `Workflow "${spec.id}" action "${key}" description`)
-    actionsRecord[key] = Object.freeze({
-      [KIND]: "action" as const,
-      [OWNER]: spec.id,
-      [OWNER_TOKEN]: ownerToken,
-      id: key,
-      description: def.description,
-      ...(def.input ? { input: def.input } : {}),
-    })
-  }
-  Object.freeze(actionsRecord)
-
-  const states = statesRecord as StatesMap<StateSpecs, Owner>
+  const states = statesRecord as unknown as StatesMap<StateSpecs, Owner, Data>
   const roles = rolesRecord as RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>
-  const actions = actionsRecord as ActionsMap<ActionSpecs, Owner>
 
   return {
     id: spec.id,
@@ -754,128 +1026,152 @@ export function defineModel<
     schema: spec.schema,
     states,
     roles,
-    actions,
     workflow(wfSpec) {
-      const workflowSite = captureCallSite()
-      const normalizedRows: TransitionRow<
-        Data,
-        StatesMap<StateSpecs, Owner>[keyof StateSpecs & string],
-        ActionsMap<ActionSpecs, Owner>[keyof ActionSpecs & string],
-        RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>[keyof RoleSpecs & string]
-      >[] = []
-      const rowOrigins: RowProvenance[] = []
-
       if (!Array.isArray(wfSpec.transitions)) {
         throw new Error(`Workflow "${spec.id}" transitions must be an array.`)
       }
-
-      for (let i = 0; i < wfSpec.transitions.length; i++) {
-        const raw = wfSpec.transitions[i]!
-        const reqNorm = normalizePredicateList(raw.requires, `Workflow "${spec.id}" row ${i} requires`)
-        const valNorm = normalizePredicateList(raw.validate, `Workflow "${spec.id}" row ${i} validate`)
-
-        const normalizedRow: TransitionRow<
-          Data,
-          StatesMap<StateSpecs, Owner>[keyof StateSpecs & string],
-          ActionsMap<ActionSpecs, Owner>[keyof ActionSpecs & string],
-          RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>[keyof RoleSpecs & string]
-        > = {
-          ...(raw.description !== undefined ? { description: raw.description } : {}),
-          from: raw.from,
-          on: raw.on,
-          to: raw.to,
-          ...(raw.by !== undefined ? { by: raw.by } : {}),
-          requires: reqNorm.items,
-          validate: valNorm.items,
-          ...(raw.apply !== undefined ? { apply: raw.apply } : {}),
-        }
-        normalizedRows.push(normalizedRow)
-
-        let byOrigin: PredicateOrigin | undefined
-        if (raw.by !== undefined) {
-          if (isRoleValue(raw.by)) {
-            byOrigin = roleOrigins[raw.by.id] ?? { kind: "role-prefix", roleId: raw.by.id }
-          } else if (typeof raw.by === "function") {
-            const ruleMeta = getRuleMeta(raw.by)
-            byOrigin = {
-              kind: "workflow-row",
-              site: workflowSite,
-              rowIndex: i,
-              field: "by",
-              predicateIndex: 0,
-              single: true,
-              ...(ruleMeta ? { ruleMeta } : {}),
-            }
-          }
-        }
-
-        const requiresOrigins: PredicateOrigin[] = reqNorm.items.map((fn, j) => {
-          const ruleMeta = getRuleMeta(fn)
-          return {
-            kind: "workflow-row",
-            site: workflowSite,
-            rowIndex: i,
-            field: "requires",
-            predicateIndex: j,
-            single: reqNorm.single,
-            ...(ruleMeta ? { ruleMeta } : {}),
-          }
-        })
-
-        const validateOrigins: PredicateOrigin[] = valNorm.items.map((fn, j) => {
-          const ruleMeta = getRuleMeta(fn)
-          return {
-            kind: "workflow-row",
-            site: workflowSite,
-            rowIndex: i,
-            field: "validate",
-            predicateIndex: j,
-            single: valNorm.single,
-            ...(ruleMeta ? { ruleMeta } : {}),
-          }
-        })
-
-        rowOrigins.push({
-          ...(byOrigin ? { by: byOrigin } : {}),
-          requires: requiresOrigins,
-          validate: validateOrigins,
-        })
+      const rawUpdates = wfSpec.updates ?? []
+      if (!Array.isArray(rawUpdates)) {
+        throw new Error(`Workflow "${spec.id}" updates must be an array.`)
       }
+
+      const normalizedUpdates: UpdateRow<
+        StatesMap<StateSpecs, Owner, Data>[keyof StateSpecs & string],
+        RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>[keyof RoleSpecs & string]
+      >[] = rawUpdates.map((raw, i) => ({
+        ...(raw.description !== undefined ? { description: raw.description } : {}),
+        state: raw.state,
+        by: raw.by,
+        requires: normalizePredicateList(raw.requires, `Workflow "${spec.id}" update[${i}] requires`),
+        check: normalizePredicateList(raw.check, `Workflow "${spec.id}" update[${i}] check`),
+      }))
+
+      const normalizedTransitions: TransitionRow<
+        StatesMap<StateSpecs, Owner, Data>[keyof StateSpecs & string],
+        RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>[keyof RoleSpecs & string]
+      >[] = wfSpec.transitions.map((raw, i) => ({
+        ...(raw.description !== undefined ? { description: raw.description } : {}),
+        from: raw.from,
+        to: raw.to,
+        ...(raw.by !== undefined ? { by: raw.by } : {}),
+        requires: normalizePredicateList(
+          raw.requires,
+          `Workflow "${spec.id}" transition[${i}] requires`,
+        ),
+        check: normalizePredicateList(raw.check, `Workflow "${spec.id}" transition[${i}] check`),
+      }))
 
       const wf: Workflow<
         Data,
         Owner,
-        StatesMap<StateSpecs, Owner>,
-        RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>,
-        ActionsMap<ActionSpecs, Owner>
+        StatesMap<StateSpecs, Owner, Data>,
+        RolesMap<RoleSpecs, Owner, Data, keyof StateSpecs & string>
       > = {
         id: spec.id,
         description: spec.description,
         schema: spec.schema,
         states,
         roles,
-        actions,
         initial: wfSpec.initial,
-        transitions: normalizedRows,
+        updates: normalizedUpdates,
+        transitions: normalizedTransitions,
         ...(wfSpec.dependencies ? { dependencies: wfSpec.dependencies } : {}),
       }
 
-      attachWorkflowMeta(wf, {
-        ownerToken,
-        modelSite,
-        workflowSite,
-        roleOrigins: { ...roleOrigins },
-        rowOrigins,
-      })
-
+      attachWorkflowMeta(wf, { ownerToken })
       validateWorkflowDefinition(wf, spec.id)
       return wf
     },
   }
 }
 
+/**
+ * Define a state-scoped operation independently of the workflow state table.
+ * Accepts either a single `state` (with state-specific data refinement) or a non-empty
+ * `states` tuple from the same workflow. Executes exclusively through `item.update` / `item.transition`.
+ */
+export function operation<S extends State<any, any, any, any>, Input = undefined>(spec: {
+  readonly description: string
+  readonly state: S
+  readonly states?: never
+  readonly by?:
+    | Role<any, StateOwner<S>, any, any>
+    | StatePredicate<StateDataOf<S>, StateIdOf<S>>
+  readonly input?: DataSchema<Input>
+  readonly requires?: PredicateInput<StatePredicate<StateDataOf<S>, StateIdOf<S>>>
+  readonly validate?: PredicateInput<InputPredicate<StateDataOf<S>, StateIdOf<S>, NoInfer<Input>>>
+  readonly run: (ctx: OperationRunContext<S, NoInfer<Input>>) => WriteOutcome<any, any> | void
+}): Operation<StateOwner<S>, StateBaseData<S>, S, Input>
+export function operation<
+  First extends State<any, any, any, any>,
+  const Rest extends readonly State<any, StateOwner<First>, any, any>[] = readonly [],
+  Input = undefined,
+>(spec: {
+  readonly description: string
+  readonly state?: never
+  readonly states: readonly [First, ...Rest]
+  readonly by?:
+    | Role<any, StateOwner<First>, any, any>
+    | StatePredicate<StateDataOf<First | Rest[number]>, StateIdOf<First | Rest[number]>>
+  readonly input?: DataSchema<Input>
+  readonly requires?: PredicateInput<
+    StatePredicate<StateDataOf<First | Rest[number]>, StateIdOf<First | Rest[number]>>
+  >
+  readonly validate?: PredicateInput<
+    InputPredicate<StateDataOf<First | Rest[number]>, StateIdOf<First | Rest[number]>, NoInfer<Input>>
+  >
+  readonly run: (
+    ctx: OperationRunContext<First | Rest[number], NoInfer<Input>>,
+  ) => WriteOutcome<any, any> | void
+}): Operation<StateOwner<First>, StateBaseData<First>, First | Rest[number], Input>
+export function operation(spec: {
+  readonly description: string
+  readonly state?: State<any, any, any, any>
+  readonly states?: readonly State<any, any, any, any>[]
+  readonly by?: Role<any, any, any, any> | StatePredicate<any, any>
+  readonly input?: DataSchema<any>
+  readonly requires?: PredicateInput<StatePredicate<any, any>>
+  readonly validate?: PredicateInput<InputPredicate<any, any, any>>
+  readonly run: (ctx: any) => any
+}): Operation<any, any, any, any> {
+  if (!spec || typeof spec !== "object") {
+    throw new Error("operation(...) requires a specification object.")
+  }
+  assertNonBlank(spec.description, "Operation description")
+  const hasSingle = spec.state !== undefined
+  const hasMulti = spec.states !== undefined
+  if (hasSingle === hasMulti) {
+    throw new Error('operation(...) must specify exactly one of "state" or "states".')
+  }
+  const statesList = hasSingle ? [spec.state!] : [...spec.states!]
+  if (statesList.length === 0) {
+    throw new Error("operation(...) requires at least one typed State.")
+  }
+  const first = statesList[0]
+  if (!isStateValue(first)) {
+    throw new Error("operation(...) state references must be typed State values (raw strings are not allowed).")
+  }
+  const ownerToken = first[OWNER_TOKEN]
+  const owner = first[OWNER]
+
+  const op: Operation<any, any, any, any> = Object.freeze({
+    [KIND]: "operation" as const,
+    [OWNER]: owner,
+    [OWNER_TOKEN]: ownerToken,
+    description: spec.description,
+    states: Object.freeze(statesList),
+    ...(spec.by !== undefined ? { by: spec.by } : {}),
+    ...(spec.input !== undefined ? { input: spec.input } : {}),
+    requires: Object.freeze(normalizePredicateList(spec.requires, "operation requires")),
+    validate: Object.freeze(normalizePredicateList(spec.validate, "operation validate")),
+    run: spec.run,
+  })
+  validateOperationDefinition(op)
+  return op
+}
+
 // ---------------------------------------------------------------------------
-// Evidence & Condition Evaluation (shared between execution and inspection)
+// Evidence & Condition Evaluation (shared across direct writes, operations, and inspection)
 // ---------------------------------------------------------------------------
 
 export interface WorkGetEvidence {
@@ -898,24 +1194,35 @@ export interface ConditionEvidence {
   readonly itemId?: string
   readonly itemStatus?: string
   readonly itemFields?: Readonly<Record<string, unknown>>
+  readonly nextFields?: Readonly<Record<string, unknown>>
   readonly inputFields?: Readonly<Record<string, unknown>>
   readonly rawInput?: unknown
   readonly workGets?: readonly WorkGetEvidence[]
   readonly workListMatches?: readonly WorkListItemEvidence[]
+  readonly boundArgs?: Readonly<Record<string, unknown>>
   readonly ruleArgs?: readonly unknown[]
 }
 
 export type ConditionKind =
   | "authority"
   | "requires"
+  | "write_check"
+  | "invariant"
   | "input_schema"
   | "input_check"
+  | "output_schema"
+  | "state_schema"
   | "missing_item"
   | "unknown_workflow"
-  | "unknown_action"
+  | "unknown_state"
+  | "foreign_state"
+  | "update_not_allowed"
   | "no_matching_transition"
-  | "apply_error"
-  | "output_schema"
+  | "unknown_operation"
+  | "wrong_workflow"
+  | "wrong_state"
+  | "operation_error"
+  | "no_write"
 
 export type ConditionStatus = "pass" | "fail" | "needs_input" | "skipped" | "error"
 
@@ -924,7 +1231,7 @@ export interface ConditionEvaluation {
   readonly index: number
   readonly status: ConditionStatus
   readonly role?: { readonly id: string; readonly description: string }
-  readonly origin?: PredicateOrigin
+  readonly predicate?: PredicateText
   readonly evidence: ConditionEvidence
   readonly schemaIssues?: readonly string[]
   readonly error?: string
@@ -936,43 +1243,56 @@ export interface DependencyEvidence {
   readonly missing: readonly string[]
 }
 
-export interface RowEvaluation {
-  readonly rowIndex: number
-  readonly from: string
-  readonly on: string
-  readonly to: string
-  readonly sameState: boolean
-  readonly description?: string
-  readonly status: "ready" | "blocked" | "needs_input"
-  readonly conditions: readonly ConditionEvaluation[]
-  readonly failedConditions: readonly ConditionEvaluation[]
-  readonly decodedInput: unknown
-}
-
 export interface AvailableTransition {
   readonly rowIndex: number
-  readonly action: string
-  readonly allowed: boolean
-  readonly status: "ready" | "blocked" | "needs_input"
   readonly from: string
   readonly to: string
-  readonly sameState: boolean
+  readonly description?: string
+  readonly allowed: boolean
+  readonly status: "ready" | "blocked"
   readonly conditions: readonly ConditionEvaluation[]
   readonly failedConditions: readonly ConditionEvaluation[]
   readonly dependencies?: DependencyEvidence
 }
 
-export interface TransitionRequest {
-  readonly itemId: string
-  readonly action: string
-  readonly input?: unknown
+export interface AvailableUpdate {
+  readonly rowIndex: number
+  readonly state: string
+  readonly description?: string
+  readonly allowed: boolean
+  readonly status: "ready" | "blocked"
+  readonly conditions: readonly ConditionEvaluation[]
+  readonly failedConditions: readonly ConditionEvaluation[]
+  readonly dependencies?: DependencyEvidence
 }
 
-export interface TransitionOutcome<Data = unknown, Status extends string = string> {
-  readonly ok: boolean
+export interface AvailableOperation {
+  readonly operation: string
+  readonly description: string
+  readonly states: readonly string[]
+  readonly allowed: boolean
+  readonly status: "ready" | "blocked" | "needs_input"
+  readonly conditions: readonly ConditionEvaluation[]
+  readonly failedConditions: readonly ConditionEvaluation[]
+  readonly dependencies?: DependencyEvidence
+}
+
+export interface AvailabilityReport {
   readonly itemId: string
   readonly itemType: string
-  readonly action: string
+  readonly status: string
+  readonly complete: boolean
+  readonly transitions: readonly AvailableTransition[]
+  readonly updates: readonly AvailableUpdate[]
+  readonly operations: readonly AvailableOperation[]
+  readonly dependencies?: DependencyEvidence
+}
+
+export interface WriteOutcome<Data = unknown, Status extends string = string> {
+  readonly ok: boolean
+  readonly mode: "update" | "transition"
+  readonly itemId: string
+  readonly itemType: string
   readonly actor: string
   readonly rowIndex: number | null
   readonly fromStatus: Status | null
@@ -983,11 +1303,44 @@ export interface TransitionOutcome<Data = unknown, Status extends string = strin
   readonly item: WorkItem<Data, Status> | undefined
 }
 
-export interface LogEntry {
-  readonly seq: number
+export interface OperationOutcome<Data = unknown, Status extends string = string> {
+  readonly ok: boolean
   readonly itemId: string
   readonly itemType: string
-  readonly action: string
+  readonly operation: string
+  readonly actor: string
+  readonly writeMode: "update" | "transition" | null
+  readonly rowIndex: number | null
+  readonly fromStatus: Status | null
+  readonly toStatus: Status | null
+  readonly conditions: readonly ConditionEvaluation[]
+  readonly failedConditions: readonly ConditionEvaluation[]
+  readonly dependencies?: DependencyEvidence
+  readonly item: WorkItem<Data, Status> | undefined
+}
+
+export type BatchRequest =
+  | {
+      readonly itemId: string
+      readonly operation: string | Operation<any, any, any, any>
+      readonly input?: unknown
+    }
+  | {
+      readonly itemId: string
+      readonly update: Readonly<Record<string, unknown>>
+    }
+  | {
+      readonly itemId: string
+      readonly transition: string | State<any, any, any, any>
+      readonly patch?: Readonly<Record<string, unknown>>
+    }
+
+export interface LogEntry {
+  readonly seq: number
+  readonly kind: "operation" | "update" | "transition"
+  readonly itemId: string
+  readonly itemType: string
+  readonly name: string
   readonly actor: string
   readonly rowIndex: number | null
   readonly fromStatus: string | null
@@ -997,24 +1350,17 @@ export interface LogEntry {
 }
 
 export interface DependencyCycleReport {
-  /** Strongly connected mandatory-dependency cycles that deadlock progress. */
   readonly cycles: readonly (readonly string[])[]
-  /** Every item blocked directly or transitively by a cycle -> blocking cycle IDs. */
   readonly blockedByCycle: Readonly<Record<string, readonly string[]>>
-  /** Every item with unresolved dependency IDs not present in the store -> missing IDs. */
   readonly missingDependencies: Readonly<Record<string, readonly string[]>>
-  /** Per-item unfinished or missing dependency edges returned by workflow queries. */
   readonly edges: Readonly<Record<string, readonly string[]>>
 }
 
 export interface StatusLoopReport {
-  /** Multi-status cycles in a workflow's transition graph (reopen/revision loops). */
   readonly reopenLoops: readonly (readonly string[])[]
-  /** Explicit self-loop transitions (from === to) where the item remains in the same state. */
-  readonly sameStateActions: readonly { readonly state: string; readonly action: string }[]
 }
 
-function isWorkflowTarget(target: unknown): target is Workflow<any, any, any, any, any> {
+function isWorkflowTarget(target: unknown): target is Workflow<any, any, any, any> {
   return (
     typeof target === "object" &&
     target !== null &&
@@ -1043,7 +1389,9 @@ function freezeClone<T>(value: T): T {
 function decodeWithSchema<T>(
   schema: DataSchema<T>,
   raw: unknown,
-): { readonly ok: true; readonly value: T } | { readonly ok: false; readonly issues: readonly string[] } {
+):
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly issues: readonly string[] } {
   const result = S.decodeUnknownResult(schema)(raw)
   if (Result.isSuccess(result)) {
     return { ok: true, value: result.success }
@@ -1052,50 +1400,54 @@ function decodeWithSchema<T>(
   return { ok: false, issues: msg ? [msg] : ["Schema validation failed."] }
 }
 
-/**
- * Wrap a deeply frozen ReadContext/ApplyContext with read tracking so every predicate
- * automatically captures the exact item fields, actor, input fields, and peer items it read.
- */
 function runTrackedPredicate(
   predicate: (ctx: any) => boolean,
   item: WorkItem<any, any>,
   actor: string,
   work: WorkView,
-  input: unknown,
-  includeInput: boolean,
-  ruleMeta?: ParameterizedRuleMeta,
-): { readonly status: "pass" | "fail" | "error"; readonly evidence: ConditionEvidence; readonly error?: string } {
+  options?: {
+    readonly input?: unknown
+    readonly includeInput?: boolean
+    readonly next?: WorkItem<any, any>
+  },
+): {
+  readonly status: "pass" | "fail" | "error"
+  readonly predicate: PredicateText
+  readonly evidence: ConditionEvidence
+  readonly error?: string
+} {
+  const ruleMeta = getRuleMeta(predicate)
+  const predicateText = describePredicate(predicate)
+
   let actorRead = false
   let itemIdRead = false
   let itemStatusRead = false
   const itemFields: Record<string, unknown> = {}
+  const nextFields: Record<string, unknown> = {}
   const inputFields: Record<string, unknown> = {}
   let inputReadRaw = false
   const workGets: WorkGetEvidence[] = []
   const workGetKeys = new Set<string>()
   const workListMatches = new Map<string, WorkListItemEvidence>()
 
-  const trackedData =
-    item.data !== null && typeof item.data === "object"
-      ? new Proxy(item.data as Record<string, unknown>, {
+  const trackData = (data: unknown, sink: Record<string, unknown>) =>
+    data !== null && typeof data === "object"
+      ? new Proxy(data as Record<string, unknown>, {
           get(target, prop, receiver) {
             if (typeof prop === "string" && Object.hasOwn(target, prop)) {
-              if (!(prop in itemFields)) {
-                itemFields[prop] = snapshotValue(target[prop])
-              }
+              if (!(prop in sink)) sink[prop] = snapshotValue(target[prop])
             }
             return Reflect.get(target, prop, receiver)
           },
         })
-      : item.data
+      : data
 
   const trackedItemTarget = Object.freeze({
     id: item.id,
     type: item.type,
     status: item.status,
-    data: trackedData,
+    data: trackData(item.data, itemFields),
   })
-
   const trackedItem = new Proxy(trackedItemTarget, {
     get(target, prop, receiver) {
       if (prop === "id") itemIdRead = true
@@ -1104,17 +1456,24 @@ function runTrackedPredicate(
     },
   })
 
+  const trackedNext = options?.next
+    ? Object.freeze({
+        id: options.next.id,
+        type: options.next.type,
+        status: options.next.status,
+        data: trackData(options.next.data, nextFields),
+      })
+    : undefined
+
   const wrapListItem = (peer: WorkItem): WorkItem =>
     new Proxy(peer, {
       get(target, prop, receiver) {
-        if (prop === "status") {
-          if (!workListMatches.has(target.id)) {
-            workListMatches.set(target.id, {
-              id: target.id,
-              type: target.type,
-              status: target.status,
-            })
-          }
+        if (prop === "status" && !workListMatches.has(target.id)) {
+          workListMatches.set(target.id, {
+            id: target.id,
+            type: target.type,
+            status: target.status,
+          })
         }
         return Reflect.get(target, prop, receiver)
       },
@@ -1150,19 +1509,12 @@ function runTrackedPredicate(
     },
   })
 
+  const includeInput = options?.includeInput === true
+  const rawInput = options?.input
   const trackedInput =
-    includeInput && input !== null && typeof input === "object"
-      ? new Proxy(input as Record<string, unknown>, {
-          get(target, prop, receiver) {
-            if (typeof prop === "string" && Object.hasOwn(target, prop)) {
-              if (!(prop in inputFields)) {
-                inputFields[prop] = snapshotValue(target[prop])
-              }
-            }
-            return Reflect.get(target, prop, receiver)
-          },
-        })
-      : input
+    includeInput && rawInput !== null && typeof rawInput === "object"
+      ? trackData(rawInput, inputFields)
+      : rawInput
 
   const ctx: Record<string, unknown> = {}
   Object.defineProperty(ctx, "item", { enumerable: true, get: () => trackedItem })
@@ -1174,13 +1526,14 @@ function runTrackedPredicate(
     },
   })
   Object.defineProperty(ctx, "work", { enumerable: true, get: () => trackedWork })
+  if (trackedNext) {
+    Object.defineProperty(ctx, "next", { enumerable: true, get: () => trackedNext })
+  }
   if (includeInput) {
     Object.defineProperty(ctx, "input", {
       enumerable: true,
       get: () => {
-        if (input === null || typeof input !== "object") {
-          inputReadRaw = true
-        }
+        if (rawInput === null || typeof rawInput !== "object") inputReadRaw = true
         return trackedInput
       },
     })
@@ -1191,11 +1544,12 @@ function runTrackedPredicate(
     ...(itemIdRead ? { itemId: item.id } : {}),
     ...(itemStatusRead ? { itemStatus: item.status } : {}),
     ...(Object.keys(itemFields).length > 0 ? { itemFields } : {}),
+    ...(Object.keys(nextFields).length > 0 ? { nextFields } : {}),
     ...(Object.keys(inputFields).length > 0 ? { inputFields } : {}),
-    ...(inputReadRaw ? { rawInput: snapshotValue(input) } : {}),
+    ...(inputReadRaw ? { rawInput: snapshotValue(rawInput) } : {}),
     ...(workGets.length > 0 ? { workGets } : {}),
     ...(workListMatches.size > 0 ? { workListMatches: [...workListMatches.values()] } : {}),
-    ...(ruleMeta ? { ruleArgs: ruleMeta.args } : {}),
+    ...(ruleMeta ? { boundArgs: ruleMeta.boundArgs, ruleArgs: ruleMeta.args } : {}),
   })
 
   try {
@@ -1203,25 +1557,73 @@ function runTrackedPredicate(
     if (typeof result !== "boolean") {
       return {
         status: "error",
+        predicate: predicateText,
         evidence: buildEvidence(),
         error: `Predicate must return a boolean, got ${typeof result}.`,
       }
     }
     return {
       status: result ? "pass" : "fail",
+      predicate: predicateText,
       evidence: buildEvidence(),
     }
   } catch (err) {
     return {
       status: "error",
+      predicate: predicateText,
       evidence: buildEvidence(),
       error: err instanceof Error ? err.message : String(err),
     }
   }
 }
 
+export function evaluateAuthority(
+  by: Role<any, any, any, any> | StatePredicate<any, any>,
+  item: WorkItem<any, any>,
+  actor: string,
+  work: WorkView,
+): ConditionEvaluation {
+  if (isRoleValue(by)) {
+    const roleInfo = { id: by.id, description: by.description }
+    if (by.matches) {
+      const res = runTrackedPredicate(by.matches, item, actor, work)
+      return {
+        kind: "authority",
+        index: 0,
+        status: res.status,
+        role: roleInfo,
+        predicate: res.predicate,
+        evidence: { ...res.evidence, actor, expectedRole: by.id },
+        ...(res.error ? { error: res.error } : {}),
+      }
+    }
+    const matched = actor === by.id || actor.startsWith(`${by.id}:`)
+    return {
+      kind: "authority",
+      index: 0,
+      status: matched ? "pass" : "fail",
+      role: roleInfo,
+      predicate: {
+        status: "role_prefix",
+        roleId: by.id,
+        pattern: `actor === "${by.id}" || actor.startsWith("${by.id}:")`,
+      },
+      evidence: { actor, expectedRole: by.id },
+    }
+  }
+  const res = runTrackedPredicate(by, item, actor, work)
+  return {
+    kind: "authority",
+    index: 0,
+    status: res.status,
+    predicate: res.predicate,
+    evidence: { actor, ...res.evidence },
+    ...(res.error ? { error: res.error } : {}),
+  }
+}
+
 export function computeDependencyEvidence(
-  wf: Workflow<any, any, any, any, any>,
+  wf: Workflow<any, any, any, any>,
   item: WorkItem<any, any>,
   work: WorkView,
 ): DependencyEvidence | undefined {
@@ -1231,250 +1633,84 @@ export function computeDependencyEvidence(
   return { unfinished: deps, missing }
 }
 
-/**
- * Shared check evaluator reused by both live execution (`runner.run`) and
- * runtime orientation (`runner.available` / `inspectItem`). Never invokes `apply`.
- */
-export function evaluateRowChecks(
-  wf: Workflow<any, any, any, any, any>,
-  rowIndex: number,
-  item: WorkItem<any, any>,
-  actor: string,
-  work: WorkView,
-  inputOption: { readonly provided: false } | { readonly provided: true; readonly rawInput: unknown },
-): RowEvaluation {
-  const row = wf.transitions[rowIndex]!
-  const meta = getWorkflowMeta(wf)
-  const rowOrigin = meta?.rowOrigins[rowIndex]
-  const conditions: ConditionEvaluation[] = []
-
-  // 1. Authority check (`by`)
-  if (row.by !== undefined) {
-    if (isRoleValue(row.by)) {
-      const roleInfo = { id: row.by.id, description: row.by.description }
-      const origin =
-        rowOrigin?.by ??
-        meta?.roleOrigins[row.by.id] ?? { kind: "role-prefix" as const, roleId: row.by.id }
-      if (row.by.matches) {
-        const res = runTrackedPredicate(
-          row.by.matches,
-          item,
-          actor,
-          work,
-          undefined,
-          false,
-          getRuleMeta(row.by.matches),
-        )
-        conditions.push({
-          kind: "authority",
-          index: 0,
-          status: res.status,
-          role: roleInfo,
-          origin,
-          evidence: { ...res.evidence, actor, expectedRole: row.by.id },
-          ...(res.error ? { error: res.error } : {}),
-        })
-      } else {
-        const matched = actor === row.by.id || actor.startsWith(`${row.by.id}:`)
-        conditions.push({
-          kind: "authority",
-          index: 0,
-          status: matched ? "pass" : "fail",
-          role: roleInfo,
-          origin,
-          evidence: { actor, expectedRole: row.by.id },
-        })
-      }
-    } else {
-      const ruleMeta = getRuleMeta(row.by)
-      const origin: PredicateOrigin = rowOrigin?.by ?? {
-        kind: "untracked",
-        reason: "Authority predicate was attached without a tracked workflow/extend call site.",
-        ...(ruleMeta ? { ruleMeta } : {}),
-      }
-      const res = runTrackedPredicate(row.by, item, actor, work, undefined, false, ruleMeta)
-      conditions.push({
-        kind: "authority",
-        index: 0,
-        status: res.status,
-        origin,
-        evidence: { actor, ...res.evidence },
-        ...(res.error ? { error: res.error } : {}),
-      })
-    }
-  }
-
-  // 2. State prerequisites (`requires`) — evaluate every predicate without short-circuiting.
-  for (let i = 0; i < row.requires.length; i++) {
-    const pred = row.requires[i]!
-    const ruleMeta = getRuleMeta(pred)
-    const origin: PredicateOrigin = rowOrigin?.requires[i] ?? {
-      kind: "untracked",
-      reason: `Requirement predicate [${i}] was attached without a tracked workflow/extend call site.`,
-      ...(ruleMeta ? { ruleMeta } : {}),
-    }
-    const res = runTrackedPredicate(pred, item, actor, work, undefined, false, ruleMeta)
-    conditions.push({
-      kind: "requires",
-      index: i,
-      status: res.status,
-      origin,
-      evidence: res.evidence,
-      ...(res.error ? { error: res.error } : {}),
-    })
-  }
-
-  // 3. Action input schema & input checks (`validate`)
-  let decodedInput: unknown = undefined
-  const hasInputSchema = row.on.input !== undefined
-
-  if (!inputOption.provided) {
-    if (hasInputSchema) {
-      conditions.push({
-        kind: "input_schema",
-        index: 0,
-        status: "needs_input",
-        evidence: {},
-      })
-    }
-    for (let i = 0; i < row.validate.length; i++) {
-      const pred = row.validate[i]!
-      const ruleMeta = getRuleMeta(pred)
-      const origin: PredicateOrigin = rowOrigin?.validate[i] ?? {
-        kind: "untracked",
-        reason: `Input predicate [${i}] was attached without a tracked workflow/extend call site.`,
-        ...(ruleMeta ? { ruleMeta } : {}),
-      }
-      conditions.push({
-        kind: "input_check",
-        index: i,
-        status: "needs_input",
-        origin,
-        evidence: ruleMeta ? { ruleArgs: ruleMeta.args } : {},
-      })
-    }
-  } else {
-    let schemaOk = true
-    if (hasInputSchema) {
-      const parsed = decodeWithSchema(row.on.input!, inputOption.rawInput)
-      if (!parsed.ok) {
-        schemaOk = false
-        conditions.push({
-          kind: "input_schema",
-          index: 0,
-          status: "fail",
-          evidence: { rawInput: snapshotValue(inputOption.rawInput) },
-          schemaIssues: parsed.issues,
-        })
-      } else {
-        decodedInput = freezeClone(parsed.value)
-        conditions.push({
-          kind: "input_schema",
-          index: 0,
-          status: "pass",
-          evidence: { rawInput: snapshotValue(decodedInput) },
-        })
-      }
-    }
-
-    for (let i = 0; i < row.validate.length; i++) {
-      const pred = row.validate[i]!
-      const ruleMeta = getRuleMeta(pred)
-      const origin: PredicateOrigin = rowOrigin?.validate[i] ?? {
-        kind: "untracked",
-        reason: `Input predicate [${i}] was attached without a tracked workflow/extend call site.`,
-        ...(ruleMeta ? { ruleMeta } : {}),
-      }
-      if (!schemaOk) {
-        conditions.push({
-          kind: "input_check",
-          index: i,
-          status: "skipped",
-          origin,
-          evidence: ruleMeta ? { ruleArgs: ruleMeta.args } : {},
-        })
-        continue
-      }
-      const res = runTrackedPredicate(pred, item, actor, work, decodedInput, true, ruleMeta)
-      conditions.push({
-        kind: "input_check",
-        index: i,
-        status: res.status,
-        origin,
-        evidence: res.evidence,
-        ...(res.error ? { error: res.error } : {}),
-      })
-    }
-  }
-
-  const failedConditions = conditions.filter((c) => c.status === "fail" || c.status === "error")
-  const hasNeedsInput = conditions.some((c) => c.status === "needs_input")
-  const status: RowEvaluation["status"] =
-    failedConditions.length > 0 ? "blocked" : hasNeedsInput ? "needs_input" : "ready"
-
-  return {
-    rowIndex,
-    from: row.from.id,
-    on: row.on.id,
-    to: row.to.id,
-    sameState: row.from.id === row.to.id,
-    ...(row.description !== undefined ? { description: row.description } : {}),
-    status,
-    conditions,
-    failedConditions,
-    decodedInput,
-  }
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
 }
 
 // ---------------------------------------------------------------------------
-// ProjectRunner
+// ProjectRunner (usable with zero operations installed, or with any operation set)
 // ---------------------------------------------------------------------------
 
 export interface ProjectRunner<P extends Project> {
-  readonly workflows: P
+  readonly workflows: P["workflows"]
+  readonly operations: NonNullable<P["operations"]>
   readonly log: readonly LogEntry[]
-  create<K extends keyof P & string>(
+  create<K extends keyof P["workflows"] & string>(
     type: K,
     id: string,
-    data: P[K] extends Workflow<infer D, any, any, any, any> ? D : never,
-    status?: P[K] extends Workflow<any, any, infer States, any, any>
+    data: P["workflows"][K] extends Workflow<infer D, any, any, any> ? D : never,
+    status?: P["workflows"][K] extends Workflow<any, any, infer States, any>
       ? States[keyof States]["id"] | States[keyof States]
       : string,
   ): WorkItem<
-    P[K] extends Workflow<infer D, any, any, any, any> ? D : unknown,
-    P[K] extends Workflow<any, any, infer States, any, any> ? States[keyof States]["id"] : string
+    P["workflows"][K] extends Workflow<infer D, any, any, any> ? D : unknown,
+    P["workflows"][K] extends Workflow<any, any, infer States, any> ? States[keyof States]["id"] : string
   >
   view(): WorkView
   get(id: string): WorkItem | undefined
-  read<D, States extends Record<string, State<any, any>>>(
-    target: Workflow<D, any, States, any, any>,
+  read<D, States extends Record<string, State<any, any, any, any>>>(
+    target: Workflow<D, any, States, any>,
     id: string,
   ): WorkItem<D, States[keyof States]["id"]> | undefined
   read<D>(target: DataSchema<D>, id: string): WorkItem<D> | undefined
-  list<D, States extends Record<string, State<any, any>>>(
-    target: Workflow<D, any, States, any, any>,
+  list<D, States extends Record<string, State<any, any, any, any>>>(
+    target: Workflow<D, any, States, any>,
   ): readonly WorkItem<D, States[keyof States]["id"]>[]
   list<D>(target: DataSchema<D>): readonly WorkItem<D>[]
   all(): readonly WorkItem[]
   snapshot(): Readonly<Record<string, WorkItem>>
-  available(id: string, actor: string): readonly AvailableTransition[]
-  run(id: string, action: string | Action<any, any, any>, actor: string, rawInput?: unknown): TransitionOutcome
-  runBatch(requests: readonly TransitionRequest[], actor: string): readonly TransitionOutcome[]
+  available(id: string, actor: string): AvailabilityReport | undefined
+  /** Direct in-state update through the core API (no operation required). */
+  update(id: string, actor: string, patch: Readonly<Record<string, unknown>>): WriteOutcome
+  /** Direct state transition with optional data patch through the core API (no operation required). */
+  transition(
+    id: string,
+    to: string | State<any, any, any, any>,
+    actor: string,
+    patch?: Readonly<Record<string, unknown>>,
+  ): WriteOutcome
+  /** Run a named or typed operation through the same public update/transition API. */
+  run(
+    id: string,
+    operation: string | Operation<any, any, any, any>,
+    actor: string,
+    rawInput?: unknown,
+  ): OperationOutcome
+  runBatch(requests: readonly BatchRequest[], actor: string): readonly (OperationOutcome | WriteOutcome)[]
   findDependencyCycles(): DependencyCycleReport
 }
 
-/** Create an isolated in-memory runner for a project definition. */
+/** Create an isolated in-memory runner for a project (works with zero operations installed). */
 export function createProject<P extends Project>(project: P): ProjectRunner<P> {
   validateProjectDefinition(project)
 
+  const workflows = project.workflows
+  const operations = (project.operations ?? {}) as NonNullable<P["operations"]>
   const items = new Map<string, WorkItem>()
   const log: LogEntry[] = []
 
-  function matchesTarget(item: WorkItem, target: Workflow<any, any, any, any, any> | DataSchema): boolean {
-    const wf = project[item.type]
+  function matchesTarget(
+    item: WorkItem,
+    target: Workflow<any, any, any, any> | DataSchema,
+  ): boolean {
+    const wf = workflows[item.type]
     if (!wf) return false
     if (isWorkflowTarget(target)) {
-      return (wf === target || wf.schema === target.schema) && Object.hasOwn(target.states, item.status)
+      return (
+        (wf === target || wf.schema === target.schema) && Object.hasOwn(target.states, item.status)
+      )
     }
     return wf.schema === target
   }
@@ -1488,12 +1724,12 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
       all(): readonly WorkItem[] {
         return deepFreeze([...items.values()].map((item) => structuredClone(item)))
       },
-      read(target: Workflow<any, any, any, any, any> | DataSchema, id: string): any {
+      read(target: Workflow<any, any, any, any> | DataSchema, id: string): any {
         const found = items.get(id)
         if (!found || !matchesTarget(found, target)) return undefined
         return freezeClone(found)
       },
-      list(target: Workflow<any, any, any, any, any> | DataSchema): any {
+      list(target: Workflow<any, any, any, any> | DataSchema): any {
         const out: WorkItem[] = []
         for (const item of items.values()) {
           if (matchesTarget(item, target)) out.push(structuredClone(item))
@@ -1504,15 +1740,15 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
     return Object.freeze(view)
   }
 
-  function create<K extends keyof P & string>(
+  function create<K extends keyof P["workflows"] & string>(
     type: K,
     id: string,
-    data: P[K] extends Workflow<infer D, any, any, any, any> ? D : never,
-    status?: P[K] extends Workflow<any, any, infer States, any, any>
+    data: P["workflows"][K] extends Workflow<infer D, any, any, any> ? D : never,
+    status?: P["workflows"][K] extends Workflow<any, any, infer States, any>
       ? States[keyof States]["id"] | States[keyof States]
       : string,
   ): any {
-    const wf = project[type]
+    const wf = workflows[type]
     if (!wf) throw new Error(`Unknown item type "${type}".`)
     if (items.has(id)) throw new Error(`Item "${id}" already exists.`)
 
@@ -1521,7 +1757,7 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
       initialStatus = wf.initial.id
     } else if (isStateValue(status)) {
       const meta = getWorkflowMeta(wf)
-      if (status[OWNER_TOKEN] !== meta?.ownerToken || !Object.is(wf.states[status.id], status)) {
+      if (status[OWNER_TOKEN] !== meta?.ownerToken || !Object.hasOwn(wf.states, status.id)) {
         throw new Error(`State "${status.id}" does not belong to workflow "${type}".`)
       }
       initialStatus = status.id
@@ -1536,303 +1772,848 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
     if (!decoded.ok) {
       throw new Error(`Invalid initial data for ${type} "${id}": ${decoded.issues.join("; ")}`)
     }
+    let validatedData = decoded.value
+    const targetState = wf.states[initialStatus]!
+    if (targetState.schema) {
+      const refined = decodeWithSchema(targetState.schema, validatedData)
+      if (!refined.ok) {
+        throw new Error(
+          `Initial data for ${type} "${id}" violates state "${initialStatus}" schema: ${refined.issues.join("; ")}`,
+        )
+      }
+      validatedData = refined.value
+    }
+
     const item: WorkItem = freezeClone({
       id,
       type,
       status: initialStatus,
-      data: decoded.value,
+      data: validatedData,
     })
+
+    if (targetState.invariants.length > 0) {
+      const work = makeWorkView()
+      for (let i = 0; i < targetState.invariants.length; i++) {
+        const res = runTrackedPredicate(targetState.invariants[i]!, item, "system", work)
+        if (res.status !== "pass") {
+          throw new Error(
+            `Initial data for ${type} "${id}" violates state "${initialStatus}" invariant[${i}].`,
+          )
+        }
+      }
+    }
+
     items.set(id, item)
     return freezeClone(item)
   }
 
-  function available(id: string, actor: string): readonly AvailableTransition[] {
-    const rawItem = items.get(id)
-    if (!rawItem) return []
-    const wf = project[rawItem.type]
-    if (!wf) return []
-    const work = makeWorkView()
-    const item = freezeClone(rawItem)
-    const dependencies = computeDependencyEvidence(wf, item, work)
+  function recordLogEntry(entry: Omit<LogEntry, "seq">): void {
+    log.push({ seq: log.length + 1, ...entry })
+  }
 
-    const results: AvailableTransition[] = []
-    for (let i = 0; i < wf.transitions.length; i++) {
-      const row = wf.transitions[i]!
-      if (row.from.id !== item.status) continue
-      const evalRes = evaluateRowChecks(wf, i, item, actor, work, { provided: false })
-      results.push({
-        rowIndex: i,
-        action: row.on.id,
-        allowed: evalRes.failedConditions.length === 0,
-        status: evalRes.status,
-        from: evalRes.from,
-        to: evalRes.to,
-        sameState: evalRes.sameState,
-        conditions: evalRes.conditions,
-        failedConditions: evalRes.failedConditions,
-        ...(dependencies ? { dependencies } : {}),
+  function evaluateTransitionPreChecks(
+    wf: Workflow<any, any, any, any>,
+    rowIndex: number,
+    item: WorkItem<any, any>,
+    actor: string,
+    work: WorkView,
+  ): ConditionEvaluation[] {
+    const row = wf.transitions[rowIndex]!
+    const conditions: ConditionEvaluation[] = []
+    if (row.by !== undefined) {
+      conditions.push(evaluateAuthority(row.by, item, actor, work))
+    }
+    for (let i = 0; i < row.requires.length; i++) {
+      const res = runTrackedPredicate(row.requires[i]!, item, actor, work)
+      conditions.push({
+        kind: "requires",
+        index: i,
+        status: res.status,
+        predicate: res.predicate,
+        evidence: res.evidence,
+        ...(res.error ? { error: res.error } : {}),
       })
     }
-    return results
+    return conditions
   }
 
-  function recordOutcome(outcome: TransitionOutcome): TransitionOutcome {
-    log.push({
-      seq: log.length + 1,
-      itemId: outcome.itemId,
-      itemType: outcome.itemType,
-      action: outcome.action,
-      actor: outcome.actor,
-      rowIndex: outcome.rowIndex,
-      fromStatus: outcome.fromStatus,
-      toStatus: outcome.toStatus,
-      ok: outcome.ok,
-      failedKinds: outcome.failedConditions.map((c) => c.kind),
-    })
-    return outcome
-  }
-
-  function run(
-    id: string,
-    actionRef: string | Action<any, any, any>,
+  function evaluateUpdatePreChecks(
+    wf: Workflow<any, any, any, any>,
+    rowIndex: number,
+    item: WorkItem<any, any>,
     actor: string,
-    rawInput?: unknown,
-  ): TransitionOutcome {
-    const actionId = isActionValue(actionRef) ? actionRef.id : actionRef
+    work: WorkView,
+  ): ConditionEvaluation[] {
+    const row = wf.updates[rowIndex]!
+    const conditions: ConditionEvaluation[] = [evaluateAuthority(row.by, item, actor, work)]
+    for (let i = 0; i < row.requires.length; i++) {
+      const res = runTrackedPredicate(row.requires[i]!, item, actor, work)
+      conditions.push({
+        kind: "requires",
+        index: i,
+        status: res.status,
+        predicate: res.predicate,
+        evidence: res.evidence,
+        ...(res.error ? { error: res.error } : {}),
+      })
+    }
+    return conditions
+  }
+
+  function evaluateCandidateSchemasAndInvariants(
+    wf: Workflow<any, any, any, any>,
+    targetState: State<any, any, any, any>,
+    item: WorkItem<any, any>,
+    patch: Readonly<Record<string, unknown>> | undefined,
+    actor: string,
+    work: WorkView,
+    checks: readonly WritePredicate<any, any, any, any>[],
+  ): {
+    readonly ok: boolean
+    readonly conditions: readonly ConditionEvaluation[]
+    readonly candidate?: WorkItem<any, any>
+  } {
+    const conditions: ConditionEvaluation[] = []
+
+    if (patch !== undefined && !isPlainRecord(patch)) {
+      conditions.push({
+        kind: "output_schema",
+        index: 0,
+        status: "fail",
+        evidence: { itemId: item.id, itemStatus: item.status, rawInput: snapshotValue(patch) },
+        schemaIssues: ["Patch must be a plain object."],
+      })
+      return { ok: false, conditions }
+    }
+
+    const mergedRaw = patch !== undefined ? { ...(item.data as Record<string, unknown>), ...patch } : item.data
+    const baseDecoded = decodeWithSchema(wf.schema, mergedRaw)
+    if (!baseDecoded.ok) {
+      conditions.push({
+        kind: "output_schema",
+        index: 0,
+        status: "fail",
+        evidence: { itemId: item.id, itemStatus: item.status },
+        schemaIssues: baseDecoded.issues,
+      })
+      return { ok: false, conditions }
+    }
+
+    let finalData: unknown = baseDecoded.value
+    if (targetState.schema) {
+      const stateDecoded = decodeWithSchema(targetState.schema, finalData)
+      if (!stateDecoded.ok) {
+        conditions.push({
+          kind: "state_schema",
+          index: 0,
+          status: "fail",
+          evidence: { itemId: item.id, itemStatus: targetState.id },
+          schemaIssues: stateDecoded.issues,
+          detail: { targetState: targetState.id },
+        })
+        return { ok: false, conditions }
+      }
+      finalData = stateDecoded.value
+    }
+
+    const candidate: WorkItem<any, any> = freezeClone({
+      id: item.id,
+      type: item.type,
+      status: targetState.id,
+      data: finalData,
+    })
+
+    for (let i = 0; i < checks.length; i++) {
+      const res = runTrackedPredicate(checks[i]!, item, actor, work, { next: candidate })
+      conditions.push({
+        kind: "write_check",
+        index: i,
+        status: res.status,
+        predicate: res.predicate,
+        evidence: res.evidence,
+        ...(res.error ? { error: res.error } : {}),
+      })
+    }
+
+    for (let i = 0; i < targetState.invariants.length; i++) {
+      const res = runTrackedPredicate(targetState.invariants[i]!, candidate, actor, work)
+      conditions.push({
+        kind: "invariant",
+        index: i,
+        status: res.status,
+        predicate: res.predicate,
+        evidence: res.evidence,
+        ...(res.error ? { error: res.error } : {}),
+      })
+    }
+
+    const failed = conditions.some((c) => c.status === "fail" || c.status === "error")
+    return failed ? { ok: false, conditions } : { ok: true, conditions, candidate }
+  }
+
+  function makeCond(
+    kind: ConditionKind,
+    evidence: ConditionEvidence,
+    extra?: Partial<Pick<ConditionEvaluation, "status" | "detail" | "error" | "schemaIssues">>,
+  ): ConditionEvaluation {
+    return { kind, index: 0, status: extra?.status ?? "fail", evidence, ...extra }
+  }
+
+  function failWrite(
+    mode: "update" | "transition",
+    id: string,
+    actor: string,
+    rawItem: WorkItem | undefined,
+    conds: readonly ConditionEvaluation[],
+    opts?: { readonly rowIndex?: number | null; readonly dependencies?: DependencyEvidence },
+  ): WriteOutcome {
+    return {
+      ok: false,
+      mode,
+      itemId: id,
+      itemType: rawItem?.type ?? "unknown",
+      actor,
+      rowIndex: opts?.rowIndex ?? null,
+      fromStatus: rawItem?.status ?? null,
+      toStatus: rawItem?.status ?? null,
+      conditions: conds,
+      failedConditions: conds.filter((c) => c.status === "fail" || c.status === "error"),
+      ...(opts?.dependencies ? { dependencies: opts.dependencies } : {}),
+      item: rawItem ? freezeClone(rawItem) : undefined,
+    }
+  }
+
+  function failOp(
+    opName: string,
+    id: string,
+    actor: string,
+    rawItem: WorkItem | undefined,
+    conds: readonly ConditionEvaluation[],
+    opts?: {
+      readonly writeMode?: "update" | "transition" | null
+      readonly dependencies?: DependencyEvidence
+    },
+  ): OperationOutcome {
+    return {
+      ok: false,
+      itemId: id,
+      itemType: rawItem?.type ?? "unknown",
+      operation: opName,
+      actor,
+      writeMode: opts?.writeMode ?? null,
+      rowIndex: null,
+      fromStatus: rawItem?.status ?? null,
+      toStatus: rawItem?.status ?? null,
+      conditions: conds,
+      failedConditions: conds.filter((c) => c.status === "fail" || c.status === "error"),
+      ...(opts?.dependencies ? { dependencies: opts.dependencies } : {}),
+      item: rawItem ? freezeClone(rawItem) : undefined,
+    }
+  }
+
+  function performUpdate(
+    id: string,
+    actor: string,
+    patch: Readonly<Record<string, unknown>>,
+    recordLog: boolean,
+  ): WriteOutcome {
+    const finish = (outcome: WriteOutcome): WriteOutcome => {
+      if (recordLog) {
+        recordLogEntry({
+          kind: "update",
+          itemId: outcome.itemId,
+          itemType: outcome.itemType,
+          name: "update",
+          actor: outcome.actor,
+          rowIndex: outcome.rowIndex,
+          fromStatus: outcome.fromStatus,
+          toStatus: outcome.toStatus,
+          ok: outcome.ok,
+          failedKinds: outcome.failedConditions.map((c) => c.kind),
+        })
+      }
+      return outcome
+    }
+
     const rawItem = items.get(id)
     if (!rawItem) {
-      const cond: ConditionEvaluation = {
-        kind: "missing_item",
-        index: 0,
-        status: "fail",
-        evidence: { itemId: id },
-        detail: { itemId: id },
-      }
-      return recordOutcome({
-        ok: false,
-        itemId: id,
-        itemType: "unknown",
-        action: actionId,
-        actor,
-        rowIndex: null,
-        fromStatus: null,
-        toStatus: null,
-        conditions: [cond],
-        failedConditions: [cond],
-        item: undefined,
-      })
+      return finish(failWrite("update", id, actor, undefined, [makeCond("missing_item", { itemId: id }, { detail: { itemId: id } })]))
     }
 
-    const wf = project[rawItem.type]
+    const wf = workflows[rawItem.type]
     if (!wf) {
-      const cond: ConditionEvaluation = {
-        kind: "unknown_workflow",
-        index: 0,
-        status: "fail",
-        evidence: { itemId: id, itemStatus: rawItem.status },
-        detail: { itemType: rawItem.type },
-      }
-      return recordOutcome({
-        ok: false,
-        itemId: id,
-        itemType: rawItem.type,
-        action: actionId,
-        actor,
-        rowIndex: null,
-        fromStatus: rawItem.status,
-        toStatus: rawItem.status,
-        conditions: [cond],
-        failedConditions: [cond],
-        item: freezeClone(rawItem),
-      })
+      return finish(failWrite("update", id, actor, rawItem, [makeCond("unknown_workflow", { itemId: id, itemStatus: rawItem.status }, { detail: { itemType: rawItem.type } })]))
     }
 
-    const wfMeta = getWorkflowMeta(wf)
-    const declaredAction = wf.actions[actionId]
-    if (
-      !declaredAction ||
-      (isActionValue(actionRef) &&
-        (actionRef[OWNER_TOKEN] !== wfMeta?.ownerToken || !Object.is(declaredAction, actionRef)))
-    ) {
-      const cond: ConditionEvaluation = {
-        kind: "unknown_action",
-        index: 0,
-        status: "fail",
-        evidence: { itemId: id, itemStatus: rawItem.status },
-        detail: { action: actionId, knownActions: Object.keys(wf.actions) },
-      }
-      return recordOutcome({
-        ok: false,
-        itemId: id,
-        itemType: rawItem.type,
-        action: actionId,
-        actor,
-        rowIndex: null,
-        fromStatus: rawItem.status,
-        toStatus: rawItem.status,
-        conditions: [cond],
-        failedConditions: [cond],
-        item: freezeClone(rawItem),
-      })
-    }
-
-    const matchingIndices: number[] = []
-    const allowedFromStates: string[] = []
-    for (let i = 0; i < wf.transitions.length; i++) {
-      const row = wf.transitions[i]!
-      if (row.on.id !== actionId) continue
-      allowedFromStates.push(row.from.id)
-      if (row.from.id === rawItem.status) matchingIndices.push(i)
-    }
-
-    if (matchingIndices.length > 1) {
-      throw new Error(
-        `Ambiguous transition in workflow "${wf.id}" for (state="${rawItem.status}", action="${actionId}") at rows ${matchingIndices.join(", ")}.`,
-      )
-    }
-
-    if (matchingIndices.length === 0) {
-      const cond: ConditionEvaluation = {
-        kind: "no_matching_transition",
-        index: 0,
-        status: "fail",
-        evidence: { itemId: id, itemStatus: rawItem.status },
-        detail: {
-          state: rawItem.status,
-          action: actionId,
-          allowedFromStates,
-        },
-      }
-      return recordOutcome({
-        ok: false,
-        itemId: id,
-        itemType: rawItem.type,
-        action: actionId,
-        actor,
-        rowIndex: null,
-        fromStatus: rawItem.status,
-        toStatus: rawItem.status,
-        conditions: [cond],
-        failedConditions: [cond],
-        item: freezeClone(rawItem),
-      })
-    }
-
-    const rowIndex = matchingIndices[0]!
-    const row = wf.transitions[rowIndex]!
     const work = makeWorkView()
     const item = freezeClone(rawItem)
     const dependencies = computeDependencyEvidence(wf, item, work)
+    const stateObj = wf.states[rawItem.status]!
 
-    // Always recheck authority, state prerequisites, input schema, and input checks live.
-    const evalRes = evaluateRowChecks(wf, rowIndex, item, actor, work, {
-      provided: true,
-      rawInput,
-    })
-
-    if (evalRes.failedConditions.length > 0) {
-      return recordOutcome({
-        ok: false,
-        itemId: id,
-        itemType: rawItem.type,
-        action: actionId,
-        actor,
-        rowIndex,
-        fromStatus: rawItem.status,
-        toStatus: rawItem.status,
-        conditions: evalRes.conditions,
-        failedConditions: evalRes.failedConditions,
-        ...(dependencies ? { dependencies } : {}),
-        item: freezeClone(rawItem),
-      })
+    const stateUpdateIndices: number[] = []
+    for (let i = 0; i < wf.updates.length; i++) {
+      if (wf.updates[i]!.state.id === rawItem.status) stateUpdateIndices.push(i)
     }
 
-    let nextData: unknown = item.data
-    if (row.apply) {
-      try {
-        nextData = row.apply({ item, actor, work, input: evalRes.decodedInput })
-      } catch (err) {
-        const cond: ConditionEvaluation = {
-          kind: "apply_error",
-          index: 0,
-          status: "error",
-          evidence: { itemId: id, itemStatus: rawItem.status },
-          error: err instanceof Error ? err.message : String(err),
-        }
-        return recordOutcome({
-          ok: false,
+    if (stateUpdateIndices.length === 0) {
+      return finish(failWrite("update", id, actor, rawItem, [makeCond("update_not_allowed", { itemId: id, itemStatus: rawItem.status, actor }, { detail: { state: rawItem.status } })], { dependencies }))
+    }
+
+    const authorizedAttempts: {
+      readonly rowIndex: number
+      readonly conditions: readonly ConditionEvaluation[]
+    }[] = []
+    const authFailures: ConditionEvaluation[] = []
+
+    for (const rowIndex of stateUpdateIndices) {
+      const row = wf.updates[rowIndex]!
+      const auth = evaluateAuthority(row.by, item, actor, work)
+      if (auth.status !== "pass") {
+        authFailures.push(auth)
+        continue
+      }
+
+      const preConditions: ConditionEvaluation[] = [auth]
+      for (let i = 0; i < row.requires.length; i++) {
+        const res = runTrackedPredicate(row.requires[i]!, item, actor, work)
+        preConditions.push({
+          kind: "requires",
+          index: i,
+          status: res.status,
+          predicate: res.predicate,
+          evidence: res.evidence,
+          ...(res.error ? { error: res.error } : {}),
+        })
+      }
+
+      if (preConditions.some((c) => c.status === "fail" || c.status === "error")) {
+        authorizedAttempts.push({ rowIndex, conditions: preConditions })
+        continue
+      }
+
+      const post = evaluateCandidateSchemasAndInvariants(
+        wf,
+        stateObj,
+        item,
+        patch,
+        actor,
+        work,
+        row.check,
+      )
+      const allConditions = [...preConditions, ...post.conditions]
+      if (post.ok && post.candidate) {
+        items.set(id, post.candidate)
+        return finish({
+          ok: true,
+          mode: "update",
           itemId: id,
           itemType: rawItem.type,
-          action: actionId,
           actor,
           rowIndex,
           fromStatus: rawItem.status,
           toStatus: rawItem.status,
-          conditions: [...evalRes.conditions, cond],
-          failedConditions: [cond],
+          conditions: allConditions,
+          failedConditions: [],
           ...(dependencies ? { dependencies } : {}),
-          item: freezeClone(rawItem),
+          item: freezeClone(post.candidate),
+        })
+      }
+      authorizedAttempts.push({ rowIndex, conditions: allConditions })
+    }
+
+    if (authorizedAttempts.length === 0) {
+      return finish(failWrite("update", id, actor, rawItem, authFailures, {
+        rowIndex: stateUpdateIndices.length === 1 ? stateUpdateIndices[0]! : null,
+        dependencies,
+      }))
+    }
+
+    const best = authorizedAttempts[0]!
+    return finish(failWrite("update", id, actor, rawItem, best.conditions, {
+      rowIndex: best.rowIndex,
+      dependencies,
+    }))
+  }
+
+  function performTransition(
+    id: string,
+    toRef: string | State<any, any, any, any>,
+    actor: string,
+    patch: Readonly<Record<string, unknown>> | undefined,
+    recordLog: boolean,
+  ): WriteOutcome {
+    const targetId = isStateValue(toRef) ? toRef.id : toRef
+    const finish = (outcome: WriteOutcome): WriteOutcome => {
+      if (recordLog) {
+        recordLogEntry({
+          kind: "transition",
+          itemId: outcome.itemId,
+          itemType: outcome.itemType,
+          name: `transition:${targetId}`,
+          actor: outcome.actor,
+          rowIndex: outcome.rowIndex,
+          fromStatus: outcome.fromStatus,
+          toStatus: outcome.toStatus,
+          ok: outcome.ok,
+          failedKinds: outcome.failedConditions.map((c) => c.kind),
+        })
+      }
+      return outcome
+    }
+
+    const rawItem = items.get(id)
+    if (!rawItem) {
+      return finish(failWrite("transition", id, actor, undefined, [makeCond("missing_item", { itemId: id }, { detail: { itemId: id } })]))
+    }
+
+    const wf = workflows[rawItem.type]
+    if (!wf) {
+      return finish(failWrite("transition", id, actor, rawItem, [makeCond("unknown_workflow", { itemId: id, itemStatus: rawItem.status }, { detail: { itemType: rawItem.type } })]))
+    }
+
+    const wfMeta = getWorkflowMeta(wf)!
+    const declaredTarget = wf.states[targetId]
+    if (isStateValue(toRef)) {
+      if (toRef[OWNER_TOKEN] !== wfMeta.ownerToken || !declaredTarget) {
+        return finish(failWrite("transition", id, actor, rawItem, [makeCond("foreign_state", { itemId: id, itemStatus: rawItem.status, actor }, { detail: { targetState: targetId, targetOwner: toRef[OWNER], workflow: wf.id } })]))
+      }
+    } else if (!declaredTarget) {
+      return finish(failWrite("transition", id, actor, rawItem, [makeCond("unknown_state", { itemId: id, itemStatus: rawItem.status, actor }, { detail: { targetState: targetId, knownStates: Object.keys(wf.states) } })]))
+    }
+
+    const rowIndex = wf.transitions.findIndex(
+      (r) => r.from.id === rawItem.status && r.to.id === targetId,
+    )
+    const work = makeWorkView()
+    const item = freezeClone(rawItem)
+    const dependencies = computeDependencyEvidence(wf, item, work)
+
+    if (rowIndex === -1) {
+      const allowedTargets = wf.transitions
+        .filter((r) => r.from.id === rawItem.status)
+        .map((r) => r.to.id)
+      return finish(failWrite("transition", id, actor, rawItem, [makeCond("no_matching_transition", { itemId: id, itemStatus: rawItem.status, actor }, { detail: { from: rawItem.status, to: targetId, allowedTargets } })], { dependencies }))
+    }
+
+    const row = wf.transitions[rowIndex]!
+    const preConditions = evaluateTransitionPreChecks(wf, rowIndex, item, actor, work)
+    if (preConditions.some((c) => c.status === "fail" || c.status === "error")) {
+      return finish(failWrite("transition", id, actor, rawItem, preConditions, { rowIndex, dependencies }))
+    }
+
+    const post = evaluateCandidateSchemasAndInvariants(
+      wf,
+      declaredTarget!,
+      item,
+      patch,
+      actor,
+      work,
+      row.check,
+    )
+    const allConditions = [...preConditions, ...post.conditions]
+    if (!post.ok || !post.candidate) {
+      return finish(failWrite("transition", id, actor, rawItem, allConditions, { rowIndex, dependencies }))
+    }
+
+    // Single atomic write: only the target item changes.
+    items.set(id, post.candidate)
+    return finish({
+      ok: true,
+      mode: "transition",
+      itemId: id,
+      itemType: rawItem.type,
+      actor,
+      rowIndex,
+      fromStatus: rawItem.status,
+      toStatus: targetId,
+      conditions: allConditions,
+      failedConditions: [],
+      ...(dependencies ? { dependencies } : {}),
+      item: freezeClone(post.candidate),
+    })
+  }
+
+  function available(id: string, actor: string): AvailabilityReport | undefined {
+    const rawItem = items.get(id)
+    if (!rawItem) return undefined
+    const wf = workflows[rawItem.type]
+    if (!wf) return undefined
+
+    const work = makeWorkView()
+    const item = freezeClone(rawItem)
+    const wfMeta = getWorkflowMeta(wf)!
+    const stateObj = wf.states[item.status]!
+    const dependencies = computeDependencyEvidence(wf, item, work)
+
+    const transitions: AvailableTransition[] = []
+    for (let i = 0; i < wf.transitions.length; i++) {
+      const row = wf.transitions[i]!
+      if (row.from.id !== item.status) continue
+      const conditions = evaluateTransitionPreChecks(wf, i, item, actor, work)
+      const failedConditions = conditions.filter((c) => c.status === "fail" || c.status === "error")
+      transitions.push({
+        rowIndex: i,
+        from: row.from.id,
+        to: row.to.id,
+        ...(row.description !== undefined ? { description: row.description } : {}),
+        allowed: failedConditions.length === 0,
+        status: failedConditions.length === 0 ? "ready" : "blocked",
+        conditions,
+        failedConditions,
+        ...(dependencies ? { dependencies } : {}),
+      })
+    }
+
+    const updates: AvailableUpdate[] = []
+    for (let i = 0; i < wf.updates.length; i++) {
+      const row = wf.updates[i]!
+      if (row.state.id !== item.status) continue
+      const conditions = evaluateUpdatePreChecks(wf, i, item, actor, work)
+      const failedConditions = conditions.filter((c) => c.status === "fail" || c.status === "error")
+      updates.push({
+        rowIndex: i,
+        state: row.state.id,
+        ...(row.description !== undefined ? { description: row.description } : {}),
+        allowed: failedConditions.length === 0,
+        status: failedConditions.length === 0 ? "ready" : "blocked",
+        conditions,
+        failedConditions,
+        ...(dependencies ? { dependencies } : {}),
+      })
+    }
+
+    // Never invoke op.run during discovery/inspection.
+    const availableOps: AvailableOperation[] = []
+    for (const [opName, op] of Object.entries(operations)) {
+      if (op[OWNER_TOKEN] !== wfMeta.ownerToken) continue
+      if (!op.states.some((s) => s.id === item.status)) continue
+
+      const conditions: ConditionEvaluation[] = []
+      if (op.by !== undefined) {
+        conditions.push(evaluateAuthority(op.by, item, actor, work))
+      }
+      for (let i = 0; i < op.requires.length; i++) {
+        const res = runTrackedPredicate(op.requires[i]!, item, actor, work)
+        conditions.push({
+          kind: "requires",
+          index: i,
+          status: res.status,
+          predicate: res.predicate,
+          evidence: res.evidence,
+          ...(res.error ? { error: res.error } : {}),
+        })
+      }
+      if (op.input !== undefined) {
+        conditions.push({
+          kind: "input_schema",
+          index: 0,
+          status: "needs_input",
+          evidence: {},
+        })
+      }
+      for (let i = 0; i < op.validate.length; i++) {
+        const pred = op.validate[i]!
+        const ruleMeta = getRuleMeta(pred)
+        conditions.push({
+          kind: "input_check",
+          index: i,
+          status: "needs_input",
+          predicate: describePredicate(pred),
+          evidence: ruleMeta ? { boundArgs: ruleMeta.boundArgs, ruleArgs: ruleMeta.args } : {},
+        })
+      }
+
+      const failedConditions = conditions.filter((c) => c.status === "fail" || c.status === "error")
+      const needsInput = conditions.some((c) => c.status === "needs_input")
+      availableOps.push({
+        operation: opName,
+        description: op.description,
+        states: op.states.map((s) => s.id),
+        allowed: failedConditions.length === 0,
+        status: failedConditions.length > 0 ? "blocked" : needsInput ? "needs_input" : "ready",
+        conditions,
+        failedConditions,
+        ...(dependencies ? { dependencies } : {}),
+      })
+    }
+
+    return {
+      itemId: item.id,
+      itemType: item.type,
+      status: item.status,
+      complete: stateObj.complete,
+      transitions,
+      updates,
+      operations: availableOps,
+      ...(dependencies ? { dependencies } : {}),
+    }
+  }
+
+  function resolveOperationName(opRef: string | Operation<any, any, any, any>): {
+    readonly name: string
+    readonly op?: Operation<any, any, any, any>
+  } {
+    if (typeof opRef === "string") {
+      return { name: opRef, op: operations[opRef] }
+    }
+    for (const [k, candidate] of Object.entries(operations)) {
+      if (Object.is(candidate, opRef)) return { name: k, op: opRef }
+    }
+    return { name: "<operation>", op: isOperationValue(opRef) ? opRef : undefined }
+  }
+
+  function run(
+    id: string,
+    opRef: string | Operation<any, any, any, any>,
+    actor: string,
+    rawInput?: unknown,
+  ): OperationOutcome {
+    const { name: opName, op } = resolveOperationName(opRef)
+    const finish = (outcome: OperationOutcome): OperationOutcome => {
+      recordLogEntry({
+        kind: "operation",
+        itemId: outcome.itemId,
+        itemType: outcome.itemType,
+        name: outcome.operation,
+        actor: outcome.actor,
+        rowIndex: outcome.rowIndex,
+        fromStatus: outcome.fromStatus,
+        toStatus: outcome.toStatus,
+        ok: outcome.ok,
+        failedKinds: outcome.failedConditions.map((c) => c.kind),
+      })
+      return outcome
+    }
+
+    const rawItem = items.get(id)
+    if (!rawItem) {
+      return finish(failOp(opName, id, actor, undefined, [makeCond("missing_item", { itemId: id }, { detail: { itemId: id } })]))
+    }
+
+    const wf = workflows[rawItem.type]
+    if (!wf) {
+      return finish(failOp(opName, id, actor, rawItem, [makeCond("unknown_workflow", { itemId: id, itemStatus: rawItem.status }, { detail: { itemType: rawItem.type } })]))
+    }
+
+    const work = makeWorkView()
+    const item = freezeClone(rawItem)
+    const dependencies = computeDependencyEvidence(wf, item, work)
+    const wfMeta = getWorkflowMeta(wf)!
+
+    if (!op) {
+      return finish(failOp(opName, id, actor, rawItem, [makeCond("unknown_operation", { itemId: id, itemStatus: rawItem.status, actor }, { detail: { operation: opName, knownOperations: Object.keys(operations) } })], { dependencies }))
+    }
+
+    if (op[OWNER_TOKEN] !== wfMeta.ownerToken) {
+      return finish(failOp(opName, id, actor, rawItem, [makeCond("wrong_workflow", { itemId: id, itemStatus: rawItem.status, actor }, { detail: { operation: opName, operationOwner: op[OWNER], itemWorkflow: wf.id } })], { dependencies }))
+    }
+
+    if (!op.states.some((s) => s.id === rawItem.status)) {
+      return finish(failOp(opName, id, actor, rawItem, [makeCond("wrong_state", { itemId: id, itemStatus: rawItem.status, actor }, { detail: { operation: opName, state: rawItem.status, allowedStates: op.states.map((s) => s.id) } })], { dependencies }))
+    }
+
+    const opConditions: ConditionEvaluation[] = []
+    if (op.by !== undefined) {
+      opConditions.push(evaluateAuthority(op.by, item, actor, work))
+    }
+    for (let i = 0; i < op.requires.length; i++) {
+      const res = runTrackedPredicate(op.requires[i]!, item, actor, work)
+      opConditions.push({
+        kind: "requires",
+        index: i,
+        status: res.status,
+        predicate: res.predicate,
+        evidence: res.evidence,
+        ...(res.error ? { error: res.error } : {}),
+      })
+    }
+
+    let decodedInput: unknown = undefined
+    let schemaOk = true
+    if (op.input !== undefined) {
+      const parsed = decodeWithSchema(op.input, rawInput)
+      if (!parsed.ok) {
+        schemaOk = false
+        opConditions.push({
+          kind: "input_schema",
+          index: 0,
+          status: "fail",
+          evidence: { rawInput: snapshotValue(rawInput) },
+          schemaIssues: parsed.issues,
+        })
+      } else {
+        decodedInput = freezeClone(parsed.value)
+        opConditions.push({
+          kind: "input_schema",
+          index: 0,
+          status: "pass",
+          evidence: { rawInput: snapshotValue(decodedInput) },
         })
       }
     }
 
-    const validatedNext = decodeWithSchema(wf.schema, nextData)
-    if (!validatedNext.ok) {
-      const cond: ConditionEvaluation = {
-        kind: "output_schema",
-        index: 0,
-        status: "fail",
-        evidence: { itemId: id, itemStatus: rawItem.status },
-        schemaIssues: validatedNext.issues,
+    for (let i = 0; i < op.validate.length; i++) {
+      const pred = op.validate[i]!
+      const ruleMeta = getRuleMeta(pred)
+      if (!schemaOk) {
+        opConditions.push({
+          kind: "input_check",
+          index: i,
+          status: "skipped",
+          predicate: describePredicate(pred),
+          evidence: ruleMeta ? { boundArgs: ruleMeta.boundArgs, ruleArgs: ruleMeta.args } : {},
+        })
+        continue
       }
-      return recordOutcome({
+      const res = runTrackedPredicate(pred, item, actor, work, {
+        input: decodedInput,
+        includeInput: true,
+      })
+      opConditions.push({
+        kind: "input_check",
+        index: i,
+        status: res.status,
+        predicate: res.predicate,
+        evidence: res.evidence,
+        ...(res.error ? { error: res.error } : {}),
+      })
+    }
+
+    const opFailed = opConditions.filter((c) => c.status === "fail" || c.status === "error")
+    if (opFailed.length > 0) {
+      return finish({
         ok: false,
         itemId: id,
         itemType: rawItem.type,
-        action: actionId,
+        operation: opName,
         actor,
-        rowIndex,
+        writeMode: null,
+        rowIndex: null,
         fromStatus: rawItem.status,
         toStatus: rawItem.status,
-        conditions: [...evalRes.conditions, cond],
-        failedConditions: [cond],
+        conditions: opConditions,
+        failedConditions: opFailed,
         ...(dependencies ? { dependencies } : {}),
         item: freezeClone(rawItem),
       })
     }
 
-    const nextStatus = row.to.id
-    const nextItem: WorkItem = freezeClone({
-      id: rawItem.id,
-      type: rawItem.type,
-      status: nextStatus,
-      data: validatedNext.value,
+    // Build the public ItemHandle so the operation uses the exact same update/transition API.
+    const beforeItem = rawItem
+    let writeCount = 0
+    let writeOutcome: WriteOutcome | null = null
+
+    const handle: ItemHandle<any, any, any, any> = Object.freeze({
+      id: item.id,
+      type: item.type,
+      status: item.status,
+      data: item.data,
+      update(patch: Readonly<Record<string, unknown>>) {
+        if (writeCount > 0) {
+          throw new Error("An operation may perform at most one write per invocation.")
+        }
+        writeCount++
+        writeOutcome = performUpdate(id, actor, patch, false)
+        return writeOutcome
+      },
+      transition(to: State<any, any, any, any>, patch?: Readonly<Record<string, unknown>>) {
+        if (writeCount > 0) {
+          throw new Error("An operation may perform at most one write per invocation.")
+        }
+        writeCount++
+        writeOutcome = performTransition(id, to, actor, patch, false)
+        return writeOutcome
+      },
     })
 
-    // Single write: only the target item changes.
-    items.set(id, nextItem)
+    try {
+      const returned = op.run({ item: handle, actor, input: decodedInput, work })
+      if (!writeOutcome && returned && typeof returned === "object" && "ok" in returned) {
+        writeOutcome = returned as WriteOutcome
+      }
+    } catch (err) {
+      // Restore item if an error occurred after a write so rejected invocations leave it untouched.
+      items.set(id, beforeItem)
+      const cond: ConditionEvaluation = {
+        kind: "operation_error",
+        index: 0,
+        status: "error",
+        evidence: { itemId: id, itemStatus: rawItem.status, actor },
+        error: err instanceof Error ? err.message : String(err),
+      }
+      return finish({
+        ok: false,
+        itemId: id,
+        itemType: rawItem.type,
+        operation: opName,
+        actor,
+        writeMode: writeOutcome?.mode ?? null,
+        rowIndex: null,
+        fromStatus: rawItem.status,
+        toStatus: rawItem.status,
+        conditions: [...opConditions, cond],
+        failedConditions: [cond],
+        ...(dependencies ? { dependencies } : {}),
+        item: freezeClone(beforeItem),
+      })
+    }
 
-    return recordOutcome({
-      ok: true,
+    if (!writeOutcome) {
+      const cond: ConditionEvaluation = {
+        kind: "no_write",
+        index: 0,
+        status: "fail",
+        evidence: { itemId: id, itemStatus: rawItem.status, actor },
+        detail: { operation: opName },
+      }
+      return finish({
+        ok: false,
+        itemId: id,
+        itemType: rawItem.type,
+        operation: opName,
+        actor,
+        writeMode: null,
+        rowIndex: null,
+        fromStatus: rawItem.status,
+        toStatus: rawItem.status,
+        conditions: [...opConditions, cond],
+        failedConditions: [cond],
+        ...(dependencies ? { dependencies } : {}),
+        item: freezeClone(beforeItem),
+      })
+    }
+
+    const combinedConditions = [...opConditions, ...writeOutcome.conditions]
+    return finish({
+      ok: writeOutcome.ok,
       itemId: id,
       itemType: rawItem.type,
-      action: actionId,
+      operation: opName,
       actor,
-      rowIndex,
-      fromStatus: rawItem.status,
-      toStatus: nextStatus,
-      conditions: evalRes.conditions,
-      failedConditions: [],
-      ...(dependencies ? { dependencies } : {}),
-      item: freezeClone(nextItem),
+      writeMode: writeOutcome.mode,
+      rowIndex: writeOutcome.rowIndex,
+      fromStatus: writeOutcome.fromStatus,
+      toStatus: writeOutcome.toStatus,
+      conditions: combinedConditions,
+      failedConditions: writeOutcome.failedConditions,
+      ...(writeOutcome.dependencies ? { dependencies: writeOutcome.dependencies } : {}),
+      item: writeOutcome.item,
     })
   }
 
   function runBatch(
-    requests: readonly TransitionRequest[],
+    requests: readonly BatchRequest[],
     actor: string,
-  ): readonly TransitionOutcome[] {
-    return [...requests].map((req) => run(req.itemId, req.action, actor, req.input))
+  ): readonly (OperationOutcome | WriteOutcome)[] {
+    return [...requests].map((req) => {
+      if ("operation" in req) {
+        return run(req.itemId, req.operation, actor, req.input)
+      }
+      if ("update" in req) {
+        return performUpdate(req.itemId, actor, req.update, true)
+      }
+      return performTransition(req.itemId, req.transition, actor, req.patch, true)
+    })
   }
 
   function snapshot(): Readonly<Record<string, WorkItem>> {
@@ -1844,7 +2625,8 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
   }
 
   return {
-    workflows: project,
+    workflows,
+    operations,
     log,
     create,
     view: makeWorkView,
@@ -1854,24 +2636,33 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
     all: () => makeWorkView().all(),
     snapshot,
     available,
+    update: (id, actor, patch) => performUpdate(id, actor, patch, true),
+    transition: (id, to, actor, patch) => performTransition(id, to, actor, patch, true),
     run,
     runBatch,
-    findDependencyCycles: () => findDependencyCycles(project, makeWorkView()),
+    findDependencyCycles: () => findDependencyCycles(workflows, makeWorkView()),
   }
 }
+
+// ---------------------------------------------------------------------------
+// Graph & Dependency Diagnostics
+// ---------------------------------------------------------------------------
 
 /**
  * Pure query: detect mandatory dependency cycles (deadlocks) across items in the store.
  * Returns every strongly connected cycle plus every downstream item blocked by a cycle.
  */
-export function findDependencyCycles(project: Project, work: WorkView): DependencyCycleReport {
+export function findDependencyCycles(
+  workflows: Readonly<Record<string, Workflow<any, any, any, any>>>,
+  work: WorkView,
+): DependencyCycleReport {
   const allItems = [...work.all()].sort((a, b) => a.id.localeCompare(b.id))
   const ids = new Set(allItems.map((i) => i.id))
   const edges: Record<string, readonly string[]> = {}
   const missingDependencies: Record<string, readonly string[]> = {}
 
   for (const item of allItems) {
-    const wf = project[item.type]
+    const wf = workflows[item.type]
     if (!wf?.dependencies) {
       edges[item.id] = []
       continue
@@ -1879,9 +2670,7 @@ export function findDependencyCycles(project: Project, work: WorkView): Dependen
     const deps = [...new Set(wf.dependencies({ item, work }))].sort()
     edges[item.id] = deps
     const missing = deps.filter((depId) => !ids.has(depId))
-    if (missing.length > 0) {
-      missingDependencies[item.id] = missing
-    }
+    if (missing.length > 0) missingDependencies[item.id] = missing
   }
 
   // Tarjan's strongly connected components algorithm.
@@ -1966,20 +2755,16 @@ export function findDependencyCycles(project: Project, work: WorkView): Dependen
 }
 
 /**
- * Pure query: inspect a workflow's state transition graph to distinguish ordinary
- * reopen/revision loops (e.g. open -> closed -> open) from mandatory dependency cycles.
+ * Pure query: inspect a workflow's state transition graph for legitimate reopen/revision loops
+ * (e.g. open -> closed -> open, review -> revision -> editor -> review) independently of operations.
  */
-export function analyzeStatusLoops(workflow: Workflow<any, any, any, any, any>): StatusLoopReport {
+export function analyzeStatusLoops(workflow: Workflow<any, any, any, any>): StatusLoopReport {
   const adj = new Map<string, Set<string>>()
-  const sameStateActions: { readonly state: string; readonly action: string }[] = []
-
   const stateIds = Object.keys(workflow.states)
   for (const st of stateIds) adj.set(st, new Set())
 
   for (const row of workflow.transitions) {
-    if (row.from.id === row.to.id) {
-      sameStateActions.push({ state: row.from.id, action: row.on.id })
-    } else {
+    if (row.from.id !== row.to.id) {
       adj.get(row.from.id)?.add(row.to.id)
     }
   }
@@ -2010,5 +2795,5 @@ export function analyzeStatusLoops(workflow: Workflow<any, any, any, any, any>):
     dfs(start)
   }
 
-  return { reopenLoops, sameStateActions }
+  return { reopenLoops }
 }

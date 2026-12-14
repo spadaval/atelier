@@ -1,10 +1,13 @@
 // Localization project (Weblate-inspired per-locale review).
 // Per-locale approval freshness is derived purely from shared source + local text,
-// so neither source edits nor local edits ever trigger cascading writes.
+// so neither source edits nor local edits ever trigger cascading writes or self-loop transitions.
 import { Schema as S } from "effect"
 import {
+  appendsEntry,
   defineModel,
   NonBlankString,
+  onlyChanges,
+  operation,
   type Project,
   type WorkItem,
   type WorkView,
@@ -15,7 +18,6 @@ const PositiveInt = S.Int.check(S.isGreaterThan(0))
 const EditTextInput = S.Struct({
   text: NonBlankString.annotate({ description: "Updated string content." }),
 })
-
 const ApproveInput = S.Struct({
   note: NonBlankString.annotate({ description: "Reviewer note recorded with the approval." }),
 })
@@ -28,7 +30,7 @@ const extractPlaceholders = (text: string) =>
   [...new Set(text.match(/\{[a-zA-Z0-9_]+\}/g) ?? [])].sort()
 
 // ---------------------------------------------------------------------------
-// 1. Shared source string workflow
+// 1. Shared source string workflow (ongoing single-state item, zero transitions)
 // ---------------------------------------------------------------------------
 
 export const SourceData = S.Struct({
@@ -36,6 +38,7 @@ export const SourceData = S.Struct({
   text: NonBlankString.annotate({ description: "Current shared source copy." }),
   revision: PositiveInt.annotate({ description: "Monotonically increasing source revision number." }),
 })
+type Source = typeof SourceData.Type
 
 const sourceModel = defineModel({
   id: "source",
@@ -47,29 +50,30 @@ const sourceModel = defineModel({
   roles: {
     writer: { description: "Copywriter authorized to update the shared source string." },
   },
-  actions: {
-    edit: {
-      description: "Update the shared source string and bump its revision.",
-      input: EditTextInput,
-    },
-  },
 })
 
 export const source = sourceModel.workflow({
   initial: sourceModel.states.active,
-  transitions: [
+  updates: [
     {
-      from: sourceModel.states.active,
-      on: sourceModel.actions.edit,
-      to: sourceModel.states.active,
+      state: sourceModel.states.active,
+      description: "Writer updates the shared source copy and increments its revision.",
       by: sourceModel.roles.writer,
-      apply: ({ item, input }) => ({
-        ...item.data,
-        text: input.text,
-        revision: item.data.revision + 1,
-      }),
+      check: [
+        onlyChanges<Source>("text", "revision"),
+        ({ item, next }) => next.data.revision === item.data.revision + 1,
+      ],
     },
   ],
+  transitions: [],
+})
+
+export const editSource = operation({
+  description: "Update the shared source string and bump its revision.",
+  state: sourceModel.states.active,
+  by: sourceModel.roles.writer,
+  input: EditTextInput,
+  run: ({ item, input }) => item.update({ text: input.text, revision: item.data.revision + 1 }),
 })
 
 // ---------------------------------------------------------------------------
@@ -91,7 +95,6 @@ export const TranslationData = S.Struct({
     }),
   ).annotate({ description: "Recorded approvals bound to exact (source text, local text) pairs." }),
 })
-
 type Translation = typeof TranslationData.Type
 
 const missingPlaceholders = (data: Translation, work: WorkView): readonly string[] => {
@@ -115,60 +118,77 @@ const translationModel = defineModel({
       matches: ({ item, actor }) => actor === `reviewer:${item.data.locale}`,
     },
   },
-  actions: {
-    edit: {
-      description: "Edit this locale's text without rewriting other items.",
-      input: EditTextInput,
-    },
-    approve: {
-      description: "Record an approval bound to the current shared source and local text.",
-      input: ApproveInput,
-    },
-  },
 })
 
 const { active } = translationModel.states
 const { translator, reviewer } = translationModel.roles
-const { edit, approve } = translationModel.actions
 
 export const translation = translationModel.workflow({
   initial: active,
-  transitions: [
+  updates: [
     {
-      from: active,
-      on: edit,
-      to: active,
+      state: active,
+      description: "Translator edits localized copy without altering approvals or metadata.",
       by: translator,
-      apply: ({ item, input }) => ({ ...item.data, text: input.text }),
+      check: onlyChanges<Translation>("text"),
     },
     {
-      from: active,
-      on: approve,
-      to: active,
+      state: active,
+      description: "Locale-scoped reviewer records an approval bound to the current source and local text.",
       by: reviewer,
       requires: [
         ({ item, work }) => work.read(SourceData, item.data.sourceId) !== undefined,
         ({ item, work }) => missingPlaceholders(item.data, work).length === 0,
       ],
-      apply: ({ item, actor, work, input }) => {
-        const src = work.read(SourceData, item.data.sourceId)!
-        return {
-          ...item.data,
-          approvals: [
-            ...item.data.approvals,
-            {
-              fingerprint: fingerprint(src.data.text, item.data.text),
-              sourceRevision: src.data.revision,
-              sourceText: src.data.text,
-              text: item.data.text,
-              reviewer: actor,
-              note: input.note,
-            },
-          ],
-        }
-      },
+      check: [
+        onlyChanges<Translation>("approvals"),
+        appendsEntry<Translation, "approvals">("approvals", ({ item, actor, work, added }) => {
+          const src = work.read(SourceData, item.data.sourceId)
+          return (
+            src !== undefined &&
+            added.reviewer === actor &&
+            added.sourceRevision === src.data.revision &&
+            added.sourceText === src.data.text &&
+            added.text === item.data.text &&
+            added.fingerprint === fingerprint(src.data.text, item.data.text)
+          )
+        }),
+      ],
     },
   ],
+  transitions: [],
+})
+
+export const editTranslation = operation({
+  description: "Edit this locale's text without rewriting other items.",
+  state: active,
+  by: translator,
+  input: EditTextInput,
+  run: ({ item, input }) => item.update({ text: input.text }),
+})
+
+export const approve = operation({
+  description: "Record an approval bound to the current shared source and local text.",
+  state: active,
+  by: reviewer,
+  input: ApproveInput,
+  run: ({ item, actor, work, input }) => {
+    const src = work.read(SourceData, item.data.sourceId)
+    const approvals = src
+      ? [
+          ...item.data.approvals,
+          {
+            fingerprint: fingerprint(src.data.text, item.data.text),
+            sourceRevision: src.data.revision,
+            sourceText: src.data.text,
+            text: item.data.text,
+            reviewer: actor,
+            note: input.note,
+          },
+        ]
+      : item.data.approvals
+    return item.update({ approvals })
+  },
 })
 
 export interface TranslationFreshness {
@@ -239,4 +259,7 @@ export function translationFreshness(
   }
 }
 
-export default { source, translation } satisfies Project
+export default {
+  workflows: { source, translation },
+  operations: { editSource, editTranslation, approve },
+} satisfies Project
