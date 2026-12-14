@@ -84,6 +84,51 @@ export interface Workflow<
   }) => readonly string[]
 }
 
+type NormalizedInput<Input> = [unknown] extends [Input] ? undefined : Input
+
+export interface TransitionSpec<Data, Status extends string, Input = undefined> {
+  readonly description?: string
+  readonly from: readonly Status[]
+  readonly to?: Status
+  readonly by?: ActorRule<Data, Status>
+  readonly input?: DataSchema<Input>
+  readonly requires?: readonly StateRule<Data, Status>[]
+  readonly validate?: readonly InputRule<Data, Status, NormalizedInput<NoInfer<Input>>>[]
+  readonly apply?: (ctx: ApplyContext<Data, Status, NormalizedInput<NoInfer<Input>>>) => Data
+}
+
+/**
+ * Identity typing helper for plain Workflow objects.
+ * Infers Data from `schema`, Status from `statuses`, and each transition's `input`
+ * so inline rules and `apply` callbacks are strictly typed without extra declarations.
+ */
+export function defineWorkflow<
+  Data,
+  const Status extends string,
+  Inputs extends Record<string, unknown> = {},
+>(definition: {
+  readonly schema: DataSchema<Data>
+  readonly statuses: readonly Status[]
+  readonly initial: NoInfer<Status>
+  readonly transitions: {
+    readonly [K in keyof Inputs]: TransitionSpec<NoInfer<Data>, NoInfer<Status>, Inputs[K]>
+  }
+  readonly dependencies?: (ctx: {
+    readonly item: WorkItem<NoInfer<Data>, NoInfer<Status>>
+    readonly work: WorkView
+  }) => readonly string[]
+}): Workflow<
+  Data,
+  Status,
+  { readonly [K in keyof Inputs]: Transition<Data, Status, NormalizedInput<Inputs[K]>> }
+> {
+  return definition as Workflow<
+    Data,
+    Status,
+    { readonly [K in keyof Inputs]: Transition<Data, Status, NormalizedInput<Inputs[K]>> }
+  >
+}
+
 /** A project is a plain object keyed by work item type. */
 export type Project = Readonly<Record<string, Workflow<any, any>>>
 

@@ -6,30 +6,28 @@ Earlier trials (`u3i8`, `19s9`, `ygil`) remain untouched as evidence.
 
 ## Run All Seven Scenarios and Checks
 
-From the repository root (with Git and Bun):
+From a clean checkout at the repository root (with Git and Bun):
 
 ```bash
 (cd ts && bun install --frozen-lockfile) && bun ts/trials/ewfq/run.ts
 ```
 
-Pass `--json` for machine-readable output. Run the typechecks and automated tests:
+Pass `--json` for machine-readable output. Run the project typecheck, examples typecheck, and all trial tests:
 
 ```bash
-(cd ts && bun run typecheck)
-(cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json)
-(cd ts && bun test trials/ewfq/)
+(cd ts && bun run typecheck && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json && bun test trials/ewfq/)
 ```
 
 ## Reading the Five Examples Together
 
-Every authoring path returns the same ordinary plain-object `Workflow` values — teams choose whichever style makes their policy easiest to read:
+Every authoring path returns the same ordinary plain-object `Workflow` values, with each workflow's schema, actors, rules, and effects kept together in one readable file:
 
-- **Core API, runner & helpers** ([workflow.ts](workflow.ts), [compose.ts](compose.ts), [engineering.ts](engineering.ts)): ordinary schemas (`effect` `Schema`), plain objects, and pure functions. `extendWorkflow`, `appendRequires`, and `appendValidate` extend an imported workflow without nested object spreads, mutation, or implicit recursive merging.
-- **1. Kiln / Drydock** ([examples/kiln/atelier.ts](examples/kiln/atelier.ts), [drydock.ts](examples/kiln/drydock.ts)): extends `engineering` with `extendWorkflow(engineering, { update: { complete: appendRequires(linkedDeliveryLanded) }, add: { recordProgress: ... } })` alongside Kiln's own `delivery`, `ship`, and `designQuestion` workflows without mutating `engineering`; ages prior judgments and surfaces `unknown` fitness for missing maker-kit evidence purely by reading `ship`; completes compiler (`tsk-70`) and records partial runtime progress (`tsk-72`) independently against one landed delivery while leaving unrelated work (`tsk-77`) untouched.
-- **2. Journal publishing** ([examples/journal/atelier.ts](examples/journal/atelier.ts), [journal.ts](examples/journal/journal.ts)): plain workflow literal with both editor paths (`accept` from `editor` or `consult` back to `review`) directly visible and a single parameterized rule `atLeastReports(1)` on `revise`; favorable referees cannot accept; reports, response letters, and decision letters are preserved.
-- **3. Construction coordination** ([examples/construction/atelier.ts](examples/construction/atelier.ts), [site.ts](examples/construction/site.ts)): builds one RFI workflow directly with `requestForInformation({ specialists, requiredReplies: ["structural"] })` (no prebuilt RFI to patch); derives reply discipline from `specialists` and rejects attempts to claim another discipline; supports zero, one, or several required disciplines on the current drawing while keeping replies in `open`, preserving `rev-A`'s official answer across `reopen` for `rev-B`.
-- **4. Localization** ([examples/localization/atelier.ts](examples/localization/atelier.ts), [catalog.ts](examples/localization/catalog.ts)): simple composition of reusable `source` and `translation` workflows (`{ source, translation }`), preserving typed locale authority (`isLocaleReviewer`) and derived freshness (`translationFreshness`) with zero cascading writes on either edit kind.
-- **5. Film production** ([examples/film/atelier.ts](examples/film/atelier.ts), [screening.ts](examples/film/screening.ts)): imports the reusable `shot` workflow where takes live as domain facts inside one `shot` item; duplicate and non-positive take numbers are refused; supervisor selects earlier take 3 while take 4 exists and retains exact selection metadata and rationale; extra selection checks such as `takePassedQc` attach via `extendWorkflow` without reconstructing the workflow.
+- **Core API, runner & helpers** ([workflow.ts](workflow.ts), [compose.ts](compose.ts), [engineering.ts](engineering.ts)): ordinary schemas (`effect` `Schema`), plain objects, and pure functions. `defineWorkflow` is a zero-runtime identity helper that infers `Data`, `Status`, and per-transition `Input` so inline checks and `apply` callbacks are strictly typed without boilerplate declarations. `extendWorkflow`, `appendRequires`, and `appendValidate` extend an imported workflow without nested spreads, mutation, or implicit recursive merging.
+- **1. Kiln / Drydock** ([examples/kiln/atelier.ts](examples/kiln/atelier.ts), [examples/kiln/ship.ts](examples/kiln/ship.ts)): split into two coherent workflow files so neither concern clutters the other. [atelier.ts](examples/kiln/atelier.ts) defines `delivery` and extends imported `engineering` with inline delivery checks right on `code.complete` and `code.recordProgress` (completing `tsk-70` and recording partial progress on `tsk-72` while leaving `tsk-77` untouched). [ship.ts](examples/kiln/ship.ts) groups the tightly coupled `ship` and `designQuestion` workflows together with `shipRevision` and `assessQuestionFitness` so revision aging and `unknown` fitness for missing maker-kit evidence read in one place.
+- **2. Journal publishing** ([examples/journal/atelier.ts](examples/journal/atelier.ts)): one self-contained file holding the complete `manuscript` workflow, `atLeastReports(1)` directly on `revise`, and both editor acceptance paths (`editor` desk or `review`) inline; favorable referees cannot accept, and reports, response letters, and decision letters are preserved.
+- **3. Construction coordination** ([examples/construction/atelier.ts](examples/construction/atelier.ts)): one self-contained file holding `RfiData`, the `requestForInformation({ specialists, requiredReplies })` constructor, and this project's `rfi` workflow (`requiredReplies: ["structural"]`). Reply discipline is derived from the roster with spoof refusal, `designation` captures the active drawing's official reply as one nullable record, and `officialAnswers` preserves prior drawings across `reopen`.
+- **4. Localization** ([examples/localization/atelier.ts](examples/localization/atelier.ts)): one self-contained file grouping the small `source` workflow alongside `translation` and `translationFreshness` because every translation check and freshness derivation reads `SourceData` directly; typed locale authority (`reviewer:<locale>`) and derived freshness require zero cascading writes on either edit kind.
+- **5. Film production** ([examples/film/atelier.ts](examples/film/atelier.ts)): one self-contained file holding the complete `shot` workflow where takes live as domain facts inside one `shot` item; duplicate and non-positive take numbers are refused, and supervisor selection retains exact take metadata and rationale even when selecting an earlier take.
 
 ## How to Change a Rule and See the Effect
 
@@ -44,30 +42,26 @@ Because `run.ts` imports and executes the real `examples/*/atelier.ts` modules (
    `Revision "r1" has 1 referee report(s); policy requires at least 2.`
    The Journal scenario stops right after that failed setup step and reports the actual state (`status=review, revision=r1, reports=1, responseLetters=0, decisions=none`).
 2. **Film — require studio QC to pass before selecting a take**:
-   Open [examples/film/atelier.ts](examples/film/atelier.ts) and extend `shot` with `takePassedQc` (retaining `takeExists`, `uniqueTakeNumber`, and exact take selection):
+   Open [examples/film/atelier.ts](examples/film/atelier.ts) and add one inline check to `select.validate` right below the existence check:
    ```ts
-   import { appendValidate, extendWorkflow } from "../../compose.ts"
-   import type { Project } from "../../workflow.ts"
-   import { shot, takePassedQc } from "./screening.ts"
-
-   export default {
-     shot: extendWorkflow(shot, {
-       update: {
-         select: appendValidate(takePassedQc),
-       },
-     }),
-   } satisfies Project
+   ({ item, input }) => {
+     const take = findTake(item.data, input.takeNumber)
+     if (take && take.qcStatus !== "passed") {
+       return `Take ${take.takeNumber} has qcStatus "${take.qcStatus}"; policy requires "passed".`
+     }
+   },
    ```
    Re-run `bun ts/trials/ewfq/run.ts`. Selecting take 3 (`qcStatus: "pending"`) is now refused with:
    `Take 3 has qcStatus "pending"; policy requires "passed".`
+   (External callers that import `shot` can still attach the same check non-destructively via `extendWorkflow(shot, { update: { select: appendValidate(...) } })`.)
 3. **Construction — allow MEP-only designation (zero required disciplines)**:
-   Open [examples/construction/atelier.ts](examples/construction/atelier.ts) and omit `requiredReplies` (or set `requiredReplies: []`):
+   Open [examples/construction/atelier.ts](examples/construction/atelier.ts) and omit `requiredReplies` (or set `requiredReplies: []`) in `export default`:
    ```ts
    export default {
      rfi: requestForInformation({ specialists }),
    } satisfies Project
    ```
-   Re-run `bun ts/trials/ewfq/run.ts`. Designating `reply-1` on `rev-A` and `reply-3` on `rev-B` before a structural reply now succeeds (and the summary reports `rev-A=allowed, rev-B=allowed`). Adding `"specialist:fire": "fire"` to `specialists` and setting `requiredReplies: ["structural", "fire"]` enforces multiple disciplines on the current drawing.
+   Re-run `bun ts/trials/ewfq/run.ts`. Designating `reply-1` on `rev-A` and `reply-3` on `rev-B` before a structural reply now succeeds (and the summary reports `rev-A=allowed, rev-B=allowed`). Adding `"specialist:fire": "fire"` to `specialists` and setting `requiredReplies: ["structural", "fire"]` enforces both disciplines on the current drawing.
 
 ## Ordered Batches and Partial Success
 
@@ -120,10 +114,10 @@ console.log("Follow-up:", app.runBatch([
 - **Single-process sequential execution**: multi-client stale-write races and unsaved draft preservation are outside this trial (tested separately in `atelier-ygil`).
 - **No production runtime or migration**: no CLI, Desk integration, v3 record compatibility, or production maintenance cost measurement.
 
-## Awkward Parts of the API Observed While Writing the Five Examples
+## Awkward Parts of the API and Tradeoffs Observed
 
-1. **Raw nested spreads vs explicit helpers**: editing an imported workflow with raw nested object spreads is verbose when touching multiple transitions. Separating the plain-object representation (`Workflow`) from authoring style solves this cleanly: domain constructors (`requestForInformation`) bind multi-transition policies directly, while `extendWorkflow` + `appendRequires` / `appendValidate` keep existing-rule survival explicit without implicit recursive merging.
-2. **Splitting `requires` (state-only) vs `validate` (decoded-input)**: separating discovery-time prerequisites (`requires`, checked on both `available` and `run`) from input-dependent checks (`validate`, checked on `run` after schema decode) keeps `input` strictly typed without `if (!input)` noise, at the cost of authors knowing which of the two arrays a rule belongs in.
-3. **Passing `Schema` vs `Workflow` to `work.read(...)` / `work.list(...)`**: reading another item via `work.read(SourceData, id)` avoids circular references and survives workflow copies, but widens the returned item's `.status` to `string` instead of the target workflow's literal status union (whereas `work.read(ship, id)` narrows `.status` to `"draft" | "accepted"`).
-4. **Per-workflow `satisfies Workflow<Data, Status>` for compile-time status checking**: because `Project` maps arbitrary item-type keys to heterogeneous workflows (`Record<string, Workflow<any, any>>`), `satisfies Project` alone does not constrain `initial` / `from` / `to` against each workflow's own `statuses` union. Adding `satisfies Workflow<Data, Status>` on each workflow literal (or using `extendWorkflow` / a typed constructor) catches status errors at compile time, while `createProject` also validates all status names at startup.
+1. **Identity helper (`defineWorkflow`) vs raw object literals**: plain object literals annotated with `satisfies Workflow<Data, Status>` cannot contextually type inline `validate` and `apply` callbacks from each transition's sibling `input` schema, which pushed earlier drafts into many top-level single-use functions and duplicate type declarations. Adding the 1-line runtime identity `defineWorkflow(...)` lets authors write typed inline rules directly while still returning ordinary plain objects. One TypeScript limit remains: rules generated dynamically via `Array.prototype.map` (as in Construction's `required.map(...)`) still need a return type annotation (`StateRule<typeof RfiData.Type>`) because TS does not propagate contextual types through `.map`.
+2. **Raw nested spreads vs explicit helpers**: editing an imported workflow with raw nested object spreads is verbose when touching multiple transitions. `extendWorkflow` + `appendRequires` / `appendValidate` keep existing-rule survival explicit without implicit recursive merging, while domain constructors (`requestForInformation`) bind multi-transition policies directly.
+3. **Splitting `requires` (state-only) vs `validate` (decoded-input)**: separating discovery-time prerequisites (`requires`, checked on both `available` and `run`) from input-dependent checks (`validate`, checked on `run` after schema decode) keeps `input` strictly typed without `if (!input)` noise, at the cost of authors knowing which of the two arrays a rule belongs in.
+4. **Passing `Schema` vs `Workflow` to `work.read(...)` / `work.list(...)`**: reading another item via `work.read(SourceData, id)` avoids circular references and survives workflow copies, but widens the returned item's `.status` to `string` instead of the target workflow's literal status union (whereas `work.read(ship, id)` narrows `.status` to `"draft" | "accepted"`).
 5. **Derived facts live outside the workflow object**: freshness queries (`assessQuestionFitness`, `translationFreshness`) are plain functions taking `(item, work)` rather than fields declared on the workflow. That keeps the core API tiny, though a generic UI/Desk client would eventually need a standard way to discover and display derived views alongside transitions.

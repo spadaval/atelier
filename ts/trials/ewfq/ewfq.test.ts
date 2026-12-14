@@ -1,6 +1,6 @@
 // Automated tests for the atelier-ewfq API trial.
 import { describe, expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { appendRequires, appendValidate, extendWorkflow } from "./compose.ts"
@@ -12,20 +12,19 @@ import {
   noUnfinishedDependencies,
   unfinishedDependencies,
 } from "./engineering.ts"
-import constructionProject, { specialists } from "./examples/construction/atelier.ts"
-import { requestForInformation } from "./examples/construction/site.ts"
-import filmProject from "./examples/film/atelier.ts"
-import { shot, takePassedQc } from "./examples/film/screening.ts"
-import journalProject from "./examples/journal/atelier.ts"
-import { atLeastReports } from "./examples/journal/journal.ts"
+import constructionProject, {
+  requestForInformation,
+  specialists,
+} from "./examples/construction/atelier.ts"
+import filmProject, { shot } from "./examples/film/atelier.ts"
+import journalProject, { atLeastReports } from "./examples/journal/atelier.ts"
 import kilnProject from "./examples/kiln/atelier.ts"
-import localizationProject from "./examples/localization/atelier.ts"
-import {
+import localizationProject, {
   source,
   translation,
   TranslationData,
   translationFreshness,
-} from "./examples/localization/catalog.ts"
+} from "./examples/localization/atelier.ts"
 import { runAll, runExamplesTypecheck, runJournalCase } from "./run.ts"
 import {
   analyzeStatusLoops,
@@ -48,6 +47,7 @@ const BASE_CODE = {
 function runTempTypecheck(sourceCode: string): { exitCode: number | null; output: string } {
   const tsRoot = join(import.meta.dir, "../..")
   const tscBin = join(tsRoot, "node_modules/.bin/tsc")
+  const effectEntry = join(tsRoot, "node_modules/effect/dist/index.d.ts")
   const dir = mkdtempSync(join(tmpdir(), "atelier-ewfq-neg-tsc-"))
   try {
     mkdirSync(dir, { recursive: true })
@@ -64,6 +64,7 @@ function runTempTypecheck(sourceCode: string): { exitCode: number | null; output
           verbatimModuleSyntax: true,
           skipLibCheck: true,
           noEmit: true,
+          paths: { effect: [effectEntry] },
         },
         include: ["./check.ts"],
       }),
@@ -83,6 +84,19 @@ function runTempTypecheck(sourceCode: string): { exitCode: number | null; output
   }
 }
 
+function listExampleTsFiles(dir = join(import.meta.dir, "examples")): readonly string[] {
+  const out: string[] = []
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory()) {
+      out.push(...listExampleTsFiles(full))
+    } else if (entry.name.endsWith(".ts")) {
+      out.push(full)
+    }
+  }
+  return out.sort()
+}
+
 describe("atelier-ewfq trial runner", () => {
   test("typechecks all five editable atelier.ts examples and passes all cases", () => {
     const report = runAll()
@@ -98,31 +112,86 @@ describe("atelier-ewfq trial runner", () => {
     }
   })
 
-  test("negative typecheck: tsc rejects invalid statuses, unknown required disciplines, wrong rules, mismatched added inputs, and transition collisions", () => {
+  test("negative typecheck: tsc rejects invalid statuses, unknown required disciplines, wrong rules, mismatched inputs, and transition collisions", () => {
     const workflowPath = join(import.meta.dir, "workflow.ts")
     const composePath = join(import.meta.dir, "compose.ts")
     const engineeringPath = join(import.meta.dir, "engineering.ts")
-    const screeningPath = join(import.meta.dir, "examples/film/screening.ts")
-    const sitePath = join(import.meta.dir, "examples/construction/site.ts")
+    const filmPath = join(import.meta.dir, "examples/film/atelier.ts")
+    const constructionPath = join(import.meta.dir, "examples/construction/atelier.ts")
 
     const badStatus = runTempTypecheck(`
-import type { Project, Workflow } from ${JSON.stringify(workflowPath)}
-import { ShotData, SHOT_STATUSES, type ShotStatus } from ${JSON.stringify(screeningPath)}
+import { defineWorkflow, type Project } from ${JSON.stringify(workflowPath)}
+import { ShotData } from ${JSON.stringify(filmPath)}
 
 export default {
-  shot: {
+  shot: defineWorkflow({
     schema: ShotData,
-    statuses: SHOT_STATUSES,
+    statuses: ["review", "selected"],
     initial: "nonexistent_status",
     transitions: {},
-  } satisfies Workflow<ShotData, ShotStatus>,
+  }),
 } satisfies Project
 `)
     expect(badStatus.exitCode).not.toBe(0)
     expect(badStatus.output).toContain("nonexistent_status")
 
+    const badFromStatus = runTempTypecheck(`
+import { defineWorkflow } from ${JSON.stringify(workflowPath)}
+import { ShotData } from ${JSON.stringify(filmPath)}
+
+export const wf = defineWorkflow({
+  schema: ShotData,
+  statuses: ["review", "selected"],
+  initial: "review",
+  transitions: {
+    bad: { from: ["ghost_status"] },
+  },
+})
+`)
+    expect(badFromStatus.exitCode).not.toBe(0)
+    expect(badFromStatus.output).toContain("ghost_status")
+
+    const badInlineInputProp = runTempTypecheck(`
+import { Schema as S } from "effect"
+import { defineWorkflow } from ${JSON.stringify(workflowPath)}
+import { ShotData } from ${JSON.stringify(filmPath)}
+
+export const wf = defineWorkflow({
+  schema: ShotData,
+  statuses: ["review", "selected"],
+  initial: "review",
+  transitions: {
+    select: {
+      from: ["review"],
+      input: S.Struct({ takeNumber: S.Number }),
+      validate: [({ input }) => input.mediaDigest],
+    },
+  },
+})
+`)
+    expect(badInlineInputProp.exitCode).not.toBe(0)
+    expect(badInlineInputProp.output).toContain("mediaDigest")
+
+    const badDefineNoInputApply = runTempTypecheck(`
+import { defineWorkflow } from ${JSON.stringify(workflowPath)}
+import { shot, ShotData } from ${JSON.stringify(filmPath)}
+
+export const wf = defineWorkflow({
+  schema: ShotData,
+  statuses: ["review", "selected"],
+  initial: "review",
+  transitions: {
+    bad: {
+      from: ["review"],
+      apply: shot.transitions.submitTake.apply!,
+    },
+  },
+})
+`)
+    expect(badDefineNoInputApply.exitCode).not.toBe(0)
+
     const badRequiredDiscipline = runTempTypecheck(`
-import { requestForInformation } from ${JSON.stringify(sitePath)}
+import { requestForInformation } from ${JSON.stringify(constructionPath)}
 
 export const wf = requestForInformation({
   specialists: {
@@ -164,11 +233,15 @@ export const wf = extendWorkflow(engineering, {
     const wrongDomainRule = runTempTypecheck(`
 import { appendRequires, extendWorkflow } from ${JSON.stringify(composePath)}
 import { engineering } from ${JSON.stringify(engineeringPath)}
-import { hasCurrentDesignation } from ${JSON.stringify(sitePath)}
+import type { StateRule } from ${JSON.stringify(workflowPath)}
+import type { RfiData } from ${JSON.stringify(constructionPath)}
+
+const rfiRule: StateRule<typeof RfiData.Type, "open" | "closed"> = ({ item }) =>
+  item.data.drawingRevision
 
 export const wf = extendWorkflow(engineering, {
   update: {
-    complete: appendRequires(hasCurrentDesignation),
+    complete: appendRequires(rfiRule),
   },
 })
 `)
@@ -176,11 +249,13 @@ export const wf = extendWorkflow(engineering, {
 
     const wrongInputRule = runTempTypecheck(`
 import { appendValidate, extendWorkflow } from ${JSON.stringify(composePath)}
-import { shot, uniqueTakeNumber } from ${JSON.stringify(screeningPath)}
+import { shot } from ${JSON.stringify(filmPath)}
+
+const submitRule = shot.transitions.submitTake.validate![0]!
 
 export const wf = extendWorkflow(shot, {
   update: {
-    select: appendValidate(uniqueTakeNumber),
+    select: appendValidate(submitRule),
   },
 })
 `)
@@ -188,14 +263,14 @@ export const wf = extendWorkflow(shot, {
 
     const badAddedApply = runTempTypecheck(`
 import { extendWorkflow } from ${JSON.stringify(composePath)}
-import { addTake, SelectTakeInput, shot } from ${JSON.stringify(screeningPath)}
+import { shot } from ${JSON.stringify(filmPath)}
 
 export const wf = extendWorkflow(shot, {
   add: {
     bad: {
       from: ["review"],
-      input: SelectTakeInput,
-      apply: addTake,
+      input: shot.transitions.select.input!,
+      apply: shot.transitions.submitTake.apply!,
     },
   },
 })
@@ -204,14 +279,14 @@ export const wf = extendWorkflow(shot, {
 
     const badAddedValidate = runTempTypecheck(`
 import { extendWorkflow } from ${JSON.stringify(composePath)}
-import { SelectTakeInput, shot, uniqueTakeNumber } from ${JSON.stringify(screeningPath)}
+import { shot } from ${JSON.stringify(filmPath)}
 
 export const wf = extendWorkflow(shot, {
   add: {
     bad: {
       from: ["review"],
-      input: SelectTakeInput,
-      validate: [uniqueTakeNumber],
+      input: shot.transitions.select.input!,
+      validate: [shot.transitions.submitTake.validate![0]!],
     },
   },
 })
@@ -220,13 +295,13 @@ export const wf = extendWorkflow(shot, {
 
     const badAddedNoInputApply = runTempTypecheck(`
 import { extendWorkflow } from ${JSON.stringify(composePath)}
-import { addTake, shot } from ${JSON.stringify(screeningPath)}
+import { shot } from ${JSON.stringify(filmPath)}
 
 export const wf = extendWorkflow(shot, {
   add: {
     bad: {
       from: ["review"],
-      apply: addTake,
+      apply: shot.transitions.submitTake.apply!,
     },
   },
 })
@@ -235,13 +310,13 @@ export const wf = extendWorkflow(shot, {
 
     const badAddedNoInputValidate = runTempTypecheck(`
 import { extendWorkflow } from ${JSON.stringify(composePath)}
-import { shot, takeExists } from ${JSON.stringify(screeningPath)}
+import { shot } from ${JSON.stringify(filmPath)}
 
 export const wf = extendWorkflow(shot, {
   add: {
     bad: {
       from: ["review"],
-      validate: [takeExists],
+      validate: [shot.transitions.select.validate![0]!],
     },
   },
 })
@@ -250,20 +325,12 @@ export const wf = extendWorkflow(shot, {
   })
 
   test("the five examples contain no storage/Git imports, untyped casts, or empty rule arrays", () => {
-    const exampleFiles = [
-      "examples/kiln/atelier.ts",
-      "examples/kiln/drydock.ts",
-      "examples/journal/atelier.ts",
-      "examples/journal/journal.ts",
-      "examples/construction/atelier.ts",
-      "examples/construction/site.ts",
-      "examples/localization/atelier.ts",
-      "examples/localization/catalog.ts",
-      "examples/film/atelier.ts",
-      "examples/film/screening.ts",
-    ]
-    for (const rel of exampleFiles) {
-      const src = readFileSync(join(import.meta.dir, rel), "utf8")
+    const exampleFiles = listExampleTsFiles()
+    for (const project of ["kiln", "journal", "construction", "localization", "film"]) {
+      expect(exampleFiles).toContain(join(import.meta.dir, "examples", project, "atelier.ts"))
+    }
+    for (const file of exampleFiles) {
+      const src = readFileSync(file, "utf8")
       const nonImportLines = src
         .split("\n")
         .filter((line) => !line.trimStart().startsWith("import "))
@@ -395,11 +462,16 @@ describe("policy authoring variants, defaults, immutability, and invalid configu
     }
   })
 
-  test("Film: default allows pending take 3; appending takePassedQc blocks pending take 3 while retaining takeExists, duplicate check, and base immutability", () => {
+  test("Film: default allows pending take 3; appending a QC check blocks pending take 3 while retaining takeExists, duplicate check, and base immutability", () => {
     const strictFilm = {
       shot: extendWorkflow(shot, {
         update: {
-          select: appendValidate(takePassedQc),
+          select: appendValidate(({ item, input }) => {
+            const match = item.data.takes.find((t) => t.takeNumber === input.takeNumber)
+            if (match && match.qcStatus !== "passed") {
+              return `Take ${match.takeNumber} has qcStatus "${match.qcStatus}"; policy requires "passed".`
+            }
+          }),
         },
       }),
     }
