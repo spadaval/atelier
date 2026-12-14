@@ -73,9 +73,10 @@ copies the current files into fresh isolated Git repositories, commits them on
    - A second referee (`referee:kim`) files report #2, and `editor:lin` retries
      `requestRevision` -> exits `0` and transitions to `revision`.
 2. **Try editing any project directly (with `--keep` + real CLI recovery)**:
-   From the repository root, save the CLI path once for recovery commands in
-   kept disposable repositories (or point `ATELIER_CLI` at a compiled `atelier`
-   binary):
+   From the repository root, save the CLI path for the recovery commands.
+   Replace `<kept-dir>` with the path printed by `--keep`. If you use a compiled
+   executable, replace the whole `bun "$ATELIER_CLI"` invocation with its
+   absolute path.
    ```sh
    ATELIER_CLI="$PWD/ts/packages/cli/src/main.ts"
    ```
@@ -128,9 +129,9 @@ copies the current files into fresh isolated Git repositories, commits them on
        ```sh
        (cd <kept-dir>/construction && bun "$ATELIER_CLI" eval rfi-01 'reply(store.as("specialist:electrical"), itemId, "Conduit clears beam B4"); closeRfi(store.as("manager:pat"), itemId)' --json)
        ```
-   - Revert your edits (`git checkout -- ts/examples/`) when done; the baseline
-     test suite (`bun test examples/examples.test.ts`) keeps strict assertions
-     for the unmodified baseline rules (`ts`, `minReports: 1`, `structural`).
+   - Undo just the example edits in your editor when you finish. From the
+     repository root, run `(cd ts && bun test examples/examples.test.ts)`
+     to verify the original rules (`ts`, `minReports: 1`, `structural`).
 
 ## Differences From the Historical Trials (`ts/trials/`)
 
