@@ -1,22 +1,24 @@
 // Film production project: shot review with immutable takes and exact selection.
 // Takes are domain facts inside one shot item; media binaries stay in studio storage.
 import { Schema as S } from "effect"
-import { defineWorkflow, NonBlankString, type Project, role } from "../../workflow.ts"
+import { defineModel, NonBlankString, type Project } from "../../workflow.ts"
 
 const PositiveInt = S.Int.check(S.isGreaterThan(0))
 const QcStatus = S.Literals(["passed", "pending", "failed"])
 
 const TakeFields = {
-  takeNumber: PositiveInt,
-  mediaUri: NonBlankString,
-  mediaDigest: NonBlankString,
-  qcStatus: QcStatus,
-  notes: S.String,
+  takeNumber: PositiveInt.annotate({ description: "Positive sequential take number unique within the shot." }),
+  mediaUri: NonBlankString.annotate({ description: "Pointer to the take media asset in studio storage." }),
+  mediaDigest: NonBlankString.annotate({ description: "Content digest identifying the exact media asset." }),
+  qcStatus: QcStatus.annotate({ description: "Studio quality-control status for the take." }),
+  notes: S.String.annotate({ description: "Artist or review notes attached to this take." }),
 }
 
 export const ShotData = S.Struct({
-  shotCode: NonBlankString,
-  takes: S.Array(S.Struct({ ...TakeFields, artist: NonBlankString })),
+  shotCode: NonBlankString.annotate({ description: "Production shot identifier (e.g. SH042)." }),
+  takes: S.Array(S.Struct({ ...TakeFields, artist: NonBlankString })).annotate({
+    description: "Immutable history of submitted takes for this shot.",
+  }),
   selection: S.NullOr(
     S.Struct({
       takeNumber: PositiveInt,
@@ -25,63 +27,68 @@ export const ShotData = S.Struct({
       selectedBy: NonBlankString,
       rationale: NonBlankString,
     }),
-  ),
+  ).annotate({ description: "Supervisor's selected take metadata and rationale." }),
 })
 
-const findTake = (data: typeof ShotData.Type, takeNumber: number) =>
+const SelectInput = S.Struct({
+  takeNumber: PositiveInt.annotate({ description: "Take number chosen by the supervisor." }),
+  rationale: NonBlankString.annotate({ description: "Editorial or creative rationale for selecting this take." }),
+})
+
+export const findTake = (data: typeof ShotData.Type, takeNumber: number) =>
   data.takes.find((t) => t.takeNumber === takeNumber)
 
-export const shot = defineWorkflow({
+const shotModel = defineModel({
+  id: "shot",
+  description: "Shot review tracking immutable take pointers and exact supervisor selection.",
   schema: ShotData,
-  statuses: ["review", "selected"],
-  initial: "review",
-  transitions: {
+  states: {
+    review: { description: "Shot is accumulating takes and awaiting supervisor selection." },
+    selected: { description: "Supervisor has selected an exact take for final delivery.", complete: true },
+  },
+  roles: {
+    artist: { description: "Shot artist who submits new take pointers." },
+    supervisor: { description: "Reviewing supervisor who selects the winning take with rationale." },
+  },
+  actions: {
     submitTake: {
-      description: "Artist records a new take pointer (media stays in studio storage).",
-      from: ["review"],
-      by: role("artist"),
+      description: "Record a new take pointer without replacing prior takes.",
       input: S.Struct(TakeFields),
-      validate: [
-        ({ item, input }) => {
-          if (findTake(item.data, input.takeNumber)) {
-            return `Take ${input.takeNumber} already exists on shot "${item.data.shotCode}"; duplicate take numbers are refused.`
-          }
-        },
-      ],
+    },
+    select: {
+      description: "Select an exact take (including an earlier take) with rationale.",
+      input: SelectInput,
+    },
+  },
+})
+
+const { review, selected } = shotModel.states
+const { artist, supervisor } = shotModel.roles
+const { submitTake, select } = shotModel.actions
+
+export const shot = shotModel.workflow({
+  initial: review,
+  transitions: [
+    {
+      from: review,
+      on: submitTake,
+      to: review,
+      by: artist,
+      validate: ({ item, input }) => findTake(item.data, input.takeNumber) === undefined,
       apply: ({ item, actor, input }) => ({
         ...item.data,
         takes: [...item.data.takes, { ...input, artist: actor }],
       }),
     },
-    select: {
-      description: "Supervisor selects an exact take (even an earlier one) with rationale.",
-      from: ["review"],
-      to: "selected",
-      by: role("supervisor"),
-      input: S.Struct({
-        takeNumber: PositiveInt,
-        rationale: NonBlankString,
-      }),
-      requires: [
-        ({ item }) => {
-          if (item.data.takes.length === 0) {
-            return `Shot "${item.data.shotCode}" has no submitted takes yet.`
-          }
-        },
-      ],
-      validate: [
-        ({ item, input }) => {
-          if (!findTake(item.data, input.takeNumber)) {
-            const available = item.data.takes.map((t) => t.takeNumber).join(", ")
-            return `Take ${input.takeNumber} does not exist on shot "${item.data.shotCode}" (available: ${available || "none"}).`
-          }
-        },
-      ],
+    {
+      from: review,
+      on: select,
+      to: selected,
+      by: supervisor,
+      requires: ({ item }) => item.data.takes.length > 0,
+      validate: ({ item, input }) => findTake(item.data, input.takeNumber) !== undefined,
       apply: ({ item, actor, input }) => {
-        const chosen = findTake(item.data, input.takeNumber)
-        if (!chosen) {
-          throw new Error(`Take ${input.takeNumber} not found on shot "${item.data.shotCode}".`)
-        }
+        const chosen = findTake(item.data, input.takeNumber)!
         return {
           ...item.data,
           selection: {
@@ -94,7 +101,7 @@ export const shot = defineWorkflow({
         }
       },
     },
-  },
+  ],
 })
 
 export default { shot } satisfies Project
