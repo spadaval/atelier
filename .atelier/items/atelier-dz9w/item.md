@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-dz9w
 title: Let projects define and persist typed workflows through a public API
-status: changes_requested
+status: in_review
 mission: atelier-ghx8
 labels: []
 priority: medium
