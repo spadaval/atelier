@@ -1,5 +1,7 @@
 # Trial `atelier-ewfq` / `atelier-yzrp`: Separate State Machines and Typed Operations
 
+> **Historical experiment (superseded).** Preserved as evidence for `atelier-75lp` ([decisions.md](../../../.atelier/missions/atelier-ghx8/decisions.md)). For the supported, editable `@atelier/workflows` + `atelier eval` examples (with no operations layer or trial engine), see [`ts/examples/README.md`](../../examples/README.md).
+
 An isolated, in-memory API trial for Sumeet's architecture checkpoint (`atelier-75lp`). Each project exports two independent plain-object collections:
 
 - **`workflows`**: ordinary typed state machines defining valid data, state-refined schemas, continuing invariants, roles, permitted in-state `updates`, and permitted `transitions` — usable on their own with **zero operations installed**, zero `Action` registry, and zero self-loop transitions.

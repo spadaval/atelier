@@ -1,5 +1,7 @@
 # Trial `atelier-u3i8`: Fixed Lifecycle vs Programmable Workflow
 
+> **Historical experiment (superseded).** Preserved as evidence for `atelier-75lp` ([decisions.md](../../../.atelier/missions/atelier-ghx8/decisions.md)). For the supported, editable `@atelier/workflows` + `atelier eval` examples, see [`ts/examples/README.md`](../../examples/README.md).
+
 From a clean checkout at the repository root, install the locked TypeScript dependency and run the complete paired trial:
 
 ```bash
