@@ -66,12 +66,33 @@ Added `@atelier/workflows` under `ts/packages/workflows/` as a self-contained, o
   - Writes atomically per call with no rollback across sequential calls; throws structured `WorkflowRefusalError` on refusal so uncaught scripts stop immediately while leaving the target file unchanged.
 - **Documentation**: added `ts/packages/workflows/README.md` covering the public contract, `.atelier/work` storage schema, ID/path validation, definition-change manual recovery, Git recovery, and explicit limits, and linked it from `ts/README.md`.
 
+### Round-1 review fixes (takeover)
+
+Took over `atelier-dz9w` from the prior implementation thread to address all seven round-1 review findings (`1-e4v5`, preserving review commit `9057ad2bc`), after the lead independently reproduced finding 2.
+
+- **1-e4v5.1 (codec & YAML round-trip boundary)**: Public `create`, `update`, and `transition` now validate decoded inputs via `Schema.toType`, encode through the workflow codec (`Schema.encodeUnknownResult`), reject values YAML cannot persist losslessly (raw `Date`, `undefined` keys/array holes, `BigInt`, `Map`/`Set`/non-plain objects, symbols, functions, cycles), round-trip through strict YAML serialization/parsing, and confirm re-decoding matches before modifying any file. Removed lossy `normalizeForYaml` coercions in `src/storage.ts`.
+- **1-e4v5.2 (single-item prose + YAML write boundary)**: `writeRecordOnDisk` stages all temp files before publishing either target file, publishes `body.md` (rename or unlink) before renaming `item.yaml`, and best-effort restores `body.md` (or removes newly created `body.md`) if renaming `item.yaml` throws — keeping prior `item.yaml`, history, and `body.md` intact on normal I/O errors without rolling back earlier calls. Documented realistic limits of per-file renames in `ts/packages/workflows/README.md`.
+- **1-e4v5.3 (ancestor symlink checks on open, read, and write)**: Added `assertWorkDirSafe` to walk and `lstat`/`realpath`-check every existing ancestor from `root` down to a relative (or in-root) `workDir`, even when `workDir` does not exist yet, and enforced it on store open, reads, writes, and path resolution.
+- **1-e4v5.4 (own-key workflow and state lookups)**: Added `getOwn` (`Object.hasOwn`) and `setOwn` (`Object.defineProperty`) across workflow, state, role, and evidence lookups so inherited `Object.prototype` keys (`constructor`, `toString`, etc.) never masquerade as defined states or workflows.
+- **1-e4v5.5 (extended state policy with original base references)**: `create` and `transition` now accept original base `State` references by `OWNER_TOKEN` + own declared state ID and always validate/execute against the registered extension's current state policy, while still rejecting foreign states with different ownership tokens.
+- **1-e4v5.6 (consistent bounded related-item validity)**: Replaced single-pass invariant filtering in `loadSnapshot` with monotone shrinking fixed-point pruning (at most `N + 1` deterministic passes, never re-adding excluded items so cycles and non-monotonic predicates always terminate), ensuring `view()`, `inspect()`, `list()`, and mutation checks share identical related-item validity.
+- **1-e4v5.7 (named Effect schema inspection)**: `extractSchemaFields` and `extractSchemaDescription` now resolve `#/$defs/` and `#/definitions/` `$ref` entries (with own-key lookup and cycle guards) for named base, refined state, and nested field schemas.
+
 ### Verification
 
-- `cd ts && bun install --frozen-lockfile && bun run typecheck`: passed (including 12 compile-time `@ts-expect-error` negative checks in `packages/workflows/test/types.test.ts` covering raw strings, cross-workflow states/roles, invalid state refinements, invalid patches, and unknown workflows).
-- `cd ts && bun test packages/workflows/ packages/workflow/`: 76 pass, 0 fail (681 assertions), including:
-  - `packages/workflows/test/types.test.ts`: inference, negative type tests, and runtime ownership checks.
-  - `packages/workflows/test/workflow.test.ts`: static/live inspection, `defineRule` bound arguments, unavailable native/bound/proxied predicates, review required before completion, ordinary in-state edits without self-loops, reopen, refusal leaving files unchanged, sequential non-rollback, ID/path/symlink/duplicate validation, default env actor, and `extendWorkflow`.
-  - `packages/workflows/test/git-and-external.test.ts`: external caller script outside the repo stopping non-zero on uncaught refusal with a second process reading persisted YAML/prose/history; definition changes removing an occupied state or invalidating a field/invariant with preserved raw data, refusal of writes, and recovery after manual edit; malformed YAML/duplicate keys/ID mismatch; Git recovery of an earlier judgment and its cited subject commit from a fresh clone; independent Git branches claiming work while a second claim on the same branch fails against current state; coexistence leaving unconverted v3 records untouched and valid under `@atelier/core` `openRepository`.
+- `cd ts && bun run typecheck`: passed (0 errors, including 12 compile-time `@ts-expect-error` checks in `packages/workflows/test/types.test.ts`).
+- `cd ts && bun test packages/workflows/`: 28 pass, 0 fail (356 assertions), including new `packages/workflows/test/review-regressions.test.ts` (16 focused regression tests covering all 7 findings, fault injection for prose replacement/removal/staging, ancestor symlinks, inherited-property states, extended invariants with base refs, related-record fixed-point/cycles, and named schemas).
+- `cd ts && bun test packages/cli/test/dogfood.test.ts packages/workflow/`: 70 pass, 0 fail (618 assertions).
+- Disposable external caller verification outside the repository exercising named schemas, `DateFromString`/`NumberFromString` codecs, extended state invariants with original base state references, and fresh-read round-trip: exited 0.
 - `atelier check`: passed (`Every record is valid: 390 items, 24 missions and config.toml.`).
 - `git diff --check`: clean.
+
+### Responses
+
+- 1-e4v5.1: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
+- 1-e4v5.2: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
+- 1-e4v5.3: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
+- 1-e4v5.4: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
+- 1-e4v5.5: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
+- 1-e4v5.6: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
+- 1-e4v5.7: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
