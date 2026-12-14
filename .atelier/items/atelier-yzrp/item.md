@@ -70,6 +70,20 @@ Rewrote `ts/trials/ewfq/` so each project exports two independent plain-object c
 - **Runner, tests & documentation** (`ts/trials/ewfq/run.ts`, `domains.test.ts`, `ewfq.test.ts`, `README.md`):
   - Verified all 7 scenarios against `5e408c10d` (101 operation attempts, 31 refusals), direct operationless core writes and bypass guards, swappable operation sets, compile-time and runtime error cases, inspection safety, live policy edits, and clean checkout execution.
 
+### Round 2 rollback fix
+
+I took over as lead to finish the local fix specified in the conditional
+approval. The regression reproduced an exception when reading a returned
+object's `then` property. The runner now revokes the handle before checking
+the result and routes both steps through the same rollback handler.
+The test confirms that the stored item and returned snapshot are unchanged
+and that the log contains one failed operation.
+
+Both typechecks and 45 trial and component tests passed. All 101 scenario
+outcomes matched the baseline after accounting for the two renamed
+Localization operations. The orientation output matched round 2 for all
+five projects and the changed Journal rule.
+
 ### Round 1 Takeover & Review Fixes (`677a65742`)
 
 - **Takeover**: Took over `atelier-yzrp` on PR #445 from the prior implementer thread via `atelier start atelier-yzrp` (`a8f24e341`) to address round-1 review `1-e3ux`, preserving local round-1 review commit `8833d8382` in branch history.
@@ -89,12 +103,12 @@ Rewrote `ts/trials/ewfq/` so each project exports two independent plain-object c
 
 | Category | `5e408c10d` | `atelier-yzrp` | Delta |
 | --- | ---: | ---: | ---: |
-| Core runtime (`workflow.ts`, `compose.ts`, `introspect.ts`) | 4,346 | 3,782 | -564 (-13.0%) |
+| Core runtime (`workflow.ts`, `compose.ts`, `introspect.ts`) | 4,346 | 3,753 | -593 (-13.6%) |
 | Orientation CLI (`orient.ts`) | 352 | 400 | +48 |
 | Author code (`engineering.ts` + 5 examples) | 1,426 | 1,731 | +305 (+21.4%) |
 | Runner (`run.ts`) | 1,939 | 1,930 | -9 |
-| Tests (`domains.test.ts`, `ewfq.test.ts`) | 3,208 | 2,489 | -719 |
-| **Total `ts/trials/ewfq/*.ts`** | **11,271** | **10,332** | **-939 (-8.3%)** |
+| Tests (`domains.test.ts`, `ewfq.test.ts`) | 3,208 | 2,517 | -691 |
+| **Total `ts/trials/ewfq/*.ts`** | **11,271** | **10,331** | **-940 (-8.3%)** |
 
 Author code increased by ~44 lines per file on average because each workflow now independently guards direct `update`/`transition` callers (refined state schemas, continuing invariants, and `onlyChanges`/`appendsEntry` write checks) while keeping operations separate from the state table.
 
@@ -102,7 +116,7 @@ Author code increased by ~44 lines per file on average because each workflow now
 
 - `(cd ts && bun run typecheck)` — PASS
 - `(cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json)` — PASS
-- `(cd ts && bun test trials/ewfq/)` — 38 pass, 0 fail (767 assertions across `domains.test.ts` and `ewfq.test.ts`, including 12 negative `tsc` compile-time checks, state-refinement positive/negative type tests, runtime state-schema/handle-revocation/outcome-derivation regressions, Kiln reopen & delivery-landing regressions, and live file edit test)
+- `(cd ts && bun test trials/ewfq/)` — 39 pass, 0 fail (773 assertions across `domains.test.ts` and `ewfq.test.ts`, including 12 negative `tsc` compile-time checks, state-refinement positive/negative type tests, runtime state-schema/handle-revocation/outcome-derivation regressions, Kiln reopen & delivery-landing regressions, and live file edit test)
 - `bun ts/trials/ewfq/run.ts` — PASS (7/7 scenarios, 101 operation attempts, 31 refusals)
 - `bun ts/trials/ewfq/orient.ts all`, `journal --demo --changed-journal`, `kiln --demo --json` — PASS
 - `atelier check` — PASS

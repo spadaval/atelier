@@ -777,6 +777,34 @@ describe("state-scoped operations, alternative operation sets, and runtime safet
     expect(app.log).toHaveLength(4)
   })
 
+  test("a throwing then getter rolls back the write and logs one refusal", () => {
+    const checkBuild = operation({
+      description: "Record a build check.",
+      state: engineering.states.building,
+      run: ({ item }) => ({
+        ...item.update({ checks: [{ name: "build", passed: true }] }),
+        get then(): never {
+          throw new Error("then getter failed")
+        },
+      }),
+    })
+    const app = createProject({ workflows: { code: engineering }, operations: { checkBuild } })
+    app.create("code", "build", {
+      title: "Build", parentId: null, blockedBy: [], implementer: "agent:dev",
+      reviewer: null, reviewNote: null, checks: [], outcome: null,
+    }, "building")
+    const before = app.get("build")
+    const result = app.run("build", "checkBuild", "agent:dev")
+    expect(result.ok).toBe(false)
+    expect(result.failedConditions[0]).toMatchObject({ kind: "operation_error", error: "then getter failed" })
+    expect(result.item).toEqual(before)
+    expect(app.get("build")).toEqual(before)
+    expect(app.log).toHaveLength(1)
+    expect(app.log[0]).toMatchObject({
+      itemId: "build", name: "checkBuild", ok: false, failedKinds: ["operation_error"],
+    })
+  })
+
   test("derives operation outcome solely from this invocation's observed writes, never from a returned outcome", () => {
     const baseCode = {
       title: "Outcome derivation check",

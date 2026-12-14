@@ -1542,12 +1542,14 @@ function validateDataForState(
   return { ok: true, value: baseValue }
 }
 
-function isThenable(value: unknown): value is PromiseLike<unknown> {
-  return (
-    value !== null &&
-    (typeof value === "object" || typeof value === "function") &&
-    typeof (value as { readonly then?: unknown }).then === "function"
-  )
+function assertSynchronousResult(value: unknown): void {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return
+  const then = (value as { readonly then?: unknown }).then
+  if (typeof then !== "function") return
+
+  // Observe any rejection from an unsupported async operation without reading the getter twice.
+  Reflect.apply(then, value, [() => {}, () => {}])
+  throw new TypeError("Operations must be synchronous. Promise and thenable results are unsupported.")
 }
 
 function runTrackedPredicate(
@@ -2676,11 +2678,16 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
       },
     })
 
-    let returned: unknown
     try {
-      returned = op.run({ item: handle, actor, input: decodedInput, work })
+      let returned: unknown
+      try {
+        returned = op.run({ item: handle, actor, input: decodedInput, work })
+      } finally {
+        // A result getter can run user code. Revoke write access before inspecting it.
+        invocation.active = false
+      }
+      assertSynchronousResult(returned)
     } catch (err) {
-      invocation.active = false
       // Restore item if an error occurred after a write so rejected invocations leave it untouched.
       items.set(id, beforeItem)
       const cond: ConditionEvaluation = {
@@ -2689,42 +2696,6 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
         status: "error",
         evidence: { itemId: id, itemStatus: rawItem.status, actor },
         error: err instanceof Error ? err.message : String(err),
-      }
-      return finish({
-        ok: false,
-        itemId: id,
-        itemType: rawItem.type,
-        operation: opName,
-        actor,
-        writeMode: invocation.writeOutcome?.mode ?? null,
-        rowIndex: null,
-        fromStatus: rawItem.status,
-        toStatus: rawItem.status,
-        conditions: [...opConditions, cond],
-        failedConditions: [cond],
-        ...(dependencies ? { dependencies } : {}),
-        item: freezeClone(beforeItem),
-      })
-    } finally {
-      invocation.active = false
-    }
-
-    if (isThenable(returned)) {
-      try {
-        returned.then(
-          () => {},
-          () => {},
-        )
-      } catch {
-        // Ignore hostile thenables; handle is already revoked.
-      }
-      items.set(id, beforeItem)
-      const cond: ConditionEvaluation = {
-        kind: "operation_error",
-        index: 0,
-        status: "error",
-        evidence: { itemId: id, itemStatus: rawItem.status, actor },
-        error: "Operations must be synchronous; Promise/thenable return values are not supported.",
       }
       return finish({
         ok: false,

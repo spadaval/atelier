@@ -144,12 +144,12 @@ console.log("Batch 1:", app.runBatch([
 
 | Category | `5e408c10d` | `atelier-yzrp` | Delta |
 | --- | ---: | ---: | ---: |
-| Core runtime (`workflow.ts`, `compose.ts`, `introspect.ts`) | 4,346 | 3,782 | -564 (-13.0%) |
+| Core runtime (`workflow.ts`, `compose.ts`, `introspect.ts`) | 4,346 | 3,753 | -593 (-13.6%) |
 | Orientation CLI (`orient.ts`) | 352 | 400 | +48 |
 | Author code (`engineering.ts` + 5 examples) | 1,426 | 1,731 | +305 (+21.4%) |
 | Runner (`run.ts`) | 1,939 | 1,930 | -9 |
-| Tests (`domains.test.ts`, `ewfq.test.ts`) | 3,208 | 2,489 | -719 |
-| **Total `ts/trials/ewfq/*.ts`** | **11,271** | **10,332** | **-939 (-8.3%)** |
+| Tests (`domains.test.ts`, `ewfq.test.ts`) | 3,208 | 2,517 | -691 |
+| **Total `ts/trials/ewfq/*.ts`** | **11,271** | **10,331** | **-940 (-8.3%)** |
 
 Author code increased by ~44 lines per file on average because each workflow now independently guards direct `update`/`transition` callers against domain bypasses (refined state schemas, continuing invariants, and field/append checks via `onlyChanges`/`appendsEntry`) while also defining operations separately from the state table.
 
