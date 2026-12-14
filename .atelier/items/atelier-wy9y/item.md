@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wy9y
 title: Make each of the five projects readable one workflow at a time
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A133ec20e-9cf5-429e-93b5-fb20e5b96506%3Adelegate-task%3A60a7b1d0-df21-4fe3-929d-8acf0ebaec50
 ready: null
 trivial: null
 caused_by: null
