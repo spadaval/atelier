@@ -3,16 +3,22 @@
 // so neither source edits nor local edits ever trigger cascading writes.
 import { Schema as S } from "effect"
 import {
-  defineWorkflow,
+  defineModel,
   NonBlankString,
   type Project,
-  role,
   type WorkItem,
   type WorkView,
 } from "../../workflow.ts"
 
 const PositiveInt = S.Int.check(S.isGreaterThan(0))
-const EditTextInput = S.Struct({ text: NonBlankString })
+
+const EditTextInput = S.Struct({
+  text: NonBlankString.annotate({ description: "Updated string content." }),
+})
+
+const ApproveInput = S.Struct({
+  note: NonBlankString.annotate({ description: "Reviewer note recorded with the approval." }),
+})
 
 /** Lossless canonical identity for a (source text, localized text) pair. */
 export const fingerprint = (sourceText: string, localText: string) =>
@@ -26,28 +32,44 @@ const extractPlaceholders = (text: string) =>
 // ---------------------------------------------------------------------------
 
 export const SourceData = S.Struct({
-  key: NonBlankString,
-  text: NonBlankString,
-  revision: PositiveInt,
+  key: NonBlankString.annotate({ description: "Stable message key shared across locales." }),
+  text: NonBlankString.annotate({ description: "Current shared source copy." }),
+  revision: PositiveInt.annotate({ description: "Monotonically increasing source revision number." }),
 })
 
-export const source = defineWorkflow({
+const sourceModel = defineModel({
+  id: "source",
+  description: "Shared source string maintained by writers without cascading writes to translations.",
   schema: SourceData,
-  statuses: ["active"],
-  initial: "active",
-  transitions: {
+  states: {
+    active: { description: "Source string is live and editable as product copy evolves." },
+  },
+  roles: {
+    writer: { description: "Copywriter authorized to update the shared source string." },
+  },
+  actions: {
     edit: {
-      description: "Writer edits the shared source string (writes only the source item).",
-      from: ["active"],
-      by: role("writer"),
+      description: "Update the shared source string and bump its revision.",
       input: EditTextInput,
+    },
+  },
+})
+
+export const source = sourceModel.workflow({
+  initial: sourceModel.states.active,
+  transitions: [
+    {
+      from: sourceModel.states.active,
+      on: sourceModel.actions.edit,
+      to: sourceModel.states.active,
+      by: sourceModel.roles.writer,
       apply: ({ item, input }) => ({
         ...item.data,
         text: input.text,
         revision: item.data.revision + 1,
       }),
     },
-  },
+  ],
 })
 
 // ---------------------------------------------------------------------------
@@ -55,9 +77,9 @@ export const source = defineWorkflow({
 // ---------------------------------------------------------------------------
 
 export const TranslationData = S.Struct({
-  sourceId: NonBlankString,
-  locale: NonBlankString,
-  text: NonBlankString,
+  sourceId: NonBlankString.annotate({ description: "ID of the shared source string item." }),
+  locale: NonBlankString.annotate({ description: "BCP 47 locale tag (e.g. fr-FR, ja-JP)." }),
+  text: NonBlankString.annotate({ description: "Current localized copy for this locale." }),
   approvals: S.Array(
     S.Struct({
       fingerprint: NonBlankString,
@@ -67,50 +89,69 @@ export const TranslationData = S.Struct({
       reviewer: NonBlankString,
       note: NonBlankString,
     }),
-  ),
+  ).annotate({ description: "Recorded approvals bound to exact (source text, local text) pairs." }),
 })
 
-export const translation = defineWorkflow({
+type Translation = typeof TranslationData.Type
+
+const missingPlaceholders = (data: Translation, work: WorkView): readonly string[] => {
+  const src = work.read(SourceData, data.sourceId)
+  if (!src) return []
+  const actual = new Set(extractPlaceholders(data.text))
+  return extractPlaceholders(src.data.text).filter((p) => !actual.has(p))
+}
+
+const translationModel = defineModel({
+  id: "translation",
+  description: "Per-locale translation with locale-scoped reviewer authority and derived freshness.",
   schema: TranslationData,
-  statuses: ["active"],
-  initial: "active",
-  transitions: {
+  states: {
+    active: { description: "Locale translation is live and tracks approval freshness against source." },
+  },
+  roles: {
+    translator: { description: "Translator who edits localized text without rewriting other items." },
+    reviewer: {
+      description: "Locale-scoped reviewer authorized only for their matching reviewer:<locale> identity.",
+      matches: ({ item, actor }) => actor === `reviewer:${item.data.locale}`,
+    },
+  },
+  actions: {
     edit: {
-      description: "Translator edits this locale's text without rewriting other items.",
-      from: ["active"],
-      by: role("translator"),
+      description: "Edit this locale's text without rewriting other items.",
       input: EditTextInput,
-      apply: ({ item, input }) => ({ ...item.data, text: input.text }),
     },
     approve: {
-      description: "Locale reviewer approves current (source, local text) pair.",
-      from: ["active"],
-      by: ({ item, actor }) => {
-        const expected = `reviewer:${item.data.locale}`
-        if (actor !== expected) {
-          return `Actor "${actor}" cannot approve locale "${item.data.locale}"; requires "${expected}".`
-        }
-      },
-      input: S.Struct({ note: NonBlankString }),
+      description: "Record an approval bound to the current shared source and local text.",
+      input: ApproveInput,
+    },
+  },
+})
+
+const { active } = translationModel.states
+const { translator, reviewer } = translationModel.roles
+const { edit, approve } = translationModel.actions
+
+export const translation = translationModel.workflow({
+  initial: active,
+  transitions: [
+    {
+      from: active,
+      on: edit,
+      to: active,
+      by: translator,
+      apply: ({ item, input }) => ({ ...item.data, text: input.text }),
+    },
+    {
+      from: active,
+      on: approve,
+      to: active,
+      by: reviewer,
       requires: [
-        ({ item, work }) => {
-          if (!work.read(SourceData, item.data.sourceId)) {
-            return `Shared source "${item.data.sourceId}" does not exist.`
-          }
-        },
-        ({ item, work }) => {
-          const src = work.read(SourceData, item.data.sourceId)
-          if (!src) return undefined
-          const actual = new Set(extractPlaceholders(item.data.text))
-          const missing = extractPlaceholders(src.data.text).filter((p) => !actual.has(p))
-          if (missing.length > 0) {
-            return `Translation "${item.id}" (${item.data.locale}) is missing placeholder(s): ${missing.join(", ")}.`
-          }
-        },
+        ({ item, work }) => work.read(SourceData, item.data.sourceId) !== undefined,
+        ({ item, work }) => missingPlaceholders(item.data, work).length === 0,
       ],
       apply: ({ item, actor, work, input }) => {
-        const src = work.read(SourceData, item.data.sourceId)
-        if (!src) throw new Error(`Shared source "${item.data.sourceId}" not found.`)
+        const src = work.read(SourceData, item.data.sourceId)!
         return {
           ...item.data,
           approvals: [
@@ -127,7 +168,7 @@ export const translation = defineWorkflow({
         }
       },
     },
-  },
+  ],
 })
 
 export interface TranslationFreshness {
@@ -144,7 +185,7 @@ export interface TranslationFreshness {
  * without modifying any item.
  */
 export function translationFreshness(
-  item: WorkItem<typeof TranslationData.Type>,
+  item: WorkItem<Translation>,
   work: WorkView,
 ): TranslationFreshness {
   const src = work.read(SourceData, item.data.sourceId)

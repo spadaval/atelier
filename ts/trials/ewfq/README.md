@@ -1,71 +1,93 @@
-# Trial `atelier-ewfq`: One Workflow Per Item Type, One Write Per Transition
+# Trial `atelier-ewfq`: Typed, Introspectable State Machines
 
-An isolated, in-memory API trial for Sumeet's architecture checkpoint (`atelier-75lp`). Each project exports a plain object keyed by work item type, where each value is one ordinary `Workflow` with a schema, named statuses, initial status, and transitions. Each transition may read other items (through deeply frozen read references) and may write only its own item.
+An isolated, in-memory API trial for Sumeet's architecture checkpoint (`atelier-75lp`). Each project exports an ordinary plain object keyed by work item type, where each value is an ordinary plain-object `Workflow` defined with typed first-class states, actions, roles, and a transition table array. Authors document intent once on workflows, states, actions, roles, and schema fields, and write all `by`, `requires`, and `validate` checks as pure TypeScript boolean predicates—with zero project-authored error strings or duplicate English rules.
 
 Earlier trials (`u3i8`, `19s9`, `ygil`) remain untouched as evidence.
 
-## Run All Seven Scenarios and Checks
+## Runnable Commands (From a Clean Checkout)
 
-From a clean checkout at the repository root (with Git and Bun):
+From the repository root (with Git and Bun):
 
-```bash
-(cd ts && bun install --frozen-lockfile) && bun ts/trials/ewfq/run.ts
-```
+1. **Install dependencies and run all 7 scenarios (101 action outcomes) + examples typecheck**:
+   ```bash
+   (cd ts && bun install --frozen-lockfile) && bun ts/trials/ewfq/run.ts
+   ```
+   Pass `--json` for machine-readable output.
 
-Pass `--json` for machine-readable output. Run the project typecheck, examples typecheck, and all trial tests:
+2. **Run project typecheck, examples typecheck, and all trial tests**:
+   ```bash
+   (cd ts && bun run typecheck && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json && bun test trials/ewfq/)
+   ```
 
-```bash
-(cd ts && bun run typecheck && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json && bun test trials/ewfq/)
-```
+3. **Run static and runtime orientation for any (or all) of the five projects**:
+   ```bash
+   bun ts/trials/ewfq/orient.ts all
+   bun ts/trials/ewfq/orient.ts journal --demo --changed-journal
+   bun ts/trials/ewfq/orient.ts kiln --demo --json
+   ```
+   - `orient.ts <kiln|journal|construction|localization|film|all>` prints static documentation, complete states, role descriptions, action input fields, same-state actions, reopen loops, and original TypeScript predicate source + locations + referenced helpers **without invoking any predicates or effects**.
+   - `--demo` adds concrete actor + item runtime orientation against each live project file (current state, applicable rows, which conditions pass, fail, or still need input, original TypeScript source + helper definitions, and captured evidence) **without running `apply` effects**. For Journal, `--demo` inspects `ms-101` in `review` with **0 referee reports**.
+   - `--changed-journal` does **not** rely on editing `examples/journal/atelier.ts`: it independently overlays `replaceRequires: atLeastReports(2)` via `extendWorkflow` against a manuscript with **1 actual referee report** on `r1`, showing both the TypeScript source/factory/helper (`minReports=2`, `currentReports`) and the captured runtime evidence before and during the refused `revise` attempt.
+   - `--json` emits a pure JSON-serializable orientation document.
 
 ## Reading the Five Examples Together
 
-Every authoring path returns the same ordinary plain-object `Workflow` values, with each workflow's schema, actors, rules, and effects kept together in one readable file:
+Every authoring path returns an ordinary plain `Workflow` object (`Object.getPrototypeOf(wf) === Object.prototype`) with explicit self-loops (`from` and `to` always explicit), unique `(state, action)` matching, explicit `complete: true` states independent from outgoing transitions, and readable stable string IDs for stored status and action requests:
 
-- **Core API, runner & helpers** ([workflow.ts](workflow.ts), [compose.ts](compose.ts), [engineering.ts](engineering.ts)): ordinary schemas (`effect` `Schema`), plain objects, and pure functions. `defineWorkflow` is a zero-runtime identity helper that infers `Data`, `Status`, and per-transition `Input` so inline checks and `apply` callbacks are strictly typed without boilerplate declarations. `extendWorkflow`, `appendRequires`, and `appendValidate` extend an imported workflow without nested spreads, mutation, or implicit recursive merging.
-- **1. Kiln / Drydock** ([examples/kiln/atelier.ts](examples/kiln/atelier.ts), [examples/kiln/ship.ts](examples/kiln/ship.ts)): split into two coherent workflow files so neither concern clutters the other. [atelier.ts](examples/kiln/atelier.ts) defines `delivery` and extends imported `engineering` with inline delivery checks right on `code.complete` and `code.recordProgress` (completing `tsk-70` and recording partial progress on `tsk-72` while leaving `tsk-77` untouched). [ship.ts](examples/kiln/ship.ts) groups the tightly coupled `ship` and `designQuestion` workflows together with `shipRevision` and `assessQuestionFitness` so revision aging and `unknown` fitness for missing maker-kit evidence read in one place.
-- **2. Journal publishing** ([examples/journal/atelier.ts](examples/journal/atelier.ts)): one self-contained file holding the complete `manuscript` workflow, `atLeastReports(1)` directly on `revise`, and both editor acceptance paths (`editor` desk or `review`) inline; favorable referees cannot accept, and reports, response letters, and decision letters are preserved.
-- **3. Construction coordination** ([examples/construction/atelier.ts](examples/construction/atelier.ts)): one self-contained file holding `RfiData`, the `requestForInformation({ specialists, requiredReplies })` constructor, and this project's `rfi` workflow (`requiredReplies: ["structural"]`). Reply discipline is derived from the roster with spoof refusal, `designation` captures the active drawing's official reply as one nullable record, and `officialAnswers` preserves prior drawings across `reopen`.
-- **4. Localization** ([examples/localization/atelier.ts](examples/localization/atelier.ts)): one self-contained file grouping the small `source` workflow alongside `translation` and `translationFreshness` because every translation check and freshness derivation reads `SourceData` directly; typed locale authority (`reviewer:<locale>`) and derived freshness require zero cascading writes on either edit kind.
-- **5. Film production** ([examples/film/atelier.ts](examples/film/atelier.ts)): one self-contained file holding the complete `shot` workflow where takes live as domain facts inside one `shot` item; duplicate and non-positive take numbers are refused, and supervisor selection retains exact take metadata and rationale even when selecting an earlier take.
+- **Core API, extension, introspection & runner** ([workflow.ts](workflow.ts), [compose.ts](compose.ts), [introspect.ts](introspect.ts), [orient.ts](orient.ts), [engineering.ts](engineering.ts)):
+  - `defineModel({ id, description, schema, states, roles, actions })` creates nominally owned first-class `State`, `Role`, and `Action` values and returns a model whose `.workflow({ initial, transitions, dependencies? })` infers `Data`, `Status`, and per-row action `Input` across the `transitions` array while rejecting foreign states (even with the same local ID), raw strings, missing explicit `to`, wrong inputs, non-boolean predicates, and ambiguous `(state, action)` rows.
+  - `defineRule(factory)` wraps parameterized predicate factories (such as `atLeastReports` and `hasDisciplineReply`) so runtime orientation captures their exact TypeScript definition site, call site, and actual runtime argument values—still returning an ordinary typed boolean predicate.
+  - `extendWorkflow(base, { description?, roles?, actions?, update?, add? })` extends an imported workflow without mutating it, matching row updates by typed `(from, on)` and preserving provenance from both the base and extending files.
+  - `inspectWorkflow`, `inspectProject`, `inspectItem`, and `explainOutcome` in [introspect.ts](introspect.ts) use the installed TypeScript 7 async compiler API (`typescript/unstable/async`) to extract original TypeScript source text, exact file/line/column spans, parameterized rule arguments bound to parameter names, and referenced helper definitions across imports—with zero `Function.toString`, zero hardcoded line numbers, and zero hand-written source copies.
+  - **Shared execution & evidence engine**: `evaluateRowChecks` is shared by `runner.run`, `runner.available`, and `inspectItem`. During evaluation, lightweight read-tracking proxies over deeply frozen snapshots automatically record the `item.data` fields, `actor`, `input` fields, `work.get`/`work.read` lookups (including missing IDs), and matched `work.list` items accessed by each predicate.
+- **1. Kiln / Drydock** ([examples/kiln/atelier.ts](examples/kiln/atelier.ts), [examples/kiln/ship.ts](examples/kiln/ship.ts)): [atelier.ts](examples/kiln/atelier.ts) defines `delivery` and extends imported `engineering` with `allLinkedDeliveriesLanded` on `(approved, complete)` and three explicit `recordProgress` rows returning `building`/`in_review`/`approved` to `open`. [ship.ts](examples/kiln/ship.ts) groups `ship` (where `accepted` is `complete: true` while still allowing `acceptRevision` and `editMakerKit`) and `designQuestion` (where `decided` is `complete: true` while still allowing `decide`) with derived `assessQuestionFitness`.
+- **2. Journal publishing** ([examples/journal/atelier.ts](examples/journal/atelier.ts)): one self-contained file holding `manuscript`, parameterized `atLeastReports(1)` on `review -> revision`, explicit self-loop `review --(report)--> review`, and two separate `accept` rows (`editor -> accepted` and `review -> accepted`) sharing the single `accept` action and `DecisionInput`.
+- **3. Construction coordination** ([examples/construction/atelier.ts](examples/construction/atelier.ts)): one self-contained file holding `RfiData`, the `requestForInformation({ specialists, requiredReplies })` constructor, rostered `specialist` role with custom boolean `matches` predicate, parameterized `hasDisciplineReply(discipline)`, explicit self-loops for `reply` and `designate`, and `closed` marked `complete: true` despite outgoing `reopen`.
+- **4. Localization** ([examples/localization/atelier.ts](examples/localization/atelier.ts)): one self-contained file grouping `source` and `translation` (both ongoing `active` workflows with `complete: false` and explicit self-loops), locale-scoped `reviewer` role (`actor === \`reviewer:${item.data.locale}\``), and derived `translationFreshness` with zero cascading writes.
+- **5. Film production** ([examples/film/atelier.ts](examples/film/atelier.ts)): one self-contained file holding `shot` with explicit `review --(submitTake)--> review` self-loop, duplicate take rejection, positive integer schema decoding, and exact supervisor take selection.
 
-## How to Change a Rule and See the Effect
+## How to Change a Rule and See Behavior + Introspection Change Together
 
-Because `run.ts` imports and executes the real `examples/*/atelier.ts` modules (and runs `tsc --noEmit` on them first), any policy edit takes effect immediately:
+Because `run.ts` and `orient.ts` import and execute the real `examples/*/atelier.ts` modules (and `introspect.ts` reads the live `.ts` files through TypeScript's AST and Checker), any policy edit immediately updates both execution and the surfaced predicate source.
+
+Note how the commands divide output after a policy edit:
+- `bun ts/trials/ewfq/run.ts` asserts the **baseline** scenario expectations for the unmodified examples, so after changing a project's policy it is **expected to exit non-zero (`exit 1`)** with `[UNEXPECTED: expected ...]` on the steps affected by your edit. Its plain text output prints only compact failure summaries (failed condition kind/index, role, and parameterized rule args).
+- `bun ts/trials/ewfq/run.ts --json` runs the same scenarios and includes the full captured `evidence` objects (`itemFields`, `inputFields`, `ruleArgs`) on each failed condition.
+- `bun ts/trials/ewfq/orient.ts <project>` (and `--demo`) surfaces the resolved TypeScript predicate source, `file:line:column` locations, rule factory code + arguments, and helper definitions from the live `.ts` files.
 
 1. **Journal — require 2 referee reports before requesting revisions**:
-   Open [examples/journal/atelier.ts](examples/journal/atelier.ts) and change `revise.requires` in one place:
+   Open [examples/journal/atelier.ts](examples/journal/atelier.ts) and change `revise`'s `requires` in one place:
    ```ts
-   requires: [atLeastReports(2)],
+   requires: atLeastReports(2),
    ```
-   Re-run `bun ts/trials/ewfq/run.ts`. The editor's `revise` step after 1 report is now refused with:
-   `Revision "r1" has 1 referee report(s); policy requires at least 2.`
-   The Journal scenario stops right after that failed setup step and reports the actual state (`status=review, revision=r1, reports=1, responseLetters=0, decisions=none`).
+   - `bun ts/trials/ewfq/run.ts` exits non-zero as expected: the editor's `revise` step after 1 report on `r1` is refused with `failed: requires[0] args=[2] [UNEXPECTED: expected OK]` and the Journal scenario stops right after that failed setup step (`status=review, revision=r1, reports=1, responseLetters=0, decisions=none`).
+   - `bun ts/trials/ewfq/run.ts --json` supplies the captured evidence on that refused step (`itemFields: { reports: [1 report], revision: "r1" }`, `ruleArgs: [2]`).
+   - `bun ts/trials/ewfq/orient.ts journal` reflects the edited file's `atLeastReports(2)`, rule factory `atLeastReports(minReports=2)`, and helper `currentReports`. Adding `--demo` inspects a fresh manuscript in `review` with **0 reports** (`reports: []`, `ruleArgs: [2]`).
+   - Separately (without editing [examples/journal/atelier.ts](examples/journal/atelier.ts)), `bun ts/trials/ewfq/orient.ts journal --changed-journal` independently overlays `replaceRequires: atLeastReports(2)` via `extendWorkflow` onto a manuscript with **1 actual report** on `r1`, showing both the TypeScript source/factory/helper and the captured evidence (`revision: "r1"`, 1 report, `ruleArgs: [2]`) in one command.
 2. **Film — require studio QC to pass before selecting a take**:
-   Open [examples/film/atelier.ts](examples/film/atelier.ts) and add one inline check to `select.validate` right below the existence check:
+   Open [examples/film/atelier.ts](examples/film/atelier.ts) and add a second boolean check to `select.validate`:
    ```ts
-   ({ item, input }) => {
-     const take = findTake(item.data, input.takeNumber)
-     if (take && take.qcStatus !== "passed") {
-       return `Take ${take.takeNumber} has qcStatus "${take.qcStatus}"; policy requires "passed".`
-     }
-   },
+   validate: [
+     ({ item, input }) => findTake(item.data, input.takeNumber) !== undefined,
+     ({ item, input }) => findTake(item.data, input.takeNumber)?.qcStatus === "passed",
+   ],
    ```
-   Re-run `bun ts/trials/ewfq/run.ts`. Selecting take 3 (`qcStatus: "pending"`) is now refused with:
-   `Take 3 has qcStatus "pending"; policy requires "passed".`
-   (External callers that import `shot` can still attach the same check non-destructively via `extendWorkflow(shot, { update: { select: appendValidate(...) } })`.)
-3. **Construction — allow MEP-only designation (zero required disciplines)**:
-   Open [examples/construction/atelier.ts](examples/construction/atelier.ts) and omit `requiredReplies` (or set `requiredReplies: []`) in `export default`:
-   ```ts
-   export default {
-     rfi: requestForInformation({ specialists }),
-   } satisfies Project
-   ```
-   Re-run `bun ts/trials/ewfq/run.ts`. Designating `reply-1` on `rev-A` and `reply-3` on `rev-B` before a structural reply now succeeds (and the summary reports `rev-A=allowed, rev-B=allowed`). Adding `"specialist:fire": "fire"` to `specialists` and setting `requiredReplies: ["structural", "fire"]` enforces both disciplines on the current drawing.
+   - `bun ts/trials/ewfq/run.ts` exits non-zero as expected: selecting take 3 (`qcStatus: "pending"`) passes `input_check[0]` and fails only `input_check[1]` (`failed: input_check[1] [UNEXPECTED: expected OK]`).
+   - `bun ts/trials/ewfq/run.ts --json` supplies the captured evidence (`inputFields: { takeNumber: 3 }` and `itemFields.takes`) on that refused step.
+   - `bun ts/trials/ewfq/orient.ts film` shows the exact TypeScript line, file/line/column span, and `findTake` helper for `input_check[1]`.
+3. **Construction — allow MEP-only designation (zero required disciplines) or require a second discipline**:
+   - **Zero required disciplines**: Open [examples/construction/atelier.ts](examples/construction/atelier.ts) and omit `requiredReplies` (or set `requiredReplies: []`) in `export default`:
+     ```ts
+     export default {
+       rfi: requestForInformation({ specialists }),
+     } satisfies Project
+     ```
+     `bun ts/trials/ewfq/run.ts` exits non-zero as expected against the baseline: designating `reply-1` on `rev-A` and `reply-3` on `rev-B` before a structural reply now succeeds (`rev-A=allowed, rev-B=allowed`, which also causes the baseline `close` check on `rev-A` to succeed earlier). `bun ts/trials/ewfq/orient.ts construction --demo` shows `open --(designate)--> open => NEEDS_INPUT` with no `requires` predicates.
+   - **Two required disciplines (`structural` and `fire`)**: Add `"specialist:fire": "fire"` to `specialists` and set `requiredReplies: ["structural", "fire"]` in `export default`. `bun ts/trials/ewfq/run.ts` exits non-zero as expected because the baseline scenario records no fire reply: designating `reply-2` on `rev-A` (and `reply-4` on `rev-B`) fails with `failed: requires[1] args=["fire"]` (blocking downstream `close`/`reopen`). `bun ts/trials/ewfq/run.ts --json` supplies the captured `evidence` (`itemFields: { drawingRevision: "rev-A", replies: [...] }`, `ruleArgs: ["fire"]`), and `bun ts/trials/ewfq/orient.ts construction --demo` shows both `hasDisciplineReply(discipline="structural")` (`requires[0]`) and `hasDisciplineReply(discipline="fire")` (`requires[1]`) with their TypeScript factory code, helpers, and runtime failure evidence on the MEP-only demo RFI.
 
 ## Ordered Batches and Partial Success
 
-`app.runBatch(requests, actor)` runs an ordered list of single-item transition requests for one actor by calling `app.run(...)` on each item in sequence. Workflows stay completely unaware of batching and still write only one target item per transition. Each request rechecks input schema, authority, and live prerequisites against the current store; a refusal is returned in place and the batch continues with no rollback or automatic retry.
+`app.runBatch(requests, actor)` runs an ordered list of `{ itemId, action, input? }` requests for one actor by calling `app.run(...)` on each item in sequence. Workflows remain unaware of batching and still write only one target item per transition. Each request rechecks authority, state prerequisites, input schema, and input predicates live; a refusal is returned in place and the batch continues with no rollback or automatic retry.
 
 Run a self-contained example from the repository root (after `(cd ts && bun install --frozen-lockfile)`):
 
@@ -87,37 +109,32 @@ app.create("code", "c2", { ...ready, title: "Webhook retry", parentId: "epic-1",
 app.create("code", "c3", { ...ready, title: "Receipt email", parentId: "epic-1" }, "approved")
 
 console.log("Batch 1:", app.runBatch([
-  { itemId: "c1", transition: "complete", input: { outcome: "c1-done" } },
-  { itemId: "c2", transition: "complete", input: { outcome: "c2-done" } },
-  { itemId: "c3", transition: "complete", input: { outcome: "c3-done" } },
-  { itemId: "epic-1", transition: "complete", input: { outcome: "epic-done" } },
-], "agent:dev").map((o) => ({ id: o.itemId, ok: o.ok, status: o.toStatus, reasons: o.reasons })))
+  { itemId: "c1", action: "complete", input: { outcome: "c1-done" } },
+  { itemId: "c2", action: "complete", input: { outcome: "c2-done" } },
+  { itemId: "c3", action: "complete", input: { outcome: "c3-done" } },
+  { itemId: "epic-1", action: "complete", input: { outcome: "epic-done" } },
+], "agent:dev").map((o) => ({ id: o.itemId, ok: o.ok, status: o.toStatus, failed: o.failedConditions.map((c) => c.kind), unfinished: o.dependencies?.unfinished })))
 
 console.log("Follow-up:", app.runBatch([
-  { itemId: "blocker-1", transition: "complete", input: { outcome: "rotated" } },
-  { itemId: "c2", transition: "complete", input: { outcome: "c2-done" } },
-  { itemId: "epic-1", transition: "complete", input: { outcome: "epic-done" } },
+  { itemId: "blocker-1", action: "complete", input: { outcome: "rotated" } },
+  { itemId: "c2", action: "complete", input: { outcome: "c2-done" } },
+  { itemId: "epic-1", action: "complete", input: { outcome: "epic-done" } },
 ], "agent:dev").map((o) => ({ id: o.itemId, ok: o.ok, status: o.toStatus })))
 '
 ```
 
-## Dependency Cycles vs Ordinary Reopen Loops
+## State Graphs vs Item Dependency Graphs
 
-- **Mandatory dependency cycle (deadlock)**: `findDependencyCycles()` walks unfinished and missing item dependencies (`blockedBy` + unfinished children). When items form a cycle (`cyc-a <-> cyc-b <-> cyc-c`), none can start or finish, and downstream work (`downstream-d`) is reported as transitively blocked by that cycle. Explicit `blockedBy` IDs that do not exist in the store hold up both `start` and `complete` in discovery and execution (naming the missing ID) and appear in `edges` and `missingDependencies` without creating false cycles.
-- **Ordinary reopen / revision loop**: `analyzeStatusLoops()` inspects a workflow's `from -> to` status graph (`open -> closed -> open` in Construction, `review -> revision -> editor -> review` in Journal). These are valid status loops with zero dependency deadlocks; eligible actors always have an unblocked next transition.
+- **Mandatory item dependency cycle (deadlock)**: `findDependencyCycles()` walks unfinished and missing item dependencies (`blockedBy` + unfinished children). Cyclic items (`cyc-a <-> cyc-b <-> cyc-c`) and downstream waiters (`downstream-d`) are reported in `cycles` and `blockedByCycle`. Missing `blockedBy` IDs hold up `start` and `complete` in both discovery and execution (captured in `workGets` evidence and `dependencies.missing`) without creating false cycles.
+- **Workflow state graph & reopen loops**: `analyzeStatusLoops()` (and `inspectWorkflow().graph`) inspects explicit `from -> to` rows (`open -> closed -> open` in Construction, `review -> revision -> editor -> review` in Journal) separately from item dependencies, distinguishing same-state actions (`from === to`) and reopen loops from item deadlocks.
 
-## Limits of This Trial
+## Limits and Tradeoffs Observed
 
 - **In-memory only**: no Git commits, branches, merges, worktrees, or on-disk YAML/Markdown records; offline readability without running TypeScript is not tested here.
 - **No live integrations**: no real GitHub/CI checks, no Kiln ADE viewport/SQLite store, and no studio media servers.
 - **Unauthenticated actor strings**: local strings (`"editor:lin"`, `"design-owner:sumeet"`) cannot prove human identity or stop an agent from claiming another role (`atelier-kmb9`).
 - **Single-process sequential execution**: multi-client stale-write races and unsaved draft preservation are outside this trial (tested separately in `atelier-ygil`).
-- **No production runtime or migration**: no CLI, Desk integration, v3 record compatibility, or production maintenance cost measurement.
-
-## Awkward Parts of the API and Tradeoffs Observed
-
-1. **Identity helper (`defineWorkflow`) vs raw object literals**: plain object literals annotated with `satisfies Workflow<Data, Status>` cannot contextually type inline `validate` and `apply` callbacks from each transition's sibling `input` schema, which pushed earlier drafts into many top-level single-use functions and duplicate type declarations. Adding the 1-line runtime identity `defineWorkflow(...)` lets authors write typed inline rules directly while still returning ordinary plain objects. One TypeScript limit remains: rules generated dynamically via `Array.prototype.map` (as in Construction's `required.map(...)`) still need a return type annotation (`StateRule<typeof RfiData.Type>`) because TS does not propagate contextual types through `.map`.
-2. **Raw nested spreads vs explicit helpers**: editing an imported workflow with raw nested object spreads is verbose when touching multiple transitions. `extendWorkflow` + `appendRequires` / `appendValidate` keep existing-rule survival explicit without implicit recursive merging, while domain constructors (`requestForInformation`) bind multi-transition policies directly.
-3. **Splitting `requires` (state-only) vs `validate` (decoded-input)**: separating discovery-time prerequisites (`requires`, checked on both `available` and `run`) from input-dependent checks (`validate`, checked on `run` after schema decode) keeps `input` strictly typed without `if (!input)` noise, at the cost of authors knowing which of the two arrays a rule belongs in.
-4. **Passing `Schema` vs `Workflow` to `work.read(...)` / `work.list(...)`**: reading another item via `work.read(SourceData, id)` avoids circular references and survives workflow copies, but widens the returned item's `.status` to `string` instead of the target workflow's literal status union (whereas `work.read(ship, id)` narrows `.status` to `"draft" | "accepted"`).
-5. **Derived facts live outside the workflow object**: freshness queries (`assessQuestionFitness`, `translationFreshness`) are plain functions taking `(item, work)` rather than fields declared on the workflow. That keeps the core API tiny, though a generic UI/Desk client would eventually need a standard way to discover and display derived views alongside transitions.
+- **Source provenance bounds**: resolving original TypeScript source requires readable `.ts` files on disk and the TypeScript 7 async API (`typescript/unstable/async`, which spawns `tsgo` and is async, ~150-300ms per fresh session). Resolution uses a bounded positive proof rather than heuristic blacklists: a predicate resolves only when it is a literal arrow/function/method expression, a real `function` declaration with a body, a stable `const`/import/re-export/ESM-namespace-import alias traced to one of those, or a `defineRule(...)` factory whose actual factory function and every returned predicate expression are likewise proven. Unknown or mutation-prone forms — including dynamic `Function` or other constructor expressions (`new ...`), arbitrary non-`defineRule` call results, dot or bracket lookups on plain objects (e.g. `helpers.check` or `helpers["check"]`), mutable `let`/`var` bindings, destructured/conditional expressions, function parameters without `defineRule(...)`, non-file buffers, and rows or lists affected by array/table spreads or overriding object spreads — explicitly report `source: { status: "unsupported", reason: "..." }` instead of falling back to `Function.toString()` or attributing unrelated code.
+- **Nominal ownership via workflow `id`**: TypeScript compile-time ownership brands use the workflow's literal `id` (e.g. `"delivery"` vs `"code"`), rejecting foreign states even with the same local ID (`"open"`). Two independent workflows that intentionally reuse the exact same workflow `id` string are still distinguished at runtime via unforgeable `Symbol` tokens, though compile-time isolation assumes distinct workflow `id`s (or distinct `defineModel` calls with distinct IDs).
+- **Read-tracking evidence granularity**: automatic read tracking captures top-level `item.data` fields, `input` fields, `work.get`/`work.read` targets, and `work.list` items whose `.status` is inspected, plus workflow `dependencies` when declared. Deeper sub-expression values (such as intermediate local calculations inside a predicate) are inferred by the agent from the original TypeScript predicate code + captured fields rather than instrumenting every JS operator.
+- **No production runtime or migration**: no CLI, Desk integration, v3 record compatibility, or production maintenance cost measurement. The architecture decision at `atelier-75lp` remains Sumeet's.
