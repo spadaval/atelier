@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-zhpk
 title: Verify the workflow API and eval across six editable projects
-status: changes_requested
+status: in_review
 mission: atelier-ghx8
 labels: []
 priority: medium
