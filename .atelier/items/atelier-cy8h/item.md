@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-cy8h
 title: Let agents inspect typed transition tables and see exactly which condition failed
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A9c867a94-2080-4cb4-b738-9213a5ba3956%3Adelegate-task%3A2f23a7da-790b-49a8-be2f-ad96fcc9422b
 ready: null
 trivial: null
 caused_by: null
