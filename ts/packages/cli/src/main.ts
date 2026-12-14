@@ -60,6 +60,7 @@ import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
 import { isHook, runHook } from "./hooks.ts"
+import { EVAL_COMMANDS, EVAL_DETAIL_HELP, EVAL_HELP, EvalUsageError, runEval } from "./eval.ts"
 
 const HELP = `atelier: Atelier's work from Git, and the commands that change it.
 
@@ -125,6 +126,8 @@ Delivering:
 
 ${WORKFLOW_HELP}
 
+${EVAL_HELP}
+
 Options:
   --repo DIR       a checkout of the repository (default: the current directory)
   --at REV         read the records at one revision, as the base, without branches
@@ -152,7 +155,7 @@ const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "
 const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns", "affected"]
 const DELIVERY = ["merge", "publish", "setup", "prune"]
 /** Every command `atelier` has: guidance that names another is stale. */
-export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY]
+export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY, ...EVAL_COMMANDS]
 
 /** `--fixed` with no commit after it means HEAD. */
 function normalize(argv: readonly string[]): string[] {
@@ -231,10 +234,15 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             disputed: { type: "boolean", default: false },
             trivial: { type: "string" },
             hook: { type: "string" },
+            file: { type: "string", short: "f" },
+            actor: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
     })
+    if ((values.help && positionals[0] === "eval") || (positionals[0] === "help" && positionals[1] === "eval")) {
+      return { out: EVAL_DETAIL_HELP, code: 0 }
+    }
     if (values.help || positionals[0] === "help") return { out: HELP, code: 0 }
     if (values.version) return { out: `atelier ${VERSION}`, code: 0 }
     let [command = "status", ...args] = positionals
@@ -243,12 +251,27 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       if (args.length || values.new !== undefined || values.backlog !== undefined) return yield* Effect.fail(new UsageError(HELP))
       ;[command, args] = ["plan", [values.mission]]
     }
-    if (!READS.includes(command) && !WRITES.includes(command) && !WORKFLOW_COMMANDS.includes(command) && !DELIVERY.includes(command)) return yield* Effect.fail(new UsageError(HELP))
+    if (
+      !READS.includes(command) &&
+      !WRITES.includes(command) &&
+      !WORKFLOW_COMMANDS.includes(command) &&
+      !DELIVERY.includes(command) &&
+      !(EVAL_COMMANDS as readonly string[]).includes(command)
+    ) {
+      return yield* Effect.fail(new UsageError(HELP))
+    }
+    const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
+    if (command === "eval") {
+      return yield* runEval(args, values, env, print).pipe(
+        Effect.mapError((e) => (e instanceof EvalUsageError ? new UsageError(e.message) : e)),
+      )
+    }
+    if (values.file !== undefined) return yield* Effect.fail(new UsageError("`--file` applies only to `atelier eval`"))
+    if (values.actor !== undefined) return yield* Effect.fail(new UsageError("`--actor` applies only to `atelier eval`; use `--thread` for other commands"))
     // Checked before anything acts, so a mistyped workflow never follows a write.
     if (values.workflow !== undefined && !(WORKFLOWS as readonly string[]).includes(values.workflow)) return yield* Effect.fail(new UsageError(`--workflow is ${WORKFLOWS.join(" or ")}`))
     const caller = values.thread ?? identity(env)
     if (!readable(caller)) return yield* Effect.fail(new UsageError(`the identity \`${caller}\` cannot be named in a record: one line with no \`: \``))
-    const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
     const usage = (n: number, m = n) => (args.length < n || args.length > m ? Effect.fail(new UsageError(HELP)) : Effect.void)
 
     if (command === "check" && values.hook !== undefined) {

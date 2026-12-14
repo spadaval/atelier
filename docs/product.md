@@ -24,6 +24,13 @@ differently, [`rust-differences.md`](rust-differences.md) lists it and is
 right, and `ts/README.md` is the replacement's reference. Commands the Bun
 build refuses are marked here.
 
+The Bun build also includes an opt-in programmable workflow layer (mission
+atelier-ghx8): `@atelier/workflows` (`.atelier/work/` YAML + Markdown records)
+and `atelier eval` (running caller-specified TypeScript against the accepted
+base's trusted `atelier.ts`). Ordinary v3 commands do not load `atelier.ts` or
+read `.atelier/work/`; see `ts/README.md` ("Project workflows and `atelier eval`")
+and `ts/packages/workflows/README.md`.
+
 ## Why
 
 The assessment found that independent review catches real bugs (39 of 100

@@ -17,6 +17,7 @@
         "@atelier/core": "workspace:*",
         "@atelier/delivery": "workspace:*",
         "@atelier/workflow": "workspace:*",
+        "@atelier/workflows": "workspace:*",
         "effect": "4.2.1",
       },
     },
