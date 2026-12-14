@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-75lp
 title: Decide the architecture with Sumeet from the runnable examples
-status: open
+status: done
 mission: atelier-ghx8
 labels:
 - needs-human
@@ -26,7 +26,7 @@ Give Sumeet a concrete architecture choice before investing in production implem
 ## Done when
 
 - [x] Sumeet can edit the runnable examples, compare behavior and inspect public versus privileged code. Show cost, lost capability, failure cases and the recommended design.
-- [ ] Record Sumeet’s explicit decision and its basis in decisions.md. Only an affirmative choice of a delivery direction allows the lead to close this item and release downstream work.
+- [x] Record Sumeet’s explicit decision and its basis in decisions.md. Only an affirmative choice of a delivery direction allows the lead to close this item and release downstream work.
 
 ## Scope
 
@@ -34,7 +34,4 @@ Keep needs-human until Sumeet decides. If he requests changes, iterate on the tr
 
 ## Report
 
-The [comparison and commands](../../missions/atelier-ghx8/notes.md)
-cover the reviewed trials at e576c4db6. The lead recommends project
-workflows with a bundled engineering preset. Sumeet has not chosen an
-architecture. Keep this item open and delivery blocked until he does.
+On 14 December 2026 Sumeet chose the programmable workflow core and atelier eval after reviewing the examples. Deliver those now and defer operations. The rationale and bounds are in .atelier/missions/atelier-ghx8/decisions.md.

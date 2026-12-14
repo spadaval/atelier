@@ -1,4 +1,40 @@
-# Compare the two designs on the same work
+# Delivery contract for the workflow core and eval
+
+Keep one supported runtime under `ts/packages`. The existing v3 tool
+and its trust, extension and installation paths must continue working.
+Use a distinct opt-in record layout in the checkout. Write human-readable
+YAML suitable for Git, preserve prose, and leave Git publication explicit.
+The record location, identifier and schema belong in the public docs.
+Use disposable repositories for every example and migration experiment.
+
+A project exports workflows keyed by item type and ordinary named
+TypeScript helpers. The core owns item loading, schema validation, valid
+states and transitions, and persistence. It can expose related items to
+conditions. A single update or transition changes only the chosen item.
+The public API must work without the CLI, an operation registry or a
+project-specific exception. Read malformed or obsolete work for diagnosis
+without running a transition. Reopen it after the user fixes the file.
+
+The CLI owns argument parsing, project loading, evaluation and output.
+Use the existing clone trust boundary. Load the project and its relative
+helpers together from the accepted base. Read and write work in the
+current checkout. Distinguish explicit caller code from accepted policy.
+Run trusted TypeScript with normal process privileges. Make that visible
+in help. Ordinary commands must not execute eval code or adopt a new
+record format merely by opening a repository.
+
+Support `atelier eval '<code>'`, `atelier eval <id> '<code>'` and
+`atelier eval --file script.ts` with optional item context. Let a caller
+inspect items, use the current actor and call project exports. Document
+bindings and name collisions. The command can sequence edits to multiple
+items using public methods. Each method commits its own change to disk.
+Report errors and the completed work truthfully. Do not roll back earlier
+writes, retry a script, or claim that external effects can be undone.
+
+New delivery checks live in the three item records. The rest of this
+document records the original comparison and later adoption concerns.
+
+## Original trial design
 
 Atelier baseline `5f56d045d`. Kiln baseline `73a7615` in the separate Kiln
 repository. Use small reproducible fixtures with provenance. Keep private

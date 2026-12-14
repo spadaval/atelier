@@ -4,7 +4,7 @@ schema_version: 3
 id: atelier-5l1y
 title: Give CLI and Desk one account of the same work and decisions
 status: open
-mission: atelier-ghx8
+mission: null
 labels: []
 priority: medium
 blocked_by:

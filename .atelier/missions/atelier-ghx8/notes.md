@@ -1,6 +1,15 @@
 # Evidence for the architecture decision
 
-## Current examples for atelier-75lp
+## Delivery scope chosen on 14 December 2026
+
+Sumeet approved the public core and eval. See [the decision](decisions.md).
+Narrowing the mission keeps the first deliverable usable without committing
+to operations or replacing the installed workflow. Retain the trial history
+and the existing engineering, client and adoption checks in their follow-up
+items. A separate decision to start engineering adoption can release them.
+The unrelated T3 extension mission is unchanged.
+
+## Earlier in-memory examples for atelier-75lp
 
 Start with the [five editable projects](../../../ts/trials/ewfq/README.md).
 Run them from the repository root.
@@ -16,7 +25,7 @@ change only its target. Ordered batches retain partial successes.
 At ec5907e62, the seven in-memory scenarios preserved the original 100 transition outcomes
 and added a refusal for a false discipline claim. Both typechecks and 34 tests
 passed on master. The earlier experiments below cover Git and client behavior
-separately. Production work still awaits Sumeet’s explicit decision.
+separately. The decision above supersedes the earlier proposal.
 
 ## Earlier comparison at atelier-75lp
 

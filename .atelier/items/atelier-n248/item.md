@@ -4,11 +4,12 @@ schema_version: 3
 id: atelier-n248
 title: Run Atelier engineering through the public workflow tools
 status: open
-mission: atelier-ghx8
-labels: []
+mission: null
+labels:
+- needs-human
 priority: medium
 blocked_by:
-- atelier-dz9w
+- atelier-zhpk
 implementers: []
 ready: null
 trivial: null
@@ -17,6 +18,9 @@ created_at: 2026-12-13T07:03:28.587517567Z
 ---
 
 ## Goal
+
+Deferred by Sumeet’s 14 December scope decision. Revisit this work after
+the public core and eval ship, when engineering adoption is wanted.
 
 Make Atelier itself a demanding consumer of its public workflow tools, from planning and independent review through delivery and follow-up.
 
@@ -28,4 +32,4 @@ Make Atelier itself a demanding consumer of its public workflow tools, from plan
 
 ## Scope
 
-Own engineering policy, guidance and reusable operations. Replace trial implementations with supported examples. Keep ordinary projects usable with no configuration.
+Own engineering policy, guidance and ordinary project helpers. Replace trial implementations with supported examples. Keep ordinary projects usable with no configuration.
