@@ -6,40 +6,36 @@ can reply without advancing the request. The project defines these actions
 and decides who can take them. The fixed engineering trial helped identify
 which rules belong in the public engineering library.
 
-## What a workflow describes
+## Decision at atelier-75lp on 14 December 2026
 
-A project maps each work item type to its own workflow. Its schema,
-statuses and transitions are ordinary JavaScript values that can include
-functions. Authors can write them directly, import a workflow or use a
-constructor. The runtime receives the same representation in each case.
+Sumeet directed us to implement the underlying workflow system and an
+`eval` command, and to revisit operations later. This authorizes delivery
+of those two pieces. Production adoption is separate.
 
-A transition can inspect other items and write its own. Multiple actions
-can run in order in one request. Each checks the state left by earlier
-actions. If a child stays blocked, its siblings can finish and the parent
-can say which child still needs work. Cyclic prerequisites are a reason to
-examine the rules. Reopening a closed request is an ordinary status change.
+The fixed lifecycle forced unrelated projects into engineering stages.
+The programmable trial let a journal editor accept from two states and
+a referee report without changing state. The last trial at `58b1fd0e9`
+also demonstrated that the state machine can run without its operations.
+Supporting a second description of each permitted edit added ceremony.
+The five projects plus shared engineering grew by 305 lines across that
+iteration. A script can do one-off work, compose calls and graduate into
+an exported helper without another execution model.
 
-## Separate operations from the state machine
+Keep ordinary typed objects, functions, reusable constructors and explicit
+state references. Aim to read a workflow in one sitting. Descriptions
+orient the reader. Show predicates as runtime functions with arguments
+when available. Original TypeScript source reconstruction is unnecessary.
 
-In atelier-yzrp, Sumeet wants to try a project with two independent
-collections. The workflow defines valid data and state changes. An
-operation declares the states it accepts and calls the public item API.
-A client can add a referee report while the manuscript stays in review.
-The same accept operation can act from either review or editing.
+Validate the schema, the state an item will occupy and the requirements
+of its transition. A review before completion is a project rule. The
+exact steps used to prepare that review are a program. Omit the generic
+mutation policy table and any requirement to prove how an edit was made.
 
-The previous trial traced predicates back to original TypeScript and
-followed helper definitions. That cost most of a 1,882-line inspection
-module. For this iteration show the runtime function body and capture
-bound arguments separately. The two report thresholds have identical
-function bodies. Keep the actual evidence alongside the check.
-
-## What Sumeet is evaluating at atelier-75lp
-
-Can a reader understand a whole workflow in one file, including its data,
-authority, rules and effects? Use that as a guide. Share code where it
-actually saves work. Count the code behind imports as well as the entry
-point. The [five projects](../../../ts/trials/ewfq/README.md) run in memory.
-Production delivery still requires Sumeet's explicit decision at atelier-75lp.
+Each mutation stands on its own. A refused call stops an uncaught script.
+Already successful calls persist. Another branch can independently claim
+the same issue. Use the state and files in the current checkout to reject
+an already held claim. Avoid a global lock or a revision protocol.
+Undefined or invalid states require manual correction before work resumes.
 
 ## Earlier comparison
 

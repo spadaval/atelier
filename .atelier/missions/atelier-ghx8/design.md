@@ -1,4 +1,10 @@
-# What a project author should be able to try
+# Workflow examples
+
+For the approved API and eval surface see [the delivery contract](architecture.md).
+Atelier-zhpk will link the runnable examples here. The sketches below
+predate the trials and describe the use cases, including older API shapes.
+
+## Original walkthrough
 
 Start with a working team. Change one rule, inspect what the next agent
 sees and try the action. Read the resulting YAML and the review beside it.

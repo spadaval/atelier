@@ -8,6 +8,7 @@ labels: []
 lead: mcp:launch:074ab8f919541de3f29861f33c9afdde9e740ba2c7fd6e3defdd9ea7a74fff25
 planners:
 - 9c3cc1f0-f1ae-4b0e-ac54-b4fea7a9ffe8
+- mcp:launch:074ab8f919541de3f29861f33c9afdde9e740ba2c7fd6e3defdd9ea7a74fff25
 created_at: 2026-12-13T07:02:22.890151968Z
 ---
 
@@ -21,49 +22,43 @@ Those decisions belong with the work.
 
 ## Outcome
 
-An ordinary project gets a working engineering process without configuration.
-A team can open `atelier.ts`, change how work moves between people and
-agents, and see the same change through its tools. Atelier’s bundled
-engineering workflow uses the public API on a copy of Atelier. The team can
-keep a bug, its fix and the reason the reviewer accepted it together in Git.
+A project author defines a typed workflow per item type in `atelier.ts`.
+An agent can inspect work, run a short TypeScript expression or script
+with `atelier eval`, and reuse ordinary project exports. Direct callers and
+the CLI use the same public API. Every successful change stands on its
+own, including when the next step fails.
 
 ## Success criteria
 
-- Sumeet can run and edit the examples in [the walkthrough](design.md).
-  Give one command to run them from a clean checkout and a short trace of
-  who acts next and why. Show the implementation underneath the presets.
-- Run the [paired trials](architecture.md) against the same inputs. Before
-  production work, show Sumeet what each design can express, where it needs
-  special treatment and what it costs. Record his choice in decisions.md.
-- Land a bug fix and its record in the same changeset. From a fresh clone
-  after a squash, recover the bug, the fix, the revision examined and the
-  reviewer's reason for accepting it. Reproduce the failure before the fix
-  and show the same check passing afterward.
-- Run the chosen system on a fresh, useful engineering mission with separate
-  agents in an isolated repository. From a clean clone, an independent
-  agent reconstructs intent, assignments, contested decisions, review
-  evidence, omissions, delivery and remaining work. Check that account
-  against the actual changes and judgments. A missing or incorrect material
-  fact in any category fails the reconstruction. Separately check the
-  integrated result against the mission's acceptance test.
-- Exercise the built CLI and Desk together. Agreement on next actions,
-  refusals, applied answers and stale decisions must survive a changed
-  revision. Run the TypeScript checks, affected client suites, repository
-  CI and historical comparisons in architecture.md. Report intentional
-  differences, code retired, remaining exceptions and untested paths.
+- Preserve the reviewed trial comparisons and Sumeet's decision in
+  [decisions.md](decisions.md). Show what was kept and what was deferred.
+- An external TypeScript consumer can define, read, create, update and
+  transition Git-backed items without installing operations. Demonstrate
+  state typing, descriptions, guards and useful refusals. Removing an
+  occupied state leaves records readable. Writes fail until manual repair.
+- Use the built CLI outside this tree. Run inline code and a script file,
+  call an exported helper and a local import, inspect results from a new
+  process, and recover after partial failure. Verify project trust and
+  accepted policy selection with divergent branch and worktree helpers.
+- Provide one documented way to run editable Atelier, Kiln and four industry
+  examples from a clean checkout. Show state discovery, evidence, direct
+  edits, and a changed rule through the delivered API and CLI.
+- Verify the TypeScript build, targeted tests, existing repository checks
+  and an unconverted v3 checkout. Ordinary commands retain their existing
+  behavior. Record the limits of the opt-in system.
 
 ## Scope
 
-**Enablers and trials.** Start with one complete review in atelier-u3i8.
-Then run the rewrite replay in atelier-19s9 and the cross-industry and
-Kiln examples in atelier-ygil. Both feed atelier-75lp, the human decision.
-The lead brings a recommendation and working examples. If neither design
-earns the investment, record the result and stop for redirection.
+The trials and decision at atelier-75lp are complete. Deliver the public
+workflow model and record API in atelier-dz9w, the CLI and project loader
+in atelier-8kyf and the consumer examples and end-to-end checks in
+atelier-zhpk. See [architecture.md](architecture.md) for the contract.
 
-**Delivery after that decision.** Build the chosen runtime in atelier-dz9w,
-use it for engineering in atelier-n248, connect clients in atelier-5l1y,
-then prove it on real work and simplify in atelier-xgqg. The lead may
-reshape those assignments as the examples teach us more.
+On 14 December Sumeet limited delivery to the underlying system and eval.
+Defer the operations model. Keep engineering adoption (atelier-n248), Desk
+and other clients (atelier-5l1y), and a fresh engineering mission and
+retirement of old paths (atelier-xgqg) as separate backlog work.
+This mission does not replace the existing engineering lifecycle.
 
 ## Authority
 

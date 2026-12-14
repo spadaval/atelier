@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-dz9w
-title: Build the chosen YAML and TypeScript workflow runtime
+title: Let projects define and persist typed workflows through a public API
 status: open
 mission: atelier-ghx8
 labels: []
@@ -18,14 +18,26 @@ created_at: 2026-12-13T07:03:28.439278031Z
 
 ## Goal
 
-Deliver the selected design for projects using Git-backed YAML records and trusted TypeScript. Honor the chosen boundary for lifecycle decisions.
+Let a project describe valid work and move it forward through a small
+public TypeScript API. A script and the CLI must use the same core.
+Follow the delivery contract in .atelier/missions/atelier-ghx8/architecture.md
+and the decision in decisions.md. The earlier trials are design evidence.
 
 ## Done when
 
-- [ ] Change an accepted project definition while work is open. Rename a field or remove a stage. Recover the old judgment and subject, then show how to advance, convert or explain a refusal without losing work.
-- [ ] An external consumer can define and inspect its work, relations and permitted operations. The agreed trials run against the delivered runtime with documented differences.
-- [ ] The built tool executes accepted imports and exposes preview limits. Historical reads and a reversible conversion on copies preserve open work and past outcomes.
+- [ ] Put the supported API in ts/packages. An external consumer can define a typed workflow per item type with ordinary objects, first-class states, descriptions, schema, optional state refinements and predicates, transitions and optional authority. Demonstrate inference and negative type tests, including invalid states and cross-workflow targets. Inspect the graph and item-specific eligibility, checks and evidence without executing writes. Use readable runtime function text and bound arguments where available.
+- [ ] Provide public create, read, list, update and transition paths over durable Git-friendly YAML in a separate opt-in layout. Support stable item IDs, current actor, related-item reads and a transition with an optional patch. Keep prose and history accessible. Exercise from an external caller and a second process or checkout. Validate IDs and paths. Reject duplicate creation. Reuse the existing TypeScript workspace and conventions where useful.
+- [ ] Check the item schema and current state for validity before changing existing work. Validate the proposed record and destination invariants and enforce transition eligibility and authority. Show a review required before completion, in-state edits without self-loops, a reopen, and a failed mutation leaving its target unchanged. Permit ordinary valid data edits without a mutation policy table. Verify sequential calls see prior successful writes and cannot roll them back. A refused mutation must be visible to callers and stop an uncaught script.
+- [ ] Test an accepted definition change removing an occupied state or invalidating a field. Preserve the original data for inspection, explain the invalid state, refuse writes and recover after manual correction. Use Git to recover the earlier judgment and its subject. Show independent branches can claim work while a second claim on the same branch fails against current state.
+- [ ] Document the public contract, storage and limits. Run the workspace typecheck, focused tests and atelier check. Verify unconverted v3 records are untouched.
 
 ## Scope
 
-Own records, runtime, public types and version handling. Reuse what survived the trials. Scope the checklist to the recorded choice before starting.
+Own the core, public types, persistence and tests. Keep it independent
+of eval loading and CLI flags, which belong to atelier-8kyf. No operations,
+action registry, before/after hooks, field-level permissions, generic
+write guards, multi-write transactions, new concurrency protocol or AST
+source recovery. No dependency on ts/trials. Leave existing v3 commands,
+Agent Factory and AGENTS.md intact. Use disposable repositories.
+No host changes, migration or heavy local builds. Stop at atelier submit
+and return the reviewer task to the lead. Do not delegate or merge.
