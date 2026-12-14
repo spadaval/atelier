@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8kyf
 title: Run TypeScript against project workflows and helpers with atelier eval
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by:
 - atelier-dz9w
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A08fa7152-add3-4691-acec-c9532a2430a6%3Adelegate-task%3A6b82e765-9e90-49eb-aee7-2b08f369d474
 ready: null
 trivial: null
 caused_by: null
