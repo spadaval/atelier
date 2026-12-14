@@ -1,5 +1,7 @@
 # Trial `atelier-19s9`: Engineering Handoffs, Rewrite Replay, and Grouped Delivery
 
+> **Historical experiment (superseded).** Preserved as evidence for `atelier-75lp` ([decisions.md](../../../.atelier/missions/atelier-ghx8/decisions.md)). For the supported, editable `@atelier/workflows` + `atelier eval` examples, see [`ts/examples/README.md`](../../examples/README.md).
+
 Run the complete paired trial with one command from the repository root (after `cd ts && bun install --frozen-lockfile`):
 
 ```bash

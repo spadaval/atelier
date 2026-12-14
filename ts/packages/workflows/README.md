@@ -262,3 +262,12 @@ history:
   CLI flags and module loading; the opt-in `atelier eval` CLI command and
   trusted accepted-base project loader live in `@atelier/cli` (see
   `ts/README.md`, "Project workflows and `atelier eval`").
+
+## Runnable Consumer Examples
+
+Six editable projects exercising `@atelier/workflows` and `atelier eval` in
+isolated Git repositories live in [`../../examples/README.md`](../../examples/README.md):
+
+```sh
+(cd ts && bun install --frozen-lockfile && bun examples/run.ts)
+```

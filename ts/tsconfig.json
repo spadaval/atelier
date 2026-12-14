@@ -12,8 +12,11 @@
     "verbatimModuleSyntax": true,
     "types": ["bun"],
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@atelier/workflows": ["./packages/workflows/src/index.ts"]
+    }
   },
-  "include": ["packages/*/src", "packages/*/test", "scripts", "trials"],
+  "include": ["packages/*/src", "packages/*/test", "scripts", "trials", "examples"],
   "exclude": ["trials/**/examples"]
 }

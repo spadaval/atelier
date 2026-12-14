@@ -1,5 +1,7 @@
 # Trial `atelier-ygil`: Six Professions, Drydock Variants & Attention Inbox
 
+> **Historical experiment (superseded).** Preserved as evidence for `atelier-75lp` ([decisions.md](../../../.atelier/missions/atelier-ghx8/decisions.md)). For the supported, editable `@atelier/workflows` + `atelier eval` examples, see [`ts/examples/README.md`](../../examples/README.md).
+
 Run the complete trial from a **clean checkout** (installing locked dependencies from `ts/bun.lock`, running all 20 external `tsc --noEmit` checks against public imports only, all six projects in both programmable and fixed designs, Drydock linked-asset vs project-defined ship, grouped delivery, routing vs capability, and the unified Attention inbox trial) with one command from the repository root:
 
 ```bash

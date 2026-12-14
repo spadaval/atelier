@@ -860,8 +860,10 @@ included, and leaves no trace, so agents are told to use `ATELIER_SKIP`.
 optional branch prefix, the merge checks and the forge. `merge` reads it
 from the base
 branch, so a work branch cannot weaken the checks it lists, and a change to it
-counts as code: it is reviewed and merged like any other. There is no
-workflow file and no per-project lifecycle. A named option is added when a
+counts as code: it is reviewed and merged like any other. For ordinary v3
+records there is no workflow file and no per-project lifecycle (opt-in project
+workflows live separately in `atelier.ts` and `.atelier/work/` via
+`atelier eval`; see `ts/examples/README.md`). A named option is added when a
 second real project needs one. `components = true` turns on the repository's
 component descriptors, and a root merge check may carry a `name`, a `cwd`
 and `paths` ([Components](#components)).
@@ -1185,7 +1187,9 @@ skill.
 
 - Atelier starting, stopping or steering agents.
 - A session database, and live thread status on a page. Both are the Desk's.
-- Per-project lifecycles.
+- Per-project lifecycles on v3 records (opt-in project workflows live
+  separately in `atelier.ts` / `.atelier/work/` via `atelier eval`; engineering
+  adoption is tracked separately in `atelier-n248`).
 - A command that computes the scorecard, and a scorecard page. The page is
   the Desk's.
 - A view of what changed between the merge of a mission's plan and its

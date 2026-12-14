@@ -55,6 +55,14 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   service on the shared model (atelier-9gat). It serves the Rust
   `atelier-desk`'s reading routes in the shapes of `desk/src/api/`. See
   [The Desk service](#the-desk-service).
+- `examples/`: six supported, editable `@atelier/workflows` projects
+  (Atelier, Kiln, Journal, Construction, Localization, Film), a shared
+  engineering module, a multi-step `--file` script, and an isolated-repo CLI
+  runner (`bun examples/run.ts`; atelier-zhpk). See
+  [examples/README.md](examples/README.md).
+- `trials/`: historical architecture experiments preserved as evidence for
+  `atelier-75lp` (not the supported runtime; see
+  [trials/README.md](trials/README.md)).
 - `scripts/`: `build.ts` builds both executables and `install.ts` installs
   them (see [Build, install and release](#build-install-and-release));
   `compare.ts` and `parity.ts` compare the reader with a Rust
@@ -1723,6 +1731,9 @@ scope without overwriting host JavaScript globals (`Date`, `Object`, `Symbol`,
 
 Unit tests live in `packages/cli/test/eval.test.ts`; standalone compiled-binary
 tests outside the source tree live in `packages/cli/test/eval-standalone.test.ts`.
+Six editable consumer projects exercising `@atelier/workflows` and `atelier eval`
+end to end live in [`examples/README.md`](examples/README.md)
+(`(cd ts && bun install --frozen-lockfile && bun examples/run.ts)`).
 
 ## Not yet here
 
