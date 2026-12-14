@@ -98,3 +98,53 @@ boolean predicates and TypeScript 7 AST/Checker source provenance:
     TypeScript 7 provenance requires readable `.ts` files, unsupported dynamic
     provenance, unauthenticated actor strings, top-level read-tracking evidence
     granularity).
+- **Round-2 takeover & fixes**:
+  - **Takeover reason**: Took over `atelier-cy8h` on PR #443 from the prior
+    implementer thread to address both critical round-1 findings (`1-u038.1`,
+    `1-u038.2`) and align `ts/trials/ewfq/README.md` with observed CLI output,
+    preserving local round-1 review commit `89d157b8d`.
+  - **Spread & object-override provenance guards (`1-u038.1`)**: Added
+    `getStaticArrayElementAt` in `ts/trials/ewfq/introspect.ts` to refuse
+    positional AST indexing across any preceding or target `SpreadElement`
+    (including empty spreads) or sparse hole in predicate arrays (`requires`,
+    `validate`, `appendRequires`, `replaceRequires`, `appendValidate`,
+    `replaceValidate`), workflow `transitions`, and `extendWorkflow` `update`
+    and `add` tables, while preserving normal resolution for elements before a
+    spread. Updated `getObjectPropertyLookup` to scan object literal properties
+    left-to-right so later object spreads, dynamic computed properties, or
+    accessors invalidate earlier fields instead of attributing overridden code
+    (while explicit fields after a spread still resolve). Also restricted
+    `extractReturnedArray` to unambiguous single-return blocks.
+  - **Named/aliased/imported dynamic `Function` checks (`1-u038.2`)**: Added
+    `findUnsupportedPredicateReason` (plus `unwrapParensAndAssertions` support
+    for `<Type>` assertions and `getShorthandAssignmentValueSymbol` for
+    shorthand properties) to follow named bindings, aliases, casts, factories,
+    `defineRule` factories, property accesses, destructuring, and cross-file
+    named/renamed/default/namespace/re-exported imports to dynamic `Function`
+    constructors (`Function`, `globalThis.Function`, `Function` aliases,
+    `Reflect.construct`, `.bind`, etc.), reporting honest `unsupported`
+    provenance while preserving resolution of ordinary named TypeScript helpers.
+  - **README walkthrough accuracy**: Clarified in `ts/trials/ewfq/README.md`
+    that baseline `run.ts` exits non-zero after policy edits and prints compact
+    condition indexes/args, `run.ts --json` supplies full `evidence`,
+    `orient.ts <project>` shows the exact TypeScript lines/factories/helpers,
+    `orient.ts journal --demo` uses 0 reports on the live file, and
+    `orient.ts journal --changed-journal` independently overlays
+    `atLeastReports(2)` with 1 actual report; verified Journal, Film, and
+    Construction edits in disposable copies.
+  - **Round-2 verification**: `(cd ts && bun run typecheck)`,
+    `(cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json)`,
+    `(cd ts && bun test trials/ewfq/)` (41 pass, 0 fail, 945 expect calls,
+    adding structural, runtime `inspectItem`, and `explainOutcome` regression
+    coverage for both findings and normal resolution),
+    `(cd ts && bun test packages/cli/test/dogfood.test.ts)` (6 pass),
+    `bun ts/trials/ewfq/run.ts` (7/7 cases, 101/101 outcomes),
+    `bun ts/trials/ewfq/run.ts --json`,
+    `bun ts/trials/ewfq/orient.ts all --demo --changed-journal --json`,
+    `bun ts/trials/ewfq/orient.ts kiln --demo --json`, `atelier check`, and
+    `git diff --check`.
+
+### Responses
+
+- 1-u038.1: fixed in 9163b485f6d7a66455d9829b6523a64270427e0f
+- 1-u038.2: fixed in 9163b485f6d7a66455d9829b6523a64270427e0f
