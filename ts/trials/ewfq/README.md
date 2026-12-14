@@ -26,8 +26,8 @@ From the repository root (with Git and Bun):
    bun ts/trials/ewfq/orient.ts kiln --demo --json
    ```
    - `orient.ts <kiln|journal|construction|localization|film|all>` prints static documentation, complete states, role descriptions, action input fields, same-state actions, reopen loops, and original TypeScript predicate source + locations + referenced helpers **without invoking any predicates or effects**.
-   - `--demo` adds concrete actor + item runtime orientation (current state, applicable rows, which conditions pass, fail, or still need input, original TypeScript source + helper definitions, and captured evidence) **without running `apply` effects**.
-   - `--changed-journal` demonstrates Journal after changing `revise.requires` to `atLeastReports(2)` with 1 report on `r1`, surfacing the exact failed condition, TypeScript source/location, parameterized argument `minReports=2`, helper `currentReports`, and captured evidence.
+   - `--demo` adds concrete actor + item runtime orientation against each live project file (current state, applicable rows, which conditions pass, fail, or still need input, original TypeScript source + helper definitions, and captured evidence) **without running `apply` effects**. For Journal, `--demo` inspects `ms-101` in `review` with **0 referee reports**.
+   - `--changed-journal` does **not** rely on editing `examples/journal/atelier.ts`: it independently overlays `replaceRequires: atLeastReports(2)` via `extendWorkflow` against a manuscript with **1 actual referee report** on `r1`, showing both the TypeScript source/factory/helper (`minReports=2`, `currentReports`) and the captured runtime evidence before and during the refused `revise` attempt.
    - `--json` emits a pure JSON-serializable orientation document.
 
 ## Reading the Five Examples Together
@@ -48,14 +48,22 @@ Every authoring path returns an ordinary plain `Workflow` object (`Object.getPro
 
 ## How to Change a Rule and See Behavior + Introspection Change Together
 
-Because `run.ts` and `orient.ts` import and execute the real `examples/*/atelier.ts` modules (and `introspect.ts` reads the live `.ts` files through TypeScript's AST and Checker), any policy edit immediately updates both execution and the surfaced predicate source:
+Because `run.ts` and `orient.ts` import and execute the real `examples/*/atelier.ts` modules (and `introspect.ts` reads the live `.ts` files through TypeScript's AST and Checker), any policy edit immediately updates both execution and the surfaced predicate source.
+
+Note how the commands divide output after a policy edit:
+- `bun ts/trials/ewfq/run.ts` asserts the **baseline** scenario expectations for the unmodified examples, so after changing a project's policy it is **expected to exit non-zero (`exit 1`)** with `[UNEXPECTED: expected ...]` on the steps affected by your edit. Its plain text output prints only compact failure summaries (failed condition kind/index, role, and parameterized rule args).
+- `bun ts/trials/ewfq/run.ts --json` runs the same scenarios and includes the full captured `evidence` objects (`itemFields`, `inputFields`, `ruleArgs`) on each failed condition.
+- `bun ts/trials/ewfq/orient.ts <project>` (and `--demo`) surfaces the resolved TypeScript predicate source, `file:line:column` locations, rule factory code + arguments, and helper definitions from the live `.ts` files.
 
 1. **Journal — require 2 referee reports before requesting revisions**:
    Open [examples/journal/atelier.ts](examples/journal/atelier.ts) and change `revise`'s `requires` in one place:
    ```ts
    requires: atLeastReports(2),
    ```
-   Re-run `bun ts/trials/ewfq/run.ts` (or `bun ts/trials/ewfq/orient.ts journal --changed-journal`). The editor's `revise` step after 1 report on `r1` is now refused with `requires[0]` failing, surfacing `atLeastReports(2)`, rule factory `atLeastReports(minReports=2)`, helper `currentReports`, and evidence `{ revision: "r1", reports: [1 report], ruleArgs: [2] }`. The Journal scenario stops right after that failed setup step (`status=review, revision=r1, reports=1, responseLetters=0, decisions=none`).
+   - `bun ts/trials/ewfq/run.ts` exits non-zero as expected: the editor's `revise` step after 1 report on `r1` is refused with `failed: requires[0] args=[2] [UNEXPECTED: expected OK]` and the Journal scenario stops right after that failed setup step (`status=review, revision=r1, reports=1, responseLetters=0, decisions=none`).
+   - `bun ts/trials/ewfq/run.ts --json` supplies the captured evidence on that refused step (`itemFields: { reports: [1 report], revision: "r1" }`, `ruleArgs: [2]`).
+   - `bun ts/trials/ewfq/orient.ts journal` reflects the edited file's `atLeastReports(2)`, rule factory `atLeastReports(minReports=2)`, and helper `currentReports`. Adding `--demo` inspects a fresh manuscript in `review` with **0 reports** (`reports: []`, `ruleArgs: [2]`).
+   - Separately (without editing [examples/journal/atelier.ts](examples/journal/atelier.ts)), `bun ts/trials/ewfq/orient.ts journal --changed-journal` independently overlays `replaceRequires: atLeastReports(2)` via `extendWorkflow` onto a manuscript with **1 actual report** on `r1`, showing both the TypeScript source/factory/helper and the captured evidence (`revision: "r1"`, 1 report, `ruleArgs: [2]`) in one command.
 2. **Film — require studio QC to pass before selecting a take**:
    Open [examples/film/atelier.ts](examples/film/atelier.ts) and add a second boolean check to `select.validate`:
    ```ts
@@ -64,15 +72,18 @@ Because `run.ts` and `orient.ts` import and execute the real `examples/*/atelier
      ({ item, input }) => findTake(item.data, input.takeNumber)?.qcStatus === "passed",
    ],
    ```
-   Re-run `bun ts/trials/ewfq/run.ts`. Selecting take 3 (`qcStatus: "pending"`) now passes `validate[0]` and fails `validate[1]` (`input_check[1]`) with `inputFields: { takeNumber: 3 }`, `itemFields.takes`, and the exact TypeScript line for the QC predicate.
-3. **Construction — allow MEP-only designation (zero required disciplines)**:
-   Open [examples/construction/atelier.ts](examples/construction/atelier.ts) and omit `requiredReplies` (or set `requiredReplies: []`) in `export default`:
-   ```ts
-   export default {
-     rfi: requestForInformation({ specialists }),
-   } satisfies Project
-   ```
-   Re-run `bun ts/trials/ewfq/run.ts`. Designating `reply-1` on `rev-A` and `reply-3` on `rev-B` before a structural reply now succeeds (`rev-A=allowed, rev-B=allowed`). Adding `"specialist:fire": "fire"` and `requiredReplies: ["structural", "fire"]` enforces both disciplines and surfaces the exact failing `hasDisciplineReply(discipline="fire")` rule and argument.
+   - `bun ts/trials/ewfq/run.ts` exits non-zero as expected: selecting take 3 (`qcStatus: "pending"`) passes `input_check[0]` and fails only `input_check[1]` (`failed: input_check[1] [UNEXPECTED: expected OK]`).
+   - `bun ts/trials/ewfq/run.ts --json` supplies the captured evidence (`inputFields: { takeNumber: 3 }` and `itemFields.takes`) on that refused step.
+   - `bun ts/trials/ewfq/orient.ts film` shows the exact TypeScript line, file/line/column span, and `findTake` helper for `input_check[1]`.
+3. **Construction — allow MEP-only designation (zero required disciplines) or require a second discipline**:
+   - **Zero required disciplines**: Open [examples/construction/atelier.ts](examples/construction/atelier.ts) and omit `requiredReplies` (or set `requiredReplies: []`) in `export default`:
+     ```ts
+     export default {
+       rfi: requestForInformation({ specialists }),
+     } satisfies Project
+     ```
+     `bun ts/trials/ewfq/run.ts` exits non-zero as expected against the baseline: designating `reply-1` on `rev-A` and `reply-3` on `rev-B` before a structural reply now succeeds (`rev-A=allowed, rev-B=allowed`, which also causes the baseline `close` check on `rev-A` to succeed earlier). `bun ts/trials/ewfq/orient.ts construction --demo` shows `open --(designate)--> open => NEEDS_INPUT` with no `requires` predicates.
+   - **Two required disciplines (`structural` and `fire`)**: Add `"specialist:fire": "fire"` to `specialists` and set `requiredReplies: ["structural", "fire"]` in `export default`. `bun ts/trials/ewfq/run.ts` exits non-zero as expected because the baseline scenario records no fire reply: designating `reply-2` on `rev-A` (and `reply-4` on `rev-B`) fails with `failed: requires[1] args=["fire"]` (blocking downstream `close`/`reopen`). `bun ts/trials/ewfq/run.ts --json` supplies the captured `evidence` (`itemFields: { drawingRevision: "rev-A", replies: [...] }`, `ruleArgs: ["fire"]`), and `bun ts/trials/ewfq/orient.ts construction --demo` shows both `hasDisciplineReply(discipline="structural")` (`requires[0]`) and `hasDisciplineReply(discipline="fire")` (`requires[1]`) with their TypeScript factory code, helpers, and runtime failure evidence on the MEP-only demo RFI.
 
 ## Ordered Batches and Partial Success
 
@@ -123,7 +134,7 @@ console.log("Follow-up:", app.runBatch([
 - **No live integrations**: no real GitHub/CI checks, no Kiln ADE viewport/SQLite store, and no studio media servers.
 - **Unauthenticated actor strings**: local strings (`"editor:lin"`, `"design-owner:sumeet"`) cannot prove human identity or stop an agent from claiming another role (`atelier-kmb9`).
 - **Single-process sequential execution**: multi-client stale-write races and unsaved draft preservation are outside this trial (tested separately in `atelier-ygil`).
-- **Source provenance bounds**: resolving original TypeScript source requires readable `.ts` files on disk and the TypeScript 7 async API (`typescript/unstable/async`, which spawns `tsgo` and is async, ~150-300ms per fresh session). Predicates built with `new Function(...)`, evaluated from non-file buffers, or generated inside dynamic expressions/spreads without `defineRule(...)` explicitly report `source: { status: "unsupported", reason: "..." }` instead of falling back to `Function.toString()`.
+- **Source provenance bounds**: resolving original TypeScript source requires readable `.ts` files on disk and the TypeScript 7 async API (`typescript/unstable/async`, which spawns `tsgo` and is async, ~150-300ms per fresh session). Predicates built with `new Function(...)` (including through named bindings, aliases, casts, factories, or imports), evaluated from non-file buffers, affected by array/table spreads or overriding object spreads, or generated inside dynamic expressions without `defineRule(...)` explicitly report `source: { status: "unsupported", reason: "..." }` instead of falling back to `Function.toString()` or attributing unrelated code.
 - **Nominal ownership via workflow `id`**: TypeScript compile-time ownership brands use the workflow's literal `id` (e.g. `"delivery"` vs `"code"`), rejecting foreign states even with the same local ID (`"open"`). Two independent workflows that intentionally reuse the exact same workflow `id` string are still distinguished at runtime via unforgeable `Symbol` tokens, though compile-time isolation assumes distinct workflow `id`s (or distinct `defineModel` calls with distinct IDs).
 - **Read-tracking evidence granularity**: automatic read tracking captures top-level `item.data` fields, `input` fields, `work.get`/`work.read` targets, and `work.list` items whose `.status` is inspected, plus workflow `dependencies` when declared. Deeper sub-expression values (such as intermediate local calculations inside a predicate) are inferred by the agent from the original TypeScript predicate code + captured fields rather than instrumenting every JS operator.
 - **No production runtime or migration**: no CLI, Desk integration, v3 record compatibility, or production maintenance cost measurement. The architecture decision at `atelier-75lp` remains Sumeet's.

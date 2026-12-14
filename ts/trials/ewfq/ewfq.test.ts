@@ -38,6 +38,8 @@ import {
   analyzeStatusLoops,
   createProject,
   defineModel,
+  defineRule,
+  type ReadContext,
   type StatePredicate,
   type Workflow,
 } from "./workflow.ts"
@@ -793,6 +795,778 @@ describe("static & runtime orientation, source provenance, and changed rules", (
       expect(fnToStringSpy).not.toHaveBeenCalled()
     } finally {
       fnToStringSpy.mockRestore()
+    }
+  })
+
+  test("guards predicate arrays, transition tables, extendWorkflow update/add tables, and object spreads against wrong-source attribution", async () => {
+    await withSourceResolver(async (resolver) => {
+      type CountData = { readonly count: number }
+      type CountStatus = "open" | "done"
+
+      const m = defineModel({
+        id: "spreadGuard",
+        description: "Regression coverage for array and object spreads in provenance.",
+        schema: S.Struct({ count: S.Number }),
+        states: {
+          open: { description: "Open" },
+          done: { description: "Done", complete: true },
+        },
+        roles: { actor: { description: "Actor" } },
+        actions: {
+          predSpread: { description: "Predicate array with 2-entry spread followed by literal" },
+          emptyPredSpread: { description: "Predicate array with literal before empty spread and literals after" },
+          valSpread: {
+            description: "Validate array with 2-entry spread followed by literal",
+            input: S.Struct({ step: S.Number }),
+          },
+          objOverride: { description: "Transition row where object spread overrides requires" },
+          objSafePrefix: { description: "Transition row where explicit requires follows object spread" },
+        },
+      })
+
+      const common: StatePredicate<CountData, CountStatus>[] = [
+        ({ item }) => item.data.count > 2,
+        ({ item }) => item.data.count > 1,
+      ]
+      const emptyPreds: StatePredicate<CountData, CountStatus>[] = []
+      const commonVal = [
+        ({ input }: { readonly input: { readonly step: number } }) => input.step > 2,
+        ({ input }: { readonly input: { readonly step: number } }) => input.step > 1,
+      ]
+      const overrideRequires: { readonly requires?: StatePredicate<CountData, CountStatus> } = {
+        requires: ({ item }) => item.data.count > 100,
+      }
+      const baseRowDefaults = {
+        requires: (({ item }: ReadContext<CountData, CountStatus>) => item.data.count > 999) as StatePredicate<
+          CountData,
+          CountStatus
+        >,
+      }
+
+      const wf = m.workflow({
+        initial: m.states.open,
+        transitions: [
+          {
+            from: m.states.open,
+            on: m.actions.predSpread,
+            to: m.states.done,
+            by: m.roles.actor,
+            requires: [...common, ({ item }) => item.data.count > 0],
+          },
+          {
+            from: m.states.open,
+            on: m.actions.emptyPredSpread,
+            to: m.states.done,
+            by: m.roles.actor,
+            requires: [
+              ({ item }) => item.data.count > 10,
+              ...emptyPreds,
+              ({ item }) => item.data.count > 5,
+              ({ item }) => item.data.count > 0,
+            ],
+          },
+          {
+            from: m.states.open,
+            on: m.actions.valSpread,
+            to: m.states.done,
+            by: m.roles.actor,
+            validate: [...commonVal, ({ input }) => input.step > 0],
+          },
+          {
+            from: m.states.open,
+            on: m.actions.objOverride,
+            to: m.states.done,
+            by: m.roles.actor,
+            requires: ({ item }) => item.data.count > 0,
+            ...overrideRequires,
+          },
+          {
+            ...baseRowDefaults,
+            from: m.states.open,
+            on: m.actions.objSafePrefix,
+            to: m.states.done,
+            by: m.roles.actor,
+            requires: ({ item }) => item.data.count > 5,
+          },
+        ],
+      })
+
+      // 1. Structural inspection
+      const staticOrient = await inspectWorkflow(wf, resolver)
+
+      // Exact reviewer repro: [...common, count > 0] -> all 3 unsupported, none attributed to count > 0
+      const predSpreadRow = staticOrient.transitions.find((t) => t.on === "predSpread")!
+      expect(predSpreadRow.requires).toHaveLength(3)
+      for (const req of predSpreadRow.requires) {
+        expect(req.source.status).toBe("unsupported")
+      }
+
+      // [count > 10, ...emptyPreds, count > 5, count > 0] -> index 0 resolves, indices 1 & 2 unsupported
+      const emptySpreadRow = staticOrient.transitions.find((t) => t.on === "emptyPredSpread")!
+      expect(emptySpreadRow.requires).toHaveLength(3)
+      expect(emptySpreadRow.requires[0]?.source.status).toBe("resolved")
+      if (emptySpreadRow.requires[0]?.source.status === "resolved") {
+        expect(emptySpreadRow.requires[0].source.code).toContain("count > 10")
+      }
+      expect(emptySpreadRow.requires[1]?.source.status).toBe("unsupported")
+      expect(emptySpreadRow.requires[2]?.source.status).toBe("unsupported")
+
+      // validate spread: all 3 unsupported
+      const valSpreadRow = staticOrient.transitions.find((t) => t.on === "valSpread")!
+      expect(valSpreadRow.validate).toHaveLength(3)
+      for (const val of valSpreadRow.validate) {
+        expect(val.source.status).toBe("unsupported")
+      }
+
+      // object spread after requires overrides requires -> unsupported (never attributes count > 0)
+      const objOverrideRow = staticOrient.transitions.find((t) => t.on === "objOverride")!
+      expect(objOverrideRow.requires[0]?.source.status).toBe("unsupported")
+
+      // explicit requires after object spread -> resolved to count > 5
+      const objSafeRow = staticOrient.transitions.find((t) => t.on === "objSafePrefix")!
+      expect(objSafeRow.requires[0]?.source.status).toBe("resolved")
+      if (objSafeRow.requires[0]?.source.status === "resolved") {
+        expect(objSafeRow.requires[0].source.code).toContain("count > 5")
+      }
+
+      // 2. Runtime item inspection + explainOutcome on count = 1
+      const app = createProject({ c: wf })
+      app.create("c", "c-1", { count: 1 })
+
+      const itemPredSpread = await inspectItem(app, "c-1", "actor:sam", { action: "predSpread", resolver })
+      const reqConds = itemPredSpread.applicableRows[0]!.conditions.filter((c) => c.kind === "requires")
+      expect(reqConds.map((c) => c.status)).toEqual(["fail", "fail", "pass"])
+      for (const c of reqConds) {
+        expect(c.source?.status).toBe("unsupported")
+      }
+
+      const predOutcome = app.run("c-1", "predSpread", "actor:sam")
+      expect(predOutcome.ok).toBe(false)
+      const explainedPred = await explainOutcome(wf, predOutcome, resolver)
+      expect(explainedPred.failedConditions.map((c) => c.index)).toEqual([0, 1])
+      for (const f of explainedPred.failedConditions) {
+        expect(f.source?.status).toBe("unsupported")
+      }
+
+      const emptyOutcome = app.run("c-1", "emptyPredSpread", "actor:sam")
+      const explainedEmpty = await explainOutcome(wf, emptyOutcome, resolver)
+      expect(explainedEmpty.failedConditions.map((c) => c.index)).toEqual([0, 1])
+      expect(explainedEmpty.failedConditions[0]?.source?.status).toBe("resolved")
+      if (explainedEmpty.failedConditions[0]?.source?.status === "resolved") {
+        expect(explainedEmpty.failedConditions[0].source.code).toContain("count > 10")
+      }
+      expect(explainedEmpty.failedConditions[1]?.source?.status).toBe("unsupported")
+
+      const valOutcome = app.run("c-1", "valSpread", "actor:sam", { step: 1 })
+      expect(valOutcome.ok).toBe(false)
+      const explainedVal = await explainOutcome(wf, valOutcome, resolver)
+      expect(explainedVal.failedConditions.map((c) => c.index)).toEqual([0, 1])
+      for (const f of explainedVal.failedConditions) {
+        expect(f.source?.status).toBe("unsupported")
+      }
+
+      const overrideOutcome = app.run("c-1", "objOverride", "actor:sam")
+      expect(overrideOutcome.ok).toBe(false)
+      const explainedOverride = await explainOutcome(wf, overrideOutcome, resolver)
+      expect(explainedOverride.failedConditions[0]?.source?.status).toBe("unsupported")
+      const itemOverride = await inspectItem(app, "c-1", "actor:sam", { action: "objOverride", resolver })
+      expect(itemOverride.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("unsupported")
+
+      const safeOutcome = app.run("c-1", "objSafePrefix", "actor:sam")
+      expect(safeOutcome.ok).toBe(false)
+      const explainedSafe = await explainOutcome(wf, safeOutcome, resolver)
+      expect(explainedSafe.failedConditions[0]?.source?.status).toBe("resolved")
+      if (explainedSafe.failedConditions[0]?.source?.status === "resolved") {
+        expect(explainedSafe.failedConditions[0].source.code).toContain("count > 5")
+      }
+
+      // 3. Transition-table spreads (2 spread rows followed by literal row, plus prefix literal & empty spread)
+      const tm = defineModel({
+        id: "trSpread",
+        description: "Transition table spread regression",
+        schema: S.Struct({ count: S.Number }),
+        states: { open: { description: "Open" }, done: { description: "Done", complete: true } },
+        roles: { actor: { description: "Actor" } },
+        actions: {
+          before: { description: "Literal row before spread" },
+          s0: { description: "Spread row 0" },
+          s1: { description: "Spread row 1 (failing)" },
+          after: { description: "Literal row after spread (passing)" },
+        },
+      })
+      const spreadRows = [
+        {
+          from: tm.states.open,
+          on: tm.actions.s0,
+          to: tm.states.done,
+          by: tm.roles.actor,
+          requires: (() => false) as StatePredicate<CountData, CountStatus>,
+        },
+        {
+          from: tm.states.open,
+          on: tm.actions.s1,
+          to: tm.states.done,
+          by: tm.roles.actor,
+          requires: (() => false) as StatePredicate<CountData, CountStatus>,
+        },
+      ] as const
+
+      const trSpreadWf = tm.workflow({
+        initial: tm.states.open,
+        transitions: [
+          ...spreadRows,
+          {
+            from: tm.states.open,
+            on: tm.actions.after,
+            to: tm.states.done,
+            by: tm.roles.actor,
+            requires: () => true,
+          },
+        ],
+      })
+
+      const trStatic = await inspectWorkflow(trSpreadWf, resolver)
+      for (const tr of trStatic.transitions) {
+        expect(tr.requires[0]?.source.status).toBe("unsupported")
+      }
+
+      const trApp = createProject({ t: trSpreadWf })
+      trApp.create("t", "t-1", { count: 0 })
+      const trItem = await inspectItem(trApp, "t-1", "actor:sam", { action: "s1", resolver })
+      expect(trItem.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("unsupported")
+      const trOut = trApp.run("t-1", "s1", "actor:sam")
+      expect(trOut.ok).toBe(false)
+      const trExplained = await explainOutcome(trSpreadWf, trOut, resolver)
+      expect(trExplained.failedConditions[0]?.source?.status).toBe("unsupported")
+
+      // Empty spread in transitions: literal BEFORE empty spread resolves, literals AFTER do not misattribute
+      const emptyRows: readonly (typeof spreadRows)[number][] = []
+      const emptyTrWf = tm.workflow({
+        initial: tm.states.open,
+        transitions: [
+          {
+            from: tm.states.open,
+            on: tm.actions.before,
+            to: tm.states.done,
+            by: tm.roles.actor,
+            requires: ({ item }) => item.data.count > 7,
+          },
+          ...emptyRows,
+          {
+            from: tm.states.open,
+            on: tm.actions.s0,
+            to: tm.states.done,
+            by: tm.roles.actor,
+            requires: () => false,
+          },
+          {
+            from: tm.states.open,
+            on: tm.actions.after,
+            to: tm.states.done,
+            by: tm.roles.actor,
+            requires: () => true,
+          },
+        ],
+      })
+      const emptyTrStatic = await inspectWorkflow(emptyTrWf, resolver)
+      expect(emptyTrStatic.transitions[0]?.requires[0]?.source.status).toBe("resolved")
+      if (emptyTrStatic.transitions[0]?.requires[0]?.source.status === "resolved") {
+        expect(emptyTrStatic.transitions[0].requires[0].source.code).toContain("count > 7")
+      }
+      expect(emptyTrStatic.transitions[1]?.requires[0]?.source.status).toBe("unsupported")
+      expect(emptyTrStatic.transitions[2]?.requires[0]?.source.status).toBe("unsupported")
+
+      // 4. extendWorkflow update & add table spreads (2-entry spread + empty spread + prefix literal)
+      const baseExtModel = defineModel({
+        id: "extSpreadBase",
+        description: "Base workflow for extendWorkflow spread tests",
+        schema: S.Struct({ count: S.Number }),
+        states: { open: { description: "Open" }, done: { description: "Done", complete: true } },
+        roles: { actor: { description: "Actor" } },
+        actions: {
+          uBefore: { description: "Updated before spread" },
+          u0: { description: "Updated via spread[0]" },
+          u1: { description: "Updated via spread[1]" },
+          uAfter: { description: "Updated after spread" },
+        },
+      })
+      const baseExtWf = baseExtModel.workflow({
+        initial: baseExtModel.states.open,
+        transitions: [
+          { from: baseExtModel.states.open, on: baseExtModel.actions.uBefore, to: baseExtModel.states.done, by: baseExtModel.roles.actor },
+          { from: baseExtModel.states.open, on: baseExtModel.actions.u0, to: baseExtModel.states.done, by: baseExtModel.roles.actor },
+          { from: baseExtModel.states.open, on: baseExtModel.actions.u1, to: baseExtModel.states.done, by: baseExtModel.roles.actor },
+          { from: baseExtModel.states.open, on: baseExtModel.actions.uAfter, to: baseExtModel.states.done, by: baseExtModel.roles.actor },
+        ],
+      })
+
+      const spreadUpdates = [
+        {
+          from: baseExtWf.states.open,
+          on: baseExtWf.actions.u0,
+          appendRequires: (() => false) as StatePredicate<CountData, CountStatus>,
+        },
+        {
+          from: baseExtWf.states.open,
+          on: baseExtWf.actions.u1,
+          appendRequires: (() => false) as StatePredicate<CountData, CountStatus>,
+        },
+      ] as const
+
+      const extendedSpreadWf = extendWorkflow(baseExtWf, {
+        actions: {
+          aBefore: { description: "Added before spread" },
+          a0: { description: "Added via spread[0]" },
+          a1: { description: "Added via spread[1]" },
+          aAfter: { description: "Added after spread" },
+        },
+        update: [
+          {
+            from: baseExtWf.states.open,
+            on: baseExtWf.actions.uBefore,
+            appendRequires: ({ item }) => item.data.count > 3,
+          },
+          ...spreadUpdates,
+          {
+            from: baseExtWf.states.open,
+            on: baseExtWf.actions.uAfter,
+            appendRequires: () => true,
+          },
+        ],
+        add: ({ states, actions, roles, transitions }) => {
+          const addedSpread = [
+            {
+              from: states.open,
+              on: actions.a0,
+              to: states.done,
+              by: roles.actor,
+              requires: (() => false) as StatePredicate<CountData, CountStatus>,
+            },
+            {
+              from: states.open,
+              on: actions.a1,
+              to: states.done,
+              by: roles.actor,
+              requires: (() => false) as StatePredicate<CountData, CountStatus>,
+            },
+          ] as const
+          return transitions([
+            {
+              from: states.open,
+              on: actions.aBefore,
+              to: states.done,
+              by: roles.actor,
+              requires: ({ item }) => item.data.count > 4,
+            },
+            ...addedSpread,
+            {
+              from: states.open,
+              on: actions.aAfter,
+              to: states.done,
+              by: roles.actor,
+              requires: () => true,
+            },
+          ])
+        },
+      })
+
+      const extStatic = await inspectWorkflow(extendedSpreadWf, resolver)
+      // Update before spread resolves cleanly; spread updates and update after spread are unsupported
+      const uBeforeRow = extStatic.transitions.find((t) => t.on === "uBefore")!
+      expect(uBeforeRow.requires[0]?.source.status).toBe("resolved")
+      if (uBeforeRow.requires[0]?.source.status === "resolved") {
+        expect(uBeforeRow.requires[0].source.code).toContain("count > 3")
+      }
+      for (const actionName of ["u0", "u1", "uAfter"]) {
+        expect(extStatic.transitions.find((t) => t.on === actionName)?.requires[0]?.source.status).toBe("unsupported")
+      }
+
+      // Add before spread resolves cleanly; spread adds and add after spread are unsupported
+      const aBeforeRow = extStatic.transitions.find((t) => t.on === "aBefore")!
+      expect(aBeforeRow.requires[0]?.source.status).toBe("resolved")
+      if (aBeforeRow.requires[0]?.source.status === "resolved") {
+        expect(aBeforeRow.requires[0].source.code).toContain("count > 4")
+      }
+      for (const actionName of ["a0", "a1", "aAfter"]) {
+        expect(extStatic.transitions.find((t) => t.on === actionName)?.requires[0]?.source.status).toBe("unsupported")
+      }
+
+      // Runtime item + explainOutcome checks on u1 (update spread) and a1 (add spread)
+      const extApp = createProject({ e: extendedSpreadWf })
+      extApp.create("e", "e-1", { count: 0 })
+      for (const actionName of ["u1", "a1"]) {
+        const itemRes = await inspectItem(extApp, "e-1", "actor:sam", { action: actionName, resolver })
+        expect(itemRes.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("unsupported")
+        const runOut = extApp.run("e-1", actionName, "actor:sam")
+        expect(runOut.ok).toBe(false)
+        const expOut = await explainOutcome(extendedSpreadWf, runOut, resolver)
+        expect(expOut.failedConditions[0]?.source?.status).toBe("unsupported")
+      }
+
+      // Empty spreads in extendWorkflow update & add: prefix resolves, elements after empty spread do not shift-attribute
+      const emptyUpdates: readonly (typeof spreadUpdates)[number][] = []
+      const emptyExtWf = extendWorkflow(baseExtWf, {
+        actions: {
+          eaBefore: { description: "Added before empty spread" },
+          eaAfter0: { description: "Added after empty spread 0" },
+          eaAfter1: { description: "Added after empty spread 1" },
+        },
+        update: [
+          {
+            from: baseExtWf.states.open,
+            on: baseExtWf.actions.uBefore,
+            appendRequires: ({ item }) => item.data.count > 8,
+          },
+          ...emptyUpdates,
+          {
+            from: baseExtWf.states.open,
+            on: baseExtWf.actions.u0,
+            appendRequires: () => false,
+          },
+          {
+            from: baseExtWf.states.open,
+            on: baseExtWf.actions.u1,
+            appendRequires: () => true,
+          },
+        ],
+        add: ({ states, actions, roles, transitions }) => {
+          const emptyAdded: readonly {
+            readonly from: typeof states.open
+            readonly on: typeof actions.eaAfter0
+            readonly to: typeof states.done
+            readonly by: typeof roles.actor
+            readonly requires: StatePredicate<CountData, CountStatus>
+          }[] = []
+          return transitions([
+            {
+              from: states.open,
+              on: actions.eaBefore,
+              to: states.done,
+              by: roles.actor,
+              requires: ({ item }) => item.data.count > 9,
+            },
+            ...emptyAdded,
+            {
+              from: states.open,
+              on: actions.eaAfter0,
+              to: states.done,
+              by: roles.actor,
+              requires: () => false,
+            },
+            {
+              from: states.open,
+              on: actions.eaAfter1,
+              to: states.done,
+              by: roles.actor,
+              requires: () => true,
+            },
+          ])
+        },
+      })
+      const emptyExtStatic = await inspectWorkflow(emptyExtWf, resolver)
+      const emptyUBefore = emptyExtStatic.transitions.find((t) => t.on === "uBefore")!
+      expect(emptyUBefore.requires[0]?.source.status).toBe("resolved")
+      if (emptyUBefore.requires[0]?.source.status === "resolved") {
+        expect(emptyUBefore.requires[0].source.code).toContain("count > 8")
+      }
+      expect(emptyExtStatic.transitions.find((t) => t.on === "u0")?.requires[0]?.source.status).toBe("unsupported")
+      expect(emptyExtStatic.transitions.find((t) => t.on === "u1")?.requires[0]?.source.status).toBe("unsupported")
+
+      const emptyABefore = emptyExtStatic.transitions.find((t) => t.on === "eaBefore")!
+      expect(emptyABefore.requires[0]?.source.status).toBe("resolved")
+      if (emptyABefore.requires[0]?.source.status === "resolved") {
+        expect(emptyABefore.requires[0].source.code).toContain("count > 9")
+      }
+      expect(emptyExtStatic.transitions.find((t) => t.on === "eaAfter0")?.requires[0]?.source.status).toBe("unsupported")
+      expect(emptyExtStatic.transitions.find((t) => t.on === "eaAfter1")?.requires[0]?.source.status).toBe("unsupported")
+    })
+  })
+
+  test("rejects named, aliased, cast, factory, and cross-file imported dynamic Function constructors while preserving ordinary named TypeScript helpers", async () => {
+    const fnToStringSpy = spyOn(Function.prototype, "toString")
+    const dir = mkdtempSync(join(tmpdir(), "atelier-ewfq-dyn-import-"))
+    try {
+      // Part A: Local bindings, aliases, casts, globalThis.Function, Function alias, factory, defineRule, role matcher, and normal named helpers.
+      type CountData = { readonly count: number }
+      type CountStatus = "open" | "done"
+
+      const dynamic = new Function("ctx", "return false") as StatePredicate<CountData, CountStatus>
+      const aliasedDynamic = (dynamic as StatePredicate<CountData, CountStatus>) satisfies StatePredicate<
+        CountData,
+        CountStatus
+      >
+      const FnCtor = Function
+      const aliasedCtorDyn = new FnCtor("ctx", "return false") as StatePredicate<CountData, CountStatus>
+      const globalFnDyn = new globalThis.Function("ctx", "return false") as StatePredicate<CountData, CountStatus>
+      const makeDynamicPred = (): StatePredicate<CountData, CountStatus> =>
+        new Function("ctx", "return false") as StatePredicate<CountData, CountStatus>
+      const factoryDynamic = makeDynamicPred()
+      const dynDefineRule = defineRule(
+        (_min: number): StatePredicate<CountData, CountStatus> =>
+          new Function("ctx", "return false") as StatePredicate<CountData, CountStatus>,
+      )
+
+      const namedConstHelper: StatePredicate<CountData, CountStatus> = ({ item }) => item.data.count > 0
+      function namedFnHelper({ item }: ReadContext<CountData, CountStatus>): boolean {
+        return item.data.count > 2
+      }
+      const aliasedGoodHelper = namedConstHelper
+
+      const m = defineModel({
+        id: "dynNamed",
+        description: "Tests named dynamic Function constructors vs ordinary named helpers.",
+        schema: S.Struct({ count: S.Number }),
+        states: { open: { description: "Open" }, done: { description: "Done", complete: true } },
+        roles: {
+          actor: { description: "Normal prefix actor" },
+          dynRole: { description: "Role using named dynamic matcher", matches: dynamic },
+        },
+        actions: {
+          viaNamed: { description: "Named dynamic binding" },
+          viaAlias: { description: "Aliased + cast dynamic binding" },
+          viaCtorAlias: { description: "Aliased Function constructor" },
+          viaGlobalFn: { description: "globalThis.Function" },
+          viaFactoryBinding: { description: "Factory returning new Function" },
+          viaInlineFactory: { description: "Direct call to factory returning new Function" },
+          viaDefineRule: { description: "defineRule returning new Function" },
+          viaDynRole: { description: "Role backed by named dynamic matcher" },
+          goodConst: { description: "Normal named const helper" },
+          goodFn: { description: "Normal function declaration helper" },
+          goodAlias: { description: "Alias of normal named helper" },
+        },
+      })
+
+      const wf = m.workflow({
+        initial: m.states.open,
+        transitions: [
+          { from: m.states.open, on: m.actions.viaNamed, to: m.states.done, by: m.roles.actor, requires: dynamic },
+          { from: m.states.open, on: m.actions.viaAlias, to: m.states.done, by: m.roles.actor, requires: aliasedDynamic },
+          { from: m.states.open, on: m.actions.viaCtorAlias, to: m.states.done, by: m.roles.actor, requires: aliasedCtorDyn },
+          { from: m.states.open, on: m.actions.viaGlobalFn, to: m.states.done, by: m.roles.actor, requires: globalFnDyn },
+          { from: m.states.open, on: m.actions.viaFactoryBinding, to: m.states.done, by: m.roles.actor, requires: factoryDynamic },
+          { from: m.states.open, on: m.actions.viaInlineFactory, to: m.states.done, by: m.roles.actor, requires: makeDynamicPred() },
+          { from: m.states.open, on: m.actions.viaDefineRule, to: m.states.done, by: m.roles.actor, requires: dynDefineRule(1) },
+          { from: m.states.open, on: m.actions.viaDynRole, to: m.states.done, by: m.roles.dynRole },
+          { from: m.states.open, on: m.actions.goodConst, to: m.states.done, by: m.roles.actor, requires: namedConstHelper },
+          { from: m.states.open, on: m.actions.goodFn, to: m.states.done, by: m.roles.actor, requires: namedFnHelper },
+          { from: m.states.open, on: m.actions.goodAlias, to: m.states.done, by: m.roles.actor, requires: aliasedGoodHelper },
+        ],
+      })
+
+      await withSourceResolver(async (resolver) => {
+        const staticOrient = await inspectWorkflow(wf, resolver)
+        expect(staticOrient.roles.find((r) => r.id === "dynRole")?.matcherSource?.status).toBe("unsupported")
+
+        const app = createProject({ d: wf })
+        app.create("d", "d-1", { count: 0 })
+
+        for (const actionName of [
+          "viaNamed",
+          "viaAlias",
+          "viaCtorAlias",
+          "viaGlobalFn",
+          "viaFactoryBinding",
+          "viaInlineFactory",
+          "viaDefineRule",
+        ]) {
+          const stRow = staticOrient.transitions.find((t) => t.on === actionName)!
+          expect(stRow.requires[0]?.source.status).toBe("unsupported")
+          if (stRow.requires[0]?.source.status === "unsupported") {
+            expect(stRow.requires[0].source.reason).toContain("Function constructor")
+          }
+
+          const itemRes = await inspectItem(app, "d-1", "actor:sam", { action: actionName, resolver })
+          expect(itemRes.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("unsupported")
+
+          const outcome = app.run("d-1", actionName, "actor:sam")
+          expect(outcome.ok).toBe(false)
+          const explained = await explainOutcome(wf, outcome, resolver)
+          expect(explained.failedConditions[0]?.source?.status).toBe("unsupported")
+        }
+
+        // Dynamic role matcher on viaDynRole
+        const dynRoleRow = staticOrient.transitions.find((t) => t.on === "viaDynRole")!
+        expect(dynRoleRow.by?.source.status).toBe("unsupported")
+        const dynRoleItem = await inspectItem(app, "d-1", "actor:sam", { action: "viaDynRole", resolver })
+        expect(dynRoleItem.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("unsupported")
+        const dynRoleOut = app.run("d-1", "viaDynRole", "actor:sam")
+        expect(dynRoleOut.ok).toBe(false)
+        const dynRoleExplained = await explainOutcome(wf, dynRoleOut, resolver)
+        expect(dynRoleExplained.failedConditions[0]?.source?.status).toBe("unsupported")
+
+        // Ordinary named TypeScript helpers MUST still resolve cleanly with helper definitions!
+        for (const [actionName, expectedCode, expectedHelper] of [
+          ["goodConst", "namedConstHelper", "namedConstHelper"],
+          ["goodFn", "namedFnHelper", "namedFnHelper"],
+          ["goodAlias", "aliasedGoodHelper", "namedConstHelper"],
+        ] as const) {
+          const stRow = staticOrient.transitions.find((t) => t.on === actionName)!
+          expect(stRow.requires[0]?.source.status).toBe("resolved")
+          if (stRow.requires[0]?.source.status === "resolved") {
+            expect(stRow.requires[0].source.code).toBe(expectedCode)
+            expect(stRow.requires[0].source.helpers.some((h) => h.name === expectedHelper)).toBe(true)
+          }
+
+          const itemRes = await inspectItem(app, "d-1", "actor:sam", { action: actionName, resolver })
+          expect(itemRes.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("resolved")
+
+          const outcome = app.run("d-1", actionName, "actor:sam")
+          expect(outcome.ok).toBe(false)
+          const explained = await explainOutcome(wf, outcome, resolver)
+          const src = explained.failedConditions[0]?.source
+          expect(src?.status).toBe("resolved")
+          if (src?.status === "resolved") {
+            expect(src.helpers.some((h) => h.name === expectedHelper)).toBe(true)
+          }
+        }
+      })
+
+      // Part B: Cross-file imports (named, renamed, re-exported, default, namespace) of dynamic vs normal helpers.
+      const workflowImport = join(import.meta.dir, "workflow.ts")
+      const effectImport = Bun.resolveSync("effect", import.meta.dir)
+      const tsRoot = join(import.meta.dir, "../..")
+      const effectDts = join(tsRoot, "node_modules/effect/dist/index.d.ts")
+
+      writeFileSync(
+        join(dir, "tsconfig.json"),
+        JSON.stringify({
+          compilerOptions: {
+            strict: true,
+            target: "ESNext",
+            module: "Preserve",
+            moduleResolution: "bundler",
+            allowImportingTsExtensions: true,
+            noEmit: true,
+            paths: { effect: [effectDts] },
+          },
+          include: ["./*.ts"],
+        }),
+        "utf8",
+      )
+
+      writeFileSync(
+        join(dir, "helpers.ts"),
+        `import type { ReadContext, StatePredicate } from ${JSON.stringify(workflowImport)}
+export type CountData = { readonly count: number }
+export type CountStatus = "open" | "done"
+export const exportedDyn = new Function("ctx", "return false") as StatePredicate<CountData, CountStatus>
+export const exportedGood: StatePredicate<CountData, CountStatus> = ({ item }) => item.data.count > 0
+export function exportedFnGood({ item }: ReadContext<CountData, CountStatus>): boolean {
+  return item.data.count > 1
+}
+export default new Function("ctx", "return false") as StatePredicate<CountData, CountStatus>
+`,
+        "utf8",
+      )
+
+      writeFileSync(
+        join(dir, "reexport.ts"),
+        `export { exportedDyn as reexportedDyn, exportedGood as reexportedGood } from "./helpers.ts"
+`,
+        "utf8",
+      )
+
+      const wfFile = join(dir, "wf.ts")
+      writeFileSync(
+        wfFile,
+        `import { Schema as S } from ${JSON.stringify(effectImport)}
+import { defineModel, type StatePredicate } from ${JSON.stringify(workflowImport)}
+import defaultDyn, { exportedDyn, exportedDyn as renamedDyn, exportedGood, exportedFnGood, type CountData, type CountStatus } from "./helpers.ts"
+import * as ns from "./helpers.ts"
+import { reexportedDyn, reexportedGood } from "./reexport.ts"
+
+const castImportedDyn = renamedDyn as StatePredicate<CountData, CountStatus>
+
+const m = defineModel({
+  id: "importedDynTest",
+  description: "Cross-file imported dynamic vs static predicates",
+  schema: S.Struct({ count: S.Number }),
+  states: { open: { description: "Open" }, done: { description: "Done", complete: true } },
+  roles: { actor: { description: "Actor" } },
+  actions: {
+    namedDyn: { description: "Named import dynamic" },
+    renamedDyn: { description: "Renamed import dynamic" },
+    castDyn: { description: "Cast alias of imported dynamic" },
+    defaultDyn: { description: "Default import dynamic" },
+    nsDyn: { description: "Namespace import dynamic" },
+    reexpDyn: { description: "Re-exported dynamic" },
+    namedGood: { description: "Named import helper" },
+    fnGood: { description: "Named function import helper" },
+    nsGood: { description: "Namespace import helper" },
+    reexpGood: { description: "Re-exported helper" },
+  },
+})
+
+export const importedWf = m.workflow({
+  initial: m.states.open,
+  transitions: [
+    { from: m.states.open, on: m.actions.namedDyn, to: m.states.done, by: m.roles.actor, requires: exportedDyn },
+    { from: m.states.open, on: m.actions.renamedDyn, to: m.states.done, by: m.roles.actor, requires: renamedDyn },
+    { from: m.states.open, on: m.actions.castDyn, to: m.states.done, by: m.roles.actor, requires: castImportedDyn },
+    { from: m.states.open, on: m.actions.defaultDyn, to: m.states.done, by: m.roles.actor, requires: defaultDyn },
+    { from: m.states.open, on: m.actions.nsDyn, to: m.states.done, by: m.roles.actor, requires: ns.exportedDyn },
+    { from: m.states.open, on: m.actions.reexpDyn, to: m.states.done, by: m.roles.actor, requires: reexportedDyn },
+    { from: m.states.open, on: m.actions.namedGood, to: m.states.done, by: m.roles.actor, requires: exportedGood },
+    { from: m.states.open, on: m.actions.fnGood, to: m.states.done, by: m.roles.actor, requires: exportedFnGood },
+    { from: m.states.open, on: m.actions.nsGood, to: m.states.done, by: m.roles.actor, requires: ns.exportedGood },
+    { from: m.states.open, on: m.actions.reexpGood, to: m.states.done, by: m.roles.actor, requires: reexportedGood },
+  ],
+})
+`,
+        "utf8",
+      )
+
+      const mod = (await import(`${wfFile}?t=${Date.now()}`)) as {
+        importedWf: Workflow<any, any, any, any, any>
+      }
+
+      await withSourceResolver(async (resolver) => {
+        const staticOrient = await inspectWorkflow(mod.importedWf, resolver)
+        const app = createProject({ i: mod.importedWf })
+        app.create("i", "i-1", { count: 0 })
+
+        for (const actionName of ["namedDyn", "renamedDyn", "castDyn", "defaultDyn", "nsDyn", "reexpDyn"]) {
+          const stRow = staticOrient.transitions.find((t) => t.on === actionName)!
+          expect(stRow.requires[0]?.source.status).toBe("unsupported")
+          if (stRow.requires[0]?.source.status === "unsupported") {
+            expect(stRow.requires[0].source.reason).toContain("Function constructor")
+          }
+
+          const itemRes = await inspectItem(app, "i-1", "actor:sam", { action: actionName, resolver })
+          expect(itemRes.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("unsupported")
+
+          const outcome = app.run("i-1", actionName, "actor:sam")
+          expect(outcome.ok).toBe(false)
+          const explained = await explainOutcome(mod.importedWf, outcome, resolver)
+          expect(explained.failedConditions[0]?.source?.status).toBe("unsupported")
+        }
+
+        for (const [actionName, helperName] of [
+          ["namedGood", "exportedGood"],
+          ["fnGood", "exportedFnGood"],
+          ["nsGood", "exportedGood"],
+          ["reexpGood", "exportedGood"],
+        ] as const) {
+          const stRow = staticOrient.transitions.find((t) => t.on === actionName)!
+          expect(stRow.requires[0]?.source.status).toBe("resolved")
+          if (stRow.requires[0]?.source.status === "resolved") {
+            expect(stRow.requires[0].source.helpers.some((h) => h.name === helperName)).toBe(true)
+          }
+
+          const itemRes = await inspectItem(app, "i-1", "actor:sam", { action: actionName, resolver })
+          expect(itemRes.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("resolved")
+
+          const outcome = app.run("i-1", actionName, "actor:sam")
+          expect(outcome.ok).toBe(false)
+          const explained = await explainOutcome(mod.importedWf, outcome, resolver)
+          expect(explained.failedConditions[0]?.source?.status).toBe("resolved")
+        }
+      })
+
+      expect(fnToStringSpy).not.toHaveBeenCalled()
+    } finally {
+      fnToStringSpy.mockRestore()
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 })
