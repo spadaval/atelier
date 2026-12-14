@@ -61,13 +61,21 @@ Rewrote `ts/trials/ewfq/` so each project exports two independent plain-object c
   - `inspectWorkflow` inspects state graphs independently of operations; `inspectProject` keeps `workflows` and `operations` separate; `inspectItem` surfaces permitted/blocked state transitions, in-state updates, and applicable operations with live evidence without ever running `operation.run`.
   - `describePredicate` uses `Function.prototype.toString.call` on the original function (unwrapping `defineRule` wrappers and ignoring spoofed `.toString`), reports explicit `boundArgs`, and honestly marks native, bound, or proxied callables as `{ status: "unavailable", reason }`.
 - **Shared engineering and all five projects** (`ts/trials/ewfq/engineering.ts`, `examples/{kiln,journal,construction,localization,film}/atelier.ts`, `examples/kiln/ship.ts`):
-  - **Engineering & Kiln**: refined state schemas (`BuildingCodeData`, `ApprovedCodeData`, `DoneCodeData`, `LandedDeliveryData`, `DecidedQuestionData`); `code` extends `engineering` and reuses `...engineeringOperations` plus multi-state `recordProgress` (`[building, in_review, approved]`); `ship` (`acceptRevision` over `[draft, accepted]`, `editMakerKit` on `accepted`) and `designQuestion` (`decide` over `[open, decided]`) have zero self-loops while preserving derived `assessQuestionFitness`.
-  - **Journal**: referee `report` updates in `review` without transitioning; one multi-state `accept` operates across `[editor, review]`; `consult` uses `editor`'s refined non-empty `responseLetters`; `review -> revision -> editor -> review` reopen loop preserved.
+  - **Engineering & Kiln**: refined state schemas (`BuildingCodeData`, `ApprovedCodeData`, `DoneCodeData`, `LandedDeliveryData`, `DecidedQuestionData`); `delivery` constrains `open -> landed` to `suitePassed` and `landedRevision` so `workIds` stay intact; `code` extends `engineering` on `(approved -> done)` and shares `reopenRequires`/`reopenChecks` (`onlyChanges("outcome")` + `recordedPartialOutcome`) across all three reopen edges (`building|in_review|approved -> open`), reusing `...engineeringOperations` plus multi-state `recordProgress`; `ship` (`acceptRevision` over `[draft, accepted]`, `editMakerKit` on `accepted`) and `designQuestion` (`decide` over `[open, decided]`) have zero self-loops while preserving derived `assessQuestionFitness`.
+  - **Journal**: referee `report` updates in `review` without transitioning; one multi-state `accept` operates across `[editor, review]`; `editor` refines non-empty `responseLetters`; `review -> revision -> editor -> review` reopen loop preserved.
   - **Construction**: `requestForInformation({ specialists, requiredReplies })` returns `{ workflows: { rfi }, operations: { reply, designate, close, reopen } }`; `open` declares `specialist` and `manager` update rules (`hasDisciplineReply` enforced once on `open`'s manager update rule); `open -> closed -> open` reopen path preserved.
   - **Localization**: single-state ongoing `source` and `translation` workflows (`transitions: []`) with in-state `updates`, locale-scoped `reviewer`, derived `translationFreshness`, and flat operations `{ editSource, editTranslation, approve }`.
   - **Film**: `review` enforces `uniqueTakeNumbers` and `selection === null`; `selected` refines non-null `selection` and enforces `selectionMatchesExistingTake`; `submitTake` updates in-state and `select` transitions to `selected`.
 - **Runner, tests & documentation** (`ts/trials/ewfq/run.ts`, `domains.test.ts`, `ewfq.test.ts`, `README.md`):
   - Verified all 7 scenarios against `5e408c10d` (101 operation attempts, 31 refusals), direct operationless core writes and bypass guards, swappable operation sets, compile-time and runtime error cases, inspection safety, live policy edits, and clean checkout execution.
+
+### Round 1 Takeover & Review Fixes (`677a65742`)
+
+- **Takeover**: Took over `atelier-yzrp` on PR #445 from the prior implementer thread via `atelier start atelier-yzrp` (`a8f24e341`) to address round-1 review `1-e3ux`, preserving local round-1 review commit `8833d8382` in branch history.
+- **Finding `1-e3ux.1` (state schema refinement)**: Constrained `StateDef.schema` to `DataSchema<BaseData>` and checked `ValidStateSpecs` in `defineModel` so invalid refinements (dropped required fields, widened fields, extra fields) fail at compile time; validated `S.isSchema` on base and state schemas in `defineModel` and `validateWorkflowDefinition`; unified `create`, `update`, and `transition` through `validateDataForState`, which verifies `stateDecoded` matches `baseDecoded` by deep equality and revalidates against the base schema so no state schema (even supplied via `as any` at runtime) can drop or alter base data.
+- **Finding `1-e3ux.2` + delivery landing sibling fix**: Constrained all three Kiln `code` reopen edges (`building -> open`, `in_review -> open`, `approved -> open`) with shared `reopenRequires` and `reopenChecks` (`onlyChanges<CodeData>("outcome")` + `recordedPartialOutcome`) so direct callers cannot alter `parentId`, `blockedBy`, `implementer`, `reviewer`, `reviewNote`, `checks`, or `title`. Closed the equivalent loophole on `delivery`'s `open -> landed` edge with `onlyChanges<Delivery>("suitePassed", "landedRevision")` so direct callers cannot rewrite `workIds` or `title` during land.
+- **Findings `1-e3ux.3` & `1-e3ux.4` (synchronous handle revocation & outcome derivation)**: Scoped `ItemHandle.update` and `ItemHandle.transition` strictly to the active synchronous `op.run` invocation, revoking the handle in `finally` on every exit (normal return, no-write, thrown error, or Promise/thenable return) and rejecting Promise/thenable returns with rollback. Removed fallback acceptance of `op.run`'s return value so `OperationOutcome` is derived solely from writes observed through that invocation's target handle (returning `no_write` with a consistent target snapshot whenever no handle write occurred). Documented the synchronous execution contract in `workflow.ts`, `run.ts`, and `README.md`.
+- **Example cleanup & regressions**: Removed the artificial unused `_latestResponse`/`void` in Journal `consult` (and equivalent unused refinement placeholders in `engineering.ts` and Construction `reopen`), replacing them with positive and negative `tsc` compile-time checks in `ewfq.test.ts`, and added focused runtime regressions in `ewfq.test.ts` and `domains.test.ts` for all four findings and delivery landing.
 
 ### Representation Changes vs `5e408c10d`
 
@@ -80,27 +88,35 @@ Rewrote `ts/trials/ewfq/` so each project exports two independent plain-object c
 
 | Category | `5e408c10d` | `atelier-yzrp` | Delta |
 | --- | ---: | ---: | ---: |
-| Core runtime (`workflow.ts`, `compose.ts`, `introspect.ts`) | 4,346 | 3,594 | -752 (-17.3%) |
+| Core runtime (`workflow.ts`, `compose.ts`, `introspect.ts`) | 4,346 | 3,782 | -564 (-13.0%) |
 | Orientation CLI (`orient.ts`) | 352 | 400 | +48 |
-| Author code (`engineering.ts` + 5 examples) | 1,426 | 1,743 | +317 (+22.2%) |
+| Author code (`engineering.ts` + 5 examples) | 1,426 | 1,731 | +305 (+21.4%) |
 | Runner (`run.ts`) | 1,939 | 1,930 | -9 |
-| Tests (`domains.test.ts`, `ewfq.test.ts`) | 3,208 | 1,821 | -1,387 |
-| **Total `ts/trials/ewfq/*.ts`** | **11,271** | **9,488** | **-1,783 (-15.8%)** |
+| Tests (`domains.test.ts`, `ewfq.test.ts`) | 3,208 | 2,489 | -719 |
+| **Total `ts/trials/ewfq/*.ts`** | **11,271** | **10,332** | **-939 (-8.3%)** |
 
-Author code increased by ~45 lines per file on average because each workflow now independently guards direct `update`/`transition` callers (refined state schemas, continuing invariants, and `onlyChanges`/`appendsEntry` write checks) while keeping operations separate from the state table.
+Author code increased by ~44 lines per file on average because each workflow now independently guards direct `update`/`transition` callers (refined state schemas, continuing invariants, and `onlyChanges`/`appendsEntry` write checks) while keeping operations separate from the state table.
 
 ### Verification
 
 - `(cd ts && bun run typecheck)` — PASS
 - `(cd ts && ./node_modules/.bin/tsc --noEmit -p trials/ewfq/examples/tsconfig.json)` — PASS
-- `(cd ts && bun test trials/ewfq/)` — 34 pass, 0 fail (589 assertions across `domains.test.ts` and `ewfq.test.ts`, including 7 negative `tsc` compile-time checks and live file edit test)
+- `(cd ts && bun test trials/ewfq/)` — 38 pass, 0 fail (767 assertions across `domains.test.ts` and `ewfq.test.ts`, including 12 negative `tsc` compile-time checks, state-refinement positive/negative type tests, runtime state-schema/handle-revocation/outcome-derivation regressions, Kiln reopen & delivery-landing regressions, and live file edit test)
 - `bun ts/trials/ewfq/run.ts` — PASS (7/7 scenarios, 101 operation attempts, 31 refusals)
 - `bun ts/trials/ewfq/orient.ts all`, `journal --demo --changed-journal`, `kiln --demo --json` — PASS
-- Clean checkout clone (`git clone --branch atelier-yzrp` + `bun install --frozen-lockfile` + `run.ts` + both typechecks + tests + `orient.ts` + live policy edits on Journal, Film, Construction 0-required and 2-required) — PASS
+- `atelier check` — PASS
 
 ### Limitations
 
 - In-memory runner only; no Git persistence, live external integrations, authenticated human identity, or concurrent multi-client race handling.
+- Operations and `ItemHandle` lifetimes are strictly synchronous (handles are revoked on every exit and Promise/thenable returns are refused).
 - Runtime predicate text via `Function.prototype.toString.call` emits compiled JS bodies without TypeScript file/line/column spans or automatic helper tracing, and marks native/bound/proxied callables as `unavailable`.
 - Discovery never runs `operation.run`, so preconditions declared only on workflow `transitions`/`updates` appear under `transitions`/`updates` during orientation and on the refused `OperationOutcome` when executed.
 - Protecting direct `update`/`transition` callers against domain bypasses adds explicit `onlyChanges`/`appendsEntry` write checks and continuing invariants to workflow definitions.
+
+### Responses
+
+- 1-e3ux.1: fixed in 677a65742824372f54b1687caf9cd950e00c1765
+- 1-e3ux.2: fixed in 677a65742824372f54b1687caf9cd950e00c1765
+- 1-e3ux.3: fixed in 677a65742824372f54b1687caf9cd950e00c1765
+- 1-e3ux.4: fixed in 677a65742824372f54b1687caf9cd950e00c1765
