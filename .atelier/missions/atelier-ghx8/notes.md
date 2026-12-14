@@ -168,3 +168,12 @@ changes together and remove unnecessary ceremony across the five cases.
 Use one file per workflow as a guide. A project can still import shared
 code and combine independent workflows. Compare against the 101 actions
 in the seven existing scenarios.
+
+## Introspection in the five examples
+
+At ba0f5097a the seven in-memory scenarios have 101 actions. Sumeet wants
+typed states and actions in a transition table. Descriptions explain the
+intent of the workflow and the people and actions in it. Keep requirements
+as readable predicates. In atelier-cy8h expose the code and evidence to the
+agent and test that an edit changes the behavior and the explanation
+together. Retain the one-file readability heuristic and keep delivery on hold.
