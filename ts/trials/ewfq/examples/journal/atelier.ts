@@ -261,12 +261,8 @@ export const consult = operation({
   state: editor,
   by: editorRole,
   input: DecisionInput,
-  run: ({ item, actor, input }) => {
-    // State-specific refinement: responseLetters is guaranteed non-empty in `editor`.
-    const _latestResponse = item.data.responseLetters[0]
-    void _latestResponse
-    return item.transition(review, withDecision(item.data, actor, "consult", input.letter))
-  },
+  run: ({ item, actor, input }) =>
+    item.transition(review, withDecision(item.data, actor, "consult", input.letter)),
 })
 
 export const accept = operation({

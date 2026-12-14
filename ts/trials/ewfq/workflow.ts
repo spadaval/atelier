@@ -398,8 +398,27 @@ export type PredicateInput<P> = P | readonly P[]
 export type StateDef<BaseData = any, Id extends string = string> = {
   readonly description: string
   readonly complete?: boolean
-  readonly schema?: DataSchema<any>
+  readonly schema?: DataSchema<BaseData>
   readonly invariants?: PredicateInput<StatePredicate<BaseData, Id>>
+}
+
+type KeysOfUnion<T> = T extends unknown ? keyof T & string : never
+
+type ValidStateSpecs<Specs, BaseData> = {
+  readonly [K in keyof Specs]: Specs[K] extends { readonly schema: DataSchema<infer Refined> }
+    ? Refined extends BaseData
+      ? Exclude<KeysOfUnion<Refined>, KeysOfUnion<BaseData>> extends never
+        ? Specs[K]
+        : Omit<Specs[K], "schema"> & {
+            readonly schema: DataSchema<BaseData> & {
+              readonly __stateSchemaCannotAddFields: Exclude<
+                KeysOfUnion<Refined>,
+                KeysOfUnion<BaseData>
+              >
+            }
+          }
+      : Omit<Specs[K], "schema"> & { readonly schema: DataSchema<BaseData> }
+    : Specs[K]
 }
 
 export type RoleDef<Data = any, Status extends string = any> = {
@@ -413,7 +432,7 @@ export type StatesMap<
   BaseData,
 > = {
   readonly [K in keyof Specs & string]: Specs[K] extends { readonly schema: DataSchema<infer Refined> }
-    ? State<K, Owner, Refined, BaseData>
+    ? State<K, Owner, [Refined] extends [BaseData] ? Refined : BaseData, BaseData>
     : State<K, Owner, BaseData, BaseData>
 }
 
@@ -661,6 +680,12 @@ function assertNonBlank(value: unknown, label: string): string {
   return value
 }
 
+function assertDataSchema(value: unknown, label: string): void {
+  if (!S.isSchema(value)) {
+    throw new TypeError(`${label} must be a valid Effect Schema.`)
+  }
+}
+
 export function validateWorkflowDefinition(
   wf: Workflow<any, any, any, any>,
   label = wf?.id ?? "workflow",
@@ -670,6 +695,7 @@ export function validateWorkflowDefinition(
   }
   assertNonBlank(wf.id, `Workflow "${label}" id`)
   assertNonBlank(wf.description, `Workflow "${label}" description`)
+  assertDataSchema(wf.schema, `Workflow "${label}" schema`)
 
   const meta = getWorkflowMeta(wf)
   const ownerToken = meta?.ownerToken
@@ -695,6 +721,9 @@ export function validateWorkflowDefinition(
     assertNonBlank(st.description, `Workflow "${label}" state "${key}" description`)
     if (typeof st.complete !== "boolean") {
       throw new Error(`Workflow "${label}" state "${key}" complete flag must be boolean.`)
+    }
+    if (st.schema !== undefined) {
+      assertDataSchema(st.schema, `Workflow "${label}" state "${key}" schema`)
     }
     if (!Array.isArray(st.invariants)) {
       throw new TypeError(`Workflow "${label}" state "${key}" invariants must be an array.`)
@@ -960,7 +989,7 @@ export function defineModel<
   readonly id: Owner
   readonly description: string
   readonly schema: DataSchema<Data>
-  readonly states: StateSpecs
+  readonly states: StateSpecs & ValidStateSpecs<StateSpecs, NoInfer<Data>>
   readonly roles: RoleSpecs
 }): WorkflowModel<
   Owner,
@@ -970,6 +999,7 @@ export function defineModel<
 > {
   assertNonBlank(spec.id, "Workflow id")
   assertNonBlank(spec.description, `Workflow "${spec.id}" description`)
+  assertDataSchema(spec.schema, `Workflow "${spec.id}" schema`)
 
   const ownerToken = Symbol(spec.id)
 
@@ -977,6 +1007,9 @@ export function defineModel<
   for (const [key, def] of Object.entries(spec.states)) {
     assertNonBlank(key, `Workflow "${spec.id}" state id`)
     assertNonBlank(def.description, `Workflow "${spec.id}" state "${key}" description`)
+    if (def.schema !== undefined) {
+      assertDataSchema(def.schema, `Workflow "${spec.id}" state "${key}" schema`)
+    }
     const invariants = normalizePredicateList(
       def.invariants,
       `Workflow "${spec.id}" state "${key}" invariants`,
@@ -1086,9 +1119,11 @@ export function defineModel<
 }
 
 /**
- * Define a state-scoped operation independently of the workflow state table.
+ * Define a state-scoped synchronous operation independently of the workflow state table.
  * Accepts either a single `state` (with state-specific data refinement) or a non-empty
- * `states` tuple from the same workflow. Executes exclusively through `item.update` / `item.transition`.
+ * `states` tuple from the same workflow. Executes synchronously and exclusively through
+ * `item.update` / `item.transition`; the handle is revoked on every exit and the operation
+ * outcome is derived strictly from writes observed through that invocation's handle.
  */
 export function operation<S extends State<any, any, any, any>, Input = undefined>(spec: {
   readonly description: string
@@ -1392,12 +1427,127 @@ function decodeWithSchema<T>(
 ):
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly issues: readonly string[] } {
-  const result = S.decodeUnknownResult(schema)(raw)
-  if (Result.isSuccess(result)) {
-    return { ok: true, value: result.success }
+  try {
+    const result = S.decodeUnknownResult(schema)(raw)
+    if (Result.isSuccess(result)) {
+      return { ok: true, value: result.success }
+    }
+    const msg = String(result.failure)
+    return { ok: false, issues: msg ? [msg] : ["Schema validation failed."] }
+  } catch (err) {
+    return {
+      ok: false,
+      issues: [err instanceof Error ? err.message : String(err)],
+    }
   }
-  const msg = String(result.failure)
-  return { ok: false, issues: msg ? [msg] : ["Schema validation failed."] }
+}
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) {
+      if (!deepEqual(a[i], b[i])) return false
+    }
+    return true
+  }
+  if (a instanceof Date && b instanceof Date) return Object.is(a.getTime(), b.getTime())
+  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false
+  const keysA = Object.keys(a as Record<string, unknown>)
+  const keysB = Object.keys(b as Record<string, unknown>)
+  if (keysA.length !== keysB.length) return false
+  for (const key of keysA) {
+    if (!Object.hasOwn(b, key)) return false
+    if (!deepEqual((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) {
+      return false
+    }
+  }
+  return true
+}
+
+function describeRefinementMismatch(
+  stateId: string,
+  baseValue: unknown,
+  stateValue: unknown,
+): string {
+  if (isPlainRecord(baseValue) && isPlainRecord(stateValue)) {
+    const dropped = Object.keys(baseValue).filter((k) => !Object.hasOwn(stateValue, k))
+    const added = Object.keys(stateValue).filter((k) => !Object.hasOwn(baseValue, k))
+    const changed = Object.keys(baseValue).filter(
+      (k) => Object.hasOwn(stateValue, k) && !deepEqual(baseValue[k], stateValue[k]),
+    )
+    const parts: string[] = []
+    if (dropped.length > 0) parts.push(`dropped base field(s): ${dropped.join(", ")}`)
+    if (added.length > 0) parts.push(`added unexpected field(s): ${added.join(", ")}`)
+    if (changed.length > 0) parts.push(`altered base field(s): ${changed.join(", ")}`)
+    if (parts.length > 0) {
+      return `State "${stateId}" schema is not a refinement of the base schema (${parts.join("; ")}).`
+    }
+  }
+  return `State "${stateId}" schema is not a refinement of the base schema: decoded value does not match base data.`
+}
+
+function validateDataForState(
+  wf: Workflow<any, any, any, any>,
+  targetState: State<any, any, any, any>,
+  rawData: unknown,
+):
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly kind: "output_schema" | "state_schema"; readonly issues: readonly string[] } {
+  if (!S.isSchema(wf.schema)) {
+    return {
+      ok: false,
+      kind: "output_schema",
+      issues: [`Workflow "${wf.id}" schema is not a valid Effect Schema.`],
+    }
+  }
+  const baseDecoded = decodeWithSchema(wf.schema, rawData)
+  if (!baseDecoded.ok) {
+    return { ok: false, kind: "output_schema", issues: baseDecoded.issues }
+  }
+  const baseValue = baseDecoded.value
+  if (targetState.schema !== undefined) {
+    if (!S.isSchema(targetState.schema)) {
+      return {
+        ok: false,
+        kind: "state_schema",
+        issues: [`State "${targetState.id}" schema is not a valid Effect Schema.`],
+      }
+    }
+    const stateDecoded = decodeWithSchema(targetState.schema, baseValue)
+    if (!stateDecoded.ok) {
+      return { ok: false, kind: "state_schema", issues: stateDecoded.issues }
+    }
+    if (!deepEqual(baseValue, stateDecoded.value)) {
+      return {
+        ok: false,
+        kind: "state_schema",
+        issues: [describeRefinementMismatch(targetState.id, baseValue, stateDecoded.value)],
+      }
+    }
+    const baseRecheck = decodeWithSchema(wf.schema, stateDecoded.value)
+    if (!baseRecheck.ok || !deepEqual(baseValue, baseRecheck.value)) {
+      return {
+        ok: false,
+        kind: "state_schema",
+        issues: [
+          `State "${targetState.id}" schema output failed base schema revalidation${
+            baseRecheck.ok ? "" : `: ${baseRecheck.issues.join("; ")}`
+          }.`,
+        ],
+      }
+    }
+  }
+  return { ok: true, value: baseValue }
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof (value as { readonly then?: unknown }).then === "function"
+  )
 }
 
 function runTrackedPredicate(
@@ -1768,21 +1918,17 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
       initialStatus = status
     }
 
-    const decoded = decodeWithSchema(wf.schema, data)
-    if (!decoded.ok) {
-      throw new Error(`Invalid initial data for ${type} "${id}": ${decoded.issues.join("; ")}`)
-    }
-    let validatedData = decoded.value
     const targetState = wf.states[initialStatus]!
-    if (targetState.schema) {
-      const refined = decodeWithSchema(targetState.schema, validatedData)
-      if (!refined.ok) {
-        throw new Error(
-          `Initial data for ${type} "${id}" violates state "${initialStatus}" schema: ${refined.issues.join("; ")}`,
-        )
+    const validated = validateDataForState(wf, targetState, data)
+    if (!validated.ok) {
+      if (validated.kind === "output_schema") {
+        throw new Error(`Invalid initial data for ${type} "${id}": ${validated.issues.join("; ")}`)
       }
-      validatedData = refined.value
+      throw new Error(
+        `Initial data for ${type} "${id}" violates state "${initialStatus}" schema: ${validated.issues.join("; ")}`,
+      )
     }
+    const validatedData = validated.value
 
     const item: WorkItem = freezeClone({
       id,
@@ -1887,34 +2033,22 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
     }
 
     const mergedRaw = patch !== undefined ? { ...(item.data as Record<string, unknown>), ...patch } : item.data
-    const baseDecoded = decodeWithSchema(wf.schema, mergedRaw)
-    if (!baseDecoded.ok) {
+    const validated = validateDataForState(wf, targetState, mergedRaw)
+    if (!validated.ok) {
       conditions.push({
-        kind: "output_schema",
+        kind: validated.kind,
         index: 0,
         status: "fail",
-        evidence: { itemId: item.id, itemStatus: item.status },
-        schemaIssues: baseDecoded.issues,
+        evidence: {
+          itemId: item.id,
+          itemStatus: validated.kind === "state_schema" ? targetState.id : item.status,
+        },
+        schemaIssues: validated.issues,
+        ...(validated.kind === "state_schema" ? { detail: { targetState: targetState.id } } : {}),
       })
       return { ok: false, conditions }
     }
-
-    let finalData: unknown = baseDecoded.value
-    if (targetState.schema) {
-      const stateDecoded = decodeWithSchema(targetState.schema, finalData)
-      if (!stateDecoded.ok) {
-        conditions.push({
-          kind: "state_schema",
-          index: 0,
-          status: "fail",
-          evidence: { itemId: item.id, itemStatus: targetState.id },
-          schemaIssues: stateDecoded.issues,
-          detail: { targetState: targetState.id },
-        })
-        return { ok: false, conditions }
-      }
-      finalData = stateDecoded.value
-    }
+    const finalData: unknown = validated.value
 
     const candidate: WorkItem<any, any> = freezeClone({
       id: item.id,
@@ -2499,9 +2633,29 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
     }
 
     // Build the public ItemHandle so the operation uses the exact same update/transition API.
+    // Operations are strictly synchronous: the handle is valid only during this synchronous
+    // invocation and is revoked on every exit (normal return, no-write, or thrown error).
     const beforeItem = rawItem
-    let writeCount = 0
-    let writeOutcome: WriteOutcome | null = null
+    const invocation: {
+      active: boolean
+      writeCount: number
+      writeOutcome: WriteOutcome | null
+    } = {
+      active: true,
+      writeCount: 0,
+      writeOutcome: null,
+    }
+
+    const assertHandleActive = (): void => {
+      if (!invocation.active) {
+        throw new Error(
+          `Item handle for "${id}" has been revoked because operation "${opName}" has already exited.`,
+        )
+      }
+      if (invocation.writeCount > 0) {
+        throw new Error("An operation may perform at most one write per invocation.")
+      }
+    }
 
     const handle: ItemHandle<any, any, any, any> = Object.freeze({
       id: item.id,
@@ -2509,29 +2663,24 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
       status: item.status,
       data: item.data,
       update(patch: Readonly<Record<string, unknown>>) {
-        if (writeCount > 0) {
-          throw new Error("An operation may perform at most one write per invocation.")
-        }
-        writeCount++
-        writeOutcome = performUpdate(id, actor, patch, false)
-        return writeOutcome
+        assertHandleActive()
+        invocation.writeCount++
+        invocation.writeOutcome = performUpdate(id, actor, patch, false)
+        return invocation.writeOutcome
       },
       transition(to: State<any, any, any, any>, patch?: Readonly<Record<string, unknown>>) {
-        if (writeCount > 0) {
-          throw new Error("An operation may perform at most one write per invocation.")
-        }
-        writeCount++
-        writeOutcome = performTransition(id, to, actor, patch, false)
-        return writeOutcome
+        assertHandleActive()
+        invocation.writeCount++
+        invocation.writeOutcome = performTransition(id, to, actor, patch, false)
+        return invocation.writeOutcome
       },
     })
 
+    let returned: unknown
     try {
-      const returned = op.run({ item: handle, actor, input: decodedInput, work })
-      if (!writeOutcome && returned && typeof returned === "object" && "ok" in returned) {
-        writeOutcome = returned as WriteOutcome
-      }
+      returned = op.run({ item: handle, actor, input: decodedInput, work })
     } catch (err) {
+      invocation.active = false
       // Restore item if an error occurred after a write so rejected invocations leave it untouched.
       items.set(id, beforeItem)
       const cond: ConditionEvaluation = {
@@ -2547,7 +2696,43 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
         itemType: rawItem.type,
         operation: opName,
         actor,
-        writeMode: writeOutcome?.mode ?? null,
+        writeMode: invocation.writeOutcome?.mode ?? null,
+        rowIndex: null,
+        fromStatus: rawItem.status,
+        toStatus: rawItem.status,
+        conditions: [...opConditions, cond],
+        failedConditions: [cond],
+        ...(dependencies ? { dependencies } : {}),
+        item: freezeClone(beforeItem),
+      })
+    } finally {
+      invocation.active = false
+    }
+
+    if (isThenable(returned)) {
+      try {
+        returned.then(
+          () => {},
+          () => {},
+        )
+      } catch {
+        // Ignore hostile thenables; handle is already revoked.
+      }
+      items.set(id, beforeItem)
+      const cond: ConditionEvaluation = {
+        kind: "operation_error",
+        index: 0,
+        status: "error",
+        evidence: { itemId: id, itemStatus: rawItem.status, actor },
+        error: "Operations must be synchronous; Promise/thenable return values are not supported.",
+      }
+      return finish({
+        ok: false,
+        itemId: id,
+        itemType: rawItem.type,
+        operation: opName,
+        actor,
+        writeMode: invocation.writeOutcome?.mode ?? null,
         rowIndex: null,
         fromStatus: rawItem.status,
         toStatus: rawItem.status,
@@ -2558,6 +2743,9 @@ export function createProject<P extends Project>(project: P): ProjectRunner<P> {
       })
     }
 
+    // Derive results solely from writes observed through this invocation's handle,
+    // never from an arbitrary value returned by op.run.
+    const writeOutcome = invocation.writeOutcome
     if (!writeOutcome) {
       const cond: ConditionEvaluation = {
         kind: "no_write",

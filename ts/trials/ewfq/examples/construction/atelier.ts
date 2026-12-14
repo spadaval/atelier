@@ -263,12 +263,8 @@ export function requestForInformation<
     by: manager,
     input: ReopenInput,
     validate: ({ item, input }) => input.drawingRevision !== item.data.drawingRevision,
-    run: ({ item, input }) => {
-      // State-specific refinement: officialAnswers is guaranteed non-empty in `closed`.
-      const _archivedCount: number = item.data.officialAnswers.length
-      void _archivedCount
-      return item.transition(open, { drawingRevision: input.drawingRevision, designation: null })
-    },
+    run: ({ item, input }) =>
+      item.transition(open, { drawingRevision: input.drawingRevision, designation: null }),
   })
 
   return {

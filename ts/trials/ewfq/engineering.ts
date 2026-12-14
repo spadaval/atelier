@@ -224,12 +224,7 @@ export const submit = operation({
   state: building,
   by: onlyImplementer,
   input: SubmitInput,
-  run: ({ item, input }) => {
-    // State-specific refinement: item.data.implementer is guaranteed string in `building`.
-    const _assignedImplementer: string = item.data.implementer
-    void _assignedImplementer
-    return item.transition(in_review, { checks: [...input.checks] })
-  },
+  run: ({ item, input }) => item.transition(in_review, { checks: [...input.checks] }),
 })
 
 export const approve = operation({
@@ -255,12 +250,7 @@ export const complete = operation({
   state: approved,
   by: agent,
   input: CompleteInput,
-  run: ({ item, input }) => {
-    // State-specific refinement: item.data.reviewer is guaranteed string in `approved`.
-    const _approvedBy: string = item.data.reviewer
-    void _approvedBy
-    return item.transition(done, { outcome: input.outcome })
-  },
+  run: ({ item, input }) => item.transition(done, { outcome: input.outcome }),
 })
 
 export const engineeringOperations = { start, submit, approve, requestChanges, complete } as const

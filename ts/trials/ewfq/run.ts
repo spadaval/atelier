@@ -1865,7 +1865,7 @@ export const TRIAL_LIMITS: readonly string[] = [
   "In-memory runner only: no Git commits, branches, merges, worktrees, or on-disk YAML/Markdown serialization; offline readability without running TypeScript is not tested here.",
   "No live external integrations: no real GitHub/CI checks, no Kiln ADE 3D viewport/SQLite store, and no studio media servers.",
   "Unauthenticated local actor strings (e.g. 'editor:lin', 'design-owner:sumeet'): cannot prove human identity or stop a local agent from passing another actor string (same limit as atelier-kmb9).",
-  "Single-process sequential execution: concurrent stale-write races across worktrees/HTTP clients and draft preservation are outside this in-memory API trial (exercised separately in atelier-ygil).",
+  "Single-process synchronous execution: operations and ItemHandle lifetimes are strictly synchronous (handles are revoked on every exit and Promise/thenable returns are refused); async workflows and concurrent stale-write races across worktrees/HTTP clients are outside this in-memory API trial (exercised separately in atelier-ygil).",
   "Runtime predicate text uses Function.prototype.toString.call on original functions plus explicit defineRule bound arguments; exact TypeScript file/line/column spans and automatic cross-file helper tracing were intentionally dropped, and native, bound, or proxied callables are marked unavailable.",
   "Discovery never invokes operation.run, so preconditions that live only on the underlying workflow transition or update rule surface under transitions/updates during inspection and on the operation outcome when executed.",
   "No production CLI, Desk UI integration, v3 record migration, or measurement of production maintenance cost.",

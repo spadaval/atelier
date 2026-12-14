@@ -197,21 +197,172 @@ describe("Kiln revision identity, fitness, and direct-write protection", () => {
     expect(fit.state).toBe("stale")
   })
 
-  test("direct transition cannot land a delivery with suitePassed=false or erase design judgments", () => {
+  test("direct transition cannot land a delivery with suitePassed=false, rewrite delivery workIds/title, or erase design judgments", () => {
     const app = createProject({ workflows: kilnProject.workflows })
     app.create("delivery", "del-1", {
       title: "Shared pipeline",
-      workIds: [],
+      workIds: ["c-1"],
       suitePassed: false,
       landedRevision: null,
     })
+    const before = app.get("del-1")
+
     const badLand = app.transition("del-1", kilnProject.workflows.delivery.states.landed, "shipwright:ada", {
       suitePassed: false,
       landedRevision: "rev-1",
     })
     expect(badLand.ok).toBe(false)
     expect(badLand.failedConditions[0]?.kind).toBe("invariant")
-    expect(app.get("del-1")?.status).toBe("open")
+    expect(app.get("del-1")).toEqual(before)
+
+    // Direct caller cannot rewrite workIds during land to unlink gated code items.
+    const tamperWorkIds = app.transition(
+      "del-1",
+      kilnProject.workflows.delivery.states.landed,
+      "shipwright:ada",
+      {
+        suitePassed: true,
+        landedRevision: "rev-1",
+        workIds: [],
+      },
+    )
+    expect(tamperWorkIds.ok).toBe(false)
+    expect(tamperWorkIds.failedConditions[0]?.kind).toBe("write_check")
+    expect(app.get("del-1")).toEqual(before)
+
+    // Direct caller cannot alter title during land either.
+    const tamperTitle = app.transition(
+      "del-1",
+      kilnProject.workflows.delivery.states.landed,
+      "shipwright:ada",
+      {
+        suitePassed: true,
+        landedRevision: "rev-1",
+        title: "Tampered delivery",
+      },
+    )
+    expect(tamperTitle.ok).toBe(false)
+    expect(tamperTitle.failedConditions[0]?.kind).toBe("write_check")
+    expect(app.get("del-1")).toEqual(before)
+
+    // Valid direct land touching only suitePassed + landedRevision succeeds and preserves workIds.
+    const landed = app.transition(
+      "del-1",
+      kilnProject.workflows.delivery.states.landed,
+      "shipwright:ada",
+      {
+        suitePassed: true,
+        landedRevision: "rev-1",
+      },
+    )
+    expect(landed.ok).toBe(true)
+    expect(landed.toStatus).toBe("landed")
+    expect(app.read(kilnProject.workflows.delivery, "del-1")!.data.workIds).toEqual(["c-1"])
+    expect(app.read(kilnProject.workflows.delivery, "del-1")!.data.title).toBe("Shared pipeline")
+  })
+
+  test("Kiln reopen edges from building, in_review, and approved reject tampering with links, assignment, review evidence, or checks", () => {
+    const app = createProject(kilnProject)
+    const { code } = kilnProject.workflows
+    const readyParent = {
+      title: "Parent epic",
+      parentId: null,
+      blockedBy: [] as string[],
+      implementer: "agent:lead",
+      reviewer: "reviewer:ada",
+      reviewNote: "Looks good",
+      checks: [{ name: "ci", passed: true }],
+      outcome: null,
+    }
+    app.create("code", "parent", readyParent, "approved")
+    app.create(
+      "code",
+      "blocker-done",
+      { ...readyParent, title: "Done blocker", outcome: "finished" },
+      "done",
+    )
+
+    const sourceStates = ["building", "in_review", "approved"] as const
+    const childIds = sourceStates.map((st) => `child-${st}`)
+    app.create(
+      "delivery",
+      "del-landed",
+      {
+        title: "Landed integration delivery",
+        workIds: childIds,
+        suitePassed: true,
+        landedRevision: "rev-42",
+      },
+      "landed",
+    )
+
+    for (const sourceState of sourceStates) {
+      const childId = `child-${sourceState}`
+      app.create(
+        "code",
+        childId,
+        {
+          title: `Child in ${sourceState}`,
+          parentId: "parent",
+          blockedBy: ["blocker-done"],
+          implementer: "agent:dev",
+          reviewer: sourceState === "approved" ? "reviewer:ada" : null,
+          reviewNote: sourceState === "approved" ? "Reviewed" : null,
+          checks: [{ name: "ci", passed: false }],
+          outcome: null,
+        },
+        sourceState,
+      )
+    }
+
+    // Parent cannot complete while children remain unfinished.
+    const parentBlocked = app.transition("parent", code.states.done, "agent:lead", {
+      outcome: "premature",
+    })
+    expect(parentBlocked.ok).toBe(false)
+    expect(parentBlocked.dependencies?.unfinished).toEqual([...childIds].sort())
+
+    // For every reopen source state, tampering with any field besides `outcome` must refuse atomically.
+    const tamperPatches: readonly Readonly<Record<string, unknown>>[] = [
+      { outcome: "Partial", parentId: null },
+      { outcome: "Partial", blockedBy: [] },
+      { outcome: "Partial", implementer: "agent:other" },
+      { outcome: "Partial", reviewer: "reviewer:spoof", reviewNote: "Forged" },
+      { outcome: "Partial", checks: [{ name: "ci", passed: true }] },
+      { outcome: "Partial", title: "Renamed" },
+      { outcome: null },
+    ]
+
+    for (const sourceState of sourceStates) {
+      const childId = `child-${sourceState}`
+      const snapBefore = app.get(childId)
+      for (const patch of tamperPatches) {
+        const res = app.transition(childId, code.states.open, "agent:dev", patch)
+        expect(res.ok).toBe(false)
+        expect(res.failedConditions[0]?.kind).toBe("write_check")
+        expect(app.get(childId)).toEqual(snapBefore)
+      }
+
+      // Normal partial-progress reopen touching only `outcome` succeeds and preserves all other fields.
+      const okReopen = app.transition(childId, code.states.open, "agent:dev", {
+        outcome: `Partial from ${sourceState}`,
+      })
+      expect(okReopen.ok).toBe(true)
+      expect(okReopen.toStatus).toBe("open")
+      const after = app.read(code, childId)!
+      expect(after.data.outcome).toBe(`Partial from ${sourceState}`)
+      expect(after.data.parentId).toBe("parent")
+      expect(after.data.blockedBy).toEqual(["blocker-done"])
+      expect(after.data.implementer).toBe("agent:dev")
+      expect(after.data.checks).toEqual([{ name: "ci", passed: false }])
+    }
+
+    // Parent is STILL blocked because all three reopened children preserved their parentId link.
+    const stillBlocked = app.transition("parent", code.states.done, "agent:lead", {
+      outcome: "still-premature",
+    })
+    expect(stillBlocked.ok).toBe(false)
+    expect(stillBlocked.dependencies?.unfinished).toEqual([...childIds].sort())
   })
 })
 

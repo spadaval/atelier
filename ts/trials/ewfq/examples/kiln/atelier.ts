@@ -6,6 +6,7 @@ import { type CodeData, engineering, engineeringOperations } from "../../enginee
 import {
   defineModel,
   NonBlankString,
+  onlyChanges,
   operation,
   type Project,
   type ReadContext,
@@ -23,6 +24,7 @@ export const DeliveryData = S.Struct({
     description: "Revision identifier recorded when the delivery landed.",
   }),
 })
+type Delivery = typeof DeliveryData.Type
 
 const LandedDeliveryData = S.Struct({
   ...DeliveryData.fields,
@@ -60,6 +62,7 @@ export const delivery = deliveryModel.workflow({
       to: deliveryModel.states.landed,
       description: "Land the shared delivery once its integration suite passes.",
       by: deliveryModel.roles.shipwright,
+      check: onlyChanges<Delivery>("suitePassed", "landedRevision"),
     },
   ],
 })
@@ -91,6 +94,9 @@ const allLinkedDeliveriesLanded = ({ item, work }: ReadContext<CodeData, string>
 const recordedPartialOutcome = ({ next }: { readonly next: { readonly data: CodeData } }): boolean =>
   next.data.outcome !== null
 
+const reopenRequires = [hasLinkedDelivery, allLinkedDeliveriesLanded] as const
+const reopenChecks = [onlyChanges<CodeData>("outcome"), recordedPartialOutcome] as const
+
 const { open, building, in_review, approved, done } = engineering.states
 const { agent } = engineering.roles
 
@@ -109,24 +115,24 @@ export const code = extendWorkflow(engineering, {
       to: states.open,
       description: "Return building work to open after recording partial progress on a landed delivery.",
       by: agent,
-      requires: [hasLinkedDelivery, allLinkedDeliveriesLanded],
-      check: recordedPartialOutcome,
+      requires: reopenRequires,
+      check: reopenChecks,
     },
     {
       from: states.in_review,
       to: states.open,
       description: "Return in-review work to open after recording partial progress on a landed delivery.",
       by: agent,
-      requires: [hasLinkedDelivery, allLinkedDeliveriesLanded],
-      check: recordedPartialOutcome,
+      requires: reopenRequires,
+      check: reopenChecks,
     },
     {
       from: states.approved,
       to: states.open,
       description: "Return approved work to open after recording partial progress on a landed delivery.",
       by: agent,
-      requires: [hasLinkedDelivery, allLinkedDeliveriesLanded],
-      check: recordedPartialOutcome,
+      requires: reopenRequires,
+      check: reopenChecks,
     },
   ],
 })

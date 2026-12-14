@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { Schema as S } from "effect"
+import { Schema as S, SchemaGetter } from "effect"
 import { extendWorkflow } from "./compose.ts"
 import {
   CodeData,
@@ -98,6 +98,9 @@ const WF_IMPORT = join(import.meta.dir, "workflow.ts")
 const COMPOSE_IMPORT = join(import.meta.dir, "compose.ts")
 const ENG_IMPORT = join(import.meta.dir, "engineering.ts")
 const JOURNAL_IMPORT = join(import.meta.dir, "examples/journal/atelier.ts")
+const KILN_IMPORT = join(import.meta.dir, "examples/kiln/atelier.ts")
+const CONSTRUCTION_IMPORT = join(import.meta.dir, "examples/construction/atelier.ts")
+const FILM_IMPORT = join(import.meta.dir, "examples/film/atelier.ts")
 
 describe("atelier-yzrp baseline trial runner (7 scenarios, 101 attempts, 31 refusals)", () => {
   test("typechecks all five examples and passes all 101 operation attempts (31 refusals) across 7 scenarios", () => {
@@ -497,18 +500,363 @@ describe("state-scoped operations, alternative operation sets, and runtime safet
     // First write was rolled back so rejected invocation leaves item unchanged!
     expect(edgeApp.get("e-1")).toEqual(before)
   })
+
+  test("state schemas reject incompatible runtime definitions on creation, transition, and update without losing or altering base data", () => {
+    // Non-schema runtime definitions are rejected by defineModel / validateWorkflowDefinition.
+    expect(() =>
+      defineModel({
+        id: "bad-base",
+        description: "Invalid base schema",
+        schema: {} as any,
+        states: { open: { description: "Open" } },
+        roles: { owner: { description: "Owner" } },
+      }),
+    ).toThrow(/valid Effect Schema/i)
+
+    expect(() =>
+      defineModel({
+        id: "bad-state",
+        description: "Invalid state schema",
+        schema: S.Struct({ title: S.String, count: S.Number }),
+        states: {
+          open: { description: "Open", schema: { notASchema: true } as any },
+        },
+        roles: { owner: { description: "Owner" } },
+      }),
+    ).toThrow(/valid Effect Schema/i)
+
+    // Incompatible state schema dropping a required base field (`title`) supplied at runtime via `as any`.
+    const Base = S.Struct({
+      title: S.String,
+      count: S.Number,
+      note: S.optional(S.String),
+    })
+    const strippingModel = defineModel({
+      id: "stripping",
+      description: "Runtime incompatible state schemas.",
+      schema: Base,
+      states: {
+        draft: { description: "Draft state without refinement." },
+        ready: {
+          description: "Drops required title field.",
+          schema: S.Struct({ count: S.Number }) as any,
+        },
+        editing: {
+          description: "Drops optional note field.",
+          schema: S.Struct({ title: S.String, count: S.Number }) as any,
+        },
+        validRefined: {
+          description: "Valid refinement requiring integer count.",
+          schema: S.Struct({
+            title: NonBlankString,
+            count: S.Int,
+            note: S.optional(S.String),
+          }),
+        },
+      },
+      roles: { owner: { description: "Owner" } },
+    })
+    const strippingWf = strippingModel.workflow({
+      initial: strippingModel.states.draft,
+      updates: [
+        { state: strippingModel.states.editing, by: strippingModel.roles.owner },
+        { state: strippingModel.states.validRefined, by: strippingModel.roles.owner },
+      ],
+      transitions: [
+        { from: strippingModel.states.draft, to: strippingModel.states.ready, by: strippingModel.roles.owner },
+        {
+          from: strippingModel.states.draft,
+          to: strippingModel.states.validRefined,
+          by: strippingModel.roles.owner,
+        },
+      ],
+    })
+    const app = createProject({ workflows: { item: strippingWf } })
+
+    // 1. Creation into `ready` refuses because `ready`'s schema drops required `title`.
+    expect(() => app.create("item", "bad-create", { title: "Keep me", count: 1 }, "ready")).toThrow(
+      /not a refinement|dropped base field/i,
+    )
+    expect(app.get("bad-create")).toBeUndefined()
+
+    // 2. Patchless transition `draft -> ready` refuses with `state_schema` and preserves `title`.
+    app.create("item", "x", { title: "Keep me", count: 1 })
+    const beforeTrans = app.get("x")
+    const badTrans = app.transition("x", strippingWf.states.ready, "owner:a")
+    expect(badTrans.ok).toBe(false)
+    expect(badTrans.failedConditions[0]?.kind).toBe("state_schema")
+    expect(badTrans.failedConditions[0]?.schemaIssues?.[0]).toMatch(/dropped base field.*title/i)
+    expect(app.get("x")).toEqual(beforeTrans)
+    expect(app.read(strippingWf, "x")!.data.title).toBe("Keep me")
+
+    // 3. In-state update in `editing` refuses when state schema would drop optional `note`.
+    app.create("item", "u", { title: "Keep me", count: 1 }, "editing")
+    const beforeUpdate = app.get("u")
+    const badUpdate = app.update("u", "owner:a", { note: "Must not vanish" })
+    expect(badUpdate.ok).toBe(false)
+    expect(badUpdate.failedConditions[0]?.kind).toBe("state_schema")
+    expect(badUpdate.failedConditions[0]?.schemaIssues?.[0]).toMatch(/dropped base field.*note/i)
+    expect(app.get("u")).toEqual(beforeUpdate)
+
+    // 4. Valid refinement still works on create, transition, and update without losing fields.
+    const okTrans = app.transition("x", strippingWf.states.validRefined, "owner:a")
+    expect(okTrans.ok).toBe(true)
+    expect(app.read(strippingWf, "x")!.data).toEqual({ title: "Keep me", count: 1 })
+    const badInt = app.update("x", "owner:a", { count: 1.5 })
+    expect(badInt.ok).toBe(false)
+    expect(badInt.failedConditions[0]?.kind).toBe("state_schema")
+    expect(app.update("x", "owner:a", { count: 2, note: "Kept" }).ok).toBe(true)
+    expect(app.read(strippingWf, "x")!.data).toEqual({ title: "Keep me", count: 2, note: "Kept" })
+
+    // 5. Transforming state schema that alters a base value is rejected on create, transition, and update.
+    const MutatingCount = S.Number.pipe(
+      S.decodeTo(S.Number, {
+        decode: SchemaGetter.transform((n) => (n > 1 ? n + 1 : n)),
+        encode: SchemaGetter.transform((n) => (n > 2 ? n - 1 : n)),
+      }),
+    )
+    const mutatingModel = defineModel({
+      id: "mutating",
+      description: "State schema that alters base values.",
+      schema: S.Struct({ title: S.String, count: S.Number }),
+      states: {
+        draft: { description: "Draft" },
+        mutated: {
+          description: "Alters count > 1 during decode.",
+          schema: S.Struct({ title: S.String, count: MutatingCount }),
+        },
+      },
+      roles: { owner: { description: "Owner" } },
+    })
+    const mutatingWf = mutatingModel.workflow({
+      initial: mutatingModel.states.draft,
+      updates: [{ state: mutatingModel.states.mutated, by: mutatingModel.roles.owner }],
+      transitions: [
+        { from: mutatingModel.states.draft, to: mutatingModel.states.mutated, by: mutatingModel.roles.owner },
+      ],
+    })
+    const mutApp = createProject({ workflows: { item: mutatingWf } })
+    expect(() => mutApp.create("item", "m-0", { title: "Same", count: 2 }, "mutated")).toThrow(
+      /altered base field.*count/i,
+    )
+    mutApp.create("item", "m-1", { title: "Same", count: 2 })
+    const mutTrans = mutApp.transition("m-1", mutatingWf.states.mutated, "owner:a")
+    expect(mutTrans.ok).toBe(false)
+    expect(mutTrans.failedConditions[0]?.kind).toBe("state_schema")
+    expect(mutTrans.failedConditions[0]?.schemaIssues?.[0]).toMatch(/altered base field.*count/i)
+    expect(mutApp.read(mutatingWf, "m-1")!.data).toEqual({ title: "Same", count: 2 })
+
+    mutApp.create("item", "m-2", { title: "Same", count: 1 }, "mutated")
+    const mutUpd = mutApp.update("m-2", "owner:a", { count: 2 })
+    expect(mutUpd.ok).toBe(false)
+    expect(mutUpd.failedConditions[0]?.kind).toBe("state_schema")
+    expect(mutUpd.failedConditions[0]?.schemaIssues?.[0]).toMatch(/altered base field.*count/i)
+    expect(mutApp.read(mutatingWf, "m-2")!.data).toEqual({ title: "Same", count: 1 })
+  })
+
+  test("revokes item handles on every synchronous exit (thrown, deferred callback, no-write, normal, and async/thenable)", async () => {
+    const baseCode = {
+      title: "Handle revocation check",
+      parentId: null,
+      blockedBy: [] as string[],
+      implementer: "agent:dev",
+      reviewer: null,
+      reviewNote: null,
+      checks: [] as { name: string; passed: boolean }[],
+      outcome: null,
+    }
+
+    let deferredError: unknown = null
+    const throwWithMicrotask = operation({
+      description: "Schedules a microtask write on the handle then throws.",
+      state: engineering.states.building,
+      by: engineering.roles.agent,
+      run: ({ item }) => {
+        queueMicrotask(() => {
+          try {
+            item.update({ checks: [{ name: "late", passed: true }] })
+          } catch (err) {
+            deferredError = err
+          }
+        })
+        throw new Error("refuse")
+      },
+    })
+
+    let retainedNoWrite: { update: (p: any) => any; transition: (to: any, p?: any) => any } | null = null
+    const captureNoWrite = operation({
+      description: "Captures handle and returns without writing.",
+      state: engineering.states.building,
+      by: engineering.roles.agent,
+      run: ({ item }) => {
+        retainedNoWrite = item
+      },
+    })
+
+    let retainedSuccess: { update: (p: any) => any; transition: (to: any, p?: any) => any } | null = null
+    const captureSuccess = operation({
+      description: "Captures handle and performs a valid update.",
+      state: engineering.states.building,
+      by: engineering.roles.agent,
+      run: ({ item }) => {
+        retainedSuccess = item
+        return item.update({ checks: [{ name: "sync", passed: true }] })
+      },
+    })
+
+    let asyncLateError: unknown = null
+    const asyncOp = operation({
+      description: "Invalid async operation that writes before and after await.",
+      state: engineering.states.building,
+      by: engineering.roles.agent,
+      run: (async ({ item }: any) => {
+        item.update({ checks: [{ name: "pre-await", passed: true }] })
+        await Promise.resolve()
+        try {
+          item.update({ checks: [{ name: "post-await", passed: true }] })
+        } catch (err) {
+          asyncLateError = err
+        }
+      }) as any,
+    })
+
+    const app = createProject({
+      workflows: { code: engineering },
+      operations: { throwWithMicrotask, captureNoWrite, captureSuccess, asyncOp },
+    })
+    app.create("code", "c-1", baseCode, "building")
+
+    // 1. Thrown operation with queued microtask cannot mutate item later.
+    const thrownRes = app.run("c-1", "throwWithMicrotask", "agent:dev")
+    expect(thrownRes.ok).toBe(false)
+    expect(thrownRes.failedConditions[0]?.kind).toBe("operation_error")
+    expect(app.read(CodeData, "c-1")!.data.checks).toEqual([])
+    expect(app.log).toHaveLength(1)
+
+    await Promise.resolve()
+    expect(deferredError).toBeInstanceOf(Error)
+    expect((deferredError as Error).message).toMatch(/revoked/i)
+    expect(app.read(CodeData, "c-1")!.data.checks).toEqual([])
+    expect(app.log).toHaveLength(1)
+
+    // 2. Normal no-write return revokes both update and transition on retained handle.
+    const noWriteRes = app.run("c-1", "captureNoWrite", "agent:dev")
+    expect(noWriteRes.ok).toBe(false)
+    expect(noWriteRes.failedConditions[0]?.kind).toBe("no_write")
+    expect(retainedNoWrite).not.toBeNull()
+    expect(() => retainedNoWrite!.update({ checks: [{ name: "late", passed: true }] })).toThrow(
+      /revoked/i,
+    )
+    expect(() =>
+      retainedNoWrite!.transition(engineering.states.in_review, {
+        checks: [{ name: "late", passed: true }],
+      }),
+    ).toThrow(/revoked/i)
+    expect(app.read(CodeData, "c-1")!.data.checks).toEqual([])
+    expect(app.log).toHaveLength(2)
+
+    // 3. Async / Promise-returning operation rolls back pre-await write and revokes post-await handle.
+    const asyncRes = app.run("c-1", "asyncOp", "agent:dev")
+    expect(asyncRes.ok).toBe(false)
+    expect(asyncRes.failedConditions[0]?.kind).toBe("operation_error")
+    expect(asyncRes.failedConditions[0]?.error).toMatch(/synchronous/i)
+    expect(app.read(CodeData, "c-1")!.data.checks).toEqual([])
+    await Promise.resolve()
+    expect(asyncLateError).toBeInstanceOf(Error)
+    expect((asyncLateError as Error).message).toMatch(/revoked/i)
+    expect(app.read(CodeData, "c-1")!.data.checks).toEqual([])
+    expect(app.log).toHaveLength(3)
+
+    // 4. Retained handle after normal successful write is also revoked.
+    const okRes = app.run("c-1", "captureSuccess", "agent:dev")
+    expect(okRes.ok).toBe(true)
+    expect(app.read(CodeData, "c-1")!.data.checks).toEqual([{ name: "sync", passed: true }])
+    expect(() => retainedSuccess!.update({ checks: [] })).toThrow(/revoked/i)
+    expect(() => retainedSuccess!.transition(engineering.states.in_review)).toThrow(/revoked/i)
+    expect(app.read(CodeData, "c-1")!.data.checks).toEqual([{ name: "sync", passed: true }])
+    expect(app.log).toHaveLength(4)
+  })
+
+  test("derives operation outcome solely from this invocation's observed writes, never from a returned outcome", () => {
+    const baseCode = {
+      title: "Outcome derivation check",
+      parentId: null,
+      blockedBy: [] as string[],
+      implementer: null,
+      reviewer: null,
+      reviewNote: null,
+      checks: [] as { name: string; passed: boolean }[],
+      outcome: null,
+    }
+
+    const seedApp = createProject({ workflows: { code: engineering } })
+    seedApp.create("code", "source", { ...baseCode, title: "Source item" })
+    const cachedOutcome = seedApp.transition("source", engineering.states.building, "agent:dev", {
+      implementer: "agent:dev",
+    })
+    expect(cachedOutcome.ok).toBe(true)
+    expect(cachedOutcome.item?.id).toBe("source")
+
+    const returnCachedWithoutWriting = operation({
+      description: "Returns a cached WriteOutcome from another item without calling its handle.",
+      state: engineering.states.open,
+      by: engineering.roles.agent,
+      run: () => cachedOutcome,
+    })
+
+    const failWriteThenReturnCached = operation({
+      description: "Performs a failing write on its handle, then returns a cached passing outcome.",
+      state: engineering.states.open,
+      by: engineering.roles.agent,
+      run: ({ item }) => {
+        item.transition(engineering.states.building, { implementer: "agent:someone-else" })
+        return cachedOutcome
+      },
+    })
+
+    const app = createProject({
+      workflows: { code: engineering },
+      operations: { returnCachedWithoutWriting, failWriteThenReturnCached },
+    })
+    app.create("code", "target", { ...baseCode, title: "Target item" })
+
+    // Returning another item's passing outcome without writing refuses with `no_write` and target's own snapshot.
+    const spoofed = app.run("target", "returnCachedWithoutWriting", "agent:dev")
+    expect(spoofed.ok).toBe(false)
+    expect(spoofed.writeMode).toBeNull()
+    expect(spoofed.itemId).toBe("target")
+    expect(spoofed.fromStatus).toBe("open")
+    expect(spoofed.toStatus).toBe("open")
+    expect(spoofed.failedConditions[0]?.kind).toBe("no_write")
+    expect(spoofed.item?.id).toBe("target")
+    expect(spoofed.item?.status).toBe("open")
+    expect(app.get("target")?.status).toBe("open")
+
+    // Returning another item's passing outcome after a failed handle write reports the failed write, not the return value.
+    const failedThenCached = app.run("target", "failWriteThenReturnCached", "agent:dev")
+    expect(failedThenCached.ok).toBe(false)
+    expect(failedThenCached.writeMode).toBe("transition")
+    expect(failedThenCached.itemId).toBe("target")
+    expect(failedThenCached.toStatus).toBe("open")
+    expect(failedThenCached.failedConditions[0]?.kind).toBe("write_check")
+    expect(failedThenCached.item?.id).toBe("target")
+    expect(app.get("target")?.status).toBe("open")
+  })
 })
 
 describe("negative compile-time TypeScript checks", () => {
-  test("tsc rejects foreign states, mixed-workflow multi-state ops, foreign roles, foreign transitions, raw strings, invalid inputs, and unrefined data access", () => {
-    // Positive sanity control: state-specific refinement + multi-state narrowing compiles cleanly.
+  test("tsc checks state-specific refinements and rejects invalid state schemas, foreign states/roles, raw strings, invalid inputs, unrefined access, and async operations", () => {
+    // Positive sanity control: state-specific refinements across projects + multi-state narrowing compile cleanly.
     const positive = runTscOnSnippet(`
       import { Schema as S } from "effect"
-      import { operation } from ${JSON.stringify(WF_IMPORT)}
+      import { defineModel, operation } from ${JSON.stringify(WF_IMPORT)}
       import { engineering } from ${JSON.stringify(ENG_IMPORT)}
       import { manuscript } from ${JSON.stringify(JOURNAL_IMPORT)}
+      import { delivery } from ${JSON.stringify(KILN_IMPORT)}
+      import constructionProject from ${JSON.stringify(CONSTRUCTION_IMPORT)}
+      import { shot } from ${JSON.stringify(FILM_IMPORT)}
 
-      const refinedOp = operation({
+      const refinedBuildingOp = operation({
         description: "Uses refined non-null implementer in building",
         state: engineering.states.building,
         by: engineering.roles.agent,
@@ -522,20 +870,101 @@ describe("negative compile-time TypeScript checks", () => {
         },
       })
 
+      const refinedApprovedOp = operation({
+        description: "Uses refined non-null reviewer and reviewNote in approved",
+        state: engineering.states.approved,
+        by: engineering.roles.agent,
+        run: ({ item }) => {
+          const rev: string = item.data.reviewer
+          const note: string = item.data.reviewNote
+          void rev
+          void note
+          return item.transition(engineering.states.done)
+        },
+      })
+
+      const refinedEditorOp = operation({
+        description: "Uses refined non-empty responseLetters tuple in editor",
+        state: manuscript.states.editor,
+        by: manuscript.roles.editor,
+        run: ({ item }) => {
+          const firstLetter: string = item.data.responseLetters[0].letter
+          void firstLetter
+          return item.transition(manuscript.states.review)
+        },
+      })
+
+      const refinedClosedRfiOp = operation({
+        description: "Uses refined non-empty officialAnswers tuple in closed",
+        state: constructionProject.workflows.rfi.states.closed,
+        by: constructionProject.workflows.rfi.roles.manager,
+        run: ({ item }) => {
+          const firstCloser: string = item.data.officialAnswers[0].closedBy
+          void firstCloser
+          return item.transition(constructionProject.workflows.rfi.states.open)
+        },
+      })
+
+      const refinedLandedDeliveryOp = operation({
+        description: "Uses refined non-null landedRevision in landed",
+        state: delivery.states.landed,
+        by: delivery.roles.shipwright,
+        run: ({ item }) => {
+          const rev: string = item.data.landedRevision
+          void rev
+          return item.update({})
+        },
+      })
+
+      const refinedSelectedShotOp = operation({
+        description: "Uses refined non-null selection in selected",
+        state: shot.states.selected,
+        by: shot.roles.supervisor,
+        run: ({ item }) => {
+          const chosenTake: number = item.data.selection.takeNumber
+          void chosenTake
+          return item.update({})
+        },
+      })
+
       const multiOp = operation({
         description: "Narrows discriminated union across editor and review",
         states: [manuscript.states.editor, manuscript.states.review],
         by: manuscript.roles.editor,
         run: ({ item }) => {
           if (item.status === "editor") {
-            const firstLetter = item.data.responseLetters[0]
+            const firstLetter: string = item.data.responseLetters[0].letter
             void firstLetter
           }
           return item.transition(manuscript.states.accepted)
         },
       })
-      void refinedOp
-      void multiOp
+
+      // Valid custom state schema refinement compiles cleanly.
+      const validModel = defineModel({
+        id: "valid-refine",
+        description: "Valid refinement",
+        schema: S.Struct({ title: S.String, count: S.Number }),
+        states: {
+          draft: { description: "Draft" },
+          ready: {
+            description: "Ready",
+            schema: S.Struct({ title: S.String, count: S.Int }),
+          },
+        },
+        roles: { owner: { description: "Owner" } },
+      })
+
+      void [
+        refinedBuildingOp,
+        refinedApprovedOp,
+        refinedEditorOp,
+        refinedClosedRfiOp,
+        refinedLandedDeliveryOp,
+        refinedSelectedShotOp,
+        multiOp,
+        validModel,
+      ]
     `)
     expect(positive.ok).toBe(true)
 
@@ -635,6 +1064,94 @@ describe("negative compile-time TypeScript checks", () => {
       })
     `)
     expect(foreignExtend.ok).toBe(false)
+
+    // 8. State schema dropping a required base field (`title`) is rejected at compile time.
+    const droppingStateSchema = runTscOnSnippet(`
+      import { Schema as S } from "effect"
+      import { defineModel } from ${JSON.stringify(WF_IMPORT)}
+      defineModel({
+        id: "drop-field",
+        description: "Invalid state schema drops required base field",
+        schema: S.Struct({ title: S.String, count: S.Number }),
+        states: {
+          draft: { description: "Draft" },
+          ready: {
+            description: "Ready",
+            schema: S.Struct({ count: S.Number }),
+          },
+        },
+        roles: { owner: { description: "Owner" } },
+      })
+    `)
+    expect(droppingStateSchema.ok).toBe(false)
+
+    // 9. State schema widening a base field type is rejected at compile time.
+    const wideningStateSchema = runTscOnSnippet(`
+      import { Schema as S } from "effect"
+      import { defineModel } from ${JSON.stringify(WF_IMPORT)}
+      defineModel({
+        id: "widen-field",
+        description: "Invalid state schema widens title to string | null",
+        schema: S.Struct({ title: S.String, count: S.Number }),
+        states: {
+          ready: {
+            description: "Ready",
+            schema: S.Struct({ title: S.NullOr(S.String), count: S.Number }),
+          },
+        },
+        roles: { owner: { description: "Owner" } },
+      })
+    `)
+    expect(wideningStateSchema.ok).toBe(false)
+
+    // 10. State schema adding a field absent from the base schema is rejected at compile time.
+    const extraFieldStateSchema = runTscOnSnippet(`
+      import { Schema as S } from "effect"
+      import { defineModel } from ${JSON.stringify(WF_IMPORT)}
+      defineModel({
+        id: "extra-field",
+        description: "Invalid state schema adds extra field",
+        schema: S.Struct({ title: S.String, count: S.Number }),
+        states: {
+          ready: {
+            description: "Ready",
+            schema: S.Struct({ title: S.String, count: S.Number, extra: S.String }),
+          },
+        },
+        roles: { owner: { description: "Owner" } },
+      })
+    `)
+    expect(extraFieldStateSchema.ok).toBe(false)
+
+    // 11. Unrefined Journal `review` state cannot assume `responseLetters[0]` is defined.
+    const unrefinedJournal = runTscOnSnippet(`
+      import { operation } from ${JSON.stringify(WF_IMPORT)}
+      import { manuscript } from ${JSON.stringify(JOURNAL_IMPORT)}
+      operation({
+        description: "Cannot assume non-empty responseLetters in review",
+        state: manuscript.states.review,
+        run: ({ item }) => {
+          const letter: string = item.data.responseLetters[0].letter
+          void letter
+          return item.transition(manuscript.states.accepted)
+        },
+      })
+    `)
+    expect(unrefinedJournal.ok).toBe(false)
+
+    // 12. Async operation.run is rejected at compile time (operations are synchronous).
+    const asyncOperation = runTscOnSnippet(`
+      import { operation } from ${JSON.stringify(WF_IMPORT)}
+      import { engineering } from ${JSON.stringify(ENG_IMPORT)}
+      operation({
+        description: "Async operation not allowed",
+        state: engineering.states.open,
+        run: async ({ item, actor }) => {
+          return item.transition(engineering.states.building, { implementer: actor })
+        },
+      })
+    `)
+    expect(asyncOperation.ok).toBe(false)
   })
 })
 
