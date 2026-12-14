@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-yzrp
 title: Let five projects expose typed operations independently of their state machines
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A8d7cb3a7-1cda-4761-a95a-4b9dc5f03681%3Adelegate-task%3A8cf8a012-a9db-4055-a83e-d93599c8ad10
 ready: null
 trivial: null
 caused_by: null
