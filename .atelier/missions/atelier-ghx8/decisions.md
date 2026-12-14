@@ -1,10 +1,33 @@
-# Choices that determine how much Atelier needs to build
+# Project workflows and the authoring trial
 
-Sumeet set the product direction on 13 December 2026. The planner owns
-reversible trial decisions. Sumeet chooses the architecture after trying
-the examples. The prior independent design reviews inform these forks.
+Sumeet chose programmable TypeScript workflows. A journal editor can
+request another opinion on the same revision. A construction specialist
+can reply without advancing the request. The project defines these actions
+and decides who can take them. The fixed engineering trial helped identify
+which rules belong in the public engineering library.
 
-## Which lifecycle can a project define?
+## What a workflow describes
+
+A project maps each work item type to its own workflow. Its schema,
+statuses and transitions are ordinary JavaScript values that can include
+functions. Authors can write them directly, import a workflow or use a
+constructor. The runtime receives the same representation in each case.
+
+A transition can inspect other items and write its own. Multiple actions
+can run in order in one request. Each checks the state left by earlier
+actions. If a child stays blocked, its siblings can finish and the parent
+can say which child still needs work. Cyclic prerequisites are a reason to
+examine the rules. Reopening a closed request is an ordinary status change.
+
+## What Sumeet is evaluating at atelier-75lp
+
+Can a reader understand a whole workflow in one file, including its data,
+authority, rules and effects? Use that as a guide. Share code where it
+actually saves work. Count the code behind imports as well as the entry
+point. The [five projects](../../../ts/trials/ewfq/README.md) run in memory.
+Production delivery still requires Sumeet's explicit decision at atelier-75lp.
+
+## Earlier comparison
 
 Try the whole workflow in project TypeScript. Give the fixed engineering
 alternative the same facts and reusable tools. Earlier configurable stages

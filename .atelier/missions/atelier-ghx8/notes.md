@@ -2,28 +2,25 @@
 
 ## Current examples for atelier-75lp
 
-Start with the [five editable projects](../../../ts/trials/ewfq/README.md)
-merged in ec5907e62. Run them from the repository root.
+Start with the [five editable projects](../../../ts/trials/ewfq/README.md).
+Run them from the repository root.
 
 ```sh
 (cd ts && bun install --frozen-lockfile) && bun ts/trials/ewfq/run.ts
 ```
 
 Sumeet settled programmability. The design question is how a project
-expresses its policies and which guarantees the runtime supplies. Construction
-uses a roster and a list of required disciplines. Journal defines transitions
-directly. Kiln extends engineering. Film and localization import workflows.
-All produce ordinary objects. Each transition can read other items and
+expresses its policies and which guarantees the runtime supplies. Each workflow is an ordinary object. Each transition can read other items and
 change only its target. Ordered batches retain partial successes.
 
-The seven in-memory scenarios preserved the original 100 transition outcomes
+At ec5907e62, the seven in-memory scenarios preserved the original 100 transition outcomes
 and added a refusal for a false discipline claim. Both typechecks and 34 tests
 passed on master. The earlier experiments below cover Git and client behavior
 separately. Production work still awaits Sumeet’s explicit decision.
 
 ## Earlier comparison at atelier-75lp
 
-**Recommendation for Sumeet, pending his decision.** Let projects define
+**Original recommendation.** Let projects define
 actions and stages in TypeScript. Ship engineering as a public preset
 that works without a project file. Keep Git writes, revision selection,
 history and execution checks in the runtime. For Kiln, link to the ship
