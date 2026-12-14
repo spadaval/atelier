@@ -390,8 +390,8 @@ function getObjectPropertyLookup(obj: any, propName: string): ObjectPropertyLook
       continue
     }
     if (prop.name?.kind === SyntaxKind.ComputedPropertyName) {
-      const lit = tryReadStaticLiteral(prop.name.expression)
-      if (lit.ok && String(lit.value) === propName) {
+      const key = tryReadStaticPropertyKey(prop.name.expression)
+      if (key !== undefined && key === propName) {
         if (prop.kind === SyntaxKind.PropertyAssignment) {
           matched = prop.initializer
           overriddenReason = undefined
@@ -402,7 +402,7 @@ function getObjectPropertyLookup(obj: any, propName: string): ObjectPropertyLook
           matched = undefined
           overriddenReason = `Property "${propName}" is defined as an unsupported accessor.`
         }
-      } else if (!lit.ok) {
+      } else if (key === undefined) {
         overriddenReason =
           matched !== undefined
             ? `Property "${propName}" may be overridden by a subsequent computed property.`
@@ -502,25 +502,40 @@ function unwrapParensAndAssertions(node: any): any {
   return cur
 }
 
-function collectReturnedExpressions(fnNode: any): readonly any[] {
+type ReturnedExpressionsResult =
+  | { readonly ok: true; readonly expressions: readonly any[] }
+  | { readonly ok: false; readonly reason: string }
+
+function collectReturnedExpressions(fnNode: any): ReturnedExpressionsResult {
   const u = unwrapParensAndAssertions(fnNode)
-  if (!u || !u.body) return []
-  if (u.body.kind !== SyntaxKind.Block) return [u.body]
+  if (!u || !u.body) {
+    return { ok: false, reason: "Function has no analyzable body." }
+  }
+  if (u.body.kind !== SyntaxKind.Block) {
+    return { ok: true, expressions: [u.body] }
+  }
   const returned: any[] = []
+  let hasEmptyReturn = false
   function walk(node: any): void {
-    if (!node) return
+    if (!node || hasEmptyReturn) return
     if (
       node.kind === SyntaxKind.ArrowFunction ||
       node.kind === SyntaxKind.FunctionExpression ||
       node.kind === SyntaxKind.FunctionDeclaration ||
       node.kind === SyntaxKind.MethodDeclaration ||
       node.kind === SyntaxKind.GetAccessor ||
-      node.kind === SyntaxKind.SetAccessor
+      node.kind === SyntaxKind.SetAccessor ||
+      node.kind === SyntaxKind.ClassDeclaration ||
+      node.kind === SyntaxKind.ClassExpression
     ) {
       return
     }
     if (node.kind === SyntaxKind.ReturnStatement) {
-      if (node.expression) returned.push(node.expression)
+      if (node.expression) {
+        returned.push(node.expression)
+      } else {
+        hasEmptyReturn = true
+      }
       return
     }
     node.forEachChild?.(walk)
@@ -528,7 +543,13 @@ function collectReturnedExpressions(fnNode: any): readonly any[] {
   for (const stmt of u.body.statements ?? []) {
     walk(stmt)
   }
-  return returned
+  if (hasEmptyReturn) {
+    return { ok: false, reason: "Rule factory contains an empty return statement." }
+  }
+  if (returned.length === 0) {
+    return { ok: false, reason: "Rule factory has no statically analyzable return expression." }
+  }
+  return { ok: true, expressions: returned }
 }
 
 function extractReturnedArray(fnNode: any): any | undefined {
@@ -543,9 +564,9 @@ function extractReturnedArray(fnNode: any): any | undefined {
     unwrapped.kind === SyntaxKind.ArrowFunction ||
     unwrapped.kind === SyntaxKind.FunctionExpression
   ) {
-    const returns = collectReturnedExpressions(unwrapped)
-    if (returns.length !== 1) return undefined
-    const ret = unwrapParensAndAssertions(returns[0])
+    const retRes = collectReturnedExpressions(unwrapped)
+    if (!retRes.ok || retRes.expressions.length !== 1) return undefined
+    const ret = unwrapParensAndAssertions(retRes.expressions[0])
     if (!ret) return undefined
     if (ret.kind === SyntaxKind.ArrayLiteralExpression) return ret
     if (ret.kind === SyntaxKind.CallExpression && ret.arguments?.length === 1) {
@@ -556,33 +577,6 @@ function extractReturnedArray(fnNode: any): any | undefined {
   return undefined
 }
 
-function isVariableReassigned(sf: SourceFile, decl: any): boolean {
-  if (decl?.kind !== SyntaxKind.VariableDeclaration || decl.name?.kind !== SyntaxKind.Identifier) {
-    return false
-  }
-  const list = decl.parent
-  if (list?.kind === SyntaxKind.VariableDeclarationList && ((list.flags ?? 0) & NodeFlags.Const) !== 0) {
-    return false
-  }
-  const targetName: string = decl.name.text
-  let reassigned = false
-  function walk(node: any): void {
-    if (reassigned || !node) return
-    if (
-      node.kind === SyntaxKind.BinaryExpression &&
-      node.operatorToken?.kind === SyntaxKind.EqualsToken &&
-      node.left?.kind === SyntaxKind.Identifier &&
-      node.left.text === targetName
-    ) {
-      reassigned = true
-      return
-    }
-    node.forEachChild?.(walk)
-  }
-  walk(sf)
-  return reassigned
-}
-
 function extractParameterNames(fnNode: any): readonly string[] {
   if (!fnNode?.parameters) return []
   return fnNode.parameters.map((p: any, idx: number) => {
@@ -591,30 +585,17 @@ function extractParameterNames(fnNode: any): readonly string[] {
   })
 }
 
-function tryReadStaticLiteral(node: any): { readonly ok: true; readonly value: unknown } | { readonly ok: false } {
+function tryReadStaticPropertyKey(node: any): string | undefined {
   const u = unwrapParensAndAssertions(node)
-  if (!u) return { ok: false }
-  if (u.kind === SyntaxKind.NumericLiteral) return { ok: true, value: Number(u.text) }
-  if (u.kind === SyntaxKind.StringLiteral || u.kind === SyntaxKind.NoSubstitutionTemplateLiteral) {
-    return { ok: true, value: u.text }
+  if (!u) return undefined
+  if (
+    u.kind === SyntaxKind.StringLiteral ||
+    u.kind === SyntaxKind.NoSubstitutionTemplateLiteral ||
+    u.kind === SyntaxKind.NumericLiteral
+  ) {
+    return u.text
   }
-  if (u.kind === SyntaxKind.TrueKeyword) return { ok: true, value: true }
-  if (u.kind === SyntaxKind.FalseKeyword) return { ok: true, value: false }
-  if (u.kind === SyntaxKind.NullKeyword) return { ok: true, value: null }
-  if (u.kind === SyntaxKind.PrefixUnaryExpression && u.operator === SyntaxKind.MinusToken) {
-    const inner = tryReadStaticLiteral(u.operand)
-    if (inner.ok && typeof inner.value === "number") return { ok: true, value: -inner.value }
-  }
-  if (u.kind === SyntaxKind.ArrayLiteralExpression) {
-    const out: unknown[] = []
-    for (const el of u.elements ?? []) {
-      const parsed = tryReadStaticLiteral(el)
-      if (!parsed.ok) return { ok: false }
-      out.push(parsed.value)
-    }
-    return { ok: true, value: out }
-  }
-  return { ok: false }
+  return undefined
 }
 
 function findLocalBindingNames(root: Node): Set<string> {
@@ -711,6 +692,25 @@ function getDeclarationName(decl: any, fallback: string): string {
 // TypeScript 7 Async Source Resolver
 // ---------------------------------------------------------------------------
 
+interface ResolvedDecl {
+  readonly name: string
+  readonly decl: any
+  readonly sf: SourceFile
+  readonly loaded: LoadedFile
+}
+
+interface ProvenFunction {
+  readonly kind: "inline" | "declaration"
+  readonly fnNode: any
+  readonly fnLoaded: LoadedFile
+  readonly entryDecl?: ResolvedDecl
+  readonly targetDecl?: ResolvedDecl
+}
+
+type FunctionProof =
+  | { readonly ok: true; readonly fn: ProvenFunction }
+  | { readonly ok: false; readonly reason: string }
+
 interface LoadedFile {
   readonly project: TsProject
   readonly program: Program
@@ -803,27 +803,35 @@ export class TypeScriptSourceResolver {
   private async resolveSymbol(
     checker: Checker,
     rawSym: TsSymbol | undefined,
-  ): Promise<{
-    readonly name: string
-    readonly decl: any
-    readonly sf: SourceFile
-    readonly loaded: LoadedFile
-  } | null> {
+  ): Promise<ResolvedDecl | null> {
     let sym = rawSym
     if (!sym) return null
     if ((sym.flags & SymbolFlags.Alias) !== 0) {
       const aliased = await checker.getAliasedSymbol(sym)
       if (aliased && !(await checker.isUnknownSymbol(aliased))) sym = aliased
     }
-    const declHandle = sym.declarations?.[0]
-    if (!declHandle) return null
-    const decl = await declHandle.resolve()
-    if (!decl) return null
-    const declLoaded = await this.loadFile(declHandle.path)
+    const handles = sym.declarations ?? []
+    if (handles.length === 0) return null
+    const valueDecls: { readonly decl: any; readonly path: string }[] = []
+    for (const handle of handles) {
+      const decl: any = await handle.resolve()
+      if (!decl) continue
+      if (
+        decl.kind === SyntaxKind.TypeAliasDeclaration ||
+        decl.kind === SyntaxKind.InterfaceDeclaration ||
+        (decl.kind === SyntaxKind.FunctionDeclaration && !decl.body)
+      ) {
+        continue
+      }
+      valueDecls.push({ decl, path: handle.path })
+    }
+    if (valueDecls.length !== 1) return null
+    const chosen = valueDecls[0]!
+    const declLoaded = await this.loadFile(chosen.path)
     if (!declLoaded) return null
     return {
-      name: getDeclarationName(decl, sym.name),
-      decl,
+      name: getDeclarationName(chosen.decl, sym.name),
+      decl: chosen.decl,
       sf: declLoaded.sourceFile,
       loaded: declLoaded,
     }
@@ -832,12 +840,7 @@ export class TypeScriptSourceResolver {
   private async resolveDeclSymbol(
     checker: Checker,
     ident: any,
-  ): Promise<{
-    readonly name: string
-    readonly decl: any
-    readonly sf: SourceFile
-    readonly loaded: LoadedFile
-  } | null> {
+  ): Promise<ResolvedDecl | null> {
     const rawSym =
       ident?.parent?.kind === SyntaxKind.ShorthandPropertyAssignment && ident.parent.name === ident
         ? await checker.getShorthandAssignmentValueSymbol(ident.parent)
@@ -845,348 +848,193 @@ export class TypeScriptSourceResolver {
     return this.resolveSymbol(checker, rawSym)
   }
 
-  private async isFunctionConstructorRef(
-    loaded: LoadedFile,
-    node: any,
-    visited: Set<string>,
-    depth: number,
-  ): Promise<boolean> {
-    if (depth > 16) return false
-    const u = unwrapParensAndAssertions(node)
-    if (!u) return false
-    if (u.kind === SyntaxKind.Identifier) {
-      if (u.text === "Function" || u.text === "eval") return true
-      const resolved = await this.resolveDeclSymbol(loaded.checker, u)
-      if (!resolved) return false
-      const key = `fnref:${resolved.sf.fileName}:${resolved.decl.getStart(resolved.sf)}`
-      if (visited.has(key)) return false
-      visited.add(key)
-      if (resolved.decl.kind === SyntaxKind.VariableDeclaration && resolved.decl.initializer) {
-        return this.isFunctionConstructorRef(resolved.loaded, resolved.decl.initializer, visited, depth + 1)
+  private async isModuleNamespaceExpr(loaded: LoadedFile, expr: any): Promise<boolean> {
+    const u = unwrapParensAndAssertions(expr)
+    if (!u || u.kind !== SyntaxKind.Identifier) return false
+    const rawSym = await loaded.checker.getSymbolAtLocation(u)
+    if (!rawSym) return false
+    for (const handle of rawSym.declarations ?? []) {
+      const decl = await handle.resolve()
+      if (
+        decl?.kind === SyntaxKind.NamespaceImport ||
+        decl?.kind === SyntaxKind.NamespaceExport
+      ) {
+        return true
       }
-      if (resolved.decl.kind === SyntaxKind.ExportAssignment && resolved.decl.expression) {
-        return this.isFunctionConstructorRef(resolved.loaded, resolved.decl.expression, visited, depth + 1)
-      }
-      if (resolved.decl.kind === SyntaxKind.PropertyAssignment && resolved.decl.initializer) {
-        return this.isFunctionConstructorRef(resolved.loaded, resolved.decl.initializer, visited, depth + 1)
-      }
-      return false
     }
-    if (u.kind === SyntaxKind.PropertyAccessExpression) {
-      const propName = u.name?.text
-      if (propName === "Function" || propName === "eval" || propName === "constructor") return true
-      if (propName === "call" || propName === "apply" || propName === "bind") {
-        return this.isFunctionConstructorRef(loaded, u.expression, visited, depth + 1)
+    if ((rawSym.flags & SymbolFlags.Alias) !== 0) {
+      const aliased = await loaded.checker.getAliasedSymbol(rawSym)
+      if (aliased && !(await loaded.checker.isUnknownSymbol(aliased))) {
+        return (aliased.flags & SymbolFlags.ValueModule) !== 0
       }
-      const resolved = await this.resolveDeclSymbol(loaded.checker, u.name)
-      if (!resolved) return false
-      const key = `fnref:${resolved.sf.fileName}:${resolved.decl.getStart(resolved.sf)}`
-      if (visited.has(key)) return false
-      visited.add(key)
-      if (resolved.decl.kind === SyntaxKind.VariableDeclaration && resolved.decl.initializer) {
-        return this.isFunctionConstructorRef(resolved.loaded, resolved.decl.initializer, visited, depth + 1)
-      }
-      if (resolved.decl.kind === SyntaxKind.PropertyAssignment && resolved.decl.initializer) {
-        return this.isFunctionConstructorRef(resolved.loaded, resolved.decl.initializer, visited, depth + 1)
-      }
-      return false
     }
     return false
   }
 
-  private async resolveFactoryFunctionNode(
-    loaded: LoadedFile,
-    expr: any,
+  private async proveDeclaration(
+    program: Program,
+    resolved: ResolvedDecl,
     visited: Set<string>,
     depth: number,
-  ): Promise<{ readonly fnNode: any; readonly loaded: LoadedFile } | null> {
-    if (depth > 16) return null
-    const u = unwrapParensAndAssertions(expr)
-    if (!u) return null
-    if (
-      u.kind === SyntaxKind.ArrowFunction ||
-      u.kind === SyntaxKind.FunctionExpression ||
-      u.kind === SyntaxKind.FunctionDeclaration ||
-      u.kind === SyntaxKind.MethodDeclaration
-    ) {
-      return { fnNode: u, loaded }
+  ): Promise<FunctionProof> {
+    if (depth > 16) {
+      return { ok: false, reason: "Predicate binding chain exceeded static resolution depth limit." }
     }
-    if (
-      u.kind === SyntaxKind.CallExpression &&
-      u.expression?.kind === SyntaxKind.Identifier &&
-      u.expression.text === "defineRule" &&
-      u.arguments?.[0]
-    ) {
-      return this.resolveFactoryFunctionNode(loaded, u.arguments[0], visited, depth + 1)
-    }
-    if (u.kind === SyntaxKind.Identifier || u.kind === SyntaxKind.PropertyAccessExpression) {
-      const target = u.kind === SyntaxKind.Identifier ? u : u.name
-      const resolved = await this.resolveDeclSymbol(loaded.checker, target)
-      if (!resolved) return null
-      const key = `factory:${resolved.sf.fileName}:${resolved.decl.getStart(resolved.sf)}`
-      if (visited.has(key)) return null
-      visited.add(key)
-      if (
-        resolved.decl.kind === SyntaxKind.FunctionDeclaration ||
-        resolved.decl.kind === SyntaxKind.MethodDeclaration
-      ) {
-        return { fnNode: resolved.decl, loaded: resolved.loaded }
-      }
-      if (resolved.decl.kind === SyntaxKind.VariableDeclaration && resolved.decl.initializer) {
-        return this.resolveFactoryFunctionNode(resolved.loaded, resolved.decl.initializer, visited, depth + 1)
-      }
-      if (resolved.decl.kind === SyntaxKind.ExportAssignment && resolved.decl.expression) {
-        return this.resolveFactoryFunctionNode(resolved.loaded, resolved.decl.expression, visited, depth + 1)
-      }
-      if (resolved.decl.kind === SyntaxKind.PropertyAssignment && resolved.decl.initializer) {
-        return this.resolveFactoryFunctionNode(resolved.loaded, resolved.decl.initializer, visited, depth + 1)
+    if (!(await this.isUserHelperFile(program, resolved.sf))) {
+      return {
+        ok: false,
+        reason: `Declaration "${resolved.name}" is outside readable project TypeScript sources.`,
       }
     }
-    return null
-  }
-
-  private async resolveStaticContainerExpr(
-    loaded: LoadedFile,
-    expr: any,
-    visited: Set<string>,
-    depth: number,
-  ): Promise<{ readonly node: any; readonly loaded: LoadedFile } | null> {
-    if (depth > 8) return null
-    const u = unwrapParensAndAssertions(expr)
-    if (!u) return null
-    if (
-      u.kind === SyntaxKind.ObjectLiteralExpression ||
-      u.kind === SyntaxKind.ArrayLiteralExpression
-    ) {
-      return { node: u, loaded }
-    }
-    if (u.kind === SyntaxKind.Identifier || u.kind === SyntaxKind.PropertyAccessExpression) {
-      const target = u.kind === SyntaxKind.Identifier ? u : u.name
-      const resolved = await this.resolveDeclSymbol(loaded.checker, target)
-      if (!resolved) return null
-      const key = `container:${resolved.sf.fileName}:${resolved.decl.getStart(resolved.sf)}`
-      if (visited.has(key)) return null
-      visited.add(key)
-      if (resolved.decl.kind === SyntaxKind.VariableDeclaration && resolved.decl.initializer) {
-        return this.resolveStaticContainerExpr(resolved.loaded, resolved.decl.initializer, visited, depth + 1)
-      }
-      if (resolved.decl.kind === SyntaxKind.ExportAssignment && resolved.decl.expression) {
-        return this.resolveStaticContainerExpr(resolved.loaded, resolved.decl.expression, visited, depth + 1)
-      }
-      if (resolved.decl.kind === SyntaxKind.PropertyAssignment && resolved.decl.initializer) {
-        return this.resolveStaticContainerExpr(resolved.loaded, resolved.decl.initializer, visited, depth + 1)
-      }
-    }
-    return null
-  }
-
-  private async findUnsupportedDeclarationReason(
-    resolved: {
-      readonly name: string
-      readonly decl: any
-      readonly sf: SourceFile
-      readonly loaded: LoadedFile
-    },
-    visited: Set<string>,
-    depth: number,
-  ): Promise<string | null> {
-    if (depth > 16) return null
     const key = `decl:${resolved.sf.fileName}:${resolved.decl.getStart(resolved.sf)}`
-    if (visited.has(key)) return null
+    if (visited.has(key)) {
+      return {
+        ok: false,
+        reason: `Cyclic binding "${resolved.name}" cannot be statically resolved.`,
+      }
+    }
     visited.add(key)
 
     const { decl, loaded } = resolved
-    if (
-      decl.kind === SyntaxKind.FunctionDeclaration ||
-      decl.kind === SyntaxKind.MethodDeclaration
-    ) {
-      return null
+    if (decl.kind === SyntaxKind.FunctionDeclaration) {
+      if (!decl.body) {
+        return { ok: false, reason: `Function "${resolved.name}" has no implementation body.` }
+      }
+      return {
+        ok: true,
+        fn: {
+          kind: "declaration",
+          fnNode: decl,
+          fnLoaded: loaded,
+          entryDecl: resolved,
+          targetDecl: resolved,
+        },
+      }
     }
-    if (decl.kind === SyntaxKind.Parameter) {
-      return `Predicate "${resolved.name}" comes from a function parameter without static source or defineRule provenance.`
-    }
+
     if (decl.kind === SyntaxKind.VariableDeclaration) {
-      if (!decl.initializer) {
-        return `Variable "${resolved.name}" has no static initializer expression.`
+      const list = decl.parent
+      const isConst =
+        list?.kind === SyntaxKind.VariableDeclarationList &&
+        ((list.flags ?? 0) & NodeFlags.Const) !== 0
+      if (!isConst) {
+        return {
+          ok: false,
+          reason: `Variable "${resolved.name}" is not a const binding, so its predicate source cannot be statically guaranteed.`,
+        }
       }
-      if (isVariableReassigned(resolved.sf, decl)) {
-        return `Variable "${resolved.name}" is mutable and reassigned, so its predicate source cannot be statically guaranteed.`
+      if (decl.name?.kind !== SyntaxKind.Identifier || !decl.initializer) {
+        return {
+          ok: false,
+          reason: `Variable "${resolved.name}" has no direct static initializer expression.`,
+        }
       }
-      return this.findUnsupportedPredicateReason(loaded, decl.initializer, visited, depth + 1)
+      const inner = await this.proveFunctionExpression(loaded, decl.initializer, visited, depth + 1)
+      if (!inner.ok) return inner
+      return {
+        ok: true,
+        fn: {
+          kind: "declaration",
+          fnNode: inner.fn.fnNode,
+          fnLoaded: inner.fn.fnLoaded,
+          entryDecl: resolved,
+          targetDecl: inner.fn.targetDecl ?? resolved,
+        },
+      }
     }
+
     if (decl.kind === SyntaxKind.ExportAssignment) {
-      if (!decl.expression) return null
-      return this.findUnsupportedPredicateReason(loaded, decl.expression, visited, depth + 1)
-    }
-    if (decl.kind === SyntaxKind.PropertyAssignment) {
-      if (!decl.initializer) return null
-      return this.findUnsupportedPredicateReason(loaded, decl.initializer, visited, depth + 1)
-    }
-    if (decl.kind === SyntaxKind.ShorthandPropertyAssignment) {
-      const valueSym = await loaded.checker.getShorthandAssignmentValueSymbol(decl)
-      const target = await this.resolveSymbol(loaded.checker, valueSym)
-      if (!target) return null
-      return this.findUnsupportedDeclarationReason(target, visited, depth + 1)
-    }
-    if (decl.kind === SyntaxKind.BindingElement) {
-      const pattern = decl.parent
-      const varDecl = pattern?.parent
-      if (varDecl?.kind !== SyntaxKind.VariableDeclaration || !varDecl.initializer) {
-        return `Destructured binding "${resolved.name}" has no static initializer expression.`
+      if (!decl.expression) {
+        return { ok: false, reason: "Default export has no static initializer expression." }
       }
-      const container = await this.resolveStaticContainerExpr(loaded, varDecl.initializer, visited, depth + 1)
-      if (!container) return null
-      if (
-        pattern.kind === SyntaxKind.ObjectBindingPattern &&
-        container.node.kind === SyntaxKind.ObjectLiteralExpression
-      ) {
-        const propName = decl.propertyName
-          ? getPropertyNameText({ name: decl.propertyName })
-          : decl.name?.kind === SyntaxKind.Identifier
-            ? decl.name.text
-            : undefined
-        if (!propName) return null
-        const lookup = getObjectPropertyLookup(container.node, propName)
-        if (lookup.status === "found") {
-          return this.findUnsupportedPredicateReason(container.loaded, lookup.node, visited, depth + 1)
-        }
-        if (lookup.status === "overridden") return lookup.reason
+      const inner = await this.proveFunctionExpression(loaded, decl.expression, visited, depth + 1)
+      if (!inner.ok) return inner
+      return {
+        ok: true,
+        fn: {
+          kind: "declaration",
+          fnNode: inner.fn.fnNode,
+          fnLoaded: inner.fn.fnLoaded,
+          entryDecl: resolved,
+          targetDecl: inner.fn.targetDecl ?? resolved,
+        },
       }
-      if (
-        pattern.kind === SyntaxKind.ArrayBindingPattern &&
-        container.node.kind === SyntaxKind.ArrayLiteralExpression
-      ) {
-        const idx = (pattern.elements ?? []).indexOf(decl)
-        if (idx >= 0) {
-          const lookup = getStaticArrayElementAt(
-            container.node,
-            idx,
-            `Destructured array for "${resolved.name}"`,
-          )
-          if (!lookup.ok) return lookup.reason
-          return this.findUnsupportedPredicateReason(container.loaded, lookup.element, visited, depth + 1)
-        }
-      }
-      return null
     }
-    return null
+
+    return {
+      ok: false,
+      reason: `Binding "${resolved.name}" is not a provable static TypeScript predicate declaration.`,
+    }
   }
 
-  private async findUnsupportedPredicateReason(
+  private async proveFunctionExpression(
     loaded: LoadedFile,
     expr: any,
     visited = new Set<string>(),
     depth = 0,
-  ): Promise<string | null> {
-    if (depth > 16) return null
+  ): Promise<FunctionProof> {
+    if (depth > 16) {
+      return { ok: false, reason: "Predicate binding chain exceeded static resolution depth limit." }
+    }
     const u = unwrapParensAndAssertions(expr)
-    if (!u) return "Could not locate predicate expression in AST."
+    if (!u) {
+      return { ok: false, reason: "Could not locate predicate expression in AST." }
+    }
 
-    if (u.kind === SyntaxKind.NewExpression || u.kind === SyntaxKind.CallExpression) {
-      const callee = unwrapParensAndAssertions(u.expression)
-      if (await this.isFunctionConstructorRef(loaded, callee, visited, depth + 1)) {
-        return "Dynamic Function constructor has no static TypeScript predicate source."
-      }
-      if (u.kind === SyntaxKind.CallExpression) {
-        // Detect Reflect.construct(Function, ...)
-        if (
-          callee?.kind === SyntaxKind.PropertyAccessExpression &&
-          callee.expression?.kind === SyntaxKind.Identifier &&
-          callee.expression.text === "Reflect" &&
-          callee.name?.text === "construct" &&
-          u.arguments?.[0] &&
-          (await this.isFunctionConstructorRef(loaded, u.arguments[0], visited, depth + 1))
-        ) {
-          return "Dynamic Function constructor has no static TypeScript predicate source."
-        }
-        // Detect (new Function(...)).bind(...)
-        if (
-          callee?.kind === SyntaxKind.PropertyAccessExpression &&
-          callee.name?.text === "bind"
-        ) {
-          const boundReason = await this.findUnsupportedPredicateReason(
-            loaded,
-            callee.expression,
-            visited,
-            depth + 1,
-          )
-          if (boundReason) return boundReason
-        }
-        // Follow factory calls whose body returns a dynamic Function constructor.
-        const factory = await this.resolveFactoryFunctionNode(loaded, callee, visited, depth + 1)
-        if (factory) {
-          for (const retExpr of collectReturnedExpressions(factory.fnNode)) {
-            const retReason = await this.findUnsupportedPredicateReason(
-              factory.loaded,
-              retExpr,
-              visited,
-              depth + 1,
-            )
-            if (retReason) return retReason
-          }
-        }
-      }
-      return null
+    if (
+      u.kind === SyntaxKind.ArrowFunction ||
+      u.kind === SyntaxKind.FunctionExpression ||
+      (u.kind === SyntaxKind.MethodDeclaration && u.body)
+    ) {
+      return { ok: true, fn: { kind: "inline", fnNode: u, fnLoaded: loaded } }
     }
 
     if (u.kind === SyntaxKind.Identifier) {
       const resolved = await this.resolveDeclSymbol(loaded.checker, u)
-      if (!resolved) return null
-      return this.findUnsupportedDeclarationReason(resolved, visited, depth + 1)
+      if (!resolved) {
+        return {
+          ok: false,
+          reason: `Identifier "${u.text}" could not be resolved to a static TypeScript declaration.`,
+        }
+      }
+      return this.proveDeclaration(loaded.program, resolved, visited, depth + 1)
     }
 
     if (u.kind === SyntaxKind.PropertyAccessExpression) {
-      const resolved = await this.resolveDeclSymbol(loaded.checker, u.name)
-      if (!resolved) return null
-      return this.findUnsupportedDeclarationReason(resolved, visited, depth + 1)
-    }
-
-    if (u.kind === SyntaxKind.ElementAccessExpression && u.argumentExpression) {
-      const lit = tryReadStaticLiteral(u.argumentExpression)
-      if (lit.ok) {
-        const container = await this.resolveStaticContainerExpr(loaded, u.expression, visited, depth + 1)
-        if (container) {
-          if (container.node.kind === SyntaxKind.ObjectLiteralExpression) {
-            const lookup = getObjectPropertyLookup(container.node, String(lit.value))
-            if (lookup.status === "found") {
-              return this.findUnsupportedPredicateReason(container.loaded, lookup.node, visited, depth + 1)
-            }
-            if (lookup.status === "overridden") return lookup.reason
-          } else if (
-            container.node.kind === SyntaxKind.ArrayLiteralExpression &&
-            typeof lit.value === "number"
-          ) {
-            const lookup = getStaticArrayElementAt(container.node, lit.value, "Indexed predicate array")
-            if (!lookup.ok) return lookup.reason
-            return this.findUnsupportedPredicateReason(container.loaded, lookup.element, visited, depth + 1)
-          }
+      if (!(await this.isModuleNamespaceExpr(loaded, u.expression))) {
+        return {
+          ok: false,
+          reason: `Member lookup "${u.getText(loaded.sourceFile)}" is not a module namespace import, so its predicate source cannot be statically guaranteed.`,
         }
       }
-      return null
-    }
-
-    if (u.kind === SyntaxKind.ConditionalExpression) {
-      const trueReason = await this.findUnsupportedPredicateReason(loaded, u.whenTrue, visited, depth + 1)
-      if (trueReason) return trueReason
-      return this.findUnsupportedPredicateReason(loaded, u.whenFalse, visited, depth + 1)
-    }
-
-    if (u.kind === SyntaxKind.BinaryExpression) {
-      if (u.operatorToken?.kind === SyntaxKind.CommaToken) {
-        return this.findUnsupportedPredicateReason(loaded, u.right, visited, depth + 1)
+      const resolved = await this.resolveDeclSymbol(loaded.checker, u.name)
+      if (!resolved) {
+        return {
+          ok: false,
+          reason: `Namespace member "${u.getText(loaded.sourceFile)}" could not be resolved to a static TypeScript declaration.`,
+        }
       }
-      if (
-        u.operatorToken?.kind === SyntaxKind.BarBarToken ||
-        u.operatorToken?.kind === SyntaxKind.QuestionQuestionToken ||
-        u.operatorToken?.kind === SyntaxKind.AmpersandAmpersandToken
-      ) {
-        const leftReason = await this.findUnsupportedPredicateReason(loaded, u.left, visited, depth + 1)
-        if (leftReason) return leftReason
-        return this.findUnsupportedPredicateReason(loaded, u.right, visited, depth + 1)
+      return this.proveDeclaration(loaded.program, resolved, visited, depth + 1)
+    }
+
+    if (u.kind === SyntaxKind.NewExpression) {
+      return {
+        ok: false,
+        reason: "Constructor expression is not a provable static TypeScript predicate.",
       }
     }
 
-    return null
+    if (u.kind === SyntaxKind.CallExpression) {
+      return {
+        ok: false,
+        reason: `Call expression "${u.getText(loaded.sourceFile)}" without defineRule(...) metadata is not a provable static TypeScript predicate.`,
+      }
+    }
+
+    return {
+      ok: false,
+      reason: `Expression "${u.getText(loaded.sourceFile)}" is not a supported static TypeScript predicate form.`,
+    }
   }
 
   private async isUserHelperFile(program: Program, sf: SourceFile): Promise<boolean> {
@@ -1223,6 +1071,7 @@ export class TypeScriptSourceResolver {
     for (const ident of idents) {
       const resolved = await this.resolveDeclSymbol(loaded.checker, ident)
       if (!resolved) continue
+      if (resolved.decl.kind === SyntaxKind.SourceFile) continue
       const declFile = resolved.sf.fileName
       if (!(await this.isUserHelperFile(loaded.program, resolved.sf))) continue
       const displayNode = declarationDisplayNode(resolved.decl)
@@ -1273,33 +1122,44 @@ export class TypeScriptSourceResolver {
       }
     }
 
-    let factoryNode = unwrapParensAndAssertions(defineCall.arguments[0])
-    let factoryName = "anonymousRule"
-    let displayFactoryNode = factoryNode
-    let factoryLoaded = defLoaded
-
-    if (defineCall.parent?.kind === SyntaxKind.VariableDeclaration && defineCall.parent.name?.text) {
-      factoryName = defineCall.parent.name.text
-      displayFactoryNode = declarationDisplayNode(defineCall.parent)
-    } else if (factoryNode.kind === SyntaxKind.Identifier) {
-      const symRes = await this.resolveDeclSymbol(defLoaded.checker, factoryNode)
-      if (symRes) {
-        factoryName = symRes.name
-        factoryNode = symRes.decl
-        displayFactoryNode = declarationDisplayNode(symRes.decl)
-        factoryLoaded = symRes.loaded
+    const factoryProof = await this.proveFunctionExpression(defLoaded, defineCall.arguments[0])
+    if (!factoryProof.ok) {
+      return {
+        status: "unsupported",
+        reason: `Parameterized rule factory is not a provable static TypeScript function: ${factoryProof.reason}`,
       }
     }
 
-    const factoryFnNode =
-      factoryNode.kind === SyntaxKind.VariableDeclaration && factoryNode.initializer
-        ? unwrapParensAndAssertions(factoryNode.initializer)
-        : factoryNode
-    for (const retExpr of collectReturnedExpressions(factoryFnNode)) {
-      const unsupportedReason = await this.findUnsupportedPredicateReason(factoryLoaded, retExpr)
-      if (unsupportedReason) {
-        return { status: "unsupported", reason: unsupportedReason }
+    const factoryFnNode = factoryProof.fn.fnNode
+    const factoryFnLoaded = factoryProof.fn.fnLoaded
+    const returned = collectReturnedExpressions(factoryFnNode)
+    if (!returned.ok) {
+      return { status: "unsupported", reason: returned.reason }
+    }
+    for (const retExpr of returned.expressions) {
+      const retProof = await this.proveFunctionExpression(factoryFnLoaded, retExpr)
+      if (!retProof.ok) {
+        return {
+          status: "unsupported",
+          reason: `Parameterized rule factory returns an unprovable predicate: ${retProof.reason}`,
+        }
       }
+    }
+
+    let factoryName = "anonymousRule"
+    let displayFactoryNode = factoryFnNode
+    let displayLoaded = factoryFnLoaded
+
+    if (factoryProof.fn.kind === "inline") {
+      if (defineCall.parent?.kind === SyntaxKind.VariableDeclaration && defineCall.parent.name?.text) {
+        factoryName = defineCall.parent.name.text
+        displayFactoryNode = declarationDisplayNode(defineCall.parent)
+        displayLoaded = defLoaded
+      }
+    } else if (factoryProof.fn.targetDecl) {
+      factoryName = factoryProof.fn.targetDecl.name
+      displayFactoryNode = declarationDisplayNode(factoryProof.fn.targetDecl.decl)
+      displayLoaded = factoryProof.fn.targetDecl.loaded
     }
 
     const paramNames = extractParameterNames(factoryFnNode)
@@ -1308,12 +1168,12 @@ export class TypeScriptSourceResolver {
       value,
     }))
 
-    const factoryLoc = getLocation(factoryLoaded.sourceFile, displayFactoryNode)
-    const factoryCode = displayFactoryNode.getText(factoryLoaded.sourceFile)
+    const factoryLoc = getLocation(displayLoaded.sourceFile, displayFactoryNode)
+    const factoryCode = displayFactoryNode.getText(displayLoaded.sourceFile)
     const excludeKeys = new Set<string>([
       `${factoryLoc.file}:${factoryLoc.startLine}:${factoryLoc.startColumn}`,
     ])
-    const helpers = await this.collectHelperDefinitions(factoryLoaded, factoryNode, excludeKeys)
+    const helpers = await this.collectHelperDefinitions(factoryFnLoaded, factoryFnNode, excludeKeys)
 
     // Prefer the row expression AST if it is a direct call, else resolve callSite AST.
     let callLocation = factoryLoc
@@ -1357,105 +1217,52 @@ export class TypeScriptSourceResolver {
     }
 
     if (ruleMeta) {
-      // Omit rowExprContext when the row references an opaque parameter so resolveParameterizedRule
-      // prefers the recorded defineRule callSite rather than the parameter name.
-      let useRowExpr = true
-      if (unwrapped.kind === SyntaxKind.Identifier) {
-        const symRes = await this.resolveDeclSymbol(loaded.checker, unwrapped)
-        if (symRes?.decl.kind === SyntaxKind.Parameter) {
-          useRowExpr = false
-        }
-      }
+      const useRowExpr = unwrapped.kind === SyntaxKind.CallExpression
       return this.resolveParameterizedRule(
         ruleMeta,
         useRowExpr ? { loaded, expr: unwrapped } : undefined,
       )
     }
 
-    const unsupportedReason = await this.findUnsupportedPredicateReason(loaded, unwrapped)
-    if (unsupportedReason) {
-      return {
-        status: "unsupported",
-        reason: unsupportedReason,
-      }
+    const proof = await this.proveFunctionExpression(loaded, unwrapped)
+    if (!proof.ok) {
+      return { status: "unsupported", reason: proof.reason }
     }
 
     const loc = getLocation(loaded.sourceFile, unwrapped)
     const code = unwrapped.getText(loaded.sourceFile)
     const excludeKeys = new Set<string>([`${loc.file}:${loc.startLine}:${loc.startColumn}`])
 
-    // If the predicate is an identifier or member access referencing a named helper function
-    // (e.g. `noUnfinishedBlockers` or `helpers.isPositive`), resolve its declaration and transitive helpers.
-    if (
-      unwrapped.kind === SyntaxKind.Identifier ||
-      unwrapped.kind === SyntaxKind.PropertyAccessExpression
-    ) {
-      const targetIdent = unwrapped.kind === SyntaxKind.Identifier ? unwrapped : unwrapped.name
-      const resolved = await this.resolveDeclSymbol(loaded.checker, targetIdent)
-      if (resolved && (await this.isUserHelperFile(loaded.program, resolved.sf))) {
-        const display = declarationDisplayNode(resolved.decl)
-        const declLoc = getLocation(resolved.sf, display)
-        const declKey = `${declLoc.file}:${declLoc.startLine}:${declLoc.startColumn}`
-        excludeKeys.add(declKey)
-        const helpers: HelperDefinition[] = [
-          { name: resolved.name, location: declLoc, code: display.getText(resolved.sf) },
-        ]
-        helpers.push(
-          ...(await this.collectHelperDefinitions(resolved.loaded, resolved.decl, excludeKeys, 1)),
-        )
-        return { status: "resolved", location: loc, code, helpers }
-      }
-    }
-
-    // If the predicate is an unwrapped factory CallExpression (e.g. `customFactory(2)`),
-    // resolve the factory declaration and any literal arguments from AST.
-    if (unwrapped.kind === SyntaxKind.CallExpression) {
-      const calleeIdent =
-        unwrapped.expression.kind === SyntaxKind.Identifier
-          ? unwrapped.expression
-          : unwrapped.expression.kind === SyntaxKind.PropertyAccessExpression
-            ? unwrapped.expression.name
-            : undefined
-      if (calleeIdent) {
-        const resolved = await this.resolveDeclSymbol(loaded.checker, calleeIdent)
-        if (resolved && (await this.isUserHelperFile(loaded.program, resolved.sf))) {
-          const display = declarationDisplayNode(resolved.decl)
-          const declLoc = getLocation(resolved.sf, display)
-          const declKey = `${declLoc.file}:${declLoc.startLine}:${declLoc.startColumn}`
-          excludeKeys.add(declKey)
-
-          let fnForParams = resolved.decl
-          if (fnForParams.kind === SyntaxKind.VariableDeclaration && fnForParams.initializer) {
-            fnForParams = unwrapParensAndAssertions(fnForParams.initializer)
-          }
-          const paramNames = extractParameterNames(fnForParams)
-          const args: ParameterizedRuleArg[] = (unwrapped.arguments ?? []).map(
-            (argNode: any, idx: number) => {
-              const lit = tryReadStaticLiteral(argNode)
-              return {
-                ...(paramNames[idx] ? { name: paramNames[idx] } : {}),
-                value: lit.ok ? lit.value : `<expr: ${argNode.getText(loaded.sourceFile)}>`,
-              }
-            },
+    if (proof.fn.kind === "declaration" && proof.fn.entryDecl) {
+      const entry = proof.fn.entryDecl
+      const display = declarationDisplayNode(entry.decl)
+      const declLoc = getLocation(entry.sf, display)
+      const declKey = `${declLoc.file}:${declLoc.startLine}:${declLoc.startColumn}`
+      excludeKeys.add(declKey)
+      const helpers: HelperDefinition[] = [
+        { name: entry.name, location: declLoc, code: display.getText(entry.sf) },
+      ]
+      helpers.push(
+        ...(await this.collectHelperDefinitions(entry.loaded, entry.decl, excludeKeys, 1)),
+      )
+      if (proof.fn.targetDecl) {
+        const target = proof.fn.targetDecl
+        const targetDisplay = declarationDisplayNode(target.decl)
+        const targetLoc = getLocation(target.sf, targetDisplay)
+        const targetKey = `${targetLoc.file}:${targetLoc.startLine}:${targetLoc.startColumn}`
+        if (!excludeKeys.has(targetKey)) {
+          excludeKeys.add(targetKey)
+          helpers.push({
+            name: target.name,
+            location: targetLoc,
+            code: targetDisplay.getText(target.sf),
+          })
+          helpers.push(
+            ...(await this.collectHelperDefinitions(target.loaded, target.decl, excludeKeys, 1)),
           )
-          const declLoaded = await this.loadFile(resolved.sf.fileName)
-          const helpers = declLoaded
-            ? await this.collectHelperDefinitions(declLoaded, resolved.decl, excludeKeys, 1)
-            : []
-          return {
-            status: "resolved",
-            location: loc,
-            code,
-            factory: {
-              name: resolved.name,
-              location: declLoc,
-              code: display.getText(resolved.sf),
-              args,
-            },
-            helpers,
-          }
         }
       }
+      return { status: "resolved", location: loc, code, helpers }
     }
 
     const helpers = await this.collectHelperDefinitions(loaded, unwrapped, excludeKeys)
@@ -1623,21 +1430,21 @@ export class TypeScriptSourceResolver {
         const resolvedFactory = await this.resolveDeclSymbol(loaded.checker, call.expression)
         if (resolvedFactory) {
           const factoryLoaded = resolvedFactory.loaded
-          let innerCall: any
+          const innerCalls: any[] = []
           const findInner = (n: any) => {
             if (
               n.kind === SyntaxKind.CallExpression &&
               n.expression?.kind === SyntaxKind.PropertyAccessExpression &&
               n.expression.name?.text === "workflow"
             ) {
-              innerCall = n
+              innerCalls.push(n)
             }
             n.forEachChild?.(findInner)
           }
           findInner(resolvedFactory.decl)
-          if (innerCall) {
+          if (innerCalls.length === 1) {
             rowLoaded = factoryLoaded
-            specArg = unwrapParensAndAssertions(innerCall.arguments?.[0])
+            specArg = unwrapParensAndAssertions(innerCalls[0].arguments?.[0])
             trLookup = getObjectPropertyLookup(specArg, "transitions")
             trArray =
               trLookup.status === "found" ? unwrapParensAndAssertions(trLookup.node) : undefined

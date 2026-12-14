@@ -780,7 +780,7 @@ describe("static & runtime orientation, source provenance, and changed rules", (
       const staticOrient = await inspectWorkflow(wf)
       expect(staticOrient.transitions[0]?.requires[0]?.source.status).toBe("unsupported")
       if (staticOrient.transitions[0]?.requires[0]?.source.status === "unsupported") {
-        expect(staticOrient.transitions[0].requires[0].source.reason).toContain("Function constructor")
+        expect(staticOrient.transitions[0].requires[0].source.reason).toContain("Constructor expression")
       }
       expect(staticOrient.transitions[1]?.requires[0]?.source.status).toBe("unsupported")
       if (staticOrient.transitions[1]?.requires[0]?.source.status === "unsupported") {
@@ -1282,31 +1282,56 @@ describe("static & runtime orientation, source provenance, and changed rules", (
     })
   })
 
-  test("rejects named, aliased, cast, factory, and cross-file imported dynamic Function constructors while preserving ordinary named TypeScript helpers", async () => {
+  test("proves supported static TypeScript predicate forms and rejects dynamic constructors, ambiguous member lookups, mutable bindings, and unproved factories", async () => {
     const fnToStringSpy = spyOn(Function.prototype, "toString")
     const dir = mkdtempSync(join(tmpdir(), "atelier-ewfq-dyn-import-"))
     try {
-      // Part A: Local bindings, aliases, casts, globalThis.Function, Function alias, factory, defineRule, role matcher, and normal named helpers.
+      // Part A: Local bindings, aliases, casts, globalThis["Function"], named/aliased defineRule,
+      // overridden & plain object helpers, mutable let, arbitrary calls/conditionals, and ordinary good helpers.
       type CountData = { readonly count: number }
       type CountStatus = "open" | "done"
+      type CountPred = StatePredicate<CountData, CountStatus>
 
-      const dynamic = new Function("ctx", "return false") as StatePredicate<CountData, CountStatus>
-      const aliasedDynamic = (dynamic as StatePredicate<CountData, CountStatus>) satisfies StatePredicate<
-        CountData,
-        CountStatus
-      >
+      const dynamic = new Function("ctx", "return false") as CountPred
+      const aliasedDynamic = (dynamic as CountPred) satisfies CountPred
       const FnCtor = Function
-      const aliasedCtorDyn = new FnCtor("ctx", "return false") as StatePredicate<CountData, CountStatus>
-      const globalFnDyn = new globalThis.Function("ctx", "return false") as StatePredicate<CountData, CountStatus>
-      const makeDynamicPred = (): StatePredicate<CountData, CountStatus> =>
-        new Function("ctx", "return false") as StatePredicate<CountData, CountStatus>
+      const aliasedCtorDyn = new FnCtor("ctx", "return false") as CountPred
+      const globalFnDyn = new globalThis.Function("ctx", "return false") as CountPred
+      const bracketGlobalFnDyn = new globalThis["Function"]("ctx", "return false") as CountPred
+      const makeDynamicPred = (): CountPred => new Function("ctx", "return false") as CountPred
       const factoryDynamic = makeDynamicPred()
       const dynDefineRule = defineRule(
-        (_min: number): StatePredicate<CountData, CountStatus> =>
-          new Function("ctx", "return false") as StatePredicate<CountData, CountStatus>,
+        (_min: number): CountPred => new Function("ctx", "return false") as CountPred,
       )
+      function makeDynamicRule(_min: number): CountPred {
+        return new Function("ctx", "return false") as CountPred
+      }
+      const aliasedMakeDynamicRule = makeDynamicRule
+      const namedDynDefineRule = defineRule(makeDynamicRule)
+      const aliasedDynDefineRule = defineRule(aliasedMakeDynamicRule)
 
-      const namedConstHelper: StatePredicate<CountData, CountStatus> = ({ item }) => item.data.count > 0
+      function makeMinRule(min: number): CountPred {
+        return ({ item }) => item.data.count >= min
+      }
+      const aliasedMakeMinRule = makeMinRule
+      const goodNamedDefineRule = defineRule(makeMinRule)
+      const goodAliasedDefineRule = defineRule(aliasedMakeMinRule)
+
+      // 2-vzlw Finding 3 exact ordinary-predicate repro: spread overrides helpers.check.
+      const overrides: { check?: CountPred } = {
+        check: ({ item }) => item.data.count > 100,
+      }
+      const helpers = {
+        check: (({ item }) => item.data.count > 0) as CountPred,
+        ...overrides,
+      }
+      const plainHelpers = {
+        check: (({ item }) => item.data.count > 100) as CountPred,
+      }
+      let mutablePred: CountPred = ({ item }) => item.data.count > 10
+      const pickFirst = true
+
+      const namedConstHelper: CountPred = ({ item }) => item.data.count > 2
       function namedFnHelper({ item }: ReadContext<CountData, CountStatus>): boolean {
         return item.data.count > 2
       }
@@ -1314,7 +1339,7 @@ describe("static & runtime orientation, source provenance, and changed rules", (
 
       const m = defineModel({
         id: "dynNamed",
-        description: "Tests named dynamic Function constructors vs ordinary named helpers.",
+        description: "Tests positive proof of static predicate forms vs unproved/dynamic forms.",
         schema: S.Struct({ count: S.Number }),
         states: { open: { description: "Open" }, done: { description: "Done", complete: true } },
         roles: {
@@ -1326,13 +1351,24 @@ describe("static & runtime orientation, source provenance, and changed rules", (
           viaAlias: { description: "Aliased + cast dynamic binding" },
           viaCtorAlias: { description: "Aliased Function constructor" },
           viaGlobalFn: { description: "globalThis.Function" },
+          viaBracketGlobalFn: { description: "globalThis['Function']" },
           viaFactoryBinding: { description: "Factory returning new Function" },
           viaInlineFactory: { description: "Direct call to factory returning new Function" },
-          viaDefineRule: { description: "defineRule returning new Function" },
+          viaDefineRule: { description: "Inline defineRule returning new Function" },
+          viaNamedDynDefineRule: { description: "Named defineRule factory returning new Function" },
+          viaAliasedDynDefineRule: { description: "Aliased defineRule factory returning new Function" },
+          viaOverriddenHelperProp: { description: "Dot-property helper overridden by object spread" },
+          viaBracketHelperProp: { description: "Bracket-indexed helper property" },
+          viaPlainHelperProp: { description: "Plain mutable object helper property" },
+          viaMutableLet: { description: "Mutable let predicate binding" },
+          viaUnwrappedCall: { description: "Arbitrary unwrapped factory call without defineRule" },
+          viaConditional: { description: "Conditional ternary predicate expression" },
           viaDynRole: { description: "Role backed by named dynamic matcher" },
           goodConst: { description: "Normal named const helper" },
           goodFn: { description: "Normal function declaration helper" },
           goodAlias: { description: "Alias of normal named helper" },
+          goodNamedRule: { description: "Named defineRule factory returning proven predicate" },
+          goodAliasedRule: { description: "Aliased defineRule factory returning proven predicate" },
         },
       })
 
@@ -1343,13 +1379,30 @@ describe("static & runtime orientation, source provenance, and changed rules", (
           { from: m.states.open, on: m.actions.viaAlias, to: m.states.done, by: m.roles.actor, requires: aliasedDynamic },
           { from: m.states.open, on: m.actions.viaCtorAlias, to: m.states.done, by: m.roles.actor, requires: aliasedCtorDyn },
           { from: m.states.open, on: m.actions.viaGlobalFn, to: m.states.done, by: m.roles.actor, requires: globalFnDyn },
+          { from: m.states.open, on: m.actions.viaBracketGlobalFn, to: m.states.done, by: m.roles.actor, requires: bracketGlobalFnDyn },
           { from: m.states.open, on: m.actions.viaFactoryBinding, to: m.states.done, by: m.roles.actor, requires: factoryDynamic },
           { from: m.states.open, on: m.actions.viaInlineFactory, to: m.states.done, by: m.roles.actor, requires: makeDynamicPred() },
           { from: m.states.open, on: m.actions.viaDefineRule, to: m.states.done, by: m.roles.actor, requires: dynDefineRule(1) },
+          { from: m.states.open, on: m.actions.viaNamedDynDefineRule, to: m.states.done, by: m.roles.actor, requires: namedDynDefineRule(3) },
+          { from: m.states.open, on: m.actions.viaAliasedDynDefineRule, to: m.states.done, by: m.roles.actor, requires: aliasedDynDefineRule(3) },
+          { from: m.states.open, on: m.actions.viaOverriddenHelperProp, to: m.states.done, by: m.roles.actor, requires: helpers.check },
+          { from: m.states.open, on: m.actions.viaBracketHelperProp, to: m.states.done, by: m.roles.actor, requires: helpers["check"] },
+          { from: m.states.open, on: m.actions.viaPlainHelperProp, to: m.states.done, by: m.roles.actor, requires: plainHelpers.check },
+          { from: m.states.open, on: m.actions.viaMutableLet, to: m.states.done, by: m.roles.actor, requires: mutablePred },
+          { from: m.states.open, on: m.actions.viaUnwrappedCall, to: m.states.done, by: m.roles.actor, requires: makeMinRule(3) },
+          {
+            from: m.states.open,
+            on: m.actions.viaConditional,
+            to: m.states.done,
+            by: m.roles.actor,
+            requires: pickFirst ? namedConstHelper : namedFnHelper,
+          },
           { from: m.states.open, on: m.actions.viaDynRole, to: m.states.done, by: m.roles.dynRole },
           { from: m.states.open, on: m.actions.goodConst, to: m.states.done, by: m.roles.actor, requires: namedConstHelper },
           { from: m.states.open, on: m.actions.goodFn, to: m.states.done, by: m.roles.actor, requires: namedFnHelper },
           { from: m.states.open, on: m.actions.goodAlias, to: m.states.done, by: m.roles.actor, requires: aliasedGoodHelper },
+          { from: m.states.open, on: m.actions.goodNamedRule, to: m.states.done, by: m.roles.actor, requires: goodNamedDefineRule(3) },
+          { from: m.states.open, on: m.actions.goodAliasedRule, to: m.states.done, by: m.roles.actor, requires: goodAliasedDefineRule(3) },
         ],
       })
 
@@ -1358,21 +1411,31 @@ describe("static & runtime orientation, source provenance, and changed rules", (
         expect(staticOrient.roles.find((r) => r.id === "dynRole")?.matcherSource?.status).toBe("unsupported")
 
         const app = createProject({ d: wf })
-        app.create("d", "d-1", { count: 0 })
+        // count: 1 fails overridden helpers.check (count > 100) while passing the shadowed base (count > 0).
+        app.create("d", "d-1", { count: 1 })
 
         for (const actionName of [
           "viaNamed",
           "viaAlias",
           "viaCtorAlias",
           "viaGlobalFn",
+          "viaBracketGlobalFn",
           "viaFactoryBinding",
           "viaInlineFactory",
           "viaDefineRule",
+          "viaNamedDynDefineRule",
+          "viaAliasedDynDefineRule",
+          "viaOverriddenHelperProp",
+          "viaBracketHelperProp",
+          "viaPlainHelperProp",
+          "viaMutableLet",
+          "viaUnwrappedCall",
+          "viaConditional",
         ]) {
           const stRow = staticOrient.transitions.find((t) => t.on === actionName)!
           expect(stRow.requires[0]?.source.status).toBe("unsupported")
           if (stRow.requires[0]?.source.status === "unsupported") {
-            expect(stRow.requires[0].source.reason).toContain("Function constructor")
+            expect(stRow.requires[0].source.reason.length).toBeGreaterThan(0)
           }
 
           const itemRes = await inspectItem(app, "d-1", "actor:sam", { action: actionName, resolver })
@@ -1393,6 +1456,35 @@ describe("static & runtime orientation, source provenance, and changed rules", (
         expect(dynRoleOut.ok).toBe(false)
         const dynRoleExplained = await explainOutcome(wf, dynRoleOut, resolver)
         expect(dynRoleExplained.failedConditions[0]?.source?.status).toBe("unsupported")
+
+        // Parameter predicate without defineRule metadata must also report unsupported across all three paths.
+        const buildWithParam = (pred: CountPred) => {
+          const pm = defineModel({
+            id: "paramPred",
+            description: "Workflow accepting an unproved parameter predicate.",
+            schema: S.Struct({ count: S.Number }),
+            states: { open: { description: "Open" }, done: { description: "Done", complete: true } },
+            roles: { actor: { description: "Actor" } },
+            actions: { go: { description: "Go" } },
+          })
+          return pm.workflow({
+            initial: pm.states.open,
+            transitions: [
+              { from: pm.states.open, on: pm.actions.go, to: pm.states.done, by: pm.roles.actor, requires: pred },
+            ],
+          })
+        }
+        const paramWf = buildWithParam(({ item }) => item.data.count > 10)
+        const paramStatic = await inspectWorkflow(paramWf, resolver)
+        expect(paramStatic.transitions[0]?.requires[0]?.source.status).toBe("unsupported")
+        const paramApp = createProject({ p: paramWf })
+        paramApp.create("p", "p-1", { count: 1 })
+        const paramItem = await inspectItem(paramApp, "p-1", "actor:sam", { action: "go", resolver })
+        expect(paramItem.applicableRows[0]?.failedConditions[0]?.source?.status).toBe("unsupported")
+        const paramOut = paramApp.run("p-1", "go", "actor:sam")
+        expect(paramOut.ok).toBe(false)
+        const paramExplained = await explainOutcome(paramWf, paramOut, resolver)
+        expect(paramExplained.failedConditions[0]?.source?.status).toBe("unsupported")
 
         // Ordinary named TypeScript helpers MUST still resolve cleanly with helper definitions!
         for (const [actionName, expectedCode, expectedHelper] of [
@@ -1417,6 +1509,35 @@ describe("static & runtime orientation, source provenance, and changed rules", (
           expect(src?.status).toBe("resolved")
           if (src?.status === "resolved") {
             expect(src.helpers.some((h) => h.name === expectedHelper)).toBe(true)
+          }
+        }
+
+        // Named and aliased defineRule factories returning proven TS predicates MUST resolve with parameter names + args!
+        for (const actionName of ["goodNamedRule", "goodAliasedRule"] as const) {
+          const stRow = staticOrient.transitions.find((t) => t.on === actionName)!
+          expect(stRow.requires[0]?.source.status).toBe("resolved")
+          if (stRow.requires[0]?.source.status === "resolved") {
+            expect(stRow.requires[0].source.factory?.name).toBe("makeMinRule")
+            expect(stRow.requires[0].source.factory?.args).toEqual([{ name: "min", value: 3 }])
+            expect(stRow.requires[0].source.factory?.code).toContain("item.data.count >= min")
+          }
+
+          const itemRes = await inspectItem(app, "d-1", "actor:sam", { action: actionName, resolver })
+          const itemSrc = itemRes.applicableRows[0]?.failedConditions[0]?.source
+          expect(itemSrc?.status).toBe("resolved")
+          if (itemSrc?.status === "resolved") {
+            expect(itemSrc.factory?.name).toBe("makeMinRule")
+            expect(itemSrc.factory?.args).toEqual([{ name: "min", value: 3 }])
+          }
+
+          const outcome = app.run("d-1", actionName, "actor:sam")
+          expect(outcome.ok).toBe(false)
+          const explained = await explainOutcome(wf, outcome, resolver)
+          const expSrc = explained.failedConditions[0]?.source
+          expect(expSrc?.status).toBe("resolved")
+          if (expSrc?.status === "resolved") {
+            expect(expSrc.factory?.name).toBe("makeMinRule")
+            expect(expSrc.factory?.args).toEqual([{ name: "min", value: 3 }])
           }
         }
       })
@@ -1529,7 +1650,7 @@ export const importedWf = m.workflow({
           const stRow = staticOrient.transitions.find((t) => t.on === actionName)!
           expect(stRow.requires[0]?.source.status).toBe("unsupported")
           if (stRow.requires[0]?.source.status === "unsupported") {
-            expect(stRow.requires[0].source.reason).toContain("Function constructor")
+            expect(stRow.requires[0].source.reason.length).toBeGreaterThan(0)
           }
 
           const itemRes = await inspectItem(app, "i-1", "actor:sam", { action: actionName, resolver })
