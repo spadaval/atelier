@@ -6,26 +6,24 @@ import { join } from "node:path"
 import { extendWorkflow } from "./compose.ts"
 import { CodeData, type CodeStatus, engineering, unfinishedDependencies } from "./engineering.ts"
 import constructionProject, {
+  requestForInformation,
+  RfiData,
   specialists as constructionSpecialists,
 } from "./examples/construction/atelier.ts"
-import { requestForInformation, RfiData } from "./examples/construction/site.ts"
-import filmProject from "./examples/film/atelier.ts"
-import { ShotData } from "./examples/film/screening.ts"
-import journalProject from "./examples/journal/atelier.ts"
-import { ManuscriptData, type ManuscriptStatus } from "./examples/journal/journal.ts"
+import filmProject, { ShotData } from "./examples/film/atelier.ts"
+import journalProject, { ManuscriptData } from "./examples/journal/atelier.ts"
 import kilnProject from "./examples/kiln/atelier.ts"
 import {
   assessQuestionFitness,
   DesignQuestionData,
   ShipData,
   shipRevision,
-} from "./examples/kiln/drydock.ts"
-import localizationProject from "./examples/localization/atelier.ts"
-import {
+} from "./examples/kiln/ship.ts"
+import localizationProject, {
   SourceData,
   TranslationData,
   translationFreshness,
-} from "./examples/localization/catalog.ts"
+} from "./examples/localization/atelier.ts"
 import {
   analyzeStatusLoops,
   type ApplyContext,
@@ -516,7 +514,12 @@ export function runKilnCase(): CaseResult {
 // ---------------------------------------------------------------------------
 
 export function runJournalCase(
-  project: { readonly manuscript: Workflow<ManuscriptData, ManuscriptStatus> } = journalProject,
+  project: {
+    readonly manuscript: Workflow<
+      typeof ManuscriptData.Type,
+      (typeof journalProject.manuscript.statuses)[number]
+    >
+  } = journalProject,
 ): CaseResult {
   const steps: StepRecord[] = []
   const highlights: string[] = []
@@ -740,10 +743,7 @@ export function runConstructionCase(): CaseResult {
     title: "Level 3 mechanical duct beam penetration",
     drawingRevision: "rev-A",
     replies: [],
-    designatedReplyId: null,
-    designatedForRevision: null,
-    designatedBy: null,
-    designationNote: null,
+    designation: null,
     officialAnswers: [],
   }
 
@@ -1474,10 +1474,7 @@ export function runCoordinationAndSafetyCase(): CaseResult {
     title: "Loop check",
     drawingRevision: "rev-A",
     replies: [],
-    designatedReplyId: null,
-    designatedForRevision: null,
-    designatedBy: null,
-    designationNote: null,
+    designation: null,
     officialAnswers: [],
   })
   const rfiDepCycles = rfiLiveApp.findDependencyCycles()

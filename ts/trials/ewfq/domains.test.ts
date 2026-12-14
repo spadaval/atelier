@@ -1,23 +1,33 @@
 // Focused domain tests for Kiln, Localization, and Construction revision/role accuracy.
 import { describe, expect, test } from "bun:test"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import constructionProject, { specialists } from "./examples/construction/atelier.ts"
-import { requestForInformation, RfiData } from "./examples/construction/site.ts"
+import constructionProject, {
+  requestForInformation,
+  RfiData,
+  specialists,
+} from "./examples/construction/atelier.ts"
 import kilnProject from "./examples/kiln/atelier.ts"
 import {
   assessQuestionFitness,
   DesignQuestionData,
   ShipData,
   shipRevision,
-} from "./examples/kiln/drydock.ts"
-import localizationProject from "./examples/localization/atelier.ts"
-import {
+} from "./examples/kiln/ship.ts"
+import localizationProject, {
   fingerprint,
   TranslationData,
   translationFreshness,
-} from "./examples/localization/catalog.ts"
+} from "./examples/localization/atelier.ts"
 import { createProject } from "./workflow.ts"
+
+function projectSources(projectDir: string): readonly string[] {
+  const dir = join(import.meta.dir, "examples", projectDir)
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".ts"))
+    .sort()
+    .map((name) => readFileSync(join(dir, name), "utf8"))
+}
 
 describe("Kiln revision identity and fitness", () => {
   test("detects staleness across delimiter-shifted (blueprint, tool, kit) tuples and preserves unknown state", () => {
@@ -254,9 +264,9 @@ describe("Localization freshness with embedded null characters", () => {
   })
 
   test("Kiln and Localization remove duplicated custom hash loops", () => {
-    const kilnSrc = readFileSync(join(import.meta.dir, "examples/kiln/drydock.ts"), "utf8")
-    const locSrc = readFileSync(join(import.meta.dir, "examples/localization/catalog.ts"), "utf8")
-    for (const src of [kilnSrc, locSrc]) {
+    const sources = [...projectSources("kiln"), ...projectSources("localization")]
+    expect(sources.length).toBeGreaterThan(0)
+    for (const src of sources) {
       expect(src).not.toContain("Math.imul")
       expect(src).not.toContain("0x811c9dc5")
       expect(src).not.toContain("shortDigest")
@@ -269,10 +279,7 @@ describe("Construction requestForInformation actor mapping and required discipli
     title: "Beam penetration clearance",
     drawingRevision: "rev-A",
     replies: [],
-    designatedReplyId: null,
-    designatedForRevision: null,
-    designatedBy: null,
-    designationNote: null,
+    designation: null,
     officialAnswers: [],
   }
 
@@ -520,8 +527,11 @@ describe("Construction requestForInformation actor mapping and required discipli
     ])
   })
 
-  test("site.ts exports no prebuilt rfi workflow to patch", () => {
-    const siteSrc = readFileSync(join(import.meta.dir, "examples/construction/site.ts"), "utf8")
-    expect(siteSrc).not.toMatch(/export const rfi\b/)
+  test("construction exports no prebuilt rfi workflow to patch", () => {
+    const sources = projectSources("construction")
+    expect(sources.length).toBeGreaterThan(0)
+    for (const src of sources) {
+      expect(src).not.toMatch(/export const rfi\b/)
+    }
   })
 })
