@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-zhpk
 title: Verify the workflow API and eval across six editable projects
-status: open
+status: building
 mission: atelier-ghx8
 labels: []
 priority: medium
 blocked_by:
 - atelier-8kyf
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A1bd56c70-2dc9-46f8-9932-153c3a8707c6%3Adelegate-task%3Aaae48318-dea8-4605-884c-5b493c87dacb
 ready: null
 trivial: null
 caused_by: null
