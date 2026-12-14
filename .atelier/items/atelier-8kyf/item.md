@@ -64,11 +64,29 @@ Implemented the opt-in `atelier eval` CLI command and trusted accepted-base proj
 - **Documentation (`ts/README.md`, `ts/packages/workflows/README.md`, `docs/product.md`)**:
   - Documented `atelier eval` usage, opt-in boundary vs. installed v3 behavior, accepted project vs. caller-specified code (both running with user process privileges), bindings, collisions, code modes, result display, durability, Git non-mutation, and exit statuses (`0`, `1`, `2`).
 
+### Round 1 revision & takeover
+
+Took over `atelier-8kyf` (PR #448) from the prior implementer thread via `atelier start atelier-8kyf` (`d2d7fd489`), preserving the local round-1 review commit `6686ddbae` (`1-bzoo`). In `0b32dff4f`, addressed both mandatory findings, all four localized deferred findings, the CI `effect` shadowing root cause, and the live `item` eval experience:
+
+- **1-bzoo.1 (fix now — scoped bindings, no `globalThis` clobbering)**: Replaced `globalThis` mutation in `--file` ES modules with scoped virtual modules under a private `atelier-eval` namespace (`ctx/<seq>` + `entry/<seq>`, injecting lexical `import { ... }` bindings excluding the module's own top-level declarations via `ts/packages/cli/src/eval-js.ts`). Separated the `vm.Script` completion-value bootstrap into an outer block that reads host `globalThis[Symbol.for(...)]` before destructuring injected names in an inner block, eliminating TDZ ReferenceErrors for `Symbol`/`globalThis` exports.
+- **1-bzoo.2 (fix now — runtime `SyntaxError` vs compilation error)**: Transpile `--file` ES modules before execution so compilation errors fail up front as `syntax_error`, restricted `isCompileSyntaxError` to `EvalSyntaxError` and `BuildMessage` (never `SyntaxError`), moved `export default` invocation outside the compile-error catch block, and appended `completedWrites` to syntax-error text output as well. Runtime `JSON.parse("{")` after a write now reports `runtime_error` (`SyntaxError`) with `completedWrites` in both text and JSON.
+- **1-bzoo.3 (deferred — fixed now)**: Wrapped result formatting and JSON conversion inside the eval diagnostic boundary (`formatRuntimeError` with truthful `completedWrites`) and stopped running `toJsonValue` in text mode.
+- **1-bzoo.4 (deferred — fixed now)**: Added dedicated `tsx` and `jsx` `Bun.Transpiler` instances in `eval-loader.ts` and `eval.ts` (plus `.jsx`/`/index.tsx`/`/index.jsx` resolution) and verified JSX-bearing `.tsx` helpers in both unit tests and the standalone compiled binary.
+- **1-bzoo.5 (deferred — fixed now)**: Built `toJsonValue` plain-object dictionaries with `Object.create(null)` and `Object.defineProperty` so own `__proto__` result properties survive JSON serialization (and used `Object.defineProperty` when assembling `bindings`).
+- **1-bzoo.6 (deferred — fixed now)**: Documented in `EVAL_DETAIL_HELP` and `ts/README.md` that accepted-base relative local imports must be statically discoverable (computed runtime `import(variable)` is not materialized and never falls back to the working tree), alongside the exact supported TS/TSX/JS/JSX/JSON extensions.
+- **CI root-cause fix (`effect` shadowing in `ts` job)**: Replaced process-wide `build.module("@atelier/workflows", ...)` and truncated 2-export `build.module("effect", ...)` with a single private `atelier-eval` namespace plugin backed by the genuine full `effect` (`import * as effectSdk from "effect"`) and `@atelier/workflows` namespaces, rewriting SDK specifiers only inside materialized accepted-base files and `--file` modules/helpers. Real `import("effect")` after `ensureEvalSdkPlugin()` and `atelier eval` stays untouched (`SchemaTransformation` and all 155 exports intact).
+- **Live `item` binding for `<ID>`**: For valid items, `item` is now a frozen live `WorkItem` handle backed by the observed public `store`: non-enumerable `item.update(patch, options?)` and `item.transition(toState, patch?, options?)` delegate directly to `store.update`/`store.transition` (no operations layer or transactional rollback), enumerable snapshot getters stay current immediately after `item`, `store`, `collections`, `collection`, or `store.as(...)` writes in the same script, and `item` displays/serializes as a clean `WorkItem` snapshot (with custom `Bun.inspect` support). Invalid items keep `item` as `undefined` and `inspect()` usable.
+
 ### Verification
 
-- `cd ts && bun install --frozen-lockfile`: passed (no changes).
 - `cd ts && bun run typecheck`: passed (0 errors).
-- `cd ts && bun test packages/cli/test/eval.test.ts packages/cli/test/eval-standalone.test.ts packages/cli/test/cli.test.ts packages/cli/test/forms.test.ts packages/cli/test/dogfood.test.ts packages/workflow/ packages/workflows/`: 135 pass, 0 fail (1414 assertions), including standalone compiled binary execution outside the source tree.
+- Post-eval `effect` check (`ensureEvalSdkPlugin()` then `await import("effect")`): 155 exports, `typeof SchemaTransformation === "object"`.
+- `cd ts && bun test packages/cli/test/eval.test.ts packages/cli/test/eval-standalone.test.ts packages/cli/test/cli.test.ts packages/cli/test/forms.test.ts packages/cli/test/dogfood.test.ts packages/workflow/ packages/workflows/`: 142 pass, 0 fail (1520 assertions), including standalone compiled binary execution outside the source tree and `packages/workflows/test/review-regressions.test.ts` in the same process.
 - `cd ts/packages/cli && bun test/controls.ts --texts`: passed (`Every one of the 16 guards' texts is in its file once.`).
 - `atelier check`: passed (`Every record is valid: 390 items, 24 missions and config.toml.`).
 - `git diff --check`: clean.
+
+### Responses
+
+- 1-bzoo.1: fixed in 0b32dff4f0c436aa2afa2281aa4473476a524814
+- 1-bzoo.2: fixed in 0b32dff4f0c436aa2afa2281aa4473476a524814
