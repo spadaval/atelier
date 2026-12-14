@@ -317,6 +317,22 @@ export function isPlainRecord(value: unknown): value is Record<string, unknown> 
   return proto === Object.prototype || proto === null
 }
 
+export function getOwn<R extends Readonly<Record<string, any>>>(
+  record: R,
+  key: string,
+): R[string] | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined
+}
+
+function setOwn<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, {
+    value,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
+}
+
 export function deepFreeze<T>(value: T): T {
   if (value === null || typeof value !== "object") return value
   if (Array.isArray(value)) {
@@ -410,6 +426,27 @@ function decodeWithSchema<T>(
   }
 }
 
+function encodeWithSchema<T>(
+  schema: DataSchema<T>,
+  value: unknown,
+):
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly issues: readonly string[] } {
+  try {
+    const result = S.encodeUnknownResult(schema, STRICT_DECODE)(value)
+    if (Result.isSuccess(result)) {
+      return { ok: true, value: result.success }
+    }
+    const msg = String(result.failure)
+    return { ok: false, issues: msg ? [msg] : ["Schema encoding failed."] }
+  } catch (err) {
+    return {
+      ok: false,
+      issues: [err instanceof Error ? err.message : String(err)],
+    }
+  }
+}
+
 function describeRefinementMismatch(
   stateId: string,
   baseValue: unknown,
@@ -432,10 +469,54 @@ function describeRefinementMismatch(
   return `State "${stateId}" schema is not a refinement of the base schema: decoded value does not match base data.`
 }
 
+function validateStateRefinement(
+  wf: Workflow<any, any, any, any>,
+  targetState: State<any, any, any, any>,
+  baseValue: unknown,
+):
+  | { readonly ok: true }
+  | { readonly ok: false; readonly kind: "state_schema"; readonly issues: readonly string[] } {
+  if (targetState.schema === undefined) return { ok: true }
+  if (!S.isSchema(targetState.schema)) {
+    return {
+      ok: false,
+      kind: "state_schema",
+      issues: [`State "${targetState.id}" schema is not a valid Effect Schema.`],
+    }
+  }
+  const stateTypeSchema = S.toType(targetState.schema as S.Top) as DataSchema<unknown>
+  const stateDecoded = decodeWithSchema(stateTypeSchema, baseValue)
+  if (!stateDecoded.ok) {
+    return { ok: false, kind: "state_schema", issues: stateDecoded.issues }
+  }
+  if (!deepEqual(baseValue, stateDecoded.value)) {
+    return {
+      ok: false,
+      kind: "state_schema",
+      issues: [describeRefinementMismatch(targetState.id, baseValue, stateDecoded.value)],
+    }
+  }
+  const baseTypeSchema = S.toType(wf.schema as S.Top) as DataSchema<unknown>
+  const baseRecheck = decodeWithSchema(baseTypeSchema, stateDecoded.value)
+  if (!baseRecheck.ok || !deepEqual(baseValue, baseRecheck.value)) {
+    return {
+      ok: false,
+      kind: "state_schema",
+      issues: [
+        `State "${targetState.id}" schema output failed base schema revalidation${
+          baseRecheck.ok ? "" : `: ${baseRecheck.issues.join("; ")}`
+        }.`,
+      ],
+    }
+  }
+  return { ok: true }
+}
+
 /**
- * Validate `rawData` strictly against the workflow's base schema and (if present)
- * the target state's refined schema, ensuring the refined schema never drops,
- * adds, or alters base fields.
+ * Decode persisted (encoded-side) `rawData` strictly through the workflow's
+ * base schema and validate (if present) the target state's refined schema on
+ * the decoded value, ensuring the refined schema never drops, adds, or alters
+ * base fields.
  */
 export function validateDataForState(
   wf: Workflow<any, any, any, any>,
@@ -455,40 +536,76 @@ export function validateDataForState(
   if (!baseDecoded.ok) {
     return { ok: false, kind: "schema", issues: baseDecoded.issues }
   }
-  const baseValue = baseDecoded.value
-  if (targetState.schema !== undefined) {
-    if (!S.isSchema(targetState.schema)) {
-      return {
-        ok: false,
-        kind: "state_schema",
-        issues: [`State "${targetState.id}" schema is not a valid Effect Schema.`],
-      }
-    }
-    const stateDecoded = decodeWithSchema(targetState.schema, baseValue)
-    if (!stateDecoded.ok) {
-      return { ok: false, kind: "state_schema", issues: stateDecoded.issues }
-    }
-    if (!deepEqual(baseValue, stateDecoded.value)) {
-      return {
-        ok: false,
-        kind: "state_schema",
-        issues: [describeRefinementMismatch(targetState.id, baseValue, stateDecoded.value)],
-      }
-    }
-    const baseRecheck = decodeWithSchema(wf.schema, stateDecoded.value)
-    if (!baseRecheck.ok || !deepEqual(baseValue, baseRecheck.value)) {
-      return {
-        ok: false,
-        kind: "state_schema",
-        issues: [
-          `State "${targetState.id}" schema output failed base schema revalidation${
-            baseRecheck.ok ? "" : `: ${baseRecheck.issues.join("; ")}`
-          }.`,
-        ],
-      }
+  const refined = validateStateRefinement(wf, targetState, baseDecoded.value)
+  if (!refined.ok) return refined
+  return { ok: true, value: baseDecoded.value }
+}
+
+/**
+ * Validate a public decoded `decodedInput` value against the workflow's base
+ * schema and target state's refined schema, encode it via the workflow codec,
+ * round-trip the encoded representation through `roundTripEncoded`, and confirm
+ * it decodes back to the exact same value before any file is written.
+ */
+export function prepareDataForState(
+  wf: Workflow<any, any, any, any>,
+  targetState: State<any, any, any, any>,
+  decodedInput: unknown,
+  roundTripEncoded: (
+    encoded: unknown,
+  ) =>
+    | { readonly ok: true; readonly value: unknown }
+    | { readonly ok: false; readonly issues: readonly string[] },
+):
+  | { readonly ok: true; readonly decoded: unknown; readonly encoded: unknown }
+  | { readonly ok: false; readonly kind: "schema" | "state_schema"; readonly issues: readonly string[] } {
+  if (!S.isSchema(wf.schema)) {
+    return {
+      ok: false,
+      kind: "schema",
+      issues: [`Workflow "${wf.id}" schema is not a valid Effect Schema.`],
     }
   }
-  return { ok: true, value: baseValue }
+  const baseTypeSchema = S.toType(wf.schema as S.Top) as DataSchema<unknown>
+  const typeChecked = decodeWithSchema(baseTypeSchema, decodedInput)
+  if (!typeChecked.ok) {
+    return { ok: false, kind: "schema", issues: typeChecked.issues }
+  }
+  const canonicalDecoded = typeChecked.value
+  const refined = validateStateRefinement(wf, targetState, canonicalDecoded)
+  if (!refined.ok) return refined
+
+  const encodedResult = encodeWithSchema(wf.schema, canonicalDecoded)
+  if (!encodedResult.ok) {
+    return { ok: false, kind: "schema", issues: encodedResult.issues }
+  }
+
+  const persisted = roundTripEncoded(encodedResult.value)
+  if (!persisted.ok) {
+    return { ok: false, kind: "schema", issues: persisted.issues }
+  }
+
+  const redecoded = validateDataForState(wf, targetState, persisted.value)
+  if (!redecoded.ok) {
+    return {
+      ok: false,
+      kind: redecoded.kind,
+      issues: [
+        `Persisted YAML representation cannot be decoded back by workflow "${wf.id}" schema: ${redecoded.issues.join("; ")}`,
+      ],
+    }
+  }
+  if (!deepEqual(canonicalDecoded, redecoded.value)) {
+    return {
+      ok: false,
+      kind: "schema",
+      issues: [
+        `Workflow "${wf.id}" data does not round-trip losslessly through its persisted YAML representation.`,
+      ],
+    }
+  }
+
+  return { ok: true, decoded: redecoded.value, encoded: persisted.value }
 }
 
 // ---------------------------------------------------------------------------
@@ -572,7 +689,10 @@ export function validateWorkflowDefinition(
       `Workflow "${label}" initial state must be a typed State value (raw strings are not allowed).`,
     )
   }
-  if (wf.initial[OWNER_TOKEN] !== ownerToken || !Object.is(wf.states[wf.initial.id], wf.initial)) {
+  if (
+    wf.initial[OWNER_TOKEN] !== ownerToken ||
+    !Object.is(getOwn(wf.states, wf.initial.id), wf.initial)
+  ) {
     throw new Error(
       `Workflow "${label}" initial state "${wf.initial.id}" does not belong to this workflow.`,
     )
@@ -592,7 +712,10 @@ export function validateWorkflowDefinition(
         `Workflow "${label}" transition row ${i} "from" must be a typed State value (got ${String(row.from)}).`,
       )
     }
-    if (row.from[OWNER_TOKEN] !== ownerToken || !Object.is(wf.states[row.from.id], row.from)) {
+    if (
+      row.from[OWNER_TOKEN] !== ownerToken ||
+      !Object.is(getOwn(wf.states, row.from.id), row.from)
+    ) {
       throw new Error(
         `Workflow "${label}" transition row ${i} "from" state "${row.from.id}" belongs to a foreign workflow or is not declared.`,
       )
@@ -602,7 +725,10 @@ export function validateWorkflowDefinition(
         `Workflow "${label}" transition row ${i} "to" must be a typed State value (got ${String(row.to)}).`,
       )
     }
-    if (row.to[OWNER_TOKEN] !== ownerToken || !Object.is(wf.states[row.to.id], row.to)) {
+    if (
+      row.to[OWNER_TOKEN] !== ownerToken ||
+      !Object.is(getOwn(wf.states, row.to.id), row.to)
+    ) {
       throw new Error(
         `Workflow "${label}" transition row ${i} "to" state "${row.to.id}" belongs to a foreign workflow or is not declared.`,
       )
@@ -623,7 +749,10 @@ export function validateWorkflowDefinition(
 
     if (row.by !== undefined) {
       if (isRoleValue(row.by)) {
-        if (row.by[OWNER_TOKEN] !== ownerToken || !Object.is(wf.roles[row.by.id], row.by)) {
+        if (
+          row.by[OWNER_TOKEN] !== ownerToken ||
+          !Object.is(getOwn(wf.roles, row.by.id), row.by)
+        ) {
           throw new Error(
             `Workflow "${label}" transition row ${i} "by" role "${row.by.id}" belongs to a foreign workflow or is not declared.`,
           )
@@ -716,16 +845,20 @@ export function defineModel<
       def.invariants,
       `Workflow "${spec.id}" state "${key}" invariants`,
     )
-    statesRecord[key] = Object.freeze({
-      [KIND]: "state" as const,
-      [OWNER]: spec.id,
-      [OWNER_TOKEN]: ownerToken,
-      id: key,
-      description: def.description,
-      complete: def.complete ?? false,
-      ...(def.schema ? { schema: def.schema } : {}),
-      invariants: Object.freeze(invariants),
-    })
+    setOwn(
+      statesRecord,
+      key,
+      Object.freeze({
+        [KIND]: "state" as const,
+        [OWNER]: spec.id,
+        [OWNER_TOKEN]: ownerToken,
+        id: key,
+        description: def.description,
+        complete: def.complete ?? false,
+        ...(def.schema ? { schema: def.schema } : {}),
+        invariants: Object.freeze(invariants),
+      }),
+    )
   }
   if (Object.keys(statesRecord).length === 0) {
     throw new Error(`Workflow "${spec.id}" must declare at least one state.`)
@@ -741,14 +874,18 @@ export function defineModel<
         `Workflow "${spec.id}" role "${key}" matches must be a predicate function.`,
       )
     }
-    rolesRecord[key] = Object.freeze({
-      [KIND]: "role" as const,
-      [OWNER]: spec.id,
-      [OWNER_TOKEN]: ownerToken,
-      id: key,
-      description: def.description,
-      ...(def.matches ? { matches: def.matches } : {}),
-    })
+    setOwn(
+      rolesRecord,
+      key,
+      Object.freeze({
+        [KIND]: "role" as const,
+        [OWNER]: spec.id,
+        [OWNER_TOKEN]: ownerToken,
+        id: key,
+        description: def.description,
+        ...(def.matches ? { matches: def.matches } : {}),
+      }),
+    )
   }
   Object.freeze(rolesRecord)
 
@@ -908,7 +1045,10 @@ export function extendWorkflow<
   validateWorkflowDefinition(base, base.id)
   const ownerToken = getWorkflowMeta(base)!.ownerToken
 
-  const statesRecord: Record<string, State<any, Owner, any, Data>> = { ...base.states }
+  const statesRecord: Record<string, State<any, Owner, any, Data>> = {}
+  for (const [key, st] of Object.entries(base.states)) {
+    setOwn(statesRecord, key, st)
+  }
   if (edits.states) {
     for (let i = 0; i < edits.states.length; i++) {
       const edit = edits.states[i]!
@@ -920,7 +1060,7 @@ export function extendWorkflow<
           `extendWorkflow states[${i}] cannot specify both appendInvariants and replaceInvariants.`,
         )
       }
-      const current = statesRecord[edit.state.id]
+      const current = getOwn(statesRecord, edit.state.id)
       if (!current) {
         throw new Error(`Unknown state "${edit.state.id}" on workflow "${base.id}".`)
       }
@@ -941,16 +1081,23 @@ export function extendWorkflow<
           ),
         ]
       }
-      statesRecord[edit.state.id] = Object.freeze({
-        ...current,
-        invariants: Object.freeze(nextInvariants),
-      })
+      setOwn(
+        statesRecord,
+        edit.state.id,
+        Object.freeze({
+          ...current,
+          invariants: Object.freeze(nextInvariants),
+        }),
+      )
     }
   }
   Object.freeze(statesRecord)
   const nextStates = statesRecord as States
 
-  const rolesRecord: Record<string, Role<any, Owner, any, any>> = { ...base.roles }
+  const rolesRecord: Record<string, Role<any, Owner, any, any>> = {}
+  for (const [key, r] of Object.entries(base.roles)) {
+    setOwn(rolesRecord, key, r)
+  }
   if (edits.roles) {
     for (const [key, def] of Object.entries(edits.roles)) {
       if (Object.hasOwn(rolesRecord, key)) {
@@ -961,14 +1108,18 @@ export function extendWorkflow<
       if (def.matches !== undefined && typeof def.matches !== "function") {
         throw new TypeError(`Added role "${key}" matches must be a predicate function.`)
       }
-      rolesRecord[key] = Object.freeze({
-        [KIND]: "role" as const,
-        [OWNER]: base.id,
-        [OWNER_TOKEN]: ownerToken,
-        id: key,
-        description: def.description,
-        ...(def.matches ? { matches: def.matches } : {}),
-      })
+      setOwn(
+        rolesRecord,
+        key,
+        Object.freeze({
+          [KIND]: "role" as const,
+          [OWNER]: base.id,
+          [OWNER_TOKEN]: ownerToken,
+          id: key,
+          description: def.description,
+          ...(def.matches ? { matches: def.matches } : {}),
+        }),
+      )
     }
   }
   Object.freeze(rolesRecord)
@@ -976,7 +1127,7 @@ export function extendWorkflow<
     SafeAddedRoles<AddedRoleSpecs, Owner, Data, States[keyof States]["id"]>
 
   const rebindState = (st: State<any, any, any, any>): State<any, any, any, any> =>
-    nextStates[st.id] ?? st
+    getOwn(nextStates, st.id) ?? st
 
   const nextTransitions: TransitionRow<any, any>[] = base.transitions.map((row) => ({
     ...row,
@@ -1134,7 +1285,7 @@ export function analyzeWorkflowGraph(wf: Workflow<any, any, any, any>): Workflow
 
   const reachableStates = stateIds.filter((id) => reachable.has(id))
   const unreachableStates = stateIds.filter((id) => !reachable.has(id))
-  const completeStates = stateIds.filter((id) => wf.states[id]!.complete)
+  const completeStates = stateIds.filter((id) => getOwn(wf.states, id)!.complete)
   const terminalStates = stateIds.filter((id) => (adj.get(id)?.length ?? 0) === 0)
 
   // Enumerate simple cycles deterministically (capped to keep huge graphs safe).
@@ -1219,7 +1370,7 @@ export function runTrackedPredicate(
       ? new Proxy(data as Record<string, unknown>, {
           get(target, prop, receiver) {
             if (typeof prop === "string" && Object.hasOwn(target, prop)) {
-              if (!(prop in sink)) sink[prop] = snapshotValue(target[prop])
+              if (!Object.hasOwn(sink, prop)) setOwn(sink, prop, snapshotValue(target[prop]))
             }
             return Reflect.get(target, prop, receiver)
           },

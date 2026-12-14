@@ -33,8 +33,9 @@ Import from `@atelier/workflows` (which also re-exports `Schema` from `effect`):
   - Each transition has `{ from, to, description?, by?, requires? }`. Authority
     (`by`) and preconditions (`requires`) are optional.
 - `extendWorkflow(base, edits)` derives a new ordinary `Workflow` without
-  mutating `base`, preserving nominal ownership so base states and roles stay
-  valid.
+  mutating `base`, preserving nominal ownership so original base states and
+  roles remain valid references (and always enforce the registered extension's
+  current state and transition policy).
 - `defineRule(factory, paramNames?)` wraps parameterized predicate factories so
   inspection preserves the original inner function text and explicit `boundArgs`.
 - `describePredicate(fn)` extracts runtime predicate text via
@@ -44,7 +45,8 @@ Import from `@atelier/workflows` (which also re-exports `Schema` from `effect`):
 ### 2. Inspecting without writes (`inspectWorkflow`, `inspectProject`, `store.inspect`)
 
 - `inspectWorkflow(wf)` and `inspectProject({ workflows })` inspect states,
-  schema fields, refined state schema fields, invariants, roles, transitions,
+  schema fields (including `identifier`-annotated named schemas and `$ref`
+  definitions), refined state schema fields, invariants, roles, transitions,
   and graph properties (reachability, terminal states, complete states, reopen
   cycles) without executing any predicate or write.
 - `store.inspect(id, actor?)` and `store.inspectAll(actor?)` evaluate current
@@ -90,15 +92,42 @@ durable store backed by the current checkout's filesystem:
   - `store.for(workflow)` / `store.collection(type)` returns a workflow-scoped
     collection where `update` patches and `transition` target states are
     statically constrained to that single workflow.
+- **Schema codecs and lossless YAML round-trip**:
+  - Public callers pass and receive **decoded** values (`schema.Type`), while
+    `item.yaml` persists the schema's **encoded** representation via the Effect
+    Schema codec (for example `Schema.DateFromString` or
+    `Schema.NumberFromString`).
+  - Before writing any file, every `create`, `update`, and `transition` checks
+    the decoded input against the base schema and target state refinement,
+    encodes it with the workflow codec, verifies the encoded value uses only
+    plain YAML-persistable scalars/arrays/mappings (no raw `Date` instances,
+    `undefined` fields or array elements, `BigInt`, `Map`/`Set`, non-plain
+    objects, or cycles), round-trips it through YAML, and confirms it decodes
+    back to the exact same value. Unsupported schemas or values (such as
+    `Schema.Date` without a string/number codec) are refused before any file is
+    touched.
+- **Related-item validity semantics**:
+  - Snapshot loads validate records in two bounded, deterministic phases:
+    schema validation first, followed by monotone shrinking fixed-point pruning
+    of items whose state invariants fail against the surviving `WorkView` (at
+    most `N + 1` passes; excluded items are never re-added, so cyclic or
+    non-monotonic predicates always terminate).
+  - The resulting `WorkView` is used consistently across `store.view()`,
+    `store.inspect()`, `store.list()`, and mutation checks. An item whose
+    invariant depends on an invalid related record is consistently treated as
+    invalid on inspection and writes alike.
 - **Refusals and sequential persistence**:
-  - Every operation reads current state from disk and writes atomically
-    (temp file + rename) on success.
+  - Every operation reads current state from disk. Single-item mutations stage
+    replacement temp files before publishing either target file, update or
+    remove `body.md` before renaming `item.yaml`, and best-effort restore
+    `body.md` if renaming `item.yaml` throws.
   - Every refused `create`, `update`, `transition`, or typed read of an invalid
     record throws `WorkflowRefusalError` carrying structured `conditions`,
     `failedConditions`, `problems`, `dependencies`, and `raw`/`item` snapshots.
   - Uncaught refusals stop scripts immediately. Earlier successful mutations
-    remain on disk and are never rolled back; a failed mutation leaves its
-    target file untouched.
+    remain on disk and are never rolled back; a failed or throwing mutation
+    leaves its target item's `item.yaml`, history, and `body.md` unchanged
+    under normal I/O failures.
 
 ## Opt-In Storage Layout
 
@@ -148,9 +177,13 @@ history:
 - Item IDs must match `/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/` and cannot use
   dots, path separators, whitespace, control characters, or Windows reserved
   device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`9`, `LPT1`-`9`).
-- Relative `workDir` values must remain inside `root`. Item directories,
-  record files, and companion paths (`store.resolveFile(id, relPath)`) reject
-  traversal (`..`, absolute paths, backslashes) and symbolic links.
+- Relative `workDir` values (and absolute `workDir` values inside `root`) must
+  remain inside `root`. Every existing ancestor directory from `root` down to
+  `workDir` is checked both when opening the store and on read/write
+  operations, rejecting intermediate or broken symlinks even before `workDir`
+  exists. Item directories, record files, and companion paths
+  (`store.resolveFile(id, relPath)`) also reject traversal (`..`, absolute
+  paths, backslashes) and symbolic links.
 - `item.yaml` is parsed with `uniqueKeys: true` (duplicate YAML keys are
   rejected) and its `id` must match the enclosing directory name.
 
@@ -179,6 +212,20 @@ history:
 - **No multi-write transactions or concurrency protocol**: each mutation writes
   only its target item immediately; there is no rollback across sequential calls
   and no cross-branch lock or revision protocol.
+- **Per-file rename boundary (no crash journal)**: `item.yaml` and `body.md`
+  are updated as two separate files via per-file renames rather than a WAL,
+  journal, or directory-swap protocol. Staging temp files first, publishing
+  `body.md` before `item.yaml`, and best-effort restoring `body.md` on an
+  `item.yaml` rename error keep the item consistent across normal I/O errors,
+  but an abrupt `SIGKILL`, power loss between the two renames, or a secondary
+  I/O failure during rollback can still leave `body.md` out of sync with
+  `item.yaml`.
+- **YAML-representable schema codecs only**: workflow schemas must encode
+  public decoded values into plain YAML scalars, dense arrays, and plain
+  mappings that decode back losslessly (`Schema.DateFromString` rather than raw
+  `Schema.Date`, `Schema.NullOr` or omitted optional keys rather than required
+  `undefined` values). Values or codecs that lose fidelity during YAML
+  round-trip are refused before any file is written.
 - **Synchronous predicates only**: `by`, `requires`, `invariants`, and
   `dependencies` must be synchronous; Promise/thenable returns are reported as
   predicate errors.

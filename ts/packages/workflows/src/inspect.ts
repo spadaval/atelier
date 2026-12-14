@@ -12,6 +12,7 @@ import {
   computeDependencyEvidence,
   type DataSchema,
   evaluateAuthority,
+  getOwn,
   isRoleValue,
   type ProjectDefinition,
   type Role,
@@ -131,15 +132,63 @@ export type ItemInspection<Data = unknown, Status extends string = string> =
 // Schema field extraction via Effect JSON Schema
 // ---------------------------------------------------------------------------
 
-function extractSchemaDescription(schema: Record<string, unknown> | undefined): string | undefined {
+function decodeJsonPointerToken(token: string): string {
+  const unescaped = token.replace(/~1/g, "/").replace(/~0/g, "~")
+  try {
+    return decodeURIComponent(unescaped)
+  } catch {
+    return unescaped
+  }
+}
+
+function resolveSchemaRef(
+  node: Record<string, unknown> | undefined,
+  definitions: Record<string, Record<string, unknown>> | undefined,
+  seen = new Set<string>(),
+): Record<string, unknown> | undefined {
+  let current = node
+  while (current && typeof current === "object" && typeof current.$ref === "string") {
+    const ref = current.$ref
+    if (seen.has(ref)) return undefined
+    seen.add(ref)
+    if (!definitions || typeof definitions !== "object") return current
+    const prefix = ref.startsWith("#/$defs/")
+      ? "#/$defs/"
+      : ref.startsWith("#/definitions/")
+        ? "#/definitions/"
+        : undefined
+    if (!prefix) return current
+    const key = decodeJsonPointerToken(ref.slice(prefix.length))
+    if (!Object.hasOwn(definitions, key)) return current
+    const target = definitions[key]
+    if (!target || typeof target !== "object") return current
+    current = target
+  }
+  return current
+}
+
+function extractSchemaDescription(
+  schema: Record<string, unknown> | undefined,
+  definitions?: Record<string, Record<string, unknown>>,
+  seen = new Set<string>(),
+): string | undefined {
   if (!schema || typeof schema !== "object") return undefined
   if (typeof schema.description === "string" && schema.description.trim().length > 0) {
     return schema.description
   }
+  if (typeof schema.$ref === "string") {
+    const target = resolveSchemaRef(schema, definitions, new Set(seen))
+    if (target && target !== schema) {
+      const nextSeen = new Set(seen)
+      nextSeen.add(schema.$ref)
+      const desc = extractSchemaDescription(target, definitions, nextSeen)
+      if (desc) return desc
+    }
+  }
   if (Array.isArray(schema.anyOf)) {
     for (const branch of schema.anyOf) {
       if (branch && typeof branch === "object") {
-        const desc = extractSchemaDescription(branch as Record<string, unknown>)
+        const desc = extractSchemaDescription(branch as Record<string, unknown>, definitions, seen)
         if (desc) return desc
       }
     }
@@ -151,7 +200,8 @@ export function extractSchemaFields(schema: DataSchema<any> | undefined): readon
   if (!schema) return []
   try {
     const doc = S.toJsonSchemaDocument(schema as S.Top)
-    const root = doc.schema as Record<string, unknown> | undefined
+    const definitions = doc.definitions as Record<string, Record<string, unknown>> | undefined
+    const root = resolveSchemaRef(doc.schema as Record<string, unknown> | undefined, definitions)
     if (!root || typeof root !== "object") return []
     const props = root.properties as Record<string, Record<string, unknown>> | undefined
     if (!props || typeof props !== "object") return []
@@ -159,12 +209,13 @@ export function extractSchemaFields(schema: DataSchema<any> | undefined): readon
       Array.isArray(root.required) ? (root.required as string[]) : [],
     )
     return Object.entries(props).map(([name, propSchema]) => {
-      const description = extractSchemaDescription(propSchema)
+      const description = extractSchemaDescription(propSchema, definitions)
+      const resolvedSchema = resolveSchemaRef(propSchema, definitions) ?? propSchema
       return {
         name,
         required: requiredSet.has(name),
         ...(description ? { description } : {}),
-        schema: propSchema,
+        schema: resolvedSchema,
       }
     })
   } catch {
@@ -330,7 +381,7 @@ export function buildValidItemInspection<Data, Status extends string>(params: {
   readonly invariants: readonly ConditionEvaluation[]
 }): ValidItemInspection<Data, Status> {
   const { path, bodyPath, item, workflow, actor, work, invariants } = params
-  const stateObj = workflow.states[item.status]!
+  const stateObj = getOwn(workflow.states, item.status)!
   const dependencies = computeDependencyEvidence(workflow, item, work)
 
   const transitions: TransitionEligibility[] = []

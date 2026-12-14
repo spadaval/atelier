@@ -2,23 +2,12 @@
 // (`.atelier/work/<id>/item.yaml` with optional `body.md` and companion files).
 // Validates item IDs and paths strictly, rejects duplicate creation atomically,
 // preserves prose and history, and leaves unconverted v3 records untouched.
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs"
+import fs from "node:fs"
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { parseDocument, stringify } from "yaml"
 import { normalizeMarkdown, randomSuffix } from "@atelier/core"
 import type { ItemProblem, RawRecordSnapshot } from "./errors.ts"
-import { type HistoryEntry, isPlainRecord } from "./model.ts"
+import { deepEqual, type HistoryEntry, isPlainRecord } from "./model.ts"
 
 export const DEFAULT_WORK_DIR = ".atelier/work"
 export const RECORD_SCHEMA = "atelier.work"
@@ -149,51 +138,88 @@ function isWithin(parentDir: string, targetPath: string): boolean {
 
 function tryLstat(filePath: string) {
   try {
-    return lstatSync(filePath)
+    return fs.lstatSync(filePath)
   } catch {
     return undefined
   }
 }
 
 function assertNoSymlinkEscape(baseDir: string, targetPath: string, label: string): void {
-  const resolvedBase = existsSync(baseDir) ? realpathSync(baseDir) : resolve(baseDir)
+  const resolvedBasePath = resolve(baseDir)
+  const baseStat = tryLstat(resolvedBasePath)
+  if (baseStat?.isSymbolicLink()) {
+    throw new Error(`${label} base directory "${baseDir}" cannot be a symbolic link.`)
+  }
+  const resolvedBase = baseStat ? fs.realpathSync(resolvedBasePath) : resolvedBasePath
   let probe = resolve(targetPath)
   const resolvedTarget = probe
-  while (probe !== resolve(baseDir) && probe !== dirname(probe)) {
+  while (probe !== resolvedBasePath && probe !== dirname(probe)) {
     const stat = tryLstat(probe)
     if (stat) {
       if (stat.isSymbolicLink()) {
         throw new Error(`${label} "${targetPath}" cannot traverse a symbolic link.`)
       }
-      const real = realpathSync(probe)
+      const real = fs.realpathSync(probe)
       if (real !== resolvedBase && !isWithin(resolvedBase, real)) {
         throw new Error(`${label} "${targetPath}" escapes "${baseDir}".`)
       }
     }
     probe = dirname(probe)
   }
-  if (resolvedTarget !== resolve(baseDir) && !isWithin(resolve(baseDir), resolvedTarget)) {
+  if (resolvedTarget !== resolvedBasePath && !isWithin(resolvedBasePath, resolvedTarget)) {
     throw new Error(`${label} "${targetPath}" escapes "${baseDir}".`)
   }
 }
 
-/** Resolve and validate the root and opt-in work directory. */
-export function resolveWorkLayout(
-  root: string,
-  workDir: string = DEFAULT_WORK_DIR,
-): { readonly rootDir: string; readonly workDir: string } {
-  assertSafePathInput(root, "Project root")
-  assertSafePathInput(workDir, "Work directory")
-  const rootDir = resolve(root)
-  const resolvedWork = isAbsolute(workDir) ? resolve(workDir) : resolve(rootDir, workDir)
-  if (!isAbsolute(workDir)) {
-    const rel = relative(rootDir, resolvedWork)
-    if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
-      throw new Error(
-        `Work directory "${workDir}" must stay inside project root "${rootDir}".`,
-      )
-    }
+/**
+ * Validate `workDir` and every existing ancestor component from `rootDir` down
+ * to `workDir` (when `workDir` is relative to or lexically inside `rootDir`),
+ * rejecting intermediate symlinks, broken symlinks, non-directory components,
+ * and realpath escapes even before `workDir` exists on disk.
+ */
+export function assertWorkDirSafe(
+  rootDir: string,
+  workDir: string,
+  mustStayInRoot = true,
+): void {
+  const resolvedRoot = resolve(rootDir)
+  const resolvedWork = resolve(workDir)
+  const rel = relative(resolvedRoot, resolvedWork)
+  const lexicallyInsideRoot = rel !== "" && !rel.startsWith("..") && !isAbsolute(rel)
+
+  if (mustStayInRoot && !lexicallyInsideRoot) {
+    throw new Error(`Work directory "${workDir}" must stay inside project root "${resolvedRoot}".`)
   }
+
+  if (mustStayInRoot || lexicallyInsideRoot) {
+    const rootStat = tryLstat(resolvedRoot)
+    const realRoot = rootStat ? fs.realpathSync(resolvedRoot) : resolvedRoot
+    const segments = rel.split(sep).filter((segment) => segment.length > 0)
+    let probe = resolvedRoot
+    for (const segment of segments) {
+      probe = join(probe, segment)
+      const stat = tryLstat(probe)
+      if (!stat) break
+      if (stat.isSymbolicLink()) {
+        throw new Error(
+          `Work directory "${resolvedWork}" cannot traverse symbolic link "${probe}".`,
+        )
+      }
+      if (!stat.isDirectory()) {
+        throw new Error(
+          `Work directory path component "${probe}" exists and is not a directory.`,
+        )
+      }
+      const realProbe = fs.realpathSync(probe)
+      if (realProbe !== realRoot && !isWithin(realRoot, realProbe)) {
+        throw new Error(
+          `Work directory "${resolvedWork}" escapes project root "${resolvedRoot}".`,
+        )
+      }
+    }
+    return
+  }
+
   const stat = tryLstat(resolvedWork)
   if (stat) {
     if (stat.isSymbolicLink()) {
@@ -203,7 +229,20 @@ export function resolveWorkLayout(
       throw new Error(`Work directory "${resolvedWork}" exists and is not a directory.`)
     }
   }
-  return { rootDir, workDir: resolvedWork }
+}
+
+/** Resolve and validate the root and opt-in work directory. */
+export function resolveWorkLayout(
+  root: string,
+  workDir: string = DEFAULT_WORK_DIR,
+): { readonly rootDir: string; readonly workDir: string; readonly workIsRelative: boolean } {
+  assertSafePathInput(root, "Project root")
+  assertSafePathInput(workDir, "Work directory")
+  const rootDir = resolve(root)
+  const workIsRelative = !isAbsolute(workDir)
+  const resolvedWork = workIsRelative ? resolve(rootDir, workDir) : resolve(workDir)
+  assertWorkDirSafe(rootDir, resolvedWork, workIsRelative)
+  return { rootDir, workDir: resolvedWork, workIsRelative }
 }
 
 /** Resolve `.atelier/work/<id>` after strictly validating `id` and path containment. */
@@ -211,6 +250,10 @@ export function resolveItemDirectory(workDir: string, id: string): string {
   const checked = validateItemId(id)
   if (!checked.ok) throw new Error(checked.message)
   const resolvedWork = resolve(workDir)
+  const workStat = tryLstat(resolvedWork)
+  if (workStat?.isSymbolicLink()) {
+    throw new Error(`Work directory "${resolvedWork}" cannot be a symbolic link.`)
+  }
   const dir = resolve(resolvedWork, checked.id)
   if (relative(resolvedWork, dir) !== checked.id) {
     throw new Error(`Item ID "${id}" escapes work directory "${resolvedWork}".`)
@@ -261,7 +304,7 @@ export function allocateWorkId(
     const candidate = `${base}-${suffix()}`
     const checked = validateItemId(candidate)
     if (!checked.ok) continue
-    if (!existsSync(join(workDir, candidate))) {
+    if (!tryLstat(join(workDir, candidate))) {
       return candidate
     }
   }
@@ -272,21 +315,116 @@ export function allocateWorkId(
 // YAML serialization and strict parsing
 // ---------------------------------------------------------------------------
 
-function normalizeForYaml(value: unknown): unknown {
-  if (value === undefined) return undefined
-  if (value === null || typeof value !== "object") return value
-  if (value instanceof Date) return value.toISOString()
-  if (Array.isArray(value)) return value.map((v) => (v === undefined ? null : normalizeForYaml(v)))
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (v !== undefined) out[k] = normalizeForYaml(v)
+/**
+ * Verify that an encoded value consists exclusively of plain YAML-persistable
+ * scalars, dense arrays, and plain mappings with no undefined entries, Date
+ * instances, or non-plain objects that YAML serialization would silently alter.
+ */
+export function validateYamlValue(
+  value: unknown,
+  path = "data",
+  seen = new WeakSet<object>(),
+): string | undefined {
+  if (value === undefined) {
+    return `Encoded value at "${path}" is undefined, which YAML cannot persist losslessly (omit optional keys or use null with Schema.NullOr).`
   }
-  return out
+  if (value === null || typeof value === "string" || typeof value === "boolean" || typeof value === "number") {
+    return undefined
+  }
+  if (typeof value === "bigint") {
+    return `Encoded value at "${path}" is a bigint, which cannot be persisted directly in YAML without a string/number codec.`
+  }
+  if (typeof value === "symbol" || typeof value === "function") {
+    return `Encoded value at "${path}" has unsupported YAML type "${typeof value}".`
+  }
+  if (value instanceof Date) {
+    return `Encoded value at "${path}" is a Date instance, which cannot be persisted directly in YAML without a string/number codec (for example, Schema.DateFromString).`
+  }
+  if (typeof value === "object") {
+    if (seen.has(value)) {
+      return `Encoded value at "${path}" contains a circular reference.`
+    }
+    seen.add(value)
+    try {
+      if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) {
+          if (!(i in value)) {
+            return `Encoded value at "${path}[${i}]" is a sparse array hole, which YAML cannot persist losslessly.`
+          }
+          const issue = validateYamlValue(value[i], `${path}[${i}]`, seen)
+          if (issue) return issue
+        }
+        return undefined
+      }
+      if (!isPlainRecord(value)) {
+        const ctor = (value as { constructor?: { name?: string } }).constructor?.name ?? "Object"
+        return `Encoded value at "${path}" is a non-plain object (${ctor}), which cannot be persisted directly in YAML without a codec.`
+      }
+      for (const [k, v] of Object.entries(value)) {
+        const issue = validateYamlValue(v, `${path}.${k}`, seen)
+        if (issue) return issue
+      }
+      return undefined
+    } finally {
+      seen.delete(value)
+    }
+  }
+  return `Encoded value at "${path}" cannot be persisted in YAML.`
+}
+
+/**
+ * Verify that an encoded workflow `data` value is YAML-persistable and survives
+ * the exact YAML stringify + strict parse round-trip without alteration.
+ */
+export function roundTripYamlData(
+  encoded: unknown,
+):
+  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: false; readonly issues: readonly string[] } {
+  const invalid = validateYamlValue(encoded, "data")
+  if (invalid) return { ok: false, issues: [invalid] }
+
+  let text: string
+  try {
+    text = stringify({ data: encoded }, YAML_OPTIONS)
+  } catch (err) {
+    return {
+      ok: false,
+      issues: [`Failed to serialize encoded data to YAML: ${err instanceof Error ? err.message : String(err)}`],
+    }
+  }
+
+  let doc
+  try {
+    doc = parseDocument(text, { uniqueKeys: true, prettyErrors: false })
+  } catch (err) {
+    return {
+      ok: false,
+      issues: [`Failed to parse serialized YAML data: ${err instanceof Error ? err.message : String(err)}`],
+    }
+  }
+  if (doc.errors.length > 0) {
+    return {
+      ok: false,
+      issues: doc.errors.map((e) => `Serialized YAML error: ${e.message}`),
+    }
+  }
+  const parsed = doc.toJS()
+  if (!isPlainRecord(parsed) || !Object.hasOwn(parsed, "data")) {
+    return { ok: false, issues: ["Serialized YAML data did not parse back into a data field."] }
+  }
+  if (!deepEqual(encoded, parsed.data)) {
+    return {
+      ok: false,
+      issues: ["Encoded data changed during YAML serialization round-trip."],
+    }
+  }
+  return { ok: true, value: parsed.data }
 }
 
 /** Serialize a workflow item envelope to deterministic, Git-friendly YAML. */
 export function serializeRecord(record: StoredRecordEnvelope): string {
-  const normalized = normalizeForYaml({
+  const envelope: StoredRecordEnvelope = {
     schema: record.schema,
     schema_version: record.schema_version,
     id: record.id,
@@ -298,8 +436,12 @@ export function serializeRecord(record: StoredRecordEnvelope): string {
     updated_by: record.updated_by,
     data: record.data,
     history: record.history,
-  })
-  const text = stringify(normalized, YAML_OPTIONS)
+  }
+  const invalid = validateYamlValue(envelope, "record")
+  if (invalid) {
+    throw new Error(invalid)
+  }
+  const text = stringify(envelope, YAML_OPTIONS)
   return text.endsWith("\n") ? text : `${text}\n`
 }
 
@@ -533,16 +675,35 @@ export function parseRecordText(rawYaml: string, filePath = ITEM_FILE): ParseRec
 // Filesystem read/write helpers
 // ---------------------------------------------------------------------------
 
-function writeFileAtomic(filePath: string, content: string): void {
+function makeTempPath(filePath: string): string {
   const dir = dirname(filePath)
-  const tmpPath = join(dir, `.${basename(filePath)}.${process.pid}.${randomSuffix()}.tmp`)
+  return join(dir, `.${basename(filePath)}.${process.pid}.${randomSuffix()}.tmp`)
+}
+
+function safeUnlink(filePath: string): void {
   try {
-    writeFileSync(tmpPath, content, "utf8")
-    renameSync(tmpPath, filePath)
+    if (tryLstat(filePath)) fs.unlinkSync(filePath)
+  } catch {}
+}
+
+function writeFileAtomic(filePath: string, content: string): void {
+  const tmpPath = makeTempPath(filePath)
+  try {
+    fs.writeFileSync(tmpPath, content, "utf8")
+    fs.renameSync(tmpPath, filePath)
   } catch (err) {
-    try {
-      if (existsSync(tmpPath)) unlinkSync(tmpPath)
-    } catch {}
+    safeUnlink(tmpPath)
+    throw err
+  }
+}
+
+function writeBufferAtomic(filePath: string, content: Buffer): void {
+  const tmpPath = makeTempPath(filePath)
+  try {
+    fs.writeFileSync(tmpPath, content)
+    fs.renameSync(tmpPath, filePath)
+  } catch (err) {
+    safeUnlink(tmpPath)
     throw err
   }
 }
@@ -590,10 +751,16 @@ export function buildRawSnapshot(raw: LoadedRawRecord): RawRecordSnapshot {
   }
 }
 
-export function loadRawRecord(rootDir: string, workDir: string, id: string): LoadedRawRecord | undefined {
+export function loadRawRecord(
+  rootDir: string,
+  workDir: string,
+  id: string,
+  workIsRelative?: boolean,
+): LoadedRawRecord | undefined {
+  assertWorkDirSafe(rootDir, workDir, workIsRelative ?? isWithin(resolve(rootDir), resolve(workDir)))
   const itemDir = resolveItemDirectory(workDir, id)
-  if (!existsSync(itemDir)) return undefined
-  const stat = lstatSync(itemDir)
+  const stat = tryLstat(itemDir)
+  if (!stat) return undefined
   if (!stat.isDirectory()) return undefined
 
   const itemFile = join(itemDir, ITEM_FILE)
@@ -602,12 +769,14 @@ export function loadRawRecord(rootDir: string, workDir: string, id: string): Loa
   const relBodyPath = toPosixRelative(rootDir, bodyFile)
 
   let body = ""
-  if (existsSync(bodyFile)) {
+  const bodyStat = tryLstat(bodyFile)
+  if (bodyStat) {
     assertNoSymlinkEscape(itemDir, bodyFile, "Item body file")
-    body = readFileSync(bodyFile, "utf8")
+    body = fs.readFileSync(bodyFile, "utf8")
   }
 
-  if (!existsSync(itemFile)) {
+  const itemStat = tryLstat(itemFile)
+  if (!itemStat) {
     return {
       id,
       itemDir,
@@ -632,7 +801,7 @@ export function loadRawRecord(rootDir: string, workDir: string, id: string): Loa
   }
 
   assertNoSymlinkEscape(itemDir, itemFile, "Item record file")
-  const rawYaml = readFileSync(itemFile, "utf8")
+  const rawYaml = fs.readFileSync(itemFile, "utf8")
   const parsed = parseRecordText(rawYaml, relPath)
   return {
     id,
@@ -647,9 +816,15 @@ export function loadRawRecord(rootDir: string, workDir: string, id: string): Loa
   }
 }
 
-export function listRawRecords(rootDir: string, workDir: string): readonly LoadedRawRecord[] {
-  if (!existsSync(workDir)) return []
-  const entries = readdirSync(workDir, { withFileTypes: true })
+export function listRawRecords(
+  rootDir: string,
+  workDir: string,
+  workIsRelative?: boolean,
+): readonly LoadedRawRecord[] {
+  const mustStay = workIsRelative ?? isWithin(resolve(rootDir), resolve(workDir))
+  assertWorkDirSafe(rootDir, workDir, mustStay)
+  if (!tryLstat(workDir)) return []
+  const entries = fs.readdirSync(workDir, { withFileTypes: true })
   const ids: string[] = []
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
@@ -660,65 +835,138 @@ export function listRawRecords(rootDir: string, workDir: string): readonly Loade
   ids.sort()
   const out: LoadedRawRecord[] = []
   for (const id of ids) {
-    const rec = loadRawRecord(rootDir, workDir, id)
+    const rec = loadRawRecord(rootDir, workDir, id, mustStay)
     if (rec) out.push(rec)
   }
   return out
 }
 
 /**
- * Create a new item directory and write `item.yaml` (and optional `body.md`)
- * atomically. Throws with `code === "EEXIST"` if the item directory already exists.
+ * Create a new item directory and write `item.yaml` (and optional `body.md`),
+ * staging temp files before publishing and cleaning up the new directory if any
+ * write fails. Returns `{ duplicate: true }` if the item directory already exists.
  */
 export function createRecordOnDisk(
   workDir: string,
   id: string,
   record: StoredRecordEnvelope,
   body?: string,
+  rootDir?: string,
+  workIsRelative?: boolean,
 ): { readonly duplicate: boolean } {
-  mkdirSync(workDir, { recursive: true })
+  if (rootDir !== undefined) {
+    assertWorkDirSafe(rootDir, workDir, workIsRelative ?? isWithin(resolve(rootDir), resolve(workDir)))
+  } else {
+    const workStat = tryLstat(resolve(workDir))
+    if (workStat?.isSymbolicLink()) {
+      throw new Error(`Work directory "${workDir}" cannot be a symbolic link.`)
+    }
+  }
+  const yamlContent = serializeRecord(record)
+  const normalizedBody = body !== undefined ? normalizeMarkdown(body) : ""
+  fs.mkdirSync(workDir, { recursive: true })
   const itemDir = resolveItemDirectory(workDir, id)
   try {
-    mkdirSync(itemDir)
+    fs.mkdirSync(itemDir)
   } catch (err: any) {
     if (err && err.code === "EEXIST") {
       return { duplicate: true }
     }
     throw err
   }
+  const itemFile = join(itemDir, ITEM_FILE)
+  const bodyFile = join(itemDir, BODY_FILE)
+  const itemTmpPath = makeTempPath(itemFile)
+  const bodyTmpPath = normalizedBody.length > 0 ? makeTempPath(bodyFile) : undefined
   try {
-    writeFileAtomic(join(itemDir, ITEM_FILE), serializeRecord(record))
-    if (body !== undefined) {
-      const normalized = normalizeMarkdown(body)
-      if (normalized.length > 0) {
-        writeFileAtomic(join(itemDir, BODY_FILE), normalized)
-      }
+    fs.writeFileSync(itemTmpPath, yamlContent, "utf8")
+    if (bodyTmpPath !== undefined) {
+      fs.writeFileSync(bodyTmpPath, normalizedBody, "utf8")
+      fs.renameSync(bodyTmpPath, bodyFile)
     }
+    fs.renameSync(itemTmpPath, itemFile)
     return { duplicate: false }
   } catch (err) {
+    safeUnlink(itemTmpPath)
+    if (bodyTmpPath !== undefined) safeUnlink(bodyTmpPath)
     try {
-      rmSync(itemDir, { recursive: true, force: true })
+      fs.rmSync(itemDir, { recursive: true, force: true })
     } catch {}
     throw err
   }
 }
 
-/** Atomically overwrite `item.yaml` (and update `body.md` only when `body` is provided). */
+/**
+ * Update `item.yaml` (and update or remove `body.md` when `body` is provided).
+ * Stages all replacement temp files before publishing either target file,
+ * publishes `body.md` before `item.yaml`, and best-effort restores `body.md`
+ * if publishing `item.yaml` throws so normal I/O failures leave the target
+ * item's YAML, history, and prose unchanged.
+ */
 export function writeRecordOnDisk(
   workDir: string,
   id: string,
   record: StoredRecordEnvelope,
   body?: string,
+  rootDir?: string,
+  workIsRelative?: boolean,
 ): void {
-  const itemDir = resolveItemDirectory(workDir, id)
-  writeFileAtomic(join(itemDir, ITEM_FILE), serializeRecord(record))
-  if (body !== undefined) {
-    const bodyFile = join(itemDir, BODY_FILE)
-    const normalized = normalizeMarkdown(body)
-    if (normalized.length === 0) {
-      if (existsSync(bodyFile)) unlinkSync(bodyFile)
-    } else {
-      writeFileAtomic(bodyFile, normalized)
+  if (rootDir !== undefined) {
+    assertWorkDirSafe(rootDir, workDir, workIsRelative ?? isWithin(resolve(rootDir), resolve(workDir)))
+  } else {
+    const workStat = tryLstat(resolve(workDir))
+    if (workStat?.isSymbolicLink()) {
+      throw new Error(`Work directory "${workDir}" cannot be a symbolic link.`)
     }
+  }
+  const itemDir = resolveItemDirectory(workDir, id)
+  const itemFile = join(itemDir, ITEM_FILE)
+  const bodyFile = join(itemDir, BODY_FILE)
+  assertNoSymlinkEscape(itemDir, itemFile, "Item record file")
+
+  const yamlContent = serializeRecord(record)
+  if (body === undefined) {
+    writeFileAtomic(itemFile, yamlContent)
+    return
+  }
+
+  assertNoSymlinkEscape(itemDir, bodyFile, "Item body file")
+  const normalizedBody = normalizeMarkdown(body)
+  const bodyStat = tryLstat(bodyFile)
+  const hadBody = bodyStat !== undefined
+  const prevBody = hadBody ? fs.readFileSync(bodyFile) : undefined
+
+  const itemTmpPath = makeTempPath(itemFile)
+  const bodyTmpPath = normalizedBody.length > 0 ? makeTempPath(bodyFile) : undefined
+  let bodyPublished = false
+
+  try {
+    fs.writeFileSync(itemTmpPath, yamlContent, "utf8")
+    if (bodyTmpPath !== undefined) {
+      fs.writeFileSync(bodyTmpPath, normalizedBody, "utf8")
+    }
+
+    if (bodyTmpPath !== undefined) {
+      fs.renameSync(bodyTmpPath, bodyFile)
+      bodyPublished = true
+    } else if (hadBody) {
+      fs.unlinkSync(bodyFile)
+      bodyPublished = true
+    }
+
+    fs.renameSync(itemTmpPath, itemFile)
+  } catch (err) {
+    safeUnlink(itemTmpPath)
+    if (bodyTmpPath !== undefined) safeUnlink(bodyTmpPath)
+    if (bodyPublished) {
+      try {
+        if (hadBody && prevBody !== undefined) {
+          writeBufferAtomic(bodyFile, prevBody)
+        } else if (!hadBody) {
+          safeUnlink(bodyFile)
+        }
+      } catch {}
+    }
+    throw err
   }
 }

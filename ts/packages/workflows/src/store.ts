@@ -24,6 +24,7 @@ import {
   type DataSchema,
   deepEqual,
   freezeClone,
+  getOwn,
   getWorkflowMeta,
   type HistoryEntry,
   isPlainRecord,
@@ -31,6 +32,7 @@ import {
   isWorkflowValue,
   OWNER,
   OWNER_TOKEN,
+  prepareDataForState,
   type Role,
   type State,
   type StateBaseData,
@@ -47,6 +49,7 @@ import {
 } from "./model.ts"
 import {
   allocateWorkId,
+  assertWorkDirSafe,
   BODY_FILE,
   buildRawSnapshot,
   createRecordOnDisk,
@@ -60,6 +63,7 @@ import {
   resolveCompanionPath,
   resolveItemDirectory,
   resolveWorkLayout,
+  roundTripYamlData,
   type StoredRecordEnvelope,
   validateActor,
   validateItemId,
@@ -275,12 +279,19 @@ export function openProject<W extends WorkflowsMap>(
   options: OpenProjectOptions<W>,
 ): ProjectStore<W> {
   validateProjectDefinition({ workflows: options.workflows })
-  const { rootDir, workDir } = resolveWorkLayout(options.root, options.workDir ?? DEFAULT_WORK_DIR)
+  const { rootDir, workDir, workIsRelative } = resolveWorkLayout(
+    options.root,
+    options.workDir ?? DEFAULT_WORK_DIR,
+  )
   const defaultActor = validateActor(
     options.actor ?? identity(options.env ?? process.env),
   )
   const now = options.now ?? (() => new Date().toISOString())
   const workflows = options.workflows
+
+  function ensureWorkDirSafe(): void {
+    assertWorkDirSafe(rootDir, workDir, workIsRelative)
+  }
 
   function findTypeForWorkflow(wf: Workflow<any, any, any, any>): string | undefined {
     const meta = getWorkflowMeta(wf)
@@ -295,7 +306,7 @@ export function openProject<W extends WorkflowsMap>(
     item: WorkItem,
     target: Workflow<any, any, any, any> | DataSchema,
   ): boolean {
-    const wf = workflows[item.type]
+    const wf = getOwn(workflows, item.type)
     if (!wf) return false
     if (isWorkflowValue(target)) {
       const wfMeta = getWorkflowMeta(wf)
@@ -354,7 +365,7 @@ export function openProject<W extends WorkflowsMap>(
         ],
       }
     }
-    const wf = workflows[rec.type]
+    const wf = getOwn(workflows, rec.type)
     if (!wf) {
       return {
         raw,
@@ -368,7 +379,7 @@ export function openProject<W extends WorkflowsMap>(
         ],
       }
     }
-    const stateObj = wf.states[rec.status]
+    const stateObj = getOwn(wf.states, rec.status)
     if (!stateObj) {
       const knownStates = Object.keys(wf.states)
       return {
@@ -416,26 +427,29 @@ export function openProject<W extends WorkflowsMap>(
   }
 
   /**
-   * Load and evaluate all records on disk in two non-recursive passes:
-   * Pass 1 validates YAML, envelope, workflow, state, and schemas.
-   * Pass 2 validates state invariants against the schema-valid view, then builds
-   * the final WorkView containing only fully valid items.
+   * Load and evaluate all records on disk in two bounded, deterministic phases:
+   * Phase 1 validates YAML, envelope, workflow, state, and schemas.
+   * Phase 2 iteratively prunes items whose state invariants fail against the
+   * current surviving WorkView until a pass removes no more items (monotone
+   * shrinking fixed point: at most N + 1 passes, never re-adding excluded items
+   * so cyclic or non-monotonic predicates always terminate). Every surviving
+   * item is guaranteed to satisfy its invariants against the exact returned
+   * WorkView used by `view()`, `inspect()`, `update()`, and `transition()`.
    */
   function loadSnapshot(actor: string): {
     readonly records: ReadonlyMap<string, FullyEvaluatedRecord>
     readonly validItems: ReadonlyMap<string, WorkItem>
     readonly work: WorkView
   } {
-    const rawList = listRawRecords(rootDir, workDir)
+    const rawList = listRawRecords(rootDir, workDir, workIsRelative)
     const pass1 = rawList.map(evaluateSchemaLayer)
-    const schemaValidMap = new Map<string, WorkItem>()
-    for (const entry of pass1) {
-      if (entry.valid && entry.item) schemaValidMap.set(entry.item.id, entry.item)
-    }
-    const pass1View = makeWorkViewFromMap(schemaValidMap)
 
     const records = new Map<string, FullyEvaluatedRecord>()
-    const validItems = new Map<string, WorkItem>()
+    let candidates: Array<{
+      readonly raw: LoadedRawRecord
+      readonly item: WorkItem
+      readonly workflow: Workflow<any, any, any, any>
+    }> = []
 
     for (const entry of pass1) {
       if (!entry.valid || !entry.item || !entry.workflow) {
@@ -446,39 +460,75 @@ export function openProject<W extends WorkflowsMap>(
           invariants: [],
           problems: entry.problems,
         })
-        continue
+      } else {
+        candidates.push({ raw: entry.raw, item: entry.item, workflow: entry.workflow })
       }
-      const stateObj = entry.workflow.states[entry.item.status]!
-      const invariants = evaluateStateInvariants(stateObj, entry.item, actor, pass1View)
-      const failedInvariants = invariants.filter((c) => c.status === "fail" || c.status === "error")
-      if (failedInvariants.length > 0) {
-        const problems: ItemProblem[] = failedInvariants.map((cond) => ({
-          kind: "invariant_failed" as const,
-          path: entry.raw.relPath,
-          condition: cond,
-          message: `${entry.raw.relPath}: item "${entry.item!.id}" violates state "${entry.item!.status}" invariant[${cond.index}]${cond.error ? ` (${cond.error})` : ""}. Manual correction is required before writes can resume.`,
-        }))
-        records.set(entry.raw.id, {
-          raw: entry.raw,
-          valid: false,
-          workflow: entry.workflow,
-          invariants,
-          problems,
-        })
-        continue
-      }
-      records.set(entry.raw.id, {
-        raw: entry.raw,
-        valid: true,
-        workflow: entry.workflow,
-        item: entry.item,
-        invariants,
-        problems: [],
-      })
-      validItems.set(entry.item.id, entry.item)
     }
 
-    return { records, validItems, work: makeWorkViewFromMap(validItems) }
+    let finalInvariants = new Map<string, readonly ConditionEvaluation[]>()
+    while (candidates.length > 0) {
+      const currentValidMap = new Map<string, WorkItem>()
+      for (const c of candidates) currentValidMap.set(c.item.id, c.item)
+      const currentView = makeWorkViewFromMap(currentValidMap)
+
+      const survivors: typeof candidates = []
+      const passInvariants = new Map<string, readonly ConditionEvaluation[]>()
+      let removedAny = false
+
+      for (const c of candidates) {
+        const stateObj = getOwn(c.workflow.states, c.item.status)!
+        const invariants = evaluateStateInvariants(stateObj, c.item, actor, currentView)
+        const failedInvariants = invariants.filter(
+          (cond) => cond.status === "fail" || cond.status === "error",
+        )
+        if (failedInvariants.length > 0) {
+          removedAny = true
+          const problems: ItemProblem[] = failedInvariants.map((cond) => ({
+            kind: "invariant_failed" as const,
+            path: c.raw.relPath,
+            condition: cond,
+            message: `${c.raw.relPath}: item "${c.item.id}" violates state "${c.item.status}" invariant[${cond.index}]${cond.error ? ` (${cond.error})` : ""}. Manual correction is required before writes can resume.`,
+          }))
+          records.set(c.raw.id, {
+            raw: c.raw,
+            valid: false,
+            workflow: c.workflow,
+            invariants,
+            problems,
+          })
+        } else {
+          survivors.push(c)
+          passInvariants.set(c.item.id, invariants)
+        }
+      }
+
+      if (!removedAny) {
+        finalInvariants = passInvariants
+        break
+      }
+      candidates = survivors
+    }
+
+    const validItems = new Map<string, WorkItem>()
+    for (const c of candidates) {
+      records.set(c.raw.id, {
+        raw: c.raw,
+        valid: true,
+        workflow: c.workflow,
+        item: c.item,
+        invariants: finalInvariants.get(c.item.id) ?? [],
+        problems: [],
+      })
+      validItems.set(c.item.id, c.item)
+    }
+
+    const orderedRecords = new Map<string, FullyEvaluatedRecord>()
+    for (const raw of rawList) {
+      const rec = records.get(raw.id)
+      if (rec) orderedRecords.set(raw.id, rec)
+    }
+
+    return { records: orderedRecords, validItems, work: makeWorkViewFromMap(validItems) }
   }
 
   function makeInvalidInspection(entry: FullyEvaluatedRecord, actor: string): InvalidItemInspection {
@@ -570,6 +620,7 @@ export function openProject<W extends WorkflowsMap>(
       })
     }
     try {
+      ensureWorkDirSafe()
       resolveItemDirectory(workDir, checked.id)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
@@ -598,7 +649,7 @@ export function openProject<W extends WorkflowsMap>(
       input: CreateItemInput<WorkflowData<W[K]>, WorkflowState<W[K]>>,
     ): WorkItem<WorkflowData<W[K]>, WorkflowStatus<W[K]>> {
       const actor = resolveActor(input.actor)
-      const wf = workflows[type]
+      const wf = getOwn(workflows, type)
       if (!wf) {
         const cond = makeCond(
           "unknown_workflow",
@@ -617,13 +668,32 @@ export function openProject<W extends WorkflowsMap>(
         })
       }
 
+      if (input.id === undefined) {
+        try {
+          ensureWorkDirSafe()
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err)
+          const cond = makeCond("invalid_path", { actor }, { detail: { message: msg } })
+          throw new WorkflowRefusalError({
+            mode: "create",
+            itemId: "<new>",
+            itemType: type,
+            actor,
+            fromStatus: null,
+            toStatus: null,
+            conditions: [cond],
+            failedConditions: [cond],
+          })
+        }
+      }
+
       const id =
         input.id !== undefined
           ? assertValidIdOrRefuse("create", input.id, actor)
           : allocateWorkId(workDir, type)
 
       // Check existing directory / item before validating further so duplicate IDs fail clearly.
-      const existing = loadRawRecord(rootDir, workDir, id)
+      const existing = loadRawRecord(rootDir, workDir, id, workIsRelative)
       if (existing) {
         const cond = makeCond(
           "duplicate_item",
@@ -668,34 +738,33 @@ export function openProject<W extends WorkflowsMap>(
           conditions: [cond],
           failedConditions: [cond],
         })
-      } else if (
-        rawStatus[OWNER_TOKEN] !== wfMeta.ownerToken ||
-        !Object.is(wf.states[rawStatus.id], rawStatus)
-      ) {
-        const cond = makeCond(
-          "foreign_state",
-          { actor, itemId: id },
-          {
-            detail: {
-              message: `State "${rawStatus.id}" belongs to workflow "${rawStatus[OWNER]}", not "${type}".`,
-              targetState: rawStatus.id,
-              targetOwner: rawStatus[OWNER],
-              workflow: wf.id,
-            },
-          },
-        )
-        throw new WorkflowRefusalError({
-          mode: "create",
-          itemId: id,
-          itemType: type,
-          actor,
-          fromStatus: null,
-          toStatus: rawStatus.id,
-          conditions: [cond],
-          failedConditions: [cond],
-        })
       } else {
-        targetState = rawStatus
+        const declaredState = getOwn(wf.states, rawStatus.id)
+        if (rawStatus[OWNER_TOKEN] !== wfMeta.ownerToken || !declaredState) {
+          const cond = makeCond(
+            "foreign_state",
+            { actor, itemId: id },
+            {
+              detail: {
+                message: `State "${rawStatus.id}" belongs to workflow "${rawStatus[OWNER]}", not "${type}".`,
+                targetState: rawStatus.id,
+                targetOwner: rawStatus[OWNER],
+                workflow: wf.id,
+              },
+            },
+          )
+          throw new WorkflowRefusalError({
+            mode: "create",
+            itemId: id,
+            itemType: type,
+            actor,
+            fromStatus: null,
+            toStatus: rawStatus.id,
+            conditions: [cond],
+            failedConditions: [cond],
+          })
+        }
+        targetState = declaredState
       }
 
       if (input.body !== undefined && typeof input.body !== "string") {
@@ -716,7 +785,7 @@ export function openProject<W extends WorkflowsMap>(
         })
       }
 
-      const validated = validateDataForState(wf, targetState, input.data)
+      const validated = prepareDataForState(wf, targetState, input.data, roundTripYamlData)
       if (!validated.ok) {
         const cond = makeCond(
           validated.kind,
@@ -756,10 +825,10 @@ export function openProject<W extends WorkflowsMap>(
         updated_at: ts,
         created_by: actor,
         updated_by: actor,
-        data: validated.value,
+        data: validated.encoded,
         history,
       }
-      const candidate = toWorkItem(envelope, validated.value, body)
+      const candidate = toWorkItem(envelope, validated.decoded, body)
 
       if (targetState.invariants.length > 0) {
         const snap = loadSnapshot(actor)
@@ -786,7 +855,7 @@ export function openProject<W extends WorkflowsMap>(
         }
       }
 
-      const created = createRecordOnDisk(workDir, id, envelope, body)
+      const created = createRecordOnDisk(workDir, id, envelope, body, rootDir, workIsRelative)
       if (created.duplicate) {
         const cond = makeCond(
           "duplicate_item",
@@ -928,9 +997,9 @@ export function openProject<W extends WorkflowsMap>(
       }
 
       const dependencies = computeDependencyEvidence(wf, current, snap.work)
-      const currentState = wf.states[current.status]!
+      const currentState = getOwn(wf.states, current.status)!
       const mergedRaw = { ...(current.data as Record<string, unknown>), ...patch }
-      const validated = validateDataForState(wf, currentState, mergedRaw)
+      const validated = prepareDataForState(wf, currentState, mergedRaw, roundTripYamlData)
       if (!validated.ok) {
         const cond = makeCond(
           validated.kind,
@@ -955,7 +1024,7 @@ export function openProject<W extends WorkflowsMap>(
       const nextBody =
         options?.body !== undefined ? normalizeMarkdown(options.body) : current.body
       const bodyChanged = options?.body !== undefined && nextBody !== current.body
-      const changedFields = changedTopLevelFields(current.data, validated.value, bodyChanged)
+      const changedFields = changedTopLevelFields(current.data, validated.decoded, bodyChanged)
       const nextHistory: HistoryEntry[] = [
         ...current.history,
         {
@@ -977,10 +1046,10 @@ export function openProject<W extends WorkflowsMap>(
         updated_at: ts,
         created_by: current.createdBy,
         updated_by: actor,
-        data: validated.value,
+        data: validated.encoded,
         history: nextHistory,
       }
-      const candidate = toWorkItem(envelope, validated.value, nextBody)
+      const candidate = toWorkItem(envelope, validated.decoded, nextBody)
 
       const withCandidate = new Map(snap.validItems)
       withCandidate.set(current.id, candidate)
@@ -1006,7 +1075,7 @@ export function openProject<W extends WorkflowsMap>(
         })
       }
 
-      writeRecordOnDisk(workDir, current.id, envelope, options?.body)
+      writeRecordOnDisk(workDir, current.id, envelope, options?.body, rootDir, workIsRelative)
       return candidate
     }
 
@@ -1095,8 +1164,8 @@ export function openProject<W extends WorkflowsMap>(
         })
       }
 
-      const declaredTarget = wf.states[toRef.id]
-      if (toRef[OWNER_TOKEN] !== wfMeta.ownerToken || !declaredTarget || !Object.is(declaredTarget, toRef)) {
+      const declaredTarget = getOwn(wf.states, toRef.id)
+      if (toRef[OWNER_TOKEN] !== wfMeta.ownerToken || !declaredTarget) {
         const cond = makeCond(
           "foreign_state",
           { actor, itemId: checkedId, itemStatus: current.status },
@@ -1244,7 +1313,7 @@ export function openProject<W extends WorkflowsMap>(
         patch !== undefined
           ? { ...(current.data as Record<string, unknown>), ...patch }
           : current.data
-      const validated = validateDataForState(wf, declaredTarget, mergedRaw)
+      const validated = prepareDataForState(wf, declaredTarget, mergedRaw, roundTripYamlData)
       if (!validated.ok) {
         const cond = makeCond(
           validated.kind,
@@ -1270,7 +1339,7 @@ export function openProject<W extends WorkflowsMap>(
       const nextBody =
         options?.body !== undefined ? normalizeMarkdown(options.body) : current.body
       const bodyChanged = options?.body !== undefined && nextBody !== current.body
-      const changedFields = changedTopLevelFields(current.data, validated.value, bodyChanged)
+      const changedFields = changedTopLevelFields(current.data, validated.decoded, bodyChanged)
       const nextHistory: HistoryEntry[] = [
         ...current.history,
         {
@@ -1293,10 +1362,10 @@ export function openProject<W extends WorkflowsMap>(
         updated_at: ts,
         created_by: current.createdBy,
         updated_by: actor,
-        data: validated.value,
+        data: validated.encoded,
         history: nextHistory,
       }
-      const candidate = toWorkItem(envelope, validated.value, nextBody)
+      const candidate = toWorkItem(envelope, validated.decoded, nextBody)
 
       const withCandidate = new Map(snap.validItems)
       withCandidate.set(current.id, candidate)
@@ -1323,7 +1392,7 @@ export function openProject<W extends WorkflowsMap>(
         })
       }
 
-      writeRecordOnDisk(workDir, current.id, envelope, options?.body)
+      writeRecordOnDisk(workDir, current.id, envelope, options?.body, rootDir, workIsRelative)
       return candidate
     }
 
@@ -1442,7 +1511,7 @@ export function openProject<W extends WorkflowsMap>(
         return makeCollection(type, workflow)
       },
       collection(type) {
-        const wf = workflows[type]
+        const wf = getOwn(workflows, type)
         if (!wf) {
           throw new Error(`Unknown workflow type "${type}".`)
         }
@@ -1470,15 +1539,19 @@ export function openProject<W extends WorkflowsMap>(
         return loadSnapshot(currentActor).work
       },
       itemDir(id) {
+        ensureWorkDirSafe()
         return resolveItemDirectory(workDir, id)
       },
       itemPath(id) {
+        ensureWorkDirSafe()
         return join(resolveItemDirectory(workDir, id), ITEM_FILE)
       },
       bodyPath(id) {
+        ensureWorkDirSafe()
         return join(resolveItemDirectory(workDir, id), BODY_FILE)
       },
       resolveFile(id, relativePath) {
+        ensureWorkDirSafe()
         return resolveCompanionPath(workDir, id, relativePath)
       },
     }
