@@ -11,6 +11,7 @@ blocked_by:
 - atelier-dz9w
 implementers:
 - thread:delegated-task:command%3Amcp%3A08fa7152-add3-4691-acec-c9532a2430a6%3Adelegate-task%3A6b82e765-9e90-49eb-aee7-2b08f369d474
+- thread:delegated-task:command%3Amcp%3A5ec5341a-645c-4144-8a74-ae6e27d498db%3Adelegate-task%3A9f5a85b9-3ce9-4fc7-9671-da6ad6f90f8b
 ready: null
 trivial: null
 caused_by: null
