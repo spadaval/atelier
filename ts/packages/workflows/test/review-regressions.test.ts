@@ -1,4 +1,4 @@
-// Focused regression tests for round-1 review findings (1-e4v5.1 through 1-e4v5.7).
+// Focused regression tests for round-1 (1-e4v5.1..7) and round-2 (2-n3mt.1, .6, .8) review findings.
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { SchemaTransformation } from "effect"
 import fs, {
@@ -1025,5 +1025,666 @@ describe("Finding 7: named Effect schemas preserve fields, required flags, and d
     expect(doneState?.refinedSchemaFields?.find((f) => f.name === "summary")?.description).toBe(
       "Required completion summary.",
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Round-2 findings (2-n3mt.1, 2-n3mt.8): explicit decoded-value boundary
+// across candidate writes and stored reads (lossy Map codecs, Schema.Class,
+// custom prototypes, accessors/symbols, and positive ordinary cases)
+// ---------------------------------------------------------------------------
+
+describe("Round-2 Finding 1 & Finding 8: explicit decoded-shape and public snapshot boundary", () => {
+  test("refuses lossy and lossless Map/Set codecs on create, stored read, update, and transition without touching files or history", () => {
+    const root = makeTempDir("atelier-wf-r2-map-")
+
+    // Exact lossy Map codec from review 2-n3mt.1: drops `_`-prefixed keys on encode.
+    const LossyMapCodec = S.Array(S.Tuple([S.String, S.Number])).pipe(
+      S.decodeTo(
+        S.ReadonlyMap(S.String, S.Number),
+        SchemaTransformation.transform({
+          decode: (pairs: readonly (readonly [string, number])[]): ReadonlyMap<string, number> =>
+            new Map(pairs),
+          encode: (map: ReadonlyMap<string, number>): readonly (readonly [string, number])[] =>
+            Array.from(map).filter(([key]) => !key.startsWith("_")),
+        }),
+      ),
+    )
+
+    // Codec that drops every Map entry on encode.
+    const EmptyMapCodec = S.Array(S.Tuple([S.String, S.Number])).pipe(
+      S.decodeTo(
+        S.ReadonlyMap(S.String, S.Number),
+        SchemaTransformation.transform({
+          decode: (pairs: readonly (readonly [string, number])[]): ReadonlyMap<string, number> =>
+            new Map(pairs),
+          encode: (_map: ReadonlyMap<string, number>): readonly (readonly [string, number])[] =>
+            [],
+        }),
+      ),
+    )
+
+    const mapModel = defineModel({
+      id: "mapwf",
+      description: "Workflow with a Map codec.",
+      schema: S.Struct({ values: LossyMapCodec }),
+      states: {
+        open: { description: "Open." },
+        done: { description: "Done.", complete: true },
+      },
+    })
+    const mapWf = mapModel.workflow({
+      initial: mapModel.states.open,
+      transitions: [{ from: mapModel.states.open, to: mapModel.states.done }],
+    })
+    const mapStore = openProject({ root, workflows: { mapwf: mapWf }, actor: "dev:a" })
+
+    // 1. Create with Map is refused with a clear container diagnostic and leaves no directory/files.
+    const createErr = expectRefusal(() =>
+      mapStore.create("mapwf", {
+        id: "m-1",
+        data: { values: new Map([["kept", 42]]) },
+      }),
+    )
+    expect(createErr.failedConditions[0]?.kind).toBe("schema")
+    expect(createErr.message).toMatch(/unsupported container \(Map\)/i)
+    expect(existsSync(mapStore.itemDir("m-1"))).toBe(false)
+
+    // 2. Empty-encoding Map codec is likewise refused on create.
+    const emptyModel = defineModel({
+      id: "emptymap",
+      description: "Map codec that encodes every map to [].",
+      schema: S.Struct({ values: EmptyMapCodec }),
+      states: { open: { description: "Open." } },
+    })
+    const emptyWf = emptyModel.workflow({ initial: emptyModel.states.open, transitions: [] })
+    const emptyStore = openProject({
+      root: makeTempDir("atelier-wf-r2-emptymap-"),
+      workflows: { emptymap: emptyWf },
+      actor: "dev:a",
+    })
+    const emptyErr = expectRefusal(() =>
+      emptyStore.create("emptymap", {
+        id: "em-1",
+        data: { values: new Map([["a", 1]]) },
+      }),
+    )
+    expect(emptyErr.failedConditions[0]?.kind).toBe("schema")
+    expect(emptyErr.message).toMatch(/unsupported container \(Map\)/i)
+    expect(existsSync(emptyStore.itemDir("em-1"))).toBe(false)
+
+    // 3. Stored YAML on disk opened with a Map codec is rejected on read before any clone loses data.
+    const storedDir = join(mapStore.workDir, "m-stored")
+    mkdirSync(storedDir, { recursive: true })
+    const storedYaml = [
+      "schema: atelier.work",
+      "schema_version: 1",
+      "id: m-stored",
+      "type: mapwf",
+      "status: open",
+      "created_at: 2026-12-14T00:00:00.000Z",
+      "updated_at: 2026-12-14T00:00:00.000Z",
+      "created_by: dev:a",
+      "updated_by: dev:a",
+      "data:",
+      "  values:",
+      "  - - kept",
+      "    - 42",
+      "history:",
+      "  - at: 2026-12-14T00:00:00.000Z",
+      "    by: dev:a",
+      "    action: create",
+      "    to: open",
+      "",
+    ].join("\n")
+    writeFileSync(join(storedDir, "item.yaml"), storedYaml)
+
+    const inspected = mapStore.inspect("m-stored")
+    expect(inspected?.valid).toBe(false)
+    if (inspected && !inspected.valid) {
+      expect(inspected.problems[0]?.kind).toBe("schema_invalid")
+      expect(inspected.problems[0]?.message).toMatch(/unsupported container \(Map\)/i)
+      expect(inspected.raw.rawYaml).toBe(storedYaml)
+    }
+    expectRefusal(() => mapStore.get("m-stored"))
+    expectRefusal(() => mapStore.read(mapWf, "m-stored"))
+    expectRefusal(() =>
+      mapStore.update("m-stored", {
+        values: new Map([
+          ["kept", 42],
+          ["_lost", 99],
+        ]),
+      }),
+    )
+    expectRefusal(() =>
+      mapStore.transition("m-stored", mapWf.states.done, {
+        values: new Map([["kept", 42]]),
+      }),
+    )
+    expect(readFileSync(join(storedDir, "item.yaml"), "utf8")).toBe(storedYaml)
+
+    // 4. Existing valid item (plain record unioned with lossy Map codec) stays byte-for-byte
+    //    unchanged with intact history when update or transition passes a Map or Set.
+    const unionModel = defineModel({
+      id: "hybrid",
+      description: "Plain object or Map codec union.",
+      schema: S.Struct({
+        title: NonBlankString,
+        values: S.Union([S.Record(S.String, S.Number), LossyMapCodec]),
+      }),
+      states: {
+        open: { description: "Open." },
+        done: { description: "Done.", complete: true },
+      },
+    })
+    const unionWf = unionModel.workflow({
+      initial: unionModel.states.open,
+      transitions: [{ from: unionModel.states.open, to: unionModel.states.done }],
+    })
+    const unionStore = openProject({
+      root: makeTempDir("atelier-wf-r2-unionmap-"),
+      workflows: { hybrid: unionWf },
+      actor: "dev:a",
+    })
+    const created = unionStore.create("hybrid", {
+      id: "h-1",
+      data: { title: "Valid plain map", values: { kept: 42 } },
+    })
+    expect(created.data.values).toEqual({ kept: 42 })
+    expect(created.history).toHaveLength(1)
+    const beforeYaml = readFileSync(unionStore.itemPath("h-1"), "utf8")
+
+    const updErr = expectRefusal(() =>
+      unionStore.update("h-1", {
+        values: new Map([
+          ["kept", 42],
+          ["_lost", 99],
+        ]),
+      }),
+    )
+    expect(updErr.failedConditions[0]?.kind).toBe("schema")
+    expect(updErr.message).toMatch(/unsupported container \(Map\)/i)
+    expect(readFileSync(unionStore.itemPath("h-1"), "utf8")).toBe(beforeYaml)
+
+    const transErr = expectRefusal(() =>
+      unionStore.transition("h-1", unionWf.states.done, {
+        values: new Map([["kept", 42]]),
+      }),
+    )
+    expect(transErr.failedConditions[0]?.kind).toBe("schema")
+    expect(transErr.message).toMatch(/unsupported container \(Map\)/i)
+    expect(readFileSync(unionStore.itemPath("h-1"), "utf8")).toBe(beforeYaml)
+
+    const fresh = unionStore.read(unionWf, "h-1")
+    expect(fresh?.status).toBe("open")
+    expect(fresh?.data.values).toEqual({ kept: 42 })
+    expect(fresh?.history).toHaveLength(1)
+  })
+
+  test("refuses Effect Schema.Class and custom class instances on create, stored read, update, and transition", () => {
+    const root = makeTempDir("atelier-wf-r2-class-")
+
+    class Person extends S.Class<Person>("Person")({ name: S.String }) {
+      greeting() {
+        return "Hello " + this.name
+      }
+    }
+
+    const classModel = defineModel({
+      id: "people",
+      description: "Workflow using Effect Schema.Class.",
+      schema: S.Struct({ person: Person }),
+      states: {
+        open: { description: "Open." },
+        done: { description: "Done.", complete: true },
+      },
+    })
+    const classWf = classModel.workflow({
+      initial: classModel.states.open,
+      transitions: [{ from: classModel.states.open, to: classModel.states.done }],
+    })
+    const store = openProject({ root, workflows: { people: classWf }, actor: "dev:a" })
+
+    // 1. Creating with a Schema.Class instance is refused with a diagnostic naming Person.
+    const createErr = expectRefusal(() =>
+      store.create("people", {
+        id: "p-1",
+        data: { person: new Person({ name: "Ada" }) },
+      }),
+    )
+    expect(createErr.failedConditions[0]?.kind).toBe("schema")
+    expect(createErr.message).toContain("Person")
+    expect(createErr.message).toContain("Schema.Struct")
+    expect(existsSync(store.itemDir("p-1"))).toBe(false)
+
+    // 2. Stored YAML on disk decoded into a Schema.Class is refused BEFORE snapshot cloning strips it.
+    const storedDir = join(store.workDir, "p-stored")
+    mkdirSync(storedDir, { recursive: true })
+    const storedYaml = [
+      "schema: atelier.work",
+      "schema_version: 1",
+      "id: p-stored",
+      "type: people",
+      "status: open",
+      "created_at: 2026-12-14T00:00:00.000Z",
+      "updated_at: 2026-12-14T00:00:00.000Z",
+      "created_by: dev:a",
+      "updated_by: dev:a",
+      "data:",
+      "  person:",
+      "    name: Ada",
+      "history:",
+      "  - at: 2026-12-14T00:00:00.000Z",
+      "    by: dev:a",
+      "    action: create",
+      "    to: open",
+      "",
+    ].join("\n")
+    writeFileSync(join(storedDir, "item.yaml"), storedYaml)
+
+    const inspected = store.inspect("p-stored")
+    expect(inspected?.valid).toBe(false)
+    if (inspected && !inspected.valid) {
+      expect(inspected.problems[0]?.kind).toBe("schema_invalid")
+      expect(inspected.problems[0]?.message).toContain("Person")
+      expect(inspected.raw.data).toEqual({ person: { name: "Ada" } })
+    }
+    expectRefusal(() => store.get("p-stored"))
+    expectRefusal(() => store.read(classWf, "p-stored"))
+    expectRefusal(() => store.for(classWf).update("p-stored", {}))
+    expectRefusal(() => store.for(classWf).transition("p-stored", classWf.states.done))
+    expect(readFileSync(join(storedDir, "item.yaml"), "utf8")).toBe(storedYaml)
+
+    // 3. Existing valid item refuses update/transition carrying a class instance, null-proto object,
+    //    Date subclass, Array subclass, symbol property, or getter before spreading or writing.
+    class SubDate extends Date {}
+    class SubArray extends Array<number> {}
+    const flexModel = defineModel({
+      id: "flex",
+      description: "Permissive schema for decoded shape checks.",
+      schema: S.Struct({ payload: S.Any }),
+      states: {
+        open: { description: "Open." },
+        done: { description: "Done.", complete: true },
+      },
+    })
+    const flexWf = flexModel.workflow({
+      initial: flexModel.states.open,
+      transitions: [{ from: flexModel.states.open, to: flexModel.states.done }],
+    })
+    const flexStore = openProject({
+      root: makeTempDir("atelier-wf-r2-shapes-"),
+      workflows: { flex: flexWf },
+      actor: "dev:a",
+    })
+    flexStore.create("flex", { id: "f-1", data: { payload: { name: "Ada" } } })
+    const origYaml = readFileSync(flexStore.itemPath("f-1"), "utf8")
+
+    const getterPatch = {}
+    Object.defineProperty(getterPatch, "payload", {
+      enumerable: true,
+      get() {
+        return { name: "FromGetter" }
+      },
+    })
+    const symbolPatch = { payload: { name: "Ada" }, [Symbol("hidden")]: 1 } as Record<string, unknown>
+    const nullProtoPayload = Object.assign(Object.create(null), { name: "NullProto" })
+
+    const badPatches: Record<string, unknown>[] = [
+      { payload: new Person({ name: "Grace" }) },
+      { payload: new SubDate("2026-12-14T00:00:00.000Z") },
+      { payload: new SubArray(1, 2, 3) },
+      { payload: new Date("not-a-date") },
+      { payload: nullProtoPayload },
+      getterPatch,
+      symbolPatch,
+    ]
+    for (const badPatch of badPatches) {
+      const uErr = expectRefusal(() => flexStore.update("f-1", badPatch))
+      expect(uErr.failedConditions[0]?.kind).toBe("schema")
+      expect(readFileSync(flexStore.itemPath("f-1"), "utf8")).toBe(origYaml)
+
+      const tErr = expectRefusal(() => flexStore.transition("f-1", flexWf.states.done, badPatch))
+      expect(tErr.failedConditions[0]?.kind).toBe("schema")
+      expect(readFileSync(flexStore.itemPath("f-1"), "utf8")).toBe(origYaml)
+    }
+
+    // 4. Positive ordinary case: Schema.Struct + DateFromString + NumberFromString preserves types
+    //    across create, fresh read, empty update, non-empty update, and transition.
+    const PersonStruct = S.Struct({ name: NonBlankString })
+    const okModel = defineModel({
+      id: "ordinary",
+      description: "Ordinary plain struct + codecs.",
+      schema: S.Struct({
+        person: PersonStruct,
+        due: S.DateFromString,
+        count: S.NumberFromString,
+        tags: S.Array(S.String),
+        note: S.NullOr(S.String),
+      }),
+      states: {
+        open: { description: "Open." },
+        done: { description: "Done.", complete: true },
+      },
+    })
+    const okWf = okModel.workflow({
+      initial: okModel.states.open,
+      transitions: [{ from: okModel.states.open, to: okModel.states.done }],
+    })
+    const okStore = openProject({
+      root: makeTempDir("atelier-wf-r2-ok-"),
+      workflows: { ordinary: okWf },
+      actor: "dev:a",
+    })
+    const okCol = okStore.for(okWf)
+    const due = new Date("2026-12-14T15:00:00.000Z")
+    const created = okCol.create({
+      id: "ord-1",
+      data: { person: { name: "Ada" }, due, count: 3, tags: ["a", "b"], note: null },
+    })
+    expect(created.data.person).toEqual({ name: "Ada" })
+    expect(created.data.due).toBeInstanceOf(Date)
+    expect(created.data.due.getTime()).toBe(due.getTime())
+    expect(created.data.count).toBe(3)
+
+    // Empty update and transition using freshly read data both succeed and reopen identically.
+    const freshReader = openProject({
+      root: okStore.root,
+      workflows: { ordinary: okWf },
+      actor: "dev:b",
+    })
+    const reread = freshReader.read(okWf, "ord-1")!
+    expect(reread.data.due).toBeInstanceOf(Date)
+    expect(reread.data.count).toBe(3)
+
+    const emptyUpdated = okCol.update("ord-1", {})
+    expect(emptyUpdated.data.due).toBeInstanceOf(Date)
+    expect(emptyUpdated.data.count).toBe(3)
+
+    const transitioned = okCol.transition("ord-1", okWf.states.done, {
+      person: reread.data.person,
+      due: reread.data.due,
+      count: reread.data.count + 1,
+      note: "shipped",
+    })
+    expect(transitioned.status).toBe("done")
+    expect(transitioned.data.count).toBe(4)
+    expect(transitioned.data.due.getTime()).toBe(due.getTime())
+
+    const finalRead = freshReader.read(okWf, "ord-1")
+    expect(finalRead?.status).toBe("done")
+    expect(finalRead?.data.count).toBe(4)
+    expect(finalRead?.data.due).toBeInstanceOf(Date)
+    expect(finalRead?.data.due.getTime()).toBe(due.getTime())
+    expect(finalRead?.data.note).toBe("shipped")
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Round-2 finding (2-n3mt.6): shared bounded candidate & load snapshot validity
+// across create, update, transition, mutually dependent pairs, and recovery
+// of previously pruned peers
+// ---------------------------------------------------------------------------
+
+describe("Round-2 Finding 6: proposed snapshot shares fresh-read validity semantics", () => {
+  test("update refuses a candidate that invalidates a mutually dependent peer on which it depends", () => {
+    const root = makeTempDir("atelier-wf-r2-f6-update-")
+    // Exact repro from review 2-n3mt.6.
+    const PairSchema = S.Struct({ ready: S.Boolean, peer: S.NullOr(S.String) })
+    const model = defineModel({
+      id: "task",
+      description: "Mutually dependent active pair.",
+      schema: PairSchema,
+      states: {
+        active: {
+          description: "Active.",
+          invariants: [
+            ({ item, work }) =>
+              item.data.peer === null || work.read(PairSchema, item.data.peer)?.data.ready === true,
+          ],
+        },
+      },
+    })
+    const wf = model.workflow({ initial: model.states.active, transitions: [] })
+    const store = openProject({ root, workflows: { task: wf }, actor: "dev:a" })
+
+    store.create("task", { id: "a", data: { ready: true, peer: null } })
+    store.create("task", { id: "b", data: { ready: true, peer: "a" } })
+    store.update("a", { peer: "b" })
+    expect(store.inspect("a")?.valid).toBe(true)
+    expect(store.inspect("b")?.valid).toBe(true)
+
+    const beforeYamlA = readFileSync(store.itemPath("a"), "utf8")
+    const beforeYamlB = readFileSync(store.itemPath("b"), "utf8")
+
+    const err = expectRefusal(() => store.update("a", { ready: false }))
+    expect(err.mode).toBe("update")
+    expect(err.failedConditions[0]?.kind).toBe("invariant")
+    expect(err.failedConditions[0]?.evidence.workGets).toEqual([
+      { op: "read", id: "b", found: false },
+    ])
+
+    // Files and history remain untouched; both items remain valid and readable.
+    expect(readFileSync(store.itemPath("a"), "utf8")).toBe(beforeYamlA)
+    expect(readFileSync(store.itemPath("b"), "utf8")).toBe(beforeYamlB)
+    expect(store.inspect("a")?.valid).toBe(true)
+    expect(store.inspect("b")?.valid).toBe(true)
+    expect(store.read(wf, "a")?.data).toEqual({ ready: true, peer: "b" })
+    expect(store.read(wf, "a")?.history).toHaveLength(2)
+  })
+
+  test("transition refuses a candidate that invalidates a mutually dependent peer needed by the destination invariant", () => {
+    const root = makeTempDir("atelier-wf-r2-f6-transition-")
+    const model = defineModel({
+      id: "task",
+      description: "Mutually dependent pair across transition.",
+      schema: S.Struct({ peer: S.NullOr(S.String) }),
+      states: {
+        active: {
+          description: "Active.",
+          invariants: [
+            ({ item, work }) =>
+              item.data.peer === null || work.get(item.data.peer)?.status === "active",
+          ],
+        },
+        done: {
+          description: "Done.",
+          complete: true,
+          invariants: [
+            ({ item, work }) =>
+              item.data.peer === null || work.get(item.data.peer)?.status === "active",
+          ],
+        },
+      },
+    })
+    const wf = model.workflow({
+      initial: model.states.active,
+      transitions: [{ from: model.states.active, to: model.states.done }],
+    })
+    const store = openProject({ root, workflows: { task: wf }, actor: "dev:a" })
+
+    store.create("task", { id: "a", data: { peer: null } })
+    store.create("task", { id: "b", data: { peer: "a" } })
+    store.update("a", { peer: "b" })
+
+    const beforeYamlA = readFileSync(store.itemPath("a"), "utf8")
+    const err = expectRefusal(() => store.transition("a", wf.states.done))
+    expect(err.mode).toBe("transition")
+    expect(err.failedConditions[0]?.kind).toBe("invariant")
+    expect(err.failedConditions[0]?.evidence.workGets).toEqual([
+      { op: "get", id: "b", found: false },
+    ])
+    expect(readFileSync(store.itemPath("a"), "utf8")).toBe(beforeYamlA)
+    expect(store.read(wf, "a")?.status).toBe("active")
+    expect(store.read(wf, "b")?.status).toBe("active")
+  })
+
+  test("create refuses a candidate that invalidates an existing peer on which its own invariant depends", () => {
+    const root = makeTempDir("atelier-wf-r2-f6-create-")
+    const CreateSchema = S.Struct({
+      ready: S.Boolean,
+      peer: S.NullOr(S.String),
+      forbidUnready: S.NullOr(S.String),
+    })
+    const model = defineModel({
+      id: "task",
+      description: "Create invalidating existing peer.",
+      schema: CreateSchema,
+      states: {
+        active: {
+          description: "Active.",
+          invariants: [
+            ({ item, work }) => {
+              if (
+                item.data.peer !== null &&
+                work.read(CreateSchema, item.data.peer)?.data.ready !== true
+              ) {
+                return false
+              }
+              if (item.data.forbidUnready !== null) {
+                const other = work.read(CreateSchema, item.data.forbidUnready)
+                if (other && other.data.ready !== true) return false
+              }
+              return true
+            },
+          ],
+        },
+      },
+    })
+    const wf = model.workflow({ initial: model.states.active, transitions: [] })
+    const store = openProject({ root, workflows: { task: wf }, actor: "dev:a" })
+
+    store.create("task", {
+      id: "b",
+      data: { ready: true, peer: null, forbidUnready: "a" },
+    })
+    const beforeYamlB = readFileSync(store.itemPath("b"), "utf8")
+
+    // Creating "a" with ready=false invalidates "b", which in turn invalidates "a".
+    const err = expectRefusal(() =>
+      store.create("task", {
+        id: "a",
+        data: { ready: false, peer: "b", forbidUnready: null },
+      }),
+    )
+    expect(err.mode).toBe("create")
+    expect(err.failedConditions[0]?.kind).toBe("invariant")
+    expect(existsSync(store.itemDir("a"))).toBe(false)
+    expect(readFileSync(store.itemPath("b"), "utf8")).toBe(beforeYamlB)
+    expect(store.read(wf, "b")?.data.ready).toBe(true)
+
+    // Creating "a" with ready=true succeeds and reopens cleanly on a fresh store.
+    const created = store.create("task", {
+      id: "a",
+      data: { ready: true, peer: "b", forbidUnready: null },
+    })
+    expect(created.data.ready).toBe(true)
+    const fresh = openProject({ root, workflows: { task: wf }, actor: "dev:a" })
+    expect(fresh.read(wf, "a")?.data.ready).toBe(true)
+    expect(fresh.read(wf, "b")?.data.ready).toBe(true)
+  })
+
+  test("create, update, and transition evaluate candidate against all schema-valid items including previously pruned peers", () => {
+    const root = makeTempDir("atelier-wf-r2-f6-pruned-")
+    const PrunedPairSchema = S.Struct({ ready: S.Boolean, peer: S.NullOr(S.String) })
+    const model = defineModel({
+      id: "pair",
+      description: "Mutually dependent pair testing recovery of previously pruned peers.",
+      schema: PrunedPairSchema,
+      states: {
+        draft: { description: "Draft without invariants." },
+        active: {
+          description: "Active requiring ready peer.",
+          invariants: [
+            ({ item, work }) => {
+              if (item.data.peer === null) return true
+              const peer = work.read(PrunedPairSchema, item.data.peer)
+              return peer?.status === "active" && peer.data.ready === true
+            },
+          ],
+        },
+      },
+    })
+    const wf = model.workflow({
+      initial: model.states.draft,
+      transitions: [{ from: model.states.draft, to: model.states.active }],
+    })
+
+    const writeRaw = (workDir: string, id: string, status: string, ready: boolean, peer: string | null) => {
+      const dir = join(workDir, id)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(
+        join(dir, "item.yaml"),
+        [
+          "schema: atelier.work",
+          "schema_version: 1",
+          `id: ${id}`,
+          "type: pair",
+          `status: ${status}`,
+          "created_at: 2026-12-14T00:00:00.000Z",
+          "updated_at: 2026-12-14T00:00:00.000Z",
+          "created_by: dev:a",
+          "updated_by: dev:a",
+          "data:",
+          `  ready: ${ready}`,
+          `  peer: ${peer === null ? "null" : peer}`,
+          "history:",
+          "  - at: 2026-12-14T00:00:00.000Z",
+          "    by: dev:a",
+          "    action: create",
+          `    to: ${status}`,
+          "",
+        ].join("\n"),
+      )
+    }
+
+    // 1. Create: b is already on disk in active pointing to not-yet-created a (so b is pruned).
+    //    Creating a in active pointing to b makes BOTH a and b valid on fresh read, so create succeeds!
+    const storeCreate = openProject({ root, workflows: { pair: wf }, actor: "dev:a" })
+    writeRaw(storeCreate.workDir, "b", "active", true, "a")
+    expect(storeCreate.inspect("b")?.valid).toBe(false)
+
+    const createdA = storeCreate.create("pair", {
+      id: "a",
+      status: wf.states.active,
+      data: { ready: true, peer: "b" },
+    })
+    expect(createdA.status).toBe("active")
+    expect(storeCreate.read(wf, "a")?.data).toEqual({ ready: true, peer: "b" })
+    expect(storeCreate.read(wf, "b")?.data).toEqual({ ready: true, peer: "a" })
+
+    // 2. Update: a is valid (ready: false, peer: null) while b is pruned (requires a.ready === true).
+    //    Updating a to { ready: true, peer: "b" } restores b in the proposed snapshot so update succeeds!
+    const storeUpdate = openProject({
+      root: makeTempDir("atelier-wf-r2-f6-pruned-upd-"),
+      workflows: { pair: wf },
+      actor: "dev:a",
+    })
+    storeUpdate.create("pair", { id: "a", status: wf.states.active, data: { ready: false, peer: null } })
+    writeRaw(storeUpdate.workDir, "b", "active", true, "a")
+    expect(storeUpdate.inspect("a")?.valid).toBe(true)
+    expect(storeUpdate.inspect("b")?.valid).toBe(false)
+
+    const updatedA = storeUpdate.update("a", { ready: true, peer: "b" })
+    expect(updatedA.data).toEqual({ ready: true, peer: "b" })
+    expect(storeUpdate.read(wf, "a")?.data).toEqual({ ready: true, peer: "b" })
+    expect(storeUpdate.read(wf, "b")?.data).toEqual({ ready: true, peer: "a" })
+
+    // 3. Transition: a is valid in draft (ready: true, peer: "b") while b is pruned (requires a active).
+    //    Transitioning a -> active restores b in the proposed snapshot so transition succeeds!
+    const storeTrans = openProject({
+      root: makeTempDir("atelier-wf-r2-f6-pruned-tr-"),
+      workflows: { pair: wf },
+      actor: "dev:a",
+    })
+    storeTrans.create("pair", { id: "a", status: wf.states.draft, data: { ready: true, peer: "b" } })
+    writeRaw(storeTrans.workDir, "b", "active", true, "a")
+    expect(storeTrans.inspect("a")?.valid).toBe(true)
+    expect(storeTrans.inspect("b")?.valid).toBe(false)
+
+    const movedA = storeTrans.transition("a", wf.states.active)
+    expect(movedA.status).toBe("active")
+    expect(storeTrans.read(wf, "a")?.status).toBe("active")
+    expect(storeTrans.read(wf, "b")?.status).toBe("active")
   })
 })

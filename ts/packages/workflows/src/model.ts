@@ -333,13 +333,15 @@ function setOwn<T>(record: Record<string, T>, key: string, value: T): void {
   })
 }
 
-export function deepFreeze<T>(value: T): T {
+export function deepFreeze<T>(value: T, seen = new WeakSet<object>()): T {
   if (value === null || typeof value !== "object") return value
+  if (seen.has(value)) return value
+  seen.add(value)
   if (Array.isArray(value)) {
-    for (const entry of value) deepFreeze(entry)
+    for (const entry of value) deepFreeze(entry, seen)
   } else {
     for (const key of Object.keys(value as Record<string, unknown>)) {
-      deepFreeze((value as Record<string, unknown>)[key])
+      deepFreeze((value as Record<string, unknown>)[key], seen)
     }
   }
   return Object.freeze(value)
@@ -349,18 +351,161 @@ export function freezeClone<T>(value: T): T {
   return deepFreeze(structuredClone(value))
 }
 
+function formatCtorName(value: object): string {
+  const ctor = (value as { constructor?: { name?: unknown } }).constructor?.name
+  return typeof ctor === "string" && ctor.length > 0 ? ctor : "custom prototype"
+}
+
+/**
+ * Enforce the explicit decoded-value boundary supported across persistence,
+ * deep equality, and frozen public snapshots:
+ * - plain scalars (`null`, `undefined`, `boolean`, `number`, `string`)
+ * - plain valid `Date` instances (`Date.prototype`, no extra own properties)
+ * - plain dense `Array` instances (`Array.prototype`, no holes or extra properties)
+ * - plain objects (`Object.prototype`, own enumerable string-keyed data properties)
+ *
+ * Unsupported containers (`Map`, `Set`, etc.), class instances (including Effect
+ * `Schema.Class`), null-prototype objects, symbols/functions/bigints, accessors,
+ * non-enumerable properties, and cycles are refused with an actionable diagnostic
+ * before any clone or transformation can strip prototypes or lose data.
+ */
+export function validateDecodedValue(
+  value: unknown,
+  path = "data",
+  seen = new WeakSet<object>(),
+): string | undefined {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "string" ||
+    typeof value === "boolean" ||
+    typeof value === "number"
+  ) {
+    return undefined
+  }
+  if (typeof value === "bigint" || typeof value === "symbol" || typeof value === "function") {
+    return `Decoded value at "${path}" has unsupported type "${typeof value}". Supported decoded values are plain scalars (null, boolean, number, string), Date, dense arrays, and plain objects.`
+  }
+  if (typeof value === "object") {
+    if (seen.has(value)) {
+      return `Decoded value at "${path}" contains a circular reference.`
+    }
+    seen.add(value)
+    try {
+      if (value instanceof Date) {
+        if (Object.getPrototypeOf(value) !== Date.prototype) {
+          return `Decoded value at "${path}" is a Date subclass (${formatCtorName(value)}), which public snapshots do not preserve; use a plain Date with a string/number codec (for example, Schema.DateFromString).`
+        }
+        if (Number.isNaN(value.getTime())) {
+          return `Decoded value at "${path}" is an invalid Date, which cannot be persisted or inspected reliably.`
+        }
+        if (
+          Object.getOwnPropertyNames(value).length > 0 ||
+          Object.getOwnPropertySymbols(value).length > 0
+        ) {
+          return `Decoded value at "${path}" is a Date with extra own properties that public snapshots cannot preserve.`
+        }
+        return undefined
+      }
+
+      if (Array.isArray(value)) {
+        if (Object.getPrototypeOf(value) !== Array.prototype) {
+          return `Decoded value at "${path}" is an Array subclass (${formatCtorName(value)}), which public snapshots do not preserve; use a plain array.`
+        }
+        if (Object.getOwnPropertySymbols(value).length > 0) {
+          return `Decoded value at "${path}" is an array with symbol properties that public snapshots cannot preserve.`
+        }
+        for (let i = 0; i < value.length; i++) {
+          if (!(i in value)) {
+            return `Decoded value at "${path}[${i}]" is a sparse array hole, which cannot be persisted or cloned losslessly.`
+          }
+          const desc = Object.getOwnPropertyDescriptor(value, i)
+          if (!desc || !desc.enumerable || desc.get !== undefined || desc.set !== undefined) {
+            return `Decoded value at "${path}[${i}]" uses a non-enumerable element or accessor that public snapshots cannot preserve.`
+          }
+          const issue = validateDecodedValue(desc.value, `${path}[${i}]`, seen)
+          if (issue) return issue
+        }
+        if (Object.getOwnPropertyNames(value).length !== value.length + 1) {
+          return `Decoded value at "${path}" is an array with extra non-index properties that public snapshots cannot preserve.`
+        }
+        return undefined
+      }
+
+      if (
+        value instanceof Map ||
+        value instanceof Set ||
+        value instanceof WeakMap ||
+        value instanceof WeakSet
+      ) {
+        const kindName =
+          value instanceof Map
+            ? "Map"
+            : value instanceof Set
+              ? "Set"
+              : value instanceof WeakMap
+                ? "WeakMap"
+                : "WeakSet"
+        return `Decoded value at "${path}" is an unsupported container (${kindName}); snapshots and persistence only support plain scalars, Date, dense arrays, and plain objects (represent maps/sets as plain objects or arrays).`
+      }
+
+      const proto = Object.getPrototypeOf(value)
+      if (proto === null) {
+        return `Decoded value at "${path}" is a null-prototype object, which public snapshots do not preserve; use a plain object (Object.prototype).`
+      }
+      if (proto !== Object.prototype) {
+        return `Decoded value at "${path}" is an unsupported class instance or non-plain object (${formatCtorName(value)}); snapshots and persistence only support plain scalars, Date, dense arrays, and plain objects (use Schema.Struct instead of Schema.Class or custom prototypes).`
+      }
+
+      if (Object.getOwnPropertySymbols(value).length > 0) {
+        return `Decoded value at "${path}" has symbol properties that public snapshots and YAML cannot preserve.`
+      }
+      for (const key of Object.getOwnPropertyNames(value)) {
+        const desc = Object.getOwnPropertyDescriptor(value, key)!
+        if (!desc.enumerable || desc.get !== undefined || desc.set !== undefined) {
+          return `Decoded value at "${path}.${key}" uses a non-enumerable property or accessor that public snapshots and YAML cannot preserve.`
+        }
+        const issue = validateDecodedValue(desc.value, `${path}.${key}`, seen)
+        if (issue) return issue
+      }
+      return undefined
+    } finally {
+      seen.delete(value)
+    }
+  }
+  return `Decoded value at "${path}" is outside the supported decoded value boundary.`
+}
+
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
   if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false
   if (Array.isArray(a) || Array.isArray(b)) {
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    if (
+      !Array.isArray(a) ||
+      !Array.isArray(b) ||
+      Object.getPrototypeOf(a) !== Object.getPrototypeOf(b) ||
+      a.length !== b.length
+    ) {
+      return false
+    }
     for (let i = 0; i < a.length; i++) {
+      if ((i in a) !== (i in b)) return false
       if (!deepEqual(a[i], b[i])) return false
     }
     return true
   }
-  if (a instanceof Date && b instanceof Date) return Object.is(a.getTime(), b.getTime())
+  if (a instanceof Date || b instanceof Date) {
+    if (
+      !(a instanceof Date) ||
+      !(b instanceof Date) ||
+      Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)
+    ) {
+      return false
+    }
+    return Object.is(a.getTime(), b.getTime())
+  }
   if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false
+  if (!isPlainRecord(a) || !isPlainRecord(b)) return false
   const keysA = Object.keys(a as Record<string, unknown>)
   const keysB = Object.keys(b as Record<string, unknown>)
   if (keysA.length !== keysB.length) return false
@@ -489,6 +634,10 @@ function validateStateRefinement(
   if (!stateDecoded.ok) {
     return { ok: false, kind: "state_schema", issues: stateDecoded.issues }
   }
+  const stateShapeIssue = validateDecodedValue(stateDecoded.value, "data")
+  if (stateShapeIssue) {
+    return { ok: false, kind: "state_schema", issues: [stateShapeIssue] }
+  }
   if (!deepEqual(baseValue, stateDecoded.value)) {
     return {
       ok: false,
@@ -514,9 +663,9 @@ function validateStateRefinement(
 
 /**
  * Decode persisted (encoded-side) `rawData` strictly through the workflow's
- * base schema and validate (if present) the target state's refined schema on
- * the decoded value, ensuring the refined schema never drops, adds, or alters
- * base fields.
+ * base schema, check the explicit decoded-value boundary before any clone can
+ * lose data, and validate (if present) the target state's refined schema on
+ * the decoded value.
  */
 export function validateDataForState(
   wf: Workflow<any, any, any, any>,
@@ -536,16 +685,21 @@ export function validateDataForState(
   if (!baseDecoded.ok) {
     return { ok: false, kind: "schema", issues: baseDecoded.issues }
   }
+  const decodedIssue = validateDecodedValue(baseDecoded.value, "data")
+  if (decodedIssue) {
+    return { ok: false, kind: "schema", issues: [decodedIssue] }
+  }
   const refined = validateStateRefinement(wf, targetState, baseDecoded.value)
   if (!refined.ok) return refined
   return { ok: true, value: baseDecoded.value }
 }
 
 /**
- * Validate a public decoded `decodedInput` value against the workflow's base
- * schema and target state's refined schema, encode it via the workflow codec,
- * round-trip the encoded representation through `roundTripEncoded`, and confirm
- * it decodes back to the exact same value before any file is written.
+ * Validate a public decoded `decodedInput` value against the explicit decoded
+ * boundary, workflow base schema, and target state refinement, encode it via
+ * the workflow codec, round-trip the encoded representation through
+ * `roundTripEncoded`, re-decode it using `validateDataForState`, and verify
+ * it survives the frozen public snapshot round-trip before any file is written.
  */
 export function prepareDataForState(
   wf: Workflow<any, any, any, any>,
@@ -566,12 +720,20 @@ export function prepareDataForState(
       issues: [`Workflow "${wf.id}" schema is not a valid Effect Schema.`],
     }
   }
+  const inputShapeIssue = validateDecodedValue(decodedInput, "data")
+  if (inputShapeIssue) {
+    return { ok: false, kind: "schema", issues: [inputShapeIssue] }
+  }
   const baseTypeSchema = S.toType(wf.schema as S.Top) as DataSchema<unknown>
   const typeChecked = decodeWithSchema(baseTypeSchema, decodedInput)
   if (!typeChecked.ok) {
     return { ok: false, kind: "schema", issues: typeChecked.issues }
   }
   const canonicalDecoded = typeChecked.value
+  const decodedShapeIssue = validateDecodedValue(canonicalDecoded, "data")
+  if (decodedShapeIssue) {
+    return { ok: false, kind: "schema", issues: [decodedShapeIssue] }
+  }
   const refined = validateStateRefinement(wf, targetState, canonicalDecoded)
   if (!refined.ok) return refined
 
@@ -604,6 +766,46 @@ export function prepareDataForState(
       ],
     }
   }
+
+  let snapshotted: unknown
+  try {
+    snapshotted = freezeClone(redecoded.value)
+  } catch (err) {
+    return {
+      ok: false,
+      kind: "schema",
+      issues: [
+        `Workflow "${wf.id}" decoded data cannot be cloned into a public snapshot: ${err instanceof Error ? err.message : String(err)}`,
+      ],
+    }
+  }
+  const snapShapeIssue = validateDecodedValue(snapshotted, "data")
+  if (snapShapeIssue) {
+    return { ok: false, kind: "schema", issues: [snapShapeIssue] }
+  }
+  if (!deepEqual(canonicalDecoded, snapshotted)) {
+    return {
+      ok: false,
+      kind: "schema",
+      issues: [
+        `Workflow "${wf.id}" data does not survive the public snapshot round-trip losslessly.`,
+      ],
+    }
+  }
+  const snapTypeChecked = decodeWithSchema(baseTypeSchema, snapshotted)
+  if (!snapTypeChecked.ok || !deepEqual(canonicalDecoded, snapTypeChecked.value)) {
+    return {
+      ok: false,
+      kind: "schema",
+      issues: [
+        `Workflow "${wf.id}" public snapshot failed schema revalidation${
+          snapTypeChecked.ok ? "" : `: ${snapTypeChecked.issues.join("; ")}`
+        }.`,
+      ],
+    }
+  }
+  const snapRefined = validateStateRefinement(wf, targetState, snapshotted)
+  if (!snapRefined.ok) return snapRefined
 
   return { ok: true, decoded: redecoded.value, encoded: persisted.value }
 }
@@ -1366,8 +1568,8 @@ export function runTrackedPredicate(
   const workListMatches = new Map<string, WorkListItemEvidence>()
 
   const trackData = (data: unknown, sink: Record<string, unknown>) =>
-    data !== null && typeof data === "object"
-      ? new Proxy(data as Record<string, unknown>, {
+    isPlainRecord(data)
+      ? new Proxy(data, {
           get(target, prop, receiver) {
             if (typeof prop === "string" && Object.hasOwn(target, prop)) {
               if (!Object.hasOwn(sink, prop)) setOwn(sink, prop, snapshotValue(target[prop]))

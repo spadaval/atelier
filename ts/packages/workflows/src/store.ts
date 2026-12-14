@@ -38,6 +38,7 @@ import {
   type StateBaseData,
   type StateIdOf,
   validateDataForState,
+  validateDecodedValue,
   validateProjectDefinition,
   type Workflow,
   type WorkflowData,
@@ -234,6 +235,27 @@ interface FullyEvaluatedRecord {
   readonly problems: readonly ItemProblem[]
 }
 
+interface SchemaValidCandidate {
+  readonly id: string
+  readonly item: WorkItem
+  readonly workflow: Workflow<any, any, any, any>
+  readonly raw?: LoadedRawRecord
+}
+
+interface FixedPointEvaluation {
+  readonly validItems: ReadonlyMap<string, WorkItem>
+  readonly invariantsById: ReadonlyMap<string, readonly ConditionEvaluation[]>
+  readonly failedById: ReadonlyMap<string, readonly ConditionEvaluation[]>
+  readonly work: WorkView
+}
+
+interface LoadedSnapshot {
+  readonly records: ReadonlyMap<string, FullyEvaluatedRecord>
+  readonly validItems: ReadonlyMap<string, WorkItem>
+  readonly schemaValid: readonly SchemaValidCandidate[]
+  readonly work: WorkView
+}
+
 function makeCond(
   kind: ConditionKind,
   evidence: ConditionEvidence,
@@ -427,78 +449,42 @@ export function openProject<W extends WorkflowsMap>(
   }
 
   /**
-   * Load and evaluate all records on disk in two bounded, deterministic phases:
-   * Phase 1 validates YAML, envelope, workflow, state, and schemas.
-   * Phase 2 iteratively prunes items whose state invariants fail against the
-   * current surviving WorkView until a pass removes no more items (monotone
-   * shrinking fixed point: at most N + 1 passes, never re-adding excluded items
-   * so cyclic or non-monotonic predicates always terminate). Every surviving
-   * item is guaranteed to satisfy its invariants against the exact returned
-   * WorkView used by `view()`, `inspect()`, `update()`, and `transition()`.
+   * Shared bounded, deterministic invariant evaluation over a set of
+   * schema-valid candidates: iteratively prunes items whose state invariants
+   * fail against the current surviving WorkView until a pass removes no more
+   * items (monotone shrinking fixed point: at most N + 1 passes, never
+   * re-adding excluded items so cyclic or non-monotonic predicates always
+   * terminate). Used identically by fresh snapshot loads and candidate writes.
    */
-  function loadSnapshot(actor: string): {
-    readonly records: ReadonlyMap<string, FullyEvaluatedRecord>
-    readonly validItems: ReadonlyMap<string, WorkItem>
-    readonly work: WorkView
-  } {
-    const rawList = listRawRecords(rootDir, workDir, workIsRelative)
-    const pass1 = rawList.map(evaluateSchemaLayer)
-
-    const records = new Map<string, FullyEvaluatedRecord>()
-    let candidates: Array<{
-      readonly raw: LoadedRawRecord
-      readonly item: WorkItem
-      readonly workflow: Workflow<any, any, any, any>
-    }> = []
-
-    for (const entry of pass1) {
-      if (!entry.valid || !entry.item || !entry.workflow) {
-        records.set(entry.raw.id, {
-          raw: entry.raw,
-          valid: false,
-          workflow: entry.workflow,
-          invariants: [],
-          problems: entry.problems,
-        })
-      } else {
-        candidates.push({ raw: entry.raw, item: entry.item, workflow: entry.workflow })
-      }
-    }
-
+  function evaluateSnapshotInvariants(
+    initialCandidates: readonly SchemaValidCandidate[],
+    actor: string,
+  ): FixedPointEvaluation {
+    let candidates = [...initialCandidates]
     let finalInvariants = new Map<string, readonly ConditionEvaluation[]>()
+    const failedById = new Map<string, readonly ConditionEvaluation[]>()
+
     while (candidates.length > 0) {
       const currentValidMap = new Map<string, WorkItem>()
       for (const c of candidates) currentValidMap.set(c.item.id, c.item)
       const currentView = makeWorkViewFromMap(currentValidMap)
 
-      const survivors: typeof candidates = []
+      const survivors: SchemaValidCandidate[] = []
       const passInvariants = new Map<string, readonly ConditionEvaluation[]>()
       let removedAny = false
 
       for (const c of candidates) {
         const stateObj = getOwn(c.workflow.states, c.item.status)!
         const invariants = evaluateStateInvariants(stateObj, c.item, actor, currentView)
-        const failedInvariants = invariants.filter(
+        const failed = invariants.filter(
           (cond) => cond.status === "fail" || cond.status === "error",
         )
-        if (failedInvariants.length > 0) {
+        if (failed.length > 0) {
           removedAny = true
-          const problems: ItemProblem[] = failedInvariants.map((cond) => ({
-            kind: "invariant_failed" as const,
-            path: c.raw.relPath,
-            condition: cond,
-            message: `${c.raw.relPath}: item "${c.item.id}" violates state "${c.item.status}" invariant[${cond.index}]${cond.error ? ` (${cond.error})` : ""}. Manual correction is required before writes can resume.`,
-          }))
-          records.set(c.raw.id, {
-            raw: c.raw,
-            valid: false,
-            workflow: c.workflow,
-            invariants,
-            problems,
-          })
+          failedById.set(c.id, invariants)
         } else {
           survivors.push(c)
-          passInvariants.set(c.item.id, invariants)
+          passInvariants.set(c.id, invariants)
         }
       }
 
@@ -511,15 +497,93 @@ export function openProject<W extends WorkflowsMap>(
 
     const validItems = new Map<string, WorkItem>()
     for (const c of candidates) {
-      records.set(c.raw.id, {
-        raw: c.raw,
-        valid: true,
-        workflow: c.workflow,
-        item: c.item,
-        invariants: finalInvariants.get(c.item.id) ?? [],
-        problems: [],
-      })
-      validItems.set(c.item.id, c.item)
+      validItems.set(c.id, c.item)
+    }
+
+    return {
+      validItems,
+      invariantsById: finalInvariants,
+      failedById,
+      work: makeWorkViewFromMap(validItems),
+    }
+  }
+
+  function loadSchemaLayer(): {
+    readonly rawList: readonly LoadedRawRecord[]
+    readonly schemaInvalid: ReadonlyMap<string, FullyEvaluatedRecord>
+    readonly schemaValid: readonly SchemaValidCandidate[]
+  } {
+    const rawList = listRawRecords(rootDir, workDir, workIsRelative)
+    const pass1 = rawList.map(evaluateSchemaLayer)
+
+    const schemaInvalid = new Map<string, FullyEvaluatedRecord>()
+    const schemaValid: SchemaValidCandidate[] = []
+
+    for (const entry of pass1) {
+      if (!entry.valid || !entry.item || !entry.workflow) {
+        schemaInvalid.set(entry.raw.id, {
+          raw: entry.raw,
+          valid: false,
+          workflow: entry.workflow,
+          invariants: [],
+          problems: entry.problems,
+        })
+      } else {
+        schemaValid.push({
+          id: entry.raw.id,
+          raw: entry.raw,
+          item: entry.item,
+          workflow: entry.workflow,
+        })
+      }
+    }
+
+    return { rawList, schemaInvalid, schemaValid }
+  }
+
+  /**
+   * Load and evaluate all records on disk in two bounded, deterministic phases:
+   * Phase 1 validates YAML, envelope, workflow, state, and schemas.
+   * Phase 2 runs `evaluateSnapshotInvariants` over all schema-valid records.
+   * Every surviving item is guaranteed to satisfy its invariants against the
+   * exact returned WorkView used by `view()`, `inspect()`, `update()`, and
+   * `transition()`.
+   */
+  function loadSnapshot(actor: string): LoadedSnapshot {
+    const { rawList, schemaInvalid, schemaValid } = loadSchemaLayer()
+    const evaluated = evaluateSnapshotInvariants(schemaValid, actor)
+
+    const records = new Map<string, FullyEvaluatedRecord>(schemaInvalid)
+    for (const c of schemaValid) {
+      const raw = c.raw!
+      if (evaluated.validItems.has(c.id)) {
+        records.set(c.id, {
+          raw,
+          valid: true,
+          workflow: c.workflow,
+          item: c.item,
+          invariants: evaluated.invariantsById.get(c.id) ?? [],
+          problems: [],
+        })
+      } else {
+        const invariants = evaluated.failedById.get(c.id) ?? []
+        const failedInvariants = invariants.filter(
+          (cond) => cond.status === "fail" || cond.status === "error",
+        )
+        const problems: ItemProblem[] = failedInvariants.map((cond) => ({
+          kind: "invariant_failed" as const,
+          path: raw.relPath,
+          condition: cond,
+          message: `${raw.relPath}: item "${c.item.id}" violates state "${c.item.status}" invariant[${cond.index}]${cond.error ? ` (${cond.error})` : ""}. Manual correction is required before writes can resume.`,
+        }))
+        records.set(c.id, {
+          raw,
+          valid: false,
+          workflow: c.workflow,
+          invariants,
+          problems,
+        })
+      }
     }
 
     const orderedRecords = new Map<string, FullyEvaluatedRecord>()
@@ -528,7 +592,50 @@ export function openProject<W extends WorkflowsMap>(
       if (rec) orderedRecords.set(raw.id, rec)
     }
 
-    return { records: orderedRecords, validItems, work: makeWorkViewFromMap(validItems) }
+    return {
+      records: orderedRecords,
+      validItems: evaluated.validItems,
+      schemaValid,
+      work: evaluated.work,
+    }
+  }
+
+  /**
+   * Validate a proposed target item against all schema-valid records on disk
+   * (including any peers previously pruned by invariants) using the exact same
+   * bounded fixed-point evaluation as `loadSnapshot(actor)`.
+   */
+  function evaluateCandidateInSnapshot(
+    schemaValid: readonly SchemaValidCandidate[],
+    candidate: WorkItem,
+    workflow: Workflow<any, any, any, any>,
+    actor: string,
+  ): {
+    readonly survived: boolean
+    readonly invariants: readonly ConditionEvaluation[]
+    readonly failed: readonly ConditionEvaluation[]
+  } {
+    const targetState = getOwn(workflow.states, candidate.status)!
+    if (targetState.invariants.length === 0) {
+      return { survived: true, invariants: [], failed: [] }
+    }
+    const nextMap = new Map<string, SchemaValidCandidate>()
+    for (const entry of schemaValid) {
+      nextMap.set(entry.id, entry)
+    }
+    nextMap.set(candidate.id, { id: candidate.id, item: candidate, workflow })
+    const ordered = [...nextMap.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    const evaluated = evaluateSnapshotInvariants(ordered, actor)
+    if (evaluated.validItems.has(candidate.id)) {
+      return {
+        survived: true,
+        invariants: evaluated.invariantsById.get(candidate.id) ?? [],
+        failed: [],
+      }
+    }
+    const invariants = evaluated.failedById.get(candidate.id) ?? []
+    const failed = invariants.filter((c) => c.status === "fail" || c.status === "error")
+    return { survived: false, invariants, failed }
   }
 
   function makeInvalidInspection(entry: FullyEvaluatedRecord, actor: string): InvalidItemInspection {
@@ -831,17 +938,9 @@ export function openProject<W extends WorkflowsMap>(
       const candidate = toWorkItem(envelope, validated.decoded, body)
 
       if (targetState.invariants.length > 0) {
-        const snap = loadSnapshot(actor)
-        const withCandidate = new Map(snap.validItems)
-        withCandidate.set(id, candidate)
-        const invariants = evaluateStateInvariants(
-          targetState,
-          candidate,
-          actor,
-          makeWorkViewFromMap(withCandidate),
-        )
-        const failed = invariants.filter((c) => c.status === "fail" || c.status === "error")
-        if (failed.length > 0) {
+        const { schemaValid } = loadSchemaLayer()
+        const candidateEval = evaluateCandidateInSnapshot(schemaValid, candidate, wf, actor)
+        if (!candidateEval.survived) {
           throw new WorkflowRefusalError({
             mode: "create",
             itemId: id,
@@ -849,8 +948,8 @@ export function openProject<W extends WorkflowsMap>(
             actor,
             fromStatus: null,
             toStatus: targetState.id,
-            conditions: invariants,
-            failedConditions: failed,
+            conditions: candidateEval.invariants,
+            failedConditions: candidateEval.failed,
           })
         }
       }
@@ -998,6 +1097,26 @@ export function openProject<W extends WorkflowsMap>(
 
       const dependencies = computeDependencyEvidence(wf, current, snap.work)
       const currentState = getOwn(wf.states, current.status)!
+      const patchShapeIssue = validateDecodedValue(patch, "patch")
+      if (patchShapeIssue) {
+        const cond = makeCond(
+          "schema",
+          { actor, itemId: checkedId, itemStatus: current.status },
+          { schemaIssues: [patchShapeIssue], detail: { targetState: current.status } },
+        )
+        throw new WorkflowRefusalError({
+          mode: "update",
+          itemId: checkedId,
+          itemType: current.type,
+          actor,
+          fromStatus: current.status,
+          toStatus: current.status,
+          conditions: [cond],
+          failedConditions: [cond],
+          ...(dependencies ? { dependencies } : {}),
+          item: current,
+        })
+      }
       const mergedRaw = { ...(current.data as Record<string, unknown>), ...patch }
       const validated = prepareDataForState(wf, currentState, mergedRaw, roundTripYamlData)
       if (!validated.ok) {
@@ -1051,16 +1170,8 @@ export function openProject<W extends WorkflowsMap>(
       }
       const candidate = toWorkItem(envelope, validated.decoded, nextBody)
 
-      const withCandidate = new Map(snap.validItems)
-      withCandidate.set(current.id, candidate)
-      const invariants = evaluateStateInvariants(
-        currentState,
-        candidate,
-        actor,
-        makeWorkViewFromMap(withCandidate),
-      )
-      const failedInvariants = invariants.filter((c) => c.status === "fail" || c.status === "error")
-      if (failedInvariants.length > 0) {
+      const candidateEval = evaluateCandidateInSnapshot(snap.schemaValid, candidate, wf, actor)
+      if (!candidateEval.survived) {
         throw new WorkflowRefusalError({
           mode: "update",
           itemId: checkedId,
@@ -1068,8 +1179,8 @@ export function openProject<W extends WorkflowsMap>(
           actor,
           fromStatus: current.status,
           toStatus: current.status,
-          conditions: invariants,
-          failedConditions: failedInvariants,
+          conditions: candidateEval.invariants,
+          failedConditions: candidateEval.failed,
           ...(dependencies ? { dependencies } : {}),
           item: current,
         })
@@ -1309,6 +1420,29 @@ export function openProject<W extends WorkflowsMap>(
         })
       }
 
+      if (patch !== undefined) {
+        const patchShapeIssue = validateDecodedValue(patch, "patch")
+        if (patchShapeIssue) {
+          const cond = makeCond(
+            "schema",
+            { actor, itemId: checkedId, itemStatus: toRef.id },
+            { schemaIssues: [patchShapeIssue], detail: { targetState: toRef.id } },
+          )
+          const allConds = [...preConditions, cond]
+          throw new WorkflowRefusalError({
+            mode: "transition",
+            itemId: checkedId,
+            itemType: current.type,
+            actor,
+            fromStatus: current.status,
+            toStatus: toRef.id,
+            conditions: allConds,
+            failedConditions: [cond],
+            ...(dependencies ? { dependencies } : {}),
+            item: current,
+          })
+        }
+      }
       const mergedRaw =
         patch !== undefined
           ? { ...(current.data as Record<string, unknown>), ...patch }
@@ -1367,17 +1501,9 @@ export function openProject<W extends WorkflowsMap>(
       }
       const candidate = toWorkItem(envelope, validated.decoded, nextBody)
 
-      const withCandidate = new Map(snap.validItems)
-      withCandidate.set(current.id, candidate)
-      const destInvariants = evaluateStateInvariants(
-        declaredTarget,
-        candidate,
-        actor,
-        makeWorkViewFromMap(withCandidate),
-      )
-      const allConds = [...preConditions, ...destInvariants]
-      const failedDest = destInvariants.filter((c) => c.status === "fail" || c.status === "error")
-      if (failedDest.length > 0) {
+      const candidateEval = evaluateCandidateInSnapshot(snap.schemaValid, candidate, wf, actor)
+      const allConds = [...preConditions, ...candidateEval.invariants]
+      if (!candidateEval.survived) {
         throw new WorkflowRefusalError({
           mode: "transition",
           itemId: checkedId,
@@ -1386,7 +1512,7 @@ export function openProject<W extends WorkflowsMap>(
           fromStatus: current.status,
           toStatus: declaredTarget.id,
           conditions: allConds,
-          failedConditions: failedDest,
+          failedConditions: candidateEval.failed,
           ...(dependencies ? { dependencies } : {}),
           item: current,
         })

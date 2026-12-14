@@ -347,21 +347,46 @@ export function validateYamlValue(
     seen.add(value)
     try {
       if (Array.isArray(value)) {
+        if (Object.getPrototypeOf(value) !== Array.prototype) {
+          const ctor = (value as { constructor?: { name?: string } }).constructor?.name ?? "Array"
+          return `Encoded value at "${path}" is an Array subclass (${ctor}), which YAML cannot persist losslessly.`
+        }
+        if (Object.getOwnPropertySymbols(value).length > 0) {
+          return `Encoded value at "${path}" is an array with symbol properties, which YAML cannot persist losslessly.`
+        }
         for (let i = 0; i < value.length; i++) {
           if (!(i in value)) {
             return `Encoded value at "${path}[${i}]" is a sparse array hole, which YAML cannot persist losslessly.`
           }
-          const issue = validateYamlValue(value[i], `${path}[${i}]`, seen)
+          const desc = Object.getOwnPropertyDescriptor(value, i)
+          if (!desc || !desc.enumerable || desc.get !== undefined || desc.set !== undefined) {
+            return `Encoded value at "${path}[${i}]" uses a non-enumerable element or accessor, which YAML cannot persist losslessly.`
+          }
+          const issue = validateYamlValue(desc.value, `${path}[${i}]`, seen)
           if (issue) return issue
+        }
+        if (Object.getOwnPropertyNames(value).length !== value.length + 1) {
+          return `Encoded value at "${path}" is an array with extra non-index properties, which YAML cannot persist losslessly.`
         }
         return undefined
       }
-      if (!isPlainRecord(value)) {
+      const proto = Object.getPrototypeOf(value)
+      if (proto !== Object.prototype) {
+        if (proto === null) {
+          return `Encoded value at "${path}" is a null-prototype object, which YAML parses back as a plain object (Object.prototype).`
+        }
         const ctor = (value as { constructor?: { name?: string } }).constructor?.name ?? "Object"
         return `Encoded value at "${path}" is a non-plain object (${ctor}), which cannot be persisted directly in YAML without a codec.`
       }
-      for (const [k, v] of Object.entries(value)) {
-        const issue = validateYamlValue(v, `${path}.${k}`, seen)
+      if (Object.getOwnPropertySymbols(value).length > 0) {
+        return `Encoded value at "${path}" has symbol properties, which YAML cannot persist losslessly.`
+      }
+      for (const k of Object.getOwnPropertyNames(value)) {
+        const desc = Object.getOwnPropertyDescriptor(value, k)!
+        if (!desc.enumerable || desc.get !== undefined || desc.set !== undefined) {
+          return `Encoded value at "${path}.${k}" uses a non-enumerable property or accessor, which YAML cannot persist losslessly.`
+        }
+        const issue = validateYamlValue(desc.value, `${path}.${k}`, seen)
         if (issue) return issue
       }
       return undefined

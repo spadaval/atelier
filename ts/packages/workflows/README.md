@@ -92,30 +92,42 @@ durable store backed by the current checkout's filesystem:
   - `store.for(workflow)` / `store.collection(type)` returns a workflow-scoped
     collection where `update` patches and `transition` target states are
     statically constrained to that single workflow.
-- **Schema codecs and lossless YAML round-trip**:
+- **Schema codecs, decoded-value boundary, and round-trip guarantees**:
   - Public callers pass and receive **decoded** values (`schema.Type`), while
     `item.yaml` persists the schema's **encoded** representation via the Effect
     Schema codec (for example `Schema.DateFromString` or
     `Schema.NumberFromString`).
+  - Supported decoded shapes are deliberately small and explicit: plain scalars
+    (`null`, `boolean`, `number`, `string`), plain valid `Date` instances (with
+    a string/number codec), dense plain arrays (`Array.prototype`), and plain
+    objects (`Object.prototype` with own enumerable string-keyed data
+    properties). Unsupported decoded containers (`Map`, `Set`, `WeakMap`,
+    `WeakSet`), class instances (including Effect `Schema.Class`),
+    null-prototype objects, symbols/functions/bigints, accessors/non-enumerable
+    properties, sparse arrays, and cycles are refused with a diagnostic on both
+    stored reads and candidate writes before any clone or transformation can
+    strip prototypes or lose data.
   - Before writing any file, every `create`, `update`, and `transition` checks
-    the decoded input against the base schema and target state refinement,
-    encodes it with the workflow codec, verifies the encoded value uses only
-    plain YAML-persistable scalars/arrays/mappings (no raw `Date` instances,
-    `undefined` fields or array elements, `BigInt`, `Map`/`Set`, non-plain
-    objects, or cycles), round-trips it through YAML, and confirms it decodes
-    back to the exact same value. Unsupported schemas or values (such as
-    `Schema.Date` without a string/number codec) are refused before any file is
-    touched.
+    the decoded input against this boundary, the base schema, and the target
+    state refinement, encodes it with the workflow codec, verifies the encoded
+    value uses only plain YAML-persistable scalars/arrays/mappings, round-trips
+    it through YAML, re-decodes it with the exact stored-read validator, and
+    confirms it survives the frozen public snapshot round-trip losslessly.
+    Unsupported schemas or values (such as `Schema.Date` without a codec,
+    `Schema.Class`, or lossy codecs) are refused before any file is touched.
 - **Related-item validity semantics**:
-  - Snapshot loads validate records in two bounded, deterministic phases:
-    schema validation first, followed by monotone shrinking fixed-point pruning
-    of items whose state invariants fail against the surviving `WorkView` (at
-    most `N + 1` passes; excluded items are never re-added, so cyclic or
-    non-monotonic predicates always terminate).
-  - The resulting `WorkView` is used consistently across `store.view()`,
-    `store.inspect()`, `store.list()`, and mutation checks. An item whose
-    invariant depends on an invalid related record is consistently treated as
-    invalid on inspection and writes alike.
+  - Snapshot loads and candidate writes share the exact same bounded,
+    deterministic evaluation: schema validation first, followed by monotone
+    shrinking fixed-point pruning of items whose state invariants fail against
+    the surviving `WorkView` (at most `N + 1` passes; excluded items are never
+    re-added, so cyclic or non-monotonic predicates always terminate).
+  - Before publishing a `create`, `update`, or `transition`, the store evaluates
+    the proposed target in a snapshot containing all schema-valid items on disk
+    (including any previously pruned peers) under the same actor and requires
+    the target to survive. For deterministic predicates in a fixed context, a
+    successful creation or mutation reopens as the same readable typed target.
+    Each call still writes only its single target item, never a multi-item
+    transaction.
 - **Refusals and sequential persistence**:
   - Every operation reads current state from disk. Single-item mutations stage
     replacement temp files before publishing either target file, update or
@@ -220,12 +232,23 @@ history:
   but an abrupt `SIGKILL`, power loss between the two renames, or a secondary
   I/O failure during rollback can still leave `body.md` out of sync with
   `item.yaml`.
-- **YAML-representable schema codecs only**: workflow schemas must encode
-  public decoded values into plain YAML scalars, dense arrays, and plain
-  mappings that decode back losslessly (`Schema.DateFromString` rather than raw
-  `Schema.Date`, `Schema.NullOr` or omitted optional keys rather than required
-  `undefined` values). Values or codecs that lose fidelity during YAML
-  round-trip are refused before any file is written.
+- **Explicit decoded-value & YAML codec boundary**: workflow schemas must
+  decode to plain scalars (`null`, `boolean`, `number`, `string`), plain valid
+  `Date` instances, dense plain arrays, and plain objects (`Object.prototype`,
+  own enumerable data properties), and encode to plain YAML scalars, dense
+  arrays, and plain mappings that round-trip losslessly (`Schema.DateFromString`
+  rather than raw `Schema.Date`, `Schema.Struct` rather than `Schema.Class`,
+  plain objects/arrays rather than `Map`/`Set`, `Schema.NullOr` or omitted
+  optional keys rather than required `undefined` values). Unsupported decoded
+  containers, class instances, custom prototypes, or lossy codecs are refused
+  on both stored reads and candidate writes before any file is written.
+- **Single-target snapshot validation (not a global invariant lock)**: each
+  mutation validates that its own proposed target survives the same bounded
+  snapshot evaluation as a fresh read under the same actor, but it does not
+  block writes that only affect unrelated peers or roll back across multiple
+  calls. Non-deterministic predicates (for example depending on wall-clock time
+  or random values) or changing actors/external files can still change validity
+  on later reads.
 - **Synchronous predicates only**: `by`, `requires`, `invariants`, and
   `dependencies` must be synchronous; Promise/thenable returns are reported as
   predicate errors.
