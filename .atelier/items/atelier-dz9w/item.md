@@ -79,12 +79,21 @@ Took over `atelier-dz9w` from the prior implementation thread to address all sev
 - **1-e4v5.6 (consistent bounded related-item validity)**: Replaced single-pass invariant filtering in `loadSnapshot` with monotone shrinking fixed-point pruning (at most `N + 1` deterministic passes, never re-adding excluded items so cycles and non-monotonic predicates always terminate), ensuring `view()`, `inspect()`, `list()`, and mutation checks share identical related-item validity.
 - **1-e4v5.7 (named Effect schema inspection)**: `extractSchemaFields` and `extractSchemaDescription` now resolve `#/$defs/` and `#/definitions/` `$ref` entries (with own-key lookup and cycle guards) for named base, refined state, and nested field schemas.
 
+### Round-2 review fixes (takeover)
+
+Took over `atelier-dz9w` from the prior implementation thread as delegated by the mission lead to address the three open round-2 findings (`2-n3mt.1`, `2-n3mt.6`, and `2-n3mt.8`, preserving local review commit `6e3326a29`) and record the lead's round-trip and snapshot-validity delivery contract in `.atelier/missions/atelier-ghx8/architecture.md`.
+
+- **Architecture decision (`.atelier/missions/atelier-ghx8/architecture.md`)**: Documented once in the delivery section that for deterministic predicates in a fixed context, successful creation or mutation must reopen as the same readable typed target, persisting only data that survives the codec, YAML, and public snapshot round trip while refusing unsupported decoded containers or class instances with a useful diagnostic, and validating the proposed snapshot with the same bounded rules as a fresh read while remaining a single-item write.
+- **2-n3mt.1 & 2-n3mt.8 (explicit decoded-value & public snapshot round-trip boundary)**: Added `validateDecodedValue` in `src/model.ts` enforcing a small explicit decoded-shape boundary (plain scalars, plain valid `Date` instances via string/number codecs like `DateFromString`, dense plain arrays, and plain `Object.prototype` objects with own enumerable string-keyed data properties). Refused unsupported decoded containers (`Map`, `Set`, `WeakMap`, `WeakSet`), class instances (including Effect `Schema.Class`), null-prototype objects, symbols/functions/bigints, accessors/non-enumerables, sparse arrays, invalid `Date`, and cycles with actionable diagnostics on **both** stored reads (`validateDataForState`, before `toWorkItem`/`freezeClone`) and candidate writes (`prepareDataForState` and patch checks before object spread in `src/store.ts`). Hardened `deepEqual` so distinct non-plain objects never compare equal, tightened `validateYamlValue` in `src/storage.ts`, and verified the frozen public snapshot round-trip in `prepareDataForState` while preserving ordinary plain values, `DateFromString`, and `NumberFromString`.
+- **2-n3mt.6 (shared bounded load & candidate snapshot validity)**: Extracted shared `evaluateSnapshotInvariants` and `loadSchemaLayer` / `evaluateCandidateInSnapshot` in `src/store.ts`. Before publishing `create`, `update`, or `transition`, the proposed target is inserted/replaced into the full set of schema-valid items on disk (including previously pruned peers) in identical ID order and evaluated under the same bounded monotone fixed-point pruning and actor as a fresh read, refusing the write without modifying files or history if the target fails to survive.
+- **Documentation (`ts/packages/workflows/README.md`)**: Updated the public contract and Limits sections to specify the explicit decoded-value/YAML codec boundary and single-target snapshot validation limits.
+
 ### Verification
 
 - `cd ts && bun run typecheck`: passed (0 errors, including 12 compile-time `@ts-expect-error` checks in `packages/workflows/test/types.test.ts`).
-- `cd ts && bun test packages/workflows/`: 28 pass, 0 fail (356 assertions), including new `packages/workflows/test/review-regressions.test.ts` (16 focused regression tests covering all 7 findings, fault injection for prose replacement/removal/staging, ancestor symlinks, inherited-property states, extended invariants with base refs, related-record fixed-point/cycles, and named schemas).
-- `cd ts && bun test packages/cli/test/dogfood.test.ts packages/workflow/`: 70 pass, 0 fail (618 assertions).
-- Disposable external caller verification outside the repository exercising named schemas, `DateFromString`/`NumberFromString` codecs, extended state invariants with original base state references, and fresh-read round-trip: exited 0.
+- `cd ts && bun test packages/workflows/`: 34 pass, 0 fail (470 assertions), including 6 new round-2 regression tests in `packages/workflows/test/review-regressions.test.ts` covering lossy/lossless `Map`/`Set` codecs, Effect `Schema.Class` and custom prototypes on candidate writes and stored reads, positive ordinary plain/`DateFromString`/`NumberFromString` cases, mutually dependent pairs across `create`/`update`/`transition`, and recovery of previously pruned peers.
+- `cd ts && bun test packages/workflows/ packages/cli/test/dogfood.test.ts packages/workflow/`: 104 pass, 0 fail (1088 assertions).
+- Disposable external caller verification outside the repository exercising lossy `Map` codec refusal, `Schema.Class` refusal, mutually dependent pair update refusal, and `DateFromString`/`NumberFromString` fresh-read round-trip: exited 0 (`EXTERNAL_CHECK_OK`).
 - `atelier check`: passed (`Every record is valid: 390 items, 24 missions and config.toml.`).
 - `git diff --check`: clean.
 
@@ -97,3 +106,6 @@ Took over `atelier-dz9w` from the prior implementation thread to address all sev
 - 1-e4v5.5: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
 - 1-e4v5.6: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
 - 1-e4v5.7: fixed in aef4f1efcb1dea5e8a9a170a3e8909c23b00cfd2
+- 2-n3mt.1: fixed in f6dd8c48ccb9a26db7c749aaf4aa6e2bafcc1583
+- 2-n3mt.6: fixed in f6dd8c48ccb9a26db7c749aaf4aa6e2bafcc1583
+- 2-n3mt.8: fixed in f6dd8c48ccb9a26db7c749aaf4aa6e2bafcc1583
