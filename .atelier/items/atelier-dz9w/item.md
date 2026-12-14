@@ -11,6 +11,7 @@ blocked_by:
 - atelier-75lp
 implementers:
 - thread:delegated-task:command%3Amcp%3Ac57a56d3-668d-4856-9365-2b4bcd5b9b28%3Adelegate-task%3Adfcce9b3-2c8d-4890-89e5-37310833acad
+- thread:delegated-task:command%3Amcp%3Ac57a56d3-668d-4856-9365-2b4bcd5b9b28%3Adelegate-task%3Aa91a7ae0-c75e-417d-9327-3500b846ddfb
 ready: null
 trivial: null
 caused_by: null
