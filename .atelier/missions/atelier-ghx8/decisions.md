@@ -19,6 +19,20 @@ actions. If a child stays blocked, its siblings can finish and the parent
 can say which child still needs work. Cyclic prerequisites are a reason to
 examine the rules. Reopening a closed request is an ordinary status change.
 
+## Separate operations from the state machine
+
+In atelier-yzrp, Sumeet wants to try a project with two independent
+collections. The workflow defines valid data and state changes. An
+operation declares the states it accepts and calls the public item API.
+A client can add a referee report while the manuscript stays in review.
+The same accept operation can act from either review or editing.
+
+The previous trial traced predicates back to original TypeScript and
+followed helper definitions. That cost most of a 1,882-line inspection
+module. For this iteration show the runtime function body and capture
+bound arguments separately. The two report thresholds have identical
+function bodies. Keep the actual evidence alongside the check.
+
 ## What Sumeet is evaluating at atelier-75lp
 
 Can a reader understand a whole workflow in one file, including its data,
