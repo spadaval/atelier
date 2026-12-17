@@ -457,8 +457,8 @@ function observeStore<W extends WorkflowsMap>(
     problems(actor?: string) {
       return raw.problems(actor)
     },
-    view() {
-      return raw.view()
+    view(options) {
+      return raw.view(options)
     },
     itemDir(id: string) {
       return raw.itemDir(id)

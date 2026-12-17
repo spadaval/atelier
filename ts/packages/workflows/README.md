@@ -175,6 +175,14 @@ directly on the existing YAML+Markdown store:
   `completeProgramExperiment`, `abandonProgramExperiment`, `newProgramDecision`,
   `recordProgramDecision`, `supersedeProgramDecision`, and `programSnapshot`.
 
+Use `programSnapshot(store, id)` to resume. It throws `WorkflowRefusalError`
+for a damaged parent or an invalid inquiry identifiable by its registered
+schema and stored `programId`. Other programs remain readable. Use
+`store.problems()` to find records too damaged to identify their owner.
+Passing a `WorkView` instead limits the result to the valid items in that
+view. The store's optional `view({ refuseInvalid })` predicate checks invalid
+records in the same snapshot before returning its valid items.
+
 See [`../../examples/program/README.md`](../../examples/program/README.md) and
 [`../../examples/program/atelier.ts`](../../examples/program/atelier.ts) for a
 concise consumer setup and `atelier eval` create/resume walkthrough.

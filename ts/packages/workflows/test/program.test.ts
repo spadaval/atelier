@@ -1,7 +1,7 @@
 // Focused tests for the reusable opt-in `program` workflow and linked
 // `question`, `experiment`, and `decision` workflows exported from `@atelier/workflows`.
 import { afterEach, describe, expect, test } from "bun:test"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -95,6 +95,40 @@ describe("program workflow definition and static inspection", () => {
     ])
     expect(proj.workflows.decision?.initial).toBe("proposed")
     expect(proj.workflows.decision?.graph.terminalStates).toEqual(["superseded"])
+  })
+})
+
+describe("resuming a program with invalid records", () => {
+  test("a moved question invalidates its old program's links, without blocking the new one", () => {
+    const store = openProject({ root: makeTempDir(), workflows: programWorkflows })
+    for (const id of ["prog-a", "prog-b"]) store.create("program", { id, data: newProgram(id) })
+    store.create("question", { id: "q-a", data: newProgramQuestion("prog-a", "Is it faster?") })
+    store.create("experiment", {
+      id: "exp-a",
+      data: newProgramExperiment("prog-a", "Measure", "Faster", { questionId: "q-a" }),
+    })
+    startProgramExperiment(store, "exp-a")
+    completeProgramExperiment(store, "exp-a", "Faster", ["timings"])
+    store.create("decision", {
+      id: "dec-a",
+      data: newProgramDecision("prog-a", "Adopt", { questionId: "q-a", experimentIds: ["exp-a"] }),
+    })
+    recordProgramDecision(store, "dec-a", "Adopt for speed")
+    store.update("q-a", { programId: "prog-b" })
+
+    const err = expectRefusal(() => programSnapshot(store, "prog-a"))
+    expect(["exp-a", "dec-a"]).toContain(err.itemId)
+    expect(err.problems[0]?.kind).toBe("invariant_failed")
+    expect(programSnapshot(store, "prog-b")?.questions.map(q => q.id)).toEqual(["q-a"])
+    expect(programSnapshot(store.view(), "prog-a")?.experiments).toEqual([])
+  })
+
+  test("a malformed program is distinguishable from a missing one", () => {
+    const store = openProject({ root: makeTempDir(), workflows: programWorkflows })
+    store.create("program", { id: "broken", data: newProgram("Broken") })
+    writeFileSync(store.itemPath("broken"), "bad: [")
+    expect(expectRefusal(() => programSnapshot(store, "broken")).itemId).toBe("broken")
+    expect(programSnapshot(store, "missing")).toBeUndefined()
   })
 })
 

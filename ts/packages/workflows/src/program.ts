@@ -8,6 +8,7 @@
 import { Schema as S } from "effect"
 import {
   defineModel,
+  isPlainRecord,
   NonBlankString,
   type ReadContext,
   type WorkflowStatus,
@@ -779,16 +780,24 @@ export interface ProgramSnapshot {
   readonly decisions: readonly WorkItem<ProgramDecisionData, string>[]
 }
 
-function asWorkView(source: ProjectStore<any> | WorkView): WorkView {
-  return "view" in source ? source.view() : source
-}
-
-/** Read a program together with all linked questions, experiments, and decisions for session resume or review. */
+/**
+ * Store reads refuse a broken parent or identifiable invalid inquiries in this
+ * program. A caller-supplied WorkView can only report the valid items it holds.
+ */
 export function programSnapshot(
   source: ProjectStore<any> | WorkView,
   programId: string,
 ): ProgramSnapshot | undefined {
-  const view = asWorkView(source)
+  const view = "view" in source
+    ? source.view({
+        refuseInvalid({ id, raw }) {
+          if (id === programId) return true
+          if (!isPlainRecord(raw.data) || raw.data.programId !== programId) return false
+          const schema = raw.type && source.workflows[raw.type]?.schema
+          return schema === ProgramQuestionData || schema === ProgramExperimentData || schema === ProgramDecisionData
+        },
+      })
+    : source
   const prog = view.read(ProgramData, programId)
   if (!prog) return undefined
   return {

@@ -204,6 +204,13 @@ describe("atelier eval with exported @atelier/workflows program workflow", () =>
       badResumeJson.refusal.failedConditions.some((c: any) => c.kind === "no_matching_transition"),
     ).toBe(true)
 
+    // A new session must see a broken experiment instead of a plausible empty list.
+    const path = join(f.dir, ".atelier/work/exp-bench/item.yaml")
+    writeFileSync(path, readFileSync(path, "utf8").replace(/^  outcome: .+$/m, "  outcome: null"))
+    const invalid = spawnCli(f.dir, ["eval", "prog-search", "programSnapshot(store, itemId)", "--json"])
+    expect(invalid.code).toBe(1)
+    expect(JSON.parse(invalid.out).refusal.itemId).toBe("exp-bench")
+
     // Ordinary v3 commands stay unaffected by `.atelier/work/` and `atelier.ts`.
     const statusRes = spawnCli(f.dir, ["status", "--json"])
     expect(statusRes.code).toBe(0)
