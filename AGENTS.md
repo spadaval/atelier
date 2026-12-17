@@ -143,7 +143,7 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   (`ts/parity/README.md`).
 - The root merge checks in `.atelier/config.toml` run `bun` on the merged
   tree of every item's merge, so the host that merges needs Bun.
-- Each of the four subsystems has an `atelier-component.toml`: what its tests
+- Each subsystem has an `atelier-component.toml`: what its tests
   read beyond its directory (`watch`), its fast merge checks, and how a
   reviewer should weigh a change to it. This repository has not set
   `components = true` yet (`atelier-oz72`), so they add no merge check or

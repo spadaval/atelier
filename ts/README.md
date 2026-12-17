@@ -1512,7 +1512,7 @@ response and its type disagree. They carry the shared model's facts
 and `reason`; a mission's row has `begun`; a plan change's standing has the
 human's `go_ahead` (its state, the sections it covers and the line that
 covers them), the `requirements` still owed and the `head` a go-ahead
-would be for. The Desk app and the T3 extension read these and keep no
+would be for. The Desk app and the T3 Code fork read these and keep no
 copy of the stage predicates.
 
 Where it differs from the Rust service on purpose. [Where the TypeScript
