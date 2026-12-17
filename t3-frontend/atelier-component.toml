@@ -1,0 +1,23 @@
+schema_version = 3
+name = "t3-frontend"
+description = "A custom T3 Code frontend built from pinned upstream source with Atelier views"
+lifecycle = "experimental"
+# The build copies Desk API types and the extension's views. CI installs ts/
+# for the type checker and tests the Desk service's browser read permissions.
+watch = [
+    "desk/src/api/**",
+    "t3-extension/src/home/**",
+    "t3-extension/src/mission/**",
+    "t3-extension/src/thread/**",
+    "ts/packages/desk/**",
+    "ts/packages/*/package.json",
+    "ts/package.json",
+    "ts/bun.lock",
+    "ts/.bun-version",
+]
+
+[review]
+guidance = """
+Verify that the patches apply to the pinned T3 source and that Atelier reads only the \
+configured Desk endpoints. Check that T3 still works when the Desk is unavailable."""
+docs = ["README.md"]

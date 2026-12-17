@@ -77,6 +77,42 @@ export function originHost(origin: string): string | null {
   return authority ? hostName(authority) : null
 }
 
+// One decoded checkout basename, whether it came from a path segment or a query.
+function integrationRepo(name: string): boolean {
+  return !!name && name !== "." && name !== ".." && !/[/\\?#%\x00-\x1f\x7f]/.test(name)
+}
+
+/** Only the GETs previously available through the T3 extension's read gate.
+ * Check the same decoded arguments as route(), including order and repeats.
+ * A new Desk route or query does not become cross-origin by default. */
+function integrationRead(url: URL): boolean {
+  const [first, second, extra] = url.searchParams
+  if (extra) return false
+  if (!first) {
+    if (url.search) return false
+    if (/^\/api\/(repos|inbox|sidebar|motion|records\/[a-z0-9-]+)$/.test(url.pathname)) return true
+    const match = /^\/api\/repos\/([^/]+)\/(missions|(items|missions)\/[a-z0-9-]+)$/.exec(url.pathname)
+    if (!match) return false
+    try {
+      return integrationRepo(decodeURIComponent(match[1]!))
+    } catch {
+      return false
+    }
+  }
+  const [key, value] = first
+  if (url.pathname === "/api/thread" || url.pathname === "/api/ties") {
+    if (!value || value.length > 1024) return false
+    if (url.pathname === "/api/ties") return key === "thread" && !second
+    return key === "id" && (!second || (second[0] === "full" && second[1] === "1"))
+  }
+  if (key !== "repo" || !integrationRepo(value)) return false
+  if (!second) return url.pathname === "/api/launch" || url.pathname === "/api/roadmap"
+  const [field, argument] = second
+  if (url.pathname === "/api/checks") return field === "pr" && /^\d{1,9}$/.test(argument)
+  if (url.pathname !== "/api/history") return false
+  return (field === "days" && /^\d{1,4}$/.test(argument)) || (field === "ids" && /^[a-z0-9-]+(,[a-z0-9-]+)*$/.test(argument))
+}
+
 interface Kept {
   readonly key: string
   readonly value: unknown
@@ -307,17 +343,25 @@ export class Desk {
     const path = url.pathname
     if (path !== "/api" && !path.startsWith("/api/")) return this.appFile(path)
     if (path === "/api/action" || path === "/api/sessions") return this.acting(request, path)
+    const headers: Record<string, string> = {}
+    if (request.method === "GET" && this.config.readOrigins.length && integrationRead(url)) {
+      headers.vary = "Origin"
+      // Nightly's RemoteRequestHeaders strips Origin on main-window fetches.
+      // Chromium still compares the response against the renderer's exact origin.
+      const origin = request.headers.get("origin") ?? "t3code://app"
+      if (this.config.readOrigins.includes(origin)) headers["access-control-allow-origin"] = origin
+    }
     try {
       if (request.method !== "GET" && request.method !== "HEAD") {
         if (this.route(path, url, true)) return json(405, { error: "Method Not Allowed." }, { allow: "GET,HEAD" })
         return json(404, { error: "No such route." })
       }
       const handler = this.route(path, url, false)
-      if (!handler) return json(404, { error: "No such route." })
-      return json(200, await handler())
+      if (!handler) return json(404, { error: "No such route." }, headers)
+      return json(200, await handler(), headers)
     } catch (e) {
-      if (e instanceof Failure) return json(e.status, { error: e.message })
-      return json(500, { error: e instanceof Error ? e.message : String(e) })
+      if (e instanceof Failure) return json(e.status, { error: e.message }, headers)
+      return json(500, { error: e instanceof Error ? e.message : String(e) }, headers)
     }
   }
 

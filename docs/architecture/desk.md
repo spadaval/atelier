@@ -140,6 +140,9 @@ app = "/path/to/atelier/desk/dist"
 # path; `*` and `null` are refused. Default: none, and the framed Desk then
 # sends and reads nothing.
 embed_origins = ["t3code://app"]
+# Optional. Uncomment only for a trusted frontend that reads this Desk.
+# Without this setting no origin has cross-origin API read access.
+# read_origins = ["t3code://app"]
 
 # How to reach T3 Code. Without this table the Desk makes no call to T3
 # Code and every response reports its threads as unavailable. Both keys
@@ -680,6 +683,41 @@ gave, with a note saying it is as of that read.
 **The inbox**, embedded in a frame wider than one comfortable column, flows
 its repositories into columns of at least 560 pixels, up to three, each
 kept whole.
+
+## Cross-origin reads
+
+A custom frontend can read Desk data without the old extension's injector.
+Set `read_origins = ["t3code://app"]` above any TOML tables and restart the
+updated Desk. This trusts **every frontend** loaded at that desktop origin
+with the data below, including repository paths, record contents and thread
+details. Leave the list empty unless those frontends are trusted. A desktop
+built in development mode uses a separate origin, `t3code-dev://app`. A web
+client needs its exact HTTP(S) origin, including any non-default port and
+without a trailing slash. Wildcards and `null` are refused. `embed_origins`
+controls frame messages independently.
+
+Send simple GET requests with credentials omitted. On an exact origin
+match the Desk sets `Access-Control-Allow-Origin` to that origin and
+`Vary: Origin` on the following reads, including their errors. Paths are
+relative to `/api/`. Only the query forms shown are shared, with no repeated
+keys and in the order shown.
+
+Nightly removes the Origin header on main-window requests. When the header
+is absent, the Desk can return only the exact `t3code://app` grant, and
+only when configured. Chromium still checks it against the caller. A
+literal `Origin: null` never receives this grant.
+
+- `repos`, `inbox`, `sidebar`, `motion`, `records/{id}`,
+  `repos/{repo}/missions`, `repos/{repo}/missions/{id}` and
+  `repos/{repo}/items/{id}`
+- `launch?repo=…`, `roadmap?repo=…`, `checks?repo=…&pr=…`,
+  `history?repo=…&days=…` and `history?repo=…&ids=…`
+- `thread?id=…`, `thread?id=…&full=1` and `ties?thread=…`
+
+The Desk grants no credentials, preflights, action or session access
+through this setting. Use the Desk's own app for writes. The Host check
+still applies. CORS controls what a browser can read. Restrict network
+access to the Desk separately.
 
 ## Routes
 

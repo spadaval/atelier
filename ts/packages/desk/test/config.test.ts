@@ -25,6 +25,14 @@ describe("configuration", () => {
     expect(parse({ embed_origins: ["t3code://app", "https://desk.example:8443"] }).embedOrigins).toHaveLength(2)
   })
 
+  test("integration reads require an explicit desktop or serialized web origin", () => {
+    expect(parse({ embed_origins: ["t3code://app"] }).readOrigins).toEqual([])
+    const read_origins = ["t3code://app", "t3code-dev://app", "https://desk.example", "http://[::1]:5173"]
+    expect(parse({ read_origins }).readOrigins).toEqual(read_origins)
+    for (const origin of ["*", "null", "https://*.example", "https://host/path", "https://host:invalid", "file://host", "t3code://other", "http://username@host"])
+      expect(() => parse({ read_origins: [origin] })).toThrow("read_origins")
+  })
+
   test("a configuration with no caller or no repository is refused", () => {
     expect(() => parseConfig({ repos: ["/r"] }, "/c.toml")).toThrow(ConfigProblem)
     expect(() => parseConfig({ caller: "human" }, "/c.toml")).toThrow(ConfigProblem)

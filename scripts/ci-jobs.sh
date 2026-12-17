@@ -24,6 +24,10 @@
 # they are, ts/scripts/build.ts, which builds it, ts/package.json,
 # ts/bun.lock and ts/.bun-version, the CI workflow or this script.
 #
+# frontend builds the pinned T3 web app with the Desk API types and the
+# extension's home, mission and thread views. It also installs ts/ for the
+# type checker and tests Desk browser permissions.
+#
 # ts (the TypeScript implementation in ts/: a frozen install, its typecheck,
 # its tests, its build, `atelier check` on the records, and Pi's extension's
 # tests) runs when a change touches ts/, what ts/ reads from outside it (the
@@ -51,6 +55,15 @@ needs_extension() {
   esac
 }
 
+needs_frontend() {
+  case $1 in
+    t3-frontend/* | desk/src/api/* | t3-extension/src/home/* | t3-extension/src/mission/* | t3-extension/src/thread/*) return 0 ;;
+    ts/packages/desk/* | ts/packages/*/package.json | ts/package.json | ts/bun.lock | ts/.bun-version) return 0 ;;
+    .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 needs_ts() {
   case $1 in
     ts/* | skills/agent-factory/* | desk/src/api/* | pi-extension/*) return 0 ;;
@@ -73,6 +86,7 @@ if [[ -z $base || $base =~ ^0+$ ]] || ! git rev-parse -q --verify "$base^{commit
   echo "extension=true"
   echo "evals=true"
   echo "ts=true"
+  echo "frontend=true"
   exit 0
 fi
 
@@ -82,6 +96,7 @@ desk=false
 extension=false
 evals=false
 ts=false
+frontend=false
 while IFS= read -r path; do
   if [ "$desk" = false ] && [[ $path == desk/* ]]; then
     echo "ci-jobs: desk runs for $path." >&2
@@ -99,12 +114,18 @@ while IFS= read -r path; do
     echo "ci-jobs: ts runs for $path." >&2
     ts=true
   fi
+  if [ "$frontend" = false ] && needs_frontend "$path"; then
+    echo "ci-jobs: frontend runs for $path." >&2
+    frontend=true
+  fi
 done < <(git diff --no-renames --name-only "$base" "$head")
 [ "$desk" = true ] || echo "ci-jobs: desk skipped; the change touches nothing in desk/." >&2
 [ "$extension" = true ] || echo "ci-jobs: extension skipped; the change touches nothing it tests." >&2
 [ "$evals" = true ] || echo "ci-jobs: evals skipped; the change touches nothing they test." >&2
 [ "$ts" = true ] || echo "ci-jobs: ts skipped; the change touches nothing it tests." >&2
+[ "$frontend" = true ] || echo "ci-jobs: frontend skipped; the change touches nothing it tests." >&2
 echo "desk=$desk"
 echo "extension=$extension"
 echo "evals=$evals"
 echo "ts=$ts"
+echo "frontend=$frontend"

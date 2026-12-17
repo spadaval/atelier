@@ -22,6 +22,8 @@ export const paths = {
 export type LaneName = "now" | "next" | "later";
 export type Lane = { name: LaneName; title: string; hint: string; missions: MissionRow[]; loose: ItemRow[]; count: number };
 
+type Lanes = [now: Lane, next: Lane, later: Lane];
+
 const URGENCY: ItemRow["priority"][] = ["critical", "high", "medium", "low"];
 
 /** The open items among those in no mission, the most urgent first, then by ID (desk/src/lib/group.ts, openByPriority). */
@@ -33,7 +35,7 @@ const openByPriority = (items: ItemRow[]) =>
  * started, and open items in no mission, as one list by priority and then ID. Later: proposed
  * plans. A mission stopping, stopped or done is in none of them.
  */
-export function lanes(missions: MissionRow[], loose: ItemRow[]): Lane[] {
+export function lanes(missions: MissionRow[], loose: ItemRow[]): Lanes {
   const open = missions.filter((m) => m.state === "open");
   const lane = (name: LaneName, title: string, hint: string, ms: MissionRow[], items: ItemRow[]): Lane => ({ name, title, hint, missions: ms, loose: items, count: ms.length + items.length });
   return [
@@ -44,7 +46,7 @@ export function lanes(missions: MissionRow[], loose: ItemRow[]): Lane[] {
 }
 
 /** Whether a mission's row shows its items at first: each under Now, and those under Next when nothing is under way and at most two are next. */
-export function startsOpen(lane: LaneName, all: Lane[]): boolean {
+export function startsOpen(lane: LaneName, all: Lanes): boolean {
   if (lane === "now") return true;
   if (lane === "later") return false;
   const [now, next] = all;
