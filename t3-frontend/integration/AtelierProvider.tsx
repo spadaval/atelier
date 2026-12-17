@@ -13,6 +13,7 @@ import {
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetPopup, SheetTitle } from "~/components/ui/sheet";
+import { toastManager } from "~/components/ui/toast";
 import { useThreadProjection } from "~/state/entities";
 import { AtelierContext, useAtelier, type Atelier } from "../context";
 import { useCatalog, type DeskSummary } from "../catalog";
@@ -230,14 +231,16 @@ export function AtelierProvider({ children }: { children: ReactNode }) {
     openHome: (repo) => show({ type: "home", repo }),
     openMission: (desk, repo, id) => show({ type: "mission", desk, repo, id }),
     openRecord: (desk, repo, id, kind) => show({ type: "record", desk, repo, id, kind }),
-    openThread(id) {
+    async openThread(id) {
       try {
         const { environmentId, threadId } = findThread(id);
-        void navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } })
-          .then(close)
-          .catch((e) => setError("Open thread " + id + " failed. " + String(e)));
+        await navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
+        close();
       } catch (e) {
-        setError(String(e));
+        const title = "Could not open thread " + id;
+        const description = e instanceof Error ? e.message : String(e);
+        if (page) setError(title + ". " + description);
+        else toastManager.add({ type: "error", title, description });
       }
     },
   };
