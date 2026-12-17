@@ -77,6 +77,11 @@ export function originHost(origin: string): string | null {
   return authority ? hostName(authority) : null
 }
 
+// One decoded checkout basename, whether it came from a path segment or a query.
+function integrationRepo(name: string): boolean {
+  return !!name && name !== "." && name !== ".." && !/[/\\?#%\x00-\x1f\x7f]/.test(name)
+}
+
 /** Only the GETs previously available through the T3 extension's read gate.
  * Check the same decoded arguments as route(), including order and repeats.
  * A new Desk route or query does not become cross-origin by default. */
@@ -84,7 +89,15 @@ function integrationRead(url: URL): boolean {
   const [first, second, extra] = url.searchParams
   if (extra) return false
   if (!first) {
-    return !url.search && /^\/api\/(repos|inbox|sidebar|motion|records\/[a-z0-9-]+|repos\/[^/\\?#%]+\/(missions|(items|missions)\/[a-z0-9-]+))$/.test(url.pathname)
+    if (url.search) return false
+    if (/^\/api\/(repos|inbox|sidebar|motion|records\/[a-z0-9-]+)$/.test(url.pathname)) return true
+    const match = /^\/api\/repos\/([^/]+)\/(missions|(items|missions)\/[a-z0-9-]+)$/.exec(url.pathname)
+    if (!match) return false
+    try {
+      return integrationRepo(decodeURIComponent(match[1]!))
+    } catch {
+      return false
+    }
   }
   const [key, value] = first
   if (url.pathname === "/api/thread" || url.pathname === "/api/ties") {
@@ -92,7 +105,7 @@ function integrationRead(url: URL): boolean {
     if (url.pathname === "/api/ties") return key === "thread" && !second
     return key === "id" && (!second || (second[0] === "full" && second[1] === "1"))
   }
-  if (key !== "repo" || !/^[A-Za-z0-9._-]+$/.test(value)) return false
+  if (key !== "repo" || !integrationRepo(value)) return false
   if (!second) return url.pathname === "/api/launch" || url.pathname === "/api/roadmap"
   const [field, argument] = second
   if (url.pathname === "/api/checks") return field === "pr" && /^\d{1,9}$/.test(argument)

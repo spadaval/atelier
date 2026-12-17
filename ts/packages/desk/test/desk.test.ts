@@ -2,7 +2,7 @@
 // scratch, with a forge that answers from memory. Each refusal has a test
 // that fails when its guard is removed.
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
@@ -259,6 +259,31 @@ describe("integration reads", () => {
     const wrongHost = await get(d, "/api/repos", { host: "evil.example", headers: { origin } })
     expect(wrongHost.status).toBe(403)
     expect(wrongHost.headers.has(allow)).toBe(false)
+  })
+
+  test("a listed checkout with spaces can be read by path or query", async () => {
+    const parent = mkdtempSync(join(tmpdir(), "atelier-spaces-"))
+    cleanup.push(() => rmSync(parent, { recursive: true, force: true }))
+    const repo = "Example Project"
+    const dir = join(parent, repo)
+    cpSync(project().dir, dir, { recursive: true })
+    const d = desk([dir], { read_origins: [origin] })
+    const read = (path: string) => get(d, "/api/" + path, { headers: { origin } })
+    expect((await read("repos")).body.repos[0].name).toBe(repo)
+    const encoded = encodeURIComponent(repo)
+    for (const path of [
+      `repos/${encoded}/missions`, `repos/${encoded}/missions/t-m1`, `repos/${encoded}/items/t-a1`,
+      `launch?repo=${encoded}`, "roadmap?repo=Example+Project", `history?repo=${encoded}&days=7`,
+    ]) {
+      const response = await read(path)
+      expect(response.status, path).toBe(200)
+      expect(response.headers.get(allow), path).toBe(origin)
+    }
+    for (const name of ["a%2Fb", "a%5Cb", "a%252Fb", "a%00b", "a%23b", "bad%"]) {
+      expect((await read(`repos/${name}/missions`)).headers.has(allow), name).toBe(false)
+      expect((await read(`launch?repo=${name}`)).headers.has(allow), name).toBe(false)
+    }
+    expect((await read("launch?repo=..")).headers.has(allow)).toBe(false)
   })
 
   test("only GETs with the integration's exact path and arguments share their responses", async () => {
