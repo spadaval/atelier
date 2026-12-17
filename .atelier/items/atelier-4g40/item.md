@@ -55,3 +55,7 @@ with the opt-in and failed to fetch from a second default Desk.
 Browser tests use fixtures. No live profile, account, Desk settings or
 active frontend changed. Test live actions, sign-in and desktop recovery
 before a release. The README covers setup, version checks and rollback.
+
+### Responses
+
+- 1-jin1.1: fixed in 85a220e6d5e4f5584b5533763ea295b892e9eb8d
