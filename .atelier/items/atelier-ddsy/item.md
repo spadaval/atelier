@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ddsy
 title: Retire the T3 injector and patch build after moving the desktop integration into the T3 fork
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
