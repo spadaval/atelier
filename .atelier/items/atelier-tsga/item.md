@@ -53,3 +53,7 @@ Implemented and tested a reusable, generic, opt-in `program` workflow and lightw
 - `(cd ts && bun run typecheck)`: exited 0 (`tsc --noEmit -p .`).
 - `(cd ts && bun test packages/workflows/test/ packages/cli/test/eval-program.test.ts packages/cli/test/eval.test.ts packages/cli/test/dogfood.test.ts)`: 65 pass, 0 fail (1008 `expect()` calls across 8 files).
 - `atelier check`: exited 0 (`Every record reads. Every component descriptor in the checkout validates (4 components).`).
+
+### Responses
+
+- 1-3seb.1: fixed in bd50587c769968a0434b54e6f8cad2152d73275e
