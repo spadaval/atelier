@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-4g40
 title: Build an Atelier frontend for the official T3 desktop with Desk-backed project and thread navigation
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
