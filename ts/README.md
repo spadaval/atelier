@@ -1401,7 +1401,7 @@ round, and for each path or component an item to inspect and one to compare.
 
 ## The Desk service
 
-`atelier-desk` serves the Desk's app and the T3 Code extension from
+`atelier-desk` serves data to the Desk app and the T3 Code fork from
 `@atelier/core`. `desk/service/install.sh` installs it as the host's service
 (atelier-43ls); hosts that have not run it since keep the Rust
 `atelier-desk`. It serves every `GET` route of

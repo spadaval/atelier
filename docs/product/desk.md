@@ -107,8 +107,7 @@ In order of importance:
   as `atelier log` reads it: when the plan was written, merged and amended,
   and each action on its items. No page draws it yet. The progress log and
   the week strip still read `/api/history`, which is estimated from commit
-  subjects and stays so until `t3-extension/fixture-desk.mjs`, whose history
-  is empty commits, is updated.
+  subjects.
 - **Proposed**: every proposed plan and every amendment of an agreed one,
   with its branch, pull request and last round's verdicts, and where it
   stands for its merge: how many verdicts count of those it needs, and how
@@ -128,67 +127,15 @@ In order of importance:
   needs-human items, and the plans proposed and merged lately.
 - **Agents**: T3 Code's live threads and what each holds.
 
-The Desk can also be shown inside T3 Code, in its right panel, by an
-extension that runs on their desktop app. There T3 supplies the frame: its
-tab names the Desk, so the Desk draws no sidebar, brand or theme toggle of
-its own, only the page, its breadcrumb and a link to the inbox, laid out for
-a panel 400 to 750 pixels wide.
+The [T3 Code fork](https://github.com/spadaval/t3code/tree/fork/main/apps/web/src/atelier)
+shows Desk data alongside a conversation. Its **This thread** view connects
+the current thread with work it holds, its children and the records it
+mentions. The **mission page** shows progress, waiting decisions and reviews.
+The **project home** groups missions by what is happening now, next and
+later. The fork reads the Desk API and can embed Desk pages such as the inbox.
+The Desk administrator grants these permissions separately.
 
-Inside T3 Code the Desk also gives three views made for it, which the human
-settled on in a spike on 2026-11-16:
-
-- **This thread**, in the right panel beside whichever thread they are
-  reading. It shows what that thread holds, the missions it planned or
-  leads with every item and the threads on each, the other threads it
-  started, the records its conversation names, and what of all that waits
-  on them. A thread that holds, started and names nothing shows its project
-  at a glance instead. For a mission it holds, it says where each unmerged
-  change to the plan stands: ready to merge, or how many more reviews and
-  answers from its planner it waits for. It follows them from thread to
-  thread. The T3
-  extension draws it itself, in React with T3 Code's own components, from
-  the Desk's reads and what T3 Code tells it of the thread. An item, the
-  inbox or a proposed plan opened from it shows as that Desk page in the
-  panel, with a way back, and stays there while they move between threads;
-  an agreed or done mission opens the mission page. The Desk's own This
-  thread page stays until the release that draws it natively is installed
-  (atelier-yy4j).
-- **The mission page**, over T3 Code's main area, for one agreed or done
-  mission. The T3 extension draws it itself, in React with T3 Code's own
-  components, from the Desk's reads; it replaces mission control, which the
-  extension no longer opens. While the mission runs it answers whether it
-  needs them and whether it is getting there: one sentence on how many
-  items are being built, in review, approved with open conditions or merging;
-  a line for each amendment of its plan that has not merged, saying whether
-  it is ready to merge or what it waits for;
-  *Needs you*, each item labelled needs-human and each thread waiting on a
-  person or quiet for 30 minutes, with the button that deals with it; *At
-  work*, each other live thread with its latest line; and the items not
-  started, each saying it can start or what it waits on, the merged ones
-  and the Outcome, each folded to a line. Once
-  done it shows the Result as written, a lane per item over time from the
-  plan's merge to the close, including time after a conditional verdict, and the merged items with the most review
-  rounds first, each opening its pull request. It has no log of the
-  mission's steps. A proposed plan's title opens its record page instead.
-  The Desk's own mission control page stays until the release that draws
-  the mission page natively is installed (atelier-yy4j).
-- **The project home**, over T3 Code's main area, for one repository:
-  what is under way now, what comes next and which plans are proposed for
-  later, each mission folding open to its items and who holds them, and a
-  strip of what started and merged each day this week. Open items in no
-  mission are one list under what comes next, the most urgent first.
-  The T3 extension draws it itself,
-  in React with T3 Code's own components, from the Desk's reads. The
-  project's name in a thread's breadcrumb or under the composer opens it,
-  as does the row for a repository's other missions in the sidebar. A
-  mission's title opens the mission page, or a proposed plan's its record
-  page; an item opens its Desk page, with a way back. The Desk's own
-  project home page stays until the release that draws it natively is
-  installed (atelier-yy4j).
-
-The inbox opened over the main area spreads into columns. T3 Code's own
-sidebar and project strip read their missions, threads and what can start
-from the Desk too, and draw them themselves. The mission page's lanes and
+The mission page's lanes and
 merge times, mission control's progress log and the week's strip are read
 from commit subjects, so they can miss a step, and "waited on you" marks
 only the items an old record says they readied and those labelled needs-human.
@@ -250,7 +197,7 @@ The Desk is served by the TypeScript service, `ts/packages/desk`, built as
 in these ways a client can see, each on purpose:
 
 - **Times end in `Z`**, not `+00:00`. Both are RFC 3339 times in UTC, the
-  core writes `Z` in every record, and the Desk app and the T3 extension
+  core writes `Z` in every record, and the Desk app and the T3 frontend
   read a time only through `Date`, which takes either.
 - **An agreed mission's page offers the stop** (`can_stop` is true for it,
   as for a proposed plan, where the service can publish). The Desk writes

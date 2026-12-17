@@ -1,5 +1,5 @@
 // The response types in desk/src/api/ are the contract between this service
-// and its clients, the Desk app and the T3 Code extension. The service is
+// and its clients, the Desk app and the T3 Code fork. The service is
 // typed against them, but a type check of the code cannot see a value that
 // reaches JSON through a cast, a spread or `any`. This test reads every route
 // the clients use from a repository with something on each page, and posts

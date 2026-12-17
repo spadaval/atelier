@@ -14,7 +14,7 @@ It is three things in one repository:
   repository.
 - **[The Desk](desk/README.md)**, a web app for the human. It shows what is
   proposed and in motion across their repositories and lets them stop a
-  mission. [An extension](t3-extension/README.md) shows it inside T3 Code.
+  mission. The [T3 Code fork](#inside-t3-code) shows it alongside your threads.
 
 Atelier starts no agent and calls no model. It runs under Claude Code, Codex
 and T3 Code, and this repository is built with it: [`.atelier/`](.atelier)
@@ -342,36 +342,14 @@ intent](docs/product/desk.md), and its API in
 
 ## Inside T3 Code
 
-The experimental [Atelier frontend](t3-frontend/README.md) builds the
-official web source with an Atelier sidebar entry, project and mission
-views, conversation links and draft suggestions. Load it through the
-desktop's custom frontend menu. It needs a compatible Nightly build and
-explicit permission to read each Desk. The existing extension remains
-available during the transition.
+The [Atelier frontend](https://github.com/spadaval/t3code/tree/fork/main/apps/web/src/atelier)
+lives in the T3 Code fork. Its sidebar, project home, mission pages, thread
+panel and chat links use the Desk API. The fork includes setup and development
+instructions. Continue running `atelier-desk` from this repository.
 
-[`t3-extension/`](t3-extension/README.md) puts the Desk where the threads
-are, on Windows and macOS:
-
-- **This thread**, in the panel beside whichever thread you are reading:
-  what it holds, the missions it planned or leads, the threads it started,
-  and what of that waits on you.
-- **A mission page** and **a project home** over T3 Code's main area, drawn
-  with T3 Code's own components.
-- **Record links**: an ID such as `atelier-41zk` in a conversation becomes a
-  link with a hover card.
-- Missions and what needs you, in T3 Code's sidebar.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".atelier/items/atelier-wvst/artifacts/home-t3-dark.png">
-  <img alt="The project home inside T3 Code: missions under Now, Next and Later, and what started and merged each day this week" src=".atelier/items/atelier-wvst/artifacts/home-t3-light.png">
-</picture>
-
-*The project home on the extension's test fixture. The screenshot is a
-validation artifact: the agent that built the page captured it for the
-Report of item `atelier-wvst`, and it merged with the change.*
-
-The extension uses private T3 Code interfaces, not a supported extension
-API, and is released on its own `t3-extension-v*` tags.
+When moving from the old injector, stop it and remove its startup entry
+before choosing the custom frontend in T3 Code Nightly. Grant the desktop
+origin access only on Desks you intend to connect.
 
 ## Evals
 
@@ -500,8 +478,6 @@ commands and the records change when its one user needs them to.
 | --- | --- |
 | [`ts/`](ts/README.md) | Atelier in TypeScript and Bun, built as `atelier` and `atelier-desk` |
 | [`desk/`](desk/README.md) | The Desk's web app |
-| [`t3-frontend/`](t3-frontend/README.md) | Experimental desktop frontend |
-| [`t3-extension/`](t3-extension/README.md) | The T3 Code extension |
 | [`skills/agent-factory/`](skills/agent-factory) | The skill |
 | [`evals/agent-factory/`](evals/agent-factory/README.md) | The skill's evals and their recorded results |
 | [`docs/`](docs/index.md) | The product specification, the design record and the Desk's documents |
