@@ -141,6 +141,52 @@ durable store backed by the current checkout's filesystem:
     leaves its target item's `item.yaml`, history, and `body.md` unchanged
     under normal I/O failures.
 
+### 4. Reusable opt-in `program` workflow
+
+For multi-session, cross-repo exploration of uncertain goals without
+authorizing work (separate from v3 missions), `@atelier/workflows` exports a
+ready-to-use `program` workflow and lightweight linked inquiry workflows built
+directly on the existing YAML+Markdown store:
+
+- **Workflows & bundle**:
+  - `program` (type id `"program"`): `active` (initial) <-> `paused`, and
+    `active | paused` -> `concluded` (terminal, `complete: true`, requires
+    non-blank `outcome`).
+    - Typed `ProgramData`: `title`, `direction`, `currentFocus`, lifecycle
+      `rationale` (pause/resume/conclusion), `outcome`, and optional cross-repo
+      `missions` (`{ repo, id, note? }`).
+    - Program charter and evolving understanding live in `body.md` (with
+      optional `formatProgramBody({ charter?, understanding?, notes? })`).
+  - `programQuestion` (`"question"`): `open` <-> `answered`, `open` -> `retired`
+    (linked by `programId`, with `evidence` and `outcome`).
+  - `programExperiment` (`"experiment"`): `planned` -> `running` -> `completed`
+    (requires `outcome` and non-empty `evidence`), `planned | running` ->
+    `abandoned` (linked by `programId` and optional same-program `questionId`).
+  - `programDecision` (`"decision"`): `proposed` -> `decided` (requires
+    `outcome` and backing `evidence` or `experimentIds`) -> `superseded`
+    (optional same-program `supersededBy`).
+  - `programWorkflows`: frozen `{ program, question, experiment, decision }`
+    bundle ready to spread into a project's `atelier.ts` (`export const
+    workflows = { ...programWorkflows }`), or opt in to `{ program }` alone.
+- **Plain helpers**: `newProgram`, `formatProgramBody`, `updateProgramFocus`,
+  `addProgramMission`, `pauseProgram`, `resumeProgram`, `concludeProgram`,
+  `newProgramQuestion`, `answerProgramQuestion`, `retireProgramQuestion`,
+  `reopenProgramQuestion`, `newProgramExperiment`, `startProgramExperiment`,
+  `completeProgramExperiment`, `abandonProgramExperiment`, `newProgramDecision`,
+  `recordProgramDecision`, `supersedeProgramDecision`, and `programSnapshot`.
+
+Use `programSnapshot(store, id)` to resume. It throws `WorkflowRefusalError`
+for a damaged parent or an invalid inquiry identifiable by its registered
+schema and stored `programId`. Other programs remain readable. Use
+`store.problems()` to find records too damaged to identify their owner.
+Passing a `WorkView` instead limits the result to the valid items in that
+view. The store's optional `view({ refuseInvalid })` predicate checks invalid
+records in the same snapshot before returning its valid items.
+
+See [`../../examples/program/README.md`](../../examples/program/README.md) and
+[`../../examples/program/atelier.ts`](../../examples/program/atelier.ts) for a
+concise consumer setup and `atelier eval` create/resume walkthrough.
+
 ## Opt-In Storage Layout
 
 By default, records live under `.atelier/work/` inside the project root

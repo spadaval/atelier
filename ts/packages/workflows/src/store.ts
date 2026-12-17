@@ -202,8 +202,8 @@ export interface ProjectStore<W extends WorkflowsMap> {
   inspectAll(actor?: string): readonly ItemInspection[]
   /** List all invalid or malformed records on disk with preserved raw data and explanations. */
   problems(actor?: string): readonly InvalidItemInspection[]
-  /** Return a fresh read-only WorkView snapshot of all valid items on disk. */
-  view(): WorkView
+  /** Return valid items, optionally refusing selected invalid records from the same disk snapshot. */
+  view(options?: { refuseInvalid?: (record: InvalidItemInspection) => boolean }): WorkView
   /** Return the validated directory path `.atelier/work/<id>` for an item. */
   itemDir(id: string): string
   /** Return the validated path `.atelier/work/<id>/item.yaml` for an item. */
@@ -1661,8 +1661,22 @@ export function openProject<W extends WorkflowsMap>(
       inspect: inspectOne,
       inspectAll: inspectAllItems,
       problems: listProblems,
-      view() {
-        return loadSnapshot(currentActor).work
+      view(options) {
+        const snapshot = loadSnapshot(currentActor)
+        if (options?.refuseInvalid) {
+          // A malformed source can also invalidate its dependents. Report
+          // the parse or schema failure before the resulting broken links.
+          let failedInvariant: FullyEvaluatedRecord | undefined
+          for (const entry of snapshot.records.values()) {
+            if (entry.valid || !options.refuseInvalid(makeInvalidInspection(entry, currentActor))) continue
+            if (entry.problems.some(p => p.kind !== "invariant_failed")) {
+              refuseInvalidRecord("read", entry, currentActor)
+            }
+            failedInvariant ??= entry
+          }
+          if (failedInvariant) refuseInvalidRecord("read", failedInvariant, currentActor)
+        }
+        return snapshot.work
       },
       itemDir(id) {
         ensureWorkDirSafe()
