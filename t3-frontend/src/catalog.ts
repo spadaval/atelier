@@ -33,6 +33,14 @@ export async function readDesk(
     });
   } else errors.push(String(catalog.reason));
   if (inbox.status === "fulfilled") {
+    const { t3 } = inbox.value;
+    if (!t3.reachable) {
+      const last =
+        t3.age_seconds === null
+          ? "No thread list has been read."
+          : "Using a thread list from " + t3.age_seconds + " seconds ago.";
+      errors.push("T3 thread poll failed. " + (t3.error ?? "") + " " + last);
+    }
     waiting = 0;
     for (const repo of inbox.value.repos) {
       if (repo.error) errors.push(repo.repo + " — " + repo.error);
