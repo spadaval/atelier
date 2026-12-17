@@ -31,6 +31,8 @@ export interface Config {
   readonly hosts: readonly string[]
   readonly app: string | null
   readonly embedOrigins: readonly string[]
+  /** Exact origins allowed to read the integration subset of the API. */
+  readonly readOrigins: readonly string[]
   /** How to reach T3 Code; without it the Desk makes no call to T3 Code. */
   readonly t3: T3Config | null
   /** How the human is told of news; without it the inbox lists the news and nothing is sent. */
@@ -39,7 +41,7 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "t3", "notify"])
 const T3_KEYS = new Set(["command", "url", "session_message"])
 const NOTIFY_KEYS = new Set(["command"])
 
@@ -115,6 +117,14 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
   const embedOrigins = strings(raw.embed_origins ?? [], "embed_origins", file)
   for (const origin of embedOrigins)
     if (!isOrigin(origin)) throw new ConfigProblem(`${file}: embed_origins holds ${JSON.stringify(origin)}, which is not an origin such as \`t3code://app\` or \`https://host:port\``)
+  const readOrigins = strings(raw.read_origins ?? [], "read_origins", file)
+  for (const origin of readOrigins) {
+    // A browser serializes HTTP origins without a path or default port. The
+    // desktop registers its own scheme, which URL.origin serializes as null.
+    if (origin === "t3code://app" || origin === "t3code-dev://app") continue
+    if (!isOrigin(origin) || !/^https?:\/\//.test(origin) || URL.parse(origin)?.origin !== origin)
+      throw new ConfigProblem(`${file}: read_origins holds ${JSON.stringify(origin)}, expected t3code://app, t3code-dev://app or an exact HTTP(S) origin such as https://host:8443`)
+  }
   let t3: T3Config | null = null
   if (raw.t3 !== undefined) {
     const table = raw.t3 as Record<string, unknown>
@@ -148,6 +158,7 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     hosts: raw.hosts === undefined ? ["localhost", "127.0.0.1", "[::1]"] : strings(raw.hosts, "hosts", file),
     app: raw.app === undefined ? null : resolve(here, text(raw.app, "app", file)),
     embedOrigins,
+    readOrigins,
     t3,
     notify,
   }

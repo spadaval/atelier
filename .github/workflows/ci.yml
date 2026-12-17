@@ -23,6 +23,7 @@ jobs:
       extension: ${{ steps.jobs.outputs.extension }}
       evals: ${{ steps.jobs.outputs.evals }}
       ts: ${{ steps.jobs.outputs.ts }}
+      frontend: ${{ steps.jobs.outputs.frontend }}
     env:
       BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
@@ -214,3 +215,35 @@ jobs:
       - run: node t3-extension/run-tests.mjs
         env:
           BROWSER: /usr/bin/google-chrome
+
+  # Build from the pinned T3 source, using its own Playwright browser version.
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: t3-frontend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.14.0'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.26.0'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: ts/.bun-version
+      - run: bun install --frozen-lockfile
+        working-directory: ts
+      - run: |
+          git config --global user.name "Atelier CI"
+          git config --global user.email "ci@atelier.invalid"
+          bun test packages/desk/test/config.test.ts packages/desk/test/desk.test.ts
+        working-directory: ts
+      - run: node scripts/build.mjs prepare
+      - run: node .cache/*/apps/web/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+      - run: node scripts/build.mjs test
+      - run: node scripts/build.mjs build

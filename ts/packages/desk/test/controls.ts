@@ -39,6 +39,9 @@ const T3 = "test/t3.test.ts"
 
 /** A guard: its file, the text that guards, that text with the guard removed, and the test files that fail without it. */
 const guards: readonly (readonly [name: string, file: string, guarded: string, removed: string, tests: readonly string[]])[] = [
+  ["the integration read origin", "src/server.ts", "this.config.readOrigins.includes(origin)", "true", [DESK]],
+  ["the integration read routes", "src/server.ts", "&& integrationRead(url)", "", [DESK]],
+  ["GET only for integration reads", "src/server.ts", 'request.method === "GET" && this.config.readOrigins.length', "this.config.readOrigins.length", [DESK]],
   ["the Host check", "src/server.ts", "if (host === null || !this.answersTo(hostName(host))) return", "if (false) return", [DESK]],
   ["the app's header on an action", "src/server.ts", "if (!marked || !originOk)", "if (!originOk)", [DESK]],
   ["the Origin on an action", "src/server.ts", "if (!marked || !originOk)", "if (!marked)", [DESK]],

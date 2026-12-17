@@ -127,6 +127,10 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `ts/`, into `<dir>/bin` alone. It accepts those commands or refuses them
   naming the replacement (`ts/README.md`, "The Rust tool's command forms").
 - The Desk's app: `desk/` (`pnpm test`, `pnpm e2e`; see `desk/README.md`).
+- The experimental desktop frontend: `t3-frontend/`. Follow its README
+  to build and test against the upstream pin. Edit the overlay and patches,
+  never the generated source in `.cache/`. The `frontend` CI job tests the
+  integration and builds the selectable folder.
 - The T3 Code extension: `t3-extension/`. Its sources in `src/` build into
   `dist/custom.js` with `pnpm install && pnpm build`; `pnpm watch --outDir
   "<install folder>"` rebuilds into an installed copy on each save, and

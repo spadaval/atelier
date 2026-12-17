@@ -144,7 +144,7 @@ export function ProjectGlance({ desk, repo, now, actions }: { desk: string; repo
   );
 }
 
-function Block({ name, title, count, warn, children }: { name: string; title: string; count: number; warn?: boolean; children: ReactNode }) {
+function Block({ name, title, count, warn = false, children }: { name: string; title: string; count: number; warn?: boolean; children: ReactNode }) {
   return (
     <section data-section={name}>
       <Heading warn={warn} count={count}>

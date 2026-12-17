@@ -26,6 +26,7 @@ const DESK = "desk"
 const EXTENSION = "t3-extension"
 const EVALS = "agent-factory-evals"
 const TS = "atelier-ts"
+const FRONTEND = "t3-frontend"
 
 /** The component each CI job of scripts/ci-jobs.sh tests, in the column order of scripts/ci-jobs.test.sh. */
 const JOBS: readonly (readonly [string, string])[] = [
@@ -33,6 +34,7 @@ const JOBS: readonly (readonly [string, string])[] = [
   ["extension", EXTENSION],
   ["evals", EVALS],
   ["ts", TS],
+  ["frontend", FRONTEND],
 ]
 
 /** The components each case of scripts/ci-jobs.test.sh touches, by name, in its order. */
@@ -52,21 +54,29 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["skill", [EVALS, TS]],
   ["markdown-and-code", [EVALS, TS]],
   ["desk-app", [DESK, EXTENSION]],
-  ["desk-api-types", [TS, DESK, EXTENSION]],
+  ["desk-api-types", [TS, DESK, EXTENSION, FRONTEND]],
   ["desk-readme", [DESK, EXTENSION]],
   ["desk-fixtures", [DESK, EXTENSION]],
   ["ts-and-desk", [EVALS, TS, DESK, EXTENSION]],
   ["t3-extension", [EXTENSION]],
-  ["t3-extension-and-desk-api", [TS, DESK, EXTENSION]],
+  ["t3-extension-and-desk-api", [TS, DESK, EXTENSION, FRONTEND]],
   ["ci-jobs-script", []],
   ["ci-jobs-test", [TS]],
   ["other-workflow", []],
   ["t3-extension-release-script", [EXTENSION]],
   ["t3-extension-release-test", [EXTENSION]],
   ["t3-extension-test", [EXTENSION]],
-  ["ts-desk", [EVALS, TS, EXTENSION]],
+  ["t3-frontend", [FRONTEND]],
+  ["frontend-descriptor", [TS, FRONTEND]],
+  ["extension-home", [EXTENSION, FRONTEND]],
+  ["extension-mission", [EXTENSION, FRONTEND]],
+  ["extension-thread", [EXTENSION, FRONTEND]],
+  ["ts-package-manifest", [EVALS, TS, FRONTEND]],
+  ["ts-manifest", [EVALS, TS, EXTENSION, FRONTEND]],
+  ["ts-bun-version", [EVALS, TS, EXTENSION, FRONTEND]],
+  ["ts-desk", [EVALS, TS, EXTENSION, FRONTEND]],
   ["ts-core", [EVALS, TS, EXTENSION]],
-  ["ts-lockfile", [EVALS, TS, EXTENSION]],
+  ["ts-lockfile", [EVALS, TS, EXTENSION, FRONTEND]],
   ["ts-cli", [EVALS, TS]],
   ["ts-build", [EVALS, TS, EXTENSION]],
   ["ts-install", [EVALS, TS]],
@@ -89,9 +99,11 @@ const DIFFERENCES: readonly (readonly [string, string, string])[] = [
   ["github-workflow", "extension", CI_ITSELF],
   ["github-workflow", "evals", CI_ITSELF],
   ["github-workflow", "ts", CI_ITSELF],
+  ["github-workflow", "frontend", CI_ITSELF],
   ["ci-jobs-script", "extension", CI_ITSELF],
   ["ci-jobs-script", "evals", CI_ITSELF],
   ["ci-jobs-script", "ts", CI_ITSELF],
+  ["ci-jobs-script", "frontend", CI_ITSELF],
 ]
 
 interface Described {
@@ -174,12 +186,13 @@ async function affected(f: Fixture, name: string, paths: string[]) {
   return { touched, runs: lines.filter((l) => l.startsWith("Runs: ")), total: lines.at(-1) }
 }
 
-test("this repository describes its four subsystems", () => {
+test("this repository describes its five subsystems", () => {
   expect(components().map((c) => [c.name, c.dir])).toEqual([
     [EVALS, "evals/agent-factory"],
     [TS, "ts"],
     [DESK, "desk"],
     [EXTENSION, "t3-extension"],
+    [FRONTEND, "t3-frontend"],
   ])
 })
 
@@ -250,7 +263,7 @@ function listed(text: string): string[] {
 test("the brief gives each touched subsystem's own guidance and documents", async () => {
   const f = dogfood()
   const text = await brief(f, ["desk/src/api/MissionPage.ts", "ts/packages/core/src/view.ts"])
-  const names = [EVALS, TS, DESK, EXTENSION]
+  const names = [EVALS, TS, DESK, EXTENSION, FRONTEND]
   expect([...listed(text)].sort()).toEqual([...names].sort())
   const base = f.git("rev-parse", "master").slice(0, 12)
   for (const c of components().filter((c) => names.includes(c.name))) {

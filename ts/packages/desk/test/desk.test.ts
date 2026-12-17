@@ -232,6 +232,60 @@ describe("moving refs", () => {
   })
 })
 
+describe("integration reads", () => {
+  const origin = "t3code://app"
+  const allow = "access-control-allow-origin"
+
+  test("only a configured read origin receives API data and readable errors, without credentials", async () => {
+    const f = project()
+    const embedded = desk([f.dir], { embed_origins: [origin] })
+    expect((await get(embedded, "/api/repos", { headers: { origin } })).headers.has(allow)).toBe(false)
+    const web = "http://localhost:5173"
+    const d = desk([f.dir], { read_origins: [origin, web] })
+    for (const who of [origin, web, "t3code://app.example", "null", "http://localhost:5174", ""]) {
+      const r = await get(d, "/api/repos", { headers: who ? { origin: who } : {} })
+      expect(r.status).toBe(200)
+      expect(r.headers.get(allow)).toBe(!who ? origin : who === origin || who === web ? who : null)
+      expect(r.headers.get("vary")).toBe("Origin")
+      expect(r.headers.has("access-control-allow-credentials")).toBe(false)
+    }
+    const browserOnly = desk([f.dir], { read_origins: [web] })
+    expect((await get(browserOnly, "/api/repos")).headers.has(allow)).toBe(false)
+    const r = await get(d, "/api/records/t-absent", { headers: { origin } })
+    expect(r.status).toBe(404)
+    expect(r.headers.get(allow)).toBe(origin)
+    expect(r.body.error).toContain("t-absent")
+    expect((await get(d, "/api/embed")).body.origins).toEqual([])
+    const wrongHost = await get(d, "/api/repos", { host: "evil.example", headers: { origin } })
+    expect(wrongHost.status).toBe(403)
+    expect(wrongHost.headers.has(allow)).toBe(false)
+  })
+
+  test("only GETs with the integration's exact path and arguments share their responses", async () => {
+    const f = project()
+    const repo = name(f)
+    const d = desk([f.dir], { read_origins: [origin] })
+    const read = async (path: string, method = "GET") => (await get(d, path, { method, headers: { origin } })).headers.get(allow)
+    for (const path of [
+      "repos", "inbox", "sidebar", "motion", "records/t-a1", `repos/${repo}/missions`, `repos/${repo}/missions/t-m1`, `repos/${repo}/items/t-a1`,
+      `launch?repo=${repo}`, `history?repo=${repo}&days=7`, `history?repo=${repo}&ids=t-a1,t-b2`, `checks?repo=${repo}&pr=1`, `roadmap?repo=${repo}`,
+      "thread?id=t%3Ax%2Fy", "thread?id=t%3Ax%2Fy&full=1", "ties?thread=t%3Ax%2Fy",
+    ]) expect(await read("/api/" + path), path).toBe(origin)
+    for (const path of [
+      "threads", "proposed", "embed", "repos?extra=1", "records/t-a1?x", "repos/a%2Fb/missions", `repos/${repo}/missions?done=true`,
+      `repos/${repo}/missions/t-m1/history`, `repos/${repo}/doc?path=README.md`, "launch?repo=a&repo=b", "launch?repo=a%2Fb",
+      "history?days=7&repo=a", "history?repo=a&days=1&ids=t-a1", "history?repo=a&days=12345", "history?repo=a&ids=t-a1,",
+      "checks?repo=a&pr=oops", "roadmap", "thread?id=a&full=0", "thread?id=a&id=b", "ties?thread=", "ties?thread=" + "x".repeat(1025),
+    ]) expect(await read("/api/" + path), path).toBeNull()
+    for (const method of ["HEAD", "OPTIONS", "POST"]) expect(await read("/api/repos", method)).toBeNull()
+    for (const path of ["/api/action", "/api/sessions"]) {
+      const r = await get(d, path, { method: "POST", headers: { origin, [APP_HEADER]: "1" }, body: "{}" })
+      expect(r.status).toBe(403)
+      expect(r.headers.has(allow)).toBe(false)
+    }
+  })
+})
+
 describe("refusals", () => {
   test("a host this Desk does not answer to is refused, on the app's files and the API alike", async () => {
     const f = project()

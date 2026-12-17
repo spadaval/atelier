@@ -342,6 +342,13 @@ intent](docs/product/desk.md), and its API in
 
 ## Inside T3 Code
 
+The experimental [Atelier frontend](t3-frontend/README.md) builds the
+official web source with an Atelier sidebar entry, project and mission
+views, conversation links and draft suggestions. Load it through the
+desktop's custom frontend menu. It needs a compatible Nightly build and
+explicit permission to read each Desk. The existing extension remains
+available during the transition.
+
 [`t3-extension/`](t3-extension/README.md) puts the Desk where the threads
 are, on Windows and macOS:
 
@@ -493,6 +500,7 @@ commands and the records change when its one user needs them to.
 | --- | --- |
 | [`ts/`](ts/README.md) | Atelier in TypeScript and Bun, built as `atelier` and `atelier-desk` |
 | [`desk/`](desk/README.md) | The Desk's web app |
+| [`t3-frontend/`](t3-frontend/README.md) | Experimental desktop frontend |
 | [`t3-extension/`](t3-extension/README.md) | The T3 Code extension |
 | [`skills/agent-factory/`](skills/agent-factory) | The skill |
 | [`evals/agent-factory/`](evals/agent-factory/README.md) | The skill's evals and their recorded results |

@@ -18,12 +18,12 @@ function blocks(text: string): Block[] {
     if (!line.trim()) {
       open = null;
     } else if (heading) {
-      out.push({ kind: "h", lines: [heading[1]] });
+      out.push({ kind: "h", lines: [heading[1]!] });
       open = null;
     } else if (bullet || numbered) {
       const kind = bullet ? "ul" : "ol";
       if (open?.kind !== kind) out.push((open = { kind, lines: [] }));
-      open.lines.push((bullet ?? numbered)![1]);
+      open.lines.push((bullet ?? numbered)![1]!);
     } else if (open && (open.kind === "ul" || open.kind === "ol") && /^\s+/.test(line)) {
       // A list item's continuation line.
       open.lines[open.lines.length - 1] += ` ${line.trim()}`;
@@ -86,7 +86,7 @@ export function Markdown({ text }: { text: string }) {
           <p key={at}>{inline(block.lines.join(" "))}</p>
         ) : block.kind === "h" ? (
           <p key={at} className="font-medium">
-            {inline(block.lines[0])}
+            {inline(block.lines[0]!)}
           </p>
         ) : (
           <List key={at} numbered={block.kind === "ol"} lines={block.lines} />
