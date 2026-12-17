@@ -59,3 +59,4 @@ before a release. The README covers setup, version checks and rollback.
 ### Responses
 
 - 1-jin1.1: fixed in 85a220e6d5e4f5584b5533763ea295b892e9eb8d
+- 1-jin1.2: fixed in 882cac718c59e82d9e1ad23245100b44548adb0e
