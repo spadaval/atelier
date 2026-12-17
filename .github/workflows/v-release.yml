@@ -1,5 +1,4 @@
-# Releases atelier on its own tags, v<major>.<minor>.<patch>, apart from the
-# T3 Code extension's (t3-extension-release.yml, t3-extension-v* tags).
+# Releases atelier on v<major>.<minor>.<patch> tags.
 #
 # It builds the Bun executables, `atelier` and `atelier-desk`, for Linux and
 # macOS on x64 and arm64 with ts/scripts/build.ts, the build `bun run build`

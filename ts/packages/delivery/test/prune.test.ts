@@ -66,7 +66,7 @@ describe("prune", () => {
     c.write(done, "target/debug/build", "output\n")
     const review = c.worktree("review")
     c.write(review, "target/debug/build", "output\n")
-    c.write(review, "t3-extension/artifacts/trace", "trace\n")
+    c.write(review, "desk/artifacts/trace", "trace\n")
     const env = c.worktree("env")
     c.write(env, ".env", "SECRET=1\n")
     const dirty = c.worktree("dirty")

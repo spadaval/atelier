@@ -428,7 +428,7 @@ Without one it links to T3 Code's web address in a new tab, as before.
 | `type` | Fields | What the Desk does |
 | --- | --- | --- |
 | `host:theme` | `colors`: any of `background`, `foreground`, `surface`, `border`, `muted` (secondary text) and `accent`, each a CSS colour; `font`: a CSS font family list; `scheme`: `light` or `dark` | Sets its tokens from them, without a reload |
-| `host:thread` | `thread`: the identity of the thread the host is showing, as the records hold it (the form `desk:open-thread` sends); `repository`, optional: the name of the Desk repository the host's project maps to, as `GET /api/repos` names it; `children`, optional: the identities of the threads it started; `mentioned`, optional: the record IDs its conversation names | Opens "This thread" (`/t`, below) when it names another thread than the last `host:thread` did; otherwise shows what is new on that page where it is open. The T3 extension no longer sends it: it draws This thread itself, so a page framed in its panel stays where it is |
+| `host:thread` | `thread`: the identity of the thread the host is showing, as the records hold it (the form `desk:open-thread` sends); `repository`, optional: the name of the Desk repository the host's project maps to, as `GET /api/repos` names it; `children`, optional: the identities of the threads it started; `mentioned`, optional: the record IDs its conversation names | Opens "This thread" (`/t`, below) when it names another thread than the last `host:thread` did; otherwise shows what is new on that page where it is open. |
 
 The theme maps onto the tokens at the top of `desk/src/styles.css`:
 `background` to `--bg`, `foreground` to `--ink`, `surface` to `--panel`,
@@ -475,138 +475,16 @@ percent-encoded in a query or a path segment.
 
 ### Views a host shows
 
-A host such as T3 Code shows three views of the Desk beside its threads,
-and the inbox laid out for a wide frame (atelier-cdxg, from a spike the human
-settled on 2026-11-16). Each is an ordinary route under `/embed`; nothing in
-them writes or acts.
+The [T3 Code fork](https://github.com/spadaval/t3code/tree/fork/main/apps/web/src/atelier)
+renders the thread, mission and project views in its web app. The host owns
+thread selection and navigation. Desk supplies the records through its
+read API. The host can also embed pages under `/embed` and use the messaging
+protocol above. The host needs separate grants for reads and frames.
 
-**This thread** is drawn by the T3 extension, not the Desk
-(`t3-extension/src/thread/`), in T3 Code's panel beside a thread, 400 to
-750 pixels wide, in React with T3 Code's own components and no frame. The
-thread, the threads it started (T3's lineage) and the record IDs its
-conversation names (the extension's reference scanner) come from the
-extension's own state, so it sends no `host:thread`; the records come from
-the Desk's reads through the injector's gate, each every 30 seconds while
-the page is shown. A link on it to an item or the inbox, or a proposed
-plan's title, opens that Desk page framed in the panel
-(`/embed/r/{repo}/item/{id}`, `/embed/inbox`,
-`/embed/r/{repo}/mission/{id}`), with a bar whose **This thread** goes
-back; the framed page stays where it is when T3 shows another thread. The
-title of an agreed or done mission opens the mission page. The Desk's own
-page (`/t`, `desk/src/pages/ThisThread.tsx`) and `host:thread` stay for
-other hosts until atelier-yy4j removes them. Before the host names a thread
-that page says it is waiting for one. Both show, for the thread:
-
-- The thread's title, from `GET /api/thread`, and, when it holds nothing
-  now, what it did before ("Earlier it implemented ...").
-- *Waiting on you*: the needs-human items, proposed plans and waiting
-  threads, from `GET /api/inbox`, among the records this page is about:
-  what the thread and its children hold now, the items of missions it
-  holds or planned or leads, and the records it names.
-- *Holds*: each item it implements or reviews now, with its Done when
-  lines, its pull request and its reviewer; and each mission it leads,
-  plans or reviews the plan of, with its open items. The extension's card
-  for a mission adds a sentence for each unmerged change to its plan
-  (`plan_changes`): "Its plan on `<branch>` waits for one more review and
-  two answers from its planner." or "An amendment of its plan on
-  `<branch>` is ready to merge."
-- *Work under this thread*: each mission it planned or leads, open or done,
-  with every item and a chip for each implementer and reviewer thread,
-  which opens that thread in the host. Its title opens mission control on
-  the Desk's page, and the mission page, or a proposed plan's record page,
-  in the extension's.
-- *Other threads it started*: the `children` no record names, each with its
-  status, model and age from `GET /api/thread`, marked quiet when it has
-  not changed in 30 minutes while it says it runs.
-- *Mentioned*: each record in `mentioned` that it does not hold, read with
-  `GET /api/records/{id}`, the done and dropped ones folded after four.
-- With none of these, the project at a glance for the project's
-  `repository` (what waits on them, open missions, items in motion, what
-  can start next). On the Desk's page with no repository it is one line
-  saying the thread holds nothing; the extension shows how to link the
-  project instead.
-
-A read that fails leaves its part out and the page still draws: ties that
-cannot be read are named in a banner, and the page then does not claim the
-thread holds nothing. The extension's page names each read that failed, the
-path and the error, and claims the thread holds nothing only when the ties
-of the thread and of each child, the inbox and each named record were all
-read; a named record the Desk does not have (404) is not one it names
-(`t3-extension/src/thread/model.ts`, `holdsNothing`).
-
-**The mission page** is drawn by the T3 extension, not the Desk
-(`t3-extension/src/mission/`), over T3 Code's main area, in React with T3
-Code's own components and no frame. The extension no longer opens the Desk's
-mission control below; that page stays until atelier-yy4j removes it. A
-mission's title in T3's sidebar opens the mission page when the mission is
-agreed or running; a proposed plan's title opens its record page
-(`/embed/r/{repo}/mission/{id}`) framed. The page reads, through the
-injector's gate, `GET /api/repos/{repo}/missions/{id}` every 15 seconds,
-`GET /api/history?repo=&ids=` for the mission and its items every 30, and,
-while it runs, `GET /api/thread?id=&full=1` for each thread T3 Code lists;
-once done, the page of each merged item every 60, for its pull request.
-Its model is `t3-extension/src/mission/model.ts`.
-
-- Running (an open mission in progress or with an item started; else
-  *Agreed*): the title, a state badge, items merged of total and a
-  **Lead** button with its key, `L`, which opens the lead's thread, else
-  the planner's. One sentence: how many items are being built (building or
-  changes requested), in review, approved with open conditions, and merging
-  (approved with no conditions left), then what waits on the human and how many threads are quiet, or "Nothing needs you".
-  *Needs you*: a row for each open item labelled `needs-human`, then each
-  live thread waiting on a person or quiet, each with a button that opens
-  the item's Desk page, framed, or the thread. A thread is live when T3
-  Code lists it, says it is live and its status is not an ended one; it is
-  waiting when T3 Code says `waiting` or its full read has a request of
-  the human pending (`pending_requests`), such as an approval, whatever
-  status T3 Code gives it (one stopped on an approval is `running`),
-  listed at once whatever its age, and
-  quiet when its `updated_at` is 30 minutes old, This thread's rule, so a
-  long stage with a thread still changing is not quiet. A thread both
-  waiting and quiet is one row. A thread whose read fails keeps its last
-  answer, with a note naming the error; one with no answer yet is listed
-  under *At work* as not read, and the sentence says whether it needs the
-  human is not known rather than "Nothing needs you". Whether a thread is
-  live and waiting comes from T3 Code's list as the mission's read gives
-  it, which the Desk polls more often than it refreshes a full answer;
-  either saying `waiting` lists it. The full answer gives the latest line
-  and times. With none, there is no *Needs you*. Below the sentence, one
-  line for each branch that amends the plan and has not merged
-  (`plan_changes`), in the words This thread uses; a Desk from before
-  `plan_changes` sends none, and the page then shows none. *At
-  work*: each other live thread, with its item, latest line and how long
-  its latest run has gone. *Not started*, *Merged* and *Outcome and
-  success criteria* are each one folded line that opens in place; an item
-  in them opens its Desk page, framed. *Not started* counts the open items
-  that can start and those that wait, and says of each that it can start or
-  what it waits on: its blockers, the branch that adds it while the base
-  does not hold it, or else the condition of `start` that does not hold.
-- Done (or dropped): the state and when it closed, and how long after the
-  plan merged; the Result as written; a lane per item, dropped ones
-  included and ended where they were dropped, from the plan's merge
-  to the close, with its building, review, conditional approval and merging spans,
-  a legend, and its review rounds and time from start to merge at its end; and the
-  merged items, most review rounds first, each opening its pull request on
-  the forge where the item's page gives one (`pull_request`). One whose
-  pull request has left the forge's recent list has none: it says its pull
-  request is not known and opens its Desk page, framed.
-- The lanes and the merge times come from commit subjects, as the progress
-  log below does, and say so. The page has no log of steps.
-- `L` opens the lead's thread, `Enter` presses the focused row's button and
-  `Esc` closes the page; each key is shown on the button it presses. A Desk
-  page opened from it is framed with a **Back** button to it.
-- It holds at 728 pixels wide and stacks below 560 (a row's button goes
-  under its text and a thread's latest line is hidden); from 1,100 *Needs
-  you* and *At work* sit side by side, the lanes take the full width, and
-  no line of text is wider than 75 characters. Widths are of the page, by
-  container queries, not of the window.
-- Records' sections are drawn from their Markdown by a small reader of
-  paragraphs, lists, headings, inline code, emphasis and links (as text),
-  since the extension does not take on `react-markdown`.
+The following views are served by Desk itself.
 
 **Mission control** (`/mission/{repo}/{id}`,
-`desk/src/pages/MissionControl.tsx`), over the host's main area, until
-atelier-yy4j; the T3 extension no longer opens it. One screen
+`desk/src/pages/MissionControl.tsx`) shows one screen
 of bordered panes after Factory's Mission Control: a top bar (the
 repository and mission, when the plan merged, how many items are live and
 how many quiet) and a state line (`RUNNING`, `AGREED`, `PROPOSED` or
@@ -652,14 +530,8 @@ What is approximate there:
   starts with the Desk's `caller` (from `GET /api/repos`), shown as one line
   per batch readied together. It knows of nothing else that waited on them.
 
-**The project home** is drawn by the T3 extension, not the Desk
-(`t3-extension/src/home/`), over T3 Code's main area, in React with T3 Code's
-own components and no frame, from the same reads through the injector's gate.
-The extension no longer opens the Desk's page (`/home/{repo}`,
-`desk/src/pages/ProjectHome.tsx`), which stays until atelier-yy4j removes it;
-both follow the rules here. The project's name in T3's thread breadcrumb, the
-project's name in its project strip and the "N more missions" row in its
-sidebar open it. It is the project as a roadmap without dates. *Now*
+**The project home** (`/home/{repo}`, `desk/src/pages/ProjectHome.tsx`)
+shows the project as a roadmap without dates. *Now*
 holds each agreed mission with any item started or done, and started items
 in no mission; *Next*, agreed missions with nothing started, and every open
 item in no mission as one list, by priority and then ID; *Later*, proposed
@@ -668,17 +540,10 @@ so each page sorts them). A mission folds open to
 its items with their holders, read from its page
 (`GET /api/repos/{repo}/missions/{id}`) as it opens; those under *Now* start
 open, and those under *Next* too when *Now* has no mission and *Next* two at
-most. On the Desk's page a mission's title opens mission control; in the
-extension an agreed or done mission's title opens the mission page, a
-proposed plan's its record page framed, and an item its Desk page framed,
-each framed page with a way back to the project home. *This week*
+most. A mission's title opens mission control. *This week*
 is a strip of the last seven days, each listing the items started and
 merged, plans agreed and missions closed that day, from
-`GET /api/history?days=7`, so it is as approximate as the progress log. In
-the extension, a read of the items in no mission or of the week that fails
-before it has answered leaves its part out, with a note naming the failure.
-One that fails after answering, as can a mission's items, keeps what it last
-gave, with a note saying it is as of that read.
+`GET /api/history?days=7`, so it is as approximate as the progress log.
 
 **The inbox**, embedded in a frame wider than one comfortable column, flows
 its repositories into columns of at least 560 pixels, up to three, each
@@ -686,7 +551,7 @@ kept whole.
 
 ## Cross-origin reads
 
-A custom frontend can read Desk data without the old extension's injector.
+A custom frontend can read Desk data from a trusted origin.
 Set `read_origins = ["t3code://app"]` above any TOML tables and restart the
 updated Desk. This trusts **every frontend** loaded at that desktop origin
 with the data below, including repository paths, record contents and thread
@@ -736,7 +601,7 @@ identity never appears in a path: it can hold `/`, `:` and `%`, as
 | `GET /api/repos` | Repositories | Each repository with its counts |
 | `GET /api/embed` | Embedded mode | `origins`: the configuration's `embed_origins`, the origins the Desk talks to (The host contract) |
 | `GET /api/repos/{repo}/missions` | Mission rail, the project home | The repository's missions and loose work |
-| `GET /api/repos/{repo}/missions/{id}` | Mission, the extension's mission page and project home | One mission, wherever it is read from: sections, documents, items, plan reviews, threads, its pull request and its stop |
+| `GET /api/repos/{repo}/missions/{id}` | Mission, the fork's mission page and project home | One mission, wherever it is read from: sections, documents, items, plan reviews, threads, its pull request and its stop |
 | `GET /api/repos/{repo}/missions/{id}/history` | Mission, Activity tab | The actions on the mission and its items, from the records (M5) |
 | `GET /api/repos/{repo}/doc?path=<path>&at=<commit>` | Mission, Documents tab | One Markdown file at the base's tip, or at `at` |
 | `GET /api/repos/{repo}/items/{id}` | Item | One item in full |
@@ -744,10 +609,10 @@ identity never appears in a path: it can hold `/`, `:` and `%`, as
 | `GET /api/threads` | Live threads | T3 Code's live threads, each with what it holds in the records |
 | `GET /api/records/{id}` | A host that frames the Desk | What an ID names, in whichever repository served holds it |
 | `GET /api/ties?thread=<identity>` | A host that frames the Desk | Every record that names a thread identity, live or not, and whether each tie is current |
-| `GET /api/thread?id=<identity>&full=1` | This thread, mission control, the extension's mission page | Any thread T3 Code knows, live or ended; with `full`, its latest run and line |
+| `GET /api/thread?id=<identity>&full=1` | This thread, mission control, the fork's mission page | Any thread T3 Code knows, live or ended; with `full`, its latest run and line |
 | `GET /api/sidebar` | A host's sidebar | Every open mission in every repository, with the threads on it and on its items |
 | `GET /api/launch?repo=<repo>` | A host's project strip | What can start, what waits on the human and what moves, in one repository |
-| `GET /api/history?repo=<repo>&days=<n>&ids=<id,...>` | Mission control, the project home, the extension's mission page | The records' steps, read from commit subjects |
+| `GET /api/history?repo=<repo>&days=<n>&ids=<id,...>` | Mission control, the project home, the fork's mission page | The records' steps, read from commit subjects |
 | `GET /api/checks?repo=<repo>&pr=<number>` | Mission control | CI on a pull request |
 | `GET /api/roadmap?repo=<repo>` | The project home | The open items in no mission |
 | `GET /api/proposed` | Proposed | Proposed plans and record changes on branches, in every repository |
@@ -976,7 +841,7 @@ none (atelier-aab1), and the strategy puts them out of scope.
 ### `GET /api/records/{id}`
 
 What an ID names, for a host that has an ID and no repository, such as T3
-Code's extension reading one from a thread's title. The Desk looks the ID
+Code reading one from a thread's title. The Desk looks the ID
 up in every repository served, in the order its configuration gives them,
 and answers with the first record that has it. A repository that does not
 read is passed over; `/api/repos` gives its error. An ID that does not
@@ -1096,11 +961,8 @@ mission converted then has no `plan`, and no `plan-merge` of its first plan.
 
 ### `GET /api/history?repo=<repo>&days=<n>&ids=<id,...>`
 
-This route, and `/api/launch` with it, stays on commit subjects until
-`t3-extension/fixture-desk.mjs` is updated: that fixture builds its closed
-mission's history from empty commits, which change no record, and
-`t3-extension/` is frozen in mission atelier-ww7w. Subjects also reach back
-before the cutover, where the records' history does not.
+This route and `/api/launch` use commit subjects. They reach back before
+the cutover, where the records' history does not.
 
 The records' steps, newest first, read from the subjects of the newest
 20,000 commits on the local branches and the fetched remote's. Only the

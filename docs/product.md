@@ -1139,8 +1139,8 @@ merges.
 
 ### This repository
 
-Atelier carries descriptors for its four parts: `ts`, `desk`,
-`t3-extension` and `evals/agent-factory`. It has not set `components = true`: item
+Atelier carries descriptors for `ts`, `desk` and `evals/agent-factory`.
+It has not set `components = true`: item
 `atelier-oz72` sets it once every host and astromech's pinned CI run a
 binary that reads it. Until then `atelier check`, the pre-commit hook and
 `merge` validate the descriptors, which add no check and no standards, and

@@ -69,10 +69,9 @@ What was rehearsed, and what was not, is at the end of this page.
    `work/`, which it never touches. Delete `work/` only after you are sure you
    will not roll back the Desk.
 
-5. Clients: the Desk app and the T3 Code extension built from this commit
-   need the Bun Desk service (they read facts only it serves); Pi's extension
-   needs the Bun `atelier` for `status --json`. Update them with or after the
-   service and the CLI, never before.
+5. The Desk app and the T3 Code fork use the Bun Desk service. Pi's extension
+   needs the Bun `atelier` for `status --json`. Update the service and CLI
+   before updating their clients.
 
 6. A trusted project extension (`.atelier/workflow.toml` naming
    `extension`) runs only in a clone where someone ran `atelier trust`.
@@ -220,8 +219,7 @@ Not tested:
 - `desk/service/install.sh` on a real host, and the systemd unit: it
   restarts the host's service, which no rehearsal may touch.
 - A real forge: every merge went through the controlled `gh`.
-- T3 Code itself: the extension's own tests run against the Bun Desk in
-  CI's `extension` job with a stand-in for T3 Code.
+- T3 Code itself. Its desktop integration is tested in the T3 Code fork.
 - Live model runs: the evals' fixtures and graders run in CI with no model
   called.
 - `handoff-guard`, the hook every delegated task passes through: its test in

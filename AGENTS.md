@@ -109,9 +109,7 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   the one design record.
 - The Desk, the human's web tool: `docs/product/desk.md` and
   `docs/architecture/desk.md`.
-- The T3 Code extension, which shows the Desk inside T3 Code:
-  `t3-extension/README.md`, and `t3-extension/AGENTS.md` for how to write its
-  code.
+- T3 Code integration lives in the spadaval/t3code fork under apps/web/src/atelier/.
 - Agent Factory's constitution and authoring rules:
   `docs/product/agent-factory.md`; its evals: `evals/agent-factory`.
 - Components, `atelier-component.toml` and diff-scoped merge checks: the
@@ -127,17 +125,6 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `ts/`, into `<dir>/bin` alone. It accepts those commands or refuses them
   naming the replacement (`ts/README.md`, "The Rust tool's command forms").
 - The Desk's app: `desk/` (`pnpm test`, `pnpm e2e`; see `desk/README.md`).
-- The experimental desktop frontend: `t3-frontend/`. Follow its README
-  to build and test against the upstream pin. Edit the overlay and patches,
-  never the generated source in `.cache/`. The `frontend` CI job tests the
-  integration and builds the selectable folder.
-- The T3 Code extension: `t3-extension/`. Its sources in `src/` build into
-  `dist/custom.js` with `pnpm install && pnpm build`; `pnpm watch --outDir
-  "<install folder>"` rebuilds into an installed copy on each save, and
-  `python3 install.py` installs from the checkout after a build. Its tests,
-  `node t3-extension/run-tests.mjs`, run that build in Chrome against a Desk
-  built from this checkout (set `DESK` and `BROWSER`; see
-  `t3-extension/README.md`).
 - The tool itself (mission atelier-lbf7): `ts/`, with `bun install
   --frozen-lockfile`, `bun run typecheck`, `bun test` and `bun run build`
   there. The build writes `ts/dist/atelier` and
@@ -149,16 +136,14 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   pull request (`.github/workflows/ci.yml`), and that run gates the merge.
   CI's jobs are `ts` (the tool's typecheck, tests, guard controls, build,
   `atelier check` on the records, and Pi's extension), `controls` (the
-  delivery and CLI guard controls), `desk` (the Desk's app), `extension`
-  (the T3 Code extension's tests against `atelier-desk` and its app built
-  from the same commit, and its release script's test) and `evals`; each
+  delivery and CLI guard controls), `desk` (the Desk's app) and `evals`. Each
   runs only for the paths `scripts/ci-jobs.sh` names for it, so a change
   to tracker records or top-level docs alone runs none of them. The parity test
   against the retired Rust tool reads its recorded answers
   (`ts/parity/README.md`).
 - The root merge checks in `.atelier/config.toml` run `bun` on the merged
   tree of every item's merge, so the host that merges needs Bun.
-- Each of the four subsystems has an `atelier-component.toml`: what its tests
+- Each subsystem has an `atelier-component.toml`: what its tests
   read beyond its directory (`watch`), its fast merge checks, and how a
   reviewer should weigh a change to it. This repository has not set
   `components = true` yet (`atelier-oz72`), so they add no merge check or
