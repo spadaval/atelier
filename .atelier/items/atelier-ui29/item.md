@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ui29
 title: Read a project’s published programs and linked inquiries from the Desk
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
