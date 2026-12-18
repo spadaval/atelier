@@ -497,7 +497,7 @@ export function readRecordView(
   for (const [id, text] of records) {
     const parsed = parseRecordText(text, ITEM_FILE, 0)
     const type = parsed.ok ? parsed.record.type : parsed.partial.type
-    if (type && !Object.hasOwn(workflows, type)) continue
+    if (type?.trim() && !Object.hasOwn(workflows, type)) continue
     const entry = evaluateSchemaLayer({ id, parsed, body: "", relPath: ITEM_FILE })
     if (entry.valid && entry.workflow && entry.item) {
       candidates.push({ id, workflow: entry.workflow, item: entry.item })

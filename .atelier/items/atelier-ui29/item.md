@@ -40,3 +40,5 @@ Only the local Desk's `[[program_repos]]` list opts a checkout in. An explicit b
 A loopback bind allows local processes. Keep the endpoint behind authenticated integration access when connecting remotely. The path filter cannot detect arbitrary secrets in published summaries.
 
 The frozen install, typecheck and 125 tests passed across the core reader, workflow suite, Desk configuration, program reads, Desk reads and JSON contract. A disposable Desk serving synthetic records on two local addresses returned 200 on 127.0.0.1 and 404 on 127.0.0.2 for both program reads. Ordinary discovery worked on both without listing the private checkout. No live service or project configuration changed.
+
+I reproduced review finding 1-dk2c.1 before merge. A whitespace-only type cannot identify an unrelated workflow, so the reader now flags that record as incomplete. A new route test failed before the fix and passed afterward. The updated run passed all 126 tests and both listener checks.

@@ -150,3 +150,12 @@ test("a missing or oversized record alone makes an otherwise empty project incom
   f.write(".atelier/work/p-empty/item.yaml", "type: ignored\n").commit()
   expect(await (await local(d, url(f))).json()).toMatchObject({ incomplete: false, programs: [] })
 })
+
+test("a blank workflow type cannot identify an unrelated record", async () => {
+  const f = fixture()
+  const d = desk([{ path: f.dir }])
+  publishPrograms(f)
+  f.write(".atelier/work/unidentified/item.yaml", 'type: "   "\n').commit()
+  const r = await local(d, url(f))
+  expect(await r.json()).toMatchObject({ incomplete: true, programs: [{ id: "p-search" }] })
+})
