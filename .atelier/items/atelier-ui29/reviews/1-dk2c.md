@@ -27,6 +27,7 @@ The value clearly justifies the complexity and risk, and the change stays tightl
 ## Finding 1: Useful: readRecordView silently skips records with a blank type string
 
 Recommendation: defer
+Dropped by mcp:launch:e9fd244112c42dcde85e76e38a0073026a3389a12d8f90eb1edace5496b91051: Fixed before merge in b3d3c68f3fee. The program route regression test verifies that a whitespace-only type makes the result incomplete.
 
 In `ts/packages/workflows/src/store.ts` (`readRecordView`, lines 498–500):
 
