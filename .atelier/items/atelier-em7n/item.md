@@ -17,6 +17,14 @@ created_at: 2026-12-18T03:41:55.230Z
 
 ## Goal
 
+Keep the review task and pull request visible when a checkout has many untracked files. Submitting atelier-ui29 printed every one of 65,996 paths under an old target directory, over 6 MB of text. The command succeeded, but the review handoff was easy to lose to output limits.
+
 ## Ready for review
 
+- [ ] A short warning still names the uncommitted files the reviewer will miss.
+- [ ] A large set produces a bounded warning with the omitted count and a way to inspect all paths. The review task and pull request remain visible.
+- [ ] Tests exercise small and large sets without modifying or hiding the caller's files.
+
 ## Scope
+
+Look at uncommittedElsewhere and the submit message in ts/packages/core/src/lifecycle.ts. The message evaluates the same Git query twice when the list is nonempty. Preserve the current exclusions and avoid changing the caller's ignore rules.
