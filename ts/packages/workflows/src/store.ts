@@ -59,6 +59,7 @@ import {
   listRawRecords,
   type LoadedRawRecord,
   loadRawRecord,
+  parseRecordText,
   RECORD_SCHEMA,
   RECORD_SCHEMA_VERSION,
   resolveCompanionPath,
@@ -219,7 +220,6 @@ export interface ProjectStore<W extends WorkflowsMap> {
 // ---------------------------------------------------------------------------
 
 interface SchemaEvaluatedRecord {
-  readonly raw: LoadedRawRecord
   readonly valid: boolean
   readonly item?: WorkItem
   readonly workflow?: Workflow<any, any, any, any>
@@ -296,34 +296,8 @@ function changedTopLevelFields(
   return fields
 }
 
-/** Open a durable project store over an opt-in `.atelier/work` layout. */
-export function openProject<W extends WorkflowsMap>(
-  options: OpenProjectOptions<W>,
-): ProjectStore<W> {
-  validateProjectDefinition({ workflows: options.workflows })
-  const { rootDir, workDir, workIsRelative } = resolveWorkLayout(
-    options.root,
-    options.workDir ?? DEFAULT_WORK_DIR,
-  )
-  const defaultActor = validateActor(
-    options.actor ?? identity(options.env ?? process.env),
-  )
-  const now = options.now ?? (() => new Date().toISOString())
-  const workflows = options.workflows
-
-  function ensureWorkDirSafe(): void {
-    assertWorkDirSafe(rootDir, workDir, workIsRelative)
-  }
-
-  function findTypeForWorkflow(wf: Workflow<any, any, any, any>): string | undefined {
-    const meta = getWorkflowMeta(wf)
-    for (const [key, candidate] of Object.entries(workflows)) {
-      if (candidate === wf) return key
-      if (meta && getWorkflowMeta(candidate)?.ownerToken === meta.ownerToken) return key
-    }
-    return undefined
-  }
-
+/** Both the filesystem store and committed snapshots use the same schema and invariant passes. */
+function evaluator(workflows: WorkflowsMap) {
   function matchesTarget(
     item: WorkItem,
     target: Workflow<any, any, any, any> | DataSchema,
@@ -369,14 +343,13 @@ export function openProject<W extends WorkflowsMap>(
   }
 
   /** Pass 1: validate YAML envelope, ID match, workflow, state, and schemas (no WorkView needed). */
-  function evaluateSchemaLayer(raw: LoadedRawRecord): SchemaEvaluatedRecord {
+  function evaluateSchemaLayer(raw: Pick<LoadedRawRecord, "id" | "parsed" | "body" | "relPath">): SchemaEvaluatedRecord {
     if (!raw.parsed.ok) {
-      return { raw, valid: false, problems: raw.parsed.problems }
+      return { valid: false, problems: raw.parsed.problems }
     }
     const rec = raw.parsed.record
     if (rec.id !== raw.id) {
       return {
-        raw,
         valid: false,
         problems: [
           {
@@ -390,7 +363,6 @@ export function openProject<W extends WorkflowsMap>(
     const wf = getOwn(workflows, rec.type)
     if (!wf) {
       return {
-        raw,
         valid: false,
         problems: [
           {
@@ -405,7 +377,6 @@ export function openProject<W extends WorkflowsMap>(
     if (!stateObj) {
       const knownStates = Object.keys(wf.states)
       return {
-        raw,
         valid: false,
         workflow: wf,
         problems: [
@@ -423,7 +394,6 @@ export function openProject<W extends WorkflowsMap>(
     if (!validated.ok) {
       const kind = validated.kind === "schema" ? "schema_invalid" : "state_schema_invalid"
       return {
-        raw,
         valid: false,
         workflow: wf,
         problems: [
@@ -440,7 +410,6 @@ export function openProject<W extends WorkflowsMap>(
       }
     }
     return {
-      raw,
       valid: true,
       workflow: wf,
       item: toWorkItem(rec, validated.value, raw.body),
@@ -508,13 +477,73 @@ export function openProject<W extends WorkflowsMap>(
     }
   }
 
+  return { matchesTarget, evaluateSchemaLayer, evaluateSnapshotInvariants }
+}
+
+/**
+ * Read item.yaml texts keyed by directory ID without opening a checkout. The
+ * caller supplies trusted workflows, never code from the record source. Ignore
+ * other item types. Broken or unidentifiable records make the view incomplete.
+ * Bodies are empty, so use this only for workflows whose rules need no prose.
+ */
+export function readRecordView(
+  workflows: WorkflowsMap,
+  records: ReadonlyMap<string, string>,
+  actor: string,
+): { work: WorkView; incomplete: boolean } {
+  const { evaluateSchemaLayer, evaluateSnapshotInvariants } = evaluator(workflows)
+  const candidates: SchemaValidCandidate[] = []
+  let incomplete = false
+  for (const [id, text] of records) {
+    const parsed = parseRecordText(text, ITEM_FILE, 0)
+    const type = parsed.ok ? parsed.record.type : parsed.partial.type
+    if (type?.trim() && !Object.hasOwn(workflows, type)) continue
+    const entry = evaluateSchemaLayer({ id, parsed, body: "", relPath: ITEM_FILE })
+    if (entry.valid && entry.workflow && entry.item) {
+      candidates.push({ id, workflow: entry.workflow, item: entry.item })
+    } else incomplete = true
+  }
+  const { work, failedById } = evaluateSnapshotInvariants(candidates, actor)
+  return { work, incomplete: incomplete || failedById.size > 0 }
+}
+
+/** Open a durable project store over an opt-in `.atelier/work` layout. */
+export function openProject<W extends WorkflowsMap>(
+  options: OpenProjectOptions<W>,
+): ProjectStore<W> {
+  validateProjectDefinition({ workflows: options.workflows })
+  const { rootDir, workDir, workIsRelative } = resolveWorkLayout(
+    options.root,
+    options.workDir ?? DEFAULT_WORK_DIR,
+  )
+  const defaultActor = validateActor(
+    options.actor ?? identity(options.env ?? process.env),
+  )
+  const now = options.now ?? (() => new Date().toISOString())
+  const workflows = options.workflows
+
+  function ensureWorkDirSafe(): void {
+    assertWorkDirSafe(rootDir, workDir, workIsRelative)
+  }
+
+  function findTypeForWorkflow(wf: Workflow<any, any, any, any>): string | undefined {
+    const meta = getWorkflowMeta(wf)
+    for (const [key, candidate] of Object.entries(workflows)) {
+      if (candidate === wf) return key
+      if (meta && getWorkflowMeta(candidate)?.ownerToken === meta.ownerToken) return key
+    }
+    return undefined
+  }
+
+  const { matchesTarget, evaluateSchemaLayer, evaluateSnapshotInvariants } = evaluator(workflows)
+
   function loadSchemaLayer(): {
     readonly rawList: readonly LoadedRawRecord[]
     readonly schemaInvalid: ReadonlyMap<string, FullyEvaluatedRecord>
     readonly schemaValid: readonly SchemaValidCandidate[]
   } {
     const rawList = listRawRecords(rootDir, workDir, workIsRelative)
-    const pass1 = rawList.map(evaluateSchemaLayer)
+    const pass1 = rawList.map((raw) => ({ raw, ...evaluateSchemaLayer(raw) }))
 
     const schemaInvalid = new Map<string, FullyEvaluatedRecord>()
     const schemaValid: SchemaValidCandidate[] = []

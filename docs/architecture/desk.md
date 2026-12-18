@@ -614,6 +614,8 @@ identity never appears in a path: it can hold `/`, `:` and `%`, as
 | `GET /api/launch?repo=<repo>` | A host's project strip | What can start, what waits on the human and what moves, in one repository |
 | `GET /api/history?repo=<repo>&days=<n>&ids=<id,...>` | Mission control, the project home, the fork's mission page | The records' steps, read from commit subjects |
 | `GET /api/checks?repo=<repo>&pr=<number>` | Mission control | CI on a pull request |
+| `GET /api/programs` | Local integration | Configured program repository names |
+| `GET /api/programs?repo=<repo>` | Local integration | One project's published program summaries and related inquiries |
 | `GET /api/roadmap?repo=<repo>` | The project home | The open items in no mission |
 | `GET /api/proposed` | Proposed | Proposed plans and record changes on branches, in every repository |
 | `GET /api/motion` | In motion | Started items and missions in progress, with their threads |
@@ -657,6 +659,7 @@ cached, and so are pull requests and T3 Code's threads.
 
 | Field | Given by | State |
 | --- | --- | --- |
+| `slug` | The tracker slug on the accepted base, omitted when the repository cannot be read | Config |
 | `name`, `path` | The Desk's configuration | Desk |
 | `identity` | The `origin` remote (`git remote get-url origin`) as `host/path`, lower case, with no scheme, user, port or `.git`: `https://github.com/spadaval/atelier.git`, `git@github.com:spadaval/atelier.git` and `ssh://git@github.com:22/spadaval/atelier` are all `github.com/spadaval/atelier`, the key T3 Code's `repositoryKeyFromRemote` gives a project's repository (`fetch::identity`). `null` without an `origin`, or for one with no host, such as a local path or a `file://` URL. Given for a repository that does not read too | Desk |
 | `base` | `Repo::base`, from `config.toml` at `HEAD` | M1: `Repo::open_committed` |
@@ -1000,6 +1003,58 @@ such as for a pull request it cannot find, `500`.
 `repo`, and `loose[]`: every item in no mission that is not done or
 dropped, as item rows, for the project home's Now and Next. An
 unknown repository is `404`.
+
+### Local program reads
+
+The TypeScript Desk offers these two reads only on listeners bound to
+`127.0.0.1` or `::1`. Other listeners return 404 even with a local Host or
+forwarded address. Neither read grants cross-origin access. Any local
+process can connect. Keep these routes out of network proxies and use an
+authenticated connection to the local integration when away from the host.
+
+Opt in by adding one table per checkout to the Desk configuration. For
+example, these two tables publish programs from an Atelier project and a
+workflow-only project.
+
+```toml
+[[program_repos]]
+path = "/projects/catalog"
+
+[[program_repos]]
+path = "/projects/research"
+branch = "main"
+```
+
+Without `branch` the Desk uses Atelier's accepted base. For a checkout
+without v3 records, specify the accepted local branch. This reads the tip
+of `refs/heads/<branch>` without fetching or switching branches. The
+checkout basenames must be distinct. The program list is independent of
+`repos` and `roots`. Keep a private project out of both, since those
+settings serve ordinary Desk routes on every listener.
+
+- `GET /api/programs` returns only `{repos: string[]}` in configuration
+  order. Discovery opens no checkout.
+- `GET /api/programs?repo=<name>` accepts one exact basename. An unknown
+  name returns 404. A repository served only by the ordinary Desk returns
+  `enabled: false`. An unreadable base or branch returns 500.
+- A successful detail response identifies `repo` and `commit`. Each entry
+  in `programs` gives the title, state, direction, current focus, rationale,
+  outcome, mission references and associated questions, experiments and
+  decisions. Open questions have status `open`. A mission reference names
+  a repository or owner/repository and an ID. The Desk never follows it.
+- The Desk reads only regular `.atelier/work/<id>/item.yaml` blobs from
+  that commit and checks them with the built-in `programWorkflows` schemas
+  and link rules. It never loads `atelier.ts`. The summary excludes actors,
+  history, evidence, mission notes, Markdown bodies and companion files.
+  It replaces fields containing recognizable local paths with
+  `[path omitted]`. It cannot detect arbitrary secrets.
+  Publish only projects whose structured summary text is suitable for
+  local readers.
+- `incomplete: true` warns that some records or links were omitted. This
+  includes unreadable YAML, aliases, broken links, unsafe mission locators
+  and records outside the read limits of 512 files, 128 KiB per file and
+  4 MiB total. Valid results remain available. An enabled, complete empty
+  list means no standard programs were published at that commit.
 
 ### `GET /api/proposed`
 

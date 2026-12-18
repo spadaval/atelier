@@ -38,3 +38,16 @@ describe("configuration", () => {
     expect(() => parseConfig({ caller: "human" }, "/c.toml")).toThrow(ConfigProblem)
   })
 })
+
+test("program sources are explicit, distinct and independent of public repository discovery", () => {
+  const c = parse({ repos: [], program_repos: [{ path: "one" }, { path: "/r/two", branch: "stable/main" }] })
+  expect(c.programRepos).toEqual([
+    { dir: "/home/me/.config/atelier-desk/one", name: "one", branch: null },
+    { dir: "/r/two", name: "two", branch: "stable/main" },
+  ])
+  expect(c.repos).toEqual([])
+  for (const program_repos of [
+    "one", [null], ["/r/one"], [{}], [{ path: "" }], [{ path: "/r/one", write: true }],
+    [{ path: "/r/one", branch: "main~1" }], [{ path: "/r/one" }, { path: "/other/one" }],
+  ]) expect(() => parse({ program_repos })).toThrow(ConfigProblem)
+})

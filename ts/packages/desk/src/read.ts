@@ -243,6 +243,7 @@ export async function summary(r: Repo): Promise<Api.RepoSummary> {
   return {
     name: r.name,
     path: r.s.view.root,
+    slug: r.s.view.config.slug,
     identity: null,
     base: r.s.view.config.baseBranch,
     base_tip: r.s.view.baseTip,

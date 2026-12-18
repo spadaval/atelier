@@ -40,7 +40,7 @@ const forge: Forge = { listPullRequests: (...a) => gh.listPullRequests(...a), ch
 const desk = new Desk(config, { forge, builtFrom: builtFrom() })
 const servers = config.listen.map((at) => {
   try {
-    return Bun.serve({ hostname: at.hostname, port: at.port, fetch: (request) => desk.handle(request) })
+    return Bun.serve({ hostname: at.hostname, port: at.port, fetch: (request) => desk.handle(request, at.hostname) })
   } catch (e) {
     console.error(`atelier-desk: cannot listen on ${at.hostname}:${at.port}: ${e instanceof Error ? e.message : String(e)}`)
     process.exit(1)

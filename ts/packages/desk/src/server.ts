@@ -16,6 +16,7 @@ import { Fetches, originIdentity, remoteOf } from "./fetch.ts"
 import { checksState, type Forge } from "./forge.ts"
 import { readHistory, secondsSince, within } from "./history.ts"
 import { News } from "./news.ts"
+import { programs } from "./programs.ts"
 import * as read from "./read.ts"
 import { startSession } from "./sessions.ts"
 import { Threads } from "./threads.ts"
@@ -336,12 +337,18 @@ export class Desk {
 
   // ------------------------------------------------------------ routes
 
-  async handle(request: Request): Promise<Response> {
+  async handle(request: Request, boundHost?: string): Promise<Response> {
     const url = new URL(request.url)
     const host = request.headers.get("host")
     if (host === null || !this.answersTo(hostName(host))) return json(403, { error: "This Desk does not answer to that host name." })
     const path = url.pathname
     if (path !== "/api" && !path.startsWith("/api/")) return this.appFile(path)
+    // Only the listener closure supplies boundHost. Host, Origin and proxy
+    // headers cannot opt a network request into these private local reads.
+    if (path === "/api/programs") {
+      if (boundHost !== "127.0.0.1" && boundHost !== "::1") return json(404, { error: "No such route." })
+      return this.programs(request, url)
+    }
     if (path === "/api/action" || path === "/api/sessions") return this.acting(request, path)
     const headers: Record<string, string> = {}
     if (request.method === "GET" && this.config.readOrigins.length && integrationRead(url)) {
@@ -515,6 +522,26 @@ export class Desk {
     if (n === 2 && a === "motion") return handler(() => this.motion())
     if (n === 2 && a === "disputed") return handler(() => this.disputed())
     return null
+  }
+
+  private async programs(request: Request, url: URL): Promise<Response> {
+    const headers = { "cache-control": "no-store" }
+    if (request.method !== "GET" && request.method !== "HEAD")
+      return json(405, { error: "Method Not Allowed." }, { ...headers, allow: "GET,HEAD" })
+    const sources = this.config.programRepos
+    if (!url.search) return json(200, { repos: sources.map((s) => s.name) } satisfies Api.ProgramReposResponse, headers)
+    const name = url.searchParams.get("repo")
+    if (url.searchParams.size !== 1 || !name || !integrationRepo(name))
+      return json(400, { error: "Expected one repository name." }, headers)
+    const source = sources.find((s) => s.name === name)
+    const dir = source?.dir ?? repository(this.config, name)
+    if (!dir) return json(404, { error: "No such repository." }, headers)
+    try {
+      return json(200, await programs(name, dir, source, this.config.caller), headers)
+    } catch {
+      // Git and YAML diagnostics can contain private paths and record text.
+      return json(500, { error: "Cannot read the project's published programs." }, headers)
+    }
   }
 
   private async repos(): Promise<Api.ReposResponse> {

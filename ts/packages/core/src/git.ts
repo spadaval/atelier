@@ -241,6 +241,14 @@ export class Git {
           const path = row.slice(tab + 1)
           return type === "blob" && oid && keep(path) ? [{ oid, path }] : []
         })
+      return yield* git.readBlobs(rows)
+    })
+  }
+
+  /** Read selected object IDs from a tree listing without resolving paths again. */
+  readBlobs(rows: readonly { oid: string; path: string }[]): Effect.Effect<Blob[], GitError> {
+    const git = this
+    return Effect.gen(function* () {
       if (!rows.length) return []
       const data = yield* git.run(["cat-file", "--batch"], rows.map((r) => r.oid + "\n").join(""))
       let offset = 0

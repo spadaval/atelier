@@ -1577,7 +1577,9 @@ workflows (`@atelier/workflows`) and `.atelier/work/` records.
   `.atelier/config.toml`.
 - Ordinary v3 commands **never** load or execute `atelier.ts` and **never**
   read or write `.atelier/work/`, even in a trusted clone that has `atelier.ts`.
-- Only `atelier eval` loads `atelier.ts` and opens `.atelier/work/`.
+- Only `atelier eval` loads `atelier.ts` and opens the live workflow store.
+  The Desk can separately [read published program summaries](../docs/architecture/desk.md#local-program-reads)
+  from committed YAML on an explicit local allowlist. It never runs project code.
 
 ### Usage
 

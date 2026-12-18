@@ -65,7 +65,7 @@ describe("reading", () => {
     expect(body.caller).toBe("human")
     expect(body.built_from).toBe("test")
     const [repo] = body.repos
-    expect(repo).toMatchObject({ name: basename(f.dir), base: "master", base_tip: f.git("rev-parse", "master"), error: null, waiting: 1 })
+    expect(repo).toMatchObject({ name: basename(f.dir), slug: "t", base: "master", base_tip: f.git("rev-parse", "master"), error: null, waiting: 1 })
   })
 
   test("a mission page lists its items, sections and stop commands, and acts for no one", async () => {
