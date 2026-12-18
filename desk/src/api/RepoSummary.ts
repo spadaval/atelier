@@ -5,6 +5,8 @@ import type { FetchMark } from "./FetchMark";
  * is set and the rest is empty.
  */
 export type RepoSummary = { name: string, path: string,
+/** The accepted config's tracker slug, absent on unreadable rows and older services. */
+slug?: string,
 /**
  * Its `origin` remote as `host/path`, lower case, with no scheme,
  * user, port or `.git`, as T3 Code names a project's repository

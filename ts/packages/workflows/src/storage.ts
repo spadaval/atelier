@@ -531,10 +531,23 @@ function parseHistoryEntries(
  * malformed envelopes) while preserving any parsed fields on failure for
  * diagnostic inspection or Git historical recovery.
  */
-export function parseRecordText(rawYaml: string, filePath = ITEM_FILE): ParseRecordOutcome {
-  let doc
+export function parseRecordText(rawYaml: string, filePath = ITEM_FILE, maxAliasCount = 100): ParseRecordOutcome {
+  let parsed: unknown
   try {
-    doc = parseDocument(rawYaml, { uniqueKeys: true, prettyErrors: false })
+    const doc = parseDocument(rawYaml, { uniqueKeys: true, prettyErrors: false })
+    if (doc.errors.length > 0) {
+      return {
+        ok: false,
+        problems: doc.errors.map((e) => ({
+          kind: "parse_error" as const,
+          path: filePath,
+          message: `${filePath}: YAML error: ${e.message}`,
+        })),
+        partial: {},
+      }
+    }
+    // Alias expansion can fail even when the document parsed successfully.
+    parsed = doc.toJS({ maxAliasCount })
   } catch (err) {
     return {
       ok: false,
@@ -548,19 +561,6 @@ export function parseRecordText(rawYaml: string, filePath = ITEM_FILE): ParseRec
       partial: {},
     }
   }
-  if (doc.errors.length > 0) {
-    return {
-      ok: false,
-      problems: doc.errors.map((e) => ({
-        kind: "parse_error" as const,
-        path: filePath,
-        message: `${filePath}: YAML error: ${e.message}`,
-      })),
-      partial: {},
-    }
-  }
-
-  const parsed = doc.toJS()
   if (!isPlainRecord(parsed)) {
     return {
       ok: false,

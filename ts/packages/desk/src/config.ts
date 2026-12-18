@@ -17,11 +17,20 @@ export interface T3Config {
   readonly sessionMessage: string
 }
 
+export interface ProgramRepo {
+  readonly name: string
+  readonly dir: string
+  /** An explicit local branch for a workflow-only checkout. Otherwise use Atelier's base. */
+  readonly branch: string | null
+}
+
 export interface Config {
   /** The name the human acts under; every view is computed for it. */
   readonly caller: string
   readonly repos: readonly string[]
   readonly roots: readonly string[]
+  /** Independent of repos and roots. Never passed to actions, fetches or the public index. */
+  readonly programRepos: readonly ProgramRepo[]
   readonly fetchSeconds: number
   readonly state: string
   readonly url: string | null
@@ -41,7 +50,7 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "t3", "notify"])
 const T3_KEYS = new Set(["command", "url", "session_message"])
 const NOTIFY_KEYS = new Set(["command"])
 
@@ -87,6 +96,27 @@ function unknownKeys(table: Record<string, unknown>, known: Set<string>, where: 
   if (extra.length) throw new ConfigProblem(`${file}: ${where} has the unknown key${extra.length > 1 ? "s" : ""} ${extra.join(", ")}`)
 }
 
+function programSources(value: unknown, here: string, file: string): ProgramRepo[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new ConfigProblem(`${file}: expected [[program_repos]] tables`)
+  const names = new Set<string>()
+  return value.map((entry) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry))
+      throw new ConfigProblem(`${file}: expected a [[program_repos]] table`)
+    unknownKeys(entry, new Set(["path", "branch"]), "program_repos", file)
+    const path = text(entry.path, "program_repos.path", file)
+    const dir = resolvePath(resolve(here, path))
+    const name = basename(dir)
+    if (!path.trim() || !name || /[\\?#%\x00-\x1f\x7f]/.test(name) || names.has(name))
+      throw new ConfigProblem(`${file}: program_repos needs distinct, nonempty checkout names`)
+    names.add(name)
+    const branch = entry.branch === undefined ? null : text(entry.branch, "program_repos.branch", file)
+    if (branch !== null && (!/^[a-zA-Z0-9_-][a-zA-Z0-9_.\/-]*$/.test(branch) || branch.includes("..")))
+      throw new ConfigProblem(`${file}: program_repos.branch must name a local branch`)
+    return { dir, name, branch }
+  })
+}
+
 /** Reads the configuration at `file`. */
 export function loadConfig(file: string): Config {
   let source: string
@@ -111,7 +141,8 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
   const caller = text(raw.caller, "caller", file)
   const repos = strings(raw.repos ?? [], "repos", file).map((p) => resolve(here, p))
   const roots = strings(raw.roots ?? [], "roots", file).map((p) => resolve(here, p))
-  if (!repos.length && !roots.length) throw new ConfigProblem(`${file} names no repository and no root`)
+  const programRepos = programSources(raw.program_repos, here, file)
+  if (!repos.length && !roots.length && !programRepos.length) throw new ConfigProblem(`${file} names no repository and no root`)
   const fetchSeconds = raw.fetch_seconds === undefined ? FETCH_SECONDS : raw.fetch_seconds
   if (typeof fetchSeconds !== "number" || !Number.isInteger(fetchSeconds) || fetchSeconds < 0) throw new ConfigProblem(`${file}: fetch_seconds is not a whole number of seconds`)
   const embedOrigins = strings(raw.embed_origins ?? [], "embed_origins", file)
@@ -150,6 +181,7 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     caller,
     repos,
     roots,
+    programRepos,
     fetchSeconds,
     state: resolve(here, raw.state === undefined ? "~/.cache/atelier-desk" : text(raw.state, "state", file)),
     url: raw.url === undefined ? null : text(raw.url, "url", file),

@@ -183,6 +183,13 @@ Passing a `WorkView` instead limits the result to the valid items in that
 view. The store's optional `view({ refuseInvalid })` predicate checks invalid
 records in the same snapshot before returning its valid items.
 
+For a committed snapshot, `readRecordView(programWorkflows, texts, actor)`
+takes a map of directory IDs to `item.yaml` strings. It returns a validated
+`work` view and an `incomplete` flag when a record fails to read or a link
+fails an invariant. It skips other workflow types, rejects YAML aliases
+and supplies empty bodies. Only pass trusted workflow definitions whose
+invariants use structured fields alone.
+
 See [`../../examples/program/README.md`](../../examples/program/README.md) and
 [`../../examples/program/atelier.ts`](../../examples/program/atelier.ts) for a
 concise consumer setup and `atelier eval` create/resume walkthrough.

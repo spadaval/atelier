@@ -17,6 +17,7 @@ import { FakeGitHub } from "../../delivery/test/fake-forge.ts"
 import { parseConfig } from "../src/config.ts"
 import { type Forge, GitHubForge, forgeWrites } from "../src/forge.ts"
 import { APP_HEADER, Desk } from "../src/server.ts"
+import { publishPrograms } from "./program-fixture.ts"
 import { StandIn, thread } from "./t3-stand-in.ts"
 
 // The served repository's forge is a bare remote reached as GitHub's; no URL reaches GitHub itself.
@@ -78,7 +79,7 @@ function repository(): Fixture {
 const forge: Forge = { listPullRequests: async () => [], checks: async () => [] }
 
 async function get(d: Desk, path: string): Promise<{ status: number; body: unknown }> {
-  const r = await d.handle(new Request(`http://localhost${path}`, { headers: { host: "localhost:3780" } }))
+  const r = await d.handle(new Request(`http://localhost${path}`, { headers: { host: "localhost:3780" } }), "127.0.0.1")
   return { status: r.status, body: await r.json() }
 }
 
@@ -98,6 +99,8 @@ function routes(repo: string): [string, string][] {
   const r = encodeURIComponent(repo)
   return [
     ["/api/repos", "ReposResponse"],
+    ["/api/programs", "ProgramReposResponse"],
+    [`/api/programs?repo=${r}`, "ProgramsResponse"],
     ["/api/embed", "EmbedResponse"],
     [`/api/repos/${r}/missions`, "MissionsResponse"],
     [`/api/repos/${r}/missions?done=true`, "MissionsResponse"],
@@ -145,8 +148,9 @@ describe("the service's answers and desk/src/api/", () => {
     "every route's answer is a value of its declared type, and a stop's answer and refusal too",
     async () => {
       const f = repository()
+      publishPrograms(f)
       const repo = basename(f.dir)
-      const d = new Desk(parseConfig({ caller: "human", repos: [f.dir], fetch_seconds: 0 }, "/nowhere/desk.toml"), { forge, builtFrom: "test" })
+      const d = new Desk(parseConfig({ caller: "human", repos: [f.dir], program_repos: [{ path: f.dir }], fetch_seconds: 0 }, "/nowhere/desk.toml"), { forge, builtFrom: "test" })
       const answers: { path: string; type: string; body: unknown }[] = []
       for (const [path, type] of routes(repo)) {
         const { status, body } = await get(d, path)
