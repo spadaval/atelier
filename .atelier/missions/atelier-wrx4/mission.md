@@ -56,3 +56,7 @@ fixtures. Do not scan machines, fetch missing content, run project code,
 publish notes or expand Desk's grants.
 
 ## Result
+
+## Plan responses
+
+- 1-0e9f.1: fixed in 600e74d44a7c77b7f2e4953a37716e8c249d8247
