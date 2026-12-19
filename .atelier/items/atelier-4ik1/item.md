@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-4ik1
 title: Let an opted-in loopback Desk answer Library reads without a public index
-status: in_review
+status: approved
 mission: atelier-936t
 labels: []
 priority: medium
