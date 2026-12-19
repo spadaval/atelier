@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-4ik1
 title: Let an opted-in loopback Desk answer Library reads without a public index
-status: open
+status: building
 mission: atelier-936t
 labels: []
 priority: medium
 blocked_by:
 - atelier-aijn
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3A680c6719-bcda-4881-98e0-548f026c4bc8
 ready: null
 trivial: null
 caused_by: null
