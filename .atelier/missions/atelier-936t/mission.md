@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-936t
 title: Find a decision and its incoming links across explicitly shared Git projects
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
@@ -61,6 +61,30 @@ rules. Use fictional repositories only. Do not activate a live reader,
 change local grants, fetch a linked source or execute project content.
 
 ## Result
+
+A reader found the decision in one project and the two heading citations
+across both projects. It opened the pinned result, followed the relative
+link and refused an old hit after the branch moved. This took two grants
+and no folder registrations. Removing either grant left the other usable.
+
+The core landed at cbe78ed1 and Desk at c7f1052d. At c02c2244 the
+independent acceptance run passed 96 focused tests, both typechecks,
+all three component checks and both examples in `ts/examples/library/`.
+Search found 1 of 1 expected hits in 107 ms with 16 Git processes.
+Backlinks found 2 of 2 in 762 ms with 18. The background corpus was
+1,200 files and 6,291,600 bytes. The 100-file limit reported incomplete
+coverage. Across 50 loopback requests the Desk trial found four whole
+document and two exact heading citations with no public repositories.
+
+A separate two-project trial confirmed that disabling, removing or
+reversing grants did not expose a withdrawn hit, citation or coverage
+entry. The empty front matter and CRLF fixes in atelier-e3ps preserved
+line numbers, original bytes and excerpts. Disconnected and ambiguous
+sources refused to open. An unrelated public repository stayed visible.
+
+This is a bounded, read-only Git scan. The operator opts in on loopback.
+Trusted local callers can read it. There is no persistent index or live
+deployment here. Already delivered bytes remain the client's responsibility.
 
 ## Plan responses
 
