@@ -32,6 +32,21 @@ Taken from deferred finding atelier-aijn/1-z5kl.1, in .atelier/items/atelier-aij
 >
 > Reproduced against `ProjectLibrary.backlinks` with a fictional note `---\r\n---\r\n[Link](atelier://kite/docs/Crlf.md)\r\n\r\n---\r\nEnd\r\n`: `backlinks` returned `[]` (while `headingLines` in `ts/packages/core/src/project-links.ts:61-65` correctly closes empty front matter on line 2 and finds headings on line 3). Making the body group optional (`(?:[\s\S]*?\n)?`) aligns `markdownCitations` with `headingLines`.
 
+An ordinary Markdown citation after an empty YAML header must survive
+another horizontal rule. Show each search and backlink excerpt without
+a trailing carriage return. This covers the related finding 1-z5kl.2.
+
 ## Ready for review
 
+- [ ] Demonstrate the missing link on committed Markdown with an empty
+      header and a later rule. Check LF, CRLF, both closing markers,
+      leading BOM and a link inside nonempty front matter.
+- [ ] Verify backlink and search line numbers and exact excerpts, and
+      preserve the original bytes when opening the result.
+- [ ] Run core, link and Desk Library tests, the real Desk trial,
+      typecheck and repository checks.
+
 ## Scope
+
+Keep node-based link discovery and the authorization boundary. No API,
+configuration, desktop or live service changes.
