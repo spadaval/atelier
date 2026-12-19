@@ -30,7 +30,7 @@ export function checkDecision(text: string, headings: Headings = {}): Problem[] 
   const citations = markdownCitations(text)
   const problems: Problem[] = []
   for (const citation of citations) {
-    if (/^atelier:/i.test(citation.href) && !parseProjectAddress(citation.href)) {
+    if (/^atelier:/i.test(citation.href.trimStart()) && !parseProjectAddress(citation.href)) {
       problems.push({ line: citation.line, message: `Malformed Atelier address: ${citation.href}` })
     }
   }
@@ -49,7 +49,7 @@ export function checkDecision(text: string, headings: Headings = {}): Problem[] 
       content: nodes.slice(index + 1, end < 0 ? undefined : end) }
   }
   const evidence = section(names.evidence)
-  if (evidence && !citations.some((citation) => citation.href && citation.line > evidence.line && citation.line < evidence.end)) {
+  if (evidence && !citations.some((citation) => citation.href.trim() && citation.line > evidence.line && citation.line < evidence.end)) {
     problems.push({ line: evidence.line, message: `"${names.evidence}" needs a Markdown citation (inline or reference).` })
   }
   const next = section(names.next)
@@ -60,12 +60,11 @@ export function checkDecision(text: string, headings: Headings = {}): Problem[] 
 }
 
 export function starter(kind: "overview" | "decision", headings: Headings = {}) {
-  let text = readFileSync(new URL(`./${kind}.md`, import.meta.url), "utf8")
-  if (kind === "decision") {
-    text = text.replace(/^## Evidence$/m, () => `## ${headings.evidence ?? defaults.evidence}`)
-      .replace(/^## Next check$/m, () => `## ${headings.next ?? defaults.next}`)
-  }
-  return text
+  const text = readFileSync(new URL(`./${kind}.md`, import.meta.url), "utf8")
+  if (kind === "overview") return text
+  const names = { ...defaults, ...headings }
+  return text.replace(/^## (Evidence|Next check)$/gm, (_, section) =>
+    `## ${section === defaults.evidence ? names.evidence : names.next}`)
 }
 
 const usage = `Optional decision-note example (run with Bun):

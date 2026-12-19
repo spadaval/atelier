@@ -93,3 +93,19 @@ test("fictional return exercises print/check, overrides and Git preservation thr
   expect(result.stdout.toString()).toContain("=> exit 1")
   expect(result.stdout.toString()).toContain("staged index, HEAD, refs and branch remain intact")
 })
+
+test("a custom heading can reuse the other section's original name", () => {
+  const headings = { evidence: "Next check", next: "Revisit" }
+  const note = starter("decision", headings)
+  expect(note.indexOf("## Next check")).toBeLessThan(note.indexOf("## Revisit"))
+  expect(checkDecision(note, headings)).toEqual([])
+})
+
+test("a padded address cannot conceal missing evidence or malformed routing", () => {
+  const note = (href: string) => `## Evidence\n[Report](<${href}>)\n## Next check\nRepeat the measurement.\n`
+  expect(checkDecision(note("   "))).toEqual([{ line: 1, message: '"Evidence" needs a Markdown citation (inline or reference).' }])
+  for (const href of [" atelier://Kite/log.md", " atelier://kite/log.md", "atelier://kite/log.md "]) {
+    expect(checkDecision(note(href))).toEqual([{ line: 2, message: `Malformed Atelier address: ${href}` }])
+  }
+  expect(checkDecision(note("docs/meter log.md"))).toEqual([])
+})

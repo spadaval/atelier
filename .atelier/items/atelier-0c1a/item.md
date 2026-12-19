@@ -71,11 +71,11 @@ No Library implementation or component descriptor changed.
 Validation passed locally on Bun 1.5.0:
 
 - `bun install --frozen-lockfile` and `bun run typecheck` from `ts/`.
-- `bun test examples/decision-notes/notes.test.ts`: 9 tests passed, including
+- `bun test examples/decision-notes/notes.test.ts`: 11 tests passed, including
   reference forms, code/front-matter exclusion, original diagnostic locations,
   section boundaries, CLI refusals and the fictional return.
 - `bun test packages/core/test/library.test.ts packages/core/test/project-links.test.ts`:
-  30 existing tests passed alongside the initial 8 example tests.
+  30 existing tests passed alongside all 11 example tests.
 - `bun examples/decision-notes/run.ts`, `atelier check` and `git diff --check`.
 
 The fictional return creates a disposable Git project and a new notes folder,
@@ -91,6 +91,12 @@ Limits: this is a syntax/content reminder, not an evidence-quality judgment.
 It does not open citations, validate target existence or headings, read grants,
 execute project code, or interpret notes as work records. Human recall and
 remote readers are untested. Local validation used the host's Bun 1.5.0;
-CI owns the full suites and release builds. No heavy build or delegate ran,
-and the pre-existing untracked `target/` was left untouched. Independent
-review remains for the submitting thread; this branch has not been merged.
+CI runs the full suites and release builds.
+
+The independent review found two errors that reproduced locally. A custom
+evidence heading named "Next check" changed a second time when the next
+heading was also customized. The starter now substitutes both original
+headings in one pass. A citation containing only spaces no longer counts.
+An Atelier address with leading spaces now fails the same parser as an
+ordinary address. Both new tests failed before the fixes. All 41 focused
+tests, the fictional return, typecheck and repository checks passed after.
