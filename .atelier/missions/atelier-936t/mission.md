@@ -65,3 +65,4 @@ change local grants, fetch a linked source or execute project content.
 ## Plan responses
 
 - 1-0r80.1: fixed in 94078abe3af24ca1878bc9f8588b1f07ebb2f680
+- 1-0r80.2: fixed in 94078abe3af24ca1878bc9f8588b1f07ebb2f680
