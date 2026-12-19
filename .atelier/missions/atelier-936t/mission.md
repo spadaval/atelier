@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-936t
 title: Find a decision and its incoming links across explicitly shared Git projects
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
