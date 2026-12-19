@@ -27,18 +27,18 @@ and stays optional.
 
 ## Ready for review
 
-- [ ] Show the suggested layout and provide copyable starter text for a
+- [x] Show the suggested layout and provide copyable starter text for a
       project overview and one decision. Include the decision, evidence,
       rejected option and reason, and next check. Offer a command to
       print the starter without writing to the project. Show safe use
       in a new folder and a project-specific template or heading override.
-- [ ] Offer a separate, opt-in check for a chosen decision file. Flag
+- [x] Offer a separate, opt-in check for a chosen decision file. Flag
       missing evidence, an empty next check and malformed Atelier
       addresses with useful locations. Count real Markdown citations
       including references. Exclude examples in code and front matter.
       Reuse the Library parser. Never read through a link, infer a grant
       or treat a note as a typed work record.
-- [ ] Exercise a fictional return. Start in a new folder, cite a relative
+- [x] Exercise a fictional return. Start in a new folder, cite a relative
       file and a project, find and fix a bad citation, and repeat with a
       project override. Show that unrelated files, the index and branch
       stay intact. Show both the passing and failing commands. Run tests,
@@ -50,3 +50,46 @@ Keep this a small runnable example in the TypeScript component with
 discoverable instructions. No new installed commands, required folders,
 registry, automatic hooks, network calls, reader gates or record changes.
 Existing projects may ignore the example completely.
+
+## Report
+
+Added the optional [decision-note example](../../../ts/examples/decision-notes/README.md),
+linked from `ts/README.md`. It prints an overview or decision to stdout, or a
+caller-selected local template literally. A separate check reads one chosen
+note, requires an evidence citation and next action, and reports malformed
+Atelier citations at their use lines. Existing layouts can override the two
+heading names. The example adds no installed command, registry, hook or
+required check. All code and fixture inputs stay in the TypeScript component.
+
+Library's `markdownCitations` and `parseProjectAddress` supply the citation
+and address rules. CommonMark supplies section boundaries and prose detection;
+the TypeScript development dependencies now name its already-locked parser
+version directly so the example resolves it with Bun's isolated installs.
+No Library implementation or component descriptor changed.
+
+Validation passed locally on Bun 1.5.0:
+
+- `bun install --frozen-lockfile` and `bun run typecheck` from `ts/`.
+- `bun test examples/decision-notes/notes.test.ts`: 9 tests passed, including
+  reference forms, code/front-matter exclusion, original diagnostic locations,
+  section boundaries, CLI refusals and the fictional return.
+- `bun test packages/core/test/library.test.ts packages/core/test/project-links.test.ts`:
+  30 existing tests passed alongside the initial 8 example tests.
+- `bun examples/decision-notes/run.ts`, `atelier check` and `git diff --check`.
+
+The fictional return creates a disposable Git project and a new notes folder,
+cites a relative observation and a fictional project, detects an uppercase key
+in a reference citation at line 12, repairs it, then repeats with a local
+template and `Sources`/`Revisit` headings. It displays both exit 0 and exit 1.
+Every command preserves unrelated file bytes, the staged index despite
+additional unstaged edits, HEAD, refs and branch. Checking also preserves the
+note bytes; no `.atelier/` directory appears. Only the exercise writes files,
+inside its disposable fixture, and removes that fixture at the end.
+
+Limits: this is a syntax/content reminder, not an evidence-quality judgment.
+It does not open citations, validate target existence or headings, read grants,
+execute project code, or interpret notes as work records. Human recall and
+remote readers are untested. Local validation used the host's Bun 1.5.0;
+CI owns the full suites and release builds. No heavy build or delegate ran,
+and the pre-existing untracked `target/` was left untouched. Independent
+review remains for the submitting thread; this branch has not been merged.
