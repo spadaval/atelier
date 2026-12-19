@@ -41,6 +41,7 @@ Reproduced against `ProjectLibrary.backlinks` with a fictional note `---\r\n---\
 
 ## Finding 2: Useful: CRLF documents leave a trailing carriage return in search and backlink excerpts
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: The same CRLF fixture and excerpt checks belong in atelier-e3ps with 1-z5kl.1. A second change would duplicate that work.
 
 In `ts/packages/core/src/library.ts:179` and `ts/packages/core/src/library.ts:203`, `doc.text.split("\n")` leaves `\r` attached to the end of each line in CRLF Markdown files (`BAD_TEXT` permits `\r`, and `project-links.test.ts` explicitly supports CRLF files).
 
