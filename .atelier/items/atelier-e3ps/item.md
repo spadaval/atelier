@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-e3ps
 title: Preserve backlinks and clean excerpts in Markdown with empty front matter or CRLF
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
