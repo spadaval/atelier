@@ -22,6 +22,23 @@ relative link from its source file. Link to a heading for an exact
 section or to the whole document for any incoming section. Do not
 silently turn an ambiguous heading into a file match.
 
+Use one core resolver to normalize a relative Markdown href from a source
+address and its expected commit. Both the core reader and Desk offer
+`follow` with those inputs. Reopen the source at the guard, then read the
+destination in that same project and commit. The client obtains hrefs
+from Markdown, including reference definitions. Accept literal parent
+segments only within the repository. Reject schemes, absolute paths,
+queries, encoded traversal and malformed escapes. A cross-project link
+uses `open` on its own portable address and needs its own grant.
+
+For backlinks compare the canonical project and resolved file. A query
+without a heading includes whole-file references and references to valid
+sections. A query with a heading includes only references to that exact,
+unique section. Count a reference link on its use line, not the line of
+its definition. A mission address and the path of its file are equivalent
+only after validating the mission at this commit. Without that validation
+a path remains ordinary Markdown and an explicit mission link fails.
+
 Keep `@mission` reserved only as a literal first path component.
 An encoded spelling denotes an ordinary filename. Reject a heading
 fragment that cannot be a canonical slug. Both ambiguities came from
@@ -40,7 +57,12 @@ Use a JSON POST for this read so a search phrase, title or private path
 never becomes part of a URL. Same-origin pages and local non-browser
 clients need no CORS. A separate exact `library_origins` list may opt in a
 desktop or development frontend on loopback. Reject null, wildcard and
-unlisted origins. A public integration read would expose documents on
+unlisted origins. Support the same exact HTTP(S) and desktop origin
+spellings as `read_origins`, including `t3code://app` and
+`t3code-dev://app`. An absent Origin gets no CORS headers. Use a tunnel
+for a desktop client that strips Origin. Require an allowed loopback Host
+even if configured hosts include network names. Reject Forwarded and
+X-Forwarded headers on this route. A public integration read would expose documents on
 other listeners. Reusing the public origin list would expand existing
 grants silently.
 

@@ -31,12 +31,14 @@ grant removes the project's files and hits from the next read.
 
 - Repeat the fictional radio exercise on two explicitly shared projects.
   Start with a search phrase instead of a known path. Open the decision at
-  the reported revision, follow the supporting measurement and find a note
-  linking back to the decision. Add a folder without changing configuration.
+  the reported revision and follow the supporting measurement in that
+  project. Find a citation in a note in the second project. Add a folder
+  without changing configuration.
 - Exercise the real loopback Desk with no browser cache or persisted index.
   Withdraw a grant between reads. An unknown key and a withdrawn one must
   give the same denial. No title, text, hit, count or backlink from that
-  source may survive. Refuse ambiguous bindings and disconnected targets
+  source may survive. The remaining project must still give its own hits.
+  Refuse ambiguous bindings and disconnected targets
   without falling back to a checkout. Leave the existing public routes,
   integration origins and program summaries unchanged.
 - Measure the work for one representative fictional repository and report
