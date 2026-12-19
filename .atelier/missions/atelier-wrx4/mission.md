@@ -27,10 +27,12 @@ no setup. A reference grants no access and writes nothing to the target.
 
 ## Success criteria
 
-- Run the CLI against two disposable repositories with the same basename.
-  Record the old failure and the new result for a decision, its heading,
-  its mission and a same-folder relative link. Verify the revision and
-  contents against Git. Open a new folder without changing the mapping.
+- From outside Git, use the CLI to resolve project links to a decision,
+  its heading and its mission in two disposable repositories with the
+  same basename. Compare the old failure with the new result. Verify the
+  revision and contents against Git. Open a file in a new folder without
+  changing the mapping. Separately open the same-folder relative link
+  in a plain reader as a control.
 - In the same trial move a checkout, duplicate a mapping, rename a document,
   disconnect the target and withdraw access after a successful read.
   Show that the wrong checkout never opens and no denied result reveals

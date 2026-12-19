@@ -23,10 +23,12 @@ decision or mission without knowing the machine's layout.
 
 ## Ready for review
 
-- [ ] From a directory outside any Git checkout, a CLI example and automated end-to-end test resolve the two links in the mission trial and check the actual Markdown and mission body. Separately verify the relative control in its folder. New folders need no configuration. Neither tree nor the external source mapping changes on reads.
-- [ ] Tests exercise a moved checkout, identical basenames, duplicate grants, a renamed path, missing and ambiguous headings, revoked access after success and a disconnected source. No denied output reveals private metadata, source text, paths or raw errors.
-- [ ] Tests reject malformed and escaping addresses, symlinks, invalid or mismatched missions and inappropriate blobs. A mission found only on another local branch is missing, even when that branch is checked out. Neither working-tree edits nor executable project files influence committed reads. The mapping cannot come from the link.
-- [ ] Document the supported grammar, how to configure and remove a source, how to repair links and what the result proves. Record the before and after trial, focused test commands and typecheck in the Report.
+- [ ] From outside any Git checkout, a CLI example and an automated test open the document with and without its heading, the mission body and a file in a new folder. Compare the returned commit and content with Git. Check the same-folder control separately. Neither Git tree nor the mapping changes on read.
+- [ ] Return the whole Markdown file and the unique heading line when requested. Test missing and ambiguous headings, front matter and code fences. Refuse mission fragments, invalid or mismatched mission records and a mission found only on another branch, even if checked out.
+- [ ] Exercise a moved checkout, identical basenames, duplicate bindings for one key, a renamed document and a disconnected source. Verify the checkout root. A missing nested checkout cannot resolve through a parent. A duplicate blocks its key without affecting unrelated keys.
+- [ ] After success, withdraw the grant. An origin, execution trust or an opted-in Desk summary must still give the same denial as an unknown key. Withhold target metadata, content, paths and raw errors. The link never supplies the mapping.
+- [ ] Reject malformed or escaping addresses, symlinks, invalid UTF-8, binary content and blobs over 1 MiB. Check size before reading a blob. Working-tree edits and executable project files have no effect.
+- [ ] Document grammar, local binding, revocation, trust limits and the number of source edits to repair a rename. Report the before and after trial, repair count, focused tests and typecheck.
 
 ## Scope
 

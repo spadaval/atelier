@@ -41,3 +41,16 @@ a radio project. The sibling link in the note opened. Installed Atelier
 the right repository. Looking up `kite-q123` by hand gave its title.
 Finding the decision and the success criterion required opening the
 files separately. The target remained clean.
+
+## Limits of the first reader
+
+A Markdown hit returns the whole file and, for a fragment, the line of
+the unique matching heading. Ignore front matter and fenced code. Reject
+fragments on typed missions. Read only the bound branch, so a proposed
+mission on another branch is absent.
+
+Refuse more than one binding for the requested key. An unrelated duplicate
+must not select a different source. Reject nested paths where Git would
+silently find a parent checkout. The operator must maintain the local
+binding if the entire repository is replaced in place. A directory and
+branch alone cannot establish continuity across that replacement.
