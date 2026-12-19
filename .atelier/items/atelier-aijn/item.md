@@ -17,6 +17,39 @@ created_at: 2026-12-19T18:29:15.735Z
 
 ## Goal
 
+A reader who remembers “amber” can find the radio decision, open the
+exact file and find notes that cite it without a folder list or index.
+
 ## Ready for review
 
+- [ ] Provide core operations to list granted keys, open a link with an
+      optional expected commit, search literal text or paths and find
+      backlinks. Return deterministic hits with an openable address,
+      project, commit, path, one-based source line and bounded excerpt.
+      Fail stale opens without returning a different revision.
+- [ ] Use a single snapshot per project per call. Keep all local resolver
+      checks. Test grant removal during and between requests. Unknown and
+      withdrawn keys are indistinguishable. No denied source contributes
+      names, counts, coverage, excerpts or hits. Verify the backlink target
+      as well as every incoming source. Never enrich a citation with data
+      from a source the reader cannot open.
+- [ ] Bound decoded paths, tree output, individual and total bytes, files,
+      projects, queries, results and excerpt length. Batch Git reads with
+      no network, extensions or checkout fallback. Report incomplete
+      coverage for limits or unavailable authorized sources. Keep other
+      keys usable if one is offline or ambiguous. Test symlinks, submodules,
+      invalid text, dirty trees, inherited Git overrides and a moved branch.
+- [ ] Parse actual Markdown inline and reference links, including relative
+      paths, percent escapes, headings and explicit mission links. Exclude
+      code examples and images. Test a whole-document query, an exact
+      heading query, duplicate headings, malformed escapes, traversal,
+      same basenames and the two spellings raised in 1-qgmm.2.
+- [ ] Provide a fictional reproducible exercise, including a new folder
+      and a measurement link. Record hit accuracy, scan limits, time and
+      process cost on at least 1,200 Markdown files totalling 6 MiB. Run
+      existing link and CLI tests, new focused tests and Bun typecheck.
+
 ## Scope
+
+Core reader, tests, examples and documentation. No separate command
+language, server, live data, persisted index or new record family.

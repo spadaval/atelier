@@ -18,6 +18,36 @@ created_at: 2026-12-19T18:29:22.146Z
 
 ## Goal
 
+A local Library can find and open cited decisions without publishing
+a project or giving existing public API clients any new document access.
+
 ## Ready for review
 
+- [ ] Add optional operator-only `library_sources` and exact
+      `library_origins` settings. No source file means no route. Reject
+      wildcard and opaque origins. Test that public roots, program sources,
+      trust and `read_origins` alone grant nothing.
+- [ ] Support strict bounded JSON POST requests at `/api/library` for
+      sources, open, search and backlinks. No URL query or caller-supplied
+      root, binding file or revision selector. Allow only an expected
+      commit guard. Include typed request and response contracts, limits,
+      sanitized errors and `Cache-Control: no-store` even on refusals.
+- [ ] Require an actual loopback listener and accepted Host. Verify
+      absent Origin for local tools, exact same origin, allowed cross-origin
+      preflight and POST, an unlisted or null origin, conflicting forwarded
+      headers, oversized and malformed requests, other methods and a
+      network listener. Keep the existing integration routes unchanged.
+- [ ] Run a real server test on fictional projects. Search for amber,
+      open the result, follow a relative measurement link and find the
+      referring note. Move a branch and reject a stale open. Remove grants,
+      repeat every operation and compare with unknown keys. No old count,
+      snippet, path or title may survive. Document setup, operating trust,
+      revocation, the trial and what a client must discard.
+- [ ] Run focused Desk, config, program and core reader tests, typecheck
+      and Atelier checks. Keep the standalone Desk working without opt-in.
+
 ## Scope
+
+Desk service, contract, tests, example and operating documentation.
+No public integration expansion, browser implementation, push service,
+live configuration, remote access or client-side cache.
