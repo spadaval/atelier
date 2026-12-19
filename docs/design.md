@@ -1249,6 +1249,32 @@ The [CLI reference](../ts/README.md#portable-project-links) defines the
 grammar and heading subset. A rename requires one source edit per incoming
 link; automatic tracking and stable document IDs are left out.
 
+### On-demand Library search and incoming links
+
+Core's `ProjectLibrary` (atelier-aijn) reuses the portable reader's source
+checks through `project-source.ts`. Each call reads the external grants,
+pins one commit per project, and checks bindings and pinned branches again
+before releasing any answer. Binding changes refuse the entire answer so a
+withdrawn source cannot consume a surviving source's budget or leave counts
+behind. Subsequent calls start from the current grants with no index.
+An already offline or ambiguous source marks scan coverage incomplete.
+
+Scans bound streamed Git output, document and total bytes, files, projects,
+queries, hits and excerpts. One `ls-tree` and one `cat-file --batch` read each
+project's immutable objects without consulting checkout files or running
+project code. CommonMark parsing (`mdast-util-from-markdown`) supplies actual
+inline and reference links and citation lines rather than counting examples
+in code. Matching uses canonical project and file identity, verifies mission
+citations at the target revision, and refuses duplicate heading matches.
+Only the literal leading `@mission` spelling is typed; encoded `@mission`
+denotes an ordinary path, and noncanonical heading fragments fail parsing.
+
+The core contract includes a guarded relative `follow`, so clients need not
+copy the path grammar. It deliberately adds no server or CLI search syntax.
+The [Library reference](../ts/README.md#core-library-reads) records exact
+matching rules, limits, revocation behavior and the reproducible two-project,
+6 MiB trial. The loopback Desk transport belongs to atelier-4ik1.
+
 ## Merge
 
 `merge` runs in the checkout on the branch it merges, of any of the three
