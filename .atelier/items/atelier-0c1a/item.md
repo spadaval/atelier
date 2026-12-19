@@ -18,6 +18,34 @@ created_at: 2026-12-19T21:16:35.999Z
 
 ## Goal
 
+Someone returning to a decision needs its evidence and the next useful
+action. Today Library can follow a link but a writer starting in a new
+folder has no small example or check for leaving those clues. Give a
+project a plain Markdown starting point that works in an existing layout
+and stays optional.
+
 ## Ready for review
 
+- [ ] Show the suggested layout and provide copyable starter text for a
+      project overview and one decision. Include the decision, evidence,
+      rejected option and reason, and next check. Offer a command to
+      print the starter without writing to the project. Show safe use
+      in a new folder and a project-specific template or heading override.
+- [ ] Offer a separate, opt-in check for a chosen decision file. Flag
+      missing evidence, an empty next check and malformed Atelier
+      addresses with useful locations. Count real Markdown citations
+      including references. Exclude examples in code and front matter.
+      Reuse the Library parser. Never read through a link, infer a grant
+      or treat a note as a typed work record.
+- [ ] Exercise a fictional return. Start in a new folder, cite a relative
+      file and a project, find and fix a bad citation, and repeat with a
+      project override. Show that unrelated files, the index and branch
+      stay intact. Show both the passing and failing commands. Run tests,
+      typecheck and repository checks.
+
 ## Scope
+
+Keep this a small runnable example in the TypeScript component with
+discoverable instructions. No new installed commands, required folders,
+registry, automatic hooks, network calls, reader gates or record changes.
+Existing projects may ignore the example completely.
