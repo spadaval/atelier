@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-aijn
 title: Search bounded Git Markdown and find exact incoming links with source lines
-status: open
+status: building
 mission: atelier-936t
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3Acaa2f589-2bdb-40ca-b06b-ea3374dc0160
 ready: null
 trivial: null
 caused_by: null
