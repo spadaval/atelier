@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-e3ps
 title: Preserve backlinks and clean excerpts in Markdown with empty front matter or CRLF
-status: open
+status: approved
 mission: null
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready: null
 trivial: null
 caused_by: null
@@ -38,15 +39,31 @@ a trailing carriage return. This covers the related finding 1-z5kl.2.
 
 ## Ready for review
 
-- [ ] Demonstrate the missing link on committed Markdown with an empty
+- [x] Demonstrate the missing link on committed Markdown with an empty
       header and a later rule. Check LF, CRLF, both closing markers,
       leading BOM and a link inside nonempty front matter.
-- [ ] Verify backlink and search line numbers and exact excerpts, and
+- [x] Verify backlink and search line numbers and exact excerpts, and
       preserve the original bytes when opening the result.
-- [ ] Run core, link and Desk Library tests, the real Desk trial,
+- [x] Run core, link and Desk Library tests, the real Desk trial,
       typecheck and repository checks.
 
 ## Scope
 
 Keep node-based link discovery and the authorization boundary. No API,
 configuration, desktop or live service changes.
+
+
+## Report
+
+The empty header consumed both newlines before looking for its end.
+The next rule then hid the first citation. The parser now checks the
+opening line ending without consuming it. Search and backlinks split
+on LF or CRLF for excerpts and keep the committed text for open.
+
+Both new checks failed before the fix. With it, 96 Bun tests passed
+(1,230 assertions) across the core reader, CLI open and dogfood, Desk
+contract, config, programs and Library suites. The TypeScript check
+in ts, atelier check and git diff --check passed. Both Library
+examples passed. The loopback trial made 50 requests, counted four
+whole-document and two exact-heading backlinks, and withdrew each
+project separately. No source or service configuration changed.

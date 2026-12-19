@@ -32,6 +32,26 @@ function hits(result: LibraryScanResult) {
   return result.hits
 }
 
+test("an empty YAML header ends before the first citation and later rules", () => {
+  for (const eol of ["\n", "\r\n"]) for (const close of ["---", "..."]) {
+    const note = ["\uFEFF---", close, "[First](read.md)", "", "---", "[Last](end.md)"].join(eol)
+    expect(markdownCitations(note)).toEqual([{ href: "read.md", line: 3 }, { href: "end.md", line: 6 }])
+  }
+  expect(markdownCitations('---\r\nlabel: "[Hidden](omit.md)"\r\n...\r\n[Read](read.md)')).toEqual([{ href: "read.md", line: 4 }])
+})
+
+test("a CRLF note keeps its original bytes but neither kind of excerpt includes a line ending", async () => {
+  const { f, lib } = setup()
+  const citation = `[Ledger entry](${doc}#dusk)`
+  const text = ["---", "---", citation, "", "---", ""].join("\r\n")
+  f.write(f.notes, "Ledger.md", text)
+  const commit = f.commit(f.notes)
+  const entry = { address: "atelier://notes/Ledger.md", project: "notes", path: "Ledger.md", commit, line: 3, excerpt: citation }
+  expect(await lib.open(entry.address, commit)).toMatchObject({ ok: true, text })
+  expect(hits(await lib.search("Ledger entry"))).toEqual([entry])
+  expect(hits(await lib.backlinks(doc + "#dusk")).filter((hit) => hit.path === entry.path)).toEqual([entry])
+})
+
 test("search, guarded open and relative follow discover committed evidence and new folders", async () => {
   const { f, lib } = setup()
   expect(await lib.sources()).toEqual({ ok: true, keys: ["kite", "notes"], incomplete: false })
