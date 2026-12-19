@@ -61,12 +61,15 @@ import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsag
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
 import { isHook, runHook } from "./hooks.ts"
 import { EVAL_COMMANDS, EVAL_DETAIL_HELP, EVAL_HELP, EvalUsageError, runEval } from "./eval.ts"
+import { OPEN_HELP, openProjectLink } from "./open.ts"
 
 const HELP = `atelier: Atelier's work from Git, and the commands that change it.
 
 Reading (writes nothing):
   status                         what the caller holds and does next, and the backlog
   show <ID>                      one item or mission, with where it was read from
+  open <ADDRESS> --sources FILE [--json]
+                                 a portable Markdown or mission link at an explicitly granted local revision
   list [--done] [--startable] [--blocked] [--needs-human] [--mine] [--proposed] [--mission M] [--label L]
                                  every open (or finished) item by mission; each flag given narrows it
   list --deferred | --disputed [--mission M]
@@ -152,7 +155,7 @@ item's branch and opens its pull request; merge pushes the branch it merges.`
 export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
-const READS = ["status", "show", "list", "check", "gate", "authorize", "log", "patterns", "affected"]
+const READS = ["status", "show", "open", "list", "check", "gate", "authorize", "log", "patterns", "affected"]
 const DELIVERY = ["merge", "publish", "setup", "prune"]
 /** Every command `atelier` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY, ...EVAL_COMMANDS]
@@ -180,11 +183,12 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
   return Effect.gen(function* () {
     // The Rust tool's `new --mission` takes no value, so it is caught before the parse.
     if (argv[0] === "new" && argv.some((a) => a === "--mission" || a.startsWith("--mission="))) return yield* Effect.fail(notHere("new --mission", 'a mission is made on its own branch by `atelier plan "<title>"`'))
-    const { values, positionals } = yield* Effect.try({
+    const { values, positionals, tokens } = yield* Effect.try({
       try: () =>
         parseArgs({
           args: normalize(argv),
           allowPositionals: true,
+          tokens: true,
           options: {
             repo: { type: "string", default: "." },
             at: { type: "string" },
@@ -236,10 +240,12 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             hook: { type: "string" },
             file: { type: "string", short: "f" },
             actor: { type: "string" },
+            sources: { type: "string" },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
     })
+    if ((values.help && positionals[0] === "open") || (positionals[0] === "help" && positionals[1] === "open")) return { out: OPEN_HELP, code: 0 }
     if ((values.help && positionals[0] === "eval") || (positionals[0] === "help" && positionals[1] === "eval")) {
       return { out: EVAL_DETAIL_HELP, code: 0 }
     }
@@ -261,6 +267,11 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       return yield* Effect.fail(new UsageError(HELP))
     }
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
+    if (command === "open") {
+      if (args.length !== 1 || tokens.some((t) => t.kind === "option" && !["sources", "json"].includes(t.name))) return yield* Effect.fail(new UsageError(OPEN_HELP))
+      return yield* Effect.promise(() => openProjectLink(args[0]!, values.sources, values.json))
+    }
+    if (values.sources !== undefined) return yield* Effect.fail(new UsageError("`--sources` applies only to `atelier open`"))
     if (command === "eval") {
       return yield* runEval(args, values, env, print).pipe(
         Effect.mapError((e) => (e instanceof EvalUsageError ? new UsageError(e.message) : e)),

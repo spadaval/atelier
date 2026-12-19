@@ -1227,6 +1227,28 @@ reads a commit. A commit made there is on no branch.
   to find the directory, the caller or a skip's reason, which its caller
   gives it.
 
+### Portable project link reads
+
+The Bun build's `atelier open` uses core's reusable `resolveProjectLink`
+(atelier-8ic9). A destination carries a project key and a Markdown path or
+mission ID. The caller supplies an external local JSON binding of key to
+canonical checkout root, explicit local branch and document-read grant.
+The resolver reloads it for every call. It never discovers sources or
+derives permission from origin identity, execution trust or Desk summaries.
+Duplicate bindings fail for that key alone. An unknown or revoked key
+returns the same fixed denial, without target metadata or raw errors.
+
+The selected root must be a checkout root, so a vanished nested checkout
+cannot resolve through its parent. The resolver fixes the branch to one
+commit, checks tree mode and size before reading a regular blob of at most
+1 MiB, then decodes strict UTF-8. No replacement objects, lazy fetch,
+textconv, working-tree fallback or project execution participates. A
+Markdown hit carries its whole text and optionally the unique ATX heading
+line; a mission must parse as a matching v3 mission at that same revision.
+The [CLI reference](../ts/README.md#portable-project-links) defines the
+grammar and heading subset. A rename requires one source edit per incoming
+link; automatic tracking and stable document IDs are left out.
+
 ## Merge
 
 `merge` runs in the checkout on the branch it merges, of any of the three
