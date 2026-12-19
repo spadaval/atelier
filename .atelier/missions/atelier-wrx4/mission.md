@@ -14,12 +14,45 @@ created_at: 2026-12-19T17:24:26.533Z
 
 ## Why
 
+On 19 December 2026 the owner asked Atelier to handle links and routing
+between projects while keeping Markdown usable without registering each
+folder. Today a reader has to find the checkout, decode the path and look
+up the mission separately. A wrong guess can open a different project.
+
 ## Outcome
+
+A reader can follow a project link to a Markdown heading or a mission at
+one authorized local Git revision and see the source. A new folder needs
+no setup. A reference grants no access and writes nothing to the target.
 
 ## Success criteria
 
+- Run the CLI against two disposable repositories with the same basename.
+  Record the old failure and the new result for a decision, its heading,
+  its mission and a same-folder relative link. Verify the revision and
+  contents against Git. Open a new folder without changing the mapping.
+- In the same trial move a checkout, duplicate a mapping, rename a document,
+  disconnect the target and withdraw access after a successful read.
+  Show that the wrong checkout never opens and no denied result reveals
+  target metadata or contents. Check both Git trees for unintended writes.
+- Run the focused Bun tests and typecheck in `ts`. Include a reproducible
+  example and the cost of repairing a broken link. This proves local reads.
+  Remote access, client rendering and long-term human recall remain untested.
+
 ## Scope
 
+The enabler is a two-repository fixture with fictional records. Delivery is
+one read-only path from a Markdown destination through an explicit local
+source selection to Git and back to the CLI. Keep it reusable by other
+readers. Leave search, backlinks, templates, editing, hosted APIs and
+automatic rename tracking for separate work.
+
 ## Authority
+
+The lead may choose reversible syntax, an opt-in local mapping and bounded
+read behavior. The owner retains product direction, new access grants,
+credentials, spend, deployment and any destructive changes. Use synthetic
+fixtures. Do not scan machines, fetch missing content, run project code,
+publish notes or expand Desk's grants.
 
 ## Result
