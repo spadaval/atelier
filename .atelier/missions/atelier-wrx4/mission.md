@@ -59,6 +59,29 @@ publish notes or expand Desk's grants.
 
 ## Result
 
+From outside either fictional checkout, `atelier open` read a Markdown
+heading and a mission at the bound commit. The two manual lookups needed
+by `show` disappeared. The [trial](../../../ts/examples/project-links/run.ts)
+and an independent check of c8d6b048 passed with two checkouts of the same
+name. A new folder cost no setup, a moved checkout cost one local binding
+edit and a document rename required editing each incoming path.
+
+A duplicate binding failed only for that key. An offline source reported
+unavailable. Revocation returned exactly the denial for an unknown project.
+Neither Git tree changed. The same-folder link still opened in an editor.
+
+One review round on atelier-8ic9 took 7 minutes 39 seconds from submission
+to the conditional verdict. The fixture now resolves its temporary root,
+also on hosts with symlinked temporary directories. All 47 focused tests,
+typecheck and 18 tests under a symlinked temporary directory passed after
+the fix. There were no later blocking findings.
+
+This covers local committed Markdown and missions only. A different
+repository at the same authorized path and branch is outside this check.
+See 1-qgmm.2 for remaining spelling and reserved path questions. Search,
+backlinks, client rendering, remote access and human recall need their own
+evidence.
+
 ## Plan responses
 
 - 1-0e9f.1: fixed in 600e74d44a7c77b7f2e4953a37716e8c249d8247
