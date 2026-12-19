@@ -92,3 +92,7 @@ grammar, independent document grants, revocation, heading subset, bounded
 Git reads and repair cost. Remote access, client rendering, long-term
 recall and repository replacement continuity remain outside this result.
 The operator must update a binding when replacing its repository in place.
+
+### Responses
+
+- 1-qgmm.1: fixed in da39d2e6437295370ea6adb8b6eb14acf260162b
