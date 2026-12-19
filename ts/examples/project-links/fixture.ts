@@ -1,6 +1,6 @@
 // Fictional repositories only. Shared by the reproducible CLI trial and its
 // focused tests; nothing reads the operator's source bindings or projects.
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -34,7 +34,8 @@ export interface LinkSource {
 }
 
 export class LinkFixture {
-  readonly dir = mkdtempSync(join(tmpdir(), "atelier-project-links-"))
+  // macOS and some Linux hosts expose the temporary directory through an alias.
+  readonly dir = realpathSync(mkdtempSync(join(tmpdir(), "atelier-project-links-")))
   readonly notes = join(this.dir, "notes/project")
   readonly radio = join(this.dir, "radio/project")
   readonly outside = join(this.dir, "reader")
