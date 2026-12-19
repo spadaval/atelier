@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8ic9
 title: Resolve one Markdown or mission link at an authorized Git revision
-status: open
+status: building
 mission: atelier-wrx4
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0c1a14ee-4197-440e-961f-2908651ad747%3Adelegate-task%3Ab1b462dc-1fcf-4d71-b041-faddaba514e0
 ready: null
 trivial: null
 caused_by: null
