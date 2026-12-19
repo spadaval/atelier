@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-aijn
 title: Search bounded Git Markdown and find exact incoming links with source lines
-status: in_review
+status: approved
 mission: atelier-936t
 labels: []
 priority: medium
