@@ -86,6 +86,101 @@ bun run build            # dist/atelier and dist/atelier-desk, standalone execut
 bun packages/cli/src/main.ts status --repo ..
 ```
 
+## Portable project links
+
+`atelier open` follows a Markdown destination from any working directory,
+including outside Git. The link names a project, never a machine or a grant:
+
+```markdown
+[Radio decision](atelier://kite/docs/Power%20plan.md#dusk)
+[Radio mission](atelier://kite/@mission/kite-q123)
+```
+
+Use ordinary relative links such as `[Sibling](Decision.md)` within a
+checkout. No folder registration or target-file annotation is required.
+
+The reader explicitly supplies a local JSON binding file with `--sources`.
+Keep it outside every named source checkout. For fictional checkouts:
+
+```json
+{
+  "version": 1,
+  "sources": [
+    { "key": "kite", "root": "/canonical/radio/project", "branch": "main", "read": true },
+    { "key": "notes", "root": "/canonical/notes/project", "branch": "main", "read": true }
+  ]
+}
+```
+
+```sh
+atelier open 'atelier://kite/docs/Power%20plan.md#dusk' --sources /reader/sources.json
+atelier open 'atelier://kite/@mission/kite-q123' --sources /reader/sources.json --json
+atelier open --help
+```
+
+Keys are lowercase ASCII letters, digits and hyphens, starting with a
+letter or digit, at most 63 characters. Paths are case-sensitive,
+repository-relative and end in `.md`. Encode UTF-8 per path segment; raw
+segments allow URI unreserved characters (`A-Z a-z 0-9 _ . ~ -`). Empty or
+dot segments, encoded separators, backslashes, controls, double encoding,
+queries and revision selectors fail. A mission destination is exactly
+`@mission/<id>` with a lowercase hyphen-separated tracker ID, and has no
+fragment. Its v3 mission schema and ID must match the directory. No other
+branch is searched, even when checked out.
+
+A Markdown hit returns the **whole source file**, project key, exact commit
+and repository-relative path. A fragment adds the one-based line of its
+unique ATX heading (`#` through `######`, indented at most three spaces).
+Headings inside leading YAML front matter or backtick/tilde fences are
+ignored. Slugs lowercase Unicode letters, retain letters, numbers,
+underscores and hyphens, remove punctuation and replace whitespace with
+hyphens: `## Dusk!` becomes `#dusk`. No duplicate-number suffixes are guessed;
+two matches fail. Setext and HTML headings and inline markup interpretation
+are outside this subset. Missing headings fail separately from ambiguous
+ones. Mission hits return the complete record including its body.
+
+Each read reloads the bindings. Remove an entry or set `read` to `false`
+to revoke it. Unknown and ungranted keys have the same text and JSON
+denial, with no target metadata, path, content or raw error. A duplicate
+binding blocks that key, leaving unrelated keys usable. The link cannot
+supply another mapping or choose a ref. No binding file is discovered,
+and an origin, extension execution trust or an opted-in Desk program
+summary gives no document permission. This command changes no Desk grant.
+
+The root must be the canonical checkout root, including for linked Git
+worktrees; a symlink root or a missing nested checkout cannot fall through
+to its parent. The named local branch is resolved to one commit, then Git
+reads only a regular blob with strict UTF-8, no binary controls and at most
+1 MiB. Its size is checked before reading contents. Symlinks fail.
+Working-tree edits and executable project files have no effect. Reads do
+not fetch, run project code, stage, write or update bindings. An authorized
+but disconnected source reports `source_unavailable`, distinct from a
+broken destination (`not_found`); failures never include raw paths or Git
+errors. Exit codes are 0 for a hit, 1 for refusal, and 2 for CLI usage.
+
+Moving a checkout costs one local `root` edit, with zero incoming link edits.
+Renaming a document breaks each incoming path: repair **N destinations for
+N incoming links**, with zero binding edits. This reader does not track
+renames, infer access, search other clones or establish identity if an
+operator replaces a repository in place. The operator maintains that
+binding. Remote access, client rendering and long-term recall are untested.
+
+Run the isolated before/after trial from `ts/`:
+
+```sh
+bun examples/project-links/run.ts
+bun test packages/core/test/project-links.test.ts packages/cli/test/open.test.ts
+```
+
+It creates two fictional repositories both named `project`. Every CLI
+process starts in a third directory outside Git. `show` refuses the full
+addresses before `open` returns the exact Git text and heading line. The
+trial checks the same-folder control separately, then a new folder, move,
+duplicate binding, rename, disconnection and revocation after success.
+It compares both Git states and the binding bytes around reads, and deletes
+only its disposable fixture at the end. The rename takes one incoming
+destination edit in this fixture. No real source binding is read or changed.
+
 ## Build, install and release
 
 `bun run build` runs `scripts/build.ts`, which compiles `atelier` (from

@@ -346,6 +346,14 @@ and removes eligible ones only when explicitly applied.
 
 ### Anyone
 
+The Bun CLI also opens portable project links with `open <ADDRESS>
+--sources FILE [--json]` (atelier-8ic9). From outside Git, read the whole
+Markdown file, its unique heading line or a mission body at an explicitly
+granted local revision. No folder registration is needed. The binding
+grants document access separately from execution trust and Desk summary
+access. See [Portable project links](../ts/README.md#portable-project-links)
+for the grammar, revocation and rename repair cost.
+
 | Command | Behaviour |
 | --- | --- |
 | `status` | Who this thread is, what it holds, what each thing needs, and the next command, with what waits on this thread before anything that does not and the backlog last. Away from an item's branch: where the plan a records branch changes stands in review; what it holds, with the way to the first, in the base's checkout the checkout that has the item's branch or the `git worktree add` that makes one, elsewhere `start <id>`; what the checkout has not committed or pushed, and a detached HEAD's commits that no branch holds. For a mission's lead, next, what waits on it: each finding not built, each item at the round cap, and the handoff for each item that can start now. Then each mission it leads: one line of review pace, with rounds per item, the time a round took and what rounds after the first found, then one line for each item not done, with its status, its blocker or how many, and no holder's thread ID or Ready for review lines, which `show <item>` gives and `status` names. Last, the backlog, without the items of the missions it leads: of the open items `start` would accept now, the 10 most urgent by priority and then ID, or 3 when the thread holds an item or leads a mission, and how many more `list --startable` lists, with none named as the next command, since the thread's task says which to start; one line counting the other open items by what stops them; the items other threads hold; the missions in progress it does not lead; what waits on the human, which is not listed as able to start; and, from 20 eligible branches or 10 eligible worktrees, one line with the counts and the command to inspect them, `atelier prune`. |
