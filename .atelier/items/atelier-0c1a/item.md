@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-0c1a
 title: Start a plain decision note and check its citations without registering a folder
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
