@@ -71,7 +71,8 @@ interface Citation { href: string; line: number }
 /** CommonMark link nodes supply use-site positions. Images, definitions,
  * HTML, code and leading YAML are not citations. */
 export function markdownCitations(text: string): Citation[] {
-  const markdown = text.replace(/^\uFEFF?---[^\S\n]*\r?\n[\s\S]*?\n(?:---|\.\.\.)[^\S\n]*(?:\n|$)/, (front) => front.replace(/[^\n]/g, " "))
+  // Leave the opening newline for the closing marker on an empty header.
+  const markdown = text.replace(/^\uFEFF?---[ \t]*(?=\r?\n)[\s\S]*?\n(?:---|\.\.\.)[ \t]*\r?(?:\n|$)/, (front) => front.replace(/[^\n]/g, " "))
   const tree = fromMarkdown(markdown)
   const definitions = new Map<string, string>()
   const links: Citation[] = []
@@ -176,7 +177,7 @@ export class ProjectLibrary {
       const scan = await this.scan(read)
       const hits: LibraryHit[] = []
       for (const doc of scan.documents) {
-        const lines = doc.text.split("\n")
+        const lines = doc.text.split(/\r?\n/)
         let matched = false
         if (mode !== "path") for (let i = 0; i < lines.length; i++) {
           const at = lines[i]!.indexOf(query)
@@ -200,7 +201,7 @@ export class ProjectLibrary {
       const scan = await this.scan(read)
       const hits: LibraryHit[] = []
       for (const doc of scan.documents) {
-        const lines = doc.text.split("\n")
+        const lines = doc.text.split(/\r?\n/)
         const matched = new Set<number>()
         for (const citation of markdownCitations(doc.text)) {
           const portable = citation.href.startsWith("atelier://") ? citation.href : relativeProjectAddress({ project: doc.project, path: doc.path }, citation.href)
