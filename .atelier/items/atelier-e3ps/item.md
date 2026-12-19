@@ -1,0 +1,37 @@
+---
+schema: atelier.item
+schema_version: 3
+id: atelier-e3ps
+title: Preserve backlinks and clean excerpts in Markdown with empty front matter or CRLF
+status: open
+mission: null
+labels: []
+priority: medium
+blocked_by: []
+implementers: []
+ready: null
+trivial: null
+caused_by: null
+created_at: 2026-12-19T19:59:49.044Z
+---
+
+## Goal
+
+Taken from deferred finding atelier-aijn/1-z5kl.1, in .atelier/items/atelier-aijn/reviews/1-z5kl.md:
+
+> Finding 1: Useful: Empty YAML front matter in markdownCitations swallows links up to the next thematic break
+> Recommendation: defer
+>
+> In `ts/packages/core/src/library.ts:74`:
+>
+> ```ts
+> const markdown = text.replace(/^\uFEFF?---[^\S\n]*\r?\n[\s\S]*?\n(?:---|\.\.\.)[^\S\n]*(?:\n|$)/, (front) => front.replace(/[^\n]/g, " "))
+> ```
+>
+> Because `[\s\S]*?\n` requires a second newline after the opening `---\n`, an empty YAML front matter block (`---\n---\n`, or CRLF `---\r\n---\r\n`) does not close on line 2. If the document later contains any `---` thematic break, the regex matches from line 1 through that divider and blanks every line in between, silently dropping valid incoming citations with `incomplete: false`.
+>
+> Reproduced against `ProjectLibrary.backlinks` with a fictional note `---\r\n---\r\n[Link](atelier://kite/docs/Crlf.md)\r\n\r\n---\r\nEnd\r\n`: `backlinks` returned `[]` (while `headingLines` in `ts/packages/core/src/project-links.ts:61-65` correctly closes empty front matter on line 2 and finds headings on line 3). Making the body group optional (`(?:[\s\S]*?\n)?`) aligns `markdownCitations` with `headingLines`.
+
+## Ready for review
+
+## Scope

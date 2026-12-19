@@ -27,6 +27,7 @@ The value clearly justifies the complexity and risk, and the change stays tightl
 
 ## Finding 1: Useful: Empty YAML front matter in markdownCitations swallows links up to the next thematic break
 Recommendation: defer
+Taken: atelier-e3ps by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 
 In `ts/packages/core/src/library.ts:74`:
 
