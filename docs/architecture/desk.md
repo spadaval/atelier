@@ -616,6 +616,7 @@ identity never appears in a path: it can hold `/`, `:` and `%`, as
 | `GET /api/checks?repo=<repo>&pr=<number>` | Mission control | CI on a pull request |
 | `GET /api/programs` | Local integration | Configured program repository names |
 | `GET /api/programs?repo=<repo>` | Local integration | One project's published program summaries and related inquiries |
+| `POST /api/library` | Opted-in loopback only | Explicitly granted Markdown discovery, open, follow and incoming citations |
 | `GET /api/roadmap?repo=<repo>` | The project home | The open items in no mission |
 | `GET /api/proposed` | Proposed | Proposed plans and record changes on branches, in every repository |
 | `GET /api/motion` | In motion | Started items and missions in progress, with their threads |
@@ -1055,6 +1056,152 @@ settings serve ordinary Desk routes on every listener.
   and records outside the read limits of 512 files, 128 KiB per file and
   4 MiB total. Valid results remain available. An enabled, complete empty
   list means no standard programs were published at that commit.
+
+### Local Library reads
+
+The TypeScript Desk can serve a Library without adding its projects to the
+public repository index. `library_sources` is an operator-owned JSON file,
+separate from the Desk configuration and outside every source checkout.
+`repos`, `roots`, `program_repos`, project trust, `embed_origins` and
+`read_origins` confer no Library access. Without `library_sources` there is
+no Library route. A configuration with only `caller` and `library_sources`
+is valid; its ordinary `/api/repos` index is empty.
+
+This fictional configuration illustrates setup; it does not activate a
+reader. Put these top-level settings above any TOML tables:
+
+```toml
+caller = "fictional-reader"
+listen = ["127.0.0.1:3780"]
+hosts = ["localhost", "127.0.0.1", "[::1]"]
+library_sources = "reader/sources.json"
+# Optional, independent of read_origins. Exact origins only:
+library_origins = ["t3code://app", "t3code-dev://app", "http://localhost:5173"]
+```
+
+The binding file path resolves relative to the Desk configuration, with
+`~/` supported. Its contents grant access one project at a time:
+
+```json
+{
+  "version": 1,
+  "sources": [
+    { "key": "kite", "root": "/fictional/radio/project", "branch": "main", "read": true },
+    { "key": "notes", "root": "/fictional/notes/project", "branch": "main", "read": true }
+  ]
+}
+```
+
+Each root must be a real, canonical checkout root. Each branch names an
+explicit local `refs/heads/` branch. Duplicate bindings are ambiguous;
+missing checkouts and branches refuse, with no fallback. The reader never
+fetches, switches branches, reads dirty files, executes `atelier.ts`, or
+loads project extensions. It reads regular UTF-8 Markdown blobs at the
+selected commit. New folders need no registration. Typed mission addresses
+retain the portable reader's mission ID checks. See the [core reference](../../ts/README.md#core-library-reads)
+for address, heading and Markdown citation semantics.
+
+`POST /api/library` accepts these exact JSON shapes. Optional fields carry
+`?` below; no additional fields are accepted:
+
+| Operation | Request fields | Success |
+| --- | --- | --- |
+| `sources` | `operation` | `ok`, granted `keys[]`, `incomplete` |
+| `open` | `operation`, `address`, `expectedCommit?` | `ok`, `kind`, `project`, `commit`, `path`, `line?`, full `text` |
+| `follow` | `operation`, source `address`, source `expectedCommit`, raw relative `href` | Same document result, using the same pinned project revision |
+| `search` | `operation`, literal `query`, `mode?` (`text`, `path`, `both`; default `both`) | `ok`, `hits[]`, `coverage[]`, `incomplete` |
+| `backlinks` | `operation`, target `address` | Same scan result; a fragment requires the exact heading |
+
+For example, send `{"operation":"search","query":"amber"}` as
+`Content-Type: application/json`. Open a returned hit with
+`{"operation":"open","address":"atelier://kite/docs/Power%20plan.md","expectedCommit":"<hit.commit>"}`.
+Then follow its measurement with
+`{"operation":"follow","address":"atelier://kite/docs/Power%20plan.md","expectedCommit":"<opened.commit>","href":"../measurements/Cell%20test.md#result"}`.
+The commit is a 40- or 64-digit lowercase object ID guard, never a requested
+revision. Callers cannot select a root, binding file, branch or revision.
+URL queries, including an empty `?`, are refused. The [client contracts](../../desk/src/api/Library.ts)
+define requests, documents, sources, scans and failures without importing
+server code.
+
+Every hit includes its portable address, project, commit, path, one-based
+line and excerpt. Coverage lists only authorized project keys, their
+commit when available, scanned file and byte counts, and incompleteness
+reasons. `incomplete: true` is a partial scan, never a complete absence of
+matches. The inherited core caps are 16 projects, a 2 MiB tree listing per
+project, 1 MiB per file, 16 MiB total scanned content, 5,000 files, 200 hits,
+300 characters per excerpt, 256 UTF-8 query bytes and 4,096 decoded path
+bytes. JSON bodies are capped at 32 KiB while streaming, including when no
+Content-Length is supplied; invalid UTF-8, malformed JSON and unknown or
+wrongly typed fields refuse. A body media type other than JSON is 415,
+malformed JSON is 400, invalid request shape is 422 and overflow is 413.
+Other methods are 405 (`Allow: POST,OPTIONS`). Domain results and refusals
+are HTTP 200 with `ok: true` or `{ok:false,kind,message}`. Transport failures
+use `{error}` and a 4xx/5xx status. Errors contain no source paths or raw
+exceptions. Every Library response, including a refusal, is `no-store`.
+
+The route requires an actual listener bound to `127.0.0.1` or `::1`, plus
+a configured Host of `localhost`, `127.0.0.1` or `[::1]`. A wildcard or
+network listener gets 404 even when the request comes over loopback with
+a local Host. Invalid or unconfigured Hosts get 403. All `Forwarded` and
+`X-Forwarded-*` headers refuse. The listener supplies its bound identity;
+HTTP headers cannot change it. Do not expose this listener through a proxy
+or tunnel. This is local operating trust: any local process that can reach
+it can use the grants with no Origin. It is not per-user authentication,
+and the caller name is not an access credential.
+
+An absent Origin never receives CORS headers or desktop-origin fallback.
+An exact same origin is accepted. Cross-origin POST and OPTIONS preflight
+require an exact `library_origins` entry. Only `POST` and `Content-Type`
+are allowed by preflight. The two exact desktop names above are supported;
+`null`, wildcard, opaque and noncanonical origins are rejected. A matching
+host with a different scheme or port is cross-origin. Browser origin
+permission does not distinguish local processes and does not add any
+Library permission to existing public API clients. Existing routes keep
+their own independent origin policy.
+
+Grants are reread on every operation. Delete a project entry or set its
+`read` to `false` to revoke it without restarting. Editing `library_sources`
+or `library_origins` in the Desk's TOML itself requires a restart. A revoked
+key and an unknown key give the same direct denial. Search results,
+snippets, paths, coverage counts and backlinks from the revoked project
+disappear on the next read; remaining grants still work. Backlinks first
+authorize their target, so a citation in an accessible project cannot
+reveal incoming links to a revoked target. A grant change during a read
+refuses the entire answer as `sources_changed`; a branch move refuses as
+`stale_revision`, including guarded open and follow. Neither returns
+partial document or scan data.
+
+Clients must discard previously displayed source lists, documents, hits,
+snippets, counts and incoming links when grants change, then repeat reads.
+On `sources_changed`, discard the answer and reread; on `stale_revision`,
+discard the old document and dependent links, search again and use the new
+commit guard. The server keeps no Library index or response cache and
+offers no client cache or push invalidation protocol. It cannot retract
+bytes already delivered to another process. Keep private project paths and
+content out of public Desk configuration, logs and persistent client
+storage.
+
+Run the fictional real-server trial from `ts/`:
+
+```sh
+bun examples/library/desk.ts
+bun test packages/desk/test/library.test.ts
+```
+
+The trial creates two temporary projects and one external grant file,
+opens an ephemeral loopback listener through the production listener
+factory, and performs 50 Library HTTP reads. It finds two amber hits,
+opens the decision, follows the 42-minute measurement, and checks four
+whole-file and two exact-heading incoming citations. It adds a folder,
+checks stale guards, removes only the citing grant by deletion and by
+`read:false`, then reverses the grants. It repeats all five operations,
+checks unknown-key denials, excludes every revoked name, title, snippet,
+commit and coverage count, and verifies the public index stays empty.
+Setup requires two grant entries and zero folder registrations. It cleans
+up its own server and projects; no live configs, repositories or services
+are read or changed. Separate HTTP tests cover IPv4, IPv6, a real wildcard
+listener, origin/preflight policy, conflicting forwarded headers and body
+limits. This is a local service trial, without a browser or client cache.
 
 ### `GET /api/proposed`
 

@@ -1273,7 +1273,28 @@ The core contract includes a guarded relative `follow`, so clients need not
 copy the path grammar. It deliberately adds no server or CLI search syntax.
 The [Library reference](../ts/README.md#core-library-reads) records exact
 matching rules, limits, revocation behavior and the reproducible two-project,
-6 MiB trial. The loopback Desk transport belongs to atelier-4ik1.
+6 MiB trial.
+
+The Desk's optional `POST /api/library` transport (atelier-4ik1) creates a
+fresh core reader per request from the operator's `library_sources` file.
+It bypasses the ordinary Desk response cache, index and repository
+discovery. Its Library-only configuration can have an empty public index.
+`library_origins` is independent of public integration origins, preventing
+an existing integration client from acquiring document access at upgrade.
+The production listener factory passes Bun's actual bound hostname to the
+gate; a network listener, nonlocal Host or any forwarded header refuses.
+Same-origin reads and absent-Origin local tools work, with no CORS fallback
+for absent Origin. Exact opt-in cross origins get POST/Content-Type
+preflight. The adapter bounds streamed UTF-8 JSON to 32 KiB, accepts exact
+operation shapes, sanitizes failures and marks every answer `no-store`.
+It accepts only core's commit guard, never a revision or filesystem selector.
+
+The [HTTP contract and operating reference](architecture/desk.md#local-library-reads)
+records the local process trust assumption and what clients must discard
+after revocation. `ts/examples/library/desk.ts` exercises all five operations
+over a real ephemeral loopback server, then removes the citing grant by
+deletion and `read:false` and reverses the grants. There is no persistent
+index, client cache, browser implementation or push invalidation protocol.
 
 ## Merge
 

@@ -16,6 +16,7 @@ import { Fetches, originIdentity, remoteOf } from "./fetch.ts"
 import { checksState, type Forge } from "./forge.ts"
 import { readHistory, secondsSince, within } from "./history.ts"
 import { News } from "./news.ts"
+import { library } from "./library.ts"
 import { programs } from "./programs.ts"
 import * as read from "./read.ts"
 import { startSession } from "./sessions.ts"
@@ -338,7 +339,11 @@ export class Desk {
   // ------------------------------------------------------------ routes
 
   async handle(request: Request, boundHost?: string): Promise<Response> {
-    const url = new URL(request.url)
+    const url = URL.parse(request.url)
+    // Bun includes Host in request.url, even an invalid port. Let Library's
+    // Host gate refuse it with the same sanitized, no-store response.
+    if (url?.pathname === "/api/library" || /^https?:\/\/[^/]+\/api\/library(?:[?#]|$)/.test(request.url)) return library(request, this.config, boundHost)
+    if (!url) return json(400, { error: "Invalid request URL." })
     const host = request.headers.get("host")
     if (host === null || !this.answersTo(hostName(host))) return json(403, { error: "This Desk does not answer to that host name." })
     const path = url.pathname
@@ -864,6 +869,11 @@ export class Desk {
     if (inside && existsSync(file) && statSync(file).isFile()) return new Response(Bun.file(file))
     return new Response(Bun.file(join(app, "index.html")), { headers: { "content-type": "text/html;charset=utf-8" } })
   }
+}
+
+/** Use the bound socket identity, never a request or forwarded header. */
+export function serveDesk(desk: Desk, at: Config["listen"][number]) {
+  return Bun.serve({ hostname: at.hostname, port: at.port, fetch: (request, server) => desk.handle(request, server.hostname ?? undefined) })
 }
 
 function required(v: string | null, key: string): string {

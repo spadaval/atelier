@@ -275,7 +275,30 @@ with 18 processes, scanning 1,206 documents and 6,292,229 bytes. It opens the
 reported commit, follows the 42-minute measurement, adds a folder, rejects a
 stale guard, withdraws only the citing project and demonstrates incomplete
 coverage with a 100-file budget. Times are illustrative single-run costs,
-not latency guarantees. Desk transport and live services remain untested here.
+not latency guarantees. This core trial does not activate a live service.
+
+The optional loopback Desk transport uses this same reader. It has its own
+`library_sources` and exact `library_origins` settings, independent of public
+repositories, program sources and `read_origins`. A Library-only Desk needs
+only a caller and the external source file; it adds nothing to the public
+repository index. See [setup, typed requests, HTTP limits and local operating trust](../docs/architecture/desk.md#local-library-reads).
+
+Run its real HTTP trial and focused transport tests without any live config:
+
+```sh
+bun examples/library/desk.ts
+bun test packages/desk/test/library.test.ts
+```
+
+The trial issues 50 Library POSTs against two fictional temporary projects.
+It searches for amber, opens a guarded result, follows the measurement,
+checks whole-file and exact-heading backlinks, adds a folder and refuses
+stale guards. It deletes only the citing grant, repeats with `read:false`,
+then reverses the grants, testing every operation and equal withdrawn/unknown
+denials. The remaining project stays readable and the public index stays
+empty. On one local Linux run the HTTP portion took 520 ms. This is an
+illustrative single-run cost; setup creates two grant entries and needs no
+per-folder configuration. There is no browser or client cache in this trial.
 
 ## Build, install and release
 

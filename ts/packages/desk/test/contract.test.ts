@@ -15,9 +15,11 @@ import { basename, join, resolve } from "node:path"
 import { Fixture, itemText } from "../../core/test/fixture.ts"
 import { FakeGitHub } from "../../delivery/test/fake-forge.ts"
 import { parseConfig } from "../src/config.ts"
+import type { LibraryRequest as ApiLibraryRequest } from "../src/api.ts"
 import { type Forge, GitHubForge, forgeWrites } from "../src/forge.ts"
 import { APP_HEADER, Desk } from "../src/server.ts"
 import { publishPrograms } from "./program-fixture.ts"
+import { LinkFixture } from "../../../examples/project-links/fixture.ts"
 import { StandIn, thread } from "./t3-stand-in.ts"
 
 // The served repository's forge is a bare remote reached as GitHub's; no URL reaches GitHub itself.
@@ -144,6 +146,30 @@ function typecheck(answers: { path: string; type: string; body: unknown }[]): st
 }
 
 describe("the service's answers and desk/src/api/", () => {
+  test("Library requests and live response literals match the independent client contract", async () => {
+    const f = new LinkFixture()
+    try {
+      const d = new Desk(parseConfig({ caller: "human", library_sources: f.sources }, join(f.outside, "desk.toml")), { forge, builtFrom: "test" })
+      const address = "atelier://kite/docs/Power%20plan.md"
+      const expectedCommit = f.git(f.radio, "rev-parse", "HEAD")
+      const requests: ApiLibraryRequest[] = [
+        { operation: "sources" }, { operation: "search", query: "spare", mode: "text" },
+        { operation: "open", address, expectedCommit }, { operation: "follow", address, expectedCommit, href: "#dusk" },
+        { operation: "backlinks", address }, { operation: "open", address: "atelier://unknown/Return.md" },
+      ]
+      const answers: { path: string; type: string; body: unknown }[] = requests.map((body) => ({ path: "Library request", type: "LibraryRequest", body }))
+      for (const input of requests) {
+        const r = await d.handle(new Request("http://localhost/api/library", { method: "POST", headers: { host: "localhost", "content-type": "application/json" }, body: JSON.stringify(input) }), "127.0.0.1")
+        expect(r.status).toBe(200)
+        const type = input.operation === "sources" ? "LibrarySourcesResponse" : ["search", "backlinks"].includes(input.operation) ? "LibraryScanResponse" : "LibraryDocumentResponse"
+        answers.push({ path: "Library " + input.operation, type, body: await r.json() })
+      }
+      const refused = await d.handle(new Request("http://localhost/api/library", { headers: { host: "localhost" } }), "127.0.0.1")
+      answers.push({ path: "Library transport refusal", type: "LibraryResponse", body: await refused.json() })
+      expect(typecheck(answers)).toBe("")
+    } finally { f.dispose() }
+  }, 30000)
+
   test(
     "every route's answer is a value of its declared type, and a stop's answer and refusal too",
     async () => {

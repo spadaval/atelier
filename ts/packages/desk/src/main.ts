@@ -6,7 +6,7 @@
 import { VERSION } from "@atelier/core"
 import { ConfigProblem, loadConfig } from "./config.ts"
 import { type Forge, GitHubForge, forgeWrites } from "./forge.ts"
-import { Desk, keepFetching } from "./server.ts"
+import { Desk, keepFetching, serveDesk } from "./server.ts"
 import { keepPolling } from "./threads.ts"
 
 declare const ATELIER_DESK_BUILT_FROM: string | undefined
@@ -40,7 +40,7 @@ const forge: Forge = { listPullRequests: (...a) => gh.listPullRequests(...a), ch
 const desk = new Desk(config, { forge, builtFrom: builtFrom() })
 const servers = config.listen.map((at) => {
   try {
-    return Bun.serve({ hostname: at.hostname, port: at.port, fetch: (request) => desk.handle(request, at.hostname) })
+    return serveDesk(desk, at)
   } catch (e) {
     console.error(`atelier-desk: cannot listen on ${at.hostname}:${at.port}: ${e instanceof Error ? e.message : String(e)}`)
     process.exit(1)

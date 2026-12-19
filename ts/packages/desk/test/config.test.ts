@@ -51,3 +51,23 @@ test("program sources are explicit, distinct and independent of public repositor
     [{ path: "/r/one", branch: "main~1" }], [{ path: "/r/one" }, { path: "/other/one" }],
   ]) expect(() => parse({ program_repos })).toThrow(ConfigProblem)
 })
+
+test("Library sources resolve from the operator config and allow a Library-only Desk", () => {
+  const c = parseConfig({ caller: "human", library_sources: "reader/sources.json" }, "/config/desk.toml")
+  expect(c.librarySources).toBe("/config/reader/sources.json")
+  expect(c.libraryOrigins).toEqual([])
+  expect(c.repos).toEqual([])
+  expect(c.roots).toEqual([])
+  expect(c.programRepos).toEqual([])
+  expect(parse({ read_origins: ["t3code://app"] }).librarySources).toBeNull()
+  expect(parse({ read_origins: ["t3code://app"] }).libraryOrigins).toEqual([])
+  for (const library_sources of ["", "  ", [], {}, true, 12]) expect(() => parse({ library_sources })).toThrow("library_sources")
+  expect(() => parseConfig({ caller: "human", library_origins: ["t3code://app"] }, "/config/desk.toml")).toThrow(ConfigProblem)
+})
+
+test("Library origins require exact web origins or either exact T3 desktop scheme", () => {
+  const library_origins = ["t3code://app", "t3code-dev://app", "http://localhost:5173", "http://[::1]:3780", "https://desk.example"]
+  expect(parse({ library_origins }).libraryOrigins).toEqual(library_origins)
+  for (const origin of ["*", "null", "https://*.example", "http://host:80", "https://host/", "https://host:invalid", "file://host", "data:text/plain,x", "t3code://other", "t3code-dev://app/", "http://user@host"])
+    expect(() => parse({ library_origins: [origin] })).toThrow("library_origins")
+})

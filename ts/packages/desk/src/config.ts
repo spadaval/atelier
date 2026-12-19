@@ -42,6 +42,9 @@ export interface Config {
   readonly embedOrigins: readonly string[]
   /** Exact origins allowed to read the integration subset of the API. */
   readonly readOrigins: readonly string[]
+  /** Operator-owned grants, independent of public and program repositories. */
+  readonly librarySources: string | null
+  readonly libraryOrigins: readonly string[]
   /** How to reach T3 Code; without it the Desk makes no call to T3 Code. */
   readonly t3: T3Config | null
   /** How the human is told of news; without it the inbox lists the news and nothing is sent. */
@@ -50,7 +53,7 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "library_sources", "library_origins", "t3", "notify"])
 const T3_KEYS = new Set(["command", "url", "session_message"])
 const NOTIFY_KEYS = new Set(["command"])
 
@@ -117,6 +120,18 @@ function programSources(value: unknown, here: string, file: string): ProgramRepo
   })
 }
 
+function exactOrigins(value: unknown, key: string, file: string): string[] {
+  const origins = strings(value ?? [], key, file)
+  for (const origin of origins) {
+    // The desktop schemes serialize as null through URL.origin. Accept only
+    // their two registered names; web origins must already be serialized.
+    if (origin === "t3code://app" || origin === "t3code-dev://app") continue
+    if (!isOrigin(origin) || !/^https?:\/\//.test(origin) || URL.parse(origin)?.origin !== origin)
+      throw new ConfigProblem(`${file}: ${key} holds ${JSON.stringify(origin)}, expected t3code://app, t3code-dev://app or an exact HTTP(S) origin such as https://host:8443`)
+  }
+  return origins
+}
+
 /** Reads the configuration at `file`. */
 export function loadConfig(file: string): Config {
   let source: string
@@ -142,20 +157,17 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
   const repos = strings(raw.repos ?? [], "repos", file).map((p) => resolve(here, p))
   const roots = strings(raw.roots ?? [], "roots", file).map((p) => resolve(here, p))
   const programRepos = programSources(raw.program_repos, here, file)
-  if (!repos.length && !roots.length && !programRepos.length) throw new ConfigProblem(`${file} names no repository and no root`)
+  const libraryPath = raw.library_sources === undefined ? null : text(raw.library_sources, "library_sources", file)
+  if (libraryPath !== null && !libraryPath.trim()) throw new ConfigProblem(`${file}: library_sources needs a binding file path`)
+  const librarySources = libraryPath === null ? null : resolve(here, libraryPath)
+  if (!repos.length && !roots.length && !programRepos.length && librarySources === null) throw new ConfigProblem(`${file} names no repository and no root`)
   const fetchSeconds = raw.fetch_seconds === undefined ? FETCH_SECONDS : raw.fetch_seconds
   if (typeof fetchSeconds !== "number" || !Number.isInteger(fetchSeconds) || fetchSeconds < 0) throw new ConfigProblem(`${file}: fetch_seconds is not a whole number of seconds`)
   const embedOrigins = strings(raw.embed_origins ?? [], "embed_origins", file)
   for (const origin of embedOrigins)
     if (!isOrigin(origin)) throw new ConfigProblem(`${file}: embed_origins holds ${JSON.stringify(origin)}, which is not an origin such as \`t3code://app\` or \`https://host:port\``)
-  const readOrigins = strings(raw.read_origins ?? [], "read_origins", file)
-  for (const origin of readOrigins) {
-    // A browser serializes HTTP origins without a path or default port. The
-    // desktop registers its own scheme, which URL.origin serializes as null.
-    if (origin === "t3code://app" || origin === "t3code-dev://app") continue
-    if (!isOrigin(origin) || !/^https?:\/\//.test(origin) || URL.parse(origin)?.origin !== origin)
-      throw new ConfigProblem(`${file}: read_origins holds ${JSON.stringify(origin)}, expected t3code://app, t3code-dev://app or an exact HTTP(S) origin such as https://host:8443`)
-  }
+  const readOrigins = exactOrigins(raw.read_origins, "read_origins", file)
+  const libraryOrigins = exactOrigins(raw.library_origins, "library_origins", file)
   let t3: T3Config | null = null
   if (raw.t3 !== undefined) {
     const table = raw.t3 as Record<string, unknown>
@@ -191,6 +203,8 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     app: raw.app === undefined ? null : resolve(here, text(raw.app, "app", file)),
     embedOrigins,
     readOrigins,
+    librarySources,
+    libraryOrigins,
     t3,
     notify,
   }
