@@ -66,3 +66,4 @@ publish notes or expand Desk's grants.
 - 1-cwy4.1: fixed in c700080f874fb496f86705dfae60f158b39efa40
 - 1-cwy4.2: fixed in c700080f874fb496f86705dfae60f158b39efa40
 - 1-cwy4.3: fixed in c700080f874fb496f86705dfae60f158b39efa40
+- 1-cwy4.4: fixed in c700080f874fb496f86705dfae60f158b39efa40
