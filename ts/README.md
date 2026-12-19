@@ -123,8 +123,9 @@ letter or digit, at most 63 characters. Paths are case-sensitive,
 repository-relative and end in `.md`. Encode UTF-8 per path segment; raw
 segments allow URI unreserved characters (`A-Z a-z 0-9 _ . ~ -`). Empty or
 dot segments, encoded separators, backslashes, controls, double encoding,
-queries and revision selectors fail. A mission destination is exactly
-`@mission/<id>` with a lowercase hyphen-separated tracker ID, and has no
+queries and revision selectors fail. Only a literal leading `@mission` is
+reserved; `%40mission` denotes an ordinary directory and a raw non-leading
+`@mission` is invalid. A mission destination is exactly `@mission/<id>` with a lowercase hyphen-separated tracker ID, and has no
 fragment. Its v3 mission schema and ID must match the directory. No other
 branch is searched, even when checked out.
 
@@ -132,8 +133,8 @@ A Markdown hit returns the **whole source file**, project key, exact commit
 and repository-relative path. A fragment adds the one-based line of its
 unique ATX heading (`#` through `######`, indented at most three spaces).
 Headings inside leading YAML front matter or backtick/tilde fences are
-ignored. Slugs lowercase Unicode letters, retain letters, numbers,
-underscores and hyphens, remove punctuation and replace whitespace with
+ignored. Fragments must already be lowercase canonical slugs. Slugs lowercase
+Unicode letters, retain letters, numbers, underscores and hyphens, remove punctuation and replace whitespace with
 hyphens: `## Dusk!` becomes `#dusk`. No duplicate-number suffixes are guessed;
 two matches fail. Setext and HTML headings and inline markup interpretation
 are outside this subset. Missing headings fail separately from ambiguous
@@ -180,6 +181,101 @@ duplicate binding, rename, disconnection and revocation after success.
 It compares both Git states and the binding bytes around reads, and deletes
 only its disposable fixture at the end. The rename takes one incoming
 destination edit in this fixture. No real source binding is read or changed.
+
+## Core Library reads
+
+`ProjectLibrary` from `@atelier/core` reads only the operator's explicitly
+shared projects. It has no server or command language. Construct it with an
+external binding file in the format above; never accept that file or a root
+from a client request. This does not enable a Desk route.
+
+```ts
+import { ProjectLibrary } from "@atelier/core"
+const library = new ProjectLibrary(operatorSourcesFile)
+const sources = await library.sources()
+const found = await library.search("amber")
+if (found.ok && found.hits[0]) {
+  const hit = found.hits[0]
+  const document = await library.open(hit.address, hit.commit)
+  const measurement = await library.follow(hit.address, hit.commit,
+    "../measurements/Cell%20test.md#result")
+  const incoming = await library.backlinks(hit.address)
+}
+```
+
+The methods return discriminated `ok` results with fixed failure messages:
+
+- `sources()` returns sorted granted `keys` and `incomplete` if the project
+  limit truncated them. A listed key can be offline or ambiguously bound.
+- `open(address, expectedCommit?)` returns the existing document result.
+  An expected commit is an exact guard, never a revision selector.
+- `follow(sourceAddress, expectedCommit, href)` reopens the source at the
+  required guard and resolves the relative Markdown href at that same commit.
+  Literal `.` and `..` segments may stay inside the repository. Encoded
+  traversal, malformed escapes, schemes, absolute paths and queries fail.
+  Use `open` with a separate grant for a portable cross-project address.
+- `search(query, mode?)` uses case-sensitive literal matching, with `both`
+  (default), `text` or `path` mode. The query is nonempty, single-line text.
+  It returns one hit per matching source line. A path match with no text
+  match returns line 1 and that line's excerpt.
+- `backlinks(address)` validates the target and scans all granted projects.
+  Whole-document queries include plain links and links to valid unique
+  sections. Heading queries include only that exact section, excluding plain
+  links. Duplicate or missing headings never become whole-file matches.
+
+Scan hits carry an openable plain Markdown `address`, project, immutable
+commit, path, one-based source line and excerpt. They sort by project, path
+and line. Multiple citations on one line produce one hit. CommonMark inline,
+full, collapsed and shortcut reference links count at their use lines;
+unused definitions, images, HTML, YAML front matter and code do not count.
+Relative links use their source file's directory, so matching basenames in
+other projects are distinct. Heading resolution retains the ATX subset above.
+An explicit mission citation is verified at the target commit before matching
+its ordinary file path; a malformed mission remains ordinary Markdown only.
+No mission identity is inferred from a search hit or filename.
+
+Each call pins one commit per project and rereads bindings before returning.
+Any binding edit refuses the entire in-flight answer with `sources_changed`;
+a changed branch or lost pinned source refuses it with `stale_revision`.
+Discard the answer and start a fresh read. There is no retained index or
+retry. A new request computes all budgets and coverage from current grants.
+Unknown and withdrawn targets return the same `denied` result. Withdrawn
+sources contribute no keys, counts, coverage, excerpts or hits. An authorized
+source already offline or ambiguous reports incomplete scan coverage while
+other projects remain usable. Clients must discard previously displayed or
+cached answers when access changes; core cannot retract bytes already read.
+
+`LIBRARY_LIMITS` bounds each scan to 16 projects, 5,000 selected files,
+16 MiB total content, 1 MiB per file, 2 MiB of tree output per project,
+256 query bytes, 200 hits, 300 UTF-16 code units per excerpt and 4,096
+UTF-8 bytes per decoded path. Bindings are at most 1 MiB. Git output is
+bounded while streaming, and each subprocess has a 10-second deadline.
+The constructor's optional limits may lower these bounds for a caller.
+Coverage reports project, pinned commit when available, selected files and
+bytes, `incomplete` and fixed reason codes. Top-level `incomplete` also
+reports omitted projects or hits. Counts measure selected reads, including
+invalid text that was rejected, not the size of an unscanned tree.
+Symlinks, submodules, oversized blobs, bad text and unrepresentable paths
+are skipped with incomplete coverage. Reads use one tree listing and one
+batch of object IDs per project, with Git environment overrides removed,
+no network, extensions, filters or working-tree fallback.
+
+Run the fictional exercise and its focused tests from `ts/`:
+
+```sh
+bun examples/library/run.ts
+bun test packages/core/test/library.test.ts
+```
+
+It creates two temporary repositories, two binding entries and 1,200 distinct
+5,243-byte corpus documents (6,291,600 bytes), then cleans them up. No folder
+registration is needed. One Linux run found 1/1 expected search hits in
+139 ms with 16 Git processes and 2/2 expected heading backlinks in 742 ms
+with 18 processes, scanning 1,206 documents and 6,292,229 bytes. It opens the
+reported commit, follows the 42-minute measurement, adds a folder, rejects a
+stale guard, withdraws only the citing project and demonstrates incomplete
+coverage with a 100-file budget. Times are illustrative single-run costs,
+not latency guarantees. Desk transport and live services remain untested here.
 
 ## Build, install and release
 
