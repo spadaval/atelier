@@ -65,3 +65,4 @@ publish notes or expand Desk's grants.
 - 1-0e9f.2: fixed in 600e74d44a7c77b7f2e4953a37716e8c249d8247
 - 1-cwy4.1: fixed in c700080f874fb496f86705dfae60f158b39efa40
 - 1-cwy4.2: fixed in c700080f874fb496f86705dfae60f158b39efa40
+- 1-cwy4.3: fixed in c700080f874fb496f86705dfae60f158b39efa40
