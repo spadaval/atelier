@@ -69,3 +69,7 @@ change local grants, fetch a linked source or execute project content.
 - 1-fpzb.1: fixed in 94078abe3af24ca1878bc9f8588b1f07ebb2f680
 - 1-fpzb.2: fixed in 94078abe3af24ca1878bc9f8588b1f07ebb2f680
 - 1-fpzb.3: fixed in 94078abe3af24ca1878bc9f8588b1f07ebb2f680
+
+## Authorization
+
+- Go-ahead from human for the plan at 6d03a930926e35e3d0f0ebac7ad2f4ae4960e415, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-19T18:42:05.408Z: just implement the thing.
