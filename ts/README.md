@@ -182,6 +182,15 @@ It compares both Git states and the binding bytes around reads, and deletes
 only its disposable fixture at the end. The rename takes one incoming
 destination edit in this fixture. No real source binding is read or changed.
 
+## Plain decision notes
+
+An optional [decision-note example](examples/decision-notes/README.md) prints
+copyable Markdown for a project overview and decision, and checks one chosen
+decision for evidence citations, a next check and malformed Atelier addresses.
+It fits an existing layout, accepts project templates or heading overrides,
+and never follows links or registers folders. Run the fictional return exercise
+from `ts/` with `bun examples/decision-notes/run.ts`.
+
 ## Core Library reads
 
 `ProjectLibrary` from `@atelier/core` reads only the operator's explicitly
