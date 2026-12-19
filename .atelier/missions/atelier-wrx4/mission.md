@@ -67,3 +67,7 @@ publish notes or expand Desk's grants.
 - 1-cwy4.2: fixed in c700080f874fb496f86705dfae60f158b39efa40
 - 1-cwy4.3: fixed in c700080f874fb496f86705dfae60f158b39efa40
 - 1-cwy4.4: fixed in c700080f874fb496f86705dfae60f158b39efa40
+
+## Authorization
+
+- Go-ahead from human for the plan at d86d69d92b99c78b8e9c27f5f200e35f8feae959, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-19T17:38:00.583Z: just implement the thing.
