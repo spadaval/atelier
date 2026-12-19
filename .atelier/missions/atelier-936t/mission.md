@@ -61,3 +61,7 @@ rules. Use fictional repositories only. Do not activate a live reader,
 change local grants, fetch a linked source or execute project content.
 
 ## Result
+
+## Plan responses
+
+- 1-0r80.1: fixed in 94078abe3af24ca1878bc9f8588b1f07ebb2f680
