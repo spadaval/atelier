@@ -61,5 +61,6 @@ Reject non-empty `url.username` or `url.password` (and verify `url.pathname === 
 ## Finding 3: Useful: Unsupported platforms return 400 invalid on malformed framing instead of 404 unavailable
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Already fixed in 608900e01. An unsupported platform refuses the request before Desk parses its body.
 
 `ts/packages/desk/src/private-notes.ts:132` checks `!config.privateNotesFile` before parsing the request body, but defers the Linux capability check (`process.platform === "linux"` and `O_NOFOLLOW`/`O_DIRECTORY`) until `pinPrivateFile()` runs after `body(request)`. When `private_notes_file` is configured on an unsupported platform (simulated with `process.platform = "darwin"`), valid JSON returns `404 {"error":"unavailable"}`, but malformed framing (`Content-Type: text/plain` or body `{`) returns `400 {"error":"invalid"}`. Checking platform/handle support alongside `!config.privateNotesFile` at line 132 would make an unsupported private reader fail identically to a disabled one without reading the body.
