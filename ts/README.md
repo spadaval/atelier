@@ -309,6 +309,150 @@ empty. On one local Linux run the HTTP portion took 520 ms. This is an
 illustrative single-run cost; setup creates two grant entries and needs no
 per-folder configuration. There is no browser or client cache in this trial.
 
+## Private saved Markdown reader
+
+`PrivateNotesReader` (`atelier-8o79`) reads the current saved bytes under
+one caller-selected, already authorized canonical Linux root. It includes
+ignored and untracked files and discovers new folders on the next scan.
+It leaves `ProjectLibrary`, Git search, Desk, client code and grant authority
+alone. An unsaved editor buffer is unavailable.
+
+```ts
+import { PrivateNotesReader, type PrivateNotesAuthorize } from "@atelier/core"
+const reader = new PrivateNotesReader()
+// The transport owns external grant authentication and its held grant file.
+const authorize: PrivateNotesAuthorize = async (root, phase) => {
+  // Verify the complete external grant on BOTH phases. Inspect only key
+  // metadata with root.keyMetadata(); never read the workspace key here.
+  return externalGrantVerifier(root, phase)
+}
+const result = await reader.search(canonicalGrantedRoot, "blue boat", authorize)
+if (!("error" in result) && result.hits[0]) {
+  const hit = result.hits[0]
+  const document = await reader.open(canonicalGrantedRoot, hit.path, hit.digest, authorize)
+}
+```
+
+The verifier in this example is supplied by the caller; core implements no
+grant schema, proof validation, root discovery or HTTP route. Do not wire an
+unconditional `true` verifier to an external request. The caller must first
+authenticate the supplied proof against its external grant and choose the
+exact granted root, then repeat the complete check through the callback.
+
+`search` returns `{hits, files, bytes, incomplete}`. Each hit has `path`,
+`title`, `excerpt`, one-based `line` and a lowercase SHA-256 `digest` of the
+whole original file. `open` returns `{path, text, digest}` with exact UTF-8
+text, including BOM and CRLF. Both return `{error}` on refusal: `unavailable`,
+`invalid`, `stale` or `busy`. There are no raw filesystem errors or omitted
+names in results. `files` counts successfully searched files; `bytes` counts
+actual content bytes consumed, including discarded reads. Directory changes
+invalidate the affected subtree's hits and successful-file count. A failed
+final hit check removes that hit and marks coverage incomplete.
+
+Matching is a nonblank, single-line, case-insensitive literal using Unicode
+lowercase without normalization. One hit per file prefers the first ATX H1
+outside initial frontmatter and fenced code, then relative path at line 1,
+then the first matching text line. Missing or empty headings use the filename
+as title. Previews clip around the match by Unicode scalar count. Walks sort
+UTF-8 filename bytes in each directory and visit depth first.
+
+**Policy excludes every dot name, `node_modules`, `vendor`, nested repositories
+with a `.git` file or directory, and ordinary files without an ASCII
+case-insensitive `.md` suffix.** In particular, `vendor/` is excluded even if
+it contains notes; this is an explicit scope choice. These skips alone leave
+coverage complete. Invalid names or UTF-8, inspection failures, eligible read
+failures, links, multiply linked files, special files, changed identities and
+exceeded bounds mark it incomplete. The same policy gates open. Paths reject
+absolute, empty, dot, traversal, control, surrogate and backslash components;
+no shell or URL expansion occurs.
+
+`PRIVATE_NOTES_LIMITS` caps root and relative paths at 1,024 UTF-8 bytes,
+queries at 256 bytes, depth at 20 components, entries at 12,000 including
+exclusions, attempted eligible files at 5,000, each file at 1 MiB and total
+content at 16 MiB. Search stops at 5 seconds or 50 hits. Titles and excerpts
+are at most 160 and 320 Unicode scalars, encoded search results at most
+256 KiB and open results at most 7 MiB. Constructor overrides may lower the
+bounds; response budgets must allow the envelope (128 and 32 bytes minimum).
+Only one scan or open is admitted across reader instances in a process,
+without a queue. Authentication and key checks precede admission and input
+errors. Scans yield every 32 enumeration/processing steps and before each
+64 KiB read chunk. A wide directory that cannot be fully enumerated within
+the remaining entry budget is omitted entirely: a truncated kernel listing
+cannot supply a deterministic sorted prefix. Earlier stable hits survive.
+
+The callback gets the **same live `PrivateRoot` object and directory handle**
+for `before` and `after`, including invalid, stale, busy and denied results.
+An unpinnable root gives only `unavailable` and has no callbacks. Exceptions
+and false callbacks deny; a denied post-check overrides every operation
+outcome. Core also compares owner-only key metadata before admission and
+release and verifies root ancestry. `root.keyMetadata()` opens the real
+same-mount `.git` directory and checks only the key's metadata: regular,
+single-link, effective-user-owned, mode 0600 and 64 or 65 bytes. It never
+reads key contents. A changed or removed key denies. The callback owns any
+external handles and must release them, including on denial. Core closes
+all its descriptors and releases admission on every exit. Do not retain or
+close the borrowed root or its directory.
+
+`pinPrivateFile(absolutePath)` supplies a held `file`, `verify()` and `close()`
+for the next transport item. `file.metadata` includes device, inode, mount,
+mode, owner, link count, size and nanosecond change/modify times.
+`await file.read(maxBytes)` reads bounded chunks with yielding and verifies
+file identity and its named ancestor chain. `verify()` refuses replacement,
+rename, unlink or changed bytes/metadata. Keep it held across callbacks and
+close it afterward. The caller checks external grant ownership, permissions,
+size, schema, duplicate or overlapping roots and proof; this primitive
+makes no authorization decision. `PrivateRoot`, `PrivateDirectory` and
+`PrivateFile` are shared trusted-caller primitives. Children borrow their
+parent's lifetime; close children first. `samePrivateIdentity` and
+`samePrivateMetadata` compare snapshots. Metadata uses bigint fields and is
+not a wire response. No component descriptor change is needed: new source,
+tests and the example all remain inside the existing `ts/` component, and
+no new external files are read by its checks.
+
+Implementation uses `node:fs` constants and descriptors, final-component
+`O_NOFOLLOW`, individually held ancestors, `fstat` and Linux
+[`fdinfo` mount IDs](https://man7.org/linux/man-pages/man5/proc_pid_fdinfo.5.html).
+Mounts on the way to a selected root are allowed; all children must match
+that root's device **and mount ID**, so same-device bind mounts refuse too.
+[Linux open handles](https://man7.org/linux/man-pages/man2/open.2.html) remain
+attached to their object after rename, so checks reopen single components
+from each held parent to verify their current names. Content reads use
+[`fs.readSync` on descriptors](https://nodejs.org/api/fs.html#fsreadsyncfd-buffer-offset-length-position),
+never `Bun.file` or pathname `readFile` shortcuts through `/proc/self/fd`.
+On Bun 1.5.0, `opendirSync` with buffer encoding returns raw buffers rather
+than Node's Dirent objects; the walker handles both and rejects invalid
+UTF-8. Missing mount information or non-Linux invocation fails closed without
+native imports, affecting neither CLI module import nor unrelated Desk use.
+
+This requires a trusted OS user, operator-selected root and local filesystem.
+It does not confine a process with that user's filesystem authority. The
+walk has no atomic tree snapshot; an edit after the last check can always
+race release. SHA-256 guards content, not durable file identity across
+requests: identical replacement bytes have the same digest. Tree mutations
+during a request are checked by file and ancestor identities and metadata.
+The time budget stops traversal and content reads; bounded mandatory final
+integrity and authorization checks run before release. A blocked kernel call
+or caller verifier cannot be cancelled by that budget. Filesystem access
+may update access times; the reader issues no writes, executes no project
+configuration, runs no subprocess, persists nothing and makes no network
+calls. Previously returned bytes cannot be retracted by later revocation.
+
+From `ts/`, run `bun examples/private-notes/run.ts` and
+`bun test packages/core/test/private-notes.test.ts`. The exercise creates two
+same-title fictional trees, 1,200 corpus files of 5,243 bytes, an ignored
+working draft and inert synthetic key metadata, then removes them. One
+Linux x64/Bun 1.5.0 run searched 1,201 files and 6,291,636 bytes in 631 ms,
+found the one expected hit, and allowed 549 timer ticks. A 100-file budget
+read 524,300 bytes and reported incomplete coverage; a 128-entry budget
+omitted the wide directory. Setup needs two roots and zero folder
+registrations. These are illustrative costs. Tests cover both callbacks,
+denials, admission, read races, root and ancestor replacement, directory
+mutation, stale digests, exact bytes, exclusions, omissions, bounded work
+and descriptor cleanup. Mount ID tests inject synthetic `fdinfo` for mounted
+roots and same-device children. This host refuses user mount namespaces
+(`Operation not permitted`), so no real bind mount was exercised; only Linux
+x64 was available, with ARM64 and macOS runtime verification still absent.
+
 ## Build, install and release
 
 `bun run build` runs `scripts/build.ts`, which compiles `atelier` (from
