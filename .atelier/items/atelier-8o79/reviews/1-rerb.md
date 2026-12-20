@@ -47,5 +47,6 @@ Separate the per-file size check from the remaining total-byte budget check: if 
 ## Finding 2: Useful: Apply lowered pathBytes constructor override to root paths
 
 Recommendation: defer
+Dropped by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2: Already fixed in 914be6024. A lower pathBytes limit now applies to the root as well as relative paths.
 
 `ts/README.md` states that `PRIVATE_NOTES_LIMITS` caps root and relative paths at 1,024 UTF-8 bytes and that constructor overrides may lower bounds. With default limits, `PrivateRoot.pin()` enforces the 1,024-byte ceiling via `absolute()` (`ts/packages/core/src/private-notes-fs.ts:24`), so production behavior matches `decisions.md`. However, `PrivateNotesReader.run()` (`ts/packages/core/src/private-notes.ts:131`) does not check `privateBytes(path) > this.limits.pathBytes`, so a caller constructing `new PrivateNotesReader({ pathBytes: N })` with `N < 1024` still accepts roots longer than `N` bytes (reproduced with `pathBytes: 5` on a 37-byte synthetic root). Checking `privateBytes(path) > this.limits.pathBytes` before `PrivateRoot.pin(path)` would align constructor overrides with the documentation.
