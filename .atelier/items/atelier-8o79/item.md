@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8o79
 title: Search and reopen ordinary Markdown at one approved root with bounded work
-status: in_review
+status: approved
 mission: atelier-23pi
 labels: []
 priority: medium
