@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8o79
 title: Search and reopen ordinary Markdown at one approved root with bounded work
-status: open
+status: building
 mission: atelier-23pi
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3Acb81ca32-8291-421d-be79-d7b4dd104155
 ready: null
 trivial: null
 caused_by: null
