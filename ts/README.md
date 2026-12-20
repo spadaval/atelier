@@ -193,6 +193,12 @@ from `ts/` with `bun examples/decision-notes/run.ts`.
 
 ## Core Library reads
 
+For saved private Markdown, the independent Desk proof route and its
+synthetic HTTP exercise are documented in
+[`private-notes.md`](../docs/architecture/private-notes.md). Run
+`bun examples/private-notes/desk.ts` from this directory. Shared Library
+continues to read Git trees only.
+
 `ProjectLibrary` from `@atelier/core` reads only the operator's explicitly
 shared projects. It has no server or command language. Construct it with an
 external binding file in the format above; never accept that file or a root
@@ -314,8 +320,10 @@ per-folder configuration. There is no browser or client cache in this trial.
 `PrivateNotesReader` (`atelier-8o79`) reads the current saved bytes under
 one caller-selected, already authorized canonical Linux root. It includes
 ignored and untracked files and discovers new folders on the next scan.
-It leaves `ProjectLibrary`, Git search, Desk, client code and grant authority
-alone. An unsaved editor buffer is unavailable.
+The core reader leaves `ProjectLibrary`, Git search and grant authority to
+its caller. Desk's separate opt-in transport is described in the
+[owner instructions](../docs/architecture/private-notes.md). An unsaved
+editor buffer is unavailable.
 
 ```ts
 import { PrivateNotesReader, type PrivateNotesAuthorize } from "@atelier/core"

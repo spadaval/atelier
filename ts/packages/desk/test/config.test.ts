@@ -71,3 +71,12 @@ test("Library origins require exact web origins or either exact T3 desktop schem
   for (const origin of ["*", "null", "https://*.example", "http://host:80", "https://host/", "https://host:invalid", "file://host", "data:text/plain,x", "t3code://other", "t3code-dev://app/", "http://user@host"])
     expect(() => parse({ library_origins: [origin] })).toThrow("library_origins")
 })
+
+test("private notes are opt-in and permit a private-only Desk without discovering roots", () => {
+  const c = parseConfig({ caller: "human", private_notes_file: "/config/private.json" }, "/config/desk.toml")
+  expect(c.privateNotesFile).toBe("/config/private.json")
+  expect(c.repos).toEqual([]); expect(c.roots).toEqual([]); expect(c.programRepos).toEqual([])
+  expect(c.librarySources).toBeNull(); expect(c.libraryOrigins).toEqual([])
+  expect(parse({}).privateNotesFile).toBeNull()
+  for (const private_notes_file of ["", "relative.json", "~/private.json", 12, {}, []]) expect(() => parse({ private_notes_file })).toThrow("private_notes_file")
+})

@@ -218,6 +218,12 @@ An item's `ready` is read from its record, as the Rust service reads it.
 
 ## Local Library
 
+Saved working notes use a [separate local proof](../architecture/private-notes.md)
+for one explicitly approved private checkout, including ignored drafts.
+They remain outside shared Library and Desk listings. This transport has
+no UI; an integrating client must dispose of private results when hidden,
+revoked, disconnected or switched to another workspace.
+
 An operator may separately opt a loopback Desk into Library reads of
 explicitly granted Git projects. A local reader can search for a decision,
 open it at the reported commit, follow its relative evidence link and find
