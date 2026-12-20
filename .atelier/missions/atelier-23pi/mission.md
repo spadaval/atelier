@@ -70,3 +70,7 @@ deploy a service, enable a grant or send a message.
 - 1-uz7u.2: fixed in 9460d7dcf1e4c9077d3bb26c7aec347f624beabc
 - 1-uz7u.3: fixed in 9460d7dcf1e4c9077d3bb26c7aec347f624beabc
 - 1-uz7u.4: fixed in 9460d7dcf1e4c9077d3bb26c7aec347f624beabc
+
+## Authorization
+
+- Go-ahead from human for the plan at 8cc572390ca57e229ae3fa0c0e14e42999710a72, relayed by mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2, 2026-12-20T01:15:26.568Z: just implement the thing.
