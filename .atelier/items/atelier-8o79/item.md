@@ -97,3 +97,7 @@ release. The traversal time budget cannot cancel a blocked kernel call or
 caller verifier; bounded mandatory final checks follow traversal. Filesystem
 access may update atime. A later denial cannot retract delivered bytes.
 These are documented limits, not hidden retries or skipped failure cases.
+
+### Responses
+
+- 1-rerb.1: fixed in 914be6024ab36d4a89c870609d74d0ffd23e5d12
