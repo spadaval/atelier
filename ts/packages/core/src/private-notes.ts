@@ -4,7 +4,7 @@ import {
   PrivateRoot, privateBytes, privateComponent, privateUtf8, privateYield,
   samePrivateMetadata, type PrivateDirectory, type PrivateFileMetadata,
 } from "./private-notes-fs.ts"
-export { PrivateRoot, PrivateDirectory, PrivateFile, pinPrivateFile, samePrivateIdentity, samePrivateMetadata, type PrivateFileMetadata } from "./private-notes-fs.ts"
+export { PrivateRoot, PrivateDirectory, PrivateFile, pinPrivateFile, privateNotesSupported, samePrivateIdentity, samePrivateMetadata, type PrivateFileMetadata } from "./private-notes-fs.ts"
 
 export const PRIVATE_NOTES_LIMITS = {
   pathBytes: 1024, queryBytes: 256, depth: 20, entries: 12000, files: 5000,

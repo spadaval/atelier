@@ -13,6 +13,8 @@ export interface PrivateFileMetadata {
   readonly ctimeNs: bigint
   readonly mtimeNs: bigint
 }
+export const privateNotesSupported = () =>
+  process.platform === "linux" && !!fs.constants.O_NOFOLLOW && !!fs.constants.O_DIRECTORY
 const denied = () => new Error("private reader unavailable")
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 export const privateUtf8 = (value: Uint8Array) => utf8.decode(value)
@@ -68,7 +70,7 @@ export class PrivateDirectory {
     catch (error) { fs.closeSync(fd); throw error }
   }
   static systemRoot(): PrivateDirectory {
-    if (process.platform !== "linux" || !fs.constants.O_NOFOLLOW || !fs.constants.O_DIRECTORY) throw denied()
+    if (!privateNotesSupported()) throw denied()
     return this.adopt(fs.openSync("/", flags() | fs.constants.O_DIRECTORY))
   }
   private get fd(): number { if (this.#fd < 0) throw denied(); return this.#fd }

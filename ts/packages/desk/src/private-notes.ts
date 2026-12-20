@@ -1,6 +1,6 @@
 // Independent of Library, public repositories, origins and caches. Never log
 // an exception here: filesystem diagnostics can contain private selectors.
-import { PrivateNotesReader, PrivateRoot, pinPrivateFile } from "@atelier/core"
+import { PrivateNotesReader, PrivateRoot, pinPrivateFile, privateNotesSupported } from "@atelier/core"
 import { createHash, timingSafeEqual } from "node:crypto"
 import type { PrivateNotesResponse } from "./api.ts"
 import type { Config } from "./config.ts"
@@ -129,14 +129,15 @@ export async function privateNotes(request: Request, config: Config, boundHost?:
   const answer = (status: number, value: PrivateNotesResponse) => Response.json(value, { status, headers: { "cache-control": "no-store" } })
   const denied = () => answer(404, { error: "unavailable" })
   // Use the listener's actual binding supplied by serveDesk, never a header.
-  if (!config.privateNotesFile || (boundHost !== "127.0.0.1" && boundHost !== "::1")) return denied()
+  if (!config.privateNotesFile || !privateNotesSupported() || (boundHost !== "127.0.0.1" && boundHost !== "::1")) return denied()
   const host = /^(localhost|127\.0\.0\.1|\[::1\])(?::([0-9]{1,5}))?$/i.exec(request.headers.get("host") ?? "")
   if (!host || (host[2] !== undefined && (Number(host[2]) < 1 || Number(host[2]) > 65535)) ||
     !config.hosts.some((h) => h.toLowerCase() === host[1]!.toLowerCase())) return denied()
   if (request.headers.has("origin") || [...request.headers.keys()].some((k) => k === "forwarded" || k.startsWith("x-forwarded-"))) return denied()
   const url = URL.parse(request.url)
   const own = url && /^https?:$/.test(url.protocol) ? URL.parse(`${url.protocol}//${host[0]}`) : null
-  if (!url || !own || own.host !== url.host || url.href.includes("?") || url.hash || request.method !== "POST") return denied()
+  if (!url || !own || own.host !== url.host || url.username || url.password ||
+    url.pathname !== "/api/private-notes" || /[?#]/.test(url.href) || request.method !== "POST") return denied()
   let input: unknown
   try { input = await body(request) }
   catch { return answer(400, { error: "invalid" }) }

@@ -22,8 +22,9 @@ checkout name and note title, separate deterministic fake keys, ignored
 drafts and committed controls. Its owner file is outside both checkouts.
 It reads each fake key explicitly, searches and opens each draft, refuses
 crossed keys and hits, discovers a new folder, withdraws the grant and
-checks that shared access still works. Every Library operation and ordinary
-`rg --files` remain separate: only the committed controls are shared.
+checks that shared access still works. Both roots pass the Library checks.
+`git ls-files` and `git grep` include the controls and skip the ignored
+drafts with the standard exclusions. Only the committed controls are shared.
 Snapshots check the Git index, refs, modes and saved bytes. The exercise
 prints aggregate timing and coverage, then removes its temporary files.
 The core exercise also measures a 1,200-file corpus and partial scans.

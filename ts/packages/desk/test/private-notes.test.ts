@@ -219,6 +219,10 @@ linux("actual v4/v6 loopback and approved Host required; Origin, forwarding, URL
     for (const origin of ["", "null", "t3code://app", base]) await denied(await call(undefined, { headers: { origin } }))
     for (const h of ["Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Anything"]) await denied(await call(undefined, { headers: { [h]: "" } }))
     for (const host of ["desk.example", "localhost.evil", "127.0.0.2", "localhost:0", "localhost:99999", "localhost:bad"]) await denied(await call(undefined, { headers: { host } }))
+    for (const userinfo of ["name@", ":password@", "name:password@"]) {
+      const target = base.replace("://", `://${userinfo}`) + "/api/private-notes"
+      await denied(await d.handle(new Request(target, { method: "POST", headers: { host: new URL(base).host, "content-type": "application/json" }, body: JSON.stringify(search()) }), hostname))
+    }
     for (const suffix of ["?", "?root=x", "?key=x", "?op=search"]) await denied(await call(undefined, {}, suffix))
     for (const method of ["GET", "HEAD", "OPTIONS", "PUT"]) { const r = await call(undefined, { method, body: method === "GET" || method === "HEAD" ? undefined : "{}" }); expect(r.status).toBe(404) }
     for (const bound of [undefined, "0.0.0.0", "::", "192.0.2.1"]) {
@@ -253,6 +257,7 @@ test("no configuration grants nothing; unsupported platforms keep ordinary route
   try {
     Object.defineProperty(process, "platform", { value: "darwin", configurable: true })
     await denied(await d.handle(new Request(base + "/api/private-notes", { method: "POST", headers: { host: new URL(base).host, "content-type": "application/json" }, body: JSON.stringify(search()) }), "127.0.0.1"))
+    await denied(await d.handle(new Request(base + "/api/private-notes", { method: "POST", headers: { host: new URL(base).host, "content-type": "text/plain" }, body: "{" }), "127.0.0.1"))
     const repos = await d.handle(new Request(base + "/api/repos", { headers: { host: new URL(base).host } }), "127.0.0.1")
     expect(repos.status).toBe(200); expect((await repos.json() as { repos: unknown[] }).repos).toEqual([])
   } finally { Object.defineProperty(process, "platform", descriptor) }

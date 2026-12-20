@@ -49,14 +49,19 @@ export async function privateDeskTrial() {
       assert.equal((await privateRead({ ...open, key: f.keys[1 - i]! })).status, 404)
       assert.equal((await privateRead({ ...open, root: f.roots[1 - i]! })).status, 404)
       assert.equal((await privateRead({ ...open, root: f.roots[1 - i]!, key: f.keys[1 - i]! })).status, 409)
-      const ordinary = Bun.spawnSync(["rg", "--files", "-g", "*.md"], { cwd: root, stdout: "pipe", stderr: "pipe" })
-      assert.equal(ordinary.exitCode, 0); assert(!ordinary.stdout.toString().includes("Ignored/")); assert(ordinary.stdout.toString().includes("Control.md"))
-      const grep = f.git(root, "grep", "committed control anchor"); assert(grep.includes("Control.md"))
+      const entries = f.git(root, "ls-files", "--cached", "--others", "--exclude-standard", "--", "*.md").split("\n")
+      assert(entries.includes("Control.md")); assert(!entries.includes(hit.path))
+      // Search for both strings in a single pass. A broken search that
+      // finds nothing cannot satisfy the committed positive control.
+      assert.equal(f.git(root, "grep", "--untracked", "--exclude-standard", "-l", "-F",
+        "-e", "committed control anchor", "-e", query, "--", "*.md"), "Control.md")
+      const project = f.entries().find((entry) => entry.root === root)!.key
+      const control = `atelier://${project}/Control.md`
       for (const input of [
         { operation: "sources" }, { operation: "search", query }, { operation: "search", query: "Ignored/Draft.md", mode: "path" },
-        { operation: "backlinks", address: "atelier://kite/Control.md" },
-        { operation: "open", address: "atelier://kite/Ignored/Draft.md" },
-        { operation: "follow", address: "atelier://kite/Control.md", expectedCommit: f.git(f.radio, "rev-parse", "HEAD"), href: "Ignored/Draft.md" },
+        { operation: "backlinks", address: control },
+        { operation: "open", address: `atelier://${project}/Ignored/Draft.md` },
+        { operation: "follow", address: control, expectedCommit: f.git(root, "rev-parse", "HEAD"), href: "Ignored/Draft.md" },
       ]) {
         const answer = await shared(input), text = JSON.stringify(answer)
         for (const secret of [query, hit.digest, "Ignored/Draft.md", key, root, f.grants]) assert(!text.includes(secret))
@@ -65,8 +70,8 @@ export async function privateDeskTrial() {
     }
     const visible = await shared({ operation: "search", query: "committed control anchor" })
     assert("hits" in visible && visible.hits.length === 2)
-    const control = visible.hits[0]!
-    for (const operation of ["open", "follow"]) {
+    assert.deepEqual(visible.hits.map((h) => h.address).sort(), ["atelier://kite/Control.md", "atelier://notes/Control.md"])
+    for (const control of visible.hits) for (const operation of ["open", "follow"]) {
       const opened = await shared({ operation, address: control.address, expectedCommit: control.commit, ...(operation === "follow" ? { href: "Control.md" } : {}) })
       assert("text" in opened && opened.text.includes("committed control anchor"))
     }
