@@ -115,3 +115,7 @@ per authorized request: before root pinning and in both reader callbacks.
 This trades bounded extra filesystem work for a clear revocation boundary.
 Filesystem calls cannot be cancelled while stalled in the kernel, a walk has
 no atomic snapshot, and a later denial cannot retract delivered bytes.
+
+### Responses
+
+- 1-s3gu.1: fixed in 608900e012aa0f7393bd91f3bb9f54f0da98a722
