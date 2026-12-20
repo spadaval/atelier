@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-23pi
 title: Find a private working note by its words without sharing the workspace
-status: open
+status: done
 labels: []
 lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
@@ -59,6 +59,14 @@ normal rules. Use synthetic workspaces only. Do not inspect live notes,
 deploy a service, enable a grant or send a message.
 
 ## Result
+
+A reader with an explicit workspace grant can find saved Markdown by a title, path fragment or phrase, then reopen the exact bytes at the matching line. The [working file reader](../../items/atelier-8o79/item.md#report) and [private transport](../../items/atelier-dqn4/item.md#report) landed at 8e5764e2ead6 and e5567ebb546d.
+
+At e5567ebb546d on Linux x64, the [Desk exercise](../../../docs/architecture/private-notes.md) ran 30 loopback requests in 505 ms. It found both ignored drafts across two repositories with the same title. New folders needed no registration. Desk refused a key or hit from the other root and denied access after withdrawal. Both committed controls stayed readable. The shared reader, Desk listings and ordinary Git search revealed no draft. Git refs, indexes, modes and saved bytes stayed unchanged.
+
+The core exercise checked 1,201 files and 6,291,636 bytes in 508 ms. Smaller file and entry budgets signalled incomplete coverage. It and the focused tests covered renames, changed files, missing proof, public listeners and requests with an Origin header. Tests simulated public sockets, mount boundaries and unsupported platforms. Linux ARM64 was untested.
+
+Use a trusted Linux host and a normal checkout. The owner sets one grant and one private key per root. Only saved, visible Markdown participates. Hidden paths, nested Git repositories, `node_modules` and `vendor` are excluded. There is no whole-tree snapshot or recall of already delivered text. This mission added no client, deployment or permission to share material with voice or chat.
 
 ## Plan responses
 
