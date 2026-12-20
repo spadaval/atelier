@@ -98,6 +98,13 @@ caller verifier; bounded mandatory final checks follow traversal. Filesystem
 access may update atime. A later denial cannot retract delivered bytes.
 These are documented limits, not hidden retries or skipped failure cases.
 
+Two regressions failed before the review fix. With 25 bytes left for a
+fresh scan, it now reads two 10-byte notes and stops at the third, even
+when the last file would fit. Reducing `pathBytes` also limits the root
+before either authorization callback (1-rerb.2). All 23 reader tests and
+the full core and CLI control run (231 tests) passed after the change.
+Typechecking and the fictional scan also passed.
+
 ### Responses
 
 - 1-rerb.1: fixed in 914be6024ab36d4a89c870609d74d0ffd23e5d12
