@@ -7,7 +7,8 @@ status: open
 mission: atelier-23pi
 labels: []
 priority: medium
-blocked_by: []
+blocked_by:
+- atelier-8o79
 implementers: []
 ready: null
 trivial: null
