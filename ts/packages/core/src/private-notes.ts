@@ -128,7 +128,8 @@ export class PrivateNotesReader {
   }
   private async run<T>(path: string, authorize: PrivateNotesAuthorize, operation: (root: PrivateRoot) => Promise<Pending<T>>): Promise<PrivateNotesResult<T>> {
     let root: PrivateRoot
-    try { if (path === "/") return { error: "unavailable" }; root = PrivateRoot.pin(path) }
+    if (typeof path !== "string" || path === "/" || privateBytes(path) > this.limits.pathBytes) return { error: "unavailable" }
+    try { root = PrivateRoot.pin(path) }
     catch { return { error: "unavailable" } }
     let acquired = false
     try {
@@ -205,7 +206,11 @@ export class PrivateNotesReader {
               attempted++
               const file = dir.file(name)
               try {
-                const bytes = await file.read(Math.min(limits.fileBytes, limits.totalBytes - value.bytes), checkpoint, (n) => { value.bytes += n })
+                // An individually oversized file is an omission. Exhausting
+                // the shared budget ends the scan at this point in sort order.
+                if (file.metadata.size > BigInt(limits.fileBytes)) { value.incomplete = true; continue }
+                if (file.metadata.size > BigInt(limits.totalBytes - value.bytes)) { stop(); break }
+                const bytes = await file.read(limits.fileBytes, checkpoint, (n) => { value.bytes += n })
                 const text = privateUtf8(bytes)
                 const hit = hitFor(path, text, sha256(bytes), query, limits)
                 value.files++

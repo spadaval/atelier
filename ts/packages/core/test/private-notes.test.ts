@@ -200,6 +200,30 @@ linux("one scan or open globally, no queue, with proof and post-check before bus
   expect(scan(await f.reader.search(f.root, "needle", allow)).hits.length).toBe(1)
 })
 
+linux("the first eligible file over the remaining scan budget stops sorted traversal", async () => {
+  const f = setup()
+  f.write("00.md", "a".repeat(11)) // individually oversized, so skip it
+  for (let i = 1; i < 5; i++) f.write(`0${i}.md`, "needle 123")
+  f.write("99.md", "end")
+  const reader = new PrivateNotesReader({ totalBytes: 25, fileBytes: 10 })
+  const result = scan(await reader.search(f.root, "needle", allow))
+  expect(result.hits.map((h) => h.path)).toEqual(["01.md", "02.md"])
+  expect(result.bytes).toBe(20)
+  expect(result.files).toBe(2)
+  expect(result.incomplete).toBe(true)
+})
+
+linux("a lowered path byte limit also bounds the workspace root before pinning", async () => {
+  const f = setup()
+  f.write("A.md", "needle")
+  const reader = new PrivateNotesReader({ pathBytes: Buffer.byteLength(f.root) - 1 })
+  let calls = 0
+  const authorize = () => { calls++; return true }
+  expect(await reader.search(f.root, "needle", authorize)).toEqual({ error: "unavailable" })
+  expect(await reader.open(f.root, "A.md", "a".repeat(64), authorize)).toEqual({ error: "unavailable" })
+  expect(calls).toBe(0)
+})
+
 linux("bounds keep useful partial hits, count bytes, and bound wide directory memory", async () => {
   const f = setup()
   for (let i = 0; i < 6; i++) f.write(`${i}.md`, `needle ${i}`)
