@@ -14,12 +14,44 @@ created_at: 2026-12-20T00:53:24.508Z
 
 ## Why
 
+A reader remembers a phrase from a note, but forgot its filename.
+[The shared Library](../atelier-936t/mission.md#result) deliberately
+reads committed sources. Including working notes there would expose
+local drafts to additional readers. Ordinary project search can omit
+a whole directory when Git ignores it.
+
 ## Outcome
+
+A reader who already has access to one private project can find the
+current saved note by its title, a path fragment or a few words in
+the body. A result opens that file at the matching line. Sharing
+another project still reveals nothing about private searches or hits.
 
 ## Success criteria
 
+- In two fictional repositories with identical titles, find an ignored
+  draft by its words, add a folder without a configuration change and
+  open the right file. Demonstrate a refusal after a rename, a changed
+  file and an access withdrawal.
+- Exercise a real loopback listener. A missing or wrong proof, another
+  root, a public listener and a browser origin get no private details.
+  Neither project listings nor shared queries discover private files.
+- Bound the scan, response and file sizes. Report omissions and measure
+  time, coverage and setup work. Verify the Git index, refs and working
+  files stay unchanged. Document what local trust and a saved file mean.
+
 ## Scope
 
+Implement the [working file reader](../../items/atelier-8o79/item.md)
+and its [private transport](../../items/atelier-dqn4/item.md) for a
+Linux host. Keep ordinary Git search and the shared Library independent.
+Client integration, writes, cross-project search, persistent indexes,
+remote hosting and voice disclosure are outside this mission.
+
 ## Authority
+
+Implement, test, review and publish to this repository under its
+normal rules. Use synthetic workspaces only. Do not inspect live notes,
+deploy a service, enable a grant or send a message.
 
 ## Result
