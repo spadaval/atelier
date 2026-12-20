@@ -5,7 +5,7 @@ id: atelier-23pi
 title: Find a private working note by its words without sharing the workspace
 status: open
 labels: []
-lead: null
+lead: mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 planners:
 - mcp:launch:8247f0f2b7ef454bbda89fc973b64348e6044eda865d725d2e3e61cdf97e5be2
 ready: null
