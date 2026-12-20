@@ -67,3 +67,4 @@ deploy a service, enable a grant or send a message.
 - 1-wi6b.3: fixed in 9460d7dcf1e4c9077d3bb26c7aec347f624beabc
 - 1-wi6b.4: fixed in 9460d7dcf1e4c9077d3bb26c7aec347f624beabc
 - 1-uz7u.1: fixed in 9460d7dcf1e4c9077d3bb26c7aec347f624beabc
+- 1-uz7u.2: fixed in 9460d7dcf1e4c9077d3bb26c7aec347f624beabc
