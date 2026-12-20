@@ -119,3 +119,4 @@ no atomic snapshot, and a later denial cannot retract delivered bytes.
 ### Responses
 
 - 1-s3gu.1: fixed in 608900e012aa0f7393bd91f3bb9f54f0da98a722
+- 1-s3gu.2: fixed in 608900e012aa0f7393bd91f3bb9f54f0da98a722
