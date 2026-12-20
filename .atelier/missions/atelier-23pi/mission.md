@@ -23,9 +23,10 @@ a whole directory when Git ignores it.
 ## Outcome
 
 A reader who already has access to one private project can find the
-current saved note by its title, a path fragment or a few words in
+latest saved note by its title, a path fragment or a few words in
 the body. A result opens that file at the matching line. Sharing
 another project still reveals nothing about private searches or hits.
+An unsaved editor buffer is visible only to the editor.
 
 ## Success criteria
 
@@ -35,7 +36,10 @@ another project still reveals nothing about private searches or hits.
   file and an access withdrawal.
 - Exercise a real loopback listener. A missing or wrong proof, another
   root, a public listener and a browser origin get no private details.
-  Neither project listings nor shared queries discover private files.
+  Search both same-title roots with different words and keys. Open
+  each matching hit, then try crossed keys and paths. Show that a
+  committed control still opens while neither Desk listings, shared
+  Library operations nor ordinary Git search find the ignored drafts.
 - Bound the scan, response and file sizes. Report omissions and measure
   time, coverage and setup work. Verify the Git index, refs and working
   files stay unchanged. Document what local trust and a saved file mean.

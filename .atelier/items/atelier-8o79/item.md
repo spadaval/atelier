@@ -23,6 +23,7 @@ query must work as soon as a folder appears.
 
 ## Ready for review
 
+- [ ] Provide the pinned root and external grant primitives, admission limit and callback sequence in the [reader contract](../../missions/atelier-23pi/decisions.md#pinning-and-release). Demonstrate the same root handle before and after an open or scan, denied post-checks overriding domain errors, rejection of mount changes, and a responsive event loop. Cover the specified exclusions and omissions separately.
 - [ ] Exercise the search and guarded open in [the decisions](../../missions/atelier-23pi/decisions.md). Cover a duplicate title, H1 and filename fallback, a partial path, body text, CRLF, Unicode, an untracked ignored directory and a new nested directory.
 - [ ] Bound traversal, bytes, time, response size and concurrency. Return useful partial hits and explicit incomplete coverage without leaking excluded names. Demonstrate the limits with a repeatable synthetic measurement.
 - [ ] Reject unsafe roots, traversal, linked or moved components, child repositories, sensitive dot paths, hardlinks, special files and change during reads. Test directory replacement, rename, deletion and in-place save during search and open. Neither a stale digest nor a substituted path may open different content.
