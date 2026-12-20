@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-dqn4
 title: Let a local reader prove access without adding notes to shared search
-status: changes_requested
+status: in_review
 mission: atelier-23pi
 labels: []
 priority: medium
