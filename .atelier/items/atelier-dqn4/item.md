@@ -76,8 +76,8 @@ private selectors, proofs, matches or saved bytes. The client contract is in
   `git diff --check` passed. Existing `ts/atelier-component.toml` already
   watches `desk/src/api/**`; the new fixture and exercise are within `ts/`.
   The descriptor dogfood suite checks the CI mapping and those watches.
-- `bun examples/private-notes/desk.ts` made 28 real loopback HTTP requests
-  on Linux x64 in 666 ms on this run. Two independent same-title checkouts
+- `bun examples/private-notes/desk.ts` made 30 real loopback HTTP requests
+  on Linux x64 in 400 ms on the revised run. Two independent same-title checkouts
   yielded two private ignored drafts, eight searched files and 461 consumed
   bytes with complete coverage. Each matching hit opened, crossed keys failed
   with 404, crossed hits with valid proofs failed with 409, and a new folder
@@ -90,6 +90,20 @@ private selectors, proofs, matches or saved bytes. The client contract is in
   bound stopped at 100 files and 524,300 bytes with incomplete coverage;
   the lowered entry bound also reported incomplete coverage. Timings are
   illustrative single runs, not service guarantees.
+
+### Checks after round one
+
+All 109 tests and both typechecks passed after 608900e01. With only Git
+and standard system programs on PATH, the 13 transport tests and HTTP
+exercise also passed. Git lists the controls and omits the ignored files
+in both repositories. One grep looks for both bodies and finds only the
+committed control. Library open, follow and backlink checks use each
+repository's own address and revision.
+
+Credential-bearing URLs now fail before body parsing. The deferred
+finding 1-s3gu.3 was also fixed in 608900e01. The reader and endpoint
+share one platform check. A malformed request on an unsupported system
+gets the same response as a disabled reader.
 
 ### Owner and client constraints
 
