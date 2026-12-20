@@ -45,6 +45,8 @@ export interface Config {
   /** Operator-owned grants, independent of public and program repositories. */
   readonly librarySources: string | null
   readonly libraryOrigins: readonly string[]
+  /** External owner-only grants. Never used for repository discovery. */
+  readonly privateNotesFile: string | null
   /** How to reach T3 Code; without it the Desk makes no call to T3 Code. */
   readonly t3: T3Config | null
   /** How the human is told of news; without it the inbox lists the news and nothing is sent. */
@@ -53,7 +55,7 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "library_sources", "library_origins", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
 const T3_KEYS = new Set(["command", "url", "session_message"])
 const NOTIFY_KEYS = new Set(["command"])
 
@@ -160,7 +162,10 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
   const libraryPath = raw.library_sources === undefined ? null : text(raw.library_sources, "library_sources", file)
   if (libraryPath !== null && !libraryPath.trim()) throw new ConfigProblem(`${file}: library_sources needs a binding file path`)
   const librarySources = libraryPath === null ? null : resolve(here, libraryPath)
-  if (!repos.length && !roots.length && !programRepos.length && librarySources === null) throw new ConfigProblem(`${file} names no repository and no root`)
+  const privateNotesFile = raw.private_notes_file === undefined ? null : text(raw.private_notes_file, "private_notes_file", file)
+  if (privateNotesFile !== null && (!isAbsolute(privateNotesFile) || !privateNotesFile.trim()))
+    throw new ConfigProblem(`${file}: private_notes_file needs an absolute binding file path`)
+  if (!repos.length && !roots.length && !programRepos.length && librarySources === null && privateNotesFile === null) throw new ConfigProblem(`${file} names no repository and no root`)
   const fetchSeconds = raw.fetch_seconds === undefined ? FETCH_SECONDS : raw.fetch_seconds
   if (typeof fetchSeconds !== "number" || !Number.isInteger(fetchSeconds) || fetchSeconds < 0) throw new ConfigProblem(`${file}: fetch_seconds is not a whole number of seconds`)
   const embedOrigins = strings(raw.embed_origins ?? [], "embed_origins", file)
@@ -205,6 +210,7 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     readOrigins,
     librarySources,
     libraryOrigins,
+    privateNotesFile,
     t3,
     notify,
   }

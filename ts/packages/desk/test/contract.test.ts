@@ -20,6 +20,7 @@ import { type Forge, GitHubForge, forgeWrites } from "../src/forge.ts"
 import { APP_HEADER, Desk } from "../src/server.ts"
 import { publishPrograms } from "./program-fixture.ts"
 import { LinkFixture } from "../../../examples/project-links/fixture.ts"
+import { PrivateNotesFixture } from "../../../examples/private-notes/fixture.ts"
 import { StandIn, thread } from "./t3-stand-in.ts"
 
 // The served repository's forge is a bare remote reached as GitHub's; no URL reaches GitHub itself.
@@ -146,6 +147,30 @@ function typecheck(answers: { path: string; type: string; body: unknown }[]): st
 }
 
 describe("the service's answers and desk/src/api/", () => {
+  const privateTest = process.platform === "linux" ? test : test.skip
+  privateTest("private requests and live literals match the independent client contract", async () => {
+    const f = new PrivateNotesFixture()
+    try {
+      const d = new Desk(parseConfig({ caller: "human", private_notes_file: f.grants }, join(f.outside, "desk.toml")), { forge, builtFrom: "test" })
+      const answers: { path: string; type: string; body: unknown }[] = []
+      const send = async (input: unknown, type: string, status: number) => {
+        answers.push({ path: "Private request", type: "PrivateNotesRequest", body: input })
+        const r = await d.handle(new Request("http://localhost/api/private-notes", { method: "POST", headers: { host: "localhost", "content-type": "application/json" }, body: JSON.stringify(input) }), "127.0.0.1")
+        expect(r.status).toBe(status)
+        const body = await r.json()
+        answers.push({ path: "Private response", type, body })
+        return body
+      }
+      const proof = { root: f.radio, key: f.keys[0] }
+      const result = await send({ op: "search", ...proof, query: "amber" }, "PrivateNotesSearchResponse", 200) as { hits: { path: string; digest: string }[] }
+      await send({ op: "open", ...proof, path: result.hits[0]!.path, digest: result.hits[0]!.digest }, "PrivateNotesOpenResponse", 200)
+      await send({ op: "search", ...proof, key: f.keys[1], query: "amber" }, "PrivateNotesFailure", 404)
+      await send({ op: "search", ...proof, query: "\n" }, "PrivateNotesFailure", 400)
+      await send({ op: "open", ...proof, path: "Absent.md", digest: "a".repeat(64) }, "PrivateNotesFailure", 409)
+      expect(typecheck(answers)).toBe("")
+    } finally { f.dispose() }
+  }, 30000)
+
   test("Library requests and live response literals match the independent client contract", async () => {
     const f = new LinkFixture()
     try {

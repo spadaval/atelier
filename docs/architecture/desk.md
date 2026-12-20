@@ -86,6 +86,11 @@ blocking task that uses them.
 
 ## Running the server
 
+Saved private Markdown has a separate opt-in local proof route:
+[`POST /api/private-notes`](private-notes.md). Its external grant setting,
+`private_notes_file`, takes an absolute path and permits a private-only
+Desk. It does not add roots to any listing, cache or Library operation.
+
 The service is `ts/packages/desk`, and its binary is `atelier-desk`, built
 with the tracker by `ts/scripts/build.ts` (the Rust crate
 `crates/atelier-desk` was its first implementation, and Git history keeps
