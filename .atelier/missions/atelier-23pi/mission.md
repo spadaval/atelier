@@ -59,3 +59,7 @@ normal rules. Use synthetic workspaces only. Do not inspect live notes,
 deploy a service, enable a grant or send a message.
 
 ## Result
+
+## Plan responses
+
+- 1-wi6b.1: fixed in 9460d7dcf1e4c9077d3bb26c7aec347f624beabc
