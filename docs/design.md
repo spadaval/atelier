@@ -1499,6 +1499,32 @@ path in CI keeps that run short only where the branch changes nothing else;
 for a branch with code it is a full run. That is the price of a protected
 base, and where the base is not protected nothing waits for it.
 
+### Saved Markdown in a selected private root
+
+`PrivateNotesReader` (atelier-8o79, mission atelier-23pi) reads current saved
+Markdown through a separate Linux descriptor walker. It never consults Git,
+changes shared Library discovery or authenticates an external grant. The
+caller selects an already authorized canonical root and supplies before/after
+verification on the same held root. Core checks root ancestry and owner-only
+workspace key metadata without reading key bytes, gates admission after proof,
+and lets post-check denial override all domain errors. External-file pinning
+and metadata primitives let the transport hold its grant independently.
+
+Read-only `node:fs` descriptors and single-component `/proc/self/fd/N/name`
+opens pin every ancestor without native imports. Mount IDs accompany device
+and inode checks, allowing a mounted selected root while refusing child bind
+mounts. Directory enumeration is bounded before sorting; an incomplete wide
+listing is omitted rather than returning a nondeterministic prefix. Chunked
+reads yield to the event loop. Exact-byte digests guard open; changed file or
+directory identity discards inconsistent results. The tree is not an atomic
+snapshot, and digests do not establish persistent inode identity between
+requests. Mandatory release checks can extend the traversal time budget.
+
+The [reader API and synthetic exercise](../ts/README.md#private-saved-markdown-reader)
+document bounds, exclusions including `vendor/`, trust and platform limits,
+descriptor ownership and the transport boundary. No persistent index, grant
+schema, HTTP, key authority or client is added here.
+
 ### After the merge
 
 Nothing here can fail a merge that is made: what cannot be done is a
