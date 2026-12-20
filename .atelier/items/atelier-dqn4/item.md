@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-dqn4
 title: Let a local reader prove access without adding notes to shared search
-status: open
+status: building
 mission: atelier-23pi
 labels: []
 priority: medium
 blocked_by:
 - atelier-8o79
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aaf7b7559-51e8-45d0-b4b3-60f2bf494ca4%3Adelegate-task%3Afa9acf25-398a-4c2c-b9cd-39ba60ee7b6f
 ready: null
 trivial: null
 caused_by: null
