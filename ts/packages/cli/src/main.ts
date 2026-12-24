@@ -25,7 +25,6 @@ import {
   Work,
   WriteRefused,
   NEEDS_HUMAN,
-  authorizePlan,
   blockerSatisfied,
   claim,
   claimNew,
@@ -43,8 +42,8 @@ import {
   openSession,
   plan,
   planGate,
+  proposalGate,
   readable,
-  recordGoAhead,
   respond,
   rule,
   set,
@@ -78,8 +77,8 @@ Reading (writes nothing):
                                  that do not validate; with --staged, only the index's descriptors,
                                  which the pre-commit hook checks with the staged records; exit 1 if any
 ${AFFECTED_HELP}
-  gate <ID> | gate <BRANCH>      whether an approved item, or a branch's plan changes, may merge, and what holds it
-  authorize <MISSION>            whether a plan is authorized, and who owes what
+  gate <ID> | gate <BRANCH>      whether an approved item, a proposed plan, or a branch's plan changes may merge,
+                                 and what holds it
   log [<ID>] [--all]             each commit that changed records, newest first (--all: oldest first), with each override
 ${PATTERNS_HELP}
 
@@ -88,9 +87,6 @@ Changing (each commits to one branch and pushes nothing):
   new "<title>" [--in MISSION] [--branch B] [--blocked-by IDS] [--priority P] [--from ITEM/FINDING]
                                  an open item, filed on a branch that will merge; --from takes
                                  a done item's deferred finding into it
-  authorize <MISSION> --from WHOM --direction "<words>" [--branch B]
-                                 record the human's go-ahead for the plan as it stands, or for
-                                 an agreed plan's amendment on backlog branch B
   lead <MISSION> [--branch B]    lead an agreed mission (on a backlog branch)
   start <ID> | start --new "<title>" [--in MISSION]
                                  start an item on its branch, or take one over
@@ -144,7 +140,7 @@ their replacement: \`start --mission "<title>"\` is \`plan "<title>"\`, and
 \`respond --mission M\` is \`--on M\`. ts/README.md lists each.
 
 ATELIER_SKIP="<reason>" in front of start, close, gate or merge passes the rules in
-its way, as the lead of the work's mission, the holder of work in none, or the human, and the commit
+its way, as the lead of the work's mission or, where nobody leads it, its holder, and the commit
 records each as an Atelier-Skip trailer.
 
 It reads the base branch's tip, the branch named for each record, and other
@@ -155,7 +151,7 @@ item's branch and opens its pull request; merge pushes the branch it merges.`
 export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
-const READS = ["status", "show", "open", "list", "check", "gate", "authorize", "log", "patterns", "affected"]
+const READS = ["status", "show", "open", "list", "check", "gate", "log", "patterns", "affected"]
 const DELIVERY = ["merge", "publish", "setup", "prune"]
 /** Every command `atelier` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY, ...EVAL_COMMANDS]
@@ -203,6 +199,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             new: { type: "string" },
             model: { type: "string" },
             from: { type: "string" },
+            // Only `authorize` took it: still read, so the old form gets the refusal that explains.
             direction: { type: "string" },
             fixed: { type: "string" },
             rebutted: { type: "string" },
@@ -291,7 +288,8 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       return yield* runHook(hook, values.repo, args, env, deps.stdin ?? (() => Bun.stdin.text()))
     }
     if (command === "merge" && values.trivial !== undefined)
-      return yield* Effect.fail(notHere("merge --trivial", 'have the item reviewed (`atelier submit`), or, as its mission\'s lead, its holder where it has no mission, or the human, pass the rules with `ATELIER_SKIP="<why>" atelier merge`'))
+      return yield* Effect.fail(notHere("merge --trivial", 'have the item reviewed (`atelier submit`), or, as its mission\'s lead, or its holder where nobody leads it, pass the rules with `ATELIER_SKIP="<why>" atelier merge`'))
+    if (command === "authorize") return yield* Effect.fail(notHere("authorize", "a plan needs nobody's sign-off: it merges with `atelier merge <MISSION>` once two reviews are in and answered, and `atelier gate <MISSION>` says what it still needs"))
     if (command === "log" && (values.summary || values.since !== undefined || values.until !== undefined))
       return yield* Effect.fail(notHere(`log ${values.summary ? "--summary" : values.since !== undefined ? "--since" : "--until"}`, "`atelier log [<ID>]` prints each record change, `atelier list --done` what finished, and `atelier patterns` the history's patterns"))
     if (command === "patterns") return yield* runPatterns(args, values, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))
@@ -371,10 +369,14 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     const s: Session = yield* openSession(values.repo, caller, { skip: env[SKIP_VARIABLE] })
     if (WORKFLOW_COMMANDS.includes(command))
       return yield* runWorkflow(command, args, values, s, env, print).pipe(Effect.mapError((e) => (e instanceof WorkflowUsage ? new UsageError(e.message) : e)))
-    if (READS.includes(command) && !(command === "authorize" && (values.from !== undefined || values.direction !== undefined))) {
+    if (READS.includes(command)) {
       if (command === "gate") {
         yield* usage(1)
-        // An item's gate, with what its branch changes of a plan; or any other branch's plan changes.
+        // An item's gate, with what its branch changes of a plan; a mission's plan; or any other branch's plan changes.
+        if (s.work.mission(args[0]!) && !s.work.item(args[0]!)) {
+          const p = proposalGate(s, args[0]!)
+          return { out: print(p, () => render.proposal(p)), code: p.ok ? 0 : 1 }
+        }
         if (!s.work.item(args[0]!)) {
           const p = yield* planGate(s, args[0]!)
           return { out: print(p, () => (p.ok ? `${p.branch} may merge as far as plans go${p.amendments.length ? `: it amends ${p.amendments.map((a) => a.mission).join(", ")}` : ""}.` : `${p.branch} may not merge yet:\n${conditions(p.conditions)}`)), code: p.ok ? 0 : 1 }
@@ -391,11 +393,6 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         // The Rust tool's --all prints every one, oldest first; this build always prints every one.
         const logged = values.all ? [...newest].reverse() : newest
         return { out: print(logged, () => logged.map(logLine).join("\n") || "No record has changed."), code: 0 }
-      }
-      if (command === "authorize") {
-        yield* usage(1)
-        const a = yield* authorizePlan(s, args[0]!)
-        return { out: print(a, () => render.authorization(a)), code: a.authorized ? 0 : 1 }
       }
       if (command === "affected") {
         yield* usage(0, 2)
@@ -444,11 +441,6 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
           ...(values["blocked-by"] ? { blockedBy: values["blocked-by"].split(",").map((x) => x.trim()).filter(Boolean) } : {}),
           ...(values.priority ? { priority: values.priority } : {}),
         })
-        break
-      case "authorize":
-        yield* usage(1)
-        if (values.from === undefined || values.direction === undefined) return yield* Effect.fail(new UsageError("authorize records a go-ahead with both --from and --direction"))
-        op = recordGoAhead(s, { mission: args[0]!, from: values.from, direction: values.direction, ...(values.branch ? { branch: values.branch } : {}) })
         break
       case "lead":
         yield* usage(1)

@@ -4,7 +4,7 @@ import type { ApiError } from "../api/ApiError";
 import type { SessionRequest } from "../api/SessionRequest";
 import type { SessionResponse } from "../api/SessionResponse";
 
-/** What `POST /api/action` takes: a stop, a go-ahead or an answer. */
+/** What `POST /api/action` takes: a stop or an answer. */
 export type DeskAction = ActionRequest;
 
 /** The header the server requires on an action or a session; a page of another site cannot send it. */
@@ -12,11 +12,6 @@ export const APP_HEADER = "x-atelier-desk";
 
 export function stopRequest(repo: string, mission: string, reason: string): DeskAction {
   return { action: "stop", repo, id: mission, reason };
-}
-
-/** The human's go-ahead for the plan at `commit`, the commit the page showed them. */
-export function authorizeRequest(repo: string, mission: string, commit: string, direction: string): DeskAction {
-  return { action: "authorize", repo, id: mission, commit, direction };
 }
 
 /** The human's answer to an item that waits on them, in their own words on one line. */

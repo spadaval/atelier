@@ -25,8 +25,9 @@ against it.
    to show it.
 2. Only then read the proposed system, its alternatives and its items, and
    check whether they get there.
-3. Check that the plan says what the human must authorize, and that no
-   agent's approval is offered in place of that go-ahead.
+3. Check that the plan is easy to undo: which steps a revert could not
+   undo, and whether the plan asks the human before those and only those. A
+   plan that waits for a sign-off anywhere else has a defect.
 
 In round 1 the other reviewer's file is on the same branch, with its
 writeup once it gives its verdict, and nothing stops you reading it. Write your

@@ -18,12 +18,13 @@
 - [`19s9/`](19s9/comparison.md) — rewrite replay and grouped delivery trial
   against the paired trial engines (`engines/fixed.ts`, `engines/programmable.ts`).
 - [`ygil/`](ygil/comparison.md) — six-profession prototype and simulated
-  attention inbox using the custom trial CLI (`cli/main.ts`).
+  attention inbox using the custom trial CLI (`cli/main.ts`). Its write-up only:
+  the code went with the plan go-ahead it exercised (atelier-6bt0).
 - [`ewfq/`](ewfq/README.md) — in-memory API iteration testing separate
   `workflows`, `updates` write-check tables, and `operations` registries. On 14
   December 2026 (`atelier-75lp`), Sumeet chose the core typed workflow model and
   `atelier eval`, deferring the operations layer and omitting the generic
   mutation policy table.
 
-These trials remain intact so the recorded comparisons and measurements in
+The other trials remain intact so the recorded comparisons and measurements in
 `decisions.md` and `notes.md` stay reproducible.

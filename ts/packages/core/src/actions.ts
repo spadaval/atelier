@@ -105,8 +105,6 @@ export type Reason =
   | "no result"
   | "too few plan reviews"
   | "plan finding unanswered"
-  | "no go-ahead"
-  | "stale go-ahead"
   | "branch"
   | "no amendment"
   | "settled"
@@ -245,7 +243,7 @@ export function roundCap(f: Facts): Condition | null {
     round: asked,
     resolver: "lead",
     decision: true,
-    message: `review reached its ${ROUND_CAP}-round cap: round ${asked} asked for changes, so ${f.mission ? `${f.mission.id}'s lead rules` : "its holder rules, on the word of the human or the thread that started it,"} before another round: fix it or reshape it (atelier rule ${f.item.item.id} fix|reshape --reason "<why>"), merge past it with ATELIER_SKIP, or drop it`,
+    message: `review reached its ${ROUND_CAP}-round cap: round ${asked} asked for changes, so ${f.mission && f.lead ? `${f.mission.id}'s lead rules` : "its holder rules"} before another round: fix it or reshape it (atelier rule ${f.item.item.id} fix|reshape --reason "<why>"), merge past it with ATELIER_SKIP, or drop it`,
   }
 }
 

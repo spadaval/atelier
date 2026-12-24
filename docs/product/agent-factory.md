@@ -61,10 +61,8 @@ committed review, so each brief tells them to write their own assessment
 first and to say whether they read the other before their verdict. The planner commits answers to every fix-now finding with
 `atelier respond`, fixing the plan or recording a reason to decline. Those
 answers belong under `## Plan responses` so the mission's Result stays
-available for closure. Under the Bun `atelier` the plan also needs the human's
-recorded go-ahead for the plan as it stands (`atelier authorize`). The
-reviews say the plan holds up; the go-ahead says the human committed to it.
-Neither stands in for the other. Later plan reviews are advisory. Amending an agreed
+available for closure. The plan then merges, with no sign-off from the human,
+who shaped it while it was written. Later plan reviews are advisory. Amending an agreed
 plan needs one independent verdict on the amendment and answers to its
 fix-now findings. The mission record must survive an amendment. Living
 documents (`architecture.md`, `decisions.md`, `notes.md`) evolve on
@@ -193,15 +191,23 @@ reading everything.
 
 ### Humans own intent
 
-Humans own the product direction, risk tolerance, and anything irreversible or
-destructive that repository policy does not already authorize. When a
-decision depends on one of these and no durable source settles it, ask.
+Humans own the product direction and give it in conversation. Planning a
+mission is that conversation: draw out what they want, and bring them the
+forks their taste or goals would settle while the options are open, each with
+the strongest case for every branch and a recommendation.
 
-The human authorizes commitments; independent agent review judges work. An
-agent's approval cannot confer the human's authority, and the human's
-approval cannot substantiate a technical claim. Bring the human the
-consequential forks while the options are open, each with the strongest case
-for every branch and a recommendation, and settle the reversible ones.
+### Act, and make it easy to revert
+
+No procedure in this skill waits for a human to approve something. An agent
+decides, ships a small change that a revert undoes, and says what it did. It
+asks first only before a step a revert cannot undo: lost data, money spent,
+credentials, or anything sent outside. Where an approval seems needed because
+a change is risky, make the change easier to undo instead.
+
+A formal approval costs a stall every time and catches little, since a person
+asked to sign off on a finished plan says yes. Do not add one back, under this
+or another name. Independent agent review is not an approval in this sense: it
+finds defects, and it does not wait on a person.
 
 ### The lead owns the technical outcome
 
@@ -223,16 +229,15 @@ Product management and gardening are continuing responsibilities. A product
 manager makes an independent case for what the team should build, change or
 retire, from evidence of real use. A gardener protects the team's ability to
 do that work. Each plans with the shared procedures, carries changes through
-ordinary reviewed items under the standing authority the human grants, and
-files follow-ups to check whether a change helped. Neither needs a lifecycle
-of its own, and changing a guideline cannot widen its authority.
+ordinary reviewed items, and files follow-ups to check whether a change
+helped. Neither needs a lifecycle of its own.
 
 ### Strategy changes deliberately
 
 A mission's strategy (its outcome, target shape, boundaries, and governing
-tradeoffs) changes only when a human directs it. Silence, routine progress, and
-automatic continuation are not authorization. Any agent may research and propose
-a change. The tactical plan beneath the strategy is a hypothesis and should
+tradeoffs) is what the human asked for, so changing it is a conversation with
+them. An agent that finds it wrong says so with a recommendation, and carries
+on with the work the answer does not affect. The tactical plan beneath the strategy is a hypothesis and should
 change freely as evidence arrives.
 
 ### Evidence and scope are separate

@@ -68,10 +68,10 @@ git add . && git commit -qm "Plan mission $mission"
 # `set` commits its own change, and finds the mission only once it is committed.
 as $planner set --mission $mission $id
 # The plan's two reviews, each by another thread, on the plan's branch; then
-# Dana's go-ahead, and its planner's merge.
+# its planner's merge.
 plan_review $mission thread-6b0c2d4e "The item reaches the Outcome." gpt-6.1-sol
 plan_review $mission thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
-agreed $mission $planner Dana
+agreed $mission $planner
 
 # The agent's thread leads it, recorded on a backlog branch.
 backlog "$lead" lead-$mission

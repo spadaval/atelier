@@ -5,8 +5,10 @@ command commits its own record change on the branch it names, so there is
 no record left for you to commit after it.*
 
 A question you cannot settle goes to the thread that started you, as advice:
-ask, carry on, and say in the Report what the answer changed. One that
-touches product direction is the human's, as an item labelled `needs-human`.
+ask, carry on, and say in the Report what the answer changed. Until it is
+answered, take the choice that is easiest to undo. Stop for the human only
+before a step a revert cannot undo: lost data, money spent, credentials, or
+anything sent outside.
 
 If a Ready for review line turns out much harder or bigger than the Goal
 justifies, or no longer fits what landed earlier, ask your mission's lead (or
@@ -35,10 +37,9 @@ write the change.
 
 ## Findings
 
-You pass no rule on your own judgment. A fix-now finding blocks the merge, and
-you do not ignore it. Answer each open fix-now finding on the item's branch
-with `atelier respond`, which writes one line under `### Responses` and
-commits it, by one of three exits:
+A fix-now finding blocks the merge, and you do not ignore it. Answer each
+open one on the item's branch with `atelier respond`, which writes one line
+under `### Responses` and commits it, by one of three exits:
 
 1. Fix it: commit the fix and run `atelier respond <finding> --fixed` (if
    HEAD has moved on, give the fix's hash after `--fixed`). On round 2 or
@@ -54,25 +55,26 @@ commits it, by one of three exits:
    shows it, the next round's reviewer leaves the finding to the lead, and
    `merge` holds the item until the lead rules: `atelier rule <id> fix --reason "<why>"` has
    it built, and the lead's `ATELIER_SKIP="<why>" atelier merge` merges
-   without it. With no mission, the thread that started you is the lead:
-   tell it.
+   without it. With no mission you rule yourself, as below.
 
 A rebuttal a reviewer keeps has had its one try: fix the finding, or take it
 to the lead with `--not-built`. Once the item is approved and `status` says
 its merge waits on the lead, say so to the thread that started you, and stop.
+With no mission nothing waits on a lead.
 
 When round 3 or later asks for changes, do not submit again by yourself:
-take the open findings to your mission's lead, or with no mission to the
-thread that started you, and wait. The lead merges past them, has the item
-reshaped (`atelier rule <id> reshape --reason "<why>"`), drops it, or rules to fix it
-(`atelier rule <id> fix --reason "<why>"`); only then fix and `atelier submit` for the next
-round.
+take the open findings to your mission's lead and wait. The lead merges past
+them, has the item reshaped (`atelier rule <id> reshape --reason "<why>"`),
+drops it, or rules to fix it (`atelier rule <id> fix --reason "<why>"`); only
+then fix and `atelier submit` for the next round.
 
-With no mission there is no lead to pass a rule, so you do it on a ruling.
-Once the human, or the thread that started you, has ruled, run the command
-yourself with that ruling as the reason, such as `ATELIER_SKIP="<ruling>"
-atelier merge`. The commit records you as the thread that passed the rule. Do
-not pass one on your own judgment, and do not act as `--thread human`.
+With no mission you answer for the work, so these calls are yours. Rule on
+the round cap with `atelier rule`, or pass a rule with
+`ATELIER_SKIP="<why>" atelier merge`, and tell the thread that started you.
+The commit records you and your reason. Do it where the rule costs more than
+it protects and a revert would undo a mistake. An independent review stays
+worth having, so skip one only when none can be had. Do not act as
+`--thread human`.
 
 A finding that does not block, at `defer` or `no action`, needs no line. You
 may leave it with a basic reason in the Report.

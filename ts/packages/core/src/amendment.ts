@@ -1,8 +1,7 @@
 // Amendments to an agreed plan. A change to an agreed mission's plan goes
 // on a backlog branch, where one independent reviewer judges it, a planner
-// or the lead answers its fix-now findings, and, where it changes Why,
-// Outcome, Success criteria, Scope or Authority, the human gives a new
-// go-ahead. `planGate` says whether a branch's plan changes may merge.
+// or the lead answers its fix-now findings. `planGate` says whether a
+// branch's plan changes may merge.
 // Ported from crates/atelier-core/src/plan.rs (`PlanChange` with
 // `amendment`, `plan_diff`, `plan_delta`) and the plan side of
 // crates/atelier-cli/src/review.rs and merge.rs.
@@ -21,8 +20,6 @@ import {
   type OnBranch,
   type OperationError,
   type Session,
-  checkGoAhead,
-  goAheadLine,
   merging,
   missionPath,
   place,
@@ -120,9 +117,7 @@ export interface Amendment {
  * the branch does not change its plan. Reviews on the base belong to
  * earlier changes and count for nothing here. A review counts, beside what
  * `planStanding` asks, when it reviewed a commit of the branch that already
- * held the amendment. A later edit to the plan needs no new review, but a
- * change to a section the go-ahead covers needs the human's go-ahead for
- * the plan as the branch now holds it.
+ * held the amendment. A later edit to the plan needs no new review.
  */
 export function amendment(s: Session, id: string, on: { branch: string; tip: string }): Effect.Effect<Amendment | null, GitError> {
   return Effect.gen(function* () {
@@ -132,10 +127,10 @@ export function amendment(s: Session, id: string, on: { branch: string; tip: str
     const snap = yield* readAt(s.git, on.tip, { kind: "missions", id })
     const there = snap.missions.get(id)
     const base = s.work.mission(id)?.located.base
-    const commands = { review: `atelier review ${id} --branch ${on.branch}`, authorize: `atelier authorize ${id} --branch ${on.branch} --from <whom> --direction '<their words>'` }
+    const review = `atelier review ${id} --branch ${on.branch}`
     if (!there) {
       const dir: MissionDir = base ?? { path: missionPath(id), mission: { id, title: id, planners: [], lead: null, body: "" } as never, reviews: [] }
-      const standing = planStanding({ kind: "amendment", dir: { ...dir, reviews: [] }, branch: on.branch, reviews: [], notIndependent: new Set([HUMAN]), covers: [], goAhead: null, commands })
+      const standing = planStanding({ kind: "amendment", dir: { ...dir, reviews: [] }, branch: on.branch, reviews: [], notIndependent: new Set([HUMAN]), review })
       const unread = refusal("invalid input", "planner", `${missionPath(id)} does not read on ${on.branch}: ${snap.problems[0]?.message ?? "it is missing"}`)
       return { mission: id, branch: on.branch, tip: on.tip, fork, diff, standing: { ...standing, requirements: [unread, ...standing.requirements], ready: false }, dir }
     }
@@ -155,8 +150,7 @@ export function amendment(s: Session, id: string, on: { branch: string; tip: str
     }
     // With no review of its own, the amendment's first round follows the base's last.
     const first = own.length ? undefined : Math.max(0, ...(base?.reviews ?? []).map((r) => r.name.round)) + 1
-    const goAhead = diff.sections.length ? yield* checkGoAhead(s.git, missionPath(id), there.mission.body) : null
-    const standing = planStanding({ kind: "amendment", dir, branch: on.branch, reviews: own, notIndependent: amenders(base, there), checked, covers: diff.sections, goAhead, commands })
+    const standing = planStanding({ kind: "amendment", dir, branch: on.branch, reviews: own, notIndependent: amenders(base, there), checked, review })
     const fixed = first === undefined ? standing : { ...standing, round: first, nextRound: first }
     return { mission: id, branch: on.branch, tip: on.tip, fork, diff, standing: fixed, dir }
   })
@@ -301,36 +295,6 @@ export function respondAmendment(s: Session, id: string, name: FindingName, answ
   })
 }
 
-/**
- * `authorize` of an amendment: records the human's go-ahead for the plan as
- * its branch holds it, where the amendment changes a section one covers.
- * A thread that reviewed the amendment does not record it.
- */
-export function recordAmendmentGoAhead(s: Session, o: { mission: string; from: string; direction: string; branch?: string }): Effect.Effect<Done, OperationError> {
-  return Effect.gen(function* () {
-    const action = "authorize"
-    const id = o.mission
-    const { on, amendment: a } = yield* amendmentOn(s, action, id, o.branch)
-    if (!a.diff.sections.length)
-      return yield* refuse(action, refusal("invalid input", "planner", `the amendment on ${on.branch} changes none of ${PLAN_SECTIONS.join(", ")}, so it needs no go-ahead`))
-    const from = o.from.trim()
-    const direction = o.direction.trim()
-    if (!from || from.includes(" for the plan at ") || /[\n\r]/.test(from) || !direction || /[\n\r]/.test(direction))
-      return yield* refuse(action, refusal("invalid input", "planner", "a go-ahead names whose direction it records (`--from`) and gives their words on one line (`--direction`)"))
-    const human = s.caller === HUMAN
-    if (!human && from === s.caller)
-      return yield* refuse(action, refusal("invalid input", "human", `${s.caller} is a thread, and a thread does not authorize a plan: record the human's direction, naming them with --from`, true))
-    if (a.dir.reviews.some((r) => r.review.reviewers.includes(s.caller)))
-      return yield* refuse(action, refusal("self review", "human", `${s.caller} reviewed the amendment of ${id}'s plan, so it cannot also record the human's go-ahead`, true))
-    const text = (yield* s.git.show(on.tip, missionPath(id)))!
-    const line = goAheadLine({ from, commit: on.tip, relayedBy: human ? null : s.caller, at: s.now(), direction })
-    const kept = md.fields(md.section(edit.bodyOf(text), 2, "Authorization") ?? "")
-    const updated = edit.editBody(text, (b) => edit.setSection(b, "Authorization", [...kept, line].join("\n")))
-    const written = yield* write(s, on, [{ path: missionPath(id), text: updated }], `Record the go-ahead for the amendment of ${id}'s plan`)
-    return { action, id, written, said: `Recorded ${from}'s go-ahead for the amendment of ${id}'s plan at ${on.tip.slice(0, 12)}${human ? "" : `, relayed by ${s.caller}`}. A change to ${PLAN_SECTIONS.join(", ")} after it needs another.` }
-  })
-}
-
 // ------------------------------------------------------------- the gate
 
 export interface PlanGate {
@@ -344,11 +308,10 @@ export interface PlanGate {
 /**
  * Whether the plan changes `branch` holds may merge: what the delivery
  * item asks of every branch beside `mergeGate` (an item's) and
- * `authorizePlan` (a proposed plan's). An agreed mission's plan changes
- * only on a backlog branch, with its amendment's independent verdict, an
- * answer to each of its fix-now findings, and, where it changes a section
- * the go-ahead covers, the human's go-ahead for the plan as it stands. A
- * proposed plan's own branch is `authorizePlan`'s. Edits to a mission's
+ * `proposalGate` (a proposed plan's). An agreed mission's plan changes
+ * only on a backlog branch, with its amendment's independent verdict and an
+ * answer to each of its fix-now findings. A
+ * proposed plan's own branch is `proposalGate`'s. Edits to a mission's
  * Result, notes or front matter are no plan change.
  */
 export function planGate(s: Session, branch: string): Effect.Effect<PlanGate, GitError> {

@@ -232,7 +232,6 @@ export const z4cr: MissionPage = {
   round: { round: 2, reviews: [{ name: "plan-r2", reviewer: "codex-reviewer-2", model: "gpt-6.1-sol", verdict: "approve" }] },
   stop_on: null,
   can_stop: false,
-  can_authorize: false,
   stop_commands: stopCommands("atelier-z4cr"),
   fetched,
   documents: [
@@ -367,17 +366,16 @@ export const z4cr: MissionPage = {
 
 /**
  * A plan change's standing with what the service reads from core: the
- * branch's `head`, a go-ahead from the human that covers the plan as it
- * stands, and a requirement for each review and answer the counts say are
+ * branch's `head`, and a requirement for each review and answer the counts say are
  * missing.
  */
-function owed(s: Omit<PlanStanding, "head" | "go_ahead" | "requirements">): PlanStanding {
+function owed(s: Omit<PlanStanding, "head" | "requirements">): PlanStanding {
   const requirements: PlanStanding["requirements"] = [
     ...(s.counted < s.required ? [{ kind: "refused", resolver: "reviewer" as const, decision: false, message: `It needs ${s.required - s.counted} more independent review.`, reason: "too few plan reviews" }] : []),
     ...s.unanswered.map((f) => ({ kind: "refused", resolver: "planner" as const, decision: false, message: `Finding ${f.name} has no answer.`, reason: "plan finding unanswered" })),
   ];
   const head = "295a000000000000000000000000000000000000";
-  return { ...s, head, go_ahead: { state: "covered", covers: ["Why", "Outcome", "Scope"], covering: { from: "ada", commit: head, relayed_by: null, at, direction: "Go ahead." } }, requirements };
+  return { ...s, head, requirements };
 }
 
 /** atelier-295u's first round: both verdicts count, one finding is fixed and one waits for its planner's answer. */
@@ -452,8 +450,7 @@ for (const [id, title, state, items, more] of otherMissions) {
         : null,
     stop_on: state === "stop_pending" ? "origin/backlog/stop-atelier-st0p" : null,
     can_stop: proposed,
-    can_authorize: false,
-    stop_commands: state === "open" ? stopCommands(id) : [],
+      stop_commands: state === "open" ? stopCommands(id) : [],
     fetched,
     documents: [],
     items,

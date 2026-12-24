@@ -27,7 +27,7 @@ import { ItemFacts, MissionFacts, type ItemDir, type MissionDir } from "./findin
 import * as md from "./markdown.ts"
 import { type ItemStatus, type MissionStatus, type Priority, PRIORITY_ORDER, type Problem, findingKey, reviewKey } from "./records.ts"
 import { type Located, type Named, type RepositoryView, counted, countedMission, itemProposed, missionProposed, named, unagreed } from "./repository.ts"
-import { type GoAheadCheck, type PlanStanding, proposalStanding } from "./standing.ts"
+import { type PlanStanding, proposalStanding } from "./standing.ts"
 
 export const ORIENTATION_SCHEMA = "atelier.orientation"
 /** Bumped on any change a client could notice. */
@@ -144,7 +144,7 @@ export interface Planned {
   readonly unanswered: readonly { finding: string; title: string }[]
   /** What the plan waits on next, as a command where there is one. */
   readonly next: { readonly message: string; readonly command: string | null }
-  /** The plan's standing, as `authorizePlan` reads it; its go-ahead is `unchecked` where the Work was read without Git checks. */
+  /** The plan's standing, as `proposalGate` reads it. */
   readonly standing: PlanStanding
 }
 
@@ -220,8 +220,6 @@ export class Work {
   constructor(
     readonly view: RepositoryView,
     readonly head: ReadonlyMap<string, readonly Condition[]> = new Map(),
-    /** For a proposed plan, its go-ahead lines read against Git (`checkGoAhead`), where they were. */
-    readonly goAheads: ReadonlyMap<string, GoAheadCheck> = new Map(),
     /** For a done item, how its history says it ended (`endings`), where it was read. */
     readonly endings: ReadonlyMap<string, Ending> = new Map(),
   ) {
@@ -417,23 +415,20 @@ export class Work {
 
   private planned(id: string): Planned {
     const m = this.mission(id)!
-    const standing = proposalStanding(m.dir, m.source === "base" ? null : m.source, this.goAheads.get(id) ?? null)
+    const standing = proposalStanding(m.dir, m.source === "base" ? null : m.source)
     const firstRoundVerdicts = standing.independent
     const pending = standing.pending
     const unanswered = standing.findings.filter((f) => f.answer === null).map((f) => ({ finding: f.finding, title: f.title }))
     const wanted = standing.required - firstRoundVerdicts - m.dir.reviews.filter((r) => r.name.round === 1 && r.review.verdict === null).length
-    const human = standing.requirements.find((c) => c.resolver === "human")
     const next = unanswered.length
       ? { message: `answer each fix-now plan finding: ${unanswered.map((u) => u.finding).join(", ")}`, command: `${CLI} respond <finding> --fixed [COMMIT] | --declined '<reason>'` }
       : wanted > 0
         ? { message: `round 1 needs ${wanted === 1 ? "one more independent reviewer" : "two independent reviewers"}: start a thread that did not plan it for each, with this task and nothing else`, command: `In ${this.view.root}, run ${CLI} review ${id} and follow what it prints.` }
         : pending.length
           ? { message: `waiting on its plan review${pending.length > 1 ? "s" : ""} by ${pending.map((p) => p.reviewer ?? "?").join(", ")}`, command: null }
-          : human
-            ? { message: `waiting on the human: ${human.message}`, command: null }
-            : standing.ready
-              ? { message: "its reviews are in and the human's go-ahead covers it: it is agreed once its branch merges", command: null }
-              : { message: "its reviews are in: authorization shows whether the human's go-ahead covers the plan as it stands", command: `${CLI} authorize ${id}` }
+          : standing.ready
+            ? { message: "its reviews are in and answered: merge its branch, and it is agreed", command: `${CLI} merge ${id}` }
+            : { message: standing.requirements.map((c) => c.message).join("; "), command: `${CLI} gate ${id}` }
     return { mission: this.summary(id)!, firstRoundVerdicts, pending, unanswered, next, standing }
   }
 
@@ -571,7 +566,7 @@ function decisions(item: ItemFacts, f: Facts, asked: number | null): OpenDecisio
       if (t.answer.kind === "rebutted")
         out.push({ by: "reviewer", kind: "condition rebutted", finding: findingKey(t.finding.name), message: `condition ${findingKey(t.finding.name)} was rebutted; the next round judges it` })
     const capped = roundCap(f)
-    if (capped) out.push({ by: "lead", kind: "round cap", message: `round ${asked} asked for changes; ${f.mission ? "the mission's lead rules" : "its holder rules, on the word of the human or the thread that started it,"} before another round` })
+    if (capped) out.push({ by: "lead", kind: "round cap", message: `round ${asked} asked for changes; ${f.mission && f.lead ? "the mission's lead rules" : "its holder rules"} before another round` })
     if (status === "in_review") {
       const r = round(f)
       for (const reb of item.rebuttals())

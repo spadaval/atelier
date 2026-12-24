@@ -14,9 +14,15 @@ switches by putting the new executables ahead of the Rust ones on PATH.
 [docs/upgrade.md](docs/upgrade.md) says how, and how to roll back to Rust
 0.12.0 (not 0.10.0, which cannot read `## Ready for review`).
 [docs/rust-differences.md](docs/rust-differences.md) lists every
-intended behaviour difference, among them the human's go-ahead on plans,
-who may set or drop work, and project extensions a clone must trust. No tag
+intended behaviour difference, among them who may set or drop work, and project extensions a clone must trust. No tag
 exists yet.
+
+Nothing waits for a person to approve it any more (atelier-6bt0). A plan
+merges once two agents have reviewed it and its planner has answered them.
+`atelier authorize`, the Desk's go-ahead form and the rules only the human
+could pass are gone. Plans that hold an `## Authorization` section still
+read. The guidance now says to act, make the change easy to revert, and ask
+first only before a step a revert cannot undo.
 
 ## [0.12.0] - 2026-12-10
 

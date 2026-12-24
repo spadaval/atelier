@@ -2,7 +2,8 @@
 
 Status: accepted with mission atelier-z4cr (2026-11-11), and changed by
 mission atelier-to83 (item atelier-v958, 2026-11-13), which took the go-ahead
-away. The decisions it rests on are in [the design
+away. It came back on 2026-12-12 and went for good on 2026-12-24
+(atelier-6bt0). The decisions it rests on are in [the design
 record](../design.md#decisions).
 
 ## Why it exists
@@ -26,7 +27,7 @@ at a desktop for planning and on a phone for checking in and answering.
 
 In order of importance:
 
-1. **See and stop.** Nothing asks for their go-ahead: a mission starts from a
+1. **See and stop.** Nothing waits for their approval: a mission starts from a
    conversation with them, its plan merges once two reviewers have given a
    verdict on it and its planner has answered each finding they asked to
    fix, and its items start after that. So the Desk shows them what is proposed and
@@ -162,19 +163,10 @@ once it is published (docs/design.md, Where each command writes):
   branch merges, and then as stopped. The page also gives the commands that
   stop it by hand.
 
-## Giving the go-ahead
-
-On the TypeScript service, a proposed plan's page says where the human's
-go-ahead stands and what the plan still owes before it can merge, the
-human's own decision first. They give the go-ahead there with their words,
-for the plan as the page shows it: if the plan has changed since, it is
-refused and they read it again. It is written into the plan under their
-name, as `atelier authorize` writes it.
-
 ## Being told
 
-They are told when a plan is proposed and when it merges, so the veto the
-missing go-ahead leaves them is real (settled 2026-11-13 by the mission's
+They are told when a plan is proposed and when it merges, so they can stop a
+mission early (settled 2026-11-13 by the mission's
 lead):
 
 - The Desk notices both on its fetch timer, by comparing each repository's

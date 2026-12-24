@@ -156,7 +156,7 @@ has none. A branch merges on what it holds:
 | A branch that | Merges once |
 | --- | --- |
 | Changes code: any path outside `.atelier/`, or `config.toml` | An independent review approves it, CI passes on its head, and its Goal, Done when and Scope are as approved. Only an item's branch may change code. |
-| Adds a mission | Two distinct non-planners finish blind round-1 reviews. The planner answers every round-1 fix-now finding. The human's go-ahead for the plan as it stands is recorded on the branch (`atelier authorize`). |
+| Adds a mission | Two distinct non-planners finish blind round-1 reviews. The planner answers every round-1 fix-now finding. |
 | Amends an agreed plan | One non-planner reviews the amendment and its fix-now findings have answers. Deleting `mission.md` is refused. |
 | Changes only records, and no plan | `atelier check` passes on the merged tree. It needs no review. |
 
@@ -200,10 +200,10 @@ A mission has an outcome, a scope, limits on what agents may decide without
 you (its Authority), and an end. You give its direction in conversation with
 a planner, which writes the plan and its items on a branch. Two reviewers
 that did not plan it review the plan blind, from different labs where two
-are available. It can merge once both verdicts and the planner's answers
-to the round-1 fix-now findings are committed, and you have given your
-go-ahead for the plan as it stands, which `atelier authorize` records on
-the branch.
+are available. It merges once both verdicts and the planner's answers to the
+round-1 fix-now findings are committed. Nothing waits for you to approve it:
+you shape the plan while it is written, and can redirect or stop the mission
+at any point.
 
 A lead thread then runs the mission. `atelier lead` prints where each item
 stands and the task that starts each one that can start. Items merge to the
@@ -249,9 +249,8 @@ carries descriptors for its own six parts and turns them on with
 Git hooks guard the rules where the action happens: pre-commit validates
 each record a commit changes, and pre-push keeps the base to merges. A
 mission's lead, the thread holding work in no mission, or the human can pass
-some rules with a reason, which is printed and recorded. Some cannot be passed this way, such as the human's
-go-ahead for a plan; [the lead's override](ts/README.md#the-leads-override)
-says which. For example:
+some rules with a reason, which is printed and recorded.
+[The lead's override](ts/README.md#the-leads-override) says which. For example:
 
 ```console
 $ ATELIER_SKIP="the reviewer is down and the human said to merge" atelier merge

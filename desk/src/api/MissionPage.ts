@@ -58,10 +58,4 @@ plan_changes: Array<PlanStanding>,
  * Its lead, the reviewers of its plan reviews, and every agent of
  * each of its items, naming the item.
  */
-threads: Array<Agent>, t3: T3State, fetched: FetchMark,
-/**
- * Whether the Desk can record the human's go-ahead for this proposed plan
- * from the page: it can publish to the forge, and the plan's branch is
- * there (atelier-c63p).
- */
-can_authorize: boolean, };
+threads: Array<Agent>, t3: T3State, fetched: FetchMark, };

@@ -5,7 +5,7 @@
 // ATELIER_BASELINE names one.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { type Session, authorizePlan, claim, claimNew, close, drop, file, mergeGate, openReview, parseItem, parseMission, plan, recordGoAhead, set, submit } from "../src/index.ts"
+import { type Session, claim, claimNew, close, drop, file, mergeGate, openReview, parseItem, parseMission, plan, proposalGate, set, submit } from "../src/index.ts"
 import { Fixture, missionText } from "./fixture.ts"
 import { commitOn, ok, refused, run, rustCheck, withBody, work } from "./harness.ts"
 
@@ -40,6 +40,14 @@ const missionOn = (f: Fixture, branch: string, id: string) => parseMission(`.ate
 const branches = (f: Fixture) => f.git("branch", "--format=%(refname:short)").split("\n").filter(Boolean)
 
 describe("set", () => {
+  test("labelling an item needs-human says what the label is for, once", async () => {
+    const f = setup()
+    const first = await ok(f.dir, OTHER, (s) => set(s, "t-b", { labels: ["needs-human"] }, "backlog/label"))
+    expect(first.said).toContain("needs-human is for a step a revert cannot undo")
+    const again = await ok(f.dir, OTHER, (s) => set(s, "t-b", { labels: ["needs-human", "x"] }, "backlog/label"))
+    expect(again.said).not.toContain("a revert cannot undo")
+  })
+
   test("changes an open item's fields on a backlog branch, and an empty value clears one", async () => {
     const f = setup()
     const done = await ok(f.dir, OTHER, (s) => set(s, "t-b", { title: "Better B", priority: "high", labels: ["x", "y"], blockedBy: ["t-c"], causedBy: "t-c", mission: "t-m1" }))
@@ -326,11 +334,10 @@ describe("round 1 review of atelier-gz5j", () => {
       expect(await refused(f.dir, IMPL, (s) => claim(s, "t-d"))).toEqual(["mission not open"])
       await ok(f.dir, PLANNER, (s) => set(s, "t-d", { mission: null }, "t-old"))
       expect(await refused(f.dir, PLANNER, (s) => set(s, "t-b", { mission: "t-old" }, "backlog/move-old"))).toEqual(["refused:proposed"])
-      // Its plan is reviewed as a plan, the human's go-ahead can be recorded,
-      // and it does not read as authorized under the earlier rule.
+      // Its plan is reviewed as a plan, and it does not read as agreed.
       await ok(f.dir, OTHER, (s) => openReview(s, "t-old"))
-      await ok(f.dir, LEAD, (s) => recordGoAhead(s, { mission: "t-old", from: "human", direction: "Go on" }))
-      expect((await ok(f.dir, LEAD, (s) => authorizePlan(s, "t-old"))).source).toBeNull()
+      const g = await ok(f.dir, LEAD, (s) => Effect.succeed(proposalGate(s, "t-old")))
+      expect([g.ok, g.standing?.kind]).toEqual([false, "proposal"])
       expect(await refused(f.dir, PLANNER, (s) => drop(s, "t-old", "no", "backlog/drop-old"))).toEqual(["refused:branch"])
       expect((await ok(f.dir, PLANNER, (s) => drop(s, "t-old", "Superseded"))).written!.branch).toBe("t-old")
     })

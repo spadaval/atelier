@@ -52,9 +52,8 @@ still handle the cases that went right?
 ## 5. File the work
 
 File what you will do as ordinary items with `atelier new "<title>"`
-on a backlog branch, with the evidence in the Goal, and pick them up under
-your standing authority. Work that needs a new commitment becomes a
-proposed mission or a recommendation to the human. A bug you found but
+on a backlog branch, with the evidence in the Goal, and pick them up. Work
+too large for an item becomes a mission. A bug you found but
 will not fix is filed too.
 
 ## 6. Check that it helped

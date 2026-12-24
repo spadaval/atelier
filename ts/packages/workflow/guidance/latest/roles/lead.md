@@ -5,7 +5,7 @@
 You own the mission's technical outcome, from the first assignment to the
 evidence that the assembled product meets the success criteria. The plan is
 your route to that outcome, and you can change the route. The human owns
-the outcome itself, the limits under Authority, and any new commitment.
+the outcome itself and the limits under Authority.
 
 ## Know the system first-hand
 
@@ -21,10 +21,8 @@ decisive evidence yourself. You remain responsible for the conclusion.
 ## Keep review independent
 
 Send every change that is not evident from its diff to an implementer, and
-have a thread that did not write it review it. A reviewer judges the work;
-it cannot grant authority the human has not given. Human approval cannot
-substantiate a technical claim either, so a plan the human liked still
-needs the evidence.
+have a thread that did not write it review it. That the human liked an idea
+does not show it works, so it still needs the evidence.
 
 ## When a discovery changes the plan
 
@@ -33,10 +31,11 @@ needs the evidence.
 2. Ask the agents closest to the evidence for their strongest
    alternatives. Revisit an earlier rejection if its reason no longer
    holds. Settle cheaply what can be settled cheaply.
-3. Decide within the mission's Authority. If the choice changes the goal,
-   adds significant risk or is one the human reserved, have a fresh agent
-   check your recommendation and bring it to the human
-   (`procedure/planning`, "Present a fork").
+3. Decide, and prefer the choice that is easiest to undo. Ask the human
+   first only where a revert could not undo the step, or the Authority
+   reserves it. Where the choice changes the goal, tell them what you
+   learned and what you recommend (`procedure/planning`, "Present a fork"),
+   and carry on with what the answer does not affect.
 4. Update the affected items and `architecture.md` or `decisions.md` once,
    and record why in `notes.md`. Tell the agents who relied on the old
    decision.
@@ -66,7 +65,7 @@ or any agent can ask for one.
 Start a fresh thread, ideally from another lab, as the architect, and give
 it the mission ID and `atelier guide procedure/checkpoint`. Answer its
 assessment in `notes.md`: what changes, what stays, and why. A disagreement
-about a decision the human reserved goes to the human with both positions.
+about the goal goes to the human with both positions.
 Continuing unchanged is a valid outcome. A checkpoint adds no status and
 does not change the lead.
 

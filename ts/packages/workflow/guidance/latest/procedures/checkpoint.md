@@ -42,5 +42,4 @@ and grounds every concern in an observation and its consequence:
   revisiting. Recommend finishing if the outcome is already shown.
 
 "On track" is a good verdict. Say what convinced you and stop. A move
-outside the mission's Authority is a recommendation for the human, not for
-the lead.
+that changes the mission's Outcome is one to talk over with the human.

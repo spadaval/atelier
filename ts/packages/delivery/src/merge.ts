@@ -8,7 +8,7 @@
 //    base (`resolveBase`), which must be anchored outside the branches.
 // 2. Describe what the branch changes (`branchChanges`) and gather every
 //    condition: the change rules, the item's approval (`mergeGate`), a
-//    proposed plan's standing (`authorizePlan`), an amendment's
+//    proposed plan's standing (`proposalGate`), an amendment's
 //    (`planGate`), and checkouts with uncommitted work.
 //    The override passes rules only, for whom `gate` says may give it.
 // 3. Build the merged tree with `git merge-tree`; a conflict refuses.
@@ -40,7 +40,6 @@ import {
   SKIP_TRAILER,
   type Session,
   type Settlement,
-  authorizePlan,
   branchChanges,
   changeConditions,
   deliveryKind,
@@ -55,6 +54,7 @@ import {
   parseReviewName,
   passChecks,
   planGate,
+  proposalGate,
   readAt,
   refusal,
   refuseUnfinished,
@@ -181,8 +181,8 @@ function gate(s: Session, c: BranchChanges) {
     const conditions: Condition[] = [...changeConditions(c, config.baseBranch)]
     let mission: string | null = null
     let lead: string | null = null
-    // Nobody holds a backlog branch, so the thread merging it answers for it.
-    let holder: string | null = c.kind === "backlog" ? s.caller : null
+    // Nobody holds a backlog or a mission's branch, so the thread merging it answers for it.
+    let holder: string | null = s.caller
     let title = ""
     if (c.kind === "item") {
       const id = c.id!
@@ -200,20 +200,25 @@ function gate(s: Session, c: BranchChanges) {
       const planners = m?.dir.mission.planners ?? []
       if (s.caller !== "human" && !planners.includes(s.caller) && lead !== s.caller)
         conditions.push(refusal("not holder", "planner", `${c.branch} is mission ${id}'s branch: one of its planners${lead ? `, its lead` : ""} or the human merges it`))
-      const a = yield* authorizePlan(s, id)
-      for (const x of a.conditions) conditions.push(x)
+      conditions.push(...proposalGate(s, id).conditions)
     }
-    // An agreed plan changes only by an amendment on a backlog branch, which needs its own review and, for a covered section, the human's go-ahead.
+    // An agreed plan changes only by an amendment on a backlog branch, which needs its own review.
     const amended = yield* planGate(s, c.branch)
     if (amended.tip !== c.head) conditions.push(refusal("moved", "planner", `${c.branch} moved while its plan changes were read`))
     for (const x of amended.conditions) if (!conditions.some((y) => y.message === x.message)) conditions.push(x)
-    if (lead === null && amended.amendments.length === 1) {
-      mission = amended.amendments[0]!.mission
-      lead = s.work.mission(mission)?.dir.mission.lead ?? null
+    // On a branch in no led mission, a rule about a mission's work, such as a plan it amends or a mission's item it closes after a claim, is that mission's lead's to pass, not the holder's. With two such leads neither answers for the other's: the branch is split.
+    if (lead === null) {
+      const touched = [
+        ...amended.amendments.filter((a) => a.standing.requirements.length).map((a) => a.mission),
+        ...c.records.filter((r) => r.missions.length && changeConditions({ ...c, code: [], records: [r] }, config.baseBranch).length).flatMap((r) => r.missions),
+      ]
+      const led = [...new Set(touched)].flatMap((id) => {
+        const by = s.work.mission(id)?.dir.mission.lead
+        return by ? [{ id, by }] : []
+      })
+      const answers = led.find((m) => m.by !== s.caller) ?? led[0]
+      if (answers) ({ id: mission, by: lead } = answers)
     }
-    // On a branch in no mission, a rule about a mission's work, such as a second plan it amends or a mission's item it closes after a claim, is not its holder's to pass.
-    const missions = changeConditions({ ...c, code: [], records: c.records.filter((r) => r.ofMission) }, config.baseBranch)
-    if (missions.length || amended.amendments.some((a) => a.standing.requirements.length)) holder = null
     conditions.push(...(yield* unfinished(s.git, config.baseBranch, c.branch)))
     for (const w of yield* checkoutsOf(s.git, c.branch)) {
       const d = yield* dirt(w.path)

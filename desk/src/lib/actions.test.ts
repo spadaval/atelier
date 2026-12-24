@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { action, answerRequest, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded } from "./actions";
+import { action, answerRequest, sessionRequest, startSession, stopRequest, succeeded } from "./actions";
 
 type Call = { path: string; init: RequestInit };
 
@@ -18,10 +18,6 @@ const identity = "thread:delegated-task:command%3Amcp%3Ad4040a34/child:1";
 describe("the requests", () => {
   it("stops one mission, by ID, with the reason and no caller", () => {
     expect(stopRequest("atelier", "atelier-z4cr", "Not now.")).toEqual({ action: "stop", repo: "atelier", id: "atelier-z4cr", reason: "Not now." });
-  });
-
-  it("gives the go-ahead for the plan commit the page showed, with the words and no caller", () => {
-    expect(authorizeRequest("atelier", "atelier-z4cr", "a".repeat(40), "Go ahead.")).toEqual({ action: "authorize", repo: "atelier", id: "atelier-z4cr", commit: "a".repeat(40), direction: "Go ahead." });
   });
 
   it("answers an item's question with the words and no caller", () => {

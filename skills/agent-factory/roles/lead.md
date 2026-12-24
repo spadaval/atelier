@@ -121,6 +121,9 @@ external/hardware-blocked items remain, spin those out of the mission (or
 leave them open as standalone items) and close the mission rather than
 leaving it stalled at 95%.
 
-You may not do more or other than the plan asks. What the Authority
-withholds, and the product's direction, stay the human's: take them to an
-item labelled `needs-human`.
+You may not do more or other than the plan asks. Inside it, decide, and
+prefer the choice that is easiest to undo. Ask the human first only before a
+step a revert cannot undo (lost data, money spent, credentials, anything sent
+outside) or one the Authority reserves. When what you learn changes the goal,
+tell them, say what you recommend, and carry on with what the answer does not
+affect.

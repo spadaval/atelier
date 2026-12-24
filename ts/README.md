@@ -6,8 +6,7 @@ call, `atelier` and `atelier-desk` (atelier-43ls). Hosts keep the installed
 Rust tool until the cutover; install this one into a directory of your own
 choosing (see [Build, install and release](#build-install-and-release)). It reads Atelier's v3 records from Git and
 tells a thread what it holds and what to do next, from one typed model that
-every client reads (atelier-9i5w). Its lifecycle operations plan, authorize,
-lead, claim, submit, review, give verdicts, answer findings and close
+every client reads (atelier-9i5w). Its lifecycle operations plan, lead, claim, submit, review, give verdicts, answer findings and close
 (atelier-8ich), set fields and drop work (atelier-gz5j), record a lead's
 override and ruling at the round cap (atelier-6tem), and amend an agreed
 plan and settle deferred findings (atelier-xzg8), each committing one record
@@ -550,7 +549,7 @@ presents what another command already says is dropped, with the reason.
 | The Agent Factory evals' fixtures | Split to its own item | See the Report of atelier-b5ms: the fixtures drive the Rust tool's command forms and output, and moving them is its own change. |
 
 Reading, which writes nothing: `atelier status | show <id> | list [--done]
-| check [--staged] | gate <item>|<branch> | authorize <mission> | log [<id>] |
+| check [--staged] | gate <item>|<branch> | log [<id>] |
 patterns | affected [<base> [<head>]]`. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
 harness variables, as the Rust CLI reads it); the first four also take `--at
@@ -563,7 +562,6 @@ Changing, each committing to one branch and pushing nothing:
 | `plan "<title>"` | `plan` | a new branch `<mission>` |
 | `new "<title>" [--in M] [--branch B] [--blocked-by IDS] [--priority P]` | `file` | the checkout's branch or `--branch`, never the base |
 | `new "<title>" --from <item>/<finding> [as above]` | `takeFinding` | as `new` |
-| `authorize <mission> --from WHOM --direction "<words>" [--branch B]` | `recordGoAhead` | the mission's branch; for an agreed mission, the amendment's backlog branch |
 | `lead <mission> [--branch B]` | `lead` | `backlog/lead-<mission>` or `--branch` |
 | `start <id>`, `start --new "<title>" [--in M]` | `claim`, `claimNew` | a new branch `<id>`, or the item's branch for a take-over |
 | `submit [<id>]` | `submit` | the item's branch |
@@ -832,7 +830,7 @@ The rules each operation checks:
   elsewhere the base's copy; an item only on its branch is changed there.
   Moving an item into or out of a proposed mission is done on that plan's
   branch. A legacy `draft` mission on the base counts as proposed here, as in
-  plan review, the go-ahead and plan responses (`unagreed`). A mission takes only `--title` and `--labels`. An empty value
+  plan review and plan responses (`unagreed`). A mission takes only `--title` and `--labels`. An empty value
   clears a list or an optional field.
 - `drop`: the same actors, and a reason on one line, written as
   `Dropped: <reason>` first in the Report or Result. An open item on any
@@ -851,7 +849,7 @@ The rules each operation checks:
   criteria, Scope or Authority, or a plan file of its directory (anything
   there but `mission.md`, `notes.md`, `architecture.md`, `decisions.md` and
   reviews). Its own reviews are those its branch adds; reviews on the base
-  belong to earlier changes. `review`, `verdict`, `respond` and `authorize`
+  belong to earlier changes. `review`, `verdict` and `respond`
   on an agreed mission act on the amendment's branch: `--branch`, else the
   checkout's backlog branch, else the one local backlog branch that changes
   the mission. Its lead, a planner or the human may amend the plan, so none
@@ -860,11 +858,8 @@ The rules each operation checks:
   independent thread that gave no other counted verdict, of a commit in the
   branch's history that held the amendment. Its fix-now findings are
   answered `fixed` (a commit of the branch since it left the base) or
-  `declined` by a planner or the lead. An amendment that changes a section
-  the go-ahead covers needs the human's go-ahead for the plan as the branch
-  holds it, recorded on that branch; an edit to notes, the Result or the
-  front matter is no amendment, and one to a plan file needs a review but no
-  go-ahead.
+  `declined` by a planner or the lead. An edit to notes, the Result or
+  the front matter is no amendment.
 - `takeFinding` (`new --from`) and `dropFinding` (`drop <item>/<finding>`):
   anyone settles a deferred finding of a done item (`defer`, by its
   recommendation or a decision, and not carried later) once, on a branch
@@ -894,50 +889,36 @@ For the delivery item:
   condition of a conditional approval is fixed in a commit after the verdict,
   no finding waits on the lead, and the approved Goal, checklist and Scope
   match the branch head (`approvalChecks`).
-- `authorizePlan(session, mission)` is `{ authorized, source, goAhead, reviews,
-  conditions, standing }`: two independent round-1 verdicts, each of round 1's fix-now plan
-  findings answered (a later round is advisory, as in Rust), and the human's go-ahead for the plan as it now stands, each a
-  separate condition. A mission already on the base reads as authorized,
-  `source: "merged under the earlier rule"` when it has no go-ahead; an
-  amendment does not change that, and is judged by `planGate`.
+- `proposalGate(session, mission)` is `{ mission, ok, reviews, conditions,
+  standing }`: a proposed plan may merge on two independent round-1 verdicts
+  with each of round 1's fix-now findings answered (a later round is
+  advisory, as in Rust). Nothing in it waits for a person. A mission already
+  on the base passes; an amendment is judged by `planGate`.
 - `planGate(session, branch)` is `{ ok, branch, tip, amendments, conditions }`:
   the plan changes a branch holds may merge. An agreed mission's plan
-  changes only on a backlog branch, with its amendment's verdict, answers and
-  go-ahead; an item's or another branch that changes one is refused. The
+  changes only on a backlog branch, with its amendment's verdict and answers;
+  an item's or another branch that changes one is refused. The
   delivery item asks it of every branch, beside `mergeGate` for an item and
-  `authorizePlan` for a proposed plan's own branch. `atelier gate`
-  shows both for an item, and `planGate` for any other branch.
+  `proposalGate` for a proposed plan's own branch. `atelier gate`
+  shows both for an item, the plan's gate for a mission, and `planGate` for
+  any other branch.
 - A plan's standing (`PlanStanding`, `standing.ts`) is the one value
-  `authorizePlan`, the orientation's `planning` and an amendment's gate
+  `proposalGate`, the orientation's `planning` and an amendment's gate
   share: the independent verdicts it has of those it needs, its reviews with
   why any does not count, its pending reviews, its fix-now findings with
-  their answers, the go-ahead (`covered`, `missing`, `stale`, `unchecked`,
-  `not needed` or `earlier rule`) with the sections it must cover, and each
-  outstanding requirement as a `Condition`, the go-ahead's being the human's
-  decision. `openSession` reads each proposed plan's go-ahead against Git;
-  a `Work` made from `openRepository` alone shows it `unchecked`.
+  their answers, and each outstanding requirement as a `Condition`.
 
-### The go-ahead record
-
-The human's go-ahead is a line under `## Authorization` in `mission.md`, on the
-mission's branch, which the Rust reader accepts as an ordinary section:
-
-```
-- Go-ahead from <whom> for the plan at <commit>, relayed by <thread>, <time>: <their words>
-```
-
-`<commit>` is the branch's tip when it was recorded. It covers the plan while
-Why, Outcome, Success criteria, Scope and Authority read as they did at that
-commit. `relayed by` names the thread that recorded it on the human's explicit
-direction, and is absent when the human ran the command. A thread cannot name
-itself as `<whom>`, and a thread that reviewed the plan cannot record one.
+An old plan may hold a line under `## Authorization`, from 2026-12-12 to
+2026-12-24, when a plan needed the human's recorded go-ahead. It reads as any
+other section and gates nothing. `authorize` is refused, saying so.
 
 ### The answer record
 
 `answerQuestion(session, id, words, { from?, onto? })` (`answer` in the
 item's checklist; `answer` alone names a finding's answer in
 `findings.ts`) records the human's answer to an item labelled
-`needs-human` that is not finished. It adds an entry to the item's
+`needs-human` that is not finished, or a thread's own where it decided the
+question itself. It adds an entry to the item's
 `## Decisions`, the section the removed `escalate` wrote, which both the
 TypeScript and the Rust readers read, and removes the label from `labels`,
 in one commit:
@@ -953,10 +934,9 @@ Relayed by <thread>
 
 The human (`human`) records it under the name `from` gives, `human` by
 default, with no `Relayed by` line; the Desk names its configured caller.
-A thread records it only to relay the human's words, naming them with
-`from`, and the entry names it on `Relayed by`, a line both readers pass
-over. A thread naming no one, or itself, is refused: it would answer as
-itself. A started item whose branch has not merged is answered on that
+A thread that decided the question answers under its own name. One relaying
+the human's words names them with `from`, and the entry names the thread on
+`Relayed by`, a line both readers pass over. A started item whose branch has not merged is answered on that
 branch, whose copy is the one that lands and may be the only one that asks
 (an implementer raises a question there with `set`); any other item on the
 checkout's Atelier branch, else `backlog/answer-<id>`. `onto` names another
@@ -974,13 +954,12 @@ The lead of the work's mission, or the human (`--thread human`), passes the
 rules an operation meets by giving a reason in `ATELIER_SKIP`, as the current
 tool reads it. On work with no mission the thread holding it does, since no
 lead exists: an item's holder, the thread starting a blocked item, or the
-thread merging a backlog branch, which nobody holds. It gives the ruling of
-the human or of the thread that started it as its reason. Three things stay
-as they are in a mission. An item its branch takes out of a mission still
-answers to that mission's lead. Where a branch in no mission breaks a rule
-about a mission's work, such as closing a mission's item another thread has
-claimed, only the human passes it. A decision marked as the human's, such as
-a plan's go-ahead, is passed by the human alone. Each rule passed is a
+thread merging a backlog branch or a proposed plan, which nobody leads. It
+decides for itself and gives its own reason. An item its branch takes out of
+a mission still answers to that mission's lead. Where a branch in no mission
+breaks a rule about a mission's work, such as closing a mission's item
+another thread has claimed, that mission's lead passes it. No rule is the
+human's alone to pass. Each rule passed is a
 trailer of the commit the operation makes, then the thread that passed it:
 
 ```
@@ -1025,7 +1004,7 @@ A ruling is a line under `## Rulings` in the item's record, on its branch:
 It covers that round only; a later round asking for changes waits again. Only
 the lead (or that holder) or the human rules, once per round. A submit whose uncommitted draft
 changes `## Rulings` is refused. With no mission the item's holder rules in
-the lead's place, on the word of the human or the thread that started it.
+the lead's place.
 
 ## Delivery
 
@@ -1073,12 +1052,12 @@ it when a merge ends, killed or not:
 2. The gate collects `changeConditions`, `planGate`, and the kind's own
    gate. For an item that is `mergeGate`: approved, the holder or lead, the
    conditions fixed and the requirements unchanged. For a proposed plan it is
-   `authorizePlan`, two independent verdicts and the human's go-ahead, and
+   `proposalGate`, two independent verdicts and the planner's answers, and
    only a planner, its lead or the human merges it. Uncommitted work in a
    checkout of the branch also holds it. The lead of the work's mission, the
    thread holding work in no mission, or the human, passes rules with
    `ATELIER_SKIP` (see [The lead's override](#the-leads-override)). A proposed plan has no lead,
-   so only the human can pass its rules.
+   so the thread merging it passes its rules.
 3. `git merge-tree` builds the merged tree, and a conflict refuses. Every
    record of the merged tree must read, and each record the merge changes
    must pass the same validation as a commit of it, findings included. A
@@ -1356,9 +1335,8 @@ implementers and two item reviewers. It shows:
 
 - A proposed mission with two items, refused self-review of the plan, two
   independent plan reviews (one asking for a change), the merge refused for
-  the unanswered finding and the missing go-ahead (each condition naming the
-  planner, or the human as a decision), an agent's override refused for the
-  go-ahead, then the human's go-ahead and the plan merged through the forge.
+  the unanswered finding, then the planner's answer and the plan merged
+  through the forge with no human step.
 - `publish lead`, landing in one command.
 - Two threads starting the same item at once: one wins, the other is refused
   and nothing of it is kept.
@@ -1793,8 +1771,8 @@ round, and for each path or component an item to inspect and one to compare.
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
 `desk/src/api/`, which its code type-checks against, with T3 Code's threads
 joined to them, and starts planning sessions (`POST /api/sessions`).
-`POST /api/action` stops a mission and records the human's go-ahead for a
-proposed plan (below), and publishes both to the forge.
+`POST /api/action` stops a mission and records an answer (below), and
+publishes both to the forge.
 
 Build it and run it with the Rust service's configuration file:
 
@@ -1847,18 +1825,13 @@ between its commit and its push.
 ### The human's actions
 
 `POST /api/action` (`src/act.ts`, atelier-c63p and atelier-r56m) takes a
-stop, a go-ahead and an answer. [On the TypeScript
+stop and an answer. [On the TypeScript
 service](../docs/architecture/desk.md#on-the-typescript-service) gives the
 requests, the answers and what each writes. In short:
 
 - `stop` drops a mission with core's `drop`: a proposed plan on its own
   branch, an agreed mission on `backlog/drop-<id>`, whose landing is
   delivery's.
-- `authorize` records the human's go-ahead with core's `recordGoAhead` for
-  the plan commit the page showed, refused once the plan's branch has moved
-  past it. A proposed plan's page carries `can_authorize`, and its own plan
-  change's served standing (atelier-uzmq) carries the `head` the go-ahead
-  would be for, beside where its go-ahead stands and what it still owes.
 - `answer` records the human's answer to an item labelled `needs-human`
   with core's `answerQuestion` (The answer record, above): a started
   item's on its own branch, as the forge has it, any other on
@@ -1874,16 +1847,16 @@ requests, the answers and what each writes. In short:
   stop that pushed and could not close names the `gh pr close` command that
   finishes it; sent again, it reads the forge and closes the pull request
   of a drop the forge holds. Nothing records what an action meant to do.
-- The Desk's sessions run as core's `human`; a go-ahead or an answer names
+- The Desk's sessions run as core's `human`; an answer names
   the configured `caller` as whose it is, with no relay. No identity
   is read from a request.
 - Actions run one at a time. A refusal changes nothing.
 
 On a single-user host, any local process that can reach the Desk on
-loopback, or run the CLI with `--thread human`, can record the human's
-go-ahead, answer or stop. The header and Origin checks keep out browsers and
-other sites, not local agents. Whether these need a confirmation such a
-process cannot produce is the human's decision, atelier-kmb9.
+loopback, or run the CLI with `--thread human`, can record an answer or a
+stop. The header and Origin checks keep out browsers and other sites, not
+local agents. That is accepted (atelier-kmb9): both are commits a revert
+undoes.
 
 A response is kept while the repository's `HEAD` and the tips of its local
 and remote-tracking branches are unchanged, with the session that read it;
@@ -1895,9 +1868,7 @@ response and its type disagree. They carry the shared model's facts
 (atelier-uzmq): an item's row has `started`, `waits_on_human`, `ended`,
 `next` with its `unmet` conditions, `decisions` and a proposal's `branch`
 and `reason`; a mission's row has `begun`; a plan change's standing has the
-human's `go_ahead` (its state, the sections it covers and the line that
-covers them), the `requirements` still owed and the `head` a go-ahead
-would be for. The Desk app and the T3 Code fork read these and keep no
+`requirements` still owed and its `head`. The Desk app and the T3 Code fork read these and keep no
 copy of the stage predicates.
 
 Where it differs from the Rust service on purpose. [Where the TypeScript
@@ -1921,9 +1892,8 @@ gives the reason for each difference a client can see:
   on the repository the remote's URL names, and a stop sent again finishes
   a stop whose pull request is still open, where the Rust service refuses a
   plan dropped already.
-- A refused action's answer also carries core's `conditions`, a proposed
-  plan's page `can_authorize`, an item's page `can_answer`, and a plan
-  change's standing the `head` its go-ahead would be for; the Rust service
+- A refused action's answer also carries core's `conditions`, an
+  item's page `can_answer`, and a plan change's standing its `head`; the Rust service
   gives none of these.
 - An item review's post-approval comparison (`changed_since`,
   `comparison_conflicts`, `comparison_error`) is not made: atelier-b5ms

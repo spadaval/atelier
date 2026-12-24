@@ -11,7 +11,7 @@ what is drifting, and recommends concrete course corrections.
 - **Advisory (default):** Run read-only and return the assessment to the lead.
   The lead applies changes inside `Authority` (reshaping, reordering,
   splitting, or dropping items; updating `architecture.md` or `decisions.md`)
-  and escalates anything outside `Authority` to the human via `needs-human`.
+  and talks to the human about a move that changes the `Outcome`.
 - **Lead refresh:** When the current lead is context-degraded or stuck, the
   fresh thread runs this assessment, then takes over the mission with
   `atelier lead <mission>` on a backlog branch and retires the old lead.
@@ -63,7 +63,7 @@ evidence (item IDs, commits, review rounds, or observed failures):
   name the exact item ID, criterion, or document each move changes.
 - **Respect Authority.** Never recommend silent changes to `mission.md` or
   `design.md`; if `Outcome`, `Success criteria`, or `Authority` no longer
-  holds, return `needs human`.
+  holds, say so and return `course-correct`.
 
 ## Output Format
 
@@ -71,7 +71,7 @@ Keep the assessment concise (roughly 40–50 lines):
 
 ```markdown
 ## Checkpoint: <mission-id>
-Verdict: on track | course-correct | refresh lead | needs human
+Verdict: on track | course-correct | refresh lead
 Intent: <2–3 lines restated from mission.md>
 
 ### Success Criteria vs. HEAD
@@ -84,7 +84,7 @@ Intent: <2–3 lines restated from mission.md>
 - Not working / drift: <item IDs, rounds, skips, or failed checks>
 
 ### Next Moves (max 3)
-1. <action: shrink/rewrite <id>, reorder, split enabler, drop <id>, update architecture.md, refresh lead, or escalate to human — and why>
+1. <action: shrink/rewrite <id>, reorder, split enabler, drop <id>, update architecture.md, refresh lead, or amend the plan — and why>
 
 ### Do Not Revisit
 - <settled decision or dead end the lead should not re-litigate>

@@ -29,8 +29,8 @@ Have a fresh agent check the evidence and the framing before anyone
 proposes a solution. Give it the map, not your preferred answer.
 
 **Stop here** if the current system already serves the goal or the
-proposal no longer makes sense. If the evidence points to a clear fix
-within standing authority, file it as an item and stop.
+proposal no longer makes sense. If the evidence points to a clear fix, file
+it as an item and stop.
 
 ## 2. Develop competing designs
 
@@ -56,16 +56,17 @@ course. A spike lives on a branch named `spike/<slug>` that never merges;
 keep its findings, tests and measurements, and expect to discard its code.
 It needs no record.
 
-If the experiment needs substantial work or separate authorization, the
-plan can propose a discovery mission whose result is the evidence. Stop
+If the experiment needs substantial work, the plan can propose a discovery mission whose result is the evidence. Stop
 investigating when another result is unlikely to change the next decision
 enough to justify the cost.
 
 ## 4. Present a fork to the human
 
-A choice goes to the human when reasonable people could weigh the same
-evidence differently and the difference matters, or when the human
-reserved it. Settle routine and reversible choices yourself.
+Planning is a conversation, so ask the human what they want early and
+often. The forks worth their time are those where their taste or goals
+would change the answer. Settle routine choices yourself. While a question
+is open, go on with whatever branch is easiest to undo. Only a step a
+revert cannot undo waits for the answer.
 
 Before presenting, have a fresh agent review the tree for missing paths,
 unfair comparisons and unrelated choices bundled together. Then give the
@@ -77,7 +78,7 @@ human, for that one fork:
   or closes.
 - **Your recommendation**, the strongest case against it, and what could
   make it wrong.
-- **Whose decision it is**, and what can proceed while it is open.
+- **What you will do meanwhile**, and what, if anything, has to wait.
 
 Keep the rest of the tree available. A choice can open another round.
 

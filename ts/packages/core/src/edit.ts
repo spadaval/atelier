@@ -1,7 +1,7 @@
 // Writing records: new ones from templates, and changes to existing ones
 // that keep every field and line the change does not touch. Front matter is
 // edited as a YAML document, so a field this reader does not model, such as
-// an old `ready:` go-ahead, survives a rewrite. Every text written here is
+// an old `ready:` mark, survives a rewrite. Every text written here is
 // read back by the strict reader before a commit takes it (`commit.ts`).
 import { parseDocument, stringify } from "yaml"
 import * as md from "./markdown.ts"

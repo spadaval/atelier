@@ -5,7 +5,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import {
-  authorizePlan,
   claim,
   claimNew,
   close,
@@ -14,7 +13,7 @@ import {
   mergeGate,
   openReview,
   plan,
-  recordGoAhead,
+  proposalGate,
   respond,
   submit,
   verdict,
@@ -129,12 +128,11 @@ describe("a mission from plan to close", () => {
     draftReview(f, wt2, M, r2, summary)
     await ok(wt2, REVIEWER2, (s) => verdict(s, M, "approve", "model-b"))
 
-    // Unanswered finding and no go-ahead: two conditions for two decision makers.
-    let auth = await ok(root, PLANNER, (s) => authorizePlan(s, M))
-    expect(auth.authorized).toBe(false)
+    // Both verdicts are in, and the finding has no answer.
+    let auth = await ok(root, PLANNER, (s) => Effect.succeed(proposalGate(s, M)))
+    expect(auth.ok).toBe(false)
     expect(auth.conditions.map((c) => [c.kind === "refused" ? c.reason : c.kind, c.resolver, c.decision])).toEqual([
       ["plan finding unanswered", "planner", false],
-      ["no go-ahead", "human", true],
     ])
 
     // The planner fixes the plan and answers the finding.
@@ -143,41 +141,31 @@ describe("a mission from plan to close", () => {
     expect(await refused(root, REVIEWER1, (s) => respond(s, finding, { kind: "fixed", commit: fix }, M))).toEqual(["refused:not holder"])
     await ok(root, PLANNER, (s) => respond(s, finding, { kind: "fixed", commit: fix }, M))
 
-    auth = await ok(root, PLANNER, (s) => authorizePlan(s, M))
-    expect(auth.conditions.map((c) => (c.kind === "refused" ? c.reason : c.kind))).toEqual(["no go-ahead"])
-
-    // Two approvals do not authorize. A reviewer cannot mint a go-ahead, nor a thread name itself.
-    expect(await refused(root, REVIEWER2, (s) => recordGoAhead(s, { mission: M, from: "human", direction: "Go ahead." }))).toEqual(["refused:self review"])
-    expect(await refused(root, PLANNER, (s) => recordGoAhead(s, { mission: M, from: PLANNER, direction: "Go ahead." }))).toEqual(["refused:invalid input"])
-    await ok(root, PLANNER, (s) => recordGoAhead(s, { mission: M, from: "human", direction: "Go ahead with X as planned." }))
-    auth = await ok(root, LEAD, (s) => authorizePlan(s, M))
-    expect([auth.authorized, auth.source, auth.goAhead?.relayedBy]).toEqual([true, "go-ahead", PLANNER])
+    auth = await ok(root, PLANNER, (s) => Effect.succeed(proposalGate(s, M)))
+    // The reviews and the answers are all a plan needs: nobody signs it off.
+    expect([auth.ok, auth.conditions]).toEqual([true, []])
 
     // A later round is advisory: its changes verdict, and the finding it asks
-    // to fix now, leave the plan authorized.
+    // to fix now, leave the plan mergeable.
     const wt3 = detached(f, M)
     await ok(wt3, REVIEWER3, (s) => openReview(s, M))
     const r3 = reviewFile(f, "missions", M, M, 2)
     draftReview(f, wt3, M, r3, summary + "\n## Finding 1: Say how Z fits\nRecommendation: fix now\n\nZ is not mentioned.\n")
     await ok(wt3, REVIEWER3, (s) => verdict(s, M, "changes", "model-c"))
-    auth = await ok(root, LEAD, (s) => authorizePlan(s, M))
+    auth = await ok(root, LEAD, (s) => Effect.succeed(proposalGate(s, M)))
     expect(auth.conditions).toEqual([])
-    expect(auth.authorized).toBe(true)
+    expect(auth.ok).toBe(true)
 
-    // A later change to the Outcome makes the go-ahead stale.
+    // An edit to the plan after its reviews asks for nothing more.
     const mpath = `.atelier/missions/${M}/mission.md`
-    const now = f.git("show", `${M}:${mpath}`) + "\n"
-    commitOn(f, M, { [mpath]: now.replace("X works.", "X and Z work.") }, "Widen the outcome")
-    auth = await ok(root, LEAD, (s) => authorizePlan(s, M))
-    expect(auth.conditions.map((c) => (c.kind === "refused" ? c.reason : c.kind))).toEqual(["stale go-ahead"])
-    commitOn(f, M, { [mpath]: now }, "Narrow it again")
-    auth = await ok(root, LEAD, (s) => authorizePlan(s, M))
-    expect(auth.authorized).toBe(true)
+    commitOn(f, M, { [mpath]: (f.git("show", `${M}:${mpath}`) + "\n").replace("X works.", "X and Z work.") }, "Widen the outcome")
+    auth = await ok(root, LEAD, (s) => Effect.succeed(proposalGate(s, M)))
+    expect([auth.ok, auth.conditions]).toEqual([true, []])
 
     // The plan lands (as atelier-2463's merge will land it).
     f.merge(M)
-    auth = await ok(root, LEAD, (s) => authorizePlan(s, M))
-    expect([auth.authorized, auth.source]).toEqual([true, "go-ahead"])
+    auth = await ok(root, LEAD, (s) => Effect.succeed(proposalGate(s, M)))
+    expect([auth.ok, auth.standing?.kind]).toEqual([true, "agreed"])
 
     // The lead takes the mission on a backlog branch.
     const led = await ok(root, LEAD, (s) => lead(s, M))
@@ -537,12 +525,12 @@ describe("allocation", () => {
   })
 })
 
-describe("plan authorization controls", () => {
-  test("a planner's own review does not count, and a mission merged by the earlier rule reads as authorized", async () => {
+describe("plan gate controls", () => {
+  test("a planner's own review does not count, and an agreed plan reads as agreed", async () => {
     const f = fixture()
     f.mission("t-old", { planners: [PLANNER] }).commit()
-    const old = await ok(f.dir, LEAD, (s) => authorizePlan(s, "t-old"))
-    expect([old.authorized, old.source]).toEqual([true, "merged under the earlier rule"])
+    const old = await ok(f.dir, LEAD, (s) => Effect.succeed(proposalGate(s, "t-old")))
+    expect([old.ok, old.standing?.kind]).toEqual([true, "agreed"])
 
     f.onBranch("t-new", (x) =>
       x
@@ -550,10 +538,10 @@ describe("plan authorization controls", () => {
         .planReview("t-new", "1-aaaa", { round: 1, reviewer: PLANNER, verdict: "approve", body: summary })
         .planReview("t-new", "1-bbbb", { round: 1, reviewer: REVIEWER1, verdict: "approve", body: summary }),
     )
-    const a = await ok(f.dir, LEAD, (s) => authorizePlan(s, "t-new"))
-    expect(a.authorized).toBe(false)
-    // A self-review and a go-ahead for a commit this clone lacks: neither counts.
-    expect(a.conditions.map((c) => (c.kind === "refused" ? c.reason : c.kind))).toEqual(["planner reviews", "too few plan reviews", "stale go-ahead"])
+    const a = await ok(f.dir, LEAD, (s) => Effect.succeed(proposalGate(s, "t-new")))
+    expect(a.ok).toBe(false)
+    // A self-review does not count, and an old `## Authorization` section is prose.
+    expect(a.conditions.map((c) => (c.kind === "refused" ? c.reason : c.kind))).toEqual(["planner reviews", "too few plan reviews"])
   })
 })
 
@@ -611,8 +599,6 @@ describe("malformed inputs", () => {
     expect(await refused(root, PLANNER, (s) => file(s, { title: "Bad backlog", branch: "backlog/Not A Slug" }))).toEqual(["refused:invalid input"])
     expect(await refused(root, PLANNER, (s) => close(s, S, "not open"))).toEqual(["refused:wrong status"])
     const M = (await ok(root, PLANNER, (s) => plan(s, "M"))).id
-    expect(await refused(root, PLANNER, (s) => recordGoAhead(s, { mission: M, from: "human", direction: "" }))).toEqual(["refused:invalid input"])
-    expect(await refused(root, PLANNER, (s) => recordGoAhead(s, { mission: M, from: "human", direction: "two\nlines" }))).toEqual(["refused:invalid input"])
     expect(await refused(root, PLANNER, (s) => lead(s, M))).toEqual(["refused:proposed"])
     expect(f.git("rev-parse", S)).toBe(before)
   }, 30_000)

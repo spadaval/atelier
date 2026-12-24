@@ -65,13 +65,12 @@ describe("answer", () => {
     ])
   })
 
-  test("a thread records it only as a relay of the human's words", async () => {
+  test("a thread relays the human's words under their name, or settles an easily undone question under its own", async () => {
     const f = setup()
-    const before = f.git("for-each-ref")
-    // A thread with no one named, or naming itself, would answer as itself.
-    expect(await refused(f.dir, RELAY, (s) => answerQuestion(s, "t-q", "Yes."))).toEqual(["refused:invalid input"])
-    expect(await refused(f.dir, RELAY, (s) => answerQuestion(s, "t-q", "Yes.", { from: RELAY }))).toEqual(["refused:invalid input"])
-    expect(f.git("for-each-ref")).toBe(before)
+    const g = setup()
+    const own = await ok(g.dir, RELAY, (s) => answerQuestion(s, "t-q", "The simple way: it reverts."), options)
+    expect(decisionsOn(g, "backlog/answer-t-q", "t-q")[0]!.answer).toEqual({ by: RELAY, text: "The simple way: it reverts." })
+    expect([own.said.includes("relayed"), textOn(g, "backlog/answer-t-q", "t-q").includes("Relayed by")]).toEqual([false, false])
     const done = await ok(f.dir, RELAY, (s) => answerQuestion(s, "t-q", "Yes.", { from: "ada" }), options)
     expect(textOn(f, "backlog/answer-t-q", "t-q")).toContain("Answer by ada: Yes.\nRelayed by relay-thread\n")
     expect(decisionsOn(f, "backlog/answer-t-q", "t-q")[0]!.answer).toEqual({ by: "ada", text: "Yes." })

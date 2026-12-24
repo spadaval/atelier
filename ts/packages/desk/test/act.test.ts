@@ -202,19 +202,6 @@ describe("the stop", () => {
     expect(snapshot(f, bare)).toBe(before)
   })
 
-  test("a go-ahead for a plan that merged since the Desk last fetched is refused, and nothing changes", async () => {
-    const { f, bare, plan } = served()
-    const other = elsewhere(bare)
-    sh(other, "merge", "-q", "--no-ff", "-m", "Merge t-p9", "origin/t-p9")
-    sh(other, "push", "-q", "origin", "master")
-    const { d } = desk(f.dir)
-    const before = snapshot(f, bare)
-    const r = await post(d, { action: "authorize", repo: basename(f.dir), id: "t-p9", commit: plan, direction: "Yes." })
-    expect(r.body.result).toBe("refused")
-    expect(r.body.text).toContain("is no longer a proposed plan")
-    expect(snapshot(f, bare)).toBe(before)
-  })
-
   test("a branch that moved on the forge after the Desk's clone read it refuses the push, and the forge keeps the other commit", async () => {
     const { f, bare } = served()
     const other = elsewhere(bare)
@@ -265,86 +252,6 @@ describe("the stop", () => {
   })
 })
 
-describe("the go-ahead", () => {
-  test("the human's go-ahead is recorded for the plan commit they read, under the configured caller with no relay, and the page shows what is still owed", async () => {
-    const { f, bare, plan } = served()
-    const { d } = desk(f.dir, { caller: "ada" })
-    const repo = basename(f.dir)
-    const shown = await page(d, repo, "t-p9")
-    // One source: the plan's served standing (atelier-uzmq), with the commit it was read at.
-    expect(shown.can_authorize).toBe(true)
-    const own = (p: any) => p.plan_changes.find((s: { branch: string; amendment: boolean }) => s.branch === p.mission.branch && !s.amendment)
-    expect(own(shown)).toMatchObject({ head: plan, go_ahead: { state: "missing", covering: null } })
-    expect(own(shown).requirements.some((o: { resolver: string; decision: boolean }) => o.resolver === "human" && o.decision)).toBe(true)
-
-    const r = await post(d, { action: "authorize", repo, id: "t-p9", commit: plan, direction: "Go ahead with it." })
-    expect(r.body.result).toBe("done")
-    expect(r.body.paths).toEqual([".atelier/missions/t-p9/mission.md"])
-    expect(r.body.text).toContain("Still owed before it can merge")
-    const pushed = missionOn(bare, "t-p9", "t-p9")
-    const line = pushed.split("\n").find((l) => l.startsWith("- Go-ahead"))!
-    expect(line).toMatch(new RegExp(`^- Go-ahead from ada for the plan at ${plan}, \\d{4}-\\d\\d-\\d\\dT[^ ]+: Go ahead with it\\.$`))
-    expect(line).not.toContain("relayed by")
-
-    const after = await page(d, repo, "t-p9")
-    expect(own(after).head).toBe(r.body.commit)
-    expect(own(after).go_ahead.state).toBe("covered")
-    expect(own(after).go_ahead.covering).toMatchObject({ from: "ada", commit: plan, relayed_by: null, direction: "Go ahead with it." })
-    expect(own(after).requirements.every((o: { resolver: string }) => o.resolver !== "human")).toBe(true)
-    expect(own(after).requirements.length).toBeGreaterThan(0)
-  })
-
-  test("a go-ahead for a commit the plan has moved past is refused, and nothing changes", async () => {
-    const { f, bare, plan } = served()
-    const other = elsewhere(bare)
-    sh(other, "checkout", "-q", "t-p9")
-    sh(other, "commit", "-q", "--allow-empty", "-m", "Edit the plan")
-    sh(other, "push", "-q", "origin", "t-p9")
-    f.git("fetch", "-q", "origin")
-    const { d } = desk(f.dir)
-    const before = snapshot(f, bare)
-    const r = await post(d, { action: "authorize", repo: basename(f.dir), id: "t-p9", commit: plan, direction: "Yes." })
-    expect(r.body.result).toBe("refused")
-    expect(r.body.text).toContain("moved since you read it")
-    expect(snapshot(f, bare)).toBe(before)
-  })
-
-  test("a go-ahead by a caller whose review is only on the forge, not yet fetched, is refused for the plan as the forge has it", async () => {
-    const { f, bare } = served()
-    const other = elsewhere(bare)
-    sh(other, "checkout", "-q", "t-p9")
-    const review = join(other, ".atelier/missions/t-p9/reviews/1-adav.md")
-    Bun.spawnSync(["mkdir", "-p", join(other, ".atelier/missions/t-p9/reviews")])
-    await Bun.write(review, reviewText({ round: 1, reviewer: "ada", verdict: "approve" }))
-    sh(other, "add", "-A")
-    sh(other, "commit", "-q", "-m", "ada reviews t-p9")
-    sh(other, "push", "-q", "origin", "t-p9")
-    const current = sh(other, "rev-parse", "HEAD")
-    const { d } = desk(f.dir, { caller: "ada" })
-    const before = snapshot(f, bare)
-    const r = await post(d, { action: "authorize", repo: basename(f.dir), id: "t-p9", commit: current, direction: "Yes." })
-    expect(r.body.result).toBe("refused")
-    expect(r.body.text).toContain("ada reviewed t-p9's plan")
-    expect(snapshot(f, bare)).toBe(before)
-    expect(missionOn(bare, "t-p9", "t-p9")).not.toContain("Go-ahead")
-  })
-
-  test("a go-ahead the forge moved past after the page was read, between the fetch and the write, is refused by the push", async () => {
-    const { f, bare, plan } = served()
-    const other = elsewhere(bare)
-    const { d } = desk(f.dir, {
-      beforeWrite: async () => {
-        sh(other, "checkout", "-q", "t-p9")
-        sh(other, "commit", "-q", "--allow-empty", "-m", "Edit the plan")
-        sh(other, "push", "-q", "origin", "t-p9")
-      },
-    })
-    const r = await post(d, { action: "authorize", repo: basename(f.dir), id: "t-p9", commit: plan, direction: "Yes." })
-    expect(r.status).toBe(500)
-    expect(missionOn(bare, "t-p9", "t-p9")).not.toContain("Go-ahead")
-  })
-})
-
 describe("refusals change nothing", () => {
   const cases: [string, (plan: string, repo: string) => unknown, string, { caller?: string; writes?: null; setup?: (f: Fixture) => void }?][] = [
     ["an empty reason", (_, repo) => ({ action: "stop", repo, id: "t-p9", reason: "  " }), "A stop needs your reason, on one line"],
@@ -354,13 +261,6 @@ describe("refusals change nothing", () => {
     ["a mission stopped already", (_, repo) => ({ action: "stop", repo, id: "t-d0", reason: "Again." }), "stopped already", { setup: (f) => void f.mission("t-d0", { status: "dropped" }).commit("Drop t-d0") }],
     ["a done mission", (_, repo) => ({ action: "stop", repo, id: "t-e0", reason: "Late." }), "a finished mission is not stopped", { setup: (f) => void f.mission("t-e0", { status: "done" }).commit("Close t-e0") }],
     ["no forge writes", (_, repo) => ({ action: "stop", repo, id: "t-p9", reason: "Why." }), "no forge writes", { writes: null }],
-    ["empty words", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "" }), "A go-ahead needs your words, on one line"],
-    ["words of two lines", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "Yes.\nNo." }), "A go-ahead needs your words, on one line"],
-    ["a commit that is not a full ID", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan.slice(0, 12), direction: "Yes." }), "not the full ID"],
-    ["a go-ahead for an agreed mission", (plan, repo) => ({ action: "authorize", repo, id: "t-m1", commit: plan, direction: "Yes." }), "not a proposed plan"],
-    ["a go-ahead with no forge writes", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "Yes." }), "no forge writes", { writes: null }],
-    ["a go-ahead for an unknown plan", (plan, repo) => ({ action: "authorize", repo, id: "t-zz", commit: plan, direction: "Yes." }), "No plan t-zz"],
-    ["a caller who reviewed the plan", (plan, repo) => ({ action: "authorize", repo, id: "t-p9", commit: plan, direction: "Yes." }), "reviewed t-p9's plan", { caller: "rev" }],
   ]
   for (const [what, body, says, o = {}] of cases)
     test(`${what} is refused`, async () => {
@@ -381,22 +281,6 @@ describe("refusals change nothing", () => {
       expect(r.body.text).toContain(says)
       expect(snapshot(f, bare)).toBe(before)
     })
-
-  test("core's refusal is passed through with its conditions: a plan the human reviewed gets no go-ahead from the human", async () => {
-    const { f, bare } = served()
-    f.git("checkout", "-q", "t-p9")
-    f.planReview("t-p9", "1-h1vw", { round: 1, reviewer: HUMAN, verdict: "approve" }).commit("The human reviews t-p9")
-    f.git("push", "-q", "origin", "t-p9")
-    f.git("checkout", "-q", "master")
-    f.git("fetch", "-q", "origin")
-    const { d } = desk(f.dir, { caller: "ada" })
-    const before = snapshot(f, bare)
-    const r = await post(d, { action: "authorize", repo: basename(f.dir), id: "t-p9", commit: f.git("rev-parse", "t-p9"), direction: "Yes." })
-    expect(r.body.result).toBe("refused")
-    expect(r.body.conditions).toEqual([expect.objectContaining({ kind: "refused", reason: "self review", resolver: "human", decision: true })])
-    expect(r.body.rules).toEqual([r.body.conditions[0].message])
-    expect(snapshot(f, bare)).toBe(before)
-  })
 
   test("a plan's branch the forge does not have, as last fetched, is refused", async () => {
     const { f, bare } = served()
@@ -422,12 +306,11 @@ describe("refusals change nothing", () => {
     expect(f.git("for-each-ref")).toBe(heads)
   })
 
-  test("without forge writes the page offers neither a stop nor a go-ahead", async () => {
+  test("without forge writes the page offers no stop", async () => {
     const { f } = served()
     const { d } = desk(f.dir, { writes: null })
     const shown = await page(d, basename(f.dir), "t-p9")
     expect(shown.can_stop).toBe(false)
-    expect(shown.can_authorize).toBe(false)
     expect((await page(d, basename(f.dir), "t-m1")).can_stop).toBe(false)
   })
 })
@@ -461,7 +344,7 @@ describe("only the app acts, with a well-formed request", () => {
     expect((await post(d, { ...stopOf(repo), caller: "human" })).status).toBe(422)
     expect((await post(d, { ...stopOf(repo), action: "merge" })).status).toBe(422)
     expect((await post(d, { action: "stop", repo, id: "t-p9" })).status).toBe(422)
-    expect((await post(d, { action: "authorize", repo, id: "t-p9", commit: "x", direction: "Yes.", from: "human" })).status).toBe(422)
+    expect((await post(d, { action: "authorize", repo, id: "t-p9", commit: "x", direction: "Yes." })).status).toBe(422)
     expect((await post(d, { ...stopOf(repo), id: "--upload-pack=x" })).status).toBe(400)
     expect((await post(d, { ...stopOf(repo), repo: "elsewhere" })).status).toBe(404)
     expect((await post(d, { ...stopOf(repo), repo: `../${repo}` })).status).toBe(404)
