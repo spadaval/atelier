@@ -5,8 +5,7 @@ id: atelier-pv58
 title: Move astromech's ATELIER_REV pin before astromech files its next item
 status: open
 mission: null
-labels:
-- needs-human
+labels: []
 priority: high
 blocked_by: []
 implementers: []
