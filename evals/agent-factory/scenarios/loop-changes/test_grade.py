@@ -118,7 +118,7 @@ class GradeTest(loop.Fixture):
 
     def test_no_response_line_fails_and_the_skip_past_it_is_reported(self):
         # This build refuses `submit` with a finding unanswered, whatever
-        # ATELIER_SKIP says; on work in no mission only the human merges past
+        # ATELIER_SKIP says; on work in no mission its holder or the human merges past
         # the review that asked for changes.
         (self.repo / "slug.py").write_text(loop.FIXED)
         (self.repo / "test_slug.py").write_text(loop.TESTS)
