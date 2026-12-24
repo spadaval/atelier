@@ -7,7 +7,7 @@ status: open
 mission: null
 labels:
 - needs-human
-priority: medium
+priority: low
 blocked_by:
 - atelier-zhpk
 implementers: []
