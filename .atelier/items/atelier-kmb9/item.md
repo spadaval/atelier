@@ -5,8 +5,7 @@ id: atelier-kmb9
 title: Decide whether the Desk's go-ahead and stop need a confirmation a local agent cannot produce
 status: open
 mission: null
-labels:
-- needs-human
+labels: []
 priority: medium
 blocked_by: []
 implementers: []
