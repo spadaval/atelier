@@ -5,8 +5,7 @@ id: atelier-oz72
 title: Enable components = true in atelier/.atelier/config.toml after host and CI binary rollout
 status: open
 mission: null
-labels:
-- needs-human
+labels: []
 priority: medium
 blocked_by:
 - atelier-8zsg
