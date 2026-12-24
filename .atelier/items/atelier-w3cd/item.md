@@ -5,8 +5,7 @@ id: atelier-w3cd
 title: Decide whether a branch may drop a component's merge checks by deleting, moving or renaming it
 status: open
 mission: null
-labels:
-- needs-human
+labels: []
 priority: medium
 blocked_by: []
 implementers: []
