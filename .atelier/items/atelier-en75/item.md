@@ -5,8 +5,7 @@ id: atelier-en75
 title: Install atelier 0.12.0 CLI, rebuilt Desk, and updated T3 extension on hosts before migrating open items
 status: open
 mission: null
-labels:
-- needs-human
+labels: []
 priority: high
 blocked_by:
 - atelier-zc46
