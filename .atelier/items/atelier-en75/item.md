@@ -38,3 +38,7 @@ Human host rollout and release-tagging step; no code edits in this repository. C
 ## After the cutover (2026-12-12)
 
 Facts for whoever decides this; nothing here is decided. `0.12.0` is the Rust tool, and since atelier-zsqd `master` no longer holds its source: the last commit with `crates/` is 694df136d, which a host builds `0.12.0` (or later Rust) from. A build of `master` now gives the Bun CLI (`ts/packages/cli`, version `0.13.0`) and the Bun Desk service, installed with `bun scripts/install.ts --prefix <dir>` from `ts/` (`ts/README.md`). The first Done when line names `master`, which no longer gives `0.12.0`.
+
+## No longer waits on a person (2026-12-24, atelier-6bt0)
+
+The home host runs the Bun `atelier` 0.13.0 since 2026-12-24, which reads both checklist headings, so the first Done when line is met there by a later release. What is left is the work host (atelier-7w9s) and astromech's pin (atelier-pv58), which now block this item. Close it once both are done.

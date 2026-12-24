@@ -33,3 +33,7 @@ Make Atelier itself a demanding consumer of its public workflow tools, from plan
 ## Scope
 
 Own engineering policy, guidance and ordinary project helpers. Replace trial implementations with supported examples. Keep ordinary projects usable with no configuration.
+
+## Why it is still labelled needs-human (2026-12-24, atelier-6bt0)
+
+The human set it aside on 2026-12-14 until they want engineering adoption. Nothing here needs their approval.

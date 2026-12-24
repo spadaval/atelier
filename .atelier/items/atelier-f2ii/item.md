@@ -23,7 +23,7 @@ Run the paid live LLM evaluation matrix prepared in `atelier-ck4r` to measure re
 
 ## Done when
 
-- [ ] Human approves spend and confirms whether this live eval run precedes installing the updated `atelier` binary/brief on hosts or runs alongside rollout.
+- [ ] The human has agreed to the spend. It is the one step here a revert cannot undo; the updated binary is already installed on the home host.
 - [ ] Live matrix runs cover `conditional-mechanical`, `conditional-logic` (`atelier-prx5` and `atelier-8e8e` recall guards), `conditional-loop`, `conditional-rebut`, `conditional-lead`, and a regression check on `vacuous-test-review` and the four active replays (`evals/agent-factory/README.md`) with and without the new item-brief passage, reporting verdict shares, defect recall, and fix-now findings per review.
 - [ ] Results are recorded under `evals/agent-factory/results/`, any calibration regression is filed or fixed, and a follow-up check tracks `caused_by` defects attributable to conditionally merged items.
 
