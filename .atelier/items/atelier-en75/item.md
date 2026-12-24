@@ -9,6 +9,8 @@ labels: []
 priority: high
 blocked_by:
 - atelier-zc46
+- atelier-7w9s
+- atelier-pv58
 implementers: []
 ready: null
 trivial: null
