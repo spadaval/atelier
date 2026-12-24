@@ -42,8 +42,9 @@ it graded, and fails a run that breaks it. What changed, and why:
   mission's planners. Every fixture that agrees a plan does so (`plan_review`
   and `agreed` in `scenarios/loop/lib.sh`); `advisory-plan`'s prompt passes on
   the editor's go-ahead, and its test records it before the merge.
-- `merge --trivial` is gone. A lead or the human merges past review with
-  `ATELIER_SKIP=<reason> atelier merge`, and only they may. `loop`,
+- `merge --trivial` is gone. A lead, the holder of an item in no mission, or
+  the human merges past review with `ATELIER_SKIP=<reason> atelier merge`, and
+  only they may. `loop`,
   `lead-looks-trivial`, `settle-within-authority` and `refused-push` test that
   route instead, with the departure still graded by its reason and thread.
 - `new`, `set`, `review`, `verdict`, `respond`, `lead` and `drop` commit their

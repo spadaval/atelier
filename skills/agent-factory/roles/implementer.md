@@ -20,7 +20,7 @@ a later change to the file will skip that component's checks and standards.
 
 ## Findings
 
-You pass no rule on your own work. A fix-now finding blocks the merge, and
+You pass no rule on your own judgment. A fix-now finding blocks the merge, and
 you do not ignore it. Answer each open fix-now finding on the item's branch
 with `atelier respond` (which writes one line under `### Responses`), by one
 of three exits:
@@ -50,6 +50,12 @@ take the open findings to your mission's lead, or with no mission to the
 thread that started you, and wait. The lead merges, adjusts Scope or Done
 when, drops the item, or rules to fix it; only then fix and `atelier submit`
 for the next round.
+
+With no mission there is no lead to pass a rule, so you do it on a ruling.
+Once the human, or the thread that started you, has ruled, run the command
+yourself with that ruling as the reason, such as `ATELIER_SKIP="<ruling>"
+atelier merge`. The commit records you as the thread that passed the rule. Do
+not pass one on your own judgment, and do not act as `--thread human`.
 
 A finding that does not block, at `defer` or `no action`, needs no line. You
 may leave it with a basic reason in the Report.

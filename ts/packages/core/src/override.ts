@@ -1,7 +1,7 @@
 // The lead's recorded override and the round cap. Ported from
 // crates/atelier-core/src/skip.rs and the cap in actions.rs, with one rule
-// the Rust tool lacks: only the lead of the work's mission, or the human,
-// may pass a rule.
+// the Rust tool lacks: only the lead of the work's mission, the thread
+// holding work in no mission, or the human, may pass a rule.
 //
 // An override passes the rules one operation meets with a reason. The
 // commit the operation makes carries each as an `Atelier-Skip: <rule>:
@@ -57,21 +57,35 @@ export function isRule(c: Condition): boolean {
   return !["malformed response", "no branch", "branch exists"].includes(c.kind)
 }
 
-/** Who may override on work in `mission`: its lead, or the human. With no mission, the human alone. */
+/** Who may override: on work in `mission`, its lead; on work in none, its `holder` (atelier-i72a); on either, the human. */
 export interface OverrideScope {
   readonly caller: string
   readonly mission: string | null
   readonly lead: string | null
+  /**
+   * The thread answering for work in no mission: an item's holder, or the
+   * caller where the operation is what takes the work up (`start`) or
+   * nobody holds it (a backlog branch). Null where no thread does. Read
+   * only when `mission` is null.
+   */
+  readonly holder: string | null
   /** The reason given, if any: `ATELIER_SKIP`'s value. */
   readonly reason: string | undefined
+}
+
+/** Whether the caller may depart from the process on this work: see `OverrideScope`. */
+export function mayRule(scope: Omit<OverrideScope, "reason">): boolean {
+  if (scope.caller === HUMAN) return true
+  const answers = scope.mission === null ? scope.holder : scope.lead
+  return answers !== null && answers === scope.caller
 }
 
 /**
  * `conditions` passed by the override in `scope`, or the conditions that
  * still refuse the operation. With no conditions nothing is passed. With no
- * reason the conditions stand. An empty reason, a caller who is not the
- * lead of the mission (or the human), or a condition that is not a rule
- * refuses, each said beside the conditions.
+ * reason the conditions stand. An empty reason, a caller who may not pass
+ * rules here (`mayRule`), or a condition that is not a rule refuses, each
+ * said beside the conditions.
  */
 export function override(scope: OverrideScope, conditions: readonly Condition[]): { readonly passed: Overridden | null } | { readonly refused: readonly Condition[] } {
   if (!conditions.length) return { passed: null }
@@ -79,15 +93,17 @@ export function override(scope: OverrideScope, conditions: readonly Condition[])
   const out = [...conditions]
   const reason = oneLine(scope.reason)
   if (!reason) out.push(refusal("invalid input", "lead", `${SKIP_VARIABLE} is set but empty: an override needs a reason, which the commit records`))
-  if (!(scope.caller === HUMAN || (scope.lead !== null && scope.lead === scope.caller)))
+  if (!mayRule(scope))
     out.push(
-      refusal(
-        "not lead",
-        "lead",
-        scope.mission
-          ? `only ${scope.mission}'s lead${scope.lead ? `, ${scope.lead},` : ""} or the human may pass a rule with ${SKIP_VARIABLE}`
-          : `this work has no mission, so only the human may pass a rule with ${SKIP_VARIABLE}`,
-      ),
+      scope.mission
+        ? refusal("not lead", "lead", `only ${scope.mission}'s lead${scope.lead ? `, ${scope.lead},` : ""} or the human may pass a rule with ${SKIP_VARIABLE}`)
+        : refusal(
+            "not holder",
+            "lead",
+            scope.holder
+              ? `this work has no mission, so only the thread holding it, ${scope.holder}, or the human may pass a rule with ${SKIP_VARIABLE}`
+              : `nobody holds this work, or a rule in the way is about a mission's work, so only the human may pass it here with ${SKIP_VARIABLE}`,
+          ),
     )
   // A decision that is the human's, such as the go-ahead for a plan, is passed by the human alone: the lead's authority does not stand in for it.
   const human = scope.caller === HUMAN ? [] : conditions.filter((c) => c.resolver === "human" && c.decision)
@@ -147,7 +163,7 @@ export type ChecksPassed = { readonly ok: true; readonly passed: Overridden | nu
  * Whether a merge may go ahead with `failed` checks failing, for
  * atelier-2463's merge: each failed check must be named by the override's
  * reason (`namedChecks` over `identities`, every check the merge could
- * run), and the override is the lead's or the human's. `passed` carries a
+ * run), and the caller may pass rules on this work (`mayRule`). `passed` carries a
  * rule per failed check for the merge commit's trailers.
  */
 export function passChecks(scope: OverrideScope, identities: readonly string[], failed: readonly string[]): ChecksPassed {

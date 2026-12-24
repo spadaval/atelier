@@ -526,7 +526,7 @@ otherwise refuses it, exit 2, naming what to run instead.
 | `list --deferred`, `list --disputed [--mission M]` | Kept: unsettled deferred findings of done items, and what is disputed. |
 | `log [<id>] --all` | Mapped: this build always prints every record change; `--all` prints them oldest first. |
 | `log --summary`, `--since T`, `--until T` | Refused: `log [<id>]`, `list --done` and `patterns`. |
-| `merge --trivial "<why>"` | Refused: have it reviewed (`submit`), or, as the mission's lead or the human, pass the rules with `ATELIER_SKIP="<why>" atelier merge`. |
+| `merge --trivial "<why>"` | Refused: have it reviewed (`submit`), or, as the mission's lead, the holder of an item in no mission, or the human, pass the rules with `ATELIER_SKIP="<why>" atelier merge`. |
 | `check --hook pre-commit\|pre-push\|post-checkout` (what the Git hooks run) | Kept, with the Rust rules except where [Setting up a clone](#setting-up-a-clone-and-pruning-landed-work-atelier-65c9) says otherwise. |
 
 ### Behaviours ported or dropped at the cutover (atelier-b5ms)
@@ -972,8 +972,16 @@ longer waits on the human once that branch lands.
 
 The lead of the work's mission, or the human (`--thread human`), passes the
 rules an operation meets by giving a reason in `ATELIER_SKIP`, as the current
-tool reads it. On work with no mission only the human can. Each rule passed is
-a trailer of the commit the operation makes, then the thread that passed it:
+tool reads it. On work with no mission the thread holding it does, since no
+lead exists: an item's holder, the thread starting a blocked item, or the
+thread merging a backlog branch, which nobody holds. It gives the ruling of
+the human or of the thread that started it as its reason. Three things stay
+as they are in a mission. An item its branch takes out of a mission still
+answers to that mission's lead. Where a branch in no mission breaks a rule
+about a mission's work, such as closing a mission's item another thread has
+claimed, only the human passes it. A decision marked as the human's, such as
+a plan's go-ahead, is passed by the human alone. Each rule passed is a
+trailer of the commit the operation makes, then the thread that passed it:
 
 ```
 Atelier-Skip: <rule>: <reason>
@@ -981,15 +989,15 @@ Atelier-Skip-By: <thread>
 ```
 
 The Rust `atelier log` and this build's `atelier log [<id>]` print each one as `skip
-<rule>: <reason> (by <thread>)`. An empty reason, a caller who does not lead
-the mission, and a refusal that is no rule (a record not found, proposed or
+<rule>: <reason> (by <thread>)`. An empty reason, a caller who may not pass
+rules on the work, and a refusal that is no rule (a record not found, proposed or
 unreadable, bad input, a branch to write on, a stale or unwritten review) are
 refused, each beside the conditions it would have passed. `start` (a blocker
 not done), a mission's `close` (an item open, no Result) and `mergeGate` take
 it; `Done.overridden` and the gate's `overridden` say what was passed.
 
 `passChecks(scope, identities, failed)` is the rule for atelier-2463's merge
-checks: a failed check passes only when the lead's reason names its command,
+checks: a failed check passes only when the override's reason names its command,
 as `<command>: <why>` at the reason's start or after a space, quote or
 backtick (`namedChecks`, ported from skip.rs with its tests). A reason given
 for another rule never carries a merge past a failed check.
@@ -1015,8 +1023,9 @@ A ruling is a line under `## Rulings` in the item's record, on its branch:
 ```
 
 It covers that round only; a later round asking for changes waits again. Only
-the lead or the human rules, once per round. A submit whose uncommitted draft
-changes `## Rulings` is refused.
+the lead (or that holder) or the human rules, once per round. A submit whose uncommitted draft
+changes `## Rulings` is refused. With no mission the item's holder rules in
+the lead's place, on the word of the human or the thread that started it.
 
 ## Delivery
 
@@ -1066,8 +1075,9 @@ it when a merge ends, killed or not:
    conditions fixed and the requirements unchanged. For a proposed plan it is
    `authorizePlan`, two independent verdicts and the human's go-ahead, and
    only a planner, its lead or the human merges it. Uncommitted work in a
-   checkout of the branch also holds it. The lead of the work's mission, or
-   the human, passes rules with `ATELIER_SKIP`. A proposed plan has no lead,
+   checkout of the branch also holds it. The lead of the work's mission, the
+   thread holding work in no mission, or the human, passes rules with
+   `ATELIER_SKIP` (see [The lead's override](#the-leads-override)). A proposed plan has no lead,
    so only the human can pass its rules.
 3. `git merge-tree` builds the merged tree, and a conflict refuses. Every
    record of the merged tree must read, and each record the merge changes
@@ -1170,8 +1180,8 @@ ran on the head, or on an earlier commit the head differs from only under
 latest to pass or fail decides, by the time each was created, unless a later
 one still runs; a run whose time cannot be read makes the runs unreadable. A cancelled
 run decides nothing. With none, CI is pending and the merge waits. A failed
-run refuses; a pending one waits. The lead's or the human's `ATELIER_SKIP`
-passes either only when its reason names the workflow (`ci.yml: <why>`),
+run refuses; a pending one waits. An `ATELIER_SKIP`
+from whoever may pass rules on the item passes either only when its reason names the workflow (`ci.yml: <why>`),
 and the forge's merge commit records it as a trailer. Runs the forge cannot
 list are a wait that no override passes.
 

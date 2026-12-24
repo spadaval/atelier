@@ -10,7 +10,7 @@
 //    condition: the change rules, the item's approval (`mergeGate`), a
 //    proposed plan's standing (`authorizePlan`), an amendment's
 //    (`planGate`), and checkouts with uncommitted work.
-//    The lead's or the human's override passes rules only.
+//    The override passes rules only, for whom `gate` says may give it.
 // 3. Build the merged tree with `git merge-tree`; a conflict refuses.
 // 4. Read every record of the merged tree with the strict reader.
 // 5. Run the base's root merge checks the changed paths select, on a
@@ -45,6 +45,7 @@ import {
   changeConditions,
   deliveryKind,
   isRule,
+  itemScope,
   mergeGate,
   oneLine,
   openSession,
@@ -180,6 +181,8 @@ function gate(s: Session, c: BranchChanges) {
     const conditions: Condition[] = [...changeConditions(c, config.baseBranch)]
     let mission: string | null = null
     let lead: string | null = null
+    // Nobody holds a backlog branch, so the thread merging it answers for it.
+    let holder: string | null = c.kind === "backlog" ? s.caller : null
     let title = ""
     if (c.kind === "item") {
       const id = c.id!
@@ -187,8 +190,7 @@ function gate(s: Session, c: BranchChanges) {
       const g = mergeGate({ ...s, skip: undefined }, id)
       for (const x of g.conditions) if (!conditions.some((y) => y.message === x.message)) conditions.push(x)
       const i = s.work.item(id)
-      mission = i?.dir.item.mission ?? null
-      lead = s.work.facts(id, s.caller)?.lead ?? null
+      if (i) ({ mission, lead, holder } = itemScope(s, i))
       title = i?.dir.item.title ?? ""
     } else if (c.kind === "mission") {
       const id = c.id!
@@ -209,12 +211,15 @@ function gate(s: Session, c: BranchChanges) {
       mission = amended.amendments[0]!.mission
       lead = s.work.mission(mission)?.dir.mission.lead ?? null
     }
+    // On a branch in no mission, a rule about a mission's work, such as a second plan it amends or a mission's item it closes after a claim, is not its holder's to pass.
+    const missions = changeConditions({ ...c, code: [], records: c.records.filter((r) => r.ofMission) }, config.baseBranch)
+    if (missions.length || amended.amendments.some((a) => a.standing.requirements.length)) holder = null
     conditions.push(...(yield* unfinished(s.git, config.baseBranch, c.branch)))
     for (const w of yield* checkoutsOf(s.git, c.branch)) {
       const d = yield* dirt(w.path)
       if (d.length) conditions.push(refusal("dirty", "implementer", `the checkout ${w.path} of ${c.branch} holds uncommitted work (${d.join(", ")}): commit it or put it away, since the merge takes only what is committed`))
     }
-    return { conditions, mission, lead, title }
+    return { conditions, title, scope: { caller: s.caller, mission, lead, holder } }
   })
 }
 
@@ -510,7 +515,7 @@ function beforeLock(dir: string, caller: string, options: MergeOptions) {
     const judgedOn = yield* openSession(dir, caller, { skip: options.skip })
     changes = yield* branchChanges(g, judgedOn.view, branch, head)
     const judged = yield* gate(judgedOn, changes)
-    const scope = { caller, mission: judged.mission, lead: judged.lead, reason: options.skip }
+    const scope = { ...judged.scope, reason: options.skip }
     const o = override(scope, judged.conditions)
     if ("refused" in o) return yield* no(...o.refused)
     const merged = yield* mergeTree(g, s.view.baseTip, head)
@@ -591,7 +596,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     // With a forge the base's checkout is not merged into, only brought up to date afterwards where Git can.
     const bc = f ? undefined : yield* baseCheckout(g, base)
     if (bc?.dirt.length) return yield* no(refusal("branch", "implementer", `the base's checkout ${bc.path} holds uncommitted work (${bc.dirt.join(", ")}), which moving ${base} there would disturb: commit or put it away`))
-    const scope = { caller, mission: judged.mission, lead: judged.lead, reason: options.skip }
+    const scope = { ...judged.scope, reason: options.skip }
     const o = override(scope, judged.conditions)
     if ("refused" in o) return yield* no(...o.refused)
     const passedRules = o.passed

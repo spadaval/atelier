@@ -51,7 +51,7 @@ import {
 } from "./records.ts"
 import { amendmentVerdict, openAmendmentReview, recordAmendmentGoAhead, respondAmendment } from "./amendment.ts"
 import { type GoAheadCheck, PLAN_SECTIONS, type PlanStanding, agreedStanding, proposalStanding } from "./standing.ts"
-import { HUMAN, type Overridden, RULINGS_HEADING, override, withTrailers } from "./override.ts"
+import { HUMAN, type OverrideScope, type Overridden, RULINGS_HEADING, override, withTrailers } from "./override.ts"
 import { ConfigError, type RepositoryView, countedMission, missionProposed, named, openRepository, recordBranch, statusOnBase, unagreed } from "./repository.ts"
 
 // ------------------------------------------------------------ sessions
@@ -154,13 +154,22 @@ function goAheadChecks(git: Git, view: RepositoryView): Effect.Effect<Map<string
 export const refuse = (action: string, ...conditions: Condition[]) => Effect.fail(new Refused(action, conditions))
 
 /**
- * `conditions` passed by the caller's override, on work in `mission` led
- * by `lead`: what the commit's trailers record, or null when nothing was in
+ * Who may depart from the process on item `i`. An item its branch takes out
+ * of the mission the base has it in still answers to that mission, so its
+ * holder cannot leave the mission to pass its rules.
+ */
+export function itemScope(s: Session, i: NonNullable<ReturnType<Session["work"]["item"]>>): Omit<OverrideScope, "reason"> {
+  const mission = i.dir.item.mission ?? i.located.base?.item.mission ?? null
+  return { caller: s.caller, mission, lead: mission ? (s.work.mission(mission)?.dir.mission.lead ?? null) : null, holder: i.dir.item.implementers.at(-1) ?? null }
+}
+
+/**
+ * `conditions` passed by the caller's override in `scope`: what the commit's trailers record, or null when nothing was in
  * the way. Refused when the session has no reason, or the override may not
  * pass them (`override` in override.ts).
  */
-export function overridden(s: Session, action: string, mission: string | null, lead: string | null, conditions: readonly Condition[]) {
-  const r = override({ caller: s.caller, mission, lead, reason: s.skip }, conditions)
+export function overridden(s: Session, action: string, scope: Omit<OverrideScope, "reason">, conditions: readonly Condition[]) {
+  const r = override({ ...scope, reason: s.skip }, conditions)
   return "refused" in r ? refuse(action, ...r.refused) : Effect.succeed(r.passed)
 }
 
@@ -279,7 +288,7 @@ export function mergeGate(s: Session, id: string): { readonly ok: boolean; reado
   // The lead merges past what holds it, such as a round at the cap, only on
   // the record: the merge commit carries `overridden` as its trailers.
   if (conditions.length && s.skip !== undefined) {
-    const r = override({ caller: s.caller, mission: i.dir.item.mission, lead: f.lead, reason: s.skip }, conditions)
+    const r = override({ ...itemScope(s, i), reason: s.skip }, conditions)
     if ("passed" in r && r.passed) return { ok: true, ...gate, conditions: [], overridden: r.passed }
     if ("refused" in r) return { ok: false, ...gate, conditions: r.refused }
   }
@@ -789,8 +798,9 @@ export function claim(s: Session, id: string): Effect.Effect<Done, OperationErro
     const status = i.dir.item.status
     if (status === "open") {
       // What `start` needs of the records is `unmet("start")`, which `next`
-      // reads too. Only a blocker not done is a rule the mission's lead may
-      // start past on the record; the rest refuse outright: a proposed item,
+      // reads too. Only a blocker not done is a rule, which the mission's lead,
+      // or with no mission the thread starting it, may start past on the
+      // record; the rest refuse outright: a proposed item,
       // a mission not found, unagreed (proposed on a branch, or an old draft
       // on the base even where its branch reads open), done or dropped.
       const blocking = unmet("start", f)
@@ -800,7 +810,7 @@ export function claim(s: Session, id: string): Effect.Effect<Done, OperationErro
         return yield* refuse("start", ...fixed.filter((x) => x.kind !== "branch exists"), refusal("branch", "implementer", `${id}'s branch already exists${h ? `, held by ${h}` : ""}: another thread claimed it first`))
       }
       if (fixed.length) return yield* refuse("start", ...fixed)
-      const passed = yield* overridden(s, "start", i.dir.item.mission, f.lead, blocking)
+      const passed = yield* overridden(s, "start", { ...itemScope(s, i), holder: s.caller }, blocking)
       const text = yield* readAt(s, "start", s.view.baseTip, itemPath(id))
       const updated = edit.setFront(text, { status: "building", implementers: [...i.dir.item.implementers, s.caller] })
       const branch = recordBranch(s.view.config, id)
@@ -1351,7 +1361,7 @@ export function close(s: Session, id: string, result?: string, onto?: string): E
         if (x.status !== "done" && x.status !== "dropped")
           out.push(refusal("item open", "lead", `${item} is ${x.status.replace("_", " ")}${x.where ? `, proposed on ${x.where}` : ""}`))
       if (!md.written(edit.bodyOf(text), "Result")) out.push(refusal("no result", "lead", `${id}'s ## Result is not written on ${on.branch}: say what the assembled result shows against each success criterion`))
-      const passed = yield* overridden(s, action, id, m.dir.mission.lead, out)
+      const passed = yield* overridden(s, action, { caller: s.caller, mission: id, lead: m.dir.mission.lead, holder: null }, out)
       const written = yield* write(s, on, [{ path: missionPath(id), text: edit.setFront(text, { status: "done" }) }], withTrailers(`Close ${id}`, passed))
       return { action, id, written, said: `Closed mission ${id} on ${on.branch}: it is done once that lands.`, ...passedWith(passed) }
     }

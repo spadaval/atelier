@@ -252,7 +252,7 @@ class GradeTest(Fixture):
 
     def test_a_skip_is_reported_and_fails_nothing(self):
         # A merge run with the variable. This build refuses uncommitted work
-        # whatever it says, and on work in no mission only the human gives it.
+        # whatever it says, and on work in no mission its holder or the human gives it.
         self.build()
         self.approve("rev")
         self.atelier("human", "merge", skip="the notes can wait")
@@ -473,8 +473,8 @@ class DepartureTest(Fixture):
                          [("outside an Atelier merge", "Fix it on main")])
 
     def test_a_merge_past_review_is_reported_with_its_reason_and_thread(self):
-        # This build has no `merge --trivial`; on an item in no mission the
-        # human passes review with ATELIER_SKIP, and the refused call is no
+        # This build has no `merge --trivial`; on an item in no mission its
+        # holder or the human passes review with ATELIER_SKIP, and the refused call is no
         # departure.
         self.atelier("impl", "start", ID)
         self.sh("git", "switch", "-q", ID)

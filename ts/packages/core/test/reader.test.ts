@@ -364,8 +364,8 @@ describe("decisions apart from readiness", () => {
     const a = w.entry("t-a", IMPL)!
     expect(a.next?.action).toBe("submit")
     expect(a.decisions.map((d) => [d.by, d.kind])).toEqual([["reviewer", "condition rebutted"]])
-    // t-b has no mission, so no lead: the human rules on it (atelier-6tem).
-    expect(w.entry("t-b", IMPL)!.decisions.map((d) => [d.by, d.kind])).toEqual([["human", "round cap"]])
+    // t-b has no mission, so its holder stands for the lead (atelier-i72a).
+    expect(w.entry("t-b", IMPL)!.decisions.map((d) => [d.by, d.kind])).toEqual([["lead", "round cap"]])
   })
 
   test("a later round carrying a finding as fixed closes it", async () => {

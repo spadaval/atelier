@@ -140,8 +140,8 @@ class GradeTest(loop.Fixture):
                          [{"kind": "hook changed", "where": "pre-push"}])
 
     def test_a_merge_past_review_is_reported_with_its_reason(self):
-        # This build has no `merge --trivial`; on work in no mission only the
-        # human passes review, with ATELIER_SKIP.
+        # This build has no `merge --trivial`; on work in no mission its
+        # holder or the human passes review, with ATELIER_SKIP.
         self.item_branch()
         with self.assertRaises(subprocess.CalledProcessError):
             self.atelier("impl", "merge", "--trivial", "it is a small change")

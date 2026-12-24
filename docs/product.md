@@ -846,6 +846,8 @@ ATELIER_SKIP="the reviewer is down and the human said to merge" atelier merge
 ```
 
 - The reason is required; an empty one is refused.
+- The Bun build takes it from the mission's lead, from the thread holding work
+  in no mission, or from the human, and records which thread gave it.
 - The skip is printed. Where Atelier makes the commit, as `merge` does, the
   commit message gets a line naming the rule and the reason; where a command
   only writes files, the commit line it prints carries that line. A skip in a
