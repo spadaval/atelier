@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { Git, branchChanges, claim, close, drop, file, itemPath, openReview, openSession, recordGoAhead, plan, submit, verdict } from "@atelier/core"
+import { Git, branchChanges, claim, close, drop, file, itemPath, openReview, openSession, recordGoAhead, plan, respond, submit, verdict } from "@atelier/core"
 import { LOCK_FILE, type Merged, merge, pushBranch, tryLock, withLock } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody, work } from "../../core/test/harness.ts"
@@ -133,6 +133,21 @@ describe("merging an item", () => {
     await refusedLeaving(f, IMPL, "t-b")
     commitOn(f, "t-b", { "ok.txt": "ok\n" }, "Add ok.txt")
     await landed(f, IMPL, "t-b")
+  })
+
+  test("with no mission, the holder merges past a finding not built and a failed check it names, and no other thread does", async () => {
+    const f = fixture()
+    await approved(f, "t-a", { "a.txt": "A\n" }, { mission: null, finding: true })
+    const finding = `${reviewPath(f, "t-a", 1).replace(/^.*\/(.*)\.md$/, "$1")}.1`
+    await ok(f.dir, IMPL, (s) => respond(s, finding, { kind: "not built", reason: "not worth it" }, "t-a"))
+    expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toEqual(["waits on lead"])
+    const why = "the human said to leave it out; has-ok: the file lands later"
+    expect((await refusedLeaving(f, IMPL, "t-a", { skip: "" })).reasons).toContain("refused:invalid input")
+    expect((await refusedLeaving(f, LEAD, "t-a", { skip: why })).reasons).toEqual(["refused:not holder", "waits on lead", "refused:not holder"])
+    expect((await refusedLeaving(f, IMPL, "t-a", { skip: "the human said so" })).reasons).toContain("refused:not a rule")
+    const past = await landed(f, IMPL, "t-a", { skip: why })
+    expect([past.overridden?.by, past.overridden?.rules.length]).toEqual([IMPL, 2])
+    expect(f.git("log", "-1", "--format=%(trailers:key=Atelier-Skip-By,valueonly)", "master")).toBe(IMPL)
   })
 
   test("a branch that rewrites the checks or names another base is judged by the base's own", async () => {
@@ -492,6 +507,16 @@ describe("records branches", () => {
     f.git("branch", "backlog/start")
     commitOn(f, "backlog/start", { [itemPath("t-q")]: (f.git("show", `master:${itemPath("t-q")}`) + "\n").replace("status: open", "status: building") })
     expect((await refusedLeaving(f, LEAD, "backlog/start")).reasons).toEqual(["refused:started elsewhere"])
+    // The rule it breaks is about a mission's item, so no thread passes it for being the one that merges the branch.
+    expect((await refusedLeaving(f, OTHER, "backlog/start", { skip: "why not" })).reasons).toEqual(["refused:started elsewhere", "refused:not holder"])
+
+    // About an item in no mission, the thread merging the branch may.
+    f.item("t-n", { mission: null }).commit("File t-n")
+    f.git("branch", "backlog/stale-n")
+    commitOn(f, "backlog/stale-n", { [itemPath("t-n")]: (f.git("show", `master:${itemPath("t-n")}`) + "\n").replace("priority: medium", "priority: high") })
+    f.item("t-n", { mission: null, status: "done" }).commit("Finish t-n")
+    expect((await refusedLeaving(f, OTHER, "backlog/stale-n")).reasons).toEqual(["refused:finished on base"])
+    expect((await landed(f, OTHER, "backlog/stale-n", { skip: "the edit is harmless" })).overridden?.by).toBe(OTHER)
   })
 
   test("plans change only through their own review, missions are never deleted, and merged records must read", async () => {

@@ -42,9 +42,11 @@ next action: 370 items, 372 next actions, 0 differences
 - **The lead's override is narrower.** `ATELIER_SKIP` passes a blocker on
   `start`, a mission's `close`, and the merge gate; a failed merge check
   only when the reason names its command. It never passes a proposal, an
-  unagreed, done or dropped mission, or a landed settlement.
+  unagreed, done or dropped mission, or a landed settlement. Only the lead of
+  the work's mission, the thread holding work in no mission, or the human
+  passes rules; in Rust any thread did.
   (`ts/README.md`, "The lead's override"; atelier-6tem, atelier-vl73,
-  atelier-kv6l.)
+  atelier-kv6l, atelier-i72a.)
 
 ## What a thread is told to do next
 

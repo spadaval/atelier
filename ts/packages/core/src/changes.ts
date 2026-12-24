@@ -60,6 +60,8 @@ export interface RecordChange {
    */
   readonly effective: string | null
   readonly owner: Owner
+  /** Whether it is a mission's: its own record, or an item in one at the fork, the head or the base. */
+  readonly ofMission: boolean
   /** The changed paths of the record's directory. */
   readonly paths: readonly string[]
 }
@@ -204,6 +206,7 @@ export function branchChanges(git: Git, view: RepositoryView, branch: string, he
         base,
         effective,
         owner,
+        ofMission: d.kind === "missions" || [before, after, now].some((x) => x && "item" in x && x.item.mission),
         paths: d.paths,
       })
     }

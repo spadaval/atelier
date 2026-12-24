@@ -243,9 +243,9 @@ export function roundCap(f: Facts): Condition | null {
   return {
     kind: "round cap",
     round: asked,
-    resolver: f.mission ? "lead" : "human",
+    resolver: "lead",
     decision: true,
-    message: `review reached its ${ROUND_CAP}-round cap: round ${asked} asked for changes, so ${f.mission ? `${f.mission.id}'s lead` : "the human"} rules before another round: fix it or reshape it (atelier rule ${f.item.item.id} fix|reshape --reason "<why>"), merge past it with ATELIER_SKIP, or drop it`,
+    message: `review reached its ${ROUND_CAP}-round cap: round ${asked} asked for changes, so ${f.mission ? `${f.mission.id}'s lead rules` : "its holder rules, on the word of the human or the thread that started it,"} before another round: fix it or reshape it (atelier rule ${f.item.item.id} fix|reshape --reason "<why>"), merge past it with ATELIER_SKIP, or drop it`,
   }
 }
 

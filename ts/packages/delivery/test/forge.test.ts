@@ -52,8 +52,8 @@ function reviewPath(f: Fixture, id: string, round: number) {
 }
 
 /** Files, claims, builds, submits and approves item `id`, with `files` committed on its branch. */
-async function approved(f: Fixture, id: string, files: Record<string, string>) {
-  f.item(id, { mission: "t-m" })
+async function approved(f: Fixture, id: string, files: Record<string, string>, mission: string | null = "t-m") {
+  f.item(id, { mission })
   f.commit(`File ${id}`)
   if (f.git("remote").split("\n").includes("origin")) f.git("push", "-q", "origin", "master")
   await ok(f.dir, IMPL, (s) => claim(s, id))
@@ -186,6 +186,14 @@ describe("merging through the forge", () => {
     const m = await landed(f, gh, LEAD, "t-a", { skip: "ci.yml: the runner is down" })
     expect(m.overridden?.rules).toEqual([`CI ci.yml failed on ${head.slice(0, 12)}`])
     expect(gh.git("log", "-1", "--format=%B", "master").trim().split("\n").slice(-2)).toEqual([`Atelier-Skip: CI ci.yml failed on ${head.slice(0, 12)}: ci.yml: the runner is down`, `Atelier-Skip-By: ${LEAD}`])
+  })
+
+  test("on an item in no mission, its holder's reason naming the workflow passes failed CI", async () => {
+    const { f, gh } = forged()
+    const head = await approved(f, "t-a", { "ok.txt": "ok\n" }, null)
+    gh.run("t-a", head, "completed", "failure")
+    expect((await held(f, gh, IMPL, "t-a", "Refused", { skip: "CI is flaky" })).reasons).toContain("refused:not a rule")
+    expect((await landed(f, gh, IMPL, "t-a", { skip: "ci.yml: the runner is down" })).overridden?.by).toBe(IMPL)
   })
 
   test("the forge's refusals: behind, blocked and unknown are waited on, a conflict refuses, and each leaves both bases; then it lands", async () => {

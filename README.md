@@ -186,7 +186,8 @@ has fetched, and say which one each record came from.
 - A review records the model that wrote it, when the reviewer names one, so
   an implementer and its reviewer can come from different labs and the
   record shows it.
-- Only a mission's lead or the human can merge past the rules, with
+- Only a mission's lead, the thread holding an item in no mission, or the
+  human can merge past the rules, with
   `ATELIER_SKIP="<why>" atelier merge`, which records the reason. Every
   other code change, however small, is reviewed.
 - `atelier list --disputed` prints every rebutted finding with what the next
@@ -243,12 +244,12 @@ specification](docs/product.md#components) has the rules. This repository
 carries descriptors for its own six parts and turns them on with
 `atelier-oz72`.
 
-### Rules are nudges, and a lead or the human can skip some on purpose
+### Rules are nudges, and some can be skipped on purpose
 
 Git hooks guard the rules where the action happens: pre-commit validates
 each record a commit changes, and pre-push keeps the base to merges. A
-mission's lead or the human can pass some rules with a reason, which is
-printed and recorded. Some cannot be passed this way, such as the human's
+mission's lead, the thread holding work in no mission, or the human can pass
+some rules with a reason, which is printed and recorded. Some cannot be passed this way, such as the human's
 go-ahead for a plan; [the lead's override](ts/README.md#the-leads-override)
 says which. For example:
 

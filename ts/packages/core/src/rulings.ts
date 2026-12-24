@@ -4,13 +4,13 @@ import { Effect } from "effect"
 import { type Condition, cappedRound, refusal } from "./actions.ts"
 import * as edit from "./edit.ts"
 import { Git, type GitError } from "./git.ts"
-import { type Done, type OperationError, REQUIREMENTS, type Session, itemPath, missionPath, ownBranch, refuse, requirement, write } from "./lifecycle.ts"
+import { type Done, type OperationError, REQUIREMENTS, type Session, itemPath, itemScope, missionPath, ownBranch, refuse, requirement, write } from "./lifecycle.ts"
 import * as md from "./markdown.ts"
-import { HUMAN, RULINGS_HEADING, type RulingKind, SKIP_BY_TRAILER, SKIP_TRAILER, oneLine, rulingLine, rulingOn } from "./override.ts"
+import { RULINGS_HEADING, type RulingKind, SKIP_BY_TRAILER, SKIP_TRAILER, mayRule, oneLine, rulingLine, rulingOn } from "./override.ts"
 
 /**
- * `rule`: the lead of an item's mission, or the human, rules on the round
- * that took the item to the cap, under `## Rulings` on the item's branch.
+ * `rule`: the lead of an item's mission, the holder of an item in none, or
+ * the human, rules on the round that took the item to the cap, under `## Rulings` on the item's branch.
  * Either lets its holder submit the next round; `reshape` is refused until
  * the Goal, checklist or Scope on the branch differs from what that round
  * reviewed, so the lead reshapes the item first. To merge
@@ -26,8 +26,13 @@ export function rule(s: Session, id: string, kind: RulingKind, reason: string): 
     if (asked === null)
       return yield* refuse(action, refusal("wrong status", "lead", `${id} is ${i.dir.item.status.replace("_", " ")} after ${i.dir.reviews.length ? `round ${Math.max(...i.dir.reviews.map((r) => r.name.round))}` : "no review"}: a ruling is owed only once a round at or past the cap asks for changes`))
     const out: Condition[] = []
-    if (!(s.caller === HUMAN || (f.lead !== null && f.lead === s.caller)))
-      out.push(refusal("not lead", "lead", f.mission ? `only ${f.mission.id}'s lead${f.lead ? `, ${f.lead},` : ""} or the human rules on ${id}` : `${id} has no mission, so only the human rules on it`))
+    const scope = itemScope(s, i)
+    if (!mayRule(scope))
+      out.push(
+        scope.mission
+          ? refusal("not lead", "lead", `only ${scope.mission}'s lead${scope.lead ? `, ${scope.lead},` : ""} or the human rules on ${id}`)
+          : refusal("not holder", "lead", `${id} has no mission, so only ${scope.holder ? `the thread holding it, ${scope.holder}, or ` : ""}the human rules on it`),
+      )
     if (!oneLine(reason)) out.push(refusal("invalid input", "lead", "a ruling gives its reason, on one line"))
     if (rulingOn(i.dir.item.body, asked)) out.push(refusal("invalid input", "lead", `round ${asked} of ${id} is already ruled on`))
     if (out.length) return yield* refuse(action, ...out)

@@ -227,7 +227,7 @@ export function ciStops(state: CiState, workflow: string, head: string, scope: O
   if (state.kind === "unreadable") return { stop: new NotYet([refusal("forge", "implementer", `the forge's CI runs of ${workflow} could not be read (${state.error}): run the merge again`)]) }
   const message =
     state.kind === "failed"
-      ? `CI ${workflow} failed on ${short(head)}: ${runWords(state.run)} concluded ${state.run.conclusion}; fix the branch and push it, or name ${workflow} in the lead's ATELIER_SKIP reason`
+      ? `CI ${workflow} failed on ${short(head)}: ${runWords(state.run)} concluded ${state.run.conclusion}; fix the branch and push it, or name ${workflow} in an ATELIER_SKIP reason`
       : state.run
         ? `CI ${workflow} has not finished on ${short(head)}: ${runWords(state.run)} is ${state.run.status}; run the merge again once it ends`
         : `CI ${workflow} has no run on ${short(head)} yet, nor on an earlier commit it differs from only in records; run the merge again once the forge starts one`

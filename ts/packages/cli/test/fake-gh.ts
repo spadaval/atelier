@@ -56,7 +56,8 @@ if (import.meta.main) {
   }
   const r = await gh.transport(argv, { cwd: process.cwd(), timeoutMs: 15_000 })
   saveState(path, { ...s, pulls: gh.pulls, runs: gh.runs, calls: [...s.calls, argv], ...(hang ? { hungPid: process.pid } : {}) })
-  if (hang) await new Promise(() => {})
+  // A pending promise alone does not keep the process alive in Bun 1.5: the timer does, until the test kills it.
+  if (hang) await new Promise(() => setInterval(() => {}, 60_000))
   process.stdout.write(r.stdout)
   process.stderr.write(r.stderr)
   process.exit(r.code)

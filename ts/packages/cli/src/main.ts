@@ -111,7 +111,7 @@ Changing (each commits to one branch and pushes nothing):
                                  end an item or mission that will not be done, or drop a done
                                  item's deferred finding, named ITEM/FINDING
   rule <ID> fix|reshape --reason "<why>"
-                                 as its mission's lead, rule on an item whose round at the cap asked for changes
+                                 as its mission's lead, or its holder with no mission, rule on an item whose round at the cap asked for changes
 
 Delivering:
   merge [<BRANCH>]               land an item's, mission's or backlog branch (the checkout's by default) once its
@@ -144,7 +144,7 @@ their replacement: \`start --mission "<title>"\` is \`plan "<title>"\`, and
 \`respond --mission M\` is \`--on M\`. ts/README.md lists each.
 
 ATELIER_SKIP="<reason>" in front of start, close, gate or merge passes the rules in
-its way, as the lead of the work's mission or the human, and the commit
+its way, as the lead of the work's mission, the holder of work in none, or the human, and the commit
 records each as an Atelier-Skip trailer.
 
 It reads the base branch's tip, the branch named for each record, and other
@@ -291,7 +291,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       return yield* runHook(hook, values.repo, args, env, deps.stdin ?? (() => Bun.stdin.text()))
     }
     if (command === "merge" && values.trivial !== undefined)
-      return yield* Effect.fail(notHere("merge --trivial", 'have the item reviewed (`atelier submit`), or, as its mission\'s lead or the human, pass the rules with `ATELIER_SKIP="<why>" atelier merge`'))
+      return yield* Effect.fail(notHere("merge --trivial", 'have the item reviewed (`atelier submit`), or, as its mission\'s lead, its holder where it has no mission, or the human, pass the rules with `ATELIER_SKIP="<why>" atelier merge`'))
     if (command === "log" && (values.summary || values.since !== undefined || values.until !== undefined))
       return yield* Effect.fail(notHere(`log ${values.summary ? "--summary" : values.since !== undefined ? "--since" : "--until"}`, "`atelier log [<ID>]` prints each record change, `atelier list --done` what finished, and `atelier patterns` the history's patterns"))
     if (command === "patterns") return yield* runPatterns(args, values, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))

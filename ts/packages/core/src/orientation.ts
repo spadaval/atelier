@@ -571,7 +571,7 @@ function decisions(item: ItemFacts, f: Facts, asked: number | null): OpenDecisio
       if (t.answer.kind === "rebutted")
         out.push({ by: "reviewer", kind: "condition rebutted", finding: findingKey(t.finding.name), message: `condition ${findingKey(t.finding.name)} was rebutted; the next round judges it` })
     const capped = roundCap(f)
-    if (capped) out.push({ by: capped.resolver === "human" ? "human" : "lead", kind: "round cap", message: `round ${asked} asked for changes; ${capped.resolver === "human" ? "the human" : "the mission's lead"} rules before another round` })
+    if (capped) out.push({ by: "lead", kind: "round cap", message: `round ${asked} asked for changes; ${f.mission ? "the mission's lead rules" : "its holder rules, on the word of the human or the thread that started it,"} before another round` })
     if (status === "in_review") {
       const r = round(f)
       for (const reb of item.rebuttals())

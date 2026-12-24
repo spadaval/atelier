@@ -14,8 +14,10 @@ import {
   logLine,
   mergeGate,
   namedChecks,
+  override,
   parseItem,
   passChecks,
+  refusal,
   rule,
   submit,
 } from "../src/index.ts"
@@ -104,12 +106,24 @@ describe("the lead's override", () => {
     }
   })
 
-  test("on work with no mission only the human overrides", async () => {
+  test("on work with no mission the thread starting a blocked item passes the blocker with a reason, and is recorded", async () => {
     const f = setup()
-    expect(await refusedWith(f.dir, LEAD, (s) => claim(s, "t-s"), { skip: "why not" })).toEqual(["blocked", "refused:not lead"])
-    const done = await ok(f.dir, HUMAN, (s) => claim(s, "t-s"), { skip: "I want it now" })
-    expect(done.overridden?.by).toBe(HUMAN)
-    expect(message(f, "t-s")).toContain(`Atelier-Skip-By: ${HUMAN}`)
+    expect(await refusedWith(f.dir, IMPL, (s) => claim(s, "t-s"))).toEqual(["blocked"])
+    expect(await refusedWith(f.dir, IMPL, (s) => claim(s, "t-s"), { skip: " " })).toEqual(["blocked", "refused:invalid input"])
+    const done = await ok(f.dir, IMPL, (s) => claim(s, "t-s"), { skip: "the human wants it now" })
+    expect(done.overridden?.by).toBe(IMPL)
+    expect(message(f, "t-s")).toBe(`Start t-s\n\nAtelier-Skip: blocked by t-b, which is open: the human wants it now\nAtelier-Skip-By: ${IMPL}`)
+    // The human still can.
+    const g = setup()
+    expect((await ok(g.dir, HUMAN, (s) => claim(s, "t-s"), { skip: "I want it now" })).overridden?.by).toBe(HUMAN)
+  })
+
+  test("a decision marked as the human's stays the human's on work with no mission", () => {
+    const scope = { caller: IMPL, mission: null, lead: null, holder: IMPL, reason: "they said so" }
+    const goAhead = refusal("no go-ahead", "human", "the human has not authorized it", true)
+    const r = override(scope, [goAhead])
+    expect("refused" in r ? kinds(r.refused) : r).toEqual(["refused:no go-ahead", "refused:not lead"])
+    expect("passed" in override({ ...scope, caller: HUMAN }, [goAhead])).toBe(true)
   })
 
   test("passes a mission's close past an open item, and never a refusal that is no rule", async () => {
@@ -136,7 +150,7 @@ describe("the lead's override", () => {
 })
 
 describe("a failed merge check", () => {
-  const lead = { caller: LEAD, mission: "t-m1", lead: LEAD }
+  const lead = { caller: LEAD, mission: "t-m1", lead: LEAD, holder: IMPL }
   const checks = ["npm test", "make desk", "desk", "cargo fmt -- --check"]
 
   test("passes only when the lead's reason names its command", () => {
@@ -340,13 +354,37 @@ describe("the round cap", () => {
     expect(await recommendation(f, wt)).toEqual({ said: null, submitted: false, refusedFor: ["refused:wrong status"] })
   })
 
-  test("with no mission, the human rules", async () => {
-    const { f, wt } = atCap(null)
-    const cap = (await work(f.dir)).entry(ITEM, IMPL)!.next!.unmet[0]!
-    expect([cap.kind, cap.resolver]).toEqual(["round cap", "human"])
-    expect(await refusedWith(f.dir, LEAD, (s) => rule(s, ITEM, "fix", "fix it"))).toEqual(["refused:not lead"])
-    await ok(f.dir, HUMAN, (s) => rule(s, ITEM, "fix", "fix it"))
-    expect(await recommendation(f, wt)).toEqual({ said: { action: "submit", unmet: [] }, submitted: true, refusedFor: null })
+  test("with no mission, the thread holding the item or the human rules, and no other thread", async () => {
+    for (const who of [IMPL, HUMAN]) {
+      const { f, wt } = atCap(null)
+      const cap = (await work(f.dir)).entry(ITEM, IMPL)!.next!.unmet[0]!
+      expect([cap.kind, cap.resolver]).toEqual(["round cap", "lead"])
+      expect(cap.message).toContain("its holder rules, on the word of the human or the thread that started it")
+      expect(await refusedWith(f.dir, LEAD, (s) => rule(s, ITEM, "fix", "fix it"))).toEqual(["refused:not holder"])
+      expect(await refusedWith(f.dir, who, (s) => rule(s, ITEM, "fix", " "))).toEqual(["refused:invalid input"])
+      await ok(f.dir, who, (s) => rule(s, ITEM, "fix", "fix it"))
+      expect(f.git("show", `${ITEM}:${IPATH}`)).toContain(`- Round 3: fix, by ${who}, `)
+      expect(await recommendation(f, wt)).toEqual({ said: { action: "submit", unmet: [] }, submitted: true, refusedFor: null })
+    }
+  }, 30_000)
+
+  test("with no mission, the holder merges past the cap with a reason, and no other thread does", async () => {
+    const { f } = atCap(null)
+    const other = await ok(f.dir, OTHER, (s) => Effect.succeed(mergeGate(s, ITEM)), { skip: "merge it" })
+    expect([other.ok, gateKinds(other).at(-1)]).toEqual([false, "refused:not holder"])
+    expect(other.conditions.at(-1)!.message).toContain(`only the thread holding it, ${IMPL}, or the human`)
+    const past = await ok(f.dir, IMPL, (s) => Effect.succeed(mergeGate(s, ITEM)), { skip: "the human said to land it" })
+    expect([past.ok, past.overridden?.by]).toEqual([true, IMPL])
+  })
+
+  test("a holder does not get the rules by taking its item out of the mission", async () => {
+    const { f } = atCap()
+    commitOn(f, ITEM, { [IPATH]: (f.git("show", `${ITEM}:${IPATH}`) + "\n").replace("mission: t-m1", "mission: null") }, "Leave t-m1")
+    expect((await work(f.dir)).item(ITEM)!.dir.item.mission).toBeNull()
+    const gate = await ok(f.dir, IMPL, (s) => Effect.succeed(mergeGate(s, ITEM)), { skip: "merge it" })
+    expect([gate.ok, gateKinds(gate).at(-1)]).toEqual([false, "refused:not lead"])
+    expect(await refusedWith(f.dir, IMPL, (s) => rule(s, ITEM, "fix", "fix it"))).toEqual(["refused:not lead"])
+    expect((await ok(f.dir, LEAD, (s) => Effect.succeed(mergeGate(s, ITEM)), { skip: "merge it" })).ok).toBe(true)
   })
 
   test("a ruling is owed only at the cap", async () => {
