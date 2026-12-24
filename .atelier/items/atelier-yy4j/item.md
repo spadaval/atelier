@@ -5,8 +5,7 @@ id: atelier-yy4j
 title: Delete the Desk's three T3-only pages once the release that draws them natively is installed
 status: ready
 mission: atelier-osel
-labels:
-- needs-human
+labels: []
 priority: medium
 blocked_by:
 - atelier-ut89
