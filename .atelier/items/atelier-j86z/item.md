@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-j86z
 title: 'Garden atelier: 10 recommendations'
-status: ready
+status: dropped
 mission: null
 labels:
 - garden
@@ -194,3 +194,7 @@ The help text says only "Parent issue ID" (`crates/atelier-cli/src/main.rs:559`)
 ## After the cutover (2026-12-12)
 
 The Rust files several recommendations above cite (`crates/...`) left `master` with atelier-zsqd; they are at 694df136d, the last commit with `crates/`. A recommendation that is taken applies to the Bun tool under `ts/`.
+
+## Report
+
+Dropped: All ten recommendations are about the Rust tool or files that are gone: crates/ and its issue and review disposition commands (atelier-zsqd), implement.md, plan.md and merge-ci-passed.sh. The Bun tool reads the base and every branch from Git objects (R2, R7), trims trailing whitespace in records (R8), and has only Bun merge checks (R9, R10)
