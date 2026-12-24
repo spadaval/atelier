@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-w3cd
 title: Decide whether a branch may drop a component's merge checks by deleting, moving or renaming it
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -50,3 +50,7 @@ Out: implementing a changed rule, which the follow-up item would hold.
 ## After the cutover (2026-12-12)
 
 Facts for whoever decides this; the decision stays open. The Bun tool keeps the rule as shipped: `merging` in `ts/packages/delivery/src/components.ts` runs the base tip's descriptor for a component kept by name and directory, and a base component the merged tree no longer holds by name is `gone`, its checks not run; `merge`, its commit message and `affected` say so (`ts/packages/delivery/src/merge.ts`, `ts/packages/cli/src/components.ts`), and the review brief still flags an edit to a descriptor or its review documents. This repository has `components` off, its four descriptors carry no merge checks, and its two root checks are Bun commands in `.atelier/config.toml`, so today the gap guards nothing here. The Rust code the text above cites left with `crates/` (last at 694df136d).
+
+## Report
+
+Kept as shipped, option 1: a branch may drop a component's checks, and the merge, its commit and the review brief say which did not run. Recorded in docs/design.md's Decisions by atelier-6bt0. No follow-up is needed.
