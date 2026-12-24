@@ -5,8 +5,7 @@ id: atelier-z7m8
 title: Plan one authoritative work record with shared capabilities for Atelier and Kiln
 status: open
 mission: null
-labels:
-- needs-human
+labels: []
 priority: medium
 blocked_by: []
 implementers: []
