@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kmb9
 title: Decide whether the Desk's go-ahead and stop need a confirmation a local agent cannot produce
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -27,3 +27,7 @@ Decide whether the human's go-ahead for a plan and a stop from the Desk need a c
 ## Scope
 
 A decision with its costs. Building the chosen confirmation is a later item.
+
+## Report
+
+Moot since atelier-6bt0: plans have no go-ahead to forge, and an answer or a stop from the Desk is a commit a revert undoes. The trust model stays as it is, with no confirmation step.
