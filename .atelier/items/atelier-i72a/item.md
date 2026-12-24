@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-i72a
 title: Let the thread holding work with no mission pass a rule with ATELIER_SKIP
-status: building
+status: in_review
 mission: null
 labels: []
 priority: medium
