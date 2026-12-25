@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-6bt0
 title: "Remove formal human approvals: act, make it easy to revert, and ask only before what a revert cannot undo"
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
