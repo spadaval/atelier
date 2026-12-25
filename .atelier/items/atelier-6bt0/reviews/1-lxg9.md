@@ -36,6 +36,7 @@ Not checked: the Desk app's browser tests beyond CI's run, and the T3 Code fork,
 ## Finding 1: Useful: any thread, not only a planner, can merge another thread's unreviewed plan with ATELIER_SKIP
 
 Recommendation: defer
+Dropped by mcp:launch:5ce14e978491c7cc7aec2cc05310c22d51f4cfa11a16cadb591705ce9f302384: Fixed in 1cf2951be before the merge: only a proposed plan's own planners may pass its rules.
 
 `gate` in `ts/packages/delivery/src/merge.ts` sets `holder` to the caller for every mission branch, with the comment "Nobody holds a backlog or a mission's branch". A proposed mission has planners, and the rule three lines below says one of them merges it. With no lead, `mayRule` then accepts any caller, so the override passes both "one of its planners or the human merges it" and "too few plan reviews".
 
