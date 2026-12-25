@@ -254,6 +254,8 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       if (args.length || values.new !== undefined || values.backlog !== undefined) return yield* Effect.fail(new UsageError(HELP))
       ;[command, args] = ["plan", [values.mission]]
     }
+    // Before the list of commands, which no longer holds it.
+    if (command === "authorize") return yield* Effect.fail(notHere("authorize", "a plan needs nobody's sign-off: it merges with `atelier merge <MISSION>` once two reviews are in and answered, and `atelier gate <MISSION>` says what it still needs"))
     if (
       !READS.includes(command) &&
       !WRITES.includes(command) &&
@@ -261,7 +263,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       !DELIVERY.includes(command) &&
       !(EVAL_COMMANDS as readonly string[]).includes(command)
     ) {
-      return yield* Effect.fail(new UsageError(HELP))
+      return yield* Effect.fail(new UsageError(`\`${command}\` is not an atelier command: \`atelier --help\` lists them`))
     }
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
     if (command === "open") {
@@ -289,7 +291,6 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     }
     if (command === "merge" && values.trivial !== undefined)
       return yield* Effect.fail(notHere("merge --trivial", 'have the item reviewed (`atelier submit`), or, as its mission\'s lead, or its holder where nobody leads it, pass the rules with `ATELIER_SKIP="<why>" atelier merge`'))
-    if (command === "authorize") return yield* Effect.fail(notHere("authorize", "a plan needs nobody's sign-off: it merges with `atelier merge <MISSION>` once two reviews are in and answered, and `atelier gate <MISSION>` says what it still needs"))
     if (command === "log" && (values.summary || values.since !== undefined || values.until !== undefined))
       return yield* Effect.fail(notHere(`log ${values.summary ? "--summary" : values.since !== undefined ? "--since" : "--until"}`, "`atelier log [<ID>]` prints each record change, `atelier list --done` what finished, and `atelier patterns` the history's patterns"))
     if (command === "patterns") return yield* runPatterns(args, values, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))

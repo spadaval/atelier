@@ -106,6 +106,17 @@ test("merge --trivial is refused with review or the override", async () => {
   expect(m).toContain("ATELIER_SKIP")
 })
 
+test("authorize is refused with how a plan merges now, and an unknown command is named", async () => {
+  for (const form of [["t-m"], ["t-m", "--direction", "go ahead"]]) {
+    const m = await refused("authorize", ...form)
+    expect(m).toContain("a plan needs nobody's sign-off")
+    expect(m).not.toContain("Reading (writes nothing)")
+  }
+  const unknown = await refused("aprove", "t-m")
+  expect(unknown).toContain("`aprove` is not an atelier command")
+  expect(unknown).toContain("atelier --help")
+})
+
 test("respond --mission names the plan review's mission, as --on does", async () => {
   // Both reach the same refusal: no such finding, in the mission named.
   const viaOn = await ok("respond", "1-zzzz.1", "--declined", "no", "--on", "t-m", "--json")
