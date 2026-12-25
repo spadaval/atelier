@@ -48,3 +48,5 @@ A reviewed plan now merges without waiting for anyone. The rule that replaces ap
 **Trials.** The ygil trial's code depended on the removed calls. Its code is deleted, and `ts/trials/ygil/comparison.md` stays with the commit to rerun it at.
 
 **Checks.** Typecheck clean. Tests: core and workflow 337, delivery 211, desk 145, cli 97, Desk app 74 unit and 140 browser. All eval fixtures pass on the build, `ts/scripts/rehearse.ts` passes, and the desk's 81 guard controls are each caught. The delivery and CLI guard controls were only checked for their texts here; CI runs them in full.
+
+**After the review.** Finding 1 of review 1-lxg9 was deferred, and is fixed in 1cf2951be. Only a proposed plan's own planners may pass its rules, and `merge.test.ts` shows another thread refused. `close` of an agreed mission nobody leads stays open to its caller: by then the work is merged, and a revert undoes the close.
