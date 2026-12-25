@@ -600,6 +600,8 @@ describe("records branches", () => {
   test("a plan nobody leads yet merges past a missing review on its planner's recorded reason, not the human's", async () => {
     const f = fixture("")
     const M = (await ok(f.dir, "planner", (s) => plan(s, "Ship X"))).id
+    const other = await refusedLeaving(f, OTHER, M, { skip: "easy to revert" })
+    expect(other.message).toContain("the thread holding this work, planner, answers for it")
     const m = await landed(f, "planner", M, { skip: "easy to revert" })
     expect(m.overridden?.by).toBe("planner")
     expect(f.git("log", "-1", "--format=%(trailers:key=Atelier-Skip-By,valueonly)", "master")).toBe("planner")

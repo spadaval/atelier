@@ -65,9 +65,10 @@ export interface OverrideScope {
   readonly mission: string | null
   readonly lead: string | null
   /**
-   * The thread answering for work no lead does: an item's holder, or the
-   * caller where the operation is what takes the work up (`start`), or
-   * where nobody else holds it (a backlog or a mission's branch, a close).
+   * The thread answering for work no lead does: an item's holder, a
+   * proposed plan's planner, or the caller where the operation is what
+   * takes the work up (`start`), or where nobody else holds it (a backlog
+   * branch, a close).
    */
   readonly holder: string | null
   /** The reason given, if any: `ATELIER_SKIP`'s value. */

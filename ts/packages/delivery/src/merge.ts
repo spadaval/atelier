@@ -181,7 +181,7 @@ function gate(s: Session, c: BranchChanges) {
     const conditions: Condition[] = [...changeConditions(c, config.baseBranch)]
     let mission: string | null = null
     let lead: string | null = null
-    // Nobody holds a backlog or a mission's branch, so the thread merging it answers for it.
+    // Nobody holds a backlog branch, so the thread merging it answers for it.
     let holder: string | null = s.caller
     let title = ""
     if (c.kind === "item") {
@@ -198,6 +198,8 @@ function gate(s: Session, c: BranchChanges) {
       mission = id
       lead = m?.dir.mission.lead ?? null
       const planners = m?.dir.mission.planners ?? []
+      // A plan with no lead yet is its planners' to answer for, not whichever thread merges it.
+      holder = planners.includes(s.caller) ? s.caller : (planners.at(-1) ?? null)
       if (s.caller !== "human" && !planners.includes(s.caller) && lead !== s.caller)
         conditions.push(refusal("not holder", "planner", `${c.branch} is mission ${id}'s branch: one of its planners${lead ? `, its lead` : ""} or the human merges it`))
       conditions.push(...proposalGate(s, id).conditions)

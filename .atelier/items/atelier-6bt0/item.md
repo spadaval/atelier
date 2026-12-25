@@ -41,7 +41,7 @@ Out: the T3 Code fork's leftover "Approve in Desk" label, which lives in another
 
 A reviewed plan now merges without waiting for anyone. The rule that replaces approvals is principle 2 in `docs/product.md`: act, make it easy to revert, and ask first only before lost data, money, credentials or anything sent outside.
 
-**Who passes a rule now.** A mission's lead, or the thread holding work in no mission, or the human. A proposed plan has no lead, so the thread merging it may pass its review rules with `ATELIER_SKIP` and a recorded reason; before, only the human could. A branch in no mission that breaks a rule about a mission's work needs that mission's lead. This is the loosest part of the change, and worth the closest read (`ts/packages/core/src/override.ts`, `ts/packages/delivery/src/merge.ts`).
+**Who passes a rule now.** A mission's lead, or the thread holding work in no mission, or the human. A proposed plan has no lead, so one of its planners may pass its review rules with `ATELIER_SKIP` and a recorded reason; before, only the human could. A branch in no mission that breaks a rule about a mission's work needs that mission's lead. This is the loosest part of the change, and worth the closest read (`ts/packages/core/src/override.ts`, `ts/packages/delivery/src/merge.ts`).
 
 **`needs-human` items.** Eleven were open. Closed: atelier-kmb9 (moot) and atelier-w3cd (kept as shipped). Dropped: atelier-j86z, whose ten recommendations are about the removed Rust tool. Label taken off: en75, oz72, pv58, yy4j, z7m8. Still labelled: atelier-f2ii (spends money), atelier-7w9s (a host only the human can reach) and atelier-n248 (the human set it aside).
 
