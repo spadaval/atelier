@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-54ru
 title: Tell a thread that runs atelier authorize why it is gone, instead of printing 100 lines of help
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
