@@ -2,7 +2,7 @@
 // against a controlled forge: `atelier` built with `bun build --compile`,
 // with a `gh` on its PATH that answers over a local bare repository
 // (`fake-gh.ts`). Each role is its own thread. A mission is planned, reviewed
-// by two threads, authorized by the human and merged; a lead takes it; an
+// by two threads and merged; a lead takes it; an
 // item is claimed in a race, built, sent back, fixed, approved and merged
 // through the forge; the mission's Result is published and it closes. A
 // standalone item lands too, and an interrupted publish, a lost claim race
@@ -196,34 +196,24 @@ test("from setup and a proposed mission to its close, through the compiled CLI a
   const r1 = reviewAs(w, PLAN_REVIEWER_1, "missions", M, M, 1, summary + "\n## Finding 1: Scope leaves out Y\nRecommendation: fix now\n\nSay why Y is left out.\n", "changes")
   reviewAs(w, PLAN_REVIEWER_2, "missions", M, M, 1, summary, "approve")
 
-  // Each condition names who settles it: the finding is the planner's, the go-ahead the human's decision.
-  const standing = json(cli(w, root, LEAD, "authorize", M, "--json"))
+  // Each condition names who settles it: the finding is the planner's.
+  const standing = json(cli(w, root, LEAD, "gate", M, "--json"))
   expect(standing.conditions.map((c: { reason?: string; resolver: string; decision: boolean }) => [c.reason, c.resolver, c.decision])).toEqual([
     ["plan finding unanswered", "planner", false],
-    ["no go-ahead", "human", true],
   ])
 
-  // The plan's merge is refused: the finding is unanswered and the human has not given the go-ahead.
+  // The plan's merge is refused: the finding is unanswered.
   const early = cli(w, root, PLANNER, "merge", M, "--json")
   expect(early.code).toBe(1)
   const earlyReasons = json(early).conditions.map((c: { reason?: string; kind: string }) => c.reason ?? c.kind)
-  expect(earlyReasons).toEqual(expect.arrayContaining(["plan finding unanswered", "no go-ahead"]))
+  expect(earlyReasons).toEqual(expect.arrayContaining(["plan finding unanswered"]))
   expect(forgeTip(w)).toBe(base0)
 
-  // The planner fixes the plan and answers the finding; the go-ahead is still missing.
+  // The planner fixes the plan and answers the finding, and the plan merges through the forge with no human step.
   sh(wtP, "pull", "-q", "--ff-only", ".", M)
   writeBody(wtP, mpath, PLAN.replace("Only X.", "Only X. Y waits for a later mission."))
   sh(wtP, "commit", "-qam", "Say why Y waits")
   expect(cli(w, wtP, PLANNER, "respond", findingOf(r1), "--fixed", "--on", M).code).toBe(0)
-  const noGoAhead = cli(w, root, PLANNER, "merge", M, "--json")
-  expect([noGoAhead.code, json(noGoAhead).conditions.map((c: { reason?: string }) => c.reason)]).toEqual([1, ["no go-ahead"]])
-  // An agent cannot give the go-ahead in the human's place by override.
-  const skipped = Bun.spawnSync([bin, "merge", M, "--thread", PLANNER], { cwd: root, stdout: "pipe", env: { ...envFor(w, PLANNER), ATELIER_SKIP: "I approve" } })
-  expect([skipped.exitCode, skipped.stdout.toString()]).toEqual([1, expect.stringContaining("go-ahead")])
-  expect(forgeTip(w)).toBe(base0)
-
-  // The human's go-ahead, then the plan merges through the forge.
-  expect(cli(w, root, HUMAN, "authorize", M, "--from", HUMAN, "--direction", "Go ahead with X.").code).toBe(0)
   const planMerged = cli(w, root, PLANNER, "merge", M)
   expect([planMerged.code, planMerged.out]).toEqual([0, expect.stringContaining("The forge merged pull request")])
   expect(onForge(w, mpath)).toContain("Y waits for a later mission")

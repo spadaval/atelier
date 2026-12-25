@@ -1,12 +1,12 @@
 // The lifecycle operations that write records: plan a mission, file an
-// item, record the human's go-ahead and check a plan's authorization, lead,
-// claim, submit, review, verdict, respond and close. Each reads the shared
+// item, check whether a plan may merge, lead, claim,
+// submit, review, verdict, respond and close. Each reads the shared
 // model, decides from it alone whether the caller may act, and commits the
 // record change to the right branch by compare-and-swap (`commit.ts`). Each
 // refusal is a typed list of conditions that names who resolves each one.
 //
 // Pushing, pull requests, merge checks and the merge itself belong to the
-// delivery layer (atelier-2463). It calls `mergeGate` and `authorizePlan`,
+// delivery layer (atelier-2463). It calls `mergeGate` and `proposalGate`,
 // and pushes the `Written` commit each operation returns.
 import { Data, Effect } from "effect"
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
@@ -49,8 +49,8 @@ import {
   sameFinding,
   sameReview,
 } from "./records.ts"
-import { amendmentVerdict, openAmendmentReview, recordAmendmentGoAhead, respondAmendment } from "./amendment.ts"
-import { type GoAheadCheck, PLAN_SECTIONS, type PlanStanding, agreedStanding, proposalStanding } from "./standing.ts"
+import { amendmentVerdict, openAmendmentReview, respondAmendment } from "./amendment.ts"
+import { type PlanStanding, agreedStanding, proposalStanding } from "./standing.ts"
 import { HUMAN, type OverrideScope, type Overridden, RULINGS_HEADING, override, withTrailers } from "./override.ts"
 import { ConfigError, type RepositoryView, countedMission, missionProposed, named, openRepository, recordBranch, statusOnBase, unagreed } from "./repository.ts"
 
@@ -121,7 +121,7 @@ export function openSession(dir: string, caller: string, options: SessionOptions
     const view = yield* openRepository(dir)
     const git = new Git(view.root)
     const head = yield* headConditions(git, view)
-    const work = new Work(view, head, yield* goAheadChecks(git, view), yield* endings(git, view.config, view.baseTip, view.items))
+    const work = new Work(view, head, yield* endings(git, view.config, view.baseTip, view.items))
     const probe = new Git(dir)
     const branch = yield* probe.exec(["symbolic-ref", "-q", "--short", "HEAD"]).pipe(Effect.map((r) => (r.code === 0 ? new TextDecoder().decode(r.stdout).trim() : null)))
     const root = (yield* probe.text(["rev-parse", "--show-toplevel"])).trim()
@@ -135,19 +135,6 @@ export function openSession(dir: string, caller: string, options: SessionOptions
       suffix: options.suffix ?? randomSuffix,
       skip: options.skip,
     }
-  })
-}
-
-/** For each plan not yet agreed, its go-ahead lines read against Git, so the orientation shows where its go-ahead stands. */
-function goAheadChecks(git: Git, view: RepositoryView): Effect.Effect<Map<string, GoAheadCheck>, GitError> {
-  return Effect.gen(function* () {
-    const out = new Map<string, GoAheadCheck>()
-    for (const l of view.missions) {
-      const c = countedMission(l)
-      if (!c || !unagreed({ proposed: missionProposed(l), dir: c.record, located: l })) continue
-      out.set(l.id, yield* checkGoAhead(git, c.record.path, c.record.mission.body))
-    }
-    return out
   })
 }
 
@@ -614,153 +601,41 @@ export function file(s: Session, o: NewItem): Effect.Effect<Done, OperationError
 }
 
 
-// ------------------------------------------------- plan authorization
+// ------------------------------------------------------ a proposed plan
 
-/** The sections of a plan a go-ahead covers: a change to one needs another. */
-export const AUTHORIZATION_HEADING = "Authorization"
-
-/** The human's go-ahead for a plan, one line under `## Authorization` in mission.md. */
-export interface GoAhead {
-  /** Whose direction it records: the human, by name or as `human`. */
-  readonly from: string
-  /** The plan commit it covers: the mission branch's tip when it was given. */
-  readonly commit: string
-  /** The thread that wrote it on the human's explicit direction; null when the human ran the command. */
-  readonly relayedBy: string | null
-  readonly at: string
-  /** The human's words. */
-  readonly direction: string
-}
-
-const GO_AHEAD = /^- Go-ahead from (.+?) for the plan at ([0-9a-f]{40}), (?:relayed by (.+?), )?([0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]+): (.+)$/
-
-export function goAheadLine(g: GoAhead): string {
-  return `- Go-ahead from ${g.from} for the plan at ${g.commit}, ${g.relayedBy ? `relayed by ${g.relayedBy}, ` : ""}${g.at}: ${g.direction}`
-}
-
-export function parseGoAheads(body: string): Read<GoAhead>[] {
-  return md.fields(md.section(body, 2, AUTHORIZATION_HEADING) ?? "").map((line): Read<GoAhead> => {
-    const m = GO_AHEAD.exec(line)
-    return m
-      ? { ok: true, value: { from: m[1]!, commit: m[2]!, relayedBy: m[3] ?? null, at: m[4]!, direction: m[5]! } }
-      : { ok: false, message: `\`${line}\` is not \`- Go-ahead from <whom> for the plan at <commit>, [relayed by <thread>, ]<time>: <direction>\`` }
-  })
-}
-
-const planOf = (body: string) => PLAN_SECTIONS.map((h) => md.normalizeMarkdown(md.section(body, 2, h) ?? ""))
-
-/**
- * The latest of `goAheads` that covers the plan `body` holds: given at a
- * commit whose Why, Outcome, Success criteria, Scope and Authority read as
- * `body`'s do. Null when an edit to one of them since leaves it open again.
- */
-export function coveringGoAhead(git: Git, path: string, body: string, goAheads: readonly GoAhead[]): Effect.Effect<GoAhead | null, GitError> {
-  return Effect.gen(function* () {
-    const now = JSON.stringify(planOf(body))
-    for (const g of goAheads.toReversed()) {
-      const then = (yield* git.commit(g.commit)) ? yield* git.show(g.commit, path) : undefined
-      if (then !== undefined && JSON.stringify(planOf(edit.bodyOf(then))) === now) return g
-    }
-    return null
-  })
-}
-
-export interface PlanAuthorization {
+export interface ProposalGate {
   readonly mission: string
-  readonly authorized: boolean
-  /** How it is authorized: by a go-ahead that covers the plan as it stands, or merged to the base under the earlier rule. */
-  readonly source: "go-ahead" | "merged under the earlier rule" | null
-  readonly goAhead: GoAhead | null
-  /** Independent round-1 plan reviews with a verdict, by reviewers who did not plan it. */
+  /** Whether the plan may merge, or has. */
+  readonly ok: boolean
+  /** Its plan reviews, each with whether its reviewer is independent of the plan. */
   readonly reviews: readonly { readonly review: string; readonly reviewer: string | null; readonly verdict: Verdict | null; readonly independent: boolean }[]
   readonly conditions: readonly Condition[]
-  /** The plan's standing, which the orientation and the delivery item read too; null for an unknown mission. */
+  /** The plan's standing, which the orientation and the merge read too; null for an unknown mission. */
   readonly standing: PlanStanding | null
 }
 
 /**
- * Whether mission `id`'s plan is authorized: two independent round-1
- * verdicts, each fix-now plan finding answered, and the human's go-ahead
- * for the plan as it now stands. Agent review and the human's authority are
- * separate conditions: two approvals with no go-ahead do not authorize. A
- * mission already on the base reads as authorized; one merged without a
- * go-ahead is shown as merged under the earlier rule.
+ * Whether mission `id`'s plan may merge: two independent round-1 verdicts,
+ * and each fix-now plan finding answered. It asks for nobody's sign-off. A
+ * plan is shaped in conversation with the human, a bad one is reverted or
+ * dropped, and an `## Authorization` section an older version wrote is prose.
  */
-export function authorizePlan(s: Session, id: string): Effect.Effect<PlanAuthorization, GitError> {
-  return Effect.gen(function* () {
-    const m = s.work.mission(id)
-    const none = { mission: id, authorized: false, source: null, goAhead: null, reviews: [], standing: null }
-    if (!m) return { ...none, conditions: [refusal("not found", "planner", `no mission ${id} on the base or any branch this clone has`)] }
-    const mission = m.dir.mission
-    const planners = mission.planners
-    const reviews = m.dir.reviews.map((r) => {
-      const reviewer = r.review.reviewers.at(-1) ?? null
-      return { review: reviewKey(r.name), reviewer, verdict: r.review.verdict, independent: reviewer !== null && !planners.includes(reviewer) && !r.review.reviewers.some((x) => planners.includes(x)) }
-    })
-    if (!unagreed(m)) {
-      if (mission.status === "dropped") return { ...none, reviews, conditions: [refusal("wrong status", "planner", `mission ${id} is dropped`)] }
-      const g = parseGoAheads(mission.body).flatMap((x) => (x.ok ? [x.value] : [])).at(-1) ?? null
-      return { mission: id, authorized: true, source: g ? "go-ahead" : "merged under the earlier rule", goAhead: g, reviews, conditions: [], standing: agreedStanding(m.dir, g) }
-    }
-    const check = yield* checkGoAhead(s.git, m.dir.path, mission.body)
-    const standing = proposalStanding(m.dir, m.source === "base" ? null : m.source, check)
-    const conditions: Condition[] = []
-    if (mission.status === "dropped") conditions.push(refusal("wrong status", "planner", `mission ${id} is dropped on its branch`))
-    conditions.push(...standing.requirements)
-    const authorized = conditions.length === 0
-    return { mission: id, authorized, source: authorized ? "go-ahead" : null, goAhead: standing.goAhead.covering, reviews, conditions, standing }
+export function proposalGate(s: Session, id: string): ProposalGate {
+  const m = s.work.mission(id)
+  if (!m) return { mission: id, ok: false, reviews: [], conditions: [refusal("not found", "planner", `no mission ${id} on the base or any branch this clone has`)], standing: null }
+  const mission = m.dir.mission
+  const planners = mission.planners
+  const reviews = m.dir.reviews.map((r) => {
+    const reviewer = r.review.reviewers.at(-1) ?? null
+    return { review: reviewKey(r.name), reviewer, verdict: r.review.verdict, independent: reviewer !== null && !r.review.reviewers.some((x) => planners.includes(x)) }
   })
-}
-
-/** The go-ahead lines of a plan, read against Git: whether one covers the plan `body` holds. */
-export function checkGoAhead(git: Git, path: string, body: string): Effect.Effect<GoAheadCheck, GitError> {
-  return Effect.gen(function* () {
-    const lines = parseGoAheads(body)
-    const valid = lines.flatMap((g) => (g.ok ? [g.value] : []))
-    return { covering: yield* coveringGoAhead(git, path, body, valid), given: valid.length, invalid: lines.flatMap((g) => (g.ok ? [] : [g.message])) }
-  })
-}
-
-export interface GoAheadInput {
-  readonly mission: string
-  /** For an agreed mission, the backlog branch whose amendment it covers. */
-  readonly branch?: string
-  /** Whose direction it records; `human` where they are not named. */
-  readonly from: string
-  /** The human's words. */
-  readonly direction: string
-}
-
-/**
- * Records the human's go-ahead for a proposed plan as it stands at its
- * branch's tip. An agent records it only to relay the human's explicit
- * direction, and the line names it as the relay. A thread that reviewed the
- * plan cannot record one: a verdict is not authority.
- */
-export function recordGoAhead(s: Session, o: GoAheadInput): Effect.Effect<Done, OperationError> {
-  return Effect.gen(function* () {
-    const action = "authorize"
-    const m = s.work.mission(o.mission)
-    if (!m) return yield* refuse(action, refusal("not found", "planner", `no mission ${o.mission} on the base or any branch this clone has`))
-    if (!unagreed(m)) return yield* recordAmendmentGoAhead(s, o)
-    if (m.dir.mission.status === "dropped") return yield* refuse(action, refusal("wrong status", "planner", `mission ${o.mission} is dropped`))
-    const from = o.from.trim()
-    const direction = o.direction.trim()
-    if (!from || from.includes(" for the plan at ") || /[\n\r]/.test(from) || !direction || /[\n\r]/.test(direction))
-      return yield* refuse(action, refusal("invalid input", "planner", "a go-ahead names whose direction it records (`--from`) and gives their words on one line (`--direction`)"))
-    const human = s.caller === "human"
-    if (!human && from === s.caller)
-      return yield* refuse(action, refusal("invalid input", "human", `${s.caller} is a thread, and a thread does not authorize a plan: record the human's direction, naming them with --from`, true))
-    if (m.dir.reviews.some((r) => r.review.reviewers.includes(s.caller)))
-      return yield* refuse(action, refusal("self review", "human", `${s.caller} reviewed ${o.mission}'s plan, so it cannot also record the human's go-ahead`, true))
-    const on = yield* ownBranch(s, action, o.mission, m.located)
-    const text = yield* readAt(s, action, on.tip, missionPath(o.mission))
-    const line = goAheadLine({ from, commit: on.tip, relayedBy: human ? null : s.caller, at: s.now(), direction })
-    const kept = md.fields(md.section(edit.bodyOf(text), 2, AUTHORIZATION_HEADING) ?? "")
-    const updated = edit.editBody(text, (b) => edit.setSection(b, AUTHORIZATION_HEADING, [...kept, line].join("\n")))
-    const written = yield* write(s, on, [{ path: missionPath(o.mission), text: updated }], `Record the go-ahead for ${o.mission}'s plan`)
-    return { action, id: o.mission, written, said: `Recorded ${from}'s go-ahead for ${o.mission}'s plan at ${on.tip.slice(0, 12)}${human ? "" : `, relayed by ${s.caller}`}. A change to ${PLAN_SECTIONS.join(", ")} after it needs another.` }
-  })
+  const proposed = unagreed(m)
+  const standing = proposed ? proposalStanding(m.dir, m.source === "base" ? null : m.source) : agreedStanding(m.dir)
+  const conditions = [
+    ...(mission.status === "dropped" ? [refusal("wrong status", "planner", `mission ${id} is dropped${proposed ? " on its branch" : ""}`)] : []),
+    ...standing.requirements,
+  ]
+  return { mission: id, ok: conditions.length === 0, reviews, conditions, standing }
 }
 
 // ---------------------------------------------------------------- lead
@@ -1361,7 +1236,7 @@ export function close(s: Session, id: string, result?: string, onto?: string): E
         if (x.status !== "done" && x.status !== "dropped")
           out.push(refusal("item open", "lead", `${item} is ${x.status.replace("_", " ")}${x.where ? `, proposed on ${x.where}` : ""}`))
       if (!md.written(edit.bodyOf(text), "Result")) out.push(refusal("no result", "lead", `${id}'s ## Result is not written on ${on.branch}: say what the assembled result shows against each success criterion`))
-      const passed = yield* overridden(s, action, { caller: s.caller, mission: id, lead: m.dir.mission.lead, holder: null }, out)
+      const passed = yield* overridden(s, action, { caller: s.caller, mission: id, lead: m.dir.mission.lead, holder: s.caller }, out)
       const written = yield* write(s, on, [{ path: missionPath(id), text: edit.setFront(text, { status: "done" }) }], withTrailers(`Close ${id}`, passed))
       return { action, id, written, said: `Closed mission ${id} on ${on.branch}: it is done once that lands.`, ...passedWith(passed) }
     }

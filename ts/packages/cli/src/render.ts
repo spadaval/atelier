@@ -1,5 +1,5 @@
 // Text for a person or an agent. It only words what @atelier/core decided.
-import { type Condition, type Disputes, type Ending, type Entry, type MissionSummary, type MissionView, type Orientation, type PlanAuthorization, type Problem, blockerSatisfied, isFinished } from "@atelier/core"
+import { type Condition, type Disputes, type Ending, type Entry, type MissionSummary, type MissionView, type Orientation, type Problem, type ProposalGate, blockerSatisfied, isFinished } from "@atelier/core"
 
 const status = (s: string) => s.replace("_", " ")
 
@@ -164,13 +164,11 @@ export const render = {
     return out.join("\n") || "Nothing."
   },
 
-  authorization(a: PlanAuthorization): string {
-    if (a.authorized)
-      return a.source === "go-ahead" && a.goAhead
-        ? `${a.mission}'s plan is authorized: ${a.goAhead.from} gave the go-ahead for it at ${a.goAhead.commit.slice(0, 12)}${a.goAhead.relayedBy ? `, relayed by ${a.goAhead.relayedBy}` : ""}: ${a.goAhead.direction}`
-        : `${a.mission}'s plan is authorized: it merged under the earlier rule, with no recorded go-ahead.`
-    const out = [`${a.mission}'s plan is not authorized yet:`, ...conditions(a.conditions, "  ")]
-    for (const r of a.reviews) out.push(`  plan review ${r.review}: ${r.verdict ?? "no verdict yet"} by ${r.reviewer ?? "?"}${r.independent ? "" : " (planned it, so it does not count)"}`)
+  /** `gate <MISSION>`: whether a proposed plan may merge. */
+  proposal(p: ProposalGate): string {
+    if (p.ok) return p.standing?.kind === "agreed" ? `${p.mission}'s plan is agreed: it is on the base.` : `${p.mission}'s plan may merge: atelier merge ${p.mission}`
+    const out = [`${p.mission}'s plan may not merge yet:`, ...conditions(p.conditions, "  ")]
+    for (const r of p.reviews) out.push(`  plan review ${r.review}: ${r.verdict ?? "no verdict yet"} by ${r.reviewer ?? "?"}${r.independent ? "" : " (planned it, so it does not count)"}`)
     return out.join("\n")
   },
 

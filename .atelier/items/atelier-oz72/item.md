@@ -5,8 +5,7 @@ id: atelier-oz72
 title: Enable components = true in atelier/.atelier/config.toml after host and CI binary rollout
 status: open
 mission: null
-labels:
-- needs-human
+labels: []
 priority: medium
 blocked_by:
 - atelier-8zsg
@@ -27,7 +26,7 @@ What mission `atelier-8sic` learned for this step (its Result has the full upgra
 - **Change `AGENTS.md` in the same commit:** the sentence that `merge` "runs the merge checks in `config.toml`" and the bullet that says this repository has not set `components = true`.
 - **After the flip, a `README.md` or `docs/` change runs no merge check** and makes no merged checkout, where today it runs both root checks.
 - **Changing `.atelier/config.toml` needs fresh CI and runs every check**, so the flip is an ordinary item with a review.
-- `atelier-w3cd` (`needs-human`) asks whether a branch may drop a component's checks by deleting, moving or renaming it. It does not block this item, but decide it before relying on component checks as a guard.
+- A branch may drop a component's checks by deleting, moving or renaming it; the merge and the brief say so (atelier-w3cd, `docs/design.md`).
 
 ## Done when
 
@@ -42,3 +41,7 @@ Out: Replacing `scripts/ci-jobs.sh` in `.github/workflows/ci.yml` unless explici
 ## After the cutover (2026-12-12)
 
 Facts for whoever decides this; nothing here is decided. The Rust crates and their descriptors left with atelier-zsqd (the last commit with `crates/` is 694df136d), and atelier-nuag removed the two Cargo root checks. The root `[[merge_check]]` entries are now `cd ts && test -f bun.lock && bun install --frozen-lockfile` and `cd ts && bun install --frozen-lockfile && bun run typecheck`. The four descriptors left (`ts/`, `desk/`, `t3-extension/`, `evals/agent-factory/`) carry no merge checks, so the advice above to delete both root checks in the flip commit no longer holds: doing that now would leave this repository with no merge check at all. The Bun tool selects component checks the same way (`ts/packages/delivery/src/components.ts`).
+
+## No longer waits on a person (2026-12-24, atelier-6bt0)
+
+Setting `components = true` is one line that a revert undoes. Whoever takes this keeps both root checks, as the section above explains, and turns it on once the Rust binary on the work host no longer reads this repository, or finds that it reads the key.

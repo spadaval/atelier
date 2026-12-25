@@ -8,7 +8,7 @@
 //      the session hooks run as the harness runs them, the pre-commit hook
 //      refusing a broken record;
 //   3. a mission from plan to close under the default workflow: two plan
-//      reviews (one asks for a change), the human's go-ahead, the plan's
+//      reviews (one asks for a change), the plan's
 //      merge, the lead, an item sent back and approved in round 2 and merged,
 //      the mission's Result and close;
 //   4. a standalone item that switches the project to the bundled `latest`
@@ -279,15 +279,12 @@ const steps = [
     const r1 = reviewAs(PLAN_REVIEWER_1, "missions", M, M, 1, summary + "\n## Finding 1: Scope leaves out Y\nRecommendation: fix now\n\nSay why Y is left out.\n", "changes")
     reviewAs(PLAN_REVIEWER_2, "missions", M, M, 1, summary, "approve")
     const early = at(repo, PLANNER, "merge", M, "--json")
-    expect(early.code === 1 && forgeTip() === base0, "the plan's merge is refused before the answer and the go-ahead", early.out)
+    expect(early.code === 1 && forgeTip() === base0, "the plan's merge is refused before the answer", early.out)
 
     git(wtP, "pull", "-q", "--ff-only", ".", M)
     writeBody(wtP, mpath, PLAN.replace("Only X.", "Only X. Y waits for a later mission."))
     git(wtP, "commit", "-qam", "Say why Y waits")
     atOk(wtP, PLANNER, "respond", findingOf(r1.path), "--fixed", "--on", M)
-    const noGoAhead = json(at(repo, PLANNER, "merge", M, "--json").out)
-    expect(JSON.stringify(noGoAhead.conditions).includes("no go-ahead"), "the merge waits on the human's go-ahead", noGoAhead)
-    atOk(repo, HUMAN, "authorize", M, "--from", HUMAN, "--direction", "Go ahead with X.")
     expect(atOk(repo, PLANNER, "merge", M).includes("The forge merged pull request"), "the plan merges")
 
     expect(atOk(repo, LEAD, "publish", "lead", M).includes("The forge merged pull request"), "the lead takes the mission")
@@ -325,7 +322,7 @@ const steps = [
     const done = json(atOk(repo, LEAD, "show", M, "--json"))
     expect(done.mission.mission.status === "done", "the mission is done", done.mission.mission.status)
     evidence.mission = { id: M, item: A }
-    ok("a mission from plan to close", `${M}: two plan reviews, go-ahead, lead, ${A} sent back and approved in round 2, Result, closed`)
+    ok("a mission from plan to close", `${M}: two plan reviews, lead, ${A} sent back and approved in round 2, Result, closed`)
   }),
 
   step("the latest workflow and a trusted project extension", () => {

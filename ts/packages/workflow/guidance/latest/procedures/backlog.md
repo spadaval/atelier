@@ -19,15 +19,23 @@ that its wording is old: trace what replaced that code. If the work is
 still wanted, rewrite it against today's code with `atelier set` or an
 edit on a backlog branch.
 
-## Never without the human
+## Decide, then tell the human
 
-Leave these to the human, as one short numbered list of calls, each with
-evidence they can check in a minute and your recommendation:
+Reorder, reprioritize, rewrite, file and drop on your own judgment, and give
+the reason in the record. Each of these is a commit the human can revert. End
+the pass by telling them what you changed, with the calls they are most
+likely to disagree with first. An item they asked for or set aside themselves
+stays unless the proof above holds: talk to them about it. Forming a mission is
+a conversation with them too.
 
-- an item they asked for or set aside themselves;
-- real work you could do but may not want;
-- a change of priority, or of order between missions;
-- forming a mission, or dropping one that is not wholly stale.
+## When an item waits for the human
+
+Label an item `needs-human` only when its next step is one a revert cannot
+undo (lost data, money spent, credentials, anything sent outside), or one
+only a person can do, such as testing on their phone, or when the human has
+set it aside until they say otherwise. Say in its Goal which it is, and what
+you recommend. Anything else labelled so is a decision nobody took: take it,
+write it in the item, and remove the label with `atelier set`.
 
 A started item, and an item in a mission another thread leads, belong to
 their owners: tell them what you found.

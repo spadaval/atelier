@@ -2,17 +2,7 @@
 
 > **Historical experiment (superseded).** Preserved as evidence for `atelier-75lp` ([decisions.md](../../../.atelier/missions/atelier-ghx8/decisions.md)). For the supported, editable `@atelier/workflows` + `atelier eval` examples, see [`ts/examples/README.md`](../../examples/README.md).
 
-Run the complete trial from a **clean checkout** (installing locked dependencies from `ts/bun.lock`, running all 20 external `tsc --noEmit` checks against public imports only, all six projects in both programmable and fixed designs, Drydock linked-asset vs project-defined ship, grouped delivery, routing vs capability, and the unified Attention inbox trial) with one command from the repository root:
-
-```bash
-(cd ts && bun install --frozen-lockfile) && bun ts/trials/ygil/run.ts
-```
-
-Pass `--json` for full machine-readable output. Run the automated test suite (including negative external typechecks, ADE URL round-trips, cross-branch freshness, post-audit maker-kit invalidation, film take uniqueness, independent plan recovery + negative checks, and full end-to-end assertions):
-
-```bash
-cd ts && bun install --frozen-lockfile && bun test trials/ygil/ygil.test.ts
-```
+The trial's code was removed on 2026-12-24 (atelier-6bt0). It drove the Desk's plan go-ahead, a formal approval Atelier no longer has. To rerun it, check out `17d86c3f84f4` and run `bun ts/trials/ygil/run.ts` there; the paths below are as of that commit.
 
 ## Published Artifacts
 

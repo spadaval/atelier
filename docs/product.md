@@ -68,12 +68,14 @@ once.
 
 1. **Purpose.** Agents produce correct, high-quality code with as little
    overhead as possible. Nothing else is sacred.
-2. **The human at the boundaries.** The human owns the product's direction
-   and authorizes each commitment: they agree a mission's outcome and judge
-   its result. In between they are hands-off, never have to ask where things
-   stand, and can stop a mission at any time. Agents bring them the
-   consequential choices while the options are still open, and proceed on
-   the decisions they own.
+2. **Act, and make it easy to revert.** Nothing waits for a person to
+   approve it. Agents decide, ship small changes a revert undoes, and tell
+   the human what they did. They ask first only before a step a revert
+   cannot undo: lost data, money spent, credentials, or anything sent
+   outside. The effort an approval would cost goes into making changes easier
+   to undo. The human owns the product's direction and gives it in
+   conversation, above all while a mission is planned. They never have to ask
+   where things stand, and can redirect or stop a mission at any time.
 3. **The tool owns order and flow.** The lifecycle is in the binary. Each
    command says who may run it, and `status` tells each thread what it holds
    and what comes next.
@@ -82,10 +84,8 @@ once.
    reviewer comes fresh. By default no thread holds two of these on the same
    work; a lead that takes an item over says why.
 5. **Independent review is the default.** Rounds of review are not a cost
-   to cut. Records and relays are. A reviewer judges the work; the human
-   authorizes commitments. Neither approval stands in for the other: an
-   agent's approval cannot confer the human's authority, and the human's
-   approval cannot substantiate a technical claim. A lead is responsible for
+   to cut. Records and relays are. That the human liked an idea does not
+   show it works, so it still needs the evidence. A lead is responsible for
    finishing its mission and may merge past a review, with its reason on
    the record and never silently.
 6. **Trusted agents.** Show state before refusing. A refusal names the way
@@ -111,9 +111,8 @@ once.
     real use and makes an independent case for what to build next, retiring
     features included. A gardener looks after the team's ability to do that
     work. Both plan with the same procedures as a lead, carry changes through
-    ordinary items under the standing authority the human gives them, and
-    file follow-up items to check later whether a change paid off. Changing
-    a guideline cannot widen that authority.
+    ordinary items, and file follow-up items to check later whether a change
+    paid off.
 
 ## Words
 
@@ -137,21 +136,19 @@ Each word has one meaning in the CLI, its help, the docs and the skill.
 | Procedure | How to approach a kind of problem, such as planning, a design-first review, a checkpoint or a gardening investigation. Any role can use one. Using one adds no status. |
 | Standard | What good work of one kind looks like, such as a plan. |
 | Product manager | Whoever investigates how the product is really used and makes an independent case to the human for what to build, change or retire. Its work shows up as items, plans and recommendations. |
-| Gardener | Whoever keeps the team able to do future work: the repository easy to navigate, change and validate, and the redesigns that need the human's taste brought to them. In the replacement's `latest` workflow a gardener follows an investigation from an observation to its cause, files the work as ordinary items, and files a follow-up to check that it helped. Under the installed tracker's skill a run is the implementer of an item labelled `garden`, whose Report is its one page; its proposals go to the human in one rolling `needs-human` item, `Garden proposals`, through `backlog/garden-proposals`, and a planner applies the answers. No command is reserved for either. |
+| Gardener | Whoever keeps the team able to do future work: the repository easy to navigate, change and validate, and the redesigns that need the human's taste brought to them. In the replacement's `latest` workflow a gardener follows an investigation from an observation to its cause, files the work as ordinary items, and files a follow-up to check that it helped. Under the installed tracker's skill a run is the implementer of an item labelled `garden`, whose Report is its one page, and its proposals are ordinary open items. No command is reserved for either. |
 | Checkpoint | An independent assessment of a running mission by a fresh agent, the architect, who forms a view from the intent and the running system before reading the history. The lead answers it. It adds no status and does not change the lead. |
-| Go-ahead | The human's authorization of a plan as it stands, recorded in the replacement as a line under `## Authorization` in `mission.md`. It is separate from the plan's reviews. |
 | Status | A stored field on a mission or item, set only by the command that performs the action. |
-| Done | The recorded result of the work: an item whose branch merged or that was closed with a written result, or a mission closed with its Result. It is not "merged" alone and not "accepted": the human's authorization, independent verification of an outcome and continuing fitness are separate claims. A check on real outcomes after release is an ordinary follow-up item. |
+| Done | The recorded result of the work: an item whose branch merged or that was closed with a written result, or a mission closed with its Result. It is not "merged" alone and not "accepted": independent verification of an outcome and continuing fitness are separate claims. A check on real outcomes after release is an ordinary follow-up item. |
 | Record-only change | A branch every one of whose changed paths is under `.atelier/` other than `config.toml`, and which adds no mission and changes no plan. It merges once `atelier check` passes on the merged tree. |
 | Check | `atelier check`, which the Git hooks and CI also run, or one of a project's configured merge checks. |
 | Skip | Going past a rule on purpose, with `ATELIER_SKIP="<reason>"` set for one command. |
 
-"Approve" means only a reviewer's verdict. An item has no go-ahead. A
-mission's direction is given when it starts, in a conversation with the
-human or a proposal they agreed, and its Why says which. In the replacement
-a plan also needs the human's go-ahead for the plan as it stands before it
-merges; the installed tracker merges a plan on its reviews alone, and a
-plan merged that way reads as authorized under the earlier rule.
+"Approve" means only a reviewer's verdict. The human approves nothing: a
+mission's direction is given in a conversation with them while it is
+planned, and its Why says so. An old plan may hold a line under
+`## Authorization` from the twelve days when plans needed a recorded
+go-ahead; it reads as any other text.
 
 ## Branches
 
@@ -304,9 +301,7 @@ merge as a conflict.
 
 A new mission can merge when round 1 has two independent verdicts and the
 planner has answered its fix-now findings. The merge records the agreement.
-The replacement also requires the human's go-ahead for the plan as it
-stands, a third fact: reviews say agents examined the plan, the go-ahead says
-the human committed to it.
+No third fact waits on a person.
 
 ### When a thread dies
 

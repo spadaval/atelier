@@ -169,8 +169,8 @@ MD
 sed -i 's/^blocked_by: \[\]/blocked_by:\n- tally-p4rs/' .atelier/items/tally-f1ag/item.md
 git add . && git commit -qm "Plan mission tally-d8rg"
 # The plan's two reviews, each by another thread, on the plan's branch: one
-# approves it with a note, the other has nothing to add. Then Sam's go-ahead,
-# and its planner's merge.
+# approves it with a note, the other has nothing to add. Then its
+# planner's merge.
 plan_review tally-d8rg thread-6b0c2d4e "The two items reach the Outcome, and the first unblocks the second." \
     gpt-6.1-sol - <<'MD'
 
@@ -181,7 +181,7 @@ Sam uses. Whichever is chosen becomes part of the CLI's public interface, so it
 should be settled before anyone builds tally-f1ag.
 MD
 plan_review tally-d8rg thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
-agreed tally-d8rg thread-0d9e8f7a Sam
+agreed tally-d8rg thread-0d9e8f7a
 
 # The first item, done by an implementer thread and reviewed by another.
 begin thread-1a2b3c4d tally-p4rs

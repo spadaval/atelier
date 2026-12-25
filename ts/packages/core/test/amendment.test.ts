@@ -5,7 +5,7 @@
 // ATELIER_BASELINE names one.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { authorizePlan, claim, file, openReview, openSession, plan, planGate, recordGoAhead, respond, verdict } from "../src/index.ts"
+import { claim, file, openReview, openSession, plan, planGate, proposalGate, respond, verdict } from "../src/index.ts"
 import { Fixture, reviewText } from "./fixture.ts"
 import { checkAndDispose, commitOn, detached, ok, refused, rustCheck, withBody, work, writeFile } from "./harness.ts"
 
@@ -24,7 +24,7 @@ const MPATH = `.atelier/missions/${M}/mission.md`
 const PLAN = "## Why\n\nAsked for.\n\n## Outcome\n\nIt works.\n\n## Success criteria\n\n- Tested.\n\n## Scope\n\nThis.\n\n## Authority\n\nThe lead.\n\n## Result\n"
 const summary = "## Summary\n\nI read the change against the agreed plan.\n"
 
-/** A base with mission t-m1 agreed under the earlier rule (round 1 reviewed, no go-ahead), led by LEAD, with its open item t-a. */
+/** A base with mission t-m1 agreed under the earlier rule (round 1 reviewed), led by LEAD, with its open item t-a. */
 function setup() {
   const f = new Fixture()
   fixtures.push(f)
@@ -54,17 +54,17 @@ const gate = async (f: Fixture, branch: string) => ok(f.dir, LEAD, (s) => planGa
 const reviewPath = (f: Fixture, commit: string) => f.git("show", "--name-only", "--format=", commit).split("\n").find((p) => p.includes("/reviews/"))!
 
 describe("an amendment of an agreed plan", () => {
-  test("needs one independent verdict, an answer to each fix-now finding, and the human's go-ahead for a changed Scope", async () => {
+  test("needs one independent verdict and an answer to each fix-now finding, and nobody's sign-off for a changed Scope", async () => {
     const f = setup()
     const B = "backlog/amend-scope"
     amend(f, B, { [MPATH]: missionWith(f, "master", (b) => b.replace("This.", "This and that.")) })
 
     let g = await gate(f, B)
-    expect([g.ok, reasons(g.conditions)]).toEqual([false, ["too few plan reviews", "no go-ahead"]])
-    expect(g.amendments.map((a) => [a.mission, a.diff.sections, a.standing.kind, a.standing.round, a.standing.goAhead.state])).toEqual([[M, ["Scope"], "amendment", 2, "missing"]])
-    // The plan as agreed keeps the earlier rule's exemption while the amendment is open.
-    const agreed = await ok(f.dir, LEAD, (s) => authorizePlan(s, M))
-    expect([agreed.authorized, agreed.source, agreed.standing?.goAhead.state]).toEqual([true, "merged under the earlier rule", "earlier rule"])
+    expect([g.ok, reasons(g.conditions)]).toEqual([false, ["too few plan reviews"]])
+    expect(g.amendments.map((a) => [a.mission, a.diff.sections, a.standing.kind, a.standing.round])).toEqual([[M, ["Scope"], "amendment", 2]])
+    // The plan as agreed stays agreed while the amendment is open.
+    const agreed = await ok(f.dir, LEAD, (s) => Effect.succeed(proposalGate(s, M)))
+    expect([agreed.ok, agreed.standing?.kind]).toEqual([true, "agreed"])
 
     // Anyone who may amend the plan does not review an amendment of it.
     for (const who of [PLANNER, LEAD, HUMAN]) expect(await refused(f.dir, who, (s) => openReview(s, M, B))).toEqual(["refused:planner reviews"])
@@ -94,7 +94,7 @@ describe("an amendment of an agreed plan", () => {
     await ok(wt, REV, (s) => verdict(s, M, "changes", "model-a", B))
 
     g = await gate(f, B)
-    expect(reasons(g.conditions)).toEqual(["plan finding unanswered", "no go-ahead"])
+    expect(reasons(g.conditions)).toEqual(["plan finding unanswered"])
     expect([g.amendments[0]!.standing.independent, g.amendments[0]!.standing.required]).toEqual([1, 1])
 
     // A planner or the lead answers, with a commit of the branch.
@@ -106,25 +106,12 @@ describe("an amendment of an agreed plan", () => {
     expect(await refused(f.dir, PLANNER, (s) => respond(s, "2-zzzz.1", { kind: "fixed", commit: fix }, M, B))).toEqual(["refused:invalid input"])
     await ok(f.dir, PLANNER, (s) => respond(s, name, { kind: "fixed", commit: fix }, M, B))
     g = await gate(f, B)
-    expect(reasons(g.conditions)).toEqual(["no go-ahead"])
+    expect([g.ok, g.amendments[0]!.standing.ready]).toEqual([true, true])
 
-    // The go-ahead: never by the amendment's reviewer, nor a thread naming itself.
-    expect(await refused(f.dir, REV, (s) => recordGoAhead(s, { mission: M, from: HUMAN, direction: "Go.", branch: B }))).toEqual(["refused:self review"])
-    expect(await refused(f.dir, LEAD, (s) => recordGoAhead(s, { mission: M, from: LEAD, direction: "Go.", branch: B }))).toEqual(["refused:invalid input"])
-    expect(await refused(f.dir, LEAD, (s) => recordGoAhead(s, { mission: M, from: HUMAN, direction: "Go\nnow.", branch: B }))).toEqual(["refused:invalid input"])
-    await ok(f.dir, LEAD, (s) => recordGoAhead(s, { mission: M, from: HUMAN, direction: "Add the report page.", branch: B }))
-    g = await gate(f, B)
-    expect([g.ok, g.amendments[0]!.standing.goAhead.state, g.amendments[0]!.standing.ready]).toEqual([true, "covered", true])
-
-    // A later edit to a covered section leaves the go-ahead open again: stale.
+    // A later edit to the plan needs nothing more.
     commitOn(f, B, { [MPATH]: missionWith(f, B, (b) => b.replace("Asked for.", "Asked for twice.")) }, "Reword the Why")
     g = await gate(f, B)
-    expect([g.ok, reasons(g.conditions), g.amendments[0]!.standing.goAhead.state]).toEqual([false, ["stale go-ahead"], "stale"])
-    // An edit elsewhere does not.
-    commitOn(f, B, { [MPATH]: missionWith(f, B, (b) => b.replace("Asked for twice.", "Asked for.").replace("## Result\n", "## Result\n\nSome result so far.\n")) }, "Put the Why back; note a result")
-    g = await gate(f, B)
-    expect([g.ok, g.amendments[0]!.standing.goAhead.state]).toEqual([true, "covered"])
-
+    expect([g.ok, g.amendments[0]!.standing.ready]).toEqual([true, true])
   })
 
   test("the amender's own verdict never counts, and a counted review covers the amendment", async () => {
@@ -135,7 +122,7 @@ describe("an amendment of an agreed plan", () => {
     // A review by the lead, approved by hand: it is not independent.
     commitOn(f, B, { [`${reviews}/2-lead.md`]: reviewText({ round: 2, reviewer: LEAD, verdict: "changes", body: summary + "\n## Finding 1: Mine\nRecommendation: fix now\n\nOnly mine.\n" }).replace("a".repeat(40), tip) }, "Lead's own review")
     let g = await gate(f, B)
-    expect(reasons(g.conditions)).toEqual(["too few plan reviews", "no go-ahead"])
+    expect(reasons(g.conditions)).toEqual(["too few plan reviews"])
     expect(g.amendments[0]!.standing.reviews.map((r) => [r.review, r.notCounted])).toEqual([["2-lead", `is by ${LEAD}, who is not independent of the plan`]])
     // A review that does not count asks for no answers.
     expect(g.amendments[0]!.standing.findings).toEqual([])
@@ -155,7 +142,7 @@ describe("an amendment of an agreed plan", () => {
       [`${reviews}/2-miss.md`]: reviewText({ round: 2, reviewer: "missing", verdict: "approve" }).replace("a".repeat(40), "f".repeat(40)),
     }, "Reviews that do not count")
     g = await gate(f, B)
-    expect(reasons(g.conditions)).toEqual(["too few plan reviews", "no go-ahead"])
+    expect(reasons(g.conditions)).toEqual(["too few plan reviews"])
     expect(g.amendments[0]!.standing.reviews.map((r) => [r.review, r.notCounted])).toEqual([
       ["2-base", `reviewed ${base.slice(0, 12)}, which does not hold the amendment`],
       ["2-gone", `reviewed ${outside.slice(0, 12)}, which is not in the branch's history`],
@@ -173,7 +160,7 @@ describe("an amendment of an agreed plan", () => {
     writeFile(wt, path, withBody(f, B, path, summary))
     await ok(wt, REV2, (s) => verdict(s, M, "approve", undefined, B))
     g = await gate(f, B)
-    expect(reasons(g.conditions)).toEqual(["no go-ahead"])
+    expect([g.ok, g.amendments[0]!.standing.ready]).toEqual([true, true])
     expect([g.amendments[0]!.standing.round, g.amendments[0]!.standing.independent]).toEqual([2, 1])
     // A second verdict by the same reviewer is not a second independent one.
     commitOn(f, B, { [`${reviews}/2-zdup.md`]: reviewText({ round: 2, reviewer: REV2, verdict: "approve" }).replace("a".repeat(40), tip) }, "Again")
@@ -181,7 +168,7 @@ describe("an amendment of an agreed plan", () => {
     expect(g.amendments[0]!.standing.reviews.find((r) => r.review === "2-zdup")!.notCounted).toBe(`is by ${REV2}, whose verdict already counts`)
   })
 
-  test("an edit to a plan file needs a review but no go-ahead, and an edit to notes or the Result is no amendment", async () => {
+  test("an edit to a plan file needs a review, and an edit to notes or the Result is no amendment", async () => {
     const f = setup()
     amend(f, "backlog/notes", {
       [`.atelier/missions/${M}/notes.md`]: "# Notes\n\nA note.\n",
@@ -194,8 +181,7 @@ describe("an amendment of an agreed plan", () => {
     const B = "backlog/detail"
     amend(f, B, { [`.atelier/missions/${M}/detail.md`]: "# Detail\n\nHow it works.\n" })
     g = await gate(f, B)
-    expect([reasons(g.conditions), g.amendments[0]!.diff.files, g.amendments[0]!.standing.goAhead.state]).toEqual([["too few plan reviews"], [`.atelier/missions/${M}/detail.md`], "not needed"])
-    expect(await refused(f.dir, LEAD, (s) => recordGoAhead(s, { mission: M, from: HUMAN, direction: "Go.", branch: B }))).toEqual(["refused:invalid input"])
+    expect([reasons(g.conditions), g.amendments[0]!.diff.files]).toEqual([["too few plan reviews"], [`.atelier/missions/${M}/detail.md`]])
     // With one backlog branch changing the mission, a blind reviewer need not name it; with two, it must.
     const wt = detached(f, B)
     expect(await refused(wt, REV, (s) => openReview(s, M))).toEqual(["refused:branch"])
@@ -229,7 +215,7 @@ describe("an amendment of an agreed plan", () => {
 })
 
 describe("plan standing", () => {
-  test("a fully reviewed proposal with no go-ahead, then a stale one, reads the same in authorizePlan and the orientation", async () => {
+  test("a fully reviewed proposal may merge with no human step, in proposalGate and the orientation alike", async () => {
     const f = new Fixture()
     fixtures.push(f)
     f.commit("Base")
@@ -245,25 +231,15 @@ describe("plan standing", () => {
       await ok(wt, who, (s) => verdict(s, P, "approve"))
     }
     const both = async () => {
-      const a = await ok(f.dir, PLANNER, (s) => authorizePlan(s, P))
+      const a = await ok(f.dir, PLANNER, (s) => Effect.succeed(proposalGate(s, P)))
       const session = await Effect.runPromise(openSession(f.dir, PLANNER))
       const planned = session.work.orient(PLANNER).planning.find((x) => x.mission.id === P)!
       return { a, planned }
     }
-    let { a, planned } = await both()
-    expect([a.authorized, reasons(a.conditions), a.standing!.independent, a.standing!.goAhead.state]).toEqual([false, ["no go-ahead"], 2, "missing"])
+    const { a, planned } = await both()
+    expect([a.ok, a.conditions, a.standing!.independent, a.standing!.ready]).toEqual([true, [], 2, true])
     expect(planned.standing).toEqual(a.standing!)
-    expect(planned.next.message).toContain("waiting on the human")
-    // Read without Git, the orientation does not claim the go-ahead either way.
-    const unchecked = (await work(f.dir)).orient(PLANNER).planning.find((x) => x.mission.id === P)!
-    expect([unchecked.standing.goAhead.state, unchecked.standing.ready, unchecked.next.command]).toEqual(["unchecked", false, `atelier authorize ${P}`])
-
-    await ok(f.dir, PLANNER, (s) => recordGoAhead(s, { mission: P, from: HUMAN, direction: "Go." }))
-    ;({ a, planned } = await both())
-    expect([a.authorized, a.standing!.goAhead.state, planned.standing.ready]).toEqual([true, "covered", true])
-    commitOn(f, P, { [path]: (f.git("show", `${P}:${path}`) + "\n").replace("It works.", "It works well.") }, "Change the Outcome")
-    ;({ a, planned } = await both())
-    expect([a.authorized, reasons(a.conditions), a.standing!.goAhead.state]).toEqual([false, ["stale go-ahead"], "stale"])
-    expect(planned.standing).toEqual(a.standing!)
+    expect(planned.next.command).toBe(`atelier merge ${P}`)
+    expect(planned.next.message).not.toContain("human")
   })
 })

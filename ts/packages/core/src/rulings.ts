@@ -9,8 +9,8 @@ import * as md from "./markdown.ts"
 import { RULINGS_HEADING, type RulingKind, SKIP_BY_TRAILER, SKIP_TRAILER, mayRule, oneLine, rulingLine, rulingOn } from "./override.ts"
 
 /**
- * `rule`: the lead of an item's mission, the holder of an item in none, or
- * the human, rules on the round that took the item to the cap, under `## Rulings` on the item's branch.
+ * `rule`: the lead of an item's mission, the holder of an item nobody
+ * leads, or the human, rules on the round that took the item to the cap, under `## Rulings` on the item's branch.
  * Either lets its holder submit the next round; `reshape` is refused until
  * the Goal, checklist or Scope on the branch differs from what that round
  * reviewed, so the lead reshapes the item first. To merge
@@ -29,9 +29,9 @@ export function rule(s: Session, id: string, kind: RulingKind, reason: string): 
     const scope = itemScope(s, i)
     if (!mayRule(scope))
       out.push(
-        scope.mission
-          ? refusal("not lead", "lead", `only ${scope.mission}'s lead${scope.lead ? `, ${scope.lead},` : ""} or the human rules on ${id}`)
-          : refusal("not holder", "lead", `${id} has no mission, so only ${scope.holder ? `the thread holding it, ${scope.holder}, or ` : ""}the human rules on it`),
+        scope.lead
+          ? refusal("not lead", "lead", `${scope.mission}'s lead, ${scope.lead}, rules on ${id}`)
+          : refusal("not holder", "lead", `the thread holding ${id}${scope.holder ? `, ${scope.holder},` : ""} rules on it`),
       )
     if (!oneLine(reason)) out.push(refusal("invalid input", "lead", "a ruling gives its reason, on one line"))
     if (rulingOn(i.dir.item.body, asked)) out.push(refusal("invalid input", "lead", `round ${asked} of ${id} is already ruled on`))

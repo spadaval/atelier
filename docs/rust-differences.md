@@ -13,15 +13,6 @@ next action: 370 items, 372 next actions, 0 differences
 
 ## Decisions that changed who may do what
 
-- **A plan needs the human's go-ahead.** Rust let two agent verdicts and the
-  plan's merge stand for authorization. Here a proposed plan merges only
-  with a `## Authorization` line naming who gave the go-ahead and for which
-  plan commit, and an edit to Why, Outcome, Success criteria, Scope or
-  Authority after that commit needs a new one. An agent cannot give it by
-  `ATELIER_SKIP`, and a thread that reviewed the plan cannot record it. A
-  mission merged before this rule reads as authorized under the earlier one.
-  (`ts/README.md`, "The go-ahead record"; lead notes of atelier-lbf7,
-  after atelier-8ich.)
 - **Who may set or drop work is narrower.** Rust let any thread set or drop
   any item. Here anyone may change an open item; a started item only its
   holder, its mission's lead or planners, or the human; a mission only its
@@ -175,8 +166,7 @@ From `docs/product/desk.md`, "Where the TypeScript service differs", and
   still open.
 - Its pushes are leased on the tip its clone read, so a branch that moved
   refuses them. It closes pull requests by number.
-- It records the human's go-ahead (`can_authorize`) and answers to
-  needs-human questions (`can_answer`); a refusal carries core's
+- It records answers to needs-human questions (`can_answer`); a refusal carries core's
   `conditions`.
 - A needs-human item reads as not startable, with a `cannot_start` line.
 - A mission history's `action` is its commit subject's first word, and

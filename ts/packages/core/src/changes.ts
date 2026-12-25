@@ -60,8 +60,8 @@ export interface RecordChange {
    */
   readonly effective: string | null
   readonly owner: Owner
-  /** Whether it is a mission's: its own record, or an item in one at the fork, the head or the base. */
-  readonly ofMission: boolean
+  /** The missions it belongs to: its own id for a mission's record, or those an item is in at the fork, the head or the base. */
+  readonly missions: readonly string[]
   /** The changed paths of the record's directory. */
   readonly paths: readonly string[]
 }
@@ -206,7 +206,7 @@ export function branchChanges(git: Git, view: RepositoryView, branch: string, he
         base,
         effective,
         owner,
-        ofMission: d.kind === "missions" || [before, after, now].some((x) => x && "item" in x && x.item.mission),
+        missions: d.kind === "missions" ? [d.id] : [...new Set([before, after, now].flatMap((x) => (x && "item" in x && x.item.mission ? [x.item.mission] : [])))],
         paths: d.paths,
       })
     }
@@ -252,7 +252,7 @@ export function branchChanges(git: Git, view: RepositoryView, branch: string, he
  *
  * Filing, closing an open item nobody claimed, dropping, and editing other
  * records stay allowed. A mission branch's own plan standing
- * (`authorizePlan`), an amendment's (`planGate`) and an item's approval
+ * (`proposalGate`), an amendment's (`planGate`) and an item's approval
  * (`mergeGate`) are the caller's.
  */
 export function changeConditions(c: BranchChanges, baseBranch: string): Condition[] {

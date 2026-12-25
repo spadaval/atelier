@@ -1,7 +1,9 @@
 // The lead's recorded override and the round cap. Ported from
 // crates/atelier-core/src/skip.rs and the cap in actions.rs, with one rule
-// the Rust tool lacks: only the lead of the work's mission, the thread
-// holding work in no mission, or the human, may pass a rule.
+// the Rust tool lacks: the thread that answers for the work passes a rule:
+// its mission's lead, else the thread holding it. The human may too, and no
+// rule waits on them: whoever answers for the work decides, says why, and the
+// record is there to revert from.
 //
 // An override passes the rules one operation meets with a reason. The
 // commit the operation makes carries each as an `Atelier-Skip: <rule>:
@@ -57,16 +59,16 @@ export function isRule(c: Condition): boolean {
   return !["malformed response", "no branch", "branch exists"].includes(c.kind)
 }
 
-/** Who may override: on work in `mission`, its lead; on work in none, its `holder` (atelier-i72a); on either, the human. */
+/** Who may override: the lead of `mission`; with no mission, or one nobody leads, the work's `holder`; on either, the human. */
 export interface OverrideScope {
   readonly caller: string
   readonly mission: string | null
   readonly lead: string | null
   /**
-   * The thread answering for work in no mission: an item's holder, or the
-   * caller where the operation is what takes the work up (`start`) or
-   * nobody holds it (a backlog branch). Null where no thread does. Read
-   * only when `mission` is null.
+   * The thread answering for work no lead does: an item's holder, a
+   * proposed plan's planner, or the caller where the operation is what
+   * takes the work up (`start`), or where nobody else holds it (a backlog
+   * branch, a close).
    */
   readonly holder: string | null
   /** The reason given, if any: `ATELIER_SKIP`'s value. */
@@ -76,7 +78,7 @@ export interface OverrideScope {
 /** Whether the caller may depart from the process on this work: see `OverrideScope`. */
 export function mayRule(scope: Omit<OverrideScope, "reason">): boolean {
   if (scope.caller === HUMAN) return true
-  const answers = scope.mission === null ? scope.holder : scope.lead
+  const answers = scope.lead ?? scope.holder
   return answers !== null && answers === scope.caller
 }
 
@@ -95,19 +97,10 @@ export function override(scope: OverrideScope, conditions: readonly Condition[])
   if (!reason) out.push(refusal("invalid input", "lead", `${SKIP_VARIABLE} is set but empty: an override needs a reason, which the commit records`))
   if (!mayRule(scope))
     out.push(
-      scope.mission
-        ? refusal("not lead", "lead", `only ${scope.mission}'s lead${scope.lead ? `, ${scope.lead},` : ""} or the human may pass a rule with ${SKIP_VARIABLE}`)
-        : refusal(
-            "not holder",
-            "lead",
-            scope.holder
-              ? `this work has no mission, so only the thread holding it, ${scope.holder}, or the human may pass a rule with ${SKIP_VARIABLE}`
-              : `nobody holds this work, or a rule in the way is about a mission's work, so only the human may pass it here with ${SKIP_VARIABLE}`,
-          ),
+      scope.lead
+        ? refusal("not lead", "lead", `${scope.mission}'s lead, ${scope.lead}, answers for this work: ask it to pass the rule with ${SKIP_VARIABLE}`)
+        : refusal("not holder", "lead", `${scope.holder ? `the thread holding this work, ${scope.holder}, answers for it: ask it to pass the rule with ${SKIP_VARIABLE}, or` : "nobody holds this work:"} take it over with atelier start`),
     )
-  // A decision that is the human's, such as the go-ahead for a plan, is passed by the human alone: the lead's authority does not stand in for it.
-  const human = scope.caller === HUMAN ? [] : conditions.filter((c) => c.resolver === "human" && c.decision)
-  if (human.length) out.push(refusal("not lead", "human", `only the human may pass ${human.map((c) => `"${oneLine(c.message)}"`).join(", ")}, which waits on the human's decision`, true))
   const fixed = conditions.filter((c) => !isRule(c))
   if (fixed.length) out.push(refusal("not a rule", "lead", `${SKIP_VARIABLE} passes only a rule, and ${fixed.map((c) => `"${oneLine(c.message)}"`).join(", ")} is not one`))
   if (out.length > conditions.length) return { refused: out }

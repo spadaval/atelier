@@ -8,7 +8,7 @@ import { Crumbs } from "../components/Crumbs";
 import { StandingTag } from "../components/Reviews";
 import { Empty, ErrorBanner, FetchedNote, Skeleton } from "../components/ui";
 import { api, to, useData } from "../lib/api";
-import { goAheadWords, MERGE_RULE, otherRequirements, standingCounts } from "../lib/plan";
+import { MERGE_RULE, otherRequirements, standingCounts } from "../lib/plan";
 import { plural, verdictWords } from "../lib/words";
 
 export function PullRequestLink({ pr }: { pr: PrMark | null }) {
@@ -72,7 +72,6 @@ function RepoProposed({ repo, many }: { repo: ProposedRepo; many: boolean }) {
                   {p.standing ? (
                     <span className="sub">
                       <StandingTag standing={p.standing} /> Round {p.standing.round}: {standingCounts(p.standing)}
-                      {`. ${goAheadWords(p.standing)}`}
                     </span>
                   ) : null}
                   {p.standing?.refused ? <span className="sub">{p.standing.refused}</span> : null}

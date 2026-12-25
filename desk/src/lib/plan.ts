@@ -8,7 +8,7 @@
  */
 import type { MissionPage } from "../api/MissionPage";
 import type { PlanStanding } from "../api/PlanStanding";
-import { plural, shortDate } from "./words";
+import { plural } from "./words";
 
 /**
  * What a proposed plan's page says of its merge, after "This plan is
@@ -19,9 +19,8 @@ import { plural, shortDate } from "./words";
 export function proposalWords(page: MissionPage): string {
   const standing: PlanStanding | undefined = page.plan_changes.find((s) => s.branch === page.mission.branch) ?? page.plan_changes.find((s) => !s.amendment);
   if (standing?.refused) return standing.refused;
-  if (standing?.ready) return "Its reviews, its planner's answers and your go-ahead are complete, so it can merge now, and its items start after that.";
-  const rule = "It merges once two reviewers have given a verdict on its first round, its planner has answered each finding they asked to fix, and you have given your go-ahead on the plan as it stands, and its items start after that.";
-  return standing ? `${rule} ${goAheadWords(standing)}` : rule;
+  if (standing?.ready) return "Its reviews and its planner's answers are complete, so it can merge now, and its items start after that.";
+  return "It merges once two reviewers have given a verdict on its first round and its planner has answered each finding they asked to fix, and its items start after that.";
 }
 
 /** `Why, Outcome and Scope`. */
@@ -29,44 +28,15 @@ function andList(parts: string[]): string {
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }
 
-/**
- * Where the human's go-ahead on a plan change stands, and what it covers, as
- * a sentence.
- */
-export function goAheadWords(s: PlanStanding): string {
-  const g = s.go_ahead;
-  const covers = andList(g.covers);
-  switch (g.state) {
-    case "covered":
-      return `Your go-ahead${g.covering ? ` of ${shortDate(g.covering.at)}` : ""} covers its ${covers} as they stand.`;
-    case "missing":
-      return `It has no go-ahead from you yet, which must cover its ${covers}.`;
-    case "stale":
-      return `Your go-ahead covers an earlier version of its ${covers}, so it needs a new one.`;
-    case "unchecked":
-      return "Whether your go-ahead covers it was not checked.";
-    case "not needed":
-      return "It changes nothing a go-ahead covers, so it needs none.";
-    case "earlier rule":
-      return "It was agreed before go-aheads were recorded.";
-  }
-}
-
-/** The requirements the review counts, the answers and the go-ahead already say. */
-const SUMMARISED = new Set(["too few plan reviews", "plan finding unanswered", "no go-ahead", "stale go-ahead"]);
+/** The requirements the review counts, and the answers already say. */
+const SUMMARISED = new Set(["too few plan reviews", "plan finding unanswered"]);
 
 /**
- * Each requirement still owed that the counts, answers and go-ahead do not
- * already say, in core's words: an unreadable go-ahead line, a planner's own
- * review.
+ * Each requirement still owed that the counts and answers do not already say,
+ * in core's words, such as a planner's own review.
  */
 export function otherRequirements(s: PlanStanding): string[] {
   return s.requirements.filter((c) => !SUMMARISED.has(c.reason ?? "")).map((c) => c.message);
-}
-
-/** Whether the merge waits on the human's go-ahead: a requirement the human resolves. */
-export function waitsForGoAhead(s: PlanStanding): boolean {
-  return s.requirements.some((c) => c.resolver === "human");
 }
 
 /**
@@ -79,7 +49,6 @@ export function standingWords(s: PlanStanding): string {
   const waits: string[] = [];
   if (s.required > s.counted) waits.push(plural(s.required - s.counted, "more review"));
   if (s.unanswered.length > 0) waits.push(plural(s.unanswered.length, "answer"));
-  if (waitsForGoAhead(s)) waits.push("your go-ahead");
   const others = otherRequirements(s).length;
   if (others > 0) waits.push(plural(others, "other requirement"));
   // `ready` is the server's word; the counts only say what is missing.
@@ -101,4 +70,4 @@ export function standingCounts(s: PlanStanding): string {
 
 /** What a plan change needs to merge, for the Proposed page. */
 export const MERGE_RULE =
-  "A plan merges once two reviewers have given a verdict on its first round, its planner has answered each finding they asked to fix, and you have given your go-ahead on the plan as it stands; an amendment of an agreed plan needs one review, and your go-ahead when it changes what a go-ahead covers.";
+  "A plan merges once two reviewers have given a verdict on its first round and its planner has answered each finding they asked to fix; an amendment of an agreed plan needs one review.";

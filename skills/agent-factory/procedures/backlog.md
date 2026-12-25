@@ -4,7 +4,7 @@ The planner's pass over a repository's whole backlog, or one area of it (a
 mission, a label or a set of items, with the items that could duplicate,
 block or belong with it). Run it when the human asks, when a mission closes, and
 on an area before planning a mission there. You drop what you can prove is
-stale and bring them the calls that are theirs.
+stale, decide the rest, and tell them what you changed.
 
 ## Reading
 
@@ -29,7 +29,7 @@ left to do:
 A search that finds nothing the item names shows only that its wording is
 old. Trace what replaced that code and test the outcome there. If the work is
 still wanted, rewrite the item against today's code; if part is done, keep
-the rest; if you cannot tell, it is a call for the human.
+the rest; if you cannot tell, keep it and say so in the report.
 
 You may also make record fixes evident from the records alone, such as a
 missing label, a link both items' text already states, or a format fix
@@ -39,28 +39,23 @@ start --backlog <slug>`. Run `atelier publish` there once the batch is ready.
 For a single drop, `atelier publish drop <id> --reason '<proof>'` lands it
 from the current checkout.
 
-## Never Without the Human
+## Decide, Then Tell the Human
 
-- An item they asked for or set aside themselves, even with complete proof: its
-  body says they asked for it or gives their condition for picking it up, or
-  an old record's `ready.by` names them.
-- Real work we could do but may not want.
-- A change of priority, or of order between missions.
-- Forming a mission, or dropping one that is not wholly stale.
+Reorder, reprioritize, rewrite, file and drop on your own judgment, and give
+the reason in the record. Each of these is a commit the human can revert.
 
 A started item, and an item in a mission another thread leads, are left to
-their owners; tell them what you found.
+their owners; tell them what you found. An item the human asked for or set
+aside themselves stays unless the proof above holds: talk to them about it.
+Forming a mission is a conversation with them
+([roles/planner.md](../roles/planner.md)).
 
-## The Calls
-
-Put the calls to the human in the conversation as one numbered list of at most
-seven, each a sentence of evidence they can check in a minute (a commit, a path
-and line, an item ID) and your recommendation. Further calls wait for the
-next pass. Apply each answer with `atelier set`, `atelier drop` or an edit to
-the body; a new item body is planning, reviewed as
-[roles/planner.md](../roles/planner.md) says. Only when they are not in the
-conversation, file the list as one item labelled `needs-human`, and close it
-with `atelier close` once every call is answered and applied.
+Label an item `needs-human` only when its next step is one a revert cannot
+undo (lost data, money spent, credentials, anything sent outside), or one
+only a person can do, such as testing on their phone, or when the human has
+set it aside until they say otherwise. Say in its Goal which it is, and what
+you recommend. Anything else labelled so is a decision nobody took: take it,
+write it in the item, and remove the label with `atelier set`.
 
 ## Report
 
@@ -69,5 +64,6 @@ End with a report in the order of the pass:
 1. Open items and missions, before and after.
 2. What was dropped, by kind, each with its proof.
 3. What changed on kept items: rewrites, record fixes, cleared blockers.
-4. The calls, and how many wait for the next pass.
+4. What you decided, with the calls the human is most likely to disagree with
+   first, each with the commit to revert.
 5. A suggested order for what remains.

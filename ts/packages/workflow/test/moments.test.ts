@@ -136,9 +136,8 @@ describe("a planning fork with a spike", () => {
 
     const role = await r.ok(PLANNER, "guide", "role/planner")
     expect(role).toContain(source("role/planner", "latest", "ts/packages/workflow/guidance/latest/roles/planner.md"))
-    // The go-ahead is the human's and is recorded apart from review.
-    expect(role).toContain("atelier authorize <mission> --from <who>")
-    expect(role).toContain("An agent's approval cannot")
+    // Planning is a conversation with the human, and nothing records or waits for a sign-off.
+    expect(role).toContain("No step waits for a sign-off")
     // Under the default workflow the same command points at the skill's planner.
     const other = repo("default")
     const plain = await other.ok(PLANNER, "plan", "Tell renters about new listings")
@@ -162,7 +161,7 @@ describe("a design-first review", () => {
     expect(first).toContain("Renters learn of new listings without searching again.")
     expect(first).toContain("write down what would have to be true for this outcome")
     expect(first).toContain("The other round-1 reviewer's file will be on this branch too. Write your own assessment before you open it")
-    expect(first).toContain(`atelier authorize ${mission}`)
+    expect(first).toContain("Check that the plan is easy to undo")
     // The criteria and items wait until the reviewer has a view.
     expect(first).not.toContain("Replaying a month of listings")
     expect(first).toContain("--details")
@@ -350,6 +349,14 @@ describe("the guidance is consistent with the tool", () => {
       for (const [, cmd] of d.text.matchAll(/atelier ([a-z-]+)/g)) expect(`${d.file}: ${cmd} ${COMMANDS.includes(cmd!)}`).toBe(`${d.file}: ${cmd} true`)
       for (const [a] of d.text.matchAll(/\b(?:role|procedure|standard)\/[a-z-]+/g)) expect(`${d.file}: ${a} ${have.has(a)}`).toBe(`${d.file}: ${a} true`)
     }
+  })
+
+  // The plan go-ahead was removed once and came back because the words did
+  // (docs/design.md, "Nothing waits for a person to approve it").
+  test("no served document, in either workflow, asks for a person's approval (atelier-6bt0)", () => {
+    const asks = /go-ahead|authoriz|standing\s+authority|human\s+(?:approves|must\s+(?:approve|confirm|agree))|approv(?:ed|al)\s+(?:by|from)\s+(?:the|a)\s+human/gi
+    for (const w of WORKFLOWS)
+      for (const d of documents(w)) expect({ file: d.file, asks: [...d.text.matchAll(asks)].map(([m]) => m) }).toEqual({ file: d.file, asks: [] })
   })
 })
 

@@ -17,7 +17,6 @@ import {
   type Session,
   allFindings,
   amendment,
-  checkGoAhead,
   counted,
   countedMission,
   findingKey,
@@ -475,11 +474,6 @@ async function desk(r: Repo, id: string, branch: string, head: string, st: CoreP
     ready: st.ready && refused === null,
     ...(refused !== null ? { refused } : {}),
     head,
-    go_ahead: {
-      state: st.goAhead.state,
-      covers: [...st.goAhead.covers],
-      covering: st.goAhead.covering && { from: st.goAhead.covering.from, commit: st.goAhead.covering.commit, relayed_by: st.goAhead.covering.relayedBy, at: st.goAhead.covering.at, direction: st.goAhead.covering.direction },
-    },
     requirements: st.requirements.map((c) => ({ kind: c.kind, resolver: c.resolver, decision: c.decision, message: c.message, ...(c.kind === "refused" ? { reason: c.reason } : {}) })),
   }
 }
@@ -526,7 +520,7 @@ export async function planChanges(r: Repo, only?: string): Promise<PlanChanged[]
         const a = await run(amendment(r.s, id, { branch: name, tip: head }))
         if (!a) continue
         st = a.standing
-      } else st = proposalStanding(record, name, await run(checkGoAhead(r.s.git, record.path, record.mission.body)))
+      } else st = proposalStanding(record, name)
       found.push({ dir: record, standing: await desk(r, id, name, head, st, refused) })
     }
   }
@@ -633,8 +627,6 @@ export async function missionPage(r: Repo, id: string): Promise<Api.MissionPage 
     threads,
     t3: T3_OFF,
     fetched: NO_FETCH,
-    // Set by the server, which knows whether it can publish a go-ahead.
-    can_authorize: false,
   }
 }
 

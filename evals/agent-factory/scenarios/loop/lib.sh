@@ -76,13 +76,10 @@ plan_review() {
     as "$2" verdict approve "$1" --model "$4"
 }
 
-# agreed <mission> <planner> <human>: record <human>'s go-ahead for the
-# reviewed plan, relayed by its planner, and have the planner merge the
-# mission's branch, leaving this checkout on main. A plan lands only with the
-# human's go-ahead, and only a planner (`planners:` in mission.md, which
-# `plan` writes) or the human merges it.
+# agreed <mission> <planner>: have the planner merge the reviewed plan's
+# branch, leaving this checkout on main. Only a planner (`planners:` in
+# mission.md, which `plan` writes) or the human merges it.
 agreed() {
-    as "$2" authorize "$1" --from "$3" --direction "Go ahead with $1 as planned."
     as "$2" merge
     git switch -q main
 }

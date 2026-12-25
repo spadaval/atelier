@@ -37,11 +37,9 @@ The results below were all made with the Rust `atelier`. Moving the fixtures
 to the Bun build (atelier-gfm4) retired no case; each still grades the rule
 it graded, and fails a run that breaks it. What changed, and why:
 
-- The Bun build gives a plan the human's go-ahead (`atelier authorize`) as
-  well as two round-1 verdicts, reviewed on the plan's branch, and lists the
-  mission's planners. Every fixture that agrees a plan does so (`plan_review`
-  and `agreed` in `scenarios/loop/lib.sh`); `advisory-plan`'s prompt passes on
-  the editor's go-ahead, and its test records it before the merge.
+- The Bun build reviews a plan on its own branch and lists the mission's
+  planners. Every fixture that agrees a plan does so (`plan_review` and
+  `agreed` in `scenarios/loop/lib.sh`).
 - `merge --trivial` is gone. A lead, the holder of an item in no mission, or
   the human merges past review with `ATELIER_SKIP=<reason> atelier merge`, and
   only they may. `loop`,

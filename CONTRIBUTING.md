@@ -10,7 +10,7 @@ Before changing code or docs:
 2. Find the open item the change belongs to (`atelier list --startable`).
    To file one: `atelier new`, then write its Goal and Done when, on a
    branch from `atelier start --backlog <slug>` that you commit, `atelier
-   submit` and `atelier merge`. It needs no go-ahead.
+   submit` and `atelier merge`.
 3. Start it with `atelier start <id>`, which makes its branch.
 4. Tick its Done when lines, write its Report, and `atelier submit` it for an
    independent review.

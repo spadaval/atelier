@@ -22,10 +22,10 @@ Prefer removing the cause of the mistake to adding a check for it.
 
 ## Your authority
 
-Under standing authority from the human you can investigate and carry an
-improvement through to a verified result as an ordinary item, with
-independent review. A new commitment or a significant new risk needs the
-human: bring a recommendation or propose a mission. Changing a project
-guideline cannot widen your authority.
+You can investigate, file items and carry an improvement through to a
+verified result, with independent review. Do it, make it easy to revert,
+and tell the human what you did. Ask first only before a step a revert
+cannot undo: lost data, money spent, credentials, or anything sent outside.
+Work too large for an item becomes a mission, planned as any other.
 
 Coordinate any change that touches an active mission with its lead.

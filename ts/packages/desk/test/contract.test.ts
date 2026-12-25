@@ -48,7 +48,7 @@ const finding = "## Summary\n\nNearly.\n\n## Finding 1: It breaks on empty input
  * A repository with something on every page: a mission with an item in
  * review, one blocked, one merged through its own branch and one readied by
  * the Rust tool's `ready`; an item waiting on a human; an item proposed on a
- * backlog branch; and a proposed plan with a review and a go-ahead.
+ * backlog branch; and a proposed plan with a review.
  */
 function repository(): Fixture {
   const f = new Fixture()
@@ -71,9 +71,7 @@ function repository(): Fixture {
   f.onBranch("backlog/file-t-n5", (x) => x.item("t-n5", { mission: "t-m1" }))
   f.git("checkout", "-q", "-b", "t-p9")
   f.mission("t-p9", { status: "draft", body: plan }).item("t-q8", { mission: "t-p9" }).commit("Propose t-p9")
-  const tip = f.git("rev-parse", "HEAD")
-  f.mission("t-p9", { status: "draft", body: `${plan}\n## Authorization\n\n- Go-ahead from human for the plan at ${tip}, 2026-12-11T00:00:00Z: go\n` })
-    .planReview("t-p9", "1-aaaa", { round: 1, reviewer: "rev1", verdict: "changes", body: finding })
+  f.planReview("t-p9", "1-aaaa", { round: 1, reviewer: "rev1", verdict: "changes", body: finding })
     .commit("Review t-p9")
   f.git("checkout", "-q", "master")
   return f
@@ -224,17 +222,16 @@ describe("the service's answers and desk/src/api/", () => {
   test(
     "an action done and one core refuses, a pull request's checks, a thread and a session are values of their declared types",
     async () => {
-      // A served repository whose forge holds proposed plans t-p9, which the human reviewed, and t-p8, with its pull request open.
+      // A served repository whose forge holds a proposed plan t-p8, with its pull request open, and item t-h1, whose question a branch already answers.
       const f = Fixture.withOrigin()
       fixtures.push(f)
       const gh = new FakeGitHub(f.dir + "-origin.git")
       f.git("remote", "set-url", "origin", gh.url)
       f.git("config", `url.${gh.bare}.insteadOf`, gh.url)
-      f.mission("t-m1", { lead: "lead", body: plan }).commit("Plan t-m1")
+      f.mission("t-m1", { lead: "lead", body: plan }).item("t-h1", { labels: ["needs-human"] }).commit("Plan t-m1")
       f.git("push", "-q", "origin", "master")
-      f.onBranch("t-p9", (x) => x.mission("t-p9", { body: plan }).planReview("t-p9", "1-h1vw", { round: 1, reviewer: HUMAN, verdict: "approve" }))
       f.onBranch("t-p8", (x) => x.mission("t-p8", { body: plan }))
-      f.git("push", "-q", "origin", "t-p9", "t-p8")
+      f.git("push", "-q", "origin", "t-p8")
       f.git("fetch", "-q", "origin")
       gh.open("t-p8")
       // T3 Code knows one thread, and a project rooted at the repository.
@@ -254,9 +251,11 @@ describe("the service's answers and desk/src/api/", () => {
       try {
         const repo = basename(f.dir)
         const answers: { path: string; type: string; body: unknown }[] = []
-        const refused = await post(d, { action: "authorize", repo, id: "t-p9", commit: f.git("rev-parse", "t-p9"), direction: "Yes." })
-        expect(refused.body).toMatchObject({ result: "refused", conditions: [{ kind: "refused", reason: "self review" }] })
-        answers.push({ path: "POST /api/action authorize, refused by core", type: "ActionResponse", body: refused.body })
+        const answered = await post(d, { action: "answer", repo, id: "t-h1", words: "Yes." })
+        expect(answered.body).toMatchObject({ result: "done" })
+        const refused = await post(d, { action: "answer", repo, id: "t-h1", words: "No." })
+        expect(refused.body).toMatchObject({ result: "refused", conditions: [{ kind: "refused", reason: "wrong status" }] })
+        answers.push({ path: "POST /api/action answer, refused by core", type: "ActionResponse", body: refused.body })
         const done = await post(d, { action: "stop", repo, id: "t-p8", reason: "Not now." })
         expect(done.body).toMatchObject({ result: "done" })
         answers.push({ path: "POST /api/action stop, done", type: "ActionResponse", body: done.body })

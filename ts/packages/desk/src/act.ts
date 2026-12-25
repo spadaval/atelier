@@ -1,19 +1,18 @@
 // The human's actions from the Desk (`POST /api/action`): the stop of a
-// mission, the go-ahead for a proposed plan and the answer to an item that
-// waits on the human. Each runs `@atelier/core`'s own operation (`drop`,
-// `recordGoAhead`, `answerQuestion`) in the Desk's own clone of the
+// mission and the answer to an item that waits on the human. Each runs
+// `@atelier/core`'s own operation (`drop`, `answerQuestion`) in the Desk's own clone of the
 // served repository, never in a served checkout, then publishes the commit
 // through the forge's writes (`ForgeWrites`). The served repository is only
 // read and fetched.
 //
 // The Desk acts for the human. Its sessions run as core's `human`, the
-// identity core gives the human's authority, and a go-ahead or an answer
+// identity core gives the human, and an answer
 // names the configured `caller` as whose it is, with no relay. No
 // identity is read from a request. A request reaches this module only from
 // the Desk's own app (the header and Origin checks in server.ts); on a
 // single-user host those checks keep out browsers and other sites, not a
 // local process that can reach loopback (atelier-kmb9).
-import { type Condition, type Done, HUMAN, Refused, WriteRefused, answerQuestion, authorizePlan, drop, isStarted, openSession, recordBranch, recordGoAhead, type Session, unagreed, waitsOnHuman } from "@atelier/core"
+import { type Condition, type Done, HUMAN, Refused, WriteRefused, answerQuestion, drop, isStarted, openSession, recordBranch, type Session, unagreed, waitsOnHuman } from "@atelier/core"
 import { Effect } from "effect"
 import { existsSync, mkdirSync, rmSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -34,7 +33,6 @@ export class Malformed extends Error {}
 
 const FIELDS: Record<string, readonly string[]> = {
   stop: ["action", "repo", "id", "reason"],
-  authorize: ["action", "repo", "id", "commit", "direction"],
   answer: ["action", "repo", "id", "words"],
 }
 
@@ -64,7 +62,7 @@ export interface Acting {
   readonly name: string
   /** The Desk's state directory; its clones are under `work-next/`. */
   readonly state: string
-  /** The configured caller: whose direction a go-ahead records, and whose answer. */
+  /** The configured caller: whose answer an action records. */
   readonly caller: string
   /** The forge remote the served repository's base names. */
   readonly remote: string | null
@@ -264,55 +262,6 @@ async function mergedSince(clone: string, remote: string, base: string, commit: 
   return (await gitOr(clone, ["merge-base", "--is-ancestor", "--end-of-options", commit, `refs/remotes/${remote}/${base}`])) !== null
 }
 
-/**
- * Records the human's go-ahead for proposed plan `id` as its branch holds it
- * at `commit`, the commit the page showed them, with core's `recordGoAhead`
- * under the configured caller, then pushes it. Refused, changing nothing,
- * when the words are not one line, `commit` is not a full commit ID, the
- * mission is not a proposed plan, the configured caller reviewed the plan,
- * or the plan's branch on the forge is no longer at `commit`.
- */
-export async function authorize(at: Acting, id: string, commit: string, direction: string): Promise<ActionAnswer> {
-  if (!oneLine(direction)) return refused("A go-ahead needs your words, on one line. Nothing changed.")
-  if (!/^[0-9a-f]{40}$/.test(commit)) return refused(`\`${commit}\` is not the full ID of the plan commit you read. Nothing changed.`)
-  const m = at.session.work.mission(id)
-  if (!m || at.session.work.item(id)) return refused(`No plan ${id} is found on the base or on a branch. Nothing changed.`)
-  if (!unagreed(m) || m.dir.mission.status === "dropped")
-    return refused(`Mission ${id} is not a proposed plan, so the Desk records no go-ahead for it. Nothing changed.`, m.dir.mission.status === "open" ? "A change to an agreed plan is an amendment, authorized with atelier authorize --branch in a checkout." : null)
-  const remote = at.remote
-  if (!remote) return refused(`This repository names no forge remote, so the Desk cannot publish a go-ahead for ${id}. Nothing changed.`, `In a checkout of the repository: atelier authorize ${id} --from <you> --direction "<words>".`)
-  const blocked = unpublished(at)
-  if (blocked) return blocked
-  const config = at.session.view.config
-  const own = recordBranch(config, id)
-  const clone = await prepareClone(at, remote, config.baseBranch)
-  const tip = await trackForge(clone, remote, own)
-  if (tip !== commit)
-    return refused(
-      tip
-        ? `The plan on ${own} moved since you read it: ${remote} has it at ${tip.slice(0, 12)}, not ${commit.slice(0, 12)}. A go-ahead covers the plan you read, so nothing changed.`
-        : `The plan's branch ${own} is not on ${remote}. Nothing changed.`,
-      "Read the plan again, then give the go-ahead for it as it stands.",
-    )
-  await at.beforeWrite?.(clone)
-  const opened = await run(openSession(clone, HUMAN))
-  if (!opened.ok) return answerFor(opened.error)
-  const s = opened.value
-  const there = s.work.mission(id)
-  if (!there || !unagreed(there)) return refused(`Mission ${id} merged since this Desk last fetched, so it is no longer a proposed plan. Nothing changed.`, "Read the page again.")
-  // Core acts as `human` and checks that identity; the configured caller is this Desk's to check, on the plan the go-ahead covers.
-  const fresh = reviewedBy(at.caller, id, there)
-  if (fresh) return fresh
-  const recorded = await run(recordGoAhead(s, { mission: id, from: at.caller, direction }))
-  if (!recorded.ok) return answerFor(recorded.error)
-  const answer = await publish(at, clone, remote, recorded.value, null)
-  if (answer.result !== "done") return answer
-  // What is still owed, from the plan's standing as the pushed branch holds it.
-  const after = await run(openSession(clone, HUMAN).pipe(Effect.flatMap((x) => authorizePlan(x, id))))
-  const owed = after.ok ? after.value.conditions.map((c) => `- ${c.message}`) : []
-  return { ...answer, text: answer.text + (owed.length ? `Still owed before it can merge:\n${owed.join("\n")}\n` : "Nothing else is owed: the plan is authorized.\n") }
-}
-
 /** Where the Desk answers `item`: a started item's own branch while it has not merged, else `backlog/answer-<id>`. */
 export function answerBranch(config: { readonly branchPrefix: string }, item: { readonly dir: { readonly item: { readonly id: string; readonly status: Parameters<typeof isStarted>[0] } }; readonly located: { readonly branch?: { readonly merged: boolean } | undefined } }): { branch: string; own: boolean } {
   const id = item.dir.item.id
@@ -362,12 +311,6 @@ export async function answer(at: Acting, id: string, words: string): Promise<Act
   const recorded = await run(answerQuestion(opened.value, id, words, { from: at.caller, onto: target }))
   if (!recorded.ok) return answerFor(recorded.error)
   return publish(at, clone, remote, recorded.value, null)
-}
-
-/** A refusal when `caller` reviewed mission `m`'s plan, which a go-ahead it records would then cover. */
-function reviewedBy(caller: string, id: string, m: { readonly dir: { readonly reviews: readonly { readonly review: { readonly reviewers: readonly string[] } }[] } }): ActionAnswer | null {
-  if (!m.dir.reviews.some((r) => r.review.reviewers.includes(caller))) return null
-  return refused(`${caller} reviewed ${id}'s plan, so this Desk, acting as ${caller}, cannot also record the go-ahead for it. Nothing changed.`)
 }
 
 /**

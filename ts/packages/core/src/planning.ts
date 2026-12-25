@@ -165,9 +165,13 @@ export function set(s: Session, id: string, fields: Fields, onto?: string): Effe
     const base = on.branch !== own && STARTED.includes(status)
       ? ` ${id} is ${status.replace("_", " ")} on ${own}: this changes its base copy, which reaches the base with ${on.branch} and that branch when it merges the base.`
       : ""
-    return { action, id, written, said: `Set ${given.join(", ")} of ${id} on ${on.branch}.${base}` }
+    const asks = (front.labels as string[] | undefined)?.includes(NEEDS_HUMAN) && !item.labels.includes(NEEDS_HUMAN) ? ` ${NEEDS_HUMAN_IS_FOR}` : ""
+    return { action, id, written, said: `Set ${given.join(", ")} of ${id} on ${on.branch}.${base}${asks}` }
   })
 }
+
+/** Said when a thread labels an item needs-human, so work does not wait on a person by habit. */
+const NEEDS_HUMAN_IS_FOR = `${NEEDS_HUMAN} is for a step a revert cannot undo (lost data, money, credentials, anything sent outside), one only a person can do, or work the human set aside: say which in its Goal. Otherwise decide it, take the label off, and tell them what you did.`
 
 function setMission(s: Session, id: string, fields: Fields, given: string[], onto?: string): Effect.Effect<Done, OperationError> {
   return Effect.gen(function* () {
@@ -409,14 +413,14 @@ function leftWords(left: readonly LeftBehind[]): string {
 
 /** Who answers a needs-human question, and where. */
 export interface AnswerInput {
-  /** Whose answer it records: the human, as the Desk names them. `human` where they are not named. */
+  /** Whose answer it records; the caller where nobody is named. */
   readonly from?: string
   /** The branch to write it on; by default the checkout's Atelier branch, else `backlog/answer-<id>`. */
   readonly onto?: string
 }
 
 /**
- * `answer` (`answerQuestion`, since `answer` names a finding's answer in findings.ts): records the human's answer to item `id`, which waits on them
+ * `answer` (`answerQuestion`, since `answer` names a finding's answer in findings.ts): records an answer to item `id`, which asks the human a question
  * (labelled `needs-human` and not finished), as a `## Decisions` entry,
  * `### <date>: <title>` with `Answer by <whom>: <words>`, the shape both the
  * TypeScript and the Rust readers read, and removes the label in the same
@@ -424,25 +428,24 @@ export interface AnswerInput {
  * branch, whose copy is the one that lands and may be the only one that
  * asks; any other item where `set` writes, a branch that will merge.
  *
- * The answer is the human's. The human (`human`) records it under the name
- * `from` gives. A thread records it only to relay the human's words, naming
- * them with `from`, and the entry names the thread on a `Relayed by` line;
- * a thread never answers as itself. Refused, writing nothing, for words or
- * a name that are not one line, an item not found, finished or not labelled
- * `needs-human` (on the branch it would be written on, too), or a thread
- * that names no one else.
+ * The entry says whose answer it is. The human's is under the name `from`
+ * gives, and a thread that passes on their words names them with `from` and
+ * itself on a `Relayed by` line. A thread that settles the question itself,
+ * since the choice is easy to undo, answers under its own name. Refused,
+ * writing nothing, for words or a name that are not one line, or an item
+ * not found, finished or not labelled `needs-human` (on the branch it would
+ * be written on, too).
  */
 export function answerQuestion(s: Session, id: string, words: string, o: AnswerInput = {}): Effect.Effect<Done, OperationError> {
   return Effect.gen(function* () {
     const action = "answer"
     const text = words.trim()
-    if (!oneLine(words)) return yield* refuse(action, refusal("invalid input", "human", "an answer gives the human's words, on one line"))
+    if (!oneLine(words)) return yield* refuse(action, refusal("invalid input", "human", "an answer is given in words, on one line"))
     const human = s.caller === HUMAN
-    const from = (o.from ?? (human ? HUMAN : "")).trim()
+    const from = (o.from ?? s.caller).trim()
+    const relayed = !human && from !== s.caller
     if (!oneLine(from) || from.includes(": "))
       return yield* refuse(action, refusal("invalid input", "human", "an answer names whose it is on one line with no `: ` (`--from`)"))
-    if (!human && from === s.caller)
-      return yield* refuse(action, refusal("invalid input", "human", `${s.caller} is a thread, and a thread does not answer a question that waits on the human: record the human's words, naming them with --from`, true))
     const i = s.work.item(id)
     if (!i) return yield* refuse(action, refusal("not found", "planner", `no item ${id} on the base or any branch this clone has`))
     const status = i.dir.item.status
@@ -466,7 +469,7 @@ export function answerQuestion(s: Session, id: string, words: string, o: AnswerI
             : `${id} is not labelled ${NEEDS_HUMAN} on ${on.branch}: its question is answered there already`,
         ),
       )
-    const entry = [`### ${s.now().slice(0, 10)}: ${item.title}`, "", `Answer by ${from}: ${text}`, ...(human ? [] : [`Relayed by ${s.caller}`])].join("\n")
+    const entry = [`### ${s.now().slice(0, 10)}: ${item.title}`, "", `Answer by ${from}: ${text}`, ...(relayed ? [`Relayed by ${s.caller}`] : [])].join("\n")
     const updated = edit.editBody(edit.setFront(record, { labels: item.labels.filter((l) => l !== NEEDS_HUMAN) }), (b) => {
       const kept = md.section(b, 2, "Decisions")?.trim()
       return edit.setSection(b, "Decisions", kept ? `${kept}\n\n${entry}` : entry)
@@ -479,6 +482,6 @@ export function answerQuestion(s: Session, id: string, words: string, o: AnswerI
     const started = on.branch !== own && STARTED.includes(status)
       ? ` ${id} is ${status.replace("_", " ")} on ${own}: this changes its base copy, which that branch picks up when it merges the base.`
       : ""
-    return { action, id, written, said: `Recorded ${from}'s answer to ${id}${human ? "" : `, relayed by ${s.caller}`}, and removed its ${NEEDS_HUMAN} label, on ${on.branch}. It counts once that branch lands.${started}` }
+    return { action, id, written, said: `Recorded ${from}'s answer to ${id}${relayed ? `, relayed by ${s.caller}` : ""}, and removed its ${NEEDS_HUMAN} label, on ${on.branch}. It counts once that branch lands.${started}` }
   })
 }

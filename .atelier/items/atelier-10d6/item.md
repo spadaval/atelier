@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-10d6
 title: start --backlog tells a gardener to pick another slug when backlog/garden-proposals exists
-status: draft
+status: dropped
 mission: null
 labels:
 - bug
@@ -34,3 +34,7 @@ how. Found by `atelier-7637`'s implementer.
 ## Scope
 
 In: the Bun tool's refusal, `start --backlog` in `ts/packages/core/src/lifecycle.ts` ("branch ... exists ...: pick another slug, or work on that branch"), the lookup of the checkout that holds a branch if it is needed, and their tests. The Rust wording this was filed against is gone with `crates/`; the Bun wording has the same fault.
+
+## Report
+
+Dropped: Garden proposals are ordinary open items since atelier-6bt0, so the shared backlog/garden-proposals branch this message was about is gone.

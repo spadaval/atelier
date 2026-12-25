@@ -7,8 +7,13 @@ backlog follows [procedures/backlog.md](../procedures/backlog.md).
 
 ## A Mission
 
-A mission starts from the human's direction, and its Why names them and when they
-gave it. Never plan a mission nobody asked for: bring the idea to them first.
+Planning a mission is a conversation. It starts from the human's direction,
+and its Why names them and when they gave it. An idea of your own starts the
+same way: talk it over with them, then plan it.
+
+No step waits for a sign-off. The human can redirect or stop a mission at any
+time, and a plan that turns out wrong is amended or reverted. Never ask them
+to approve a finished plan, and never record their words as an approval.
 
 Size a mission to its **uncertainty budget** — the ambiguity the human is
 comfortable delegating unattended — not a fixed item count. Bundle clear work
@@ -33,8 +38,10 @@ that branch before locking the plan:
    read the codebase and append options, tradeoffs, and risks directly to
    `decisions.md` ("yes, and" expansion rather than adversarial tearing down).
 2. **Decide:** Collapse each fork to one decision and record the rationale in
-   `decisions.md`. The human approves product direction, UX, and one-way doors;
-   the planner decides reversible engineering forks inside Authority.
+   `decisions.md`. Bring the human the forks where their taste or goals would
+   change the answer, and decide the rest. While a question is open, go on
+   with the branch that is easiest to undo. Only a step a revert cannot undo
+   waits for the answer.
 3. **Check:** Write the finished plan and its items on the mission's branch,
    commit, and run `atelier submit`. Start two independent reviewers from
    different labs where available, each with `"Run atelier review <mission> and
@@ -49,7 +56,7 @@ that branch before locking the plan:
 A small mission needs only `mission.md`. A larger or higher-risk mission splits
 into up to four files in `.atelier/missions/<id>/` with zero duplication:
 
-- `mission.md` (frozen human contract):
+- `mission.md` (changed by amendment):
   - **Why & Outcome:** Whose direction started the mission and what will be
     true when it closes.
   - **Definition of Done (`## Success criteria`):** Each line names its
@@ -59,13 +66,14 @@ into up to four files in `.atelier/missions/<id>/` with zero duplication:
   - **Scope:** Separate **Enablers** (platform, fixture, or harness fixes
     needed first) from **Delivery** items, and name what is explicitly out of
     scope.
-  - **Authority:** Name default human-only limits (credentials, spend,
-    security/data loss, product direction) plus any off-limits shortcuts
+  - **Authority:** Name the steps a revert cannot undo (lost data, spend,
+    credentials, anything sent outside), the only ones that wait for the
+    human, plus any off-limits shortcuts
     stricter than normal development, such as no mocked passes or third-party
     shortcuts in an eval or benchmark.
 - `decisions.md` (optional, living): The 2–5 real forks, options, tradeoffs,
   and decisions with rationale.
-- `design.md` (optional, frozen human contract): UX flows, layouts, and
+- `design.md` (optional, changed by amendment): UX flows, layouts, and
   user-facing copy.
 - `architecture.md` (optional, living): Codebase-verified module/type/API
   contracts, seam ownership, Item 1 as a Walking Skeleton (end-to-end thin

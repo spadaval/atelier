@@ -3,7 +3,7 @@ import type { FindingRow } from "../api/FindingRow";
 import type { PlanStanding } from "../api/PlanStanding";
 import type { Review } from "../api/Review";
 import { findingFates, type Fate } from "../lib/findings";
-import { goAheadWords, otherRequirements, standingCounts, standingWords } from "../lib/plan";
+import { otherRequirements, standingCounts, standingWords } from "../lib/plan";
 import { dateTime, plural, recommendationWords, shortCommit, verdictWords } from "../lib/words";
 import { Identity } from "./Agents";
 import { Markdown } from "./ui";
@@ -78,7 +78,7 @@ export function PlanChanges({ changes }: { changes: PlanStanding[] }) {
     return (
       <div key={s.branch} className="standing" data-testid="plan-change">
         <p className="round">
-          <StandingTag standing={s} /> {s.amendment ? "An amendment of this plan" : "This plan"} is on <span className="mono">{s.branch}</span>. Round {s.round}: {standingCounts(s)}.{` ${goAheadWords(s)}`}
+          <StandingTag standing={s} /> {s.amendment ? "An amendment of this plan" : "This plan"} is on <span className="mono">{s.branch}</span>. Round {s.round}: {standingCounts(s)}.
         </p>
         {s.refused ? <p className="sub">{s.refused}</p> : null}
         {left.length + s.unanswered.length + s.declined.length + owed.length > 0 ? (

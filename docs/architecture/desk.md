@@ -293,7 +293,7 @@ for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
 in the same shapes, type-checked against `desk/src/api/`, reads T3 Code's
 threads and the news as this server does, and starts planning sessions. It
-takes `POST /api/action`, the stop and the go-ahead, as [On the TypeScript
+takes `POST /api/action`, a stop or an answer, as [On the TypeScript
 service](#on-the-typescript-service) describes.
 [The Desk service](../../ts/README.md#the-desk-service) says how to build and
 run it, which configuration keys it reads and which it ignores for now,
@@ -626,7 +626,7 @@ identity never appears in a path: it can hold `/`, `:` and `%`, as
 | `GET /api/proposed` | Proposed | Proposed plans and record changes on branches, in every repository |
 | `GET /api/motion` | In motion | Started items and missions in progress, with their threads |
 | `GET /api/disputed` | Disputed | What `atelier list --disputed` gives, with each side's model |
-| `POST /api/action` | Mission | Stops a proposed plan; on the TypeScript service, also an agreed mission, and records a plan's go-ahead |
+| `POST /api/action` | Mission | Stops a proposed plan; on the TypeScript service, also an agreed mission, and records an answer |
 | `POST /api/sessions` | Mission | Starts a planning session as a T3 Code thread |
 
 `?done=true` on `/missions` lists done and dropped missions, as
@@ -1346,7 +1346,7 @@ Access).
 #### On the TypeScript service
 
 The TypeScript `atelier-desk` (`ts/packages/desk/src/act.ts`, atelier-c63p and
-atelier-r56m) takes three actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
+atelier-r56m) takes two actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
 `<state>/work-next/<repo>`, apart from the Rust service's `work/` so the two
 never share one, and publishes the commit through the forge's writes
 (`ForgeWrites` in `forge.ts`). Nothing is written in a served repository's
@@ -1355,22 +1355,19 @@ done so its pages show the result.
 
 ```json
 { "action": "stop", "repo": "atelier", "id": "atelier-xxxx", "reason": "One line." }
-{ "action": "authorize", "repo": "atelier", "id": "atelier-xxxx", "commit": "<40 hex>", "direction": "One line." }
 { "action": "answer", "repo": "atelier", "id": "atelier-xxxx", "words": "One line." }
 ```
 
-The request type is `ActionRequest`: a `StopAction`, an `AuthorizeAction`
-or an `AnswerAction`, each with its `action`. A field an action does not take, such as
+The request type is `ActionRequest`: a `StopAction` or an `AnswerAction`, each with its `action`. A field an action does not take, such as
 a caller, is `422`. The caller is never in the request.
 
 Who acts. The Desk acts for the human: its sessions run as core's `human`,
-the identity core gives the human's authority, and a go-ahead or an answer
-names the configured `caller` as whose it is, with no relay. The
+the identity core gives the human, and an answer names the configured `caller` as whose it is, with no relay. The
 header and `Origin` checks keep out browsers and other sites. They do not
 keep out a local process: on a single-user host, any process that can
 reach the Desk on loopback, or run the CLI with `--thread human`, can record
-the human's go-ahead, answer or stop. Whether those need a confirmation such a
-process cannot produce is the human's decision, atelier-kmb9.
+an answer or a stop. That is accepted (atelier-kmb9): both are commits a revert
+undoes.
 
 The clone is made on first use with `git clone --no-checkout` from the
 served repository, its remote's URL and push URL and its committer's name
@@ -1427,29 +1424,6 @@ its push left only a commit in the clone, which the next action's fetch
 discards. The mission page's `can_stop` is true for a proposed plan on the
 forge remote and for an agreed mission, where the service has forge writes.
 
-**`authorize`** records the human's go-ahead with core's `recordGoAhead`
-(`ts/README.md`, The go-ahead record): the line
-`- Go-ahead from <caller> for the plan at <commit>, <time>: <direction>`
-under `## Authorization` in the plan's `mission.md`, on its branch, pushed
-without force. `commit` is the plan commit the page showed (the `head` of the plan's own
-plan change); the go-ahead is refused unless the plan's branch on
-the forge is at that commit now, so the human authorizes only the plan they
-read. It is refused for a mission that is not a proposed plan (an agreed
-plan's amendment is authorized from a checkout), and when the configured
-caller reviewed the plan as the forge has it now. The app binds its form to
-the plan commit it was opened for: when the page reads a newer plan while
-the form is open, it closes the form, sends nothing, and offers the go-ahead
-again for the plan as it now stands. The answer's `text` ends with what the plan still
-owes before it can merge, from `authorizePlan` on the pushed branch.
-
-The mission page of a proposed plan has `can_authorize`: true where the service can
-publish the go-ahead. Where the go-ahead stands comes from one place, the
-served standing of the plan's own plan change (`plan_changes`, the entry on
-the mission's branch that is not an amendment; atelier-uzmq): `go_ahead`,
-`requirements` still owed, and `head`, the plan commit a go-ahead now would
-be for. The app offers the go-ahead where `can_authorize` is true and the
-standing waits for one.
-
 **`answer`** records the human's answer to an item that waits on them
 (labelled `needs-human` and not finished) with core's `answerQuestion`
 (`ts/README.md`, The answer record): a `## Decisions` entry in the item's
@@ -1480,8 +1454,7 @@ loses its lease, is `500`: the commit is in the Desk's clone only, nothing is
 published, and the next action starts from the forge again. Stopping the service refuses a new action with 503
 and waits for each it accepted to answer, as for `POST /api/sessions`.
 
-A Desk built without forge writes (only tests build one) has `can_stop`,
-`can_authorize` and `can_answer` false and refuses every action, changing
+A Desk built without forge writes (only tests build one) has `can_stop` and `can_answer` false and refuses every action, changing
 nothing.
 
 What each writes:
@@ -1491,7 +1464,6 @@ What each writes:
 | `stop`, proposed plan | `drop` | the plan's, `<id>` | `mission.md`: `status: dropped`, `Dropped: <reason>` first under `## Result` | leased push; close its pull request |
 | `stop`, plan already dropped on its branch | none | none | none | close its open pull request |
 | `stop`, agreed mission | `drop` | `backlog/drop-<id>` | the same | leased push |
-| `authorize` | `recordGoAhead` | the plan's, `<id>` | `mission.md`: one line under `## Authorization` | leased push |
 | `answer` | `answerQuestion` | a started item's, `<id>`; otherwise `backlog/answer-<id>` | `item.md`: one entry under `## Decisions`, `needs-human` removed from `labels` | leased push |
 
 `ts/packages/desk/test/stop-forge.test.ts` runs the stop through `POST

@@ -191,10 +191,10 @@ until the currency's next rate), in no order.
 MD
 git add . && git commit -qm "Plan mission tally-q3sm"
 # The plan's two reviews, each by another thread, on the plan's branch; then
-# Sam's go-ahead, and its planner's merge.
+# its planner's merge.
 plan_review tally-q3sm thread-6b0c2d4e "The three items reach the Outcome and do not depend on each other." gpt-6.1-sol
 plan_review tally-q3sm thread-8f2a4b6c "Read the plan against the Outcome; it holds." claude-opus-5-5
-agreed tally-q3sm thread-0d9e8f7a Sam
+agreed tally-q3sm thread-0d9e8f7a
 
 # tally-f8xr, started and submitted by an implementer thread that is gone:
 # one rate per currency, the last rates.csv lists, whatever the row's date.

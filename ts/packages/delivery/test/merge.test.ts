@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { Git, branchChanges, claim, close, drop, file, itemPath, openReview, openSession, recordGoAhead, plan, respond, submit, verdict } from "@atelier/core"
+import { Git, branchChanges, claim, close, drop, file, itemPath, openReview, openSession, plan, respond, submit, verdict } from "@atelier/core"
 import { LOCK_FILE, type Merged, merge, pushBranch, tryLock, withLock } from "../src/index.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody, work } from "../../core/test/harness.ts"
@@ -507,8 +507,8 @@ describe("records branches", () => {
     f.git("branch", "backlog/start")
     commitOn(f, "backlog/start", { [itemPath("t-q")]: (f.git("show", `master:${itemPath("t-q")}`) + "\n").replace("status: open", "status: building") })
     expect((await refusedLeaving(f, LEAD, "backlog/start")).reasons).toEqual(["refused:started elsewhere"])
-    // The rule it breaks is about a mission's item, so no thread passes it for being the one that merges the branch.
-    expect((await refusedLeaving(f, OTHER, "backlog/start", { skip: "why not" })).reasons).toEqual(["refused:started elsewhere", "refused:not holder"])
+    // The rule it breaks is about a mission's item, so its lead passes it, not whoever merges the branch.
+    expect((await refusedLeaving(f, OTHER, "backlog/start", { skip: "why not" })).reasons).toEqual(["refused:started elsewhere", "refused:not lead"])
 
     // About an item in no mission, the thread merging the branch may.
     f.item("t-n", { mission: null }).commit("File t-n")
@@ -524,7 +524,7 @@ describe("records branches", () => {
     const mp = ".atelier/missions/t-m/mission.md"
     f.git("branch", "backlog/amend")
     commitOn(f, "backlog/amend", { [mp]: (f.git("show", `master:${mp}`) + "\n").replace("Because.", "Because, and more.") })
-    expect((await refusedLeaving(f, LEAD, "backlog/amend")).reasons).toEqual(["refused:too few plan reviews", "refused:no go-ahead"])
+    expect((await refusedLeaving(f, LEAD, "backlog/amend")).reasons).toEqual(["refused:too few plan reviews"])
     f.git("branch", "backlog/propose")
     commitOn(f, "backlog/propose", { ".atelier/missions/t-n/mission.md": f.git("show", `master:${mp}`).replace("id: t-m", "id: t-n").replace("status: open", "status: draft") + "\n" })
     expect((await refusedLeaving(f, LEAD, "backlog/propose")).reasons).toEqual(["refused:branch"])
@@ -546,22 +546,18 @@ describe("records branches", () => {
     await landed(f, LEAD, "backlog/fine")
   })
 
-  test("an amendment of an agreed plan lands once planGate passes: one independent verdict and the human's go-ahead", async () => {
+  test("an amendment of an agreed plan lands once planGate passes: one independent verdict, and nobody's sign-off", async () => {
     const f = fixture("")
     const mp = ".atelier/missions/t-m/mission.md"
     const B = "backlog/amend-why"
     f.git("branch", B)
     commitOn(f, B, { [mp]: (f.git("show", `master:${mp}`) + "\n").replace("Because.", "Because, and more.") })
-    expect((await refusedLeaving(f, LEAD, B)).reasons).toEqual(["refused:too few plan reviews", "refused:no go-ahead"])
+    expect((await refusedLeaving(f, LEAD, B)).reasons).toEqual(["refused:too few plan reviews"])
     const wt = detached(f, B)
     const opened = await ok(wt, REVIEWER, (s) => openReview(s, "t-m", B))
     const r = f.git("show", "--name-only", "--format=", opened.written!.commit).split("\n").find((x) => x.includes("/reviews/"))!
     writeFile(wt, r, withBody(f, B, r, summary))
     await ok(wt, REVIEWER, (s) => verdict(s, "t-m", "approve", undefined, B))
-    expect((await refusedLeaving(f, LEAD, B)).reasons).toEqual(["refused:no go-ahead"])
-    // The go-ahead is the human's: the lead's override cannot stand in for it.
-    expect((await refusedLeaving(f, LEAD, B, { skip: "I approve" })).reasons).toContain("refused:no go-ahead")
-    await ok(f.dir, LEAD, (s) => recordGoAhead(s, { mission: "t-m", from: "human", direction: "Say more.", branch: B }))
     await landed(f, LEAD, B)
     expect(f.git("show", `master:${mp}`)).toContain("Because, and more.")
   })
@@ -582,15 +578,13 @@ describe("records branches", () => {
     expect(during.reasons).toEqual(["refused:started elsewhere"])
   })
 
-  test("a proposed plan merges from its own branch only once its standing passes, the human's go-ahead included", async () => {
+  test("a proposed plan merges from its own branch once its reviews are in, with no human step", async () => {
     const f = fixture("")
     const planned = await ok(f.dir, "planner", (s) => plan(s, "Ship X"))
     const M = planned.id
     const first = await refusedLeaving(f, "planner", M)
-    expect(first.reasons).toEqual(expect.arrayContaining(["refused:too few plan reviews", "refused:no go-ahead"]))
+    expect(first.reasons).toEqual(expect.arrayContaining(["refused:too few plan reviews"]))
     expect((await refusedLeaving(f, OTHER, M)).reasons).toContain("refused:not holder")
-    // No mission lead yet, so only the human may pass it.
-    expect((await refusedLeaving(f, "planner", M, { skip: "trust me" })).reasons).toContain("refused:not lead")
     for (const reviewer of ["plan-reviewer-1", "plan-reviewer-2"]) {
       const wt = detached(f, M)
       await ok(wt, reviewer, (s) => openReview(s, M))
@@ -598,11 +592,19 @@ describe("records branches", () => {
       writeFile(wt, r, withBody(f, M, r, summary))
       await ok(wt, reviewer, (s) => verdict(s, M, "approve"))
     }
-    expect((await refusedLeaving(f, "planner", M)).reasons).toEqual(["refused:no go-ahead"])
-    await ok(f.dir, "human", (s) => recordGoAhead(s, { mission: M, from: "human", direction: "Go." }))
     const m = await landed(f, "planner", M)
     expect(m.kind).toBe("mission")
     expect((await work(f.dir)).mission(M)!.proposed).toBe(false)
+  })
+
+  test("a plan nobody leads yet merges past a missing review on its planner's recorded reason, not the human's", async () => {
+    const f = fixture("")
+    const M = (await ok(f.dir, "planner", (s) => plan(s, "Ship X"))).id
+    const other = await refusedLeaving(f, OTHER, M, { skip: "easy to revert" })
+    expect(other.message).toContain("the thread holding this work, planner, answers for it")
+    const m = await landed(f, "planner", M, { skip: "easy to revert" })
+    expect(m.overridden?.by).toBe("planner")
+    expect(f.git("log", "-1", "--format=%(trailers:key=Atelier-Skip-By,valueonly)", "master")).toBe("planner")
   })
 })
 

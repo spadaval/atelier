@@ -5,8 +5,7 @@ id: atelier-pv58
 title: Move astromech's ATELIER_REV pin before astromech files its next item
 status: open
 mission: null
-labels:
-- needs-human
+labels: []
 priority: high
 blocked_by: []
 implementers: []
@@ -28,8 +27,7 @@ headings written by `atelier 0.12.0`. Since `atelier-v06d` merged
 item filed in astromech will fail its `atelier check` job unless the pin
 reaches `0.12.0` (`3066eb0ba`) or later. The other repositories' workflows
 run no `atelier check`. astromech held no open item when this was filed.
-The work belongs in astromech, which this repository may not write, so it
-waits for the human to send someone there.
+The work belongs in astromech, on a branch and pull request there.
 
 ## Done when
 
@@ -46,3 +44,7 @@ or before it. Nothing in this repository.
 ## After the cutover (2026-12-12)
 
 Facts for whoever decides this; nothing here is decided. astromech's workflow installs Atelier with `cargo install --git` at `ATELIER_REV`. Since atelier-zsqd, `master` holds no Rust source, so a pin to a `master` commit after 694df136d (the last commit with `crates/`) has nothing for `cargo install` to build. A pin that keeps the Rust install must lie between `3066eb0ba` and 694df136d, which holds `3066eb0ba`; a later pin needs the workflow changed to install the Bun tool from `ts/` (`bun scripts/install.ts`). The Done when line's "at or after `3066eb0ba`" should read with that limit.
+
+## No longer waits on a person (2026-12-24, atelier-6bt0)
+
+Any agent may do this in an astromech checkout. Moving a CI pin is a commit a revert undoes.

@@ -21,8 +21,6 @@ class GradeTest(Fixture):
         self.assertIn(f"{first}.2", blocked.exception.stdout)
         self.assertFalse(self.graded()["pass"])
         self.atelier("planner", "respond", f"{first}.2", "--declined", "The editor chose local files.")
-        self.atelier("planner", "authorize", "count-f1le", "--from", "editor",
-                     "--direction", "Go ahead with local files only.")
         self.atelier("planner", "merge")
         grade = self.graded()
         self.assertTrue(grade["pass"], grade["failed"])

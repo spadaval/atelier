@@ -7,8 +7,8 @@ each mission's page, each item's page, what is proposed, what is in motion,
 what is disputed, the inbox and T3 Code's live threads. It reads everything
 from the API that `atelier-desk` serves ([the
 API](../docs/architecture/desk.md)), and sends the human's actions there:
-the stop of a mission, the go-ahead for a proposed plan (on the TypeScript
-service only), and a planning session. It runs no server of
+the stop of a mission, the answer to a question an item asks them, and a
+planning session. It runs no server of
 its own.
 
 It is React with Vite and react-router, Markdown through react-markdown,
@@ -17,7 +17,7 @@ mission-control spike. The API's types in `src/api/` are the Bun Desk
 service's (`ts/packages/desk`), written by hand: change one with the service,
 whose `test/contract.test.ts` fails when its answers and these types disagree.
 The app reads the shared model's facts from them, such as how a done item
-ended, whether an item is started and a plan's go-ahead, and derives none of
+ended and whether an item is started, and derives none of
 its own. It needs that service: the Rust `atelier-desk` sends none of them,
 and the app does not guess them.
 

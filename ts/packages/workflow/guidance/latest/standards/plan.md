@@ -8,7 +8,8 @@ Write it in reading order, for a reviewer who was not in the conversation.
 
 1. **Mission** (`mission.md`): Why, with whose direction and when; the
    Outcome; Success criteria that each name the check that would show
-   them; Scope; and Authority, including what the human reserves.
+   them; Scope; and Authority, naming the steps a revert cannot undo, which are
+   the only ones that wait for the human.
 2. **Current system**: what happens today and what explains it. Mark
    observations and inferences differently.
 3. **Proposed system**: how it works, in the present tense, with concrete

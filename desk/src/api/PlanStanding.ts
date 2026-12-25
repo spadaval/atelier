@@ -1,7 +1,6 @@
 import type { DeclinedFinding } from "./DeclinedFinding";
 import type { FindingMark } from "./FindingMark";
 import type { Condition } from "./Condition";
-import type { GoAheadMark } from "./GoAheadMark";
 import type { StandingReview } from "./StandingReview";
 
 /**
@@ -64,16 +63,11 @@ ready: boolean,
  */
 refused?: string,
 /**
- * The branch's tip the standing was read at: the plan commit a go-ahead
- * given from the page covers (atelier-c63p).
+ * The branch's tip the standing was read at: the plan commit the
+ * page shows.
  */
 head: string,
 /**
- * The human's go-ahead, which a plan needs before it merges.
- */
-go_ahead: GoAheadMark,
-/**
- * Each requirement still outstanding, each naming who resolves it; the
- * go-ahead's is the human's decision.
+ * Each requirement still outstanding, each naming who resolves it.
  */
 requirements: Array<Condition>, };

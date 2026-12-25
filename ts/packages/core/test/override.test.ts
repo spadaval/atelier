@@ -118,12 +118,17 @@ describe("the lead's override", () => {
     expect((await ok(g.dir, HUMAN, (s) => claim(s, "t-s"), { skip: "I want it now" })).overridden?.by).toBe(HUMAN)
   })
 
-  test("a decision marked as the human's stays the human's on work with no mission", () => {
-    const scope = { caller: IMPL, mission: null, lead: null, holder: IMPL, reason: "they said so" }
-    const goAhead = refusal("no go-ahead", "human", "the human has not authorized it", true)
-    const r = override(scope, [goAhead])
-    expect("refused" in r ? kinds(r.refused) : r).toEqual(["refused:no go-ahead", "refused:not lead"])
-    expect("passed" in override({ ...scope, caller: HUMAN }, [goAhead])).toBe(true)
+  test("nothing waits for the human alone: whoever answers for the work passes a rule, its lead, else its holder", () => {
+    const rule = refusal("item open", "human", "a decision is owed", true)
+    const by = (caller: string, scope: { mission: string | null; lead: string | null; holder: string | null }) => {
+      const r = override({ caller, ...scope, reason: "easy to revert" }, [rule])
+      return "refused" in r ? kinds(r.refused).at(-1) : r.passed!.by
+    }
+    expect(by(IMPL, { mission: null, lead: null, holder: IMPL })).toBe(IMPL)
+    expect(by(IMPL, { mission: "t-m", lead: null, holder: IMPL })).toBe(IMPL)
+    expect(by(LEAD, { mission: "t-m", lead: LEAD, holder: IMPL })).toBe(LEAD)
+    expect(by(IMPL, { mission: "t-m", lead: LEAD, holder: IMPL })).toBe("refused:not lead")
+    expect(by(OTHER, { mission: "t-m", lead: null, holder: IMPL })).toBe("refused:not holder")
   })
 
   test("passes a mission's close past an open item, and never a refusal that is no rule", async () => {
@@ -359,7 +364,7 @@ describe("the round cap", () => {
       const { f, wt } = atCap(null)
       const cap = (await work(f.dir)).entry(ITEM, IMPL)!.next!.unmet[0]!
       expect([cap.kind, cap.resolver]).toEqual(["round cap", "lead"])
-      expect(cap.message).toContain("its holder rules, on the word of the human or the thread that started it")
+      expect(cap.message).toContain("its holder rules before another round")
       expect(await refusedWith(f.dir, LEAD, (s) => rule(s, ITEM, "fix", "fix it"))).toEqual(["refused:not holder"])
       expect(await refusedWith(f.dir, who, (s) => rule(s, ITEM, "fix", " "))).toEqual(["refused:invalid input"])
       await ok(f.dir, who, (s) => rule(s, ITEM, "fix", "fix it"))
@@ -372,7 +377,7 @@ describe("the round cap", () => {
     const { f } = atCap(null)
     const other = await ok(f.dir, OTHER, (s) => Effect.succeed(mergeGate(s, ITEM)), { skip: "merge it" })
     expect([other.ok, gateKinds(other).at(-1)]).toEqual([false, "refused:not holder"])
-    expect(other.conditions.at(-1)!.message).toContain(`only the thread holding it, ${IMPL}, or the human`)
+    expect(other.conditions.at(-1)!.message).toContain(`the thread holding this work, ${IMPL}, answers for it`)
     const past = await ok(f.dir, IMPL, (s) => Effect.succeed(mergeGate(s, ITEM)), { skip: "the human said to land it" })
     expect([past.ok, past.overridden?.by]).toEqual([true, IMPL])
   })

@@ -125,7 +125,7 @@ test("ATELIER_SKIP passes the lead's start past a blocker, log prints it, and ru
     const empty = await at({ ATELIER_SKIP: "" }, "start", "t-x")
     expect([empty.code, empty.out]).toEqual([1, expect.stringContaining("ATELIER_SKIP is set but empty")])
     const notLead = await at({ ATELIER_SKIP: "t-y can wait", T3CODE_THREAD_ID: "someone" }, "start", "t-x")
-    expect([notLead.code, notLead.out]).toEqual([1, expect.stringContaining("only t-m's lead, lead, or the human may pass a rule")])
+    expect([notLead.code, notLead.out]).toEqual([1, expect.stringContaining("t-m's lead, lead, answers for this work")])
     const started = await at({ ATELIER_SKIP: "t-y can wait" }, "start", "t-x")
     expect([started.code, started.out]).toEqual([0, expect.stringContaining("Passed by lead's override, which the commit records:\n- blocked by t-y, which is open: t-y can wait")])
     const log = await at({}, "log", "t-x")

@@ -35,11 +35,16 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   `close <item> '<result>'` with their usual arguments. For batches,
   `new`, `new --from` or a mission Result, author on a backlog branch and
   run bare `atelier publish`. Resume with the command it prints.
-- An item is open from the moment it is filed and needs no go-ahead: once
+- Nothing here waits for a person to approve it. Decide, ship a change a
+  revert undoes, and tell the human. Ask first only before a step a revert
+  cannot undo (lost data, money spent, credentials, anything sent outside).
+  Label an item `needs-human` only for such a step, for one only a person
+  can do, or when the human set it aside.
+- An item is open from the moment it is filed: once
   its record is on `master` and its blockers are done, `atelier start <id>`
   takes it. To hold later work back, give it a blocker (`atelier set <id>
   --blocked-by <ids>`).
-- A mission starts from the human's direction: `atelier start --mission
+- A mission is planned in conversation with the human: `atelier start --mission
   "<title>"`, write the plan and its items, `atelier submit`, and two
   reviewers who did not plan it each run `atelier review <mission>` and push
   their verdict to the branch. Both `approve` and `changes` count. Commit a

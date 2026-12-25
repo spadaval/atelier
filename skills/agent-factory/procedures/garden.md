@@ -7,8 +7,8 @@ it looks hard at one area of one repository, through the threads of agents who
 worked there and the code itself. It writes one page with at most three new
 proposals, each one cause with counted evidence. It changes only upkeep and
 signs, on its own branch, which merges once review approves it. Its proposals
-and bugs then go to the human as `needs-human` items, and the run waits on no
-answer; a planner applies their answers later. A run is not a linter: a
+and bugs are filed there as ordinary open items, which anyone may start and
+the human may drop. A run is not a linter: a
 checklist line not met is a line of the page, not a proposal. It is not a
 firefighter: something broken today is filed as an open bug item and left. It
 is not the backlog pass: it says when one looks due.
@@ -47,7 +47,7 @@ Scope steps 1 to 7 up to the merge, and these Done when lines:
 - [ ] At most three new proposals, each one cause with its evidence counted; one that adds a rule or check names one considered for removal.
 - [ ] Every change on the branch is upkeep or a sign: none adds or removes a rule, check, gate, interface or default.
 - [ ] Each finding `atelier list --deferred` showed is settled.
-- [ ] What the last merged run left unfiled is carried, and each bug is filed on the branch and under Bugs filed.
+- [ ] Each proposal and bug is filed on the branch as an item and named on the page.
 - [ ] The page follows garden.md's template in at most 60 lines.
 ```
 
@@ -108,7 +108,8 @@ design, and half-finished work, such as a migration that reached only some
 call sites. Elsewhere, read the code where a trip leads.
 
 Group the trips, the code's problems and the numbers by cause, and bring at
-most three causes as new proposals. A proposal about structure names the files
+most three causes as new proposals, each filed on the run's branch with
+`atelier new "<the change>"`, its cause and evidence in the Goal. A proposal about structure names the files
 and what the change would make easier. One that adds a rule or check names
 one you considered removing. One that only restates a line of
 `readiness.md` goes in the page's Checklist line, and takes a place only
@@ -123,23 +124,18 @@ remote. The last merged run is the done, not dropped, earlier run whose
 window ends last. Read its Report, and these items, open or closed since its
 window began:
 
-- from `atelier list --label garden`, and again with `--done`, those titled
-  exactly `Garden proposals` and also labelled `needs-human`: the open
-  proposals, `### Decided`, and a closed one's Report;
+- from `atelier list --label garden`, and again with `--done`, every one that
+  is not a run: the proposals, taken or dropped;
 - from `atelier list --label bug`, and again with `--done`, every one.
 
-`list` and `show` give the base's copy of an item a branch has changed. One
-that `list` says is changed on `backlog/garden-proposals` is read with `git
-show <branch>:.atelier/items/<id>/item.md`, from that branch or its
-`origin/` copy. What these hold is covered, so it is not brought again as
-new: an unanswered proposal stays open in its item until the human answers.
-Each proposal or bug that the last merged run's Report lists and none of them
-covers was left by a run that stopped after its merge: carry it onto this
-page, marked with the run and date it came from and outside the limit of
-three. File a carried bug on the run's branch as above; step 7 files a
-carried proposal. An item that Report names under Bugs filed or as waiting
-for labels covers what it was filed for, labelled or not: where it still has
-no labels, carry the item itself for step 7 to label, and file nothing.
+What these hold is covered, so it is not brought again as new. An item the
+Report names covers what it was filed for, labelled or not: where it still
+has no labels, step 7 labels it.
+
+An older run may have left an open item titled `Garden proposals`, labelled
+`needs-human`, that lists proposals waiting for an answer. File each one still
+worth doing as an item on the run's branch, outside the limit of three, and
+close the old item in step 7, naming what became of each.
 
 ## 5. Fix What the Run May Fix
 
@@ -154,10 +150,8 @@ the product does is a proposal.
 Settle each finding `atelier list --deferred` shows, on the branch, with
 `atelier new "<title>" --from <finding>` or `atelier drop <finding> --reason
 "<why>"` (`"fixed in <commit>"` for one the run fixed). An item taken this
-way, like a bug filed here, gets its labels and `--caused-by` in step 7,
-after the run merges, on `backlog/garden-proposals`, since `set` is refused
-on the run's branch. A
-fix or a settled finding already on an earlier run's unmerged branch is not
+way, like a bug or proposal filed here, gets its labels and `--caused-by` in
+step 7, after the run merges. A fix or a settled finding already on an earlier run's unmerged branch is not
 made again: the page names that run instead.
 
 When `status` reports a pile-up, inspect `atelier prune`. Its dry run
@@ -189,14 +183,14 @@ Backlog: a pass looks due <now, or when>, because <why>. Seen stale: <items, or 
 Worst spots: navigate <files the threads read most before their first edit>; change <files the fix-now findings name most>; validate <features with no proof command>.
 
 ### Proposals
-#### P1 <the change, in a few words>
+#### <item>: <the change, in a few words>
 Cause: <one root cause>. Evidence: <thread ID and trip, or number>, <how often>; ...
 Moves: <the number>. Change: <what to do; for structure, which files>. Considered removing: <rule or check>.
 
-Carried: <run> P<n>, <date>: <the change>.
+Carried from an older list: <item>: <the change>.
 
 ### Bugs filed
-- <item>: <what is broken>. Caused by: <item or commit>. Evidence: <in a phrase>. <Carried from <run>, <date>.>
+- <item>: <what is broken>. Caused by: <item or commit>. Evidence: <in a phrase>.
 
 ### Fixed and Settled
 - <commit>: <upkeep or sign>. <finding>: taken into <item>, or dropped: <why>. Waiting for the merge to get labels and a cause: <items>.
@@ -207,62 +201,17 @@ Carried: <run> P<n>, <date>: <the change>.
 ## 7. Submit, Merge and Hand Over
 
 Run `atelier submit` and start the reviewer it prints. Once it approves, run
-`atelier merge` at once: that lands the upkeep, the settled findings and
-the filed bugs, and waits on no human.
+`atelier merge` at once: that lands the upkeep, the settled findings, and the
+filed proposals and bugs, and waits on no human.
 
-The run ends there if it has no proposal to file and nothing to label, and
-`backlog/garden-proposals` holds nothing unmerged. Otherwise, straight after
-the merge, get onto that branch as below, and on it:
+Straight after the merge, if anything was filed, run `atelier start --backlog
+garden-labels-<YYYY-MM-DD>` and, on that branch:
 
-- **Proposals.** In `atelier list --label garden`, find the item titled
-  exactly `Garden proposals` and also labelled `needs-human`. `--label` takes
-  one label, and adding `--needs-human` hides an item not yet merged. The item
-  is open unless its `item.md` in this checkout says done or dropped, whatever
-  `list` says.
-  With no open one, run `atelier new "Garden proposals"` and `atelier set
-  <id> --labels needs-human,garden`. Under `### Open` in its Goal, keep
-  every unanswered proposal, and add the page's new and carried ones, each
-  as `- <run> P<n>, <date>: <the change>. <its cause>. See that run's
-  Report.` Only the human's answer takes one off that list.
-- **Bugs.** For each bug the page lists, run `atelier set <id> --labels
-  bug,needs-human --caused-by <item or commit>`.
-- **Settled findings.** Give each item waiting for the merge its labels and
-  cause.
+- **Proposals.** Run `atelier set <id> --labels garden` for each.
+- **Bugs.** Run `atelier set <id> --labels bug --caused-by <item or commit>`
+  for each.
+- **Settled findings.** Give each item taken from one its labels and cause.
 
-Run `atelier publish` on the proposals branch.
-
-### The Proposals Branch
-
-Gardeners and planners share one branch, `backlog/garden-proposals` (after
-the repository's branch prefix, if it has one), merged or not. Its slug is
-never dated, and no second slug is picked, whatever a refusal suggests. Run
-`git fetch --prune origin` where there is a remote, then take the first case
-that holds:
-
-1. A checkout holds it (`git worktree list`): work there.
-2. It exists here or on the remote (`git branch --all --list
-   '*backlog/garden-proposals'`): run `git switch backlog/garden-proposals`,
-   which tracks the remote's where only that exists. In the base's own
-   checkout, use `git worktree add <path> backlog/garden-proposals` instead.
-3. It exists in neither: only then run `atelier start --backlog
-   garden-proposals`.
-
-Then run `git merge origin/backlog/garden-proposals` where the remote has
-it, and bring the base in with `git merge origin/<base>`, which fast-forwards
-a merged branch. With no forge, merge the local `<base>` instead, since only
-that moves at a merge.
-
-### Applying the Answers
-
-When the human answers some or all of the proposals, a planner applies the
-answers on the proposals branch. It files each agreed proposal as an item
-there, then:
-
-- if every proposal is answered, runs `atelier close <id> "<decisions>"`,
-  naming each proposal with its filed item or why it was declined;
-- if only some are, moves those alone from `### Open` to `### Decided` in
-  the same item, each with its filed item or why it was declined, and leaves
-  the rest open.
-
-A bug the human answers it keeps, with `needs-human` taken off, or drops.
-Run `atelier publish` to land the answers together.
+Run `atelier publish`. Then tell the human, in a few lines, what the run filed
+and which proposal you would do first. They may drop any of them with
+`atelier publish drop <id> --reason "<why>"`; nothing waits for them to say so.

@@ -167,9 +167,8 @@ have no `decisions`.
 - An answer the Desk records on a backlog branch gets no pull request; it
   counts once that branch lands.
 - Any local process that can reach the Desk on loopback, or run `atelier
-  --thread human`, can act as the human: record a go-ahead, an answer or a
-  stop. Whether these need a confirmation such a process cannot produce is
-  the human's decision, atelier-kmb9.
+  --thread human`, can record an answer or a stop. Both are commits a revert
+  undoes, so this is accepted (atelier-kmb9).
 - `skills/agent-factory` and the workflow sections of `AGENTS.md` still name
   the Rust 0.10.0 commands, since they reach every host through the linked
   skill. The Bun tool accepts or maps those forms and refuses the rest with
@@ -188,7 +187,7 @@ under a PATH holding that prefix, a stand-in `gh`, `/usr/bin` and `/bin`
   hooks as the harness runs them, and the pre-commit hook refusing a broken
   record;
 - a mission from `plan` to `close`: two plan reviews (one asking for a
-  change), the planner's answer, the human's go-ahead, the plan's merge,
+  change), the planner's answer, the plan's merge,
   `publish lead`, an item sent back in round 1, fixed, approved in round 2
   and merged, and the Result and close published, with each refusal on the
   way leaving the forge's base where it was;

@@ -1,10 +1,9 @@
-import { CircleCheck, MessageSquareReply, MessagesSquare, OctagonX, ThumbsUp, TriangleAlert } from "lucide-react";
+import { CircleCheck, MessageSquareReply, MessagesSquare, OctagonX, TriangleAlert } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import type { ActionResponse } from "../api/ActionResponse";
 import type { MissionPage } from "../api/MissionPage";
 import type { SessionResponse } from "../api/SessionResponse";
-import { action, answerRequest, authorizeRequest, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
-import { goAheadView, offersGoAhead, planStanding, type GoAheadForm } from "../lib/goAhead";
+import { action, answerRequest, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
 import { reloadAll } from "../lib/api";
 import { proposalWords } from "../lib/plan";
 import { shortCommit } from "../lib/words";
@@ -206,82 +205,6 @@ function StopForm({ repo, page, agreed, form }: { repo: string; page: MissionPag
               {agreed ? "Your stop is written" : "You stopped this plan"}
               {commit ? `, committed as ${shortCommit(commit)}` : ""}.
             </b>
-            <p className="action-text">{text}</p>
-          </>
-        )}
-      />
-    </div>
-  );
-}
-
-/**
- * The human's go-ahead for a proposed plan. Where it stands and what the plan
- * still owes are the plan's served standing (`proposalWords` above and the
- * plan's review on the page); this offers the go-ahead where the service can
- * record one (`can_authorize`) and the merge waits on it. The go-ahead covers
- * the plan commit the page read (`head`); the server refuses it if the plan
- * moved since.
- */
-export function GoAheadControl({ repo, page }: { repo: string; page: MissionPage }) {
-  const [form, setForm] = useState<GoAheadForm>({ state: "idle" });
-  const [words, setWords] = useState("");
-  const id = useId();
-  const s = planStanding(page);
-  if (!s) return null;
-  const view = goAheadView(form, s.head, offersGoAhead(page, s));
-  const sending = form.state === "sending" && view.open;
-  // The words go with the commit the form was opened for, never a newer one the page read since.
-  const send = async (commit: string) => {
-    setForm({ state: "sending", for: commit });
-    const result = await action(authorizeRequest(repo, page.mission.id, commit, words.trim()));
-    if (succeeded(result)) await reloadAll();
-    if (result.state === "answered") setForm({ state: "answered", for: commit, response: result.response });
-    else if (result.state === "failed") setForm({ state: "failed", for: commit, error: result.error });
-  };
-  const sent: Sent<ActionResponse> = !view.result ? { state: "idle" } : form.state === "answered" ? { state: "answered", response: form.response } : form.state === "failed" ? { state: "failed", error: form.error } : { state: "idle" };
-  if (!view.offer && !view.open && !view.moved && !view.result) return null;
-  return (
-    <div className="go-note" data-testid="go-ahead">
-      {view.moved ? (
-        <p className="action-result bad" role="alert" data-testid="plan-moved">
-          The plan changed while you were writing, so nothing was sent. Read it again before you give the go-ahead.
-        </p>
-      ) : null}
-      {view.offer ? (
-        <div className="row action-bar">
-          <button type="button" className="btn" onClick={() => setForm({ state: "confirming", for: s.head })}>
-            <ThumbsUp size={14} aria-hidden /> Give the go-ahead
-          </button>
-        </div>
-      ) : null}
-      {view.open && (form.state === "confirming" || form.state === "sending") ? (
-        <form
-          className="answer-form"
-          aria-label="Give the go-ahead"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (words.trim() !== "" && !sending) void send(form.for);
-          }}
-        >
-          <label htmlFor={`${id}-words`}>Your direction, in one line. It is written into the plan with your name.</label>
-          <input id={`${id}-words`} className="field" type="text" autoFocus value={words} disabled={sending} onChange={(event) => setWords(event.target.value)} />
-          <p className="muted">It covers the plan as this page shows it, at {shortCommit(form.for)}. A later change to its Why, Outcome, Success criteria, Scope or Authority needs another.</p>
-          <div className="row">
-            <button type="submit" className="btn primary" disabled={words.trim() === "" || sending}>
-              {sending ? "Recording…" : "Yes, go ahead"}
-            </button>
-            <button type="button" className="btn ghost" disabled={sending} onClick={() => setForm({ state: "idle" })}>
-              Not yet
-            </button>
-          </div>
-        </form>
-      ) : null}
-      <ActionOutcome
-        sent={sent}
-        refusedTitle="The go-ahead was refused."
-        done={(text, commit) => (
-          <>
-            <b>Your go-ahead is recorded{commit ? ` as ${shortCommit(commit)}` : ""}.</b>
             <p className="action-text">{text}</p>
           </>
         )}
