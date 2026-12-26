@@ -200,7 +200,7 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     roots,
     programRepos,
     fetchSeconds,
-    state: resolve(here, raw.state === undefined ? "~/.cache/atelier-desk" : text(raw.state, "state", file)),
+    state: resolve(here, raw.state === undefined ? "~/.cache/atelier-server" : text(raw.state, "state", file)),
     url: raw.url === undefined ? null : text(raw.url, "url", file),
     gh: raw.gh === undefined ? "gh" : text(raw.gh, "gh", file),
     listen: raw.listen === undefined ? [{ hostname: "127.0.0.1", port: DEFAULT_PORT }] : strings(raw.listen, "listen", file).map((s) => socket(s, file)),

@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [0.13.0] - Unreleased
 
-Atelier is now the Bun build in `ts/`: `atelier` and `atelier-desk`, built
+Atelier is now the Bun build in `ts/`: `atelier` and `atelier-server`, built
 with `bun build --compile` and installed with `bun scripts/install.ts
 --prefix <dir>`. The Rust workspace is gone from `master`; its last commit
 is `694df136d`. Records, hooks and session hooks are unchanged, so a host
@@ -17,9 +17,33 @@ switches by putting the new executables ahead of the Rust ones on PATH.
 intended behaviour difference, among them who may set or drop work, and project extensions a clone must trust. No tag
 exists yet.
 
-The Desk's installer moved from `desk/service/install.sh` to
-`ts/service/install.sh`, with the unit and the helpers it installs. Where it
-installs them is unchanged.
+The Desk's server is renamed from `atelier-desk` to `atelier-server`
+(atelier-uhu3), because it now serves T3 Code's frontend and outlives the web
+app. The executable, the unit (`atelier-server.service`) and the directories
+(`~/.config/atelier-server/`, `~/.local/share/atelier-server/` and, for
+`state`, `~/.cache/atelier-server/`) have the new name. The port, every
+configuration key and every route are unchanged, so clients need no change.
+
+To move a host that runs `atelier-desk.service`:
+
+1. Copy `~/.config/atelier-desk/config.toml` to `~/.config/atelier-server/`,
+   and in the copy change `~/.local/share/atelier-desk/` to
+   `~/.local/share/atelier-server/` in `app`, `[t3]` `command` and
+   `[notify]` `command`.
+2. Run `ts/service/install.sh` from a clean checkout. It swaps the two
+   units, prints the two commands that go back, and leaves the old unit,
+   files and configuration in place.
+
+[docs/upgrade.md](docs/upgrade.md#from-atelier-desk-to-atelier-server) gives
+the commands, and [docs/architecture/server.md](docs/architecture/server.md)
+is the server's own page.
+
+The installer moved with it, from `desk/service/install.sh` to
+`ts/service/install.sh`. A new configuration now listens on `127.0.0.1:3780`
+alone, where it used to add the host's tailnet address: `--listen <address>`,
+repeatable, adds others, and the installer no longer needs `tailscale`.
+`--no-build` installs the executables already built. An existing
+configuration is still never edited.
 
 Nothing waits for a person to approve it any more (atelier-6bt0). A plan
 merges once two agents have reviewed it and its planner has answered them.
@@ -29,7 +53,7 @@ read. The guidance now says to act, make the change easy to revert, and ask
 first only before a step a revert cannot undo.
 
 `ts/service/install.sh` no longer writes a fixed list of repositories
-into a new configuration (atelier-7am6). Name what the Desk serves with
+into a new configuration (atelier-7am6). Name what the server serves with
 `--repo <dir>` and `--root <dir>`, each repeatable; a first install needs at
 least one of them beside `--caller`. An existing configuration is kept as it
 is, so an update needs no argument.

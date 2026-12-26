@@ -1,37 +1,38 @@
 #!/usr/bin/env bun
-// `atelier-desk --config <file>`: serves the Desk on the shared
-// TypeScript model until interrupted, from the same configuration file as
-// the Rust `atelier-desk`. It prints the line the extension's fixture reads,
-// `atelier-desk: built from <commit>, serving on http://<address>`.
+// `atelier-server --config <file>`: serves the Desk's API on the shared
+// TypeScript model until interrupted (docs/architecture/server.md). It was
+// `atelier-desk` until 0.13.0, and reads a configuration written for that
+// unchanged. For each address it prints
+// `atelier-server: built from <commit>, serving on http://<address>`.
 import { VERSION } from "@atelier/core"
 import { ConfigProblem, loadConfig } from "./config.ts"
 import { type Forge, GitHubForge, forgeWrites } from "./forge.ts"
 import { Desk, keepFetching, serveDesk } from "./server.ts"
 import { keepPolling } from "./threads.ts"
 
-declare const ATELIER_DESK_BUILT_FROM: string | undefined
+declare const ATELIER_SERVER_BUILT_FROM: string | undefined
 
 /** The commit this service was built from: fixed at build time, else this source checkout's HEAD. */
 function builtFrom(): string {
-  if (typeof ATELIER_DESK_BUILT_FROM === "string") return ATELIER_DESK_BUILT_FROM
+  if (typeof ATELIER_SERVER_BUILT_FROM === "string") return ATELIER_SERVER_BUILT_FROM
   const r = Bun.spawnSync(["git", "-C", import.meta.dir, "rev-parse", "HEAD"], { stdout: "pipe", stderr: "ignore" })
   return r.exitCode === 0 ? r.stdout.toString().trim() : "unknown"
 }
 
 const args = process.argv.slice(2)
 if (args.length === 1 && (args[0] === "--version" || args[0] === "-V")) {
-  console.log(`atelier-desk ${VERSION}`)
+  console.log(`atelier-server ${VERSION}`)
   process.exit(0)
 }
 if (args.length !== 2 || args[0] !== "--config") {
-  console.error("usage: atelier-desk --config <file> | --version")
+  console.error("usage: atelier-server --config <file> | --version")
   process.exit(2)
 }
 let config
 try {
   config = loadConfig(args[1]!)
 } catch (e) {
-  console.error(`atelier-desk: ${e instanceof ConfigProblem ? e.message : e instanceof Error ? e.message : String(e)}`)
+  console.error(`atelier-server: ${e instanceof ConfigProblem ? e.message : e instanceof Error ? e.message : String(e)}`)
   process.exit(1)
 }
 const gh = new GitHubForge(config.gh)
@@ -42,13 +43,13 @@ const servers = config.listen.map((at) => {
   try {
     return serveDesk(desk, at)
   } catch (e) {
-    console.error(`atelier-desk: cannot listen on ${at.hostname}:${at.port}: ${e instanceof Error ? e.message : String(e)}`)
+    console.error(`atelier-server: cannot listen on ${at.hostname}:${at.port}: ${e instanceof Error ? e.message : String(e)}`)
     process.exit(1)
   }
 })
 for (const s of servers) {
   const host = s.hostname?.includes(":") ? `[${s.hostname}]` : s.hostname
-  console.error(`atelier-desk: built from ${desk.options.builtFrom}, serving on http://${host}:${s.port}`)
+  console.error(`atelier-server: built from ${desk.options.builtFrom}, serving on http://${host}:${s.port}`)
 }
 const stopFetching = keepFetching(desk)
 const stopPolling = keepPolling(desk.threads)

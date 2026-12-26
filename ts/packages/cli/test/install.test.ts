@@ -1,5 +1,5 @@
 // The install command, as a person runs it: `bun scripts/install.ts --prefix
-// <dir>` builds `atelier` and `atelier-desk` from this checkout into a
+// <dir>` builds `atelier` and `atelier-server` from this checkout into a
 // temporary prefix outside the source tree. The installed `atelier` then runs
 // `setup`, `status` and `check` in a disposable repository, from a directory
 // outside the tree, with a PATH where that prefix alone provides `atelier`, so
@@ -43,12 +43,12 @@ const sh = (command: string[], cwd = f.dir) => {
 
 test("the install command puts both executables, and nothing else, in the prefix's bin", () => {
   expect(Bun.spawnSync(["ls", "-A", prefix], { stdout: "pipe" }).stdout.toString().trim().split("\n")).toEqual(["bin"])
-  expect(Bun.spawnSync(["ls", "-A", join(prefix, "bin")], { stdout: "pipe" }).stdout.toString().trim().split("\n")).toEqual(["atelier", "atelier-desk"])
-  for (const name of ["atelier", "atelier-desk"]) expect(statSync(join(prefix, "bin", name)).mode & 0o111).toBe(0o111)
+  expect(Bun.spawnSync(["ls", "-A", join(prefix, "bin")], { stdout: "pipe" }).stdout.toString().trim().split("\n")).toEqual(["atelier", "atelier-server"])
+  for (const name of ["atelier", "atelier-server"]) expect(statSync(join(prefix, "bin", name)).mode & 0o111).toBe(0o111)
   expect(sh(["sh", "-c", "command -v atelier"]).out.trim()).toBe(join(prefix, "bin", "atelier"))
   expect(sh(["atelier", "--version"]).out.trim()).toBe(`atelier ${VERSION}`)
   expect(sh(["atelier", "-V"]).out.trim()).toBe(`atelier ${VERSION}`)
-  expect(sh(["atelier-desk", "--version"]).out.trim()).toBe(`atelier-desk ${VERSION}`)
+  expect(sh(["atelier-server", "--version"]).out.trim()).toBe(`atelier-server ${VERSION}`)
   // Without a prefix it installs nothing.
   const bare = Bun.spawnSync([process.execPath, join(ts, "scripts/install.ts")], { cwd: ts, stdout: "pipe", stderr: "pipe" })
   expect([bare.exitCode, bare.stderr.toString()]).toEqual([2, expect.stringContaining("--prefix")])

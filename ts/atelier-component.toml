@@ -25,7 +25,7 @@ watch = [
 
 [review]
 guidance = """
-It replaces the installed atelier and atelier-desk at cutover (atelier-k2if), and every record \
+It replaces the installed atelier and atelier-desk (now atelier-server) at cutover (atelier-k2if), and every record \
 write and merge will then go through it. Weigh a guard that passes what it should refuse, a record \
 read or written wrong, and a refusal that names the wrong resolver over wording. Records are written \
 only by @atelier/core; clients read its values and never interpret records themselves. A change \

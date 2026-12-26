@@ -1,11 +1,11 @@
-// Builds `atelier` and `atelier-desk` from this checkout and copies them into
+// Builds `atelier` and `atelier-server` from this checkout and copies them into
 // `<prefix>/bin`, the one directory the caller names:
 //
 //   bun scripts/install.ts --prefix <dir>      (from ts/)
 //
 // It installs the locked dependencies, runs `bun run build` (which writes
 // ts/dist/), and replaces each executable in one rename, so a running
-// `atelier-desk` keeps the file it started from. It changes nothing outside
+// `atelier-server` keeps the file it started from. It changes nothing outside
 // ts/node_modules, ts/dist and `<prefix>/bin`: no global installation, no
 // PATH, no service. Each executable carries the commit it was built from
 // only where the build fixes one (the Desk's), so install from a clean
@@ -14,7 +14,7 @@ import { chmodSync, copyFileSync, mkdirSync, renameSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 
-export const EXECUTABLES = ["atelier", "atelier-desk"] as const
+export const EXECUTABLES = ["atelier", "atelier-server"] as const
 
 const ts = join(import.meta.dir, "..")
 

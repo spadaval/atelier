@@ -2,7 +2,8 @@
 
 The replacement for the Rust tracker (mission atelier-lbf7) is built here as
 two executables with the names the hooks, the Desk's service and the clients
-call, `atelier` and `atelier-desk` (atelier-43ls). Hosts keep the installed
+call, `atelier` and `atelier-server` (atelier-43ls; the second was
+`atelier-desk` until 0.13.0). Hosts keep the installed
 Rust tool until the cutover; install this one into a directory of your own
 choosing (see [Build, install and release](#build-install-and-release)). It reads Atelier's v3 records from Git and
 tells a thread what it holds and what to do next, from one typed model that
@@ -50,13 +51,13 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   and trusted accepted-base project loader (`src/eval.ts`,
   `src/eval-loader.ts`, `src/eval-js.ts`; atelier-8kyf). See
   [Project workflows and `atelier eval`](#project-workflows-and-atelier-eval).
-- `packages/server` (`@atelier/server`): `atelier-desk`, the Desk's HTTP
+- `packages/server` (`@atelier/server`): `atelier-server`, the Desk's HTTP
   service on the shared model (atelier-9gat). It serves the Rust
   `atelier-desk`'s reading routes in the shapes of `ts/packages/server/src/api/`. See
   [The Desk service](#the-desk-service).
 - `service/`: the service's systemd unit, its installer, and the mail and
   `t3` helpers it installs (see [Running it as a
-  service](../docs/architecture/desk.md#running-it-as-a-service)).
+  service](../docs/architecture/server.md#running-it-as-a-service)).
 - `examples/`: six supported, editable `@atelier/workflows` projects
   (Atelier, Kiln, Journal, Construction, Localization, Film), a shared
   engineering module, a multi-step `--file` script, and an isolated-repo CLI
@@ -84,7 +85,7 @@ From `ts/`:
 bun install --frozen-lockfile
 bun run typecheck
 bun test                 # set ATELIER_BASELINE=<a Rust atelier> to compare with it live (parity/README.md)
-bun run build            # dist/atelier and dist/atelier-desk, standalone executables
+bun run build            # dist/atelier and dist/atelier-server, standalone executables
 bun packages/cli/src/main.ts status --repo ..
 ```
 
@@ -466,19 +467,19 @@ x64 was available, with ARM64 and macOS runtime verification still absent.
 ## Build, install and release
 
 `bun run build` runs `scripts/build.ts`, which compiles `atelier` (from
-`packages/cli/src/main.ts`) and `atelier-desk` (from
+`packages/cli/src/main.ts`) and `atelier-server` (from
 `packages/server/src/main.ts`) with `bun build --compile` into `dist/`.
-`atelier-desk` has the commit it is built from fixed in it. `bun
-scripts/build.ts atelier-desk --target bun-linux-arm64 --outdir <dir>` builds
+`atelier-server` has the commit it is built from fixed in it. `bun
+scripts/build.ts atelier-server --target bun-linux-arm64 --outdir <dir>` builds
 one executable for another platform. Both print the version in
 `ts/package.json`, the one place it is kept: `atelier --version` (or `-V`)
-prints `atelier <version>`, and `atelier-desk --version` prints
-`atelier-desk <version>`.
+prints `atelier <version>`, and `atelier-server --version` prints
+`atelier-server <version>`.
 
 To install both from a checkout, from `ts/`:
 
 ```sh
-bun scripts/install.ts --prefix <dir>   # installs <dir>/bin/atelier and <dir>/bin/atelier-desk
+bun scripts/install.ts --prefix <dir>   # installs <dir>/bin/atelier and <dir>/bin/atelier-server
 ```
 
 It installs the locked dependencies, builds, and replaces each executable in
@@ -489,8 +490,7 @@ installs into a temporary prefix outside the source tree and runs the
 installed `atelier`'s `setup`, `status` and `check`, a commit, a refused
 commit, a branch push and a refused push of the base in a disposable
 repository, with a PATH where that prefix alone provides `atelier`.
-`ts/service/install.sh` builds and installs the Desk's service from this
-build.
+`ts/service/install.sh` builds and installs the service from this build.
 
 `.github/workflows/v-release.yml` releases a tag `v<version>`. It builds
 both executables for `linux-x64`, `linux-arm64`, `darwin-arm64` and
@@ -1767,7 +1767,7 @@ round, and for each path or component an item to inspect and one to compare.
 
 ## The Desk service
 
-`atelier-desk` serves data to the Desk app and the T3 Code fork from
+`atelier-server` serves data to the Desk app and the T3 Code fork from
 `@atelier/core`. `ts/service/install.sh` installs it as the host's service
 (atelier-43ls); hosts that have not run it since keep the Rust
 `atelier-desk`. It serves every `GET` route of
@@ -1777,17 +1777,19 @@ joined to them, and starts planning sessions (`POST /api/sessions`).
 `POST /api/action` stops a mission and records an answer (below), and
 publishes both to the forge.
 
-Build it and run it with the Rust service's configuration file:
+[atelier-server](../docs/architecture/server.md) says how to configure it, run
+it as a service, and move a host from `atelier-desk`. To build and run it by
+hand:
 
 ```sh
-bun scripts/build.ts atelier-desk     # writes dist/atelier-desk
-dist/atelier-desk --config ~/.config/atelier-desk/config.toml
-# atelier-desk: built from <commit>, serving on http://127.0.0.1:3780
+bun scripts/build.ts atelier-server     # writes dist/atelier-server
+dist/atelier-server --config ~/.config/atelier-server/config.toml
+# atelier-server: built from <commit>, serving on http://127.0.0.1:3780
 ```
 
 `bun packages/server/src/main.ts --config <file>` runs it from source. While
-the Rust service runs, give this one a copy of the file with another
-`listen` address. It serves until SIGINT or SIGTERM.
+another one runs, give this one a copy of the file with another `listen`
+address and `state`. It serves until SIGINT or SIGTERM.
 
 It reads every key the Rust service reads, as it does. Of `state` it uses
 `news.json`, which it shares the Rust service's format for, and
@@ -1918,7 +1920,7 @@ own output run as a process, is checked for the token. `bun test/controls.ts`, f
 `packages/server`, removes each guard in turn and fails unless a test fails
 without it; CI's `ts` job runs both. CI's `extension` job runs the T3
 extension's tests against this service alone, built from the same commit
-(`ts/dist/atelier-desk`); CI builds no Rust.
+(`ts/dist/atelier-server`); CI builds no Rust.
 
 ## Project workflows and `atelier eval`
 

@@ -185,7 +185,7 @@ lead):
 ## Where the TypeScript service differs
 
 The Desk is served by the TypeScript service, `ts/packages/server`, built as
-`atelier-desk` (atelier-dmqp). Its answers differ from the Rust service's
+`atelier-server` (atelier-dmqp). Its answers differ from the Rust service's
 in these ways a client can see, each on purpose:
 
 - **Times end in `Z`**, not `+00:00`. Both are RFC 3339 times in UTC, the
@@ -247,7 +247,7 @@ purpose, and no agent, check or merge depends on the Desk.
 
 ## What it is built from
 
-A Bun service, `atelier-desk` (`ts/packages/server`), links the tracker's core
+A Bun service, `atelier-server` (`ts/packages/server`), links the tracker's core
 and serves the Desk's API, whose types it owns in `ts/packages/server/src/api/`. A web
 app at `desk/` is the interface. One service per host carries both, reached
 over the tailnet.

@@ -1,9 +1,12 @@
 // The Desk's configuration: the Rust service's file loads, and a key or a
 // value that would widen what the Desk answers to is refused.
 import { describe, expect, test } from "bun:test"
-import { ConfigProblem, parseConfig } from "../src/config.ts"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
+import { join } from "node:path"
+import { ConfigProblem, loadConfig, parseConfig } from "../src/config.ts"
 
-const parse = (raw: Record<string, unknown>) => parseConfig({ caller: "human", repos: ["/r/one"], ...raw }, "/home/me/.config/atelier-desk/config.toml")
+const parse = (raw: Record<string, unknown>) => parseConfig({ caller: "human", repos: ["/r/one"], ...raw }, "/home/me/.config/atelier-server/config.toml")
 
 describe("configuration", () => {
   test("a Rust configuration loads with its defaults, [t3] and [notify] included", () => {
@@ -13,6 +16,71 @@ describe("configuration", () => {
     expect(c.hosts).toEqual(["localhost", "127.0.0.1", "[::1]"])
     expect(c.t3?.url).toBe("http://127.0.0.1:3773")
     expect(c.roots[0]).not.toStartWith("~")
+  })
+
+  test("state is under ~/.cache/atelier-server unless the file names another directory", () => {
+    expect(parse({}).state).toBe(join(homedir(), ".cache/atelier-server"))
+    expect(parse({ state: "~/.cache/atelier-desk" }).state).toBe(join(homedir(), ".cache/atelier-desk"))
+  })
+
+  test("a file written for atelier-desk, with every key it knew, loads unchanged", () => {
+    // Every key a 0.12.0 or an unreleased 0.13.0 atelier-desk read, with the paths its installer wrote.
+    const source = `caller = "ada"
+repos = ["~/projects/atelier"]
+roots = ["~/clones"]
+program_repos = [{ path = "/r/programs", branch = "main" }]
+fetch_seconds = 60
+state = "~/.cache/atelier-desk"
+url = "http://desk.example:3780"
+gh = "/usr/bin/gh"
+listen = ["127.0.0.1:3780", "192.0.2.10:3780"]
+hosts = ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"]
+app = "~/.local/share/atelier-desk/app"
+embed_origins = ["t3code://app"]
+read_origins = ["t3code://app"]
+library_sources = "library.json"
+library_origins = ["t3code://app"]
+private_notes_file = "/r/private.json"
+
+[notify]
+command = ["~/.local/share/atelier-desk/notify-mail", "personal"]
+
+[t3]
+command = "~/.local/share/atelier-desk/t3"
+url = "http://127.0.0.1:3773/mcp"
+session_message = "Plan {mission} in {repo}."
+`
+    const dir = mkdtempSync(join(tmpdir(), "atelier-config-"))
+    try {
+      const file = join(dir, "config.toml")
+      writeFileSync(file, source)
+      const home = (path: string) => join(homedir(), path)
+      expect(loadConfig(file)).toEqual({
+        caller: "ada",
+        repos: [home("projects/atelier")],
+        roots: [home("clones")],
+        programRepos: [{ dir: "/r/programs", name: "programs", branch: "main" }],
+        fetchSeconds: 60,
+        state: home(".cache/atelier-desk"),
+        url: "http://desk.example:3780",
+        gh: "/usr/bin/gh",
+        listen: [
+          { hostname: "127.0.0.1", port: 3780 },
+          { hostname: "192.0.2.10", port: 3780 },
+        ],
+        hosts: ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"],
+        app: home(".local/share/atelier-desk/app"),
+        embedOrigins: ["t3code://app"],
+        readOrigins: ["t3code://app"],
+        librarySources: join(dir, "library.json"),
+        libraryOrigins: ["t3code://app"],
+        privateNotesFile: "/r/private.json",
+        notify: { command: [home(".local/share/atelier-desk/notify-mail"), "personal"] },
+        t3: { command: home(".local/share/atelier-desk/t3"), url: "http://127.0.0.1:3773/mcp", sessionMessage: "Plan {mission} in {repo}." },
+      })
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test("an unknown key is refused, at the top and in a table", () => {
@@ -42,7 +110,7 @@ describe("configuration", () => {
 test("program sources are explicit, distinct and independent of public repository discovery", () => {
   const c = parse({ repos: [], program_repos: [{ path: "one" }, { path: "/r/two", branch: "stable/main" }] })
   expect(c.programRepos).toEqual([
-    { dir: "/home/me/.config/atelier-desk/one", name: "one", branch: null },
+    { dir: "/home/me/.config/atelier-server/one", name: "one", branch: null },
     { dir: "/r/two", name: "two", branch: "stable/main" },
   ])
   expect(c.repos).toEqual([])

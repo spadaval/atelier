@@ -62,5 +62,5 @@ export function projectOf(projects: readonly T3Project[], dir: string): T3Projec
 let next = 0
 /** A key for one launch, so that the client's one retry after a refused token replays it and starts no second thread. */
 function requestId(): string {
-  return `atelier-desk-${process.pid}-${process.hrtime.bigint()}-${next++}`
+  return `atelier-server-${process.pid}-${process.hrtime.bigint()}-${next++}`
 }

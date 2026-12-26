@@ -7,6 +7,9 @@
   removed, and the decisions that govern it. It replaced the ADRs.
 - The Desk, the human's tool: its [product intent](product/desk.md) and
   [its API](architecture/desk.md).
+- [atelier-server](architecture/server.md): the server behind the Desk and T3
+  Code's frontend, its configuration, running it as a service, and moving a
+  host from `atelier-desk`.
 - [Agent Factory](../skills/agent-factory/SKILL.md): how agents decide, by
   role. Its one copy is `skills/agent-factory`, and agents load the installed
   skill. Its beliefs and authoring rules live in

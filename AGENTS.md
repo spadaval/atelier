@@ -113,7 +113,8 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   was tried and removed, and the decisions that govern it: `docs/design.md`,
   the one design record.
 - The Desk, the human's web tool: `docs/product/desk.md` and
-  `docs/architecture/desk.md`.
+  `docs/architecture/desk.md`. The server behind it and T3 Code's frontend,
+  `atelier-server`: `docs/architecture/server.md`.
 - T3 Code integration lives in the spadaval/t3code fork under apps/web/src/atelier/.
 - Agent Factory's constitution and authoring rules:
   `docs/product/agent-factory.md`; its evals: `evals/agent-factory`.
@@ -132,11 +133,12 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 - The Desk's app: `desk/` (`pnpm test`, `pnpm e2e`; see `desk/README.md`).
   Its server is `ts/packages/server`, whose `src/api/` holds the response
   types the app reads; its unit, installer and helpers are in `ts/service/`.
+  Its executable and unit are `atelier-server`, `atelier-desk` before 0.13.0.
   Nothing in `ts/` may import from `desk/`.
 - The tool itself (mission atelier-lbf7): `ts/`, with `bun install
   --frozen-lockfile`, `bun run typecheck`, `bun test` and `bun run build`
   there. The build writes `ts/dist/atelier` and
-  `ts/dist/atelier-desk`; see `ts/README.md`. CI's `ts` job runs them, and
+  `ts/dist/atelier-server`; see `ts/README.md`. CI's `ts` job runs them, and
   `.github/workflows/v-release.yml` builds both for Linux and macOS on a
   pull request that changes `ts/`, publishing only on a `v*` tag.
 - Locally, run the typecheck and the test files that cover your change

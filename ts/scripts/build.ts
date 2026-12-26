@@ -1,11 +1,11 @@
 // Builds Atelier's standalone executables with `bun build --compile`:
 //
-//   bun scripts/build.ts [atelier] [atelier-desk] [--target bun-<os>-<arch>] [--outdir <dir>]
+//   bun scripts/build.ts [atelier] [atelier-server] [--target bun-<os>-<arch>] [--outdir <dir>]
 //
 // With no name it builds both; with no target, for this machine; with no
 // directory, into ts/dist. `bun run build`, the install command
 // (scripts/install.ts) and the release workflow (.github/workflows/v-release.yml)
-// all build through this file. `atelier-desk` has the commit it is built from
+// all build through this file. `atelier-server` has the commit it is built from
 // fixed in it, as the Rust service's build.rs does; changes not committed
 // are not marked, so build from a clean checkout.
 import { join, resolve } from "node:path"
@@ -16,7 +16,7 @@ const ts = join(import.meta.dir, "..")
 /** Each executable and its entry point. */
 export const ENTRIES = {
   atelier: join(ts, "packages/cli/src/main.ts"),
-  "atelier-desk": join(ts, "packages/server/src/main.ts"),
+  "atelier-server": join(ts, "packages/server/src/main.ts"),
 } as const
 
 type Name = keyof typeof ENTRIES
@@ -43,7 +43,7 @@ if (import.meta.main) {
       "--no-compile-autoload-dotenv",
       "--no-compile-autoload-bunfig",
       ...(values.target ? [`--target=${values.target}`] : []),
-      ...(name === "atelier-desk" ? [`--define=ATELIER_DESK_BUILT_FROM=${JSON.stringify(builtFrom())}`] : []),
+      ...(name === "atelier-server" ? [`--define=ATELIER_SERVER_BUILT_FROM=${JSON.stringify(builtFrom())}`] : []),
       ENTRIES[name],
       "--outfile",
       join(outdir, name),
