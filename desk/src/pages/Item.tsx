@@ -1,7 +1,7 @@
 import { CircleCheck, Square } from "lucide-react";
 import { Link, useParams } from "react-router";
-import type { ItemPage } from "../api/ItemPage";
-import type { MissionPage } from "../api/MissionPage";
+import type { ItemPage } from "@atelier/api/ItemPage";
+import type { MissionPage } from "@atelier/api/MissionPage";
 import { AnswerControl } from "../components/Actions";
 import { AgentsCard, Identity } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";

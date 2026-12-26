@@ -1,4 +1,4 @@
-// The response types in desk/src/api/ are the contract between this service
+// The response types in ts/packages/server/src/api/ are the contract between this service
 // and its clients, the Desk app and the T3 Code fork. The service is
 // typed against them, but a type check of the code cannot see a value that
 // reaches JSON through a cast, a spread or `any`. This test reads every route
@@ -29,7 +29,7 @@ process.env.GIT_CONFIG_KEY_0 = "url./nonexistent/github/.insteadOf"
 process.env.GIT_CONFIG_VALUE_0 = "https://github.com/"
 
 const TS = resolve(import.meta.dir, "../../..")
-const API = resolve(TS, "packages/desk/src/api.ts")
+const API = resolve(TS, "packages/server/src/api.ts")
 
 const scratch: string[] = []
 const fixtures: Fixture[] = []
@@ -144,7 +144,7 @@ function typecheck(answers: { path: string; type: string; body: unknown }[]): st
   return (run.stdout.toString() + run.stderr.toString()).trim()
 }
 
-describe("the service's answers and desk/src/api/", () => {
+describe("the service's answers and ts/packages/server/src/api/", () => {
   const privateTest = process.platform === "linux" ? test : test.skip
   privateTest("private requests and live literals match the independent client contract", async () => {
     const f = new PrivateNotesFixture()

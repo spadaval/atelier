@@ -130,6 +130,9 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `ts/`, into `<dir>/bin` alone. It accepts those commands or refuses them
   naming the replacement (`ts/README.md`, "The Rust tool's command forms").
 - The Desk's app: `desk/` (`pnpm test`, `pnpm e2e`; see `desk/README.md`).
+  Its server is `ts/packages/server`, whose `src/api/` holds the response
+  types the app reads; its unit, installer and helpers are in `ts/service/`.
+  Nothing in `ts/` may import from `desk/`.
 - The tool itself (mission atelier-lbf7): `ts/`, with `bun install
   --frozen-lockfile`, `bun run typecheck`, `bun test` and `bun run build`
   there. The build writes `ts/dist/atelier` and

@@ -1,7 +1,7 @@
 // What the Desk writes to the forge (atelier-femt): the push of a record
 // change an action committed in the Desk's own clone, and the close of a
 // stopped plan's pull request. The Desk defines the interface it calls
-// (`ForgeWrites`, re-exported by `@atelier/desk`'s forge.ts); this is its
+// (`ForgeWrites`, re-exported by `@atelier/server`'s forge.ts); this is its
 // implementation on delivery's forge adapter, so the Desk and `merge` reach
 // the forge the same way: Git for refs, core's `Forge` for pull requests.
 //

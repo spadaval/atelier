@@ -1,8 +1,8 @@
-import type { ActionRequest } from "../api/ActionRequest";
-import type { ActionResponse } from "../api/ActionResponse";
-import type { ApiError } from "../api/ApiError";
-import type { SessionRequest } from "../api/SessionRequest";
-import type { SessionResponse } from "../api/SessionResponse";
+import type { ActionRequest } from "@atelier/api/ActionRequest";
+import type { ActionResponse } from "@atelier/api/ActionResponse";
+import type { ApiError } from "@atelier/api/ApiError";
+import type { SessionRequest } from "@atelier/api/SessionRequest";
+import type { SessionResponse } from "@atelier/api/SessionResponse";
 
 /** What `POST /api/action` takes: a stop or an answer. */
 export type DeskAction = ActionRequest;

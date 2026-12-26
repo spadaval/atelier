@@ -1,7 +1,7 @@
 import { CircleCheck, MessageSquareWarning, RotateCcw } from "lucide-react";
-import type { FindingRow } from "../api/FindingRow";
-import type { PlanStanding } from "../api/PlanStanding";
-import type { Review } from "../api/Review";
+import type { FindingRow } from "@atelier/api/FindingRow";
+import type { PlanStanding } from "@atelier/api/PlanStanding";
+import type { Review } from "@atelier/api/Review";
 import { findingFates, type Fate } from "../lib/findings";
 import { otherRequirements, standingCounts, standingWords } from "../lib/plan";
 import { dateTime, plural, recommendationWords, shortCommit, verdictWords } from "../lib/words";

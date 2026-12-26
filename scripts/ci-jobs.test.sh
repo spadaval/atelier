@@ -62,9 +62,12 @@ expect false false false script scripts/x.sh
 expect false false true skill skills/agent-factory/SKILL.md skills/agent-factory/evals.json
 expect false true true markdown-and-code README.md ts/packages/cli/src/main.ts
 expect true false false desk-app desk/src/pages/Mission.tsx desk/package.json
-expect true false true desk-api-types desk/src/api/MissionPage.ts
+expect true true true server-api-types ts/packages/server/src/api/MissionPage.ts
 expect true false false desk-readme desk/README.md
 expect true false false desk-fixtures desk/e2e/fixtures.ts
+expect true false false desk-app-types desk/src/lib/words.ts desk/tsconfig.json
+expect false true true ts-server-api-index ts/packages/server/src/api.ts
+expect false true true ts-service ts/service/install.sh ts/service/atelier-desk.service
 expect true true true ts-and-desk ts/packages/cli/src/main.ts desk/src/App.tsx
 expect false true true ci-jobs-script scripts/ci-jobs.sh
 expect false false true ci-jobs-test scripts/ci-jobs.test.sh
@@ -72,7 +75,7 @@ expect false false false other-workflow .github/workflows/v-release.yml
 expect false true true ts-package-manifest ts/packages/cli/package.json
 expect false true true ts-manifest ts/package.json
 expect false true true ts-bun-version ts/.bun-version
-expect false true true ts-desk ts/packages/desk/src/server.ts
+expect false true true ts-server ts/packages/server/src/server.ts
 expect false true true ts-core ts/packages/core/src/view.ts
 expect false true true ts-lockfile ts/bun.lock
 expect false true true ts-cli ts/packages/cli/src/main.ts

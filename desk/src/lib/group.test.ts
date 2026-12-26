@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ItemRow } from "../api/ItemRow";
+import type { ItemRow } from "@atelier/api/ItemRow";
 import { groupByStatus, openByPriority, waitingOnYou } from "./group";
 
 function row(id: string, status: ItemRow["status"], more: Partial<ItemRow> = {}): ItemRow {

@@ -9,7 +9,7 @@
  * Desk write, act or leave its own routes.
  */
 import { useSyncExternalStore } from "react";
-import type { EmbedResponse } from "../api/EmbedResponse";
+import type { EmbedResponse } from "@atelier/api/EmbedResponse";
 import { EMBED_BASE, embedded } from "./embed";
 import { apply, merge, type HostTheme } from "./theme";
 

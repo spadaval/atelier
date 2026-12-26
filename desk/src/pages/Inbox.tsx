@@ -1,8 +1,8 @@
 import { GitMerge, GitPullRequestArrow, Target } from "lucide-react";
 import { Link } from "react-router";
-import type { InboxRepo } from "../api/InboxRepo";
-import type { InboxResponse } from "../api/InboxResponse";
-import type { NewsEvent } from "../api/NewsEvent";
+import type { InboxRepo } from "@atelier/api/InboxRepo";
+import type { InboxResponse } from "@atelier/api/InboxResponse";
+import type { NewsEvent } from "@atelier/api/NewsEvent";
 import { LiveThreadRow, T3Notice } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
 import { ItemLine } from "../components/ItemLine";

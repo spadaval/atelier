@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { LiveThread } from "../api/LiveThread";
+import type { LiveThread } from "@atelier/api/LiveThread";
 import { threadsFor } from "./threads";
 import { t3Note, threadStatus } from "./words";
 

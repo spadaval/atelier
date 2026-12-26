@@ -2,6 +2,9 @@ schema_version = 3
 name = "desk"
 description = "The Desk's web app, the human's view of every repository's work"
 lifecycle = "production"
+# It typechecks and builds against the server's response types, which live
+# with the server. scripts/ci-jobs.sh routes the desk job by the same path.
+watch = ["ts/packages/server/src/api/**"]
 
 [review]
 guidance = """

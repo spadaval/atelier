@@ -32,8 +32,8 @@ function sh(cwd: string, args: string[]): string {
 
 const g = (cwd: string, ...args: string[]) => sh(cwd, ["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args])
 
-/** What ts/ reads from outside it: the Desk's API types, which its Desk service owns, and the skill its build embeds. */
-const READ = ["ts", "desk/src/api", "skills/agent-factory"]
+/** What the checks read: ts/, and the skill its build embeds from outside it. Nothing in desk/. */
+const READ = ["ts", "skills/agent-factory"]
 
 /** A repository whose one commit holds this checkout's READ, as Git lists it, with `change` applied. */
 function copyOfTs(change: (dir: string) => void = () => {}): { git: Git; commit: string } {
@@ -92,8 +92,8 @@ describe("this repository's root merge checks", () => {
     expect(got).toEqual({ [LOCKFILE]: false, [TYPECHECK]: true })
   }, 120_000)
 
-  test("refuse a type error in the Desk's API types that ts/ reads", async () => {
-    const got = await outcomes((dir) => edit(dir, "desk/src/api/Agent.ts", (t) => t.replace(/export type Agent\b/, "export type Agent2")))
+  test("refuse a type error in the server's response types", async () => {
+    const got = await outcomes((dir) => edit(dir, "ts/packages/server/src/api/Agent.ts", (t) => t.replace(/export type Agent\b/, "export type Agent2")))
     expect(got).toEqual({ [LOCKFILE]: true, [TYPECHECK]: false })
   }, 120_000)
 

@@ -2,7 +2,7 @@
 # Installs or updates the Desk as a systemd user service on this host, from
 # the clean checkout this script is in:
 #
-#   desk/service/install.sh [--caller <name>] [--repo <dir>]... [--root <dir>]...
+#   ts/service/install.sh [--caller <name>] [--repo <dir>]... [--root <dir>]...
 #
 # It builds atelier-desk, the Bun executable from ts/ (bun run build's
 # ts/scripts/build.ts), and the app (pnpm build), copies
@@ -95,7 +95,7 @@ print(ip, me["DNSName"].rstrip("."), me["HostName"])')
   cat > "$config" <<EOF
 # The Desk's configuration on this host; docs/architecture/desk.md,
 # "Running the server", explains each key. Written by
-# desk/service/install.sh, which never overwrites it.
+# ts/service/install.sh, which never overwrites it.
 caller = "$caller"
 # Repositories, each served under its directory name.
 repos = [

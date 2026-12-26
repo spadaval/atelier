@@ -1,8 +1,8 @@
 import { Scale, Target } from "lucide-react";
 import { Link } from "react-router";
-import type { DisputedRepo } from "../api/DisputedRepo";
-import type { DisputedResponse } from "../api/DisputedResponse";
-import type { Side } from "../api/Side";
+import type { DisputedRepo } from "@atelier/api/DisputedRepo";
+import type { DisputedResponse } from "@atelier/api/DisputedResponse";
+import type { Side } from "@atelier/api/Side";
 import { Identity, ThreadTitle } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
 import { Empty, ErrorBanner, FetchedNote, Skeleton } from "../components/ui";

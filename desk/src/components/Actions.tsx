@@ -1,8 +1,8 @@
 import { CircleCheck, MessageSquareReply, MessagesSquare, OctagonX, TriangleAlert } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
-import type { ActionResponse } from "../api/ActionResponse";
-import type { MissionPage } from "../api/MissionPage";
-import type { SessionResponse } from "../api/SessionResponse";
+import type { ActionResponse } from "@atelier/api/ActionResponse";
+import type { MissionPage } from "@atelier/api/MissionPage";
+import type { SessionResponse } from "@atelier/api/SessionResponse";
 import { action, answerRequest, sessionRequest, startSession, stopRequest, succeeded, type Sent } from "../lib/actions";
 import { reloadAll } from "../lib/api";
 import { proposalWords } from "../lib/plan";

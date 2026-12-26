@@ -1,8 +1,8 @@
 import { Activity, Bot, FolderGit2, GitPullRequestArrow, Inbox, LayoutGrid, Menu, Moon, Scale, Sun } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router";
-import type { InboxResponse } from "../api/InboxResponse";
-import type { ReposResponse } from "../api/ReposResponse";
+import type { InboxResponse } from "@atelier/api/InboxResponse";
+import type { ReposResponse } from "@atelier/api/ReposResponse";
 import { api, to } from "../lib/api";
 import { embedded } from "../lib/embed";
 import { report, reportHeight, useConnected, useHostContext } from "../lib/host";

@@ -3,9 +3,9 @@
 import assert from "node:assert/strict"
 import * as fs from "node:fs"
 import { join } from "node:path"
-import type { LibraryResponse, PrivateNotesRequest, PrivateNotesSearchResponse } from "../../packages/desk/src/api.ts"
-import { parseConfig } from "../../packages/desk/src/config.ts"
-import { Desk, serveDesk } from "../../packages/desk/src/server.ts"
+import type { LibraryResponse, PrivateNotesRequest, PrivateNotesSearchResponse } from "../../packages/server/src/api.ts"
+import { parseConfig } from "../../packages/server/src/config.ts"
+import { Desk, serveDesk } from "../../packages/server/src/server.ts"
 import { PrivateNotesFixture } from "./fixture.ts"
 
 export async function privateDeskTrial() {

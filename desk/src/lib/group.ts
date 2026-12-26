@@ -1,6 +1,6 @@
-import type { ItemRow } from "../api/ItemRow";
-import type { Priority } from "../api/Priority";
-import type { Status } from "../api/Status";
+import type { ItemRow } from "@atelier/api/ItemRow";
+import type { Priority } from "@atelier/api/Priority";
+import type { Status } from "@atelier/api/Status";
 import { LIFECYCLE } from "./words";
 
 export type StatusGroup = { status: Status; items: ItemRow[] };

@@ -58,7 +58,7 @@ What was rehearsed, and what was not, is at the end of this page.
      worktree add` exit 1 with `exec: atelier: not found`. Keep one of the
      two tools on PATH at every moment.
 
-4. The Desk: `desk/service/install.sh` builds the Bun `atelier-desk` and the
+4. The Desk: `ts/service/install.sh` builds the Bun `atelier-desk` and the
    app from the clean checkout it is in, installs them under
    `~/.local/share/atelier-desk/`, writes the systemd user unit and
    restarts the service. It keeps an existing
@@ -215,7 +215,7 @@ Not tested:
   pull request; `darwin-x64` is cross-compiled and checked as a Mach-O file,
   never run.
 - The release's publish job, which runs only on a tag.
-- `desk/service/install.sh` on a real host, and the systemd unit: it
+- `ts/service/install.sh` on a real host, and the systemd unit: it
   restarts the host's service, which no rehearsal may touch.
 - A real forge: every merge went through the controlled `gh`.
 - T3 Code itself. Its desktop integration is tested in the T3 Code fork.

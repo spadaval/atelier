@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router";
-import type { LiveThread } from "../api/LiveThread";
-import type { ThreadsResponse } from "../api/ThreadsResponse";
+import type { LiveThread } from "@atelier/api/LiveThread";
+import type { ThreadsResponse } from "@atelier/api/ThreadsResponse";
 import { LiveThreadRow, T3Notice } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
 import { Empty, ErrorBanner, Skeleton } from "../components/ui";

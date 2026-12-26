@@ -3,7 +3,7 @@
 `POST /api/private-notes` searches the saved Markdown of one approved Linux
 checkout, including ignored and untracked drafts. It never registers that
 checkout in Desk or Library. Without `private_notes_file`, it grants nothing.
-The [client types](../../desk/src/api/PrivateNotes.ts) and
+The [client types](../../ts/packages/server/src/api/PrivateNotes.ts) and
 [approved contract](../../.atelier/missions/atelier-23pi/decisions.md) define
 the interface. There is no UI or client integration in this change.
 
@@ -13,7 +13,7 @@ From `ts/`, run these commands sequentially:
 
 ```sh
 bun examples/private-notes/desk.ts
-bun test packages/desk/test/private-notes.test.ts
+bun test packages/server/test/private-notes.test.ts
 bun examples/private-notes/run.ts
 ```
 

@@ -2,9 +2,9 @@
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
-import type { LibraryRequest, LibraryResponse, LibraryScanResponse, LibraryDocumentResponse } from "../../packages/desk/src/api.ts"
-import { parseConfig } from "../../packages/desk/src/config.ts"
-import { Desk, serveDesk } from "../../packages/desk/src/server.ts"
+import type { LibraryRequest, LibraryResponse, LibraryScanResponse, LibraryDocumentResponse } from "../../packages/server/src/api.ts"
+import { parseConfig } from "../../packages/server/src/config.ts"
+import { Desk, serveDesk } from "../../packages/server/src/server.ts"
 import { LinkFixture } from "../project-links/fixture.ts"
 
 const decision = "atelier://kite/docs/Power%20plan.md"

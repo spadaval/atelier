@@ -17,6 +17,10 @@ switches by putting the new executables ahead of the Rust ones on PATH.
 intended behaviour difference, among them who may set or drop work, and project extensions a clone must trust. No tag
 exists yet.
 
+The Desk's installer moved from `desk/service/install.sh` to
+`ts/service/install.sh`, with the unit and the helpers it installs. Where it
+installs them is unchanged.
+
 Nothing waits for a person to approve it any more (atelier-6bt0). A plan
 merges once two agents have reviewed it and its planner has answered them.
 `atelier authorize`, the Desk's go-ahead form and the rules only the human
@@ -24,7 +28,7 @@ could pass are gone. Plans that hold an `## Authorization` section still
 read. The guidance now says to act, make the change easy to revert, and ask
 first only before a step a revert cannot undo.
 
-`desk/service/install.sh` no longer writes a fixed list of repositories
+`ts/service/install.sh` no longer writes a fixed list of repositories
 into a new configuration (atelier-7am6). Name what the Desk serves with
 `--repo <dir>` and `--root <dir>`, each repeatable; a first install needs at
 least one of them beside `--caller`. An existing configuration is kept as it

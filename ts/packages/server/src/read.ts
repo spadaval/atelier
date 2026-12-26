@@ -3,7 +3,7 @@
 // Nothing here decides an item's status, holder, conditions or which copy of
 // a record counts: that is core's (`Work`, `Entry`, `PlanStanding`). This
 // module only shapes core's values into the responses the Desk app and the
-// T3 extension read (desk/src/api/), as the Rust service's read.rs did.
+// T3 extension read (ts/packages/server/src/api/), as the Rust service's read.rs did.
 import {
   type BranchCopy,
   type Entry,
@@ -129,7 +129,7 @@ export async function itemRow(r: Repo, e: Entry): Promise<Api.ItemRow> {
 
 /**
  * The fields this service adds to an item's row from core's entry
- * (desk/src/api/ItemRow.ts), so the clients read them instead of deriving them.
+ * (ts/packages/server/src/api/ItemRow.ts), so the clients read them instead of deriving them.
  */
 function served(r: Repo, e: Entry, facts: Facts | undefined): Pick<Api.ItemRow, "started" | "waits_on_human" | "ended" | "next" | "decisions" | "proposal"> {
   const proposedOn = e.proposed ? facts?.proposed?.on : undefined

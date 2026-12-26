@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { FindingRow } from "../api/FindingRow";
-import type { Review } from "../api/Review";
+import type { FindingRow } from "@atelier/api/FindingRow";
+import type { Review } from "@atelier/api/Review";
 import { findingFates, fixedInReview } from "./findings";
 
 function finding(name: string, more: Partial<FindingRow> = {}): FindingRow {

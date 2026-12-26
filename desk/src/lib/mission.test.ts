@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { HistoryEvent } from "../api/HistoryEvent";
-import type { ItemPage } from "../api/ItemPage";
-import type { ItemRow } from "../api/ItemRow";
+import type { HistoryEvent } from "@atelier/api/HistoryEvent";
+import type { ItemPage } from "@atelier/api/ItemPage";
+import type { ItemRow } from "@atelier/api/ItemRow";
 import { cannotStartUntil, logEntries, span, stage, stageAt } from "./mission";
 
 const row = (id: string, status: ItemRow["status"], needs_human = false, more: Partial<ItemRow> = {}) =>

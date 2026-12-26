@@ -6,15 +6,15 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import type { Agent } from "../api/Agent";
-import type { ItemPage } from "../api/ItemPage";
-import type { ItemRow } from "../api/ItemRow";
-import type { ChecksResponse } from "../api/ChecksResponse";
-import type { HistoryEvent } from "../api/HistoryEvent";
-import type { HistoryResponse } from "../api/HistoryResponse";
-import type { MissionPage } from "../api/MissionPage";
-import type { ReposResponse } from "../api/ReposResponse";
-import type { ThreadInfo } from "../api/ThreadInfo";
+import type { Agent } from "@atelier/api/Agent";
+import type { ItemPage } from "@atelier/api/ItemPage";
+import type { ItemRow } from "@atelier/api/ItemRow";
+import type { ChecksResponse } from "@atelier/api/ChecksResponse";
+import type { HistoryEvent } from "@atelier/api/HistoryEvent";
+import type { HistoryResponse } from "@atelier/api/HistoryResponse";
+import type { MissionPage } from "@atelier/api/MissionPage";
+import type { ReposResponse } from "@atelier/api/ReposResponse";
+import type { ThreadInfo } from "@atelier/api/ThreadInfo";
 import { Crumbs } from "../components/Crumbs";
 import { since, sinceAgo as ago, who } from "../components/Glance";
 import { api, to, useAll, useData, useThreads } from "../lib/api";

@@ -20,7 +20,7 @@
 // source exactly once.
 // Guards run one at a time: each edits the shared source tree.
 //
-//   bun test/controls.ts        (from ts/packages/desk)
+//   bun test/controls.ts        (from ts/packages/server)
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"

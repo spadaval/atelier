@@ -91,7 +91,7 @@ Saved private Markdown has a separate opt-in local proof route:
 `private_notes_file`, takes an absolute path and permits a private-only
 Desk. It does not add roots to any listing, cache or Library operation.
 
-The service is `ts/packages/desk`, and its binary is `atelier-desk`, built
+The service is `ts/packages/server`, and its binary is `atelier-desk`, built
 with the tracker by `ts/scripts/build.ts` (the Rust crate
 `crates/atelier-desk` was its first implementation, and Git history keeps
 it).
@@ -177,9 +177,10 @@ configuration file's directory; that holds for `t3.command` and the program
 of `notify.command` too. When two repositories have the same name, the first
 is served and the second is listed with an error.
 
-The app's TypeScript types are in `desk/src/api/`, one file per type,
-written by hand. The Bun Desk service (`ts/packages/desk`) owns them since
-atelier-dmqp: it is typed against them, and its test
+The app's TypeScript types are in `ts/packages/server/src/api/`, one file per
+type, written by hand; the app imports them as `@atelier/api/<Type>`
+(`desk/tsconfig.json`). The Bun Desk service (`ts/packages/server`) owns them
+since atelier-dmqp: it is typed against them, and its test
 `test/contract.test.ts` reads every route the clients use and type-checks
 each JSON answer as a literal of its declared type, so a field missing, of
 the wrong type or not declared fails it. Until then `ts-rs` generated them
@@ -191,7 +192,7 @@ they declare, and atelier-zsqd removes it.
 The Desk runs as the systemd user service `atelier-desk`,
 reached over the tailnet at `http://<tailnet-host>:3780/`
 (item atelier-va99). It serves the repositories its configuration names in
-`repos` and `roots`. Everything it needs is in `desk/service/`:
+`repos` and `roots`. Everything it needs is in `ts/service/`:
 
 | File in the repository | Installed as | What it is |
 | --- | --- | --- |
@@ -243,7 +244,7 @@ the new version with no step of ours. `~/.local/share/atelier-desk/t3
 Once, from a clean checkout of the branch to install:
 
 ```console
-$ desk/service/install.sh --caller ada --repo ~/projects/atelier --root <directory>
+$ ts/service/install.sh --caller ada --repo ~/projects/atelier --root <directory>
 ```
 
 The new configuration serves only what the command names. `--repo <dir>`
@@ -261,7 +262,8 @@ loopback with the commit it was built from. It refuses a checkout with
 changes not committed, since the commit it reports would not mark them.
 Since atelier-43ls it installs the TypeScript service below in place of the
 Rust one. To go back, run `install.sh` from a checkout of a commit before
-that change, such as 694df136d, which builds the Rust server.
+that change, such as 694df136d, where the script is
+`desk/service/install.sh` and builds the Rust server.
 
 ### Update
 
@@ -269,7 +271,7 @@ From a clean checkout of `master` after a merge, such as the one with
 `master` out:
 
 ```console
-$ desk/service/install.sh
+$ ts/service/install.sh
 ```
 
 `install.sh` keeps the configuration, so it needs no argument here, and
@@ -297,10 +299,10 @@ to run them.
 
 ## The TypeScript service
 
-`atelier-desk` built from `ts/packages/desk` (atelier-9gat), `ts/dist/atelier-desk`, is the replacement
+`atelier-desk` built from `ts/packages/server` (atelier-9gat), `ts/dist/atelier-desk`, is the replacement
 for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
-in the same shapes, type-checked against `desk/src/api/`, reads T3 Code's
+in the same shapes, type-checked against `ts/packages/server/src/api/`, reads T3 Code's
 threads and the news as this server does, and starts planning sessions. It
 takes `POST /api/action`, a stop or an answer, as [On the TypeScript
 service](#on-the-typescript-service) describes.
@@ -600,7 +602,7 @@ access to the Desk separately.
 
 ## Routes
 
-All responses are JSON, typed for the app in `desk/src/api/`. Times are RFC 3339
+All responses are JSON, typed for the app in `ts/packages/server/src/api/`. Times are RFC 3339
 strings, and enums are their record names, such as `in_review`. A refused
 `Host` is `403`, an ID that does not validate or a document path that
 leaves the root is `400`, an unknown repository, record or route is `404`,
@@ -1133,7 +1135,7 @@ Then follow its measurement with
 `{"operation":"follow","address":"atelier://kite/docs/Power%20plan.md","expectedCommit":"<opened.commit>","href":"../measurements/Cell%20test.md#result"}`.
 The commit is a 40- or 64-digit lowercase object ID guard, never a requested
 revision. Callers cannot select a root, binding file, branch or revision.
-URL queries, including an empty `?`, are refused. The [client contracts](../../desk/src/api/Library.ts)
+URL queries, including an empty `?`, are refused. The [client contracts](../../ts/packages/server/src/api/Library.ts)
 define requests, documents, sources, scans and failures without importing
 server code.
 
@@ -1199,7 +1201,7 @@ Run the fictional real-server trial from `ts/`:
 
 ```sh
 bun examples/library/desk.ts
-bun test packages/desk/test/library.test.ts
+bun test packages/server/test/library.test.ts
 ```
 
 The trial creates two temporary projects and one external grant file,
@@ -1316,7 +1318,7 @@ The request is a stop of a proposed plan:
 
 A field the action does not take is refused. The caller is never in the
 request: the stop runs under the configured `caller`. The types are
-`ActionRequest` (`StopAction`) and `ActionResponse` in `desk/src/api/`.
+`ActionRequest` (`StopAction`) and `ActionResponse` in `ts/packages/server/src/api/`.
 
 The response is `200` with one of:
 
@@ -1354,7 +1356,7 @@ Access).
 
 #### On the TypeScript service
 
-The TypeScript `atelier-desk` (`ts/packages/desk/src/act.ts`, atelier-c63p and
+The TypeScript `atelier-desk` (`ts/packages/server/src/act.ts`, atelier-c63p and
 atelier-r56m) takes two actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
 `<state>/work-next/<repo>`, apart from the Rust service's `work/` so the two
 never share one, and publishes the commit through the forge's writes
@@ -1475,7 +1477,7 @@ What each writes:
 | `stop`, agreed mission | `drop` | `backlog/drop-<id>` | the same | leased push |
 | `answer` | `answerQuestion` | a started item's, `<id>`; otherwise `backlog/answer-<id>` | `item.md`: one entry under `## Decisions`, `needs-human` removed from `labels` | leased push |
 
-`ts/packages/desk/test/stop-forge.test.ts` runs the stop through `POST
+`ts/packages/server/test/stop-forge.test.ts` runs the stop through `POST
 /api/action` with these writes on a controlled `gh` transport over a local
 bare remote (`FakeGitHub`), from the request to the remote branch and the
 closed pull request, with the page `stopped` only once the action's own

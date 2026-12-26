@@ -1,12 +1,12 @@
-import type { FetchMark } from "../api/FetchMark";
-import type { MissionRow } from "../api/MissionRow";
-import type { MissionState } from "../api/MissionState";
-import type { MissionStatus } from "../api/MissionStatus";
-import type { Role } from "../api/Role";
-import type { T3State } from "../api/T3State";
-import type { Status } from "../api/Status";
-import type { StatusCount } from "../api/StatusCount";
-import type { Verdict } from "../api/Verdict";
+import type { FetchMark } from "@atelier/api/FetchMark";
+import type { MissionRow } from "@atelier/api/MissionRow";
+import type { MissionState } from "@atelier/api/MissionState";
+import type { MissionStatus } from "@atelier/api/MissionStatus";
+import type { Role } from "@atelier/api/Role";
+import type { T3State } from "@atelier/api/T3State";
+import type { Status } from "@atelier/api/Status";
+import type { StatusCount } from "@atelier/api/StatusCount";
+import type { Verdict } from "@atelier/api/Verdict";
 
 /** Every status, in the order of the lifecycle, as `atelier show` groups items. */
 export const LIFECYCLE: Status[] = ["open", "building", "in_review", "changes_requested", "approved", "done", "dropped"];

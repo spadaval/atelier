@@ -3,34 +3,34 @@
 // They are modelled on atelier-z4cr, with a review, a finished item, a
 // proposed plan, a stop under way and a dispute added so every part of a
 // page shows.
-import type { ActionRequest } from "../src/api/ActionRequest";
-import type { ActionResponse } from "../src/api/ActionResponse";
-import type { Agent } from "../src/api/Agent";
-import type { ChecksResponse } from "../src/api/ChecksResponse";
-import type { DisputedResponse } from "../src/api/DisputedResponse";
-import type { DocResponse } from "../src/api/DocResponse";
-import type { FetchMark } from "../src/api/FetchMark";
-import type { HistoryEvent } from "../src/api/HistoryEvent";
-import type { HistoryResponse } from "../src/api/HistoryResponse";
-import type { InboxResponse } from "../src/api/InboxResponse";
-import type { ItemPage } from "../src/api/ItemPage";
-import type { ItemRow } from "../src/api/ItemRow";
-import type { MissionPage } from "../src/api/MissionPage";
-import type { MissionRow } from "../src/api/MissionRow";
-import type { MissionsResponse } from "../src/api/MissionsResponse";
-import type { LiveThread } from "../src/api/LiveThread";
-import type { MotionResponse } from "../src/api/MotionResponse";
-import type { PlanStanding } from "../src/api/PlanStanding";
-import type { ProposedResponse } from "../src/api/ProposedResponse";
-import type { RecordName } from "../src/api/RecordName";
-import type { ReposResponse } from "../src/api/ReposResponse";
-import type { SessionRequest } from "../src/api/SessionRequest";
-import type { SessionResponse } from "../src/api/SessionResponse";
-import type { StatusCount } from "../src/api/StatusCount";
-import type { T3State } from "../src/api/T3State";
-import type { ThreadInfo } from "../src/api/ThreadInfo";
-import type { ThreadsResponse } from "../src/api/ThreadsResponse";
-import type { Tie } from "../src/api/Tie";
+import type { ActionRequest } from "@atelier/api/ActionRequest";
+import type { ActionResponse } from "@atelier/api/ActionResponse";
+import type { Agent } from "@atelier/api/Agent";
+import type { ChecksResponse } from "@atelier/api/ChecksResponse";
+import type { DisputedResponse } from "@atelier/api/DisputedResponse";
+import type { DocResponse } from "@atelier/api/DocResponse";
+import type { FetchMark } from "@atelier/api/FetchMark";
+import type { HistoryEvent } from "@atelier/api/HistoryEvent";
+import type { HistoryResponse } from "@atelier/api/HistoryResponse";
+import type { InboxResponse } from "@atelier/api/InboxResponse";
+import type { ItemPage } from "@atelier/api/ItemPage";
+import type { ItemRow } from "@atelier/api/ItemRow";
+import type { MissionPage } from "@atelier/api/MissionPage";
+import type { MissionRow } from "@atelier/api/MissionRow";
+import type { MissionsResponse } from "@atelier/api/MissionsResponse";
+import type { LiveThread } from "@atelier/api/LiveThread";
+import type { MotionResponse } from "@atelier/api/MotionResponse";
+import type { PlanStanding } from "@atelier/api/PlanStanding";
+import type { ProposedResponse } from "@atelier/api/ProposedResponse";
+import type { RecordName } from "@atelier/api/RecordName";
+import type { ReposResponse } from "@atelier/api/ReposResponse";
+import type { SessionRequest } from "@atelier/api/SessionRequest";
+import type { SessionResponse } from "@atelier/api/SessionResponse";
+import type { StatusCount } from "@atelier/api/StatusCount";
+import type { T3State } from "@atelier/api/T3State";
+import type { ThreadInfo } from "@atelier/api/ThreadInfo";
+import type { ThreadsResponse } from "@atelier/api/ThreadsResponse";
+import type { Tie } from "@atelier/api/Tie";
 
 const commit = "2116defdde63afdadad2dddead0945cb50c21c42";
 /**

@@ -1,9 +1,9 @@
 import { GitBranch, Target } from "lucide-react";
 import { Link } from "react-router";
-import type { PrMark } from "../api/PrMark";
-import type { ProposedRepo } from "../api/ProposedRepo";
-import type { ProposedResponse } from "../api/ProposedResponse";
-import type { RoundMark } from "../api/RoundMark";
+import type { PrMark } from "@atelier/api/PrMark";
+import type { ProposedRepo } from "@atelier/api/ProposedRepo";
+import type { ProposedResponse } from "@atelier/api/ProposedResponse";
+import type { RoundMark } from "@atelier/api/RoundMark";
 import { Crumbs } from "../components/Crumbs";
 import { StandingTag } from "../components/Reviews";
 import { Empty, ErrorBanner, FetchedNote, Skeleton } from "../components/ui";

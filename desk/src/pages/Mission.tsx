@@ -1,12 +1,12 @@
 import { ChevronDown, ChevronRight, FileText } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
-import type { DocResponse } from "../api/DocResponse";
-import type { ItemPage } from "../api/ItemPage";
-import type { ItemRow } from "../api/ItemRow";
-import type { MissionPage } from "../api/MissionPage";
-import type { MissionRow } from "../api/MissionRow";
-import type { MissionsResponse } from "../api/MissionsResponse";
+import type { DocResponse } from "@atelier/api/DocResponse";
+import type { ItemPage } from "@atelier/api/ItemPage";
+import type { ItemRow } from "@atelier/api/ItemRow";
+import type { MissionPage } from "@atelier/api/MissionPage";
+import type { MissionRow } from "@atelier/api/MissionRow";
+import type { MissionsResponse } from "@atelier/api/MissionsResponse";
 import { PlanningSession, StopControl } from "../components/Actions";
 import { AgentsCard, Identity } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
