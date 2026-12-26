@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-pm0z
-title: Update skills/agent-factory from Done when to Ready for review after 0.12.0 host install
+title: Match the linked guidance to the Bun checklist without breaking older records
 status: open
 mission: atelier-crnm
 labels: []
