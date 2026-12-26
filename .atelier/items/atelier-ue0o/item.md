@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ue0o
 title: Add atelier card (add, list, show, settle, reopen), so agents have a replacement for lor card
-status: building
+status: in_review
 mission: atelier-5t88
 labels: []
 priority: high
