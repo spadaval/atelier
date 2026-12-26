@@ -157,7 +157,8 @@ wrong one.
 
 ## The cards API
 
-T3 Code's sidebar and agents read and write follow-up cards here. The routes
+T3 Code's sidebar reads and writes follow-up cards here, and agents do with
+[`atelier card`](#cards-from-the-command-line). The routes
 exist only on a listener at `127.0.0.1` or `::1`: on any other address in
 `listen` they answer 404, as a path that is no route does, whatever the
 request carries. Each request needs [the token](#the-token-file).
@@ -255,6 +256,56 @@ A file that others can read or write, or that holds anything but 64 hex
 digits (a newline at the end included), is not used: the log says which it
 is, the card routes answer 503, and every other route is served as before.
 Delete it and restart. The file is read only at start.
+
+### Cards from the command line
+
+An agent leaves a card with `atelier card`, a client of the routes above. It
+runs in any directory.
+
+```console
+$ atelier card add --kind decide --subject "Delete the old importer?" \
+    --body "Nothing has used it since October. I would delete it." \
+    --link "Diff=https://example.com/pull/12"
+Left this card:
+- **decide** Delete the old importer? (kiln, open; 019b59a0-6c1e-7000-8a3f-5d0f3c1b2a44)
+```
+
+| Command | What it does |
+| --- | --- |
+| `card add --kind decide\|look\|warning --subject "<one line>"` | Makes a card, or finds the one the same command made before |
+| `card list [--all] [--replied]` | The open cards. `--all` adds the settled ones. `--replied` lists every card with a reply, open or settled |
+| `card show <id>` | One card, with its body, links and reply |
+| `card settle <id>`, `card reopen <id>` | Settles it, or opens it again |
+
+Each prints text, or the API's JSON with `--json`. `card add` also takes:
+
+| Flag | Value |
+| --- | --- |
+| `--body "<text>"`, `--body-file <path>` or `-` | The body. `-` reads it from standard input. Default: empty |
+| `--link "Label=url"` | A link. Repeat it for more |
+| `--project <name>` | Default: the name of the card's root. Needed outside a Git checkout unless `--root` is given |
+| `--root <dir>` | Default: the Git checkout the command runs in; in a linked worktree, the main one |
+| `--key <origin key>` | Default: made from the thread, kind, subject and body |
+| `--thread <id>` | The T3 thread that leaves the card. Default: `T3CODE_THREAD_ID` |
+| `--no-thread` | The card has no thread, so a reply starts a new one |
+
+`card add` must know its T3 thread, also with `--no-thread`, and is refused
+without one. It does not fall back to another harness's session or to `human`
+as the other commands do, since T3 Code could deliver no reply there. The
+thread is the card's `created_by`. The card's T3 environment and project are
+`T3CODE_ENVIRONMENT_ID` and `T3CODE_PROJECT_ID`; the project is left out when
+`--root` names another directory than the checkout the command runs in.
+
+`ATELIER_SERVER_URL` names another server than `http://127.0.0.1:3780`, and
+`ATELIER_CARDS_TOKEN_FILE` another token file than
+`~/.config/atelier-server/cards-token`. A test must set both, or it writes to
+the host's own cards. A host that is not loopback is refused before the token
+is read, and the request takes no proxy and follows no redirect, so the token
+stays on the machine.
+
+It exits 0 when done, 1 with one line on standard error when the server
+refuses or cannot be asked, and 2 when the command does not read. A command
+that got no answer can be run again: it makes no second card.
 
 ## Running it as a service
 

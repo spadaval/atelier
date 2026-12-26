@@ -64,6 +64,13 @@ change, and no other route changed.
 [docs/architecture/server.md](docs/architecture/server.md#the-cards-api) has
 the routes, the errors and how to change the token.
 
+`atelier card` leaves and reads those cards (atelier-ue0o), in place of
+`lor card`: `add`, `list`, `show`, `settle` and `reopen`, with the same flags,
+from any directory. Two things differ for a script: it prints text unless given
+`--json`, and an empty `list` exits 0.
+[docs/architecture/server.md](docs/architecture/server.md#cards-from-the-command-line)
+has the flags and the two variables that name another server.
+
 Nothing waits for a person to approve it any more (atelier-6bt0). A plan
 merges once two agents have reviewed it and its planner has answered them.
 `atelier authorize`, the Desk's go-ahead form and the rules only the human

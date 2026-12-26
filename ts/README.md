@@ -577,6 +577,14 @@ Changing, each committing to one branch and pushing nothing:
 | `drop <item>/<finding> --reason "<why>" [--branch B]` | `dropFinding` | `--branch`, else the checkout's Atelier branch, else `backlog/drop-<item>` |
 | `rule <id> fix\|reshape --reason "<why>"` | `rule` | the item's branch |
 
+Follow-up cards, which `atelier-server` keeps and no record holds: `atelier card
+add | list | show <id> | settle <id> | reopen <id>` (`packages/cli/src/card.ts`).
+It is a client of the server's cards API, so it runs in any directory, reads no
+record and takes no `--repo`. It has a parser of its own, because a card's text
+may start with a dash, and it exits 1 with one line when the server refuses or
+does not answer. [Cards from the command
+line](../docs/architecture/server.md#cards-from-the-command-line) has its flags.
+
 `ATELIER_SKIP="<reason>"` in front of `start`, `close` or `gate` is the lead's
 override of the rules in the way (see The lead's override below).
 

@@ -1,5 +1,6 @@
-// Negative controls for the pre-commit hook's record rules and the pre-push
-// hook's rule for a base with no forge: removes each
+// Negative controls for the pre-commit hook's record rules, the pre-push
+// hook's rule for a base with no forge, and where `card` sends the cards
+// token and whom it names as a card's writer: removes each
 // guard in turn, runs only the test files that cover it, and puts the guard
 // back. Every guard must make a named test fail when removed; the run exits
 // non-zero naming any that does not. ../../delivery/test/run-controls.ts
@@ -13,6 +14,7 @@ import { type Guard, runControls } from "../../delivery/test/run-controls.ts"
 const HOOKS = "test/hooks.test.ts"
 const READER = "../core/test/reader.test.ts"
 const PRE_PUSH = "test/pre-push.test.ts"
+const CARD = "test/card.test.ts"
 
 const guards: readonly Guard[] = [
   { name: "the hook's validity rule", file: "src/hooks.ts", guarded: "for (const p of validate(snap.items, snap.missions, snap.unreadReviews))", removed: "for (const p of [] as { file: string; field: string; message: string }[])", tests: [HOOKS] },
@@ -31,6 +33,11 @@ const guards: readonly Guard[] = [
   { name: "pre-push refuses a grafts file", file: "src/hooks.ts", guarded: "if (existsSync(grafts)) return [", removed: "if (false) return [", tests: [PRE_PUSH] },
   { name: "pre-push refuses every base move with a forge named", file: "src/hooks.ts", guarded: "if (config.forgeRemote !== null)\n          return {", removed: "if (false)\n          return {", tests: [PRE_PUSH] },
   { name: "merge takes back the record of a merge that did not land", file: "../delivery/src/merge.ts", guarded: "yield* forgetLanded(g, commit).pipe(Effect.ignore)", removed: "void forgetLanded", tests: [PRE_PUSH] },
+  { name: "card refuses a server that is not loopback", file: "src/card.ts", guarded: "if (!/^(?:localhost|127\\.\\d+\\.\\d+\\.\\d+|\\[::1\\])$/.test(url.hostname)) throw", removed: "if (false) throw", tests: [CARD], filter: "not loopback" },
+  { name: "card sends its token past a proxy and along no redirect", file: "src/card.ts", guarded: "  return new Promise((done, failed) => {", removed: "  return fetch(url, { method, body, headers: { authorization: `Bearer ${token}` } }).then(async (r) => ({ status: r.status, text: await r.text() }))\n  return new Promise((done, failed) => {", tests: [CARD], filter: "past a proxy" },
+  { name: "card sends only what has a token's form", file: "src/card.ts", guarded: "if (!/^[0-9a-f]{64}$/i.test(held)) throw", removed: "if (false) throw", tests: [CARD], filter: "holds no token" },
+  { name: "card add takes no other harness's session for a T3 thread", file: "src/card.ts", guarded: "(values.thread ?? env.T3CODE_THREAD_ID)?.trim()", removed: "(values.thread ?? (env.T3CODE_THREAD_ID || env.CLAUDE_CODE_SESSION_ID))?.trim()", tests: [CARD], filter: "with no thread" },
+  { name: "card add needs its writer with --no-thread too", file: "src/card.ts", guarded: "if (!writer) throw", removed: "if (!writer && !values[\"no-thread\"]) throw", tests: [CARD], filter: "with no thread" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)
