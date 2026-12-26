@@ -61,6 +61,7 @@ import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
 import { isHook, runHook } from "./hooks.ts"
 import { EVAL_COMMANDS, EVAL_DETAIL_HELP, EVAL_HELP, EvalUsageError, runEval } from "./eval.ts"
 import { OPEN_HELP, openProjectLink } from "./open.ts"
+import { CardUsage, isCard, runCard } from "./card.ts"
 
 const HELP = `atelier: Atelier's work from Git, and the commands that change it.
 
@@ -123,6 +124,13 @@ Delivering:
   prune [--apply]                list the checkouts and local branches of landed work that could go, and why the
                                  rest stay; --apply removes them
 
+Follow-up cards (kept by atelier-server; needs no repository; \`atelier card --help\` gives each one's flags):
+  card add --kind decide|look|warning --subject "<one line>" [--body "<text>"]
+                                 leave the human a card in T3 Code's sidebar: a decision, something to look at,
+                                 or a warning
+  card list [--all] [--replied] | card show <id> | card settle <id> | card reopen <id>
+                                 read the cards and their replies, and settle or reopen one
+
 ${WORKFLOW_HELP}
 
 ${EVAL_HELP}
@@ -154,7 +162,7 @@ const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "
 const READS = ["status", "show", "open", "list", "check", "gate", "log", "patterns", "affected"]
 const DELIVERY = ["merge", "publish", "setup", "prune"]
 /** Every command `atelier` has: guidance that names another is stale. */
-export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY, ...EVAL_COMMANDS]
+export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY, ...EVAL_COMMANDS, "card"]
 
 /** `--fixed` with no commit after it means HEAD. */
 function normalize(argv: readonly string[]): string[] {
@@ -168,8 +176,10 @@ export interface Deps {
   readonly forge?: Forge
   readonly ciWait?: number
   readonly ciPoll?: number
-  /** What Git gives a pre-push hook on its standard input. */
+  /** What Git gives a pre-push hook on its standard input, or a caller gives `card add -`. */
   readonly stdin?: () => Promise<string>
+  /** How long `card` waits for atelier-server, in milliseconds. */
+  readonly cardWait?: number
 }
 
 /** A form of the installed Rust tool that this build does not have, refused with what to run instead. */
@@ -177,6 +187,12 @@ const notHere = (form: string, instead: string) => new UsageError(`\`atelier ${f
 
 export function run(argv: readonly string[], env: Readonly<Record<string, string | undefined>>, deps: Deps = {}) {
   return Effect.gen(function* () {
+    // Before the parse: it reads its own flags, and no record or identity.
+    if (isCard(argv))
+      return yield* Effect.tryPromise({
+        try: async () => ({ out: await runCard(argv, env, { stdin: deps.stdin, wait: deps.cardWait }), code: 0 }),
+        catch: (e) => (e instanceof CardUsage ? new UsageError(e.message) : e),
+      })
     // The Rust tool's `new --mission` takes no value, so it is caught before the parse.
     if (argv[0] === "new" && argv.some((a) => a === "--mission" || a.startsWith("--mission="))) return yield* Effect.fail(notHere("new --mission", 'a mission is made on its own branch by `atelier plan "<title>"`'))
     const { values, positionals, tokens } = yield* Effect.try({
