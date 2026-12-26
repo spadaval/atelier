@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-ngzf
-title: Say Blocked by in the extension's hover card only for blockers that are not done
+title: Say Blocked by in T3 Code's record hover card only for blockers that are not done
 status: open
 mission: null
 labels:
