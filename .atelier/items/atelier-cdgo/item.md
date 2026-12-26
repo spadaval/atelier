@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-cdgo
 title: Read implementer guidance in a scratch directory without hiding project errors
-status: building
+status: in_review
 mission: atelier-crnm
 labels: []
 priority: medium
