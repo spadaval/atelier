@@ -153,9 +153,10 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 - Locally, run the typecheck and the test files that cover your change
   (`bun test <file>` from `ts/`). The full suites run on Linux in CI on the
   pull request (`.github/workflows/ci.yml`), and that run gates the merge.
-  CI's jobs are `ts` (the tool's typecheck, tests, guard controls, build,
-  `atelier check` on the records, and Pi's extension), `controls` (the
-  delivery and CLI guard controls), `desk` (the Desk's app) and `evals`. Each
+  CI's jobs are `ts` (the tool's typecheck, tests, build, `atelier check`
+  on the records, and Pi's extension), `controls` (the delivery and CLI
+  guard controls), `server-controls` (the server's guard controls), `desk`
+  (the Desk's app) and `evals`. Each
   runs only for the paths `scripts/ci-jobs.sh` names for it, so a change
   to tracker records, or to top-level docs other than this file, runs none of
   them. The
