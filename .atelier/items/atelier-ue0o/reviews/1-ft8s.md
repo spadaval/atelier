@@ -27,6 +27,7 @@ Checked `master...35654df87882` against `.atelier/missions/atelier-5t88/architec
 ## Finding 1: Useful: Global options before `card` (such as `--thread` or `--help`) bypass the card parser and fail with misleading errors
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3Af754bb37-cda0-455a-90d2-6e350af23493%3Adelegate-task%3A5c34f58c-5c05-4e94-8906-8f2a2d757f0a: Taken into atelier-hrym's checklist.
 
 `isCard` in `ts/packages/cli/src/card.ts` only skips `--json` before `"card"`, and `runCard` only skips `--json` between `"card"` and the subcommand. Because `atelier --help` lists `--thread ID` and `-h, --help` under top-level `Options:`, placing them before `card` falls into the main CLI parser:
 
