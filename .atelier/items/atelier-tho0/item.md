@@ -47,6 +47,12 @@ caller that sends the token from a `0600` file.
 - [ ] A test starts the server as its own process, sends a reply over HTTP,
   kills the server with `SIGKILL` once the 200 has arrived, starts it again
   on the same data directory, and reads the reply from the API.
+- [ ] Two findings deferred from atelier-t3ky's review are fixed here, since
+  the lead runs both paths on a host after this mission's last item:
+  the restore commands in `docs/architecture/server.md` stop if stopping
+  the unit fails, also when pasted into a shell without `set -e`
+  (1-8jv1.1); and a backup does not fail when another backup's partial file
+  disappears while it looks for stale ones, with a test (1-8jv1.2).
 - [ ] A request written as the T3 tunnel writes it (HTTP/1.0,
   `Connection: close`, over a raw socket), for one GET and one POST, gets a
   response whose `Content-Length` equals its body's byte length.

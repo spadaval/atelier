@@ -16,3 +16,28 @@ Both were approved in round 1. atelier-7am6 merged first, and atelier-926l
 then conflicted with it in the installer and one document, as the plan
 allowed for. Its implementer merged master into it; a base merge after
 approval needs no new review.
+
+## 2026-12-26: the rename is live on the first host
+
+atelier-uhu3 merged and `atelier-server.service` replaced
+`atelier-desk.service` on the first host, on the same listeners. Before the
+swap the old and new executables ran side by side on spare loopback ports
+with the host's configuration: 26 read routes, `/api/programs` and its
+per-repository read included, gave the same status and body once
+`built_from` and `age_seconds` were set aside. The two rollback commands in
+`docs/upgrade.md` brought the old unit back in 2 seconds, and the two swap
+commands returned to the new one in 4. `state` still names the old cache
+directory, as `docs/upgrade.md` advises while a rollback is possible.
+
+## 2026-12-26: atelier-tho0 takes two findings deferred from atelier-t3ky
+
+Both are a few lines in files atelier-tho0 is near, and the lead runs the
+restore commands and a manual backup on a host at the end of the mission,
+so they should be right by then.
+
+## 2026-12-26: two readings the store's implementer chose
+
+Both stand. A `null` for an optional key of a create gives the default,
+where Life on Rails refuses it: the frontend's client never sends null, and
+architecture.md says optional keys may be null. A snooze time is stored in
+`toISOString()` form; only an imported row keeps the text it arrived with.
