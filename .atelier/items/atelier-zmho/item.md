@@ -29,3 +29,12 @@ Agents on hosts that run the Bun tool read guidance that matches its commands. T
 ## Scope
 
 `skills/`, `AGENTS.md` and the workflow guidance in `ts/packages/workflow`. Start only after the hosts have installed the Bun tool (atelier-en75 or its successor).
+
+## No longer blocked (2026-12-26)
+
+The home host, whose installed tool goes with the linked skill, runs the Bun
+0.13.0 since 2026-12-24, and astromech's CI builds 0.13.0. The work host has
+not been through the cutover: it keeps its older tool, skill and records
+until atelier-7w9s converts it, so it does not hold this back. atelier-pm0z
+changes the checklist's name in the same skill, so whoever starts either
+should look at the other first.

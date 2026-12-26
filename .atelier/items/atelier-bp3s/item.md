@@ -32,3 +32,11 @@ Pick this up when each repository next adopts an Atelier release containing atel
 Relationships of the old record that the new format has no field for.
 
 - related: atelier-s66u (Evidence records only what nothing else records)
+
+## What is left (2026-12-26)
+
+demiurge has its check: the `[[merge_check]]` in its `.atelier/config.toml`
+runs `bun run check`, which typechecks, lints and tests. cosplay-studio has no
+merge check, and life-on-rails has only `git diff --check`. The format has
+changed since this was filed: read `.atelier/workflow.yaml`'s `merge_checks`
+as `[[merge_check]]` in `.atelier/config.toml`. atelier-s66u is long merged.

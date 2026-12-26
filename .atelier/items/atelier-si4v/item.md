@@ -29,3 +29,10 @@ A reader of `docs/product.md` and `docs/design.md` learns what the tool in this 
 ## Scope
 
 `docs/product.md`, `docs/design.md` and the links to them. No change to the tool. Start only after the hosts have installed the Bun build (atelier-en75).
+
+## No longer blocked (2026-12-26)
+
+The home host, whose installed tool these pages describe, runs the Bun
+0.13.0 since 2026-12-24, and astromech's CI builds 0.13.0. The work host has
+not been through the cutover: it keeps its older tool, skill and records
+until atelier-7w9s converts it, so it does not hold this back.

@@ -30,3 +30,10 @@ Mechanically migrate all currently open items (stored status `open`, `ready`, or
 ## Scope
 
 Record-only migration under `.atelier/items/` in this repository (landed on a backlog branch via `atelier publish` or an item branch once `atelier-en75` is done). No code changes.
+
+## No longer blocked (2026-12-26)
+
+The home host, whose installed tool reads these records, runs the Bun
+0.13.0 since 2026-12-24, and astromech's CI builds 0.13.0. The work host has
+not been through the cutover: it keeps its older tool, skill and records
+until atelier-7w9s converts it, so it does not hold this back.

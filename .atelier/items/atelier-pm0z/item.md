@@ -30,3 +30,13 @@ Swap `Done when` → `Ready for review` across the live symlinked `skills/agent-
 
 In: `skills/agent-factory/`.
 Out: CLI/Desk/extension code (`atelier-eegm`), open-item record migration (`atelier-jz1b`), or new unproved review-guidance passages in `roles/reviewer.md`.
+
+## No longer blocked (2026-12-26)
+
+The home host, whose installed tool goes with the linked skill, runs the Bun
+0.13.0 since 2026-12-24, and astromech's CI builds 0.13.0. The work host has
+not been through the cutover: it keeps its older tool, skill and records
+until atelier-7w9s converts it, so it does not hold this back. The eval
+line's `target/debug/atelier` was the Rust build: give `test.sh` the Bun
+`atelier` built from `ts/`. atelier-zmho rewrites the same skill, so whoever
+starts either should look at the other first.

@@ -36,3 +36,11 @@ The runbook is `scripts/cutover/README.md`, run with `scripts/cutover/cutover.sh
 ## After the cutover (2026-12-12)
 
 Facts for whoever decides this; nothing here is decided. Since atelier-zsqd, `master` holds no Rust source: the last commit with `crates/` is 694df136d. The cutover kit is still in `scripts/cutover/` on `master`, but it builds and installs the Rust tool, and its README says to run it from a checkout of 694df136d. Which tool a converted host gets, the Rust one from that commit or the Bun one from `ts/`, is for atelier-k2if and the human.
+
+## What this item took over (2026-12-26)
+
+atelier-en75 was dropped because the work host was all it had left. The home
+host runs the Bun 0.13.0 CLI and Desk since 2026-12-24, and astromech's CI
+builds 0.13.0. Recommended: end the work host on the Bun build too. The
+kit converts the records from a checkout of 694df136d, and `docs/upgrade.md`
+then puts 0.13.0 ahead of the Rust tool on PATH.
