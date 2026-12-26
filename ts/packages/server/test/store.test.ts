@@ -3,7 +3,7 @@
 // and sets the clock; a server is started only on a port the system assigns.
 import { Database } from "bun:sqlite"
 import { afterEach, describe, expect, spyOn, test } from "bun:test"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DAY, KEPT, backupFiles, backupNow, keepBackingUp, untilDue, writeBackup } from "../src/backup.ts"
@@ -309,6 +309,15 @@ describe("backups", () => {
     utimesSync(join(dir, ".partial-old"), long, long)
     store.backup()
     expect(readdirSync(dir).filter((n) => n.startsWith("."))).toEqual([".partial-new"])
+  })
+
+  test("another backup's partial file that is gone by the time it is looked at stops nothing", () => {
+    const store = open(scratch(), { now: clock().now })
+    const dir = backupsDir(store.data)
+    // Listed in the directory, and not there when its age is read: what a link to nothing gives every time, and a rename by the other backup now and then.
+    symlinkSync(join(dir, "renamed"), join(dir, ".partial-gone"))
+    const file = store.backup()
+    expect(backupFiles(dir)).toEqual([file])
   })
 
   test("one on request reads the database beside the open store, and refuses a missing, empty or unknown one", () => {

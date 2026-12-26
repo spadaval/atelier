@@ -45,14 +45,24 @@ repeatable, adds others, and the installer no longer needs `tailscale`.
 `--no-build` installs the executables already built. An existing
 configuration is still never edited.
 
-`atelier-server` now has a database, for follow-up cards (atelier-t3ky). No
-route or command uses it yet. The new configuration key `data` names its
-directory, `~/.local/share/atelier-server/data` unless set, and one inside
-the cache directory is refused. An existing configuration needs no change.
+`atelier-server` now has a database, for follow-up cards (atelier-t3ky). The
+new configuration key `data` names its directory,
+`~/.local/share/atelier-server/data` unless set, and one inside the cache
+directory is refused. An existing configuration needs no change.
 The server backs the database up every day and keeps 14 backups;
 `atelier-server backup --config <file>` writes one now.
 [docs/architecture/server.md](docs/architecture/server.md#data) has the
 steps that restore one.
+
+`atelier-server` now serves those cards at `/api/v1/cards` (atelier-tho0), so
+T3 Code's sidebar can keep them here. The seven routes list, make, read,
+settle, snooze, answer and deliver a card. They exist only on a loopback
+listener, and need a token that the server writes at its next start to
+`cards-token` beside its configuration, readable by its owner only; the new
+key `cards_token_file` names another file. An existing configuration needs no
+change, and no other route changed.
+[docs/architecture/server.md](docs/architecture/server.md#the-cards-api) has
+the routes, the errors and how to change the token.
 
 Nothing waits for a person to approve it any more (atelier-6bt0). A plan
 merges once two agents have reviewed it and its planner has answered them.
