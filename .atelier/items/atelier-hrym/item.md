@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-hrym
 title: Export every card, and import a complete export of the old follow_up_card table by id with every value kept exactly
-status: open
+status: building
 mission: atelier-5t88
 labels: []
 priority: high
 blocked_by:
 - atelier-ue0o
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A5229dde9-6aca-49bf-b04a-a07d3ae6243c%3Adelegate-task%3A5e673072-4674-427d-bd45-93dd8257f078
 ready: null
 trivial: null
 caused_by: null
