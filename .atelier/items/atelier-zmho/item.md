@@ -2,9 +2,9 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-zmho
-title: Rewrite the Agent Factory skill for the Bun tool's commands once hosts run it
+title: Match the linked skill and checklist to the installed Bun commands in one pass
 status: open
-mission: null
+mission: atelier-crnm
 labels: []
 priority: medium
 blocked_by: []
@@ -17,23 +17,23 @@ created_at: 2026-12-12T14:34:37.130200414Z
 
 ## Goal
 
-Agents on hosts that run the Bun tool read guidance that matches its commands. The skill is linked into every project from this repository, so it changes only once hosts run the Bun tool; until then it must keep matching the installed 0.10.0 tool.
+Give existing users of the linked skill a working route to the installed
+Bun CLI while the portable guides are built. Keep the transition reversible.
 
-## Done when
+## Ready for review
 
-- [ ] `skills/agent-factory` is a small discovery skill that names the Bun commands and sends the agent to the role, procedure and standard texts the tool prints, with no command the Bun tool refuses.
-- [ ] The workflow sections of `AGENTS.md` describe the Bun commands.
-- [ ] A test fails when the skill or `AGENTS.md` names a command the built `atelier` refuses.
+- [ ] Before touching linked files, check the installed binary and pin the shared home link to a matching copy outside the checkout. Save the previous link and a restorable binary and skill pair. Verify both clients still see the original text across a disposable source edit.
+- [ ] Use `Ready for review` for new records across the four roles, garden and backlog. Preserve legacy `Done when` reads. Check the compiled defaults and both record formats. Run `evals/agent-factory/test.sh` with the Bun binary and `atelier check`. Keep historical fixtures and review advice intact.
+- [ ] Existing invocations find the selected workflow and project guidance through the installed tool. Tracking instructions are confined to configured repositories. Until the installed CLI can read guides elsewhere, a scratch task still proceeds without tracker steps.
+- [ ] Check the actual commands in the entry point, default guidance and this repository's AGENTS.md against the supported Bun tool. Cover planning, item submission, review and disagreement. A regression case catches a refused form such as submitting a mission as an item.
+- [ ] Remove the obsolete `skills/atelier/SKILL.md` entry for `atelier-next` after checking callers. Keep fresh-thread launch advice and the reviewer's scales reachable. Preserve the files the build imports until their consumers move.
 
 ## Scope
 
-`skills/`, `AGENTS.md` and the workflow guidance in `ts/packages/workflow`. Start only after the hosts have installed the Bun tool (atelier-en75 or its successor).
-
-## No longer blocked (2026-12-26)
-
-The home host, whose installed tool goes with the linked skill, runs the Bun
-0.13.0 since 2026-12-24, and astromech's CI builds 0.13.0. The work host has
-not been through the cutover: it keeps its older tool, skill and records
-until atelier-7w9s converts it, so it does not hold this back. atelier-pm0z
-changes the checklist's name in the same skill, so whoever starts either
-should look at the other first.
+This is the small discovery bridge from the original item. Keep it usable
+on the current home installation, including the default workflow baked into
+that binary. Test the bridge in isolation, then point the shared link
+at a verified snapshot of the bridge. Preserve the prior pair for rollback.
+Keep the live target independent of the checkout.
+The last item retires discovery by skill. The older work installation
+remains on its own version.
