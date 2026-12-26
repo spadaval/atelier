@@ -38,6 +38,7 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["markdown-at-root", []],
   ["markdown-in-docs", []],
   ["server-document", [TS]],
+  ["agent-instructions", [TS]],
   ["item-markdown", []],
   ["item-artifacts", []],
   ["mission-markdown", []],

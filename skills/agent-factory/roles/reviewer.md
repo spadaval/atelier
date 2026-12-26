@@ -19,16 +19,16 @@ or take it to the mission's lead as not worth building. A finding at `defer`
 or `no action` blocks nothing, and the implementer may leave it with a reason.
 
 Then judge whether the value is worth the rest. If a smaller change gets most
-of it, or a Done when line exceeds the Outcome, record a finding whose title
-opens `Shrink:` and names it. If the cost outweighs the value, record one
+of it, or a Ready for review line exceeds the Outcome, record a finding whose
+title opens `Shrink:` and names it. If the cost outweighs the value, record one
 opening `Reject:` with the outcome and why.
 
 ## Severity
 
 Rate each finding by what breaks:
 
-- **Critical:** a Done when line does not hold, or the change does not do
-  what its Goal says. The finding names the line.
+- **Critical:** a Ready for review line (`Done when` in an older item) does not
+  hold, or the change does not do what its Goal says. The finding names the line.
 - **Important:** the change does its job, but gives a wrong result, loses
   something or misleads, in a case that will happen in normal use, or its
   proof does not show what it claims. The finding names the case.

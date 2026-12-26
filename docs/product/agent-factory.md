@@ -10,14 +10,15 @@ correct, well-built, and able to be continued by someone else. Every procedure
 is a means to that end. A procedure followed where it cannot change the outcome
 is waste, not rigor.
 
-Its guidance reaches agents two ways during the transition to the TypeScript
-replacement (mission atelier-lbf7). The installed tracker's agents load the
-skill in `skills/agent-factory/`. The replacement, the Bun `atelier` built
-from `ts/`, serves the same documents as
-its `default` workflow, and its `latest` workflow adds and replaces some, from
-`ts/packages/workflow/guidance/latest/`. An agent using the Bun `atelier` loads
-only the discovery skill in `skills/atelier/`, and the commands point it at
-the role, procedure or standard that fits the moment (`atelier guide`).
+Its guidance reaches agents through the Bun `atelier`, built from `ts/`. The
+tool embeds the documents in `skills/agent-factory/` and serves them as its
+`default` workflow. Its `latest` workflow adds and replaces some, from
+`ts/packages/workflow/guidance/latest/`. The commands point an agent at the
+role, procedure or standard that fits the moment (`atelier guide`). The Agent
+Factory skill's `SKILL.md` is the entry point for an agent that starts from the
+skill: it sends the agent to those guides, and stands aside in a project
+Atelier does not track. Mission atelier-crnm retires it once agents find the
+guides without it.
 
 ---
 
