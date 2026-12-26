@@ -231,9 +231,10 @@ to Sumeet.
 
 ## Result
 
-All seven items merged on 2026-12-26, each approved in its first review
-round. The first host runs `atelier-server.service` in place of
-`atelier-desk.service`, built from `58500d9844c8`, with an empty card table.
+The plan's seven items and one more merged on 2026-12-26, each approved in
+its first review round. The eighth fixes two faults that a check before the
+close found. The first host runs `atelier-server.service` in place of
+`atelier-desk.service`, built from `c5897434cae9`, with an empty card table.
 Nothing reads or writes cards on it yet: the frontend still uses Life on
 Rails, and switching it is the second step.
 
@@ -248,29 +249,40 @@ Rails, and switching it is the second step.
 | atelier-tho0 | #489 | The cards API on loopback behind the token; also fixed a descriptor leak in how the core package feeds Git its input |
 | atelier-ue0o | #491 | `atelier card add`, `list`, `show`, `settle`, `reopen` |
 | atelier-hrym | #493 | `atelier card export`, `import`, `import --verify`, and their two routes |
+| atelier-y0mw | #495 | The documented restore stops when an old database file cannot be moved aside, and a card write refuses text that is not well-formed Unicode |
 
-The plan was #479. Record changes by the lead were #480, #483, #488, #490
-and #492.
+The plan was #479. Record changes by the lead were #480, #483, #488, #490,
+#492 and #494.
 
-### The criteria, at `58500d9844c8`
+### The criteria
+
+The lead's own runs below were at `58500d9844c8`, before atelier-y0mw, unless
+they say otherwise. A `gpt-6.1-sol` thread that wrote none of the work then
+checked every line at that commit: it ran each named test file and read the
+host's state, and confirmed all but what it could not repeat (the earlier
+side-by-side comparison, the rollback, and the restore on the host).
 
 - **no-desk-dependency:** in a copy of the tree with `desk/` deleted,
   `bun install --frozen-lockfile`, `bun run typecheck`, `bun test
   packages/server` (250 pass, 0 fail) and `bun run build` passed, run by the
   lead. `no-desk-dependency.test.ts` holds the import rule. CI's `desk` job
-  passed on atelier-926l's and atelier-uhu3's pull requests.
+  passed on atelier-926l's and atelier-uhu3's pull requests, the last two
+  that changed `desk/`; it does not run for a change that leaves `desk/`
+  alone, so it was skipped on the later ones.
 - **renamed:** `bun run build` wrote `dist/atelier` and
   `dist/atelier-server`, and `dist/atelier-server --version` printed
-  `atelier-server 0.13.0`. The release workflow's four builds passed on every
-  pull request since #484 and pack both names. atelier-uhu3's Report lists
-  the mentions of the old name that stay.
+  `atelier-server 0.13.0`. The release workflow's four builds passed on the
+  last pull requests, #493 and #495, and pack both names; on #484, #487 and
+  #491 the two macOS builds were cancelled when a newer commit replaced
+  theirs. atelier-uhu3's Report lists the mentions of the old name that
+  stay.
 - **reads-unchanged:** the contract tests pass with their assertions
   unedited. On the first host the old executable (built from
   `8dac5e4085e2`) and the new one ran side by side on two spare loopback
   ports with the host's configuration, fetching off. 26 GETs gave the same
   status and the same JSON once `built_from` and `age_seconds` were set
   aside, before the swap (new built from `769312c680b4`) and again for the
-  final build: `/api/repos`, `/api/inbox`, `/api/sidebar`, `/api/motion`,
+  installed final build, `c5897434cae9`: `/api/repos`, `/api/inbox`, `/api/sidebar`, `/api/motion`,
   `/api/programs`, `/api/programs?repo=<repository>`,
   `/api/repos/<repo>/missions`, two mission pages and one mission's history,
   two item pages, `/api/records/<id>`, `/api/roadmap`, `/api/launch`,
@@ -295,8 +307,13 @@ and #492.
   item removed.
 - **durable-store**, **restore**, **cards-api**, **cards-auth**,
   **card-cli**, **import-export:** the tests named in each item's Report
-  pass in CI's `ts` job on `master`, and the guard controls catch the
-  removal of each guard they added.
+  pass in CI's `ts` job, and the guard controls catch the removal of each
+  guard they added. Two faults got past these tests and the reviews, and
+  atelier-y0mw fixed both with tests that fail without the fix: the
+  documented restore went on after a failed move of the old `-wal` file and
+  opened the restored database with that log beside it, and a create or
+  reply holding half of a surrogate pair was answered as sent and stored
+  changed.
 - **live:** below.
 
 ### The first host
@@ -304,12 +321,12 @@ and #492.
 | What | Where | Shown by |
 | --- | --- | --- |
 | Unit | `atelier-server.service`, active and enabled; `atelier-desk.service` inactive and disabled | `systemctl --user is-active`, `is-enabled` |
-| Executable | `~/.local/share/atelier-server/atelier-server`, built from `58500d9844c8` | the unit's `ExecStart`; the journal's start line |
+| Executable | `~/.local/share/atelier-server/atelier-server`, built from `c5897434cae9` | the unit's `ExecStart`; `built_from` in `/api/repos` |
 | Listeners | loopback and the tailnet address, port `3780`, as before | `ss -ltnp` |
 | Configuration | `~/.config/atelier-server/config.toml`, mode `0600`, a copy of the old one with three paths changed | `diff` of the two |
 | Database | `~/.local/share/atelier-server/data/atelier-server.sqlite`, WAL, schema version 1, one table of 24 columns, no rows; directory `0700`, files `0600` | `stat`; `sqlite3` opened read-only |
 | Token | `~/.config/atelier-server/cards-token`, mode `0600`, 64 hex digits | `stat`; a pattern match that prints no digit |
-| Backups | `~/.local/share/atelier-server/data/backups/`, two so far: the one the server took at its first start and one from `atelier-server backup --config ~/.config/atelier-server/config.toml`, both `0600` | `ls`, `stat` |
+| Backups | `~/.local/share/atelier-server/data/backups/`, three so far: the one the server took at its first start and two from `atelier-server backup --config ~/.config/atelier-server/config.toml`, all `0600` | `ls`, `stat` |
 | `atelier` on `PATH` | `~/.local/bin/atelier`, the same commit, with `card` | `atelier card --help` |
 
 - A card route there answered 401 with no token, with a wrong one, and with
@@ -319,11 +336,15 @@ and #492.
 - The lead sent the token in a query once to make that check, so the token
   was replaced afterwards, by deleting the file and restarting, as the
   document says. Nothing used it yet.
-- Restore: the backup taken by hand was copied into a throwaway data
-  directory and a second server started on it on a spare port. It opened at
-  schema version 1, `quick_check` said `ok`, it listed no cards, as the live
-  one does, and it took a new card. The live table still held none
-  afterwards.
+- Restore, with the final build: a throwaway server under a scratch home
+  directory held a copy of the live backup in its `backups/` and one card
+  written after it, and was killed with `SIGKILL`, leaving its `-wal` and
+  `-shm` files. The restore commands, taken from
+  `docs/architecture/server.md` as printed and run with a stand-in
+  `systemctl`, exited 0, moved the three old files into an `aside-`
+  directory and left the backup alone in their place. The server started on
+  it listed no cards, as the live one does, and `quick_check` said `ok`. The
+  live table still held none afterwards.
 - A throwaway server with its own configuration, data and token, never the
   live one, ran `atelier card add` (twice, one card), `add --no-thread`,
   `list`, `show`, `settle` and `reopen`; refused an `add` with no thread
@@ -333,7 +354,8 @@ and #492.
   card with its reply not delivered, and `card import --verify` found
   exactly the exported cards. The delivery sent again then settled the
   card. The first directory, started again after the kill, still held the
-  reply.
+  reply. This ran with the build of atelier-hrym and again with the
+  installed final build.
 - `state` still names the old cache directory, and `private_notes_file` and
   `library_sources` still point into the old configuration directory. Both
   are on purpose while a rollback is possible; `docs/upgrade.md` and
@@ -348,16 +370,21 @@ systemctl --user enable --now atelier-desk.service
 
 ### Review
 
-Seven items, seven first-round approvals, all by `gemini-4-neon`; a round
+Eight items, eight first-round approvals, all by `gemini-4-neon`; a round
 took 5 to 10 minutes from submission to verdict. This build's `status`
 prints no pace line, so those numbers are from the records' commits. The
 reviews deferred six findings: five were taken into a later item of the
 mission and fixed there, and atelier-hrym's one was fixed before its merge.
 No finding was raised after a round one, because no item had a second
-round. One change was made after its approval (atelier-tho0, the Git input
-fix); a second reviewer read it at the lead's request and found two faults,
-fixed before the merge. Atelier could not record that review
-(atelier-3tqy).
+round.
+
+That record is better than the work was. Two items took a change after
+their approval: atelier-tho0 the Git input fix, where a second reviewer the
+lead asked for found two faults, fixed before the merge, and atelier-hrym
+the fix for its deferred finding. Atelier could not record a review of
+either (atelier-3tqy). And the check before the close, by another family's
+model, found the two faults atelier-y0mw fixes, in code three of the
+reviews had approved.
 
 The plan had two round-1 reviews: `gpt-6.1-sol` approved, and
 `gemini-4-neon` asked for changes with seven findings, all fixed in the plan
@@ -379,6 +406,10 @@ before it merged.
   rewritten, so they stay there.
 - The server still drops a read that takes it longer than 10 seconds
   (atelier-7x4a). It did so before this mission.
+- `atelier card add --body-file`, and a body on standard input, replace
+  bytes that are not UTF-8 before sending them (atelier-9o3m).
+- The restore commands were run under dash, bash and busybox, not under zsh
+  or on macOS.
 
 ## Plan responses
 
