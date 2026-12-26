@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-pm0z
 title: Update skills/agent-factory from Done when to Ready for review after 0.12.0 host install
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -39,3 +39,7 @@ until atelier-7w9s converts it, so it does not hold this back. The eval
 line's `target/debug/atelier` was the Rust build: give `test.sh` the Bun
 `atelier` built from `ts/`. atelier-zmho rewrites the same skill, so whoever
 starts either should look at the other first.
+
+## Report
+
+Dropped: The Bun command transition in atelier-zmho includes the checklist and legacy record checks so the shared skill changes only once
