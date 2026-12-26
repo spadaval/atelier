@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-zmho
 title: Match the linked skill and checklist to the installed Bun commands in one pass
-status: building
+status: in_review
 mission: atelier-crnm
 labels: []
 priority: medium
