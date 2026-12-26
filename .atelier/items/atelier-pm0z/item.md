@@ -4,7 +4,7 @@ schema_version: 3
 id: atelier-pm0z
 title: Update skills/agent-factory from Done when to Ready for review after 0.12.0 host install
 status: open
-mission: null
+mission: atelier-crnm
 labels: []
 priority: medium
 blocked_by: []
