@@ -230,3 +230,7 @@ Outcome, or to a decision in `decisions.md` marked as the human's, goes back
 to Sumeet.
 
 ## Result
+
+## Plan responses
+
+- 1-6wma.1: fixed in 361f9491e2a93c7af10396b6d8abc90e70ed3f83
