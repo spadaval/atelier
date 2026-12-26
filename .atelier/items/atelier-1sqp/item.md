@@ -33,7 +33,9 @@ yet (atelier-7w9s), and would be told the old model.
 
 - [ ] `scripts/cutover/agents/atelier.md` says what this repository's
   `AGENTS.md` says about branches, commits, questions and hooks, and names
-  no removed command.
+  no removed command. That includes the rule on remote branches (from
+  atelier-a9jo): never delete one by hand; `atelier merge` alone deletes the
+  branch it merged. The template still bans every deletion without the human.
 - [ ] `scripts/cutover/rehearse.sh` takes its items from open to done by
   commands the current binary accepts, and a rehearsal run exits 0.
 - [ ] `scripts/cutover/agents/product.md` is read and corrected the same

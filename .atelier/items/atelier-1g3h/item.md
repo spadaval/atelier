@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-1g3h
 title: Show the actual refusal in the six-project trial after an atelier.ts edit
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -35,3 +35,7 @@ the manuscript. The text formatter prints that summary and omits the reason.
 Limit this to the experimental runner and its tests. The CLI supplies
 the correct outcome in the reproduced case. The fixed and programmable
 designs use the same presenter.
+
+## Report
+
+Dropped: The need is gone. 306558afa (atelier-6bt0) deleted the experimental runner: ts/trials/ygil holds only comparison.md, and no callCli is left under ts/. This item's Scope was that runner and its tests.

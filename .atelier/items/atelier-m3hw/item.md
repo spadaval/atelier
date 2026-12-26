@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-m3hw
 title: Run the extension's updater test on Windows
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -27,3 +27,7 @@ Let the updater's test run on the machine the extension is used on. `t3-extensio
 ## Scope
 
 In: `t3-extension/`. The Windows run is made over SSH to Sumeet's Windows machine by the thread that starts the item, since no agent on this host runs Windows.
+
+## Report
+
+Dropped: The need is gone. 0b0651a21 (atelier-ddsy) deleted t3-extension/ on 2026-12-17; T3 Code's Atelier interface now lives in the spadaval/t3code fork. The updater and test-update.mjs, which this item would run on Windows, went with it.

@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-en75
 title: Install atelier 0.12.0 CLI, rebuilt Desk, and updated T3 extension on hosts before migrating open items
-status: open
+status: dropped
 mission: null
 labels: []
 priority: high
@@ -42,3 +42,7 @@ Facts for whoever decides this; nothing here is decided. `0.12.0` is the Rust to
 ## No longer waits on a person (2026-12-24, atelier-6bt0)
 
 The home host runs the Bun `atelier` 0.13.0 since 2026-12-24, which reads both checklist headings, so the first Done when line is met there by a later release. What is left is the work host (atelier-7w9s) and astromech's pin (atelier-pv58), which now block this item. Close it once both are done.
+
+## Report
+
+Dropped: Another item covers what is left. The home host runs the 0.13.0 CLI and Desk since 2026-12-24, which read both checklist headings; astromech's CI pin moved (atelier-pv58); the T3 extension it would release was deleted in 0b0651a21. Only the work host remains, and atelier-7w9s converts it. atelier-jz1b, atelier-pm0z, atelier-si4v and atelier-zmho needed only the home host, so their blocker is cleared on this branch.
