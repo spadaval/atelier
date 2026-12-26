@@ -46,7 +46,7 @@ this plan lands, even while atelier-v01w still blocks the mission's work.
 
 These routes have callers today: `desk/src/lib/api.ts:113` defines the
 threads, proposed, motion and disputed requests, the corresponding pages
-call them, and `desk/src/pages/Mission.tsx` calls the checks request. The
+call them, and `desk/src/pages/MissionControl.tsx:47` calls the checks request. The
 item's assertion that no client calls them becomes true only after the web
 app is retired. An implementer can meet this item's checklist now and break
 the still-live app before the gate opens.
