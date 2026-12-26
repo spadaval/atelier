@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-uwqy
 title: Read the fixture Desk's address only once it is printed whole
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -26,3 +26,7 @@ Stop a local run of the extension's tests from failing before the browser opens.
 ## Scope
 
 In: `t3-extension/fixture-desk.mjs` and its tests.
+
+## Report
+
+Dropped: Its file, t3-extension/fixture-desk.mjs, left this repository when the extension moved to the T3 fork (0b0651a21), so there is nothing here to fix.
