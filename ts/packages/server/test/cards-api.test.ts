@@ -286,8 +286,12 @@ describe("the body", () => {
   })
 })
 
-/** One request over a socket of its own, as the T3 Code tunnel sends it: all that comes back until the server closes. */
-function tunnelled(s: Server, method: string, path: string, text: string | Buffer = ""): Promise<{ status: number; length: number; body: Buffer }> {
+/**
+ * One request over a socket of its own, as the T3 Code tunnel sends it: all
+ * that comes back until the server closes, and whether any of it came before
+ * the body's last byte was sent, which waits for `pause`.
+ */
+function tunnelled(s: Server, method: string, path: string, text: string | Buffer = "", pause?: () => Promise<unknown>): Promise<{ status: number; length: number; body: Buffer; early: boolean }> {
   const { hostname, port } = new URL(s.urls[0]!)
   const body = Buffer.from(text)
   const head = [
@@ -296,9 +300,17 @@ function tunnelled(s: Server, method: string, path: string, text: string | Buffe
   ].join("\r\n")
   return new Promise((resolve, reject) => {
     const parts: Buffer[] = []
-    const socket = connect(Number(port), hostname, () => {
+    let early = false
+    let sent = false
+    const socket = connect(Number(port), hostname, async () => {
       socket.write(head)
-      socket.write(body)
+      if (pause) {
+        socket.write(body.subarray(0, -1))
+        await pause()
+        early = parts.length > 0
+      }
+      sent = true
+      socket.write(pause ? body.subarray(-1) : body)
     })
     socket.on("data", (part: Buffer) => parts.push(part))
     socket.on("error", reject)
@@ -309,7 +321,8 @@ function tunnelled(s: Server, method: string, path: string, text: string | Buffe
       const top = all.subarray(0, end).toString()
       const lengths = [...top.matchAll(/^content-length:\s*(\d+)\s*$/gim)].map((m) => Number(m[1]))
       expect(lengths).toHaveLength(1)
-      resolve({ status: Number(/^HTTP\/1\.[01] (\d{3})/.exec(top)?.[1]), length: lengths[0]!, body: all.subarray(end + 4) })
+      early ||= pause !== undefined && !sent
+      resolve({ status: Number(/^HTTP\/1\.[01] (\d{3})/.exec(top)?.[1]), length: lengths[0]!, body: all.subarray(end + 4), early })
     })
   })
 }
@@ -327,8 +340,13 @@ describe("a request as the T3 Code tunnel writes it", () => {
     expect(JSON.parse(got.body.toString())).toEqual({ card })
   })
 
-  test("with a body far over the limit, gets the whole refusal and no broken connection", async () => {
-    const r = await tunnelled(server, "POST", CARDS, Buffer.alloc(20 * 1024 * 1024, 97))
+  test("with a body far over the limit, gets the whole refusal, and only once it has sent the body", async () => {
+    // An answer while the client still sends may break the connection, and whether it does depends on the host. So this looks for the answer.
+    const r = await tunnelled(server, "POST", CARDS, Buffer.alloc(4 * 1024 * 1024, 97), async () => {
+      await ok(server, CARDS)
+      await Bun.sleep(300)
+    })
+    expect(r.early).toBe(false)
     expect([r.status, r.length]).toEqual([413, r.body.length])
     expect(JSON.parse(r.body.toString()).error.code).toBe("too-large")
   })
