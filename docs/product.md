@@ -99,7 +99,8 @@ once.
    itself, as roles (a responsibility), procedures (how to approach a
    problem) and standards (what good work looks like), and each command
    points at the one that fits the moment. A project adds its own under
-   `.atelier/guidance/`. The installed tracker reads the Agent Factory
+   `.atelier/guidance/`. `atelier guide` also works where there is no
+   project, so an agent on a throwaway experiment can read its role. The installed tracker reads the Agent Factory
    skill.
 9. **Hooks guard, commands act.** Agents use Git for what Git does: branches,
    commits, pushes. A rule about a Git action is checked by a Git hook, where

@@ -270,7 +270,7 @@ describe("a gardening investigation", () => {
     r.f.merge("backlog/garden-availability")
     expect(await r.ok(IMPL, "status")).toContain(`${id} (open, medium, can start now): Define listing availability once`)
     const started = await r.ok(IMPL, "start", id)
-    expect(seat(started, `As implementer of ${id}`)).toEqual(["atelier guide role/implementer"])
+    expect(seat(started, `As implementer of ${id}`)).toEqual(["atelier guide role/implementer", "atelier guide procedure/implementation"])
 
     // Its implementer finishes and submits; submit hands over the reviewer's task and names its brief.
     const file = `.atelier/items/${id}/item.md`
@@ -335,9 +335,16 @@ describe("the guidance is consistent with the tool", () => {
     }
   })
 
+  test("the role read without a project is one text in both workflows, and each serves its tracked steps as a procedure", () => {
+    const at = (w: (typeof WORKFLOWS)[number], address: string) => guides(null, w).find((g) => g.address === address)!.parts.map((p) => p.file)
+    for (const w of WORKFLOWS) expect(at(w, "role/implementer")).toEqual(["ts/packages/workflow/guidance/default/roles/implementer.md"])
+    expect(at("default", "procedure/implementation")).toEqual(["skills/agent-factory/roles/implementer.md"])
+    expect(at("latest", "procedure/implementation")).toEqual(["ts/packages/workflow/guidance/latest/roles/implementer.md"])
+  })
+
   test("latest's documents name only commands atelier has, and only addresses it serves", () => {
     const have = new Set(guides(empty, "latest").map((g) => g.address))
-    const own = documents("latest").filter((d) => d.file.startsWith("ts/"))
+    const own = documents("latest").filter((d) => d.file.startsWith("ts/packages/workflow/guidance/latest/"))
     expect(own.map((d) => d.file).sort()).toEqual(
       readdirSync(join(import.meta.dir, "../guidance/latest"), { recursive: true })
         .map(String)

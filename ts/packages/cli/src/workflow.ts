@@ -2,7 +2,8 @@
 // `brief` and `validate` can run project code, and only an extension the
 // base's policy names and this clone trusts.
 import { Effect } from "effect"
-import type { OrientationGuidance, Session } from "@atelier/core"
+import { resolve } from "node:path"
+import type { OrientationGuidance, Presence, Session } from "@atelier/core"
 import {
   type Contribution,
   type ExtensionState,
@@ -36,7 +37,8 @@ export { WORKFLOWS }
 export const WORKFLOW_COMMANDS = ["guide", "brief", "validate", "trust"]
 
 export const WORKFLOW_HELP = `Guidance (from the base's policy, .atelier/workflow.toml):
-  guide [ADDRESS] [--workflow W] the roles, procedures and standards, or one of them, with where each part comes from
+  guide [ADDRESS] [--workflow W] the roles, procedures and standards, or one of them, with where each part comes from;
+                                 where there is no Atelier project, the bundled ones alone
   brief <ID> [--details] [--workflow W]
                                  the workflow's brief for reviewing an item or a plan
   validate [<ID>] [--verdict V]  run the project's validators on an item's latest review; exit 1 unless it passes
@@ -57,13 +59,46 @@ const describe = (x: ExtensionState): string =>
       ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: this clone has not trusted it. Read it, then run \`atelier trust\` to let it run.`
       : `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is trusted by this clone's ${x.by === "config" ? "local Git config" : "ATELIER_TRUST_EXTENSIONS"}; \`brief\` and \`validate\` run it.`
 
-function selected(policy: Policy, flag: string | undefined): Effect.Effect<{ workflow: WorkflowName; from: string }, WorkflowUsage> {
-  if (flag === undefined) return Effect.succeed({ workflow: policy.workflow, from: policy.declared ? `.atelier/workflow.toml at ${policy.commit.slice(0, 12)}` : "the default" })
+function selected(policy: Policy | null, flag: string | undefined): Effect.Effect<{ workflow: WorkflowName; from: string }, WorkflowUsage> {
+  if (flag === undefined) return Effect.succeed({ workflow: policy?.workflow ?? "default", from: policy?.declared ? `.atelier/workflow.toml at ${policy.commit.slice(0, 12)}` : "the default" })
   if (!WORKFLOWS.includes(flag as WorkflowName)) return Effect.fail(new WorkflowUsage(`--workflow is ${WORKFLOWS.join(" or ")}`))
   return Effect.succeed({ workflow: flag as WorkflowName, from: "--workflow" })
 }
 
 const renderGuide = (g: Guide) => g.parts.map((p) => `<!-- ${g.address}: from the ${p.source} (${p.file}) -->\n${p.text.trimEnd()}`).join("\n\n")
+
+/** What a `guide` read is from: the base's policy, or null for both where there is no project. `head` says it in words. */
+interface GuideSource {
+  readonly policy: Policy | null
+  readonly base: { readonly branch: string; readonly tip: string; readonly anchored: boolean; readonly reason?: string } | null
+  readonly workflow: WorkflowName
+  readonly from: string
+  readonly extension: ExtensionState
+  readonly head: string
+}
+
+/** `guide`: every document, or the one at an address. */
+function readGuide(args: readonly string[], src: GuideSource, print: Print): Effect.Effect<Out, WorkflowUsage> {
+  const { policy, base, workflow, from, extension, head } = src
+  if (args.length > 1) return Effect.fail(new WorkflowUsage(WORKFLOW_HELP))
+  if (args.length === 0) {
+    const all = guides(policy, workflow)
+    const text = () => [head, "", ...all.map((g) => `${g.address.padEnd(36)} ${g.parts.map((p) => p.source).join("; ")}`), "", "Read one with `atelier guide <address>`."].join("\n")
+    return Effect.succeed({ out: print({ workflow, from, base, extension, ignored: policy?.ignored ?? [], guides: all.map((g) => ({ address: g.address, sources: g.parts.map((p) => ({ source: p.source, file: p.file })) })) }, text), code: 0 })
+  }
+  const g = guide(policy, workflow, args[0]!)
+  if (!g) return Effect.fail(new WorkflowUsage(`no guidance at ${args[0]}; \`atelier guide\` lists them`))
+  return Effect.succeed({ out: print({ workflow, from, base, extension, guide: g }, () => `${renderGuide(g)}\n\n<!-- ${head} -->`), code: 0 })
+}
+
+/** `guide` where `findProject` found no project: the bundled documents alone, with no base, policy or extension to name. */
+export function guideAlone(args: readonly string[], values: Values, dir: string, at: Presence & { present: false }, print: Print): Effect.Effect<Out, WorkflowUsage> {
+  return Effect.gen(function* () {
+    const { workflow, from } = yield* selected(null, values.workflow)
+    const where = at.root === null ? `${resolve(dir)} is not in a Git repository` : `the Git repository ${at.root} has no Atelier project`
+    return yield* readGuide(args, { policy: null, base: null, workflow, from, extension: { state: "none" }, head: `Workflow: ${workflow} (from ${from}). Bundled guidance alone: ${where}.` }, print)
+  })
+}
 
 const renderBrief = (id: string, cs: readonly Contribution[], details: boolean) =>
   [
@@ -106,17 +141,9 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
     const baseJson = { branch: base.branch, tip: base.tip, anchored: !notAnchored, ...(notAnchored ? { reason: notAnchored } : {}) }
     switch (command) {
       case "guide": {
-        yield* usage(0, 1)
         const extension = yield* extensionState(s.git, s.view.config, policy, env)
         const head = `Workflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`
-        if (args.length === 0) {
-          const all = guides(policy, workflow)
-          const text = () => [head, "", ...all.map((g) => `${g.address.padEnd(36)} ${g.parts.map((p) => p.source).join("; ")}`), "", "Read one with `atelier guide <address>`."].join("\n")
-          return { out: print({ workflow, from, base: baseJson, extension, ignored: policy.ignored, guides: all.map((g) => ({ address: g.address, sources: g.parts.map((p) => ({ source: p.source, file: p.file })) })) }, text), code: 0 }
-        }
-        const g = guide(policy, workflow, args[0]!)
-        if (!g) return yield* Effect.fail(new WorkflowUsage(`no guidance at ${args[0]}; \`atelier guide\` lists them`))
-        return { out: print({ workflow, from, base: baseJson, extension, guide: g }, () => `${renderGuide(g)}\n\n<!-- ${head} -->`), code: 0 }
+        return yield* readGuide(args, { policy, base: baseJson, workflow, from, extension, head }, print)
       }
       case "brief": {
         yield* usage(1)

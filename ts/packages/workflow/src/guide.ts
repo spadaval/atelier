@@ -24,8 +24,8 @@ export interface Guide {
 
 export const address = (kind: Kind, name: string) => `${kind}/${name}`
 
-/** Every document the workflow and the project supply, by address. */
-export function guides(policy: Policy, workflow: WorkflowName): Guide[] {
+/** Every document the workflow and the project supply, by address; with no project (`policy` null), the workflow's alone. */
+export function guides(policy: Policy | null, workflow: WorkflowName): Guide[] {
   const out = new Map<string, Guide & { parts: Part[] }>()
   const at = (kind: Kind, name: string) => {
     const a = address(kind, name)
@@ -33,12 +33,12 @@ export function guides(policy: Policy, workflow: WorkflowName): Guide[] {
     return out.get(a)!
   }
   for (const d of documents(workflow)) at(d.kind, d.name).parts.push({ source: workflowSource(workflow), file: d.file, text: d.text })
-  for (const d of policy.documents) at(d.kind, d.name).parts.push({ source: `this project, ${d.path} at ${policy.commit.slice(0, 12)}`, file: d.path, text: d.text })
+  if (policy) for (const d of policy.documents) at(d.kind, d.name).parts.push({ source: `this project, ${d.path} at ${policy.commit.slice(0, 12)}`, file: d.path, text: d.text })
   return [...out.values()].sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || a.name.localeCompare(b.name))
 }
 
 /** The guide at `addr`, also accepting the plural directory spelling (`roles/lead`). */
-export function guide(policy: Policy, workflow: WorkflowName, addr: string): Guide | undefined {
+export function guide(policy: Policy | null, workflow: WorkflowName, addr: string): Guide | undefined {
   const normal = addr.replace(/^(role|procedure|standard)s\//, "$1/").replace(/\.md$/, "")
   return guides(policy, workflow).find((g) => g.address === normal)
 }

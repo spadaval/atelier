@@ -20,6 +20,7 @@ import {
   SKIP_VARIABLE,
   type RepositoryView,
   type Session,
+  ConfigError,
   Git,
   Refused,
   Work,
@@ -31,6 +32,7 @@ import {
   close,
   drop,
   file,
+  findProject,
   history,
   identity,
   isFinished,
@@ -56,7 +58,7 @@ import { VERSION, startBacklog } from "@atelier/core"
 import { NotYet, PruneRefused, type PublishCommand, Unfinished, merge, prune, publish, pullRequestText, setupHarness, setupHooks, share } from "@atelier/delivery"
 import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts } from "./components.ts"
 import { render } from "./render.ts"
-import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
+import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, guideAlone, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
 import { isHook, runHook } from "./hooks.ts"
 import { EVAL_COMMANDS, EVAL_DETAIL_HELP, EVAL_HELP, EvalUsageError, runEval } from "./eval.ts"
@@ -385,7 +387,15 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         return { out: print({ refused: "publish", ...("conditions" in stopped ? { conditions: stopped.conditions } : { message: (stopped as Error).message }), ...resume }, () => text), code: notYet ? 3 : 1 }
       return yield* Effect.fail(e)
     }
-    const s: Session = yield* openSession(values.repo, caller, { skip: env[SKIP_VARIABLE] })
+    // An empty path reads as this directory, so a script's unset variable would get some other place's guidance.
+    if (command === "guide" && values.repo === "") return yield* Effect.fail(new UsageError("--repo is empty: it takes a directory"))
+    // Reading guidance is the one thing that works without a project. Every other command needs one, and so does `guide` wherever anything says there is one:
+    // then what is wrong with it is an error, with the reason the bundled guidance did not stand in.
+    const project = command === "guide" ? yield* findProject(values.repo) : undefined
+    if (project && !project.present) return yield* guideAlone(args, values, values.repo, project, print).pipe(Effect.mapError((e) => new UsageError(e.message)))
+    const s: Session = yield* openSession(values.repo, caller, { skip: env[SKIP_VARIABLE] }).pipe(
+      Effect.mapError((e) => (project ? new ConfigError(`${e.message}\n\`guide\` prints the bundled guidance alone only where nothing says there is an Atelier project, and here ${project.evidence}.`) : e)),
+    )
     if (WORKFLOW_COMMANDS.includes(command))
       return yield* runWorkflow(command, args, values, s, env, print).pipe(Effect.mapError((e) => (e instanceof WorkflowUsage ? new UsageError(e.message) : e)))
     if (READS.includes(command)) {

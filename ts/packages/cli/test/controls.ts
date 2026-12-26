@@ -1,6 +1,7 @@
 // Negative controls for the pre-commit hook's record rules, the pre-push
 // hook's rule for a base with no forge, and where `card` sends the cards
-// token, whom it names as a card's writer and what it takes for an export:
+// token, whom it names as a card's writer and what it takes for an export, and
+// where `guide` answers without a project and what its role may say:
 // removes each guard in turn, runs only the test files that cover it, and puts the guard
 // back. Every guard must make a named test fail when removed; the run exits
 // non-zero naming any that does not. ../../delivery/test/run-controls.ts
@@ -15,6 +16,7 @@ const HOOKS = "test/hooks.test.ts"
 const READER = "../core/test/reader.test.ts"
 const PRE_PUSH = "test/pre-push.test.ts"
 const CARD = "test/card.test.ts"
+const GUIDE = "test/guide.test.ts"
 
 const guards: readonly Guard[] = [
   { name: "the hook's validity rule", file: "src/hooks.ts", guarded: "for (const p of validate(snap.items, snap.missions, snap.unreadReviews))", removed: "for (const p of [] as { file: string; field: string; message: string }[])", tests: [HOOKS] },
@@ -41,6 +43,13 @@ const guards: readonly Guard[] = [
   { name: "card export takes no other server's answer for an empty export", file: "src/card.ts", guarded: "(answer.type?.startsWith(JSON_LINES) ? answer.text : null)", removed: "answer.text", tests: [CARD], filter: "not an empty file" },
   { name: "card import --verify fails on a difference", file: "src/card.ts", guarded: "code: c.missing.length + c.differs.length + c.extra.length ? 1 : 0", removed: "code: 0", tests: [CARD], filter: "--verify names" },
   { name: "card import --verify compares the rows' own keys", file: "src/card.ts", guarded: "Object.hasOwn(row, c) && Object.hasOwn(other, c) && ", removed: "", tests: [CARD], filter: "every object inherits" },
+  { name: "guide takes no error looking for a project for its absence", file: "src/main.ts", guarded: "yield* findProject(values.repo)", removed: "yield* findProject(values.repo).pipe(Effect.catch(() => Effect.succeed({ present: false as const, root: null })))", tests: [GUIDE], filter: "is an error" },
+  { name: "guide shows what is wrong with a project instead of the bundled guidance", file: "src/main.ts", guarded: "if (project && !project.present) return yield* guideAlone(", removed: "if (project && (!project.present || (yield* Effect.result(openSession(values.repo, caller)))._tag === \"Failure\")) return yield* guideAlone(", tests: [GUIDE], filter: "is an error" },
+  { name: "a project on another branch is a project", file: "../core/src/presence.ts", guarded: "if (evidence) return { present: true, evidence }", removed: "", tests: [GUIDE], filter: "nothing naming the base" },
+  { name: "a damaged .git directory is not a directory outside Git", file: "../core/src/presence.ts", guarded: "if (yield* look(() => exists(join(at, \".git\"))))", removed: "if (false)", tests: [GUIDE], filter: "a damaged .git directory is" },
+  { name: "a project inside an outer repository is not the outer one", file: "../core/src/presence.ts", guarded: "for (const at of yield* upTo(dir, root))", removed: "for (const at of (yield* upTo(dir, root)).slice(0, 0))", tests: [GUIDE], filter: "inside a plain repository" },
+  { name: "a remote's default branch that is gone is not a plain repository", file: "../core/src/presence.ts", guarded: "for (const remote of new Set([...saved, DEFAULT_FORGE_REMOTE]))", removed: "for (const remote of saved.slice(saved.length))", tests: [GUIDE], filter: "default branch that is gone" },
+  { name: "the implementer's role holds no tracker step", file: "../workflow/guidance/default/roles/implementer.md", guarded: "When you finish, say what", removed: "Run `atelier submit`. When you finish, say what", tests: [GUIDE], filter: "holds no tracker step" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)

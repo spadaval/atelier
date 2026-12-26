@@ -89,6 +89,16 @@ could pass are gone. Plans that hold an `## Authorization` section still
 read. The guidance now says to act, make the change easy to revert, and ask
 first only before a step a revert cannot undo.
 
+`atelier guide` now works where there is no Atelier project (atelier-cdgo), so
+an agent on a throwaway experiment can read `role/implementer`. It prints the
+bundled guidance, and `--json` gives `base: null`. A project that is there and
+broken is still an error. `role/implementer` now holds only an implementer's
+priorities, and its tracker steps moved to `procedure/implementation`;
+`status` and `start` name both. A project's
+`.atelier/guidance/roles/implementer.md` is still printed after the role, so
+move steps in it to `procedures/implementation.md`. A project that already has
+a file there now finds it printed after the bundled procedure.
+
 `ts/service/install.sh` no longer writes a fixed list of repositories
 into a new configuration (atelier-7am6). Name what the server serves with
 `--repo <dir>` and `--root <dir>`, each repeatable; a first install needs at
