@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ue0o
 title: Add atelier card (add, list, show, settle, reopen), so agents have a replacement for lor card
-status: open
+status: building
 mission: atelier-5t88
 labels: []
 priority: high
 blocked_by:
 - atelier-tho0
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A238dd762-d18a-41b4-b67e-8966fcdd6a32%3Adelegate-task%3A451c84ed-9c54-4f42-a2dc-b872bb3db4d0
 ready: null
 trivial: null
 caused_by: null
