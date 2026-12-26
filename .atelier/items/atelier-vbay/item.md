@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-vbay
 title: Split CI's evals job, which runs up to 19m48s and is killed at 20 minutes
-status: in_review
+status: approved
 mission: null
 labels: []
 priority: medium
