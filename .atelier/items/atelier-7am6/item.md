@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-7am6
 title: Take this host's tailnet address, host names, home paths and repository list out of the Desk documents and the installer, and keep them out
-status: open
+status: building
 mission: atelier-5t88
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A6f990792-cfa9-4e5e-a611-c7c7e916397d%3Adelegate-task%3A4feca799-d2a6-4472-8ad5-18e0aad6d987
 ready: null
 trivial: null
 caused_by: null
