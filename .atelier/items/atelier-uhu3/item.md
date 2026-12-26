@@ -46,6 +46,12 @@ as they are, and a host can return to `atelier-desk.service`.
   configuration is never edited.
 - [ ] `--no-build` installs what `dist/` already holds and skips the
   clean-checkout check.
+- [ ] The installer runs under Bash 3.2, the stock shell on macOS: an empty
+  `--repo` or `--root` list is expanded in a way that `set -u` accepts
+  there (deferred finding atelier-7am6/1-4paf.1). The existing installer
+  test, `ts/packages/cli/test/service-install.test.ts`, is the one this
+  item completes; it stubs `bun` and `pnpm` today and uses `--no-build`
+  once that exists.
 - [ ] The installer's test, run by CI's `ts` job, follows "Rules for tests
   and checks": a temporary `HOME`, `--no-build`, and stubs for `systemctl`
   and `curl`. It opens no connection and needs no `tailscale`, `pnpm` or
