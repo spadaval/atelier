@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-zmho
-title: Rewrite the Agent Factory skill for the Bun tool's commands once hosts run it
+title: Route existing skill callers to supported Bun commands during the transition
 status: open
 mission: atelier-crnm
 labels: []
