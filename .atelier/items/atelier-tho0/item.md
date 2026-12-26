@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-tho0
 title: Serve the follow-up cards API on the loopback listener, behind a token read from a 0600 file
-status: in_review
+status: approved
 mission: atelier-5t88
 labels: []
 priority: high
