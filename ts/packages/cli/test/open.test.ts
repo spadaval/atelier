@@ -3,8 +3,8 @@ import { Effect } from "effect"
 import { newProgram, openProject, programWorkflows } from "@atelier/workflows"
 import { join } from "node:path"
 import { LinkFixture } from "../../../examples/project-links/fixture.ts"
-import { parseConfig } from "../../desk/src/config.ts"
-import { programs } from "../../desk/src/programs.ts"
+import { parseConfig } from "../../server/src/config.ts"
+import { programs } from "../../server/src/programs.ts"
 import { UsageError, run } from "../src/main.ts"
 
 const fixtures: LinkFixture[] = []

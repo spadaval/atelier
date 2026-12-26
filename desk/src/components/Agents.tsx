@@ -1,10 +1,10 @@
 import { ExternalLink, Info } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import type { Agent } from "../api/Agent";
-import type { Hold } from "../api/Hold";
-import type { LiveThread } from "../api/LiveThread";
-import type { T3State } from "../api/T3State";
+import type { Agent } from "@atelier/api/Agent";
+import type { Hold } from "@atelier/api/Hold";
+import type { LiveThread } from "@atelier/api/LiveThread";
+import type { T3State } from "@atelier/api/T3State";
 import { to } from "../lib/api";
 import { openThread, useConnected } from "../lib/host";
 import { roleWords, t3Note, threadStatus } from "../lib/words";

@@ -1,8 +1,8 @@
 import { Link } from "react-router";
-import type { Agent } from "../api/Agent";
-import type { MotionRepo } from "../api/MotionRepo";
-import type { MotionResponse } from "../api/MotionResponse";
-import type { T3State } from "../api/T3State";
+import type { Agent } from "@atelier/api/Agent";
+import type { MotionRepo } from "@atelier/api/MotionRepo";
+import type { MotionResponse } from "@atelier/api/MotionResponse";
+import type { T3State } from "@atelier/api/T3State";
 import { AgentRow, T3Notice } from "../components/Agents";
 import { Crumbs } from "../components/Crumbs";
 import { Empty, ErrorBanner, FetchedNote, Skeleton, StatusGlyph } from "../components/ui";

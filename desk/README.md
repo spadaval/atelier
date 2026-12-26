@@ -13,9 +13,11 @@ its own.
 
 It is React with Vite and react-router, Markdown through react-markdown,
 lucide icons and one plain stylesheet with tokens, carried over from the
-mission-control spike. The API's types in `src/api/` are the Bun Desk
-service's (`ts/packages/desk`), written by hand: change one with the service,
-whose `test/contract.test.ts` fails when its answers and these types disagree.
+mission-control spike. The API's types are the Bun Desk
+service's (`ts/packages/server/src/api/`), written by hand: change one with the
+service, whose `test/contract.test.ts` fails when its answers and these types
+disagree. The app imports each as `@atelier/api/<Type>`, a path `tsconfig.json`
+maps there, always with `import type`: nothing resolves that name at run time.
 The app reads the shared model's facts from them, such as how a done item
 ended and whether an item is started, and derives none of
 its own. It needs that service: the Rust `atelier-desk` sends none of them,

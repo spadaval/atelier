@@ -10,8 +10,8 @@ base_branch = "master"
 # itself, since the merged tree has no node_modules, and needs no network
 # once Bun's cache holds the locked packages. The installed atelier 0.10.0
 # reads only `run` here, so they change directory themselves and run on
-# every item's merge, which takes about two seconds. ts/ also typechecks the
-# Desk's API types in desk/src/api/.
+# every item's merge, which takes about two seconds. The typecheck covers the
+# server's response types in ts/packages/server/src/api/, which desk/ reads.
 # ts/packages/delivery/test/repository-checks.test.ts runs them.
 [[merge_check]]
 # A frozen install with no lockfile at all passes, so the first asks for it.

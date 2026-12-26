@@ -50,9 +50,12 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["skill", [EVALS, TS]],
   ["markdown-and-code", [EVALS, TS]],
   ["desk-app", [DESK]],
-  ["desk-api-types", [TS, DESK]],
+  ["server-api-types", [EVALS, TS, DESK]],
   ["desk-readme", [DESK]],
   ["desk-fixtures", [DESK]],
+  ["desk-app-types", [DESK]],
+  ["ts-server-api-index", [EVALS, TS]],
+  ["ts-service", [EVALS, TS]],
   ["ts-and-desk", [EVALS, TS, DESK]],
   ["ci-jobs-script", []],
   ["ci-jobs-test", [TS]],
@@ -60,7 +63,7 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["ts-package-manifest", [EVALS, TS]],
   ["ts-manifest", [EVALS, TS]],
   ["ts-bun-version", [EVALS, TS]],
-  ["ts-desk", [EVALS, TS]],
+  ["ts-server", [EVALS, TS]],
   ["ts-core", [EVALS, TS]],
   ["ts-lockfile", [EVALS, TS]],
   ["ts-cli", [EVALS, TS]],
@@ -242,7 +245,7 @@ function listed(text: string): string[] {
 
 test("the brief gives each touched subsystem's own guidance and documents", async () => {
   const f = dogfood()
-  const text = await brief(f, ["desk/src/api/MissionPage.ts", "ts/packages/core/src/view.ts"])
+  const text = await brief(f, ["ts/packages/server/src/api/MissionPage.ts", "ts/packages/core/src/view.ts"])
   const names = [EVALS, TS, DESK]
   expect([...listed(text)].sort()).toEqual([...names].sort())
   const base = f.git("rev-parse", "master").slice(0, 12)

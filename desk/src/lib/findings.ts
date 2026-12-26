@@ -1,6 +1,6 @@
-import type { FindingRow } from "../api/FindingRow";
-import type { PlanAnswer } from "../api/PlanAnswer";
-import type { Review } from "../api/Review";
+import type { FindingRow } from "@atelier/api/FindingRow";
+import type { PlanAnswer } from "@atelier/api/PlanAnswer";
+import type { Review } from "@atelier/api/Review";
 import { recommendationWords, shortCommit } from "./words";
 
 /** What became of a finding, in words, with the tone it shows in. */

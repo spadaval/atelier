@@ -120,7 +120,7 @@ every test.
 | Test file | Tests | What it compared with Rust | Why it is not replayed |
 | --- | --- | --- | --- |
 | `packages/core/test/amendment.test.ts`, `answer.test.ts`, `deferred.test.ts`, `override.test.ts`, `planning.test.ts`, `lifecycle.test.ts`, `next.test.ts` (5, 7, 6, 12, 17, 17, 18) | 82 | Rust's `check` accepts every branch the Bun operations wrote (`checkAndDispose` and `rustCheck` in `harness.ts`); `override.test.ts` also compares `log <id> --all` | The records carry the times they were written, so no recorded answer matches a later run |
-| `packages/desk/test/act.test.ts` | 45 | Rust's `check` accepts the answer branch the Desk pushed | As above |
+| `packages/server/test/act.test.ts` | 45 | Rust's `check` accepts the answer branch the Desk pushed | As above |
 | `packages/workflow/test/workflow.test.ts`, `moments.test.ts` (54, 10) | 64 | Rust's `check` reads a repository with a policy, guidance and an extension, and the repository its workflow moments wrote | As above |
 | `packages/delivery/test/components.test.ts` | 32 | `select` against Rust's `affected` for 22 globs over 22 paths and for edits, moves, deletions, renames, setups and a configuration change | The answers name commit IDs, which change with every run |
 | `packages/delivery/test/setup.test.ts` | 14 | Both tools' `setup` write the same bytes, each finds the other's hooks its own, and the installed hooks run the Rust tool's checks | It compares files on disk and runs hooks, which a record cannot stand in for |

@@ -1,7 +1,7 @@
 import { GitBranch } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { ItemRow } from "../api/ItemRow";
+import type { ItemRow } from "@atelier/api/ItemRow";
 import { to } from "../lib/api";
 import { cannotStartUntil } from "../lib/mission";
 import { statusName } from "../lib/words";

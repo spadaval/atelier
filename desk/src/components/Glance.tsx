@@ -5,12 +5,12 @@
 import { GitPullRequestArrow, Target } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import type { Agent } from "../api/Agent";
-import type { InboxResponse } from "../api/InboxResponse";
-import type { MissionsResponse } from "../api/MissionsResponse";
-import type { MotionResponse } from "../api/MotionResponse";
-import type { ItemRow } from "../api/ItemRow";
-import type { MotionItem } from "../api/MotionItem";
+import type { Agent } from "@atelier/api/Agent";
+import type { InboxResponse } from "@atelier/api/InboxResponse";
+import type { MissionsResponse } from "@atelier/api/MissionsResponse";
+import type { MotionResponse } from "@atelier/api/MotionResponse";
+import type { ItemRow } from "@atelier/api/ItemRow";
+import type { MotionItem } from "@atelier/api/MotionItem";
 import { LiveThreadRow } from "./Agents";
 import { ErrorBanner, Priority, ScopeBar, Skeleton, StatusGlyph } from "./ui";
 import { api, settled, to, useData, useThreads } from "../lib/api";

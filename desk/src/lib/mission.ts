@@ -5,9 +5,9 @@
  * approximate).
  */
 import { statusName } from "./words";
-import type { HistoryEvent } from "../api/HistoryEvent";
-import type { ItemPage } from "../api/ItemPage";
-import type { ItemRow } from "../api/ItemRow";
+import type { HistoryEvent } from "@atelier/api/HistoryEvent";
+import type { ItemPage } from "@atelier/api/ItemPage";
+import type { ItemRow } from "@atelier/api/ItemRow";
 
 /**
  * What an open item waits for before it can start, each as what has to hold,

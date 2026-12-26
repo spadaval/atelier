@@ -1,4 +1,4 @@
-// The runner of negative controls, as packages/desk/test/controls.ts runs
+// The runner of negative controls, as packages/server/test/controls.ts runs
 // its own: it removes each guard in turn, runs the test files that guard
 // names with --bail, and puts the guard back. Every guard must make one of
 // its files fail when removed; the run exits non-zero naming any that does
@@ -11,14 +11,14 @@
 // distinct set of files and filter a guard names must pass when run exactly
 // as the guard runs it. A guard counts as caught only when its run exits 1
 // and Bun's JUnit report records at least one named test failing
-// (`failedTests` in packages/desk/test/failures.ts, whose own controls test
+// (`failedTests` in packages/server/test/failures.ts, whose own controls test
 // it), so a runner error, a module that does not load, a hook that throws or
 // a signal is never a catch. Each guard's text must be in its file exactly
 // once. Guards run one at a time, since each edits the shared source tree.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { failedTests } from "../../desk/test/failures.ts"
+import { failedTests } from "../../server/test/failures.ts"
 
 /** A guard: its name, its file, the text that guards, that text with the guard removed, the test files that fail without it, and a `-t` filter of their tests. */
 export interface Guard {

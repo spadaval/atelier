@@ -62,7 +62,7 @@ jobs:
         working-directory: ts
       # Each guard of the Desk service makes a test fail when removed.
       - run: bun test/controls.ts
-        working-directory: ts/packages/desk
+        working-directory: ts/packages/server
       - run: bun run build
         working-directory: ts
       - run: ts/dist/atelier check --repo . --at HEAD

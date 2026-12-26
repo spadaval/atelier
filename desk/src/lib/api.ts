@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import type { ApiError } from "../api/ApiError";
-import type { ThreadInfo } from "../api/ThreadInfo";
+import type { ApiError } from "@atelier/api/ApiError";
+import type { ThreadInfo } from "@atelier/api/ThreadInfo";
 
 export type Loaded<T> = { data?: T; error?: string; status?: number; loading: boolean };
 

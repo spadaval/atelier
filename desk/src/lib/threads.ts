@@ -1,4 +1,4 @@
-import type { LiveThread } from "../api/LiveThread";
+import type { LiveThread } from "@atelier/api/LiveThread";
 
 /** The live threads a page lists, with the holds it shows for each: on a repository's page, only that repository's. */
 export function threadsFor(threads: LiveThread[], repo: string | undefined): { holding: LiveThread[]; free: LiveThread[] } {

@@ -50,10 +50,13 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   and trusted accepted-base project loader (`src/eval.ts`,
   `src/eval-loader.ts`, `src/eval-js.ts`; atelier-8kyf). See
   [Project workflows and `atelier eval`](#project-workflows-and-atelier-eval).
-- `packages/desk` (`@atelier/desk`): `atelier-desk`, the Desk's HTTP
+- `packages/server` (`@atelier/server`): `atelier-desk`, the Desk's HTTP
   service on the shared model (atelier-9gat). It serves the Rust
-  `atelier-desk`'s reading routes in the shapes of `desk/src/api/`. See
+  `atelier-desk`'s reading routes in the shapes of `ts/packages/server/src/api/`. See
   [The Desk service](#the-desk-service).
+- `service/`: the service's systemd unit, its installer, and the mail and
+  `t3` helpers it installs (see [Running it as a
+  service](../docs/architecture/desk.md#running-it-as-a-service)).
 - `examples/`: six supported, editable `@atelier/workflows` projects
   (Atelier, Kiln, Journal, Construction, Localization, Film), a shared
   engineering module, a multi-step `--file` script, and an isolated-repo CLI
@@ -301,7 +304,7 @@ Run its real HTTP trial and focused transport tests without any live config:
 
 ```sh
 bun examples/library/desk.ts
-bun test packages/desk/test/library.test.ts
+bun test packages/server/test/library.test.ts
 ```
 
 The trial issues 50 Library POSTs against two fictional temporary projects.
@@ -464,7 +467,7 @@ x64 was available, with ARM64 and macOS runtime verification still absent.
 
 `bun run build` runs `scripts/build.ts`, which compiles `atelier` (from
 `packages/cli/src/main.ts`) and `atelier-desk` (from
-`packages/desk/src/main.ts`) with `bun build --compile` into `dist/`.
+`packages/server/src/main.ts`) with `bun build --compile` into `dist/`.
 `atelier-desk` has the commit it is built from fixed in it. `bun
 scripts/build.ts atelier-desk --target bun-linux-arm64 --outdir <dir>` builds
 one executable for another platform. Both print the version in
@@ -486,7 +489,7 @@ installs into a temporary prefix outside the source tree and runs the
 installed `atelier`'s `setup`, `status` and `check`, a commit, a refused
 commit, a branch push and a refused push of the base in a disposable
 repository, with a PATH where that prefix alone provides `atelier`.
-`desk/service/install.sh` builds and installs the Desk's service from this
+`ts/service/install.sh` builds and installs the Desk's service from this
 build.
 
 `.github/workflows/v-release.yml` releases a tag `v<version>`. It builds
@@ -605,8 +608,8 @@ rollback step runs only with `--rust <a Rust atelier>`; CI has none.
 rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
 every intended difference from the Rust tool.
 `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/` reads
-from outside it (`skills/agent-factory/`, `desk/src/api/`, `pi-extension/`,
-every `atelier-component.toml` and `scripts/ci-jobs.test.sh`),
+from outside it (`skills/agent-factory/`, `pi-extension/`, every
+`atelier-component.toml` and `scripts/ci-jobs.test.sh`),
 `.atelier/config.toml`, the CI workflow or that script.
 `ts/atelier-component.toml` names the same paths in its `watch`.
 
@@ -1576,7 +1579,7 @@ a disk that is not mounted stays registered. `bun test/controls.ts`, from
 cleanup and `publish` (atelier-tjyv's guards, first run by a script that was
 not committed) in turn, and fails unless a test fails without it. Each guard
 names the test files that cover it, and only those run, judged by Bun's
-JUnit report as `packages/desk/test/controls.ts` judges its own
+JUnit report as `packages/server/test/controls.ts` judges its own
 (`test/run-controls.ts`); `--texts` only checks, in seconds, that each
 guard's text is still in its file once. CI's `controls` job runs it. One
 publish guard has no control: the branch check in `unwritable`, since land
@@ -1765,11 +1768,11 @@ round, and for each path or component an item to inspect and one to compare.
 ## The Desk service
 
 `atelier-desk` serves data to the Desk app and the T3 Code fork from
-`@atelier/core`. `desk/service/install.sh` installs it as the host's service
+`@atelier/core`. `ts/service/install.sh` installs it as the host's service
 (atelier-43ls); hosts that have not run it since keep the Rust
 `atelier-desk`. It serves every `GET` route of
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
-`desk/src/api/`, which its code type-checks against, with T3 Code's threads
+`ts/packages/server/src/api/`, which its code type-checks against, with T3 Code's threads
 joined to them, and starts planning sessions (`POST /api/sessions`).
 `POST /api/action` stops a mission and records an answer (below), and
 publishes both to the forge.
@@ -1782,7 +1785,7 @@ dist/atelier-desk --config ~/.config/atelier-desk/config.toml
 # atelier-desk: built from <commit>, serving on http://127.0.0.1:3780
 ```
 
-`bun packages/desk/src/main.ts --config <file>` runs it from source. While
+`bun packages/server/src/main.ts --config <file>` runs it from source. While
 the Rust service runs, give this one a copy of the file with another
 `listen` address. It serves until SIGINT or SIGTERM.
 
@@ -1862,7 +1865,7 @@ A response is kept while the repository's `HEAD` and the tips of its local
 and remote-tracking branches are unchanged, with the session that read it;
 a commit or a fetch between two requests builds it again, with no restart.
 
-The response types are this service's (`desk/src/api/`, atelier-dmqp),
+The response types are this service's (`ts/packages/server/src/api/`, atelier-dmqp),
 re-exported by `src/api.ts`, and `test/contract.test.ts` fails when a
 response and its type disagree. They carry the shared model's facts
 (atelier-uzmq): an item's row has `started`, `waits_on_human`, `ended`,
@@ -1906,13 +1909,13 @@ gives the reason for each difference a client can see:
   its page's error, as in the Rust service, but the repository's other
   pages still read, where the Rust service failed them too.
 
-Its tests (`packages/desk/test/`) run on Git repositories built from
+Its tests (`packages/server/test/`) run on Git repositories built from
 scratch, with a forge answered from memory and a stand-in for T3 Code
 (`test/t3-stand-in.ts`: an MCP server on a loopback port and a `t3` command
 that records what it issues and revokes). No test calls the real T3 Code.
 Every response and console line of `test/t3.test.ts`, and the service's
 own output run as a process, is checked for the token. `bun test/controls.ts`, from
-`packages/desk`, removes each guard in turn and fails unless a test fails
+`packages/server`, removes each guard in turn and fails unless a test fails
 without it; CI's `ts` job runs both. CI's `extension` job runs the T3
 extension's tests against this service alone, built from the same commit
 (`ts/dist/atelier-desk`); CI builds no Rust.

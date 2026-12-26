@@ -1,8 +1,8 @@
 import { FolderGit2 } from "lucide-react";
 import { Link } from "react-router";
-import type { MissionsResponse } from "../api/MissionsResponse";
-import type { RepoSummary } from "../api/RepoSummary";
-import type { ReposResponse } from "../api/ReposResponse";
+import type { MissionsResponse } from "@atelier/api/MissionsResponse";
+import type { RepoSummary } from "@atelier/api/RepoSummary";
+import type { ReposResponse } from "@atelier/api/ReposResponse";
 import { Crumbs } from "../components/Crumbs";
 import { Empty, ErrorBanner, FetchedNote, ScopeBar, Skeleton, StatusGlyph } from "../components/ui";
 import { api, to, useData } from "../lib/api";

@@ -1,4 +1,4 @@
-// Core's `Condition` as the Desk's API declares it (desk/src/api/Condition.ts):
+// Core's `Condition` as the Desk's API declares it (ts/packages/server/src/api/Condition.ts):
 // its kind, who resolves it, whether it is a decision, core's words, and a
 // refusal's reason. A condition's other fields stay in core.
 import type { Condition } from "@atelier/core"

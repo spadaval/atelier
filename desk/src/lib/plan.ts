@@ -6,8 +6,8 @@
  * planner's answer to every fix-now finding of that round. A later round
  * advises, and holds nothing.
  */
-import type { MissionPage } from "../api/MissionPage";
-import type { PlanStanding } from "../api/PlanStanding";
+import type { MissionPage } from "@atelier/api/MissionPage";
+import type { PlanStanding } from "@atelier/api/PlanStanding";
 import { plural } from "./words";
 
 /**

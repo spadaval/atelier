@@ -40,8 +40,8 @@
         "effect": "4.2.1",
       },
     },
-    "packages/desk": {
-      "name": "@atelier/desk",
+    "packages/server": {
+      "name": "@atelier/server",
       "version": "0.0.0",
       "dependencies": {
         "@atelier/core": "workspace:*",
@@ -75,7 +75,7 @@
 
     "@atelier/delivery": ["@atelier/delivery@workspace:packages/delivery"],
 
-    "@atelier/desk": ["@atelier/desk@workspace:packages/desk"],
+    "@atelier/server": ["@atelier/server@workspace:packages/server"],
 
     "@atelier/workflow": ["@atelier/workflow@workspace:packages/workflow"],
 

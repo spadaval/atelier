@@ -16,7 +16,7 @@ const ts = join(import.meta.dir, "..")
 /** Each executable and its entry point. */
 export const ENTRIES = {
   atelier: join(ts, "packages/cli/src/main.ts"),
-  "atelier-desk": join(ts, "packages/desk/src/main.ts"),
+  "atelier-desk": join(ts, "packages/server/src/main.ts"),
 } as const
 
 type Name = keyof typeof ENTRIES

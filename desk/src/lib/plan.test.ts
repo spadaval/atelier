@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { PlanStanding } from "../api/PlanStanding";
-import type { MissionPage } from "../api/MissionPage";
+import type { PlanStanding } from "@atelier/api/PlanStanding";
+import type { MissionPage } from "@atelier/api/MissionPage";
 import { MERGE_RULE, otherRequirements, proposalWords, standingCounts, standingWords } from "./plan";
 
 /** A standing on which only what `more` sets is owed. */

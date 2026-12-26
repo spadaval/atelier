@@ -17,6 +17,10 @@ switches by putting the new executables ahead of the Rust ones on PATH.
 intended behaviour difference, among them who may set or drop work, and project extensions a clone must trust. No tag
 exists yet.
 
+The Desk's installer moved from `desk/service/install.sh` to
+`ts/service/install.sh`, with the unit and the helpers it installs. What it
+installs, and where, is unchanged.
+
 Nothing waits for a person to approve it any more (atelier-6bt0). A plan
 merges once two agents have reviewed it and its planner has answered them.
 `atelier authorize`, the Desk's go-ahead form and the rules only the human
