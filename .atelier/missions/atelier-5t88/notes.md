@@ -41,3 +41,27 @@ Both stand. A `null` for an optional key of a create gives the default,
 where Life on Rails refuses it: the frontend's client never sends null, and
 architecture.md says optional keys may be null. A snooze time is stored in
 `toISOString()` form; only an imported row keeps the text it arrived with.
+
+## 2026-12-26: a change after approval, read by a second reviewer
+
+atelier-tho0 was approved in round 1, and CI then failed on a test in the
+core package that counts open descriptors. The cause was older than the
+item: Git's input was handed to `Bun.spawn` as bytes, which Bun keeps in a
+descriptor until garbage collection. The fix went into the same branch,
+outside the item's Scope. Atelier lets nobody review a change to an
+approved item (atelier-3tqy is filed for that), so the lead had a second
+reviewer read the diff. It found two faults, both fixed before the merge,
+and the item's Report holds them.
+
+## 2026-12-26: atelier-hrym takes two findings deferred from atelier-ue0o
+
+Both are in `card.ts`, which atelier-hrym edits to add `export` and
+`import`.
+
+## 2026-12-26: how `atelier card` differs from `lor card`
+
+For whoever switches the agents' skills over. It prints text unless given
+`--json`, where `lor card` prints JSON unless given `--md`. An empty list
+exits 0, and every refusal exits 1. An unknown flag is refused. The default
+origin key is worked out the same way, so an old command run again finds a
+card that was moved over.
