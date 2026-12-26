@@ -9,7 +9,7 @@
 # runs. Every change still gets a pull request, review and a CI run; a run
 # whose jobs are skipped concludes success.
 #
-# A path no job tests runs none of them: Markdown and records, other
+# A path no job tests runs none of them: other Markdown and records, other
 # workflows, and scripts no job reads.
 #
 # desk (the Desk's app: typecheck, Vitest, build and Playwright on fixture
@@ -19,7 +19,8 @@
 # ts (the TypeScript implementation in ts/: a frozen install, its typecheck,
 # its tests, its build, `atelier check` on the records, and Pi's extension's
 # tests) runs when a change touches ts/, what ts/ reads from outside it (the
-# skill skills/agent-factory/ its build embeds, pi-extension/, every
+# skill skills/agent-factory/ its build embeds, AGENTS.md, whose commands
+# ts/packages/cli/test/guidance.test.ts runs, pi-extension/, every
 # atelier-component.toml and scripts/ci-jobs.test.sh, which
 # ts/packages/cli/test/dogfood.test.ts compares with each other, and
 # docs/architecture/server.md, whose restore commands
@@ -48,7 +49,7 @@ needs_ts() {
   case $1 in
     ts/* | skills/agent-factory/* | pi-extension/*) return 0 ;;
     atelier-component.toml | */atelier-component.toml | scripts/ci-jobs.test.sh) return 0 ;;
-    docs/architecture/server.md) return 0 ;;
+    AGENTS.md | docs/architecture/server.md) return 0 ;;
     .atelier/config.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
     *) return 1 ;;
   esac

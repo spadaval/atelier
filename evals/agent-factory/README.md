@@ -445,7 +445,11 @@ lab its threads come from, from another lab ([harness/setups/](harness/setups/))
 `--agent`, `--model` and `--effort` give a setup of one model in every role
 instead, for a new model's first run. The `none` arm runs with no skills;
 the `skill` arm stages `--skill-dir` (default `skills/agent-factory`) from
-`--ref` as `agent-factory`, for every agent the run can start. The contract
+`--ref` as `agent-factory`, for every agent the run can start. Since
+atelier-zmho the skill's `SKILL.md` sends an agent to `atelier guide`, whose
+text is the binary's, and with a 0.13.0 build to the staged copy of the default
+roles. To compare two role texts, change `EVAL_ATELIER` and `--ref` together.
+The contract
 between the harness and a case is the docstring of
 [harness/run.py](harness/run.py), and `harness/test_run.py` tests each rule
 below without starting an agent.

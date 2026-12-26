@@ -1,34 +1,46 @@
 ---
 name: agent-factory
-description: Use in repositories tracked with Atelier, to plan or shape work, lead a mission, implement an item, review a change or a plan, go over, sweep or reorder a backlog, or garden or audit a repository. It says how to decide; `atelier status` says what to run.
+description: Use in repositories tracked with Atelier, to plan or shape work, lead a mission, implement an item, review a change or a plan, go over, sweep or reorder a backlog, or garden or audit a repository. `atelier guide` says how to decide; `atelier status` says what to run.
 ---
 
 # Agent Factory
 
 Run `atelier status` first. If your session started in a different
 repository from your task, run it again in the task's checkout.
-If `atelier` is not found, or `status` fails
-because this is not a Git checkout or has no Atelier config, this is not an
-Atelier repository: stop using this skill and do the task directly.
+
+If `atelier` is not found, or `status` says that this is not a Git
+repository, has no commit, or has no `.atelier/config.toml`, the project is
+not tracked with Atelier. Stop using this skill and do the task directly,
+with no tracker commands, records or handoffs. Any other failure is a fault
+in a tracked project: report it, and do not work around it.
 
 ## Your Role
 
-Read one role file, then follow what `status` prints. Where `status` names
-your role, read that role's file:
+`atelier guide <address>` prints the guidance this project selected, with its
+own additions, and `atelier guide` lists every address. `status` and the
+commands name the ones for what you hold. Read one role, then follow what
+`status` prints:
 
-- the implementer of an item: [roles/implementer.md](roles/implementer.md);
-- the reviewer of an item or a plan: [roles/reviewer.md](roles/reviewer.md);
-- the lead of a mission: [roles/lead.md](roles/lead.md).
+- the implementer of an item: `atelier guide role/implementer`, and
+  `procedure/implementation` where the list has it;
+- the reviewer of an item or a plan: `atelier guide role/reviewer`;
+- the lead of a mission: `atelier guide role/lead`.
 
 Asked to plan or shape work, such as a mission or an item, or to go
-over, sweep or reorder the backlog, read [roles/planner.md](roles/planner.md),
+over, sweep or reorder the backlog, read `atelier guide role/planner`,
 whatever `status` suggests you start.
 
-Holding nothing else, read the file of the role your task gives you: a task
-to start an item makes you its implementer, and one to lead a mission its
-lead. A garden or audit task also reads
-[procedures/garden.md](procedures/garden.md). Only a planner works with the
-human in conversation; every other started role runs unattended.
+Holding nothing else, read the role your task gives you: a task to start an
+item makes you its implementer, and one to lead a mission its lead. A garden
+or audit task reads `atelier guide procedure/garden`, and `role/gardener`
+where the list has it. Only a planner works with the human in conversation;
+every other started role runs unattended.
+
+`atelier` 0.13.0 carries an older copy of the default guidance, which names
+commands it refuses. Where a guide's first line names a file under
+`skills/agent-factory/`, such as [roles/lead.md](roles/lead.md), read that
+file beside this one in its place. Text the guide prints after it is the
+project's own, and still applies.
 
 ## Independent Review
 

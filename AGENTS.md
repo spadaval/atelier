@@ -8,8 +8,10 @@ product policy in the linked sources instead of duplicating it here.
 Run `atelier status` first; Claude Code and Codex run it at session start
 through the hooks in `.claude/settings.json` and `.codex/hooks.json`. It
 says who you are in this repository, what you hold, and the next command.
-Agent Factory (`skills/agent-factory`, loaded as `/agent-factory`) says how
-to decide; `atelier <command> --help` says what each command does.
+`atelier guide` lists the guidance on how to decide, and `atelier guide
+role/<name>` prints yours; the Agent Factory skill (`skills/agent-factory`,
+loaded as `/agent-factory`) routes to it. `atelier --help` says what each
+command does.
 If a session starts in a different repository from its task, run `atelier
 status` again in the task's checkout.
 
@@ -26,15 +28,18 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   or dropping an item, leading or closing a mission, or a lead's notes.
 - File or update an item on any Atelier branch that will merge. This includes
   `new --from`, `set`, `drop`, closing an open item and settling a deferred
-  finding of a done item. Commit the paths the command prints. They land
-  with the branch. Use `start --backlog <slug>` if you need a branch.
-  A plan reviewer files separately after pushing the verdict.
-- Four workflow commands act on Git. `start` claims a branch, `submit`
-  sends it to review, `merge` lands it, and `publish` lands backlog records.
+  finding of a done item. Each commits its own change on the branch, and it
+  lands with the branch. Use `start --backlog <slug>` if you need a branch.
+  A plan reviewer files separately after recording the verdict.
+- Every command that changes a record commits that change to one branch.
+  `start` makes a branch and leaves your checkout where it was, so `git
+  switch` to it. `submit` sends an item to review and pushes its branch,
+  `merge` lands a branch, and `publish` lands backlog records.
   From any checkout, `atelier publish` accepts `lead`, `set`, `drop` or
   `close <item> '<result>'` with their usual arguments. For batches,
   `new`, `new --from` or a mission Result, author on a backlog branch and
-  run bare `atelier publish`. Resume with the command it prints.
+  run bare `atelier publish`. A mission closes there with `atelier close
+  <mission> --branch backlog/<slug>`. Resume with the command it prints.
 - Nothing here waits for a person to approve it. Decide, ship a change a
   revert undoes, and tell the human. Ask first only before a step a revert
   cannot undo (lost data, money spent, credentials, anything sent outside).
@@ -44,27 +49,29 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   its record is on `master` and its blockers are done, `atelier start <id>`
   takes it. To hold later work back, give it a blocker (`atelier set <id>
   --blocked-by <ids>`).
-- A mission is planned in conversation with the human: `atelier start --mission
-  "<title>"`, write the plan and its items, `atelier submit`, and two
-  reviewers who did not plan it each run `atelier review <mission>` and push
-  their verdict to the branch. Both `approve` and `changes` count. Commit a
-  fix before `atelier respond <finding> --fixed`, or record why with
-  `--declined '<reason>'`. Commit the answers under `## Plan responses`.
-  Once all round-1 fix-now findings have answers the plan can merge. Later
+- A mission is planned in conversation with the human: `atelier plan
+  "<title>"`, write the plan and its items, commit and push its branch, and
+  two reviewers who did not plan it each run `atelier review <mission>` and
+  `atelier verdict approve` or `changes`, which commit to the branch. Both
+  count. Commit a fix before `atelier respond <finding> --fixed`, or record
+  why with `--declined '<reason>'`. Each answer lands under `## Plan
+  responses`. Once all round-1 fix-now findings have answers, `atelier merge`
+  lands the plan. A mission is never submitted. Later
   rounds are optional, including after plan edits or split verdicts.
-- An item, in order: `atelier start <id>` (a branch named `<id>`),
-  implement, tick every box under `## Ready for review` (legacy `## Done when`)
-  and write the `## Report`, `atelier
-  submit`. A reviewer, in a thread that did not write the change, runs
-  `atelier review <id>` and `atelier verdict approve`, `conditional` or
-  `changes`. After `changes` the implementer fixes and submits again. After
-  `conditional` it fixes each open finding in a later commit, runs
-  `atelier respond <finding> --fixed` and commits the Report's
-  `### Responses`. The approved item lands with `atelier merge`.
+- An item, in order: `atelier start <id>` (a branch named `<id>`), switch to
+  it, implement, tick every box under `## Ready for review` (legacy `## Done
+  when`), write the `## Report`, commit, and `atelier submit`. A reviewer, in
+  a thread that did not write the change, runs `atelier review <id>` and
+  `atelier verdict approve`, `conditional` or `changes`. After `changes` the
+  implementer fixes and submits again. After `conditional` it fixes each open
+  finding in a later commit and runs `atelier respond <finding> --fixed`. The
+  approved item lands with `atelier merge`.
 - A question the implementer cannot settle goes to the thread that started
   it, as advice. A finding it disputes is rebutted in the Report's
-  Responses, and a fresh reviewer in the next round keeps or withdraws it; `atelier
-  list --disputed` lists each one.
+  Responses with `atelier respond <finding> --rebutted '<fact>'`, and a fresh
+  reviewer in the next round keeps or withdraws it; `atelier list --disputed`
+  lists each one. From round 3 a round that asks for changes waits for the
+  lead's `atelier rule <id> fix|reshape --reason '<why>'`.
 - A mission is read with `atelier show <mission>`, which lists its items,
   their status and what is disputed in them, and with the files in its
   directory. `atelier list` shows all open work.
@@ -80,16 +87,16 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   `mission.md` is refused. Each new mission still needs both round-1 reviews.
 - Atelier trims trailing spaces, tabs and final blank lines on Markdown record
   writes. `submit` and `publish` also trim records changed on the branch.
-- `atelier submit` pushes the branch and opens its pull request, so CI runs
-  during the review. `atelier merge` waits for CI on the branch's
-  latest code for up to 9 minutes, runs the merge checks in `config.toml`
-  on the merged tree, and has the forge merge the pull request. Exit status
-  3 means the forge or CI is not ready. An item can reuse ancestor CI
-  when its diff to the head touches only `.atelier/items/` and
-  `.atelier/missions/`. Changing `.atelier/config.toml` needs fresh CI.
-  Record-only merges skip the workflow wait and still run local
-  `atelier check` on the merged tree. Branch protection still applies. Use
-  Atelier to open and merge pull requests.
+- `atelier submit` pushes an item's branch and opens its pull request, so CI
+  runs during the review. For any other branch `merge` or `publish` does both.
+  `atelier merge` waits for CI on the branch's latest code for up to 9
+  minutes, runs the merge checks in `config.toml` on the merged tree, and has
+  the forge merge the pull request. Exit status 3 means the forge or CI is not
+  ready. An item can reuse ancestor CI when its diff to the head touches only
+  `.atelier/items/` and `.atelier/missions/`. Changing `.atelier/config.toml`
+  needs fresh CI. Record-only merges skip the workflow wait and still run
+  local `atelier check` on the merged tree. Branch protection still applies.
+  Use Atelier to open and merge pull requests.
 - Git hooks guard the rules: pre-commit validates every record a commit
   changes, and pre-push refuses every push that moves `master`, since the
   forge makes its merges. `atelier setup` installs them in a
@@ -123,13 +130,15 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 
 ## Command References
 
-- Installed CLI: `atelier`. Hosts run the Rust 0.10.0 release until the
-  cutover (atelier-en75); the workflow above uses its commands. Its source
+- Installed CLI: `atelier`, the Bun build, whose commands the workflow above
+  uses. It installs with `bun scripts/install.ts --prefix <dir>` from `ts/`,
+  into `<dir>/bin` alone. It accepts the retired Rust tool's commands or
+  refuses them naming the replacement (`ts/README.md`, "The Rust tool's
+  command forms"), and `ts/packages/cli/test/guidance.test.ts` runs every
+  command this file and the default guidance name. A host still on Rust
+  0.10.0 (atelier-7w9s) keeps the skill copy that matches it. The Rust source
   left this tree with atelier-zsqd and stays in Git history (`docs/design.md`,
   "Workspace and crates").
-  The Bun build installs with `bun scripts/install.ts --prefix <dir>` from
-  `ts/`, into `<dir>/bin` alone. It accepts those commands or refuses them
-  naming the replacement (`ts/README.md`, "The Rust tool's command forms").
 - The Desk's app: `desk/` (`pnpm test`, `pnpm e2e`; see `desk/README.md`).
   Its server is `ts/packages/server`, whose `src/api/` holds the response
   types the app reads; its unit, installer and helpers are in `ts/service/`.
@@ -148,7 +157,8 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `atelier check` on the records, and Pi's extension), `controls` (the
   delivery and CLI guard controls), `desk` (the Desk's app) and `evals`. Each
   runs only for the paths `scripts/ci-jobs.sh` names for it, so a change
-  to tracker records or top-level docs alone runs none of them. The
+  to tracker records, or to top-level docs other than this file, runs none of
+  them. The
   `changes` job, which runs on every change, also refuses a tailnet address
   or name or a home directory path in a tracked file
   (`ts/packages/cli/test/public-files.test.ts`). The parity test

@@ -17,8 +17,8 @@ Cheaper agents may do bulk reading; check each claim yourself before acting.
 ## Dropping on Proof
 
 Run `atelier drop <id> --reason "<proof>"` yourself once you can show,
-against the item's Goal and each unticked Done when line, that nothing is
-left to do:
+against the item's Goal and each unticked line of its checklist (`Ready for
+review`, or `Done when` in older items), that nothing is left to do:
 
 - **The need is gone.** The feature or rule it serves was removed; name the
   commit.
@@ -34,8 +34,9 @@ the rest; if you cannot tell, keep it and say so in the report.
 You may also make record fixes evident from the records alone, such as a
 missing label, a link both items' text already states, or a format fix
 `atelier check` asks for that keeps the wording, and clear a blocker that
-names a dropped item. A pass's drops and fixes go on one branch, `atelier
-start --backlog <slug>`. Run `atelier publish` there once the batch is ready.
+names a dropped item. A pass's drops and fixes go on one branch: make it with
+`atelier start --backlog <slug>` and switch to it. `drop`, `set` and `new` commit
+their own change there. Run `atelier publish` once the batch is ready.
 For a single drop, `atelier publish drop <id> --reason '<proof>'` lands it
 from the current checkout.
 
@@ -48,7 +49,7 @@ A started item, and an item in a mission another thread leads, are left to
 their owners; tell them what you found. An item the human asked for or set
 aside themselves stays unless the proof above holds: talk to them about it.
 Forming a mission is a conversation with them
-([roles/planner.md](../roles/planner.md)).
+(`atelier guide role/planner`).
 
 Label an item `needs-human` only when its next step is one a revert cannot
 undo (lost data, money spent, credentials, anything sent outside), or one

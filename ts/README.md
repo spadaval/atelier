@@ -506,10 +506,10 @@ with its `dist-workspace.toml`, is gone.
 
 ## The Rust tool's command forms
 
-The Agent Factory skill, `AGENTS.md` and the session hooks name the
-installed Rust tool's (0.10.0) commands, and keep naming them until hosts
-install this build (atelier-en75, then atelier-zmho). Where this build's
-commands differ, it accepts the old form when it means the same thing and
+The Agent Factory skill, `AGENTS.md` and the session hooks name this build's
+commands (atelier-zmho), and `packages/cli/test/guidance.test.ts` runs every
+command they name. For a caller still using the retired Rust tool's (0.10.0)
+forms, where this build's commands differ, it accepts the old form when it means the same thing and
 otherwise refuses it, exit 2, naming what to run instead.
 `packages/cli/test/forms.test.ts` runs each.
 
@@ -617,7 +617,7 @@ rollback step runs only with `--rust <a Rust atelier>`; CI has none.
 rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
 every intended difference from the Rust tool.
 `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/` reads
-from outside it (`skills/agent-factory/`, `pi-extension/`, every
+from outside it (`skills/agent-factory/`, `AGENTS.md`, `pi-extension/`, every
 `atelier-component.toml` and `scripts/ci-jobs.test.sh`),
 `.atelier/config.toml`, the CI workflow or that script.
 `ts/atelier-component.toml` names the same paths in its `watch`.
@@ -1618,7 +1618,7 @@ A project gets guidance from three places, read in this order:
    for what is being tried. `--workflow` overrides it for one command.
    `default` serves the Agent Factory skill's roles and procedures from
    `skills/agent-factory/` itself, embedded in the executable, so the
-   installed skill and this tool read one source until the cutover.
+   skill and this tool have one source.
    `latest` adds its own documents from `packages/workflow/guidance/latest/`.
 2. The project's Markdown, `.atelier/guidance/{roles,procedures,standards}/<name>.md`.
    A file at the address of a bundled document is printed after it; any

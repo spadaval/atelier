@@ -211,11 +211,11 @@ have no `decisions`.
 - Any local process that can reach the Desk on loopback, or run `atelier
   --thread human`, can record an answer or a stop. Both are commits a revert
   undoes, so this is accepted (atelier-kmb9).
-- `skills/agent-factory` and the workflow sections of `AGENTS.md` still name
-  the Rust 0.10.0 commands, since they reach every host through the linked
-  skill. The Bun tool accepts or maps those forms and refuses the rest with
-  the replacement (`ts/README.md`, "The Rust tool's command forms").
-  Rewriting them waits on hosts installing this build (atelier-zmho).
+- `skills/agent-factory` and the workflow sections of `AGENTS.md` name the
+  Bun tool's commands (atelier-zmho), and the skill sends its reader to
+  `atelier guide`, which Rust 0.10.0 does not have. A host still on Rust keeps
+  the copy of the skill that matches its binary, and rolls the two back
+  together.
 
 ## What the rehearsal covered
 

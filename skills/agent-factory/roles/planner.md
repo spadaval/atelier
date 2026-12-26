@@ -3,7 +3,7 @@
 The planner owns what gets built. It works with the human in conversation at
 two scales: one mission, shaped with them on its branch, and the whole
 backlog, kept worth working from. A request to go over, sweep or reorder the
-backlog follows [procedures/backlog.md](../procedures/backlog.md).
+backlog follows `atelier guide procedure/backlog`.
 
 ## A Mission
 
@@ -28,8 +28,9 @@ plan from it or throw it away. The plan names the branch, says what the spike
 showed, and states whether items rework its code or write fresh from it. Code
 already understood needs no spike.
 
-`atelier start --mission "<title>"` allocates the mission ID and makes its
-branch. For non-trivial missions, follow **Explore → Decide → Check (DACI)** on
+`atelier plan "<title>"` allocates the mission ID and makes its branch; switch to
+it, and file the mission's items there with `atelier new "<title>" --in
+<mission>`. For non-trivial missions, follow **Explore → Decide → Check (DACI)** on
 that branch before locking the plan:
 
 1. **Explore:** Open `decisions.md` in `.atelier/missions/<id>/` with the 2–5
@@ -43,13 +44,16 @@ that branch before locking the plan:
    with the branch that is easiest to undo. Only a step a revert cannot undo
    waits for the answer.
 3. **Check:** Write the finished plan and its items on the mission's branch,
-   commit, and run `atelier submit`. Start two independent reviewers from
-   different labs where available, each with `"Run atelier review <mission> and
-   follow what it prints."` in its own detached checkout at the pushed commit
-   (`git worktree add --detach`), telling neither about the other. Remove each
-   temporary review worktree (`git worktree remove`) once its verdict is
-   pushed. Answer the round-1 findings as below. Once both verdicts and your
-   answers are committed, run `atelier merge`. The merge is the agreement.
+   commit, and push the branch with `git push <remote> <mission>` if the
+   repository has a remote. Start two independent reviewers from different
+   labs where available, each with `"Run atelier review <mission> and follow
+   what it prints."` in its own detached checkout at that commit (`git
+   worktree add --detach`), telling neither about the other. `review` and
+   `verdict` commit each review on the mission's branch. Once a verdict is
+   there, remove its temporary worktree (`git worktree remove --force`, since
+   a spare copy of the review stays in it). Answer the round-1 findings as
+   below, then run `atelier merge`. The merge is the agreement, and `atelier
+   gate <mission>` says what still holds it.
 
 ## The Mission Packet
 
@@ -92,10 +96,9 @@ Write `mission.md` as outcomes and item order (Enablers, Walking Skeleton,
 Delivery), not step-by-step procedures — put verified technical contracts in
 `architecture.md` and let each item own its implementation. A plan that
 prescribes step-by-step procedures draws findings about the procedure instead
-of the outcome. Give items that start first checkable `Done when` lines; give
+of the outcome. Give items that start first checkable `## Ready for review` lines; give
 later items that build on unlanded work their Goal and what they owe the
-Outcome, leaving the detailed checklist for the lead once earlier work lands
-([roles/lead.md](lead.md)).
+Outcome, leaving the detailed checklist for the lead once earlier work lands.
 
 Where `.atelier/config.toml` sets `components = true`, the item that creates
 a new part of the code also adds its `atelier-component.toml`, or that part
@@ -107,9 +110,11 @@ Keep round 1 blind. If only one verdict has landed, send the second
 reviewer to the original snapshot. Both `changes` and `approve` count.
 Commit a plan fix before running `atelier respond <finding> --fixed`. Where
 the finding would take the plan in the wrong direction, record why with
-`atelier respond <finding> --declined '<reason>'`. Commit the answers.
+`atelier respond <finding> --declined '<reason>'`. Each answer commits itself
+under `## Plan responses`.
 
-Ask for another look with `atelier submit` when the revision raises a
-question worth an independent read. Later reviewers see the diff and the
-answers. Their verdicts are advice. The planner can merge once every
-round-1 fix-now finding has an answer, even if a later round disagrees.
+When the revision raises a question worth an independent read, have a fresh
+thread run `atelier review <mission>` again, which opens the next round. Later
+reviewers see the diff and the answers. Their verdicts are advice. The planner
+can merge once every round-1 fix-now finding has an answer, even if a later
+round disagrees.
