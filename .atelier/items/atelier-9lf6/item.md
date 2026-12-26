@@ -8,9 +8,8 @@ mission: atelier-crnm
 labels: []
 priority: medium
 blocked_by:
-- atelier-0tvd
+- atelier-cdgo
 - atelier-zmho
-- atelier-xusp
 implementers: []
 ready: null
 trivial: null
