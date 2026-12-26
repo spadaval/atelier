@@ -25,8 +25,10 @@ other roles. A scratch agent can use the same perspective on its own.
 
 ## Ready for review
 
-After the comparisons, the lead names the shortest supported delivery for
-each role. Exercise planner, lead, implementer, reviewer and gardener on
+Use the shortest delivery supported by available evidence. Retain
+current defaults where comparisons are inconclusive or unrun. Compare
+handoffs before and after the split using the cases in architecture.md.
+Exercise planner, lead, implementer, reviewer and gardener on
 both workflows, including a task with no record yet. Retain latest product
 stewardship and the distinct gardening scopes. Show how a shared platform
 fault reaches a lead, a disputed fact reaches a fresh reviewer and a scope
@@ -34,6 +36,9 @@ decision stays with the outcome owner. Record what remains on demand.
 
 ## Scope
 
+Complete both catalogs as specified in architecture.md, including
+`standard/engineering`, `role/gardener` and the lead, review and planning
+procedures. Update the server's default planning prompt in this release.
 Move bundled sources off the installed skill tree. Update guidance,
 pointers, related documentation and their consumers together, including
 compiled tests, component watches, CI selection and current eval fixtures.

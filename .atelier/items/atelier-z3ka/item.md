@@ -25,16 +25,24 @@ the guidance it needs, including people working outside an Atelier project.
 ## Ready for review
 
 After atelier-9lf6, the lead enumerates active installations and readers
-and names the version being exercised. Demonstrate the installed command,
+and installs the release containing the split. Demonstrate the command,
 migration and undo on the maintained home setup. Run a fresh scratch
 task, a configured engineering handoff and a non-engineering feedback
 task. Record the starting prompt and guide reads without private content.
-No task should depend on a dangling skill link or a second copy of a role.
+Reproduce the Codex setup in atelier-5zmb. Put the explicit request to
+start fresh agents for assigned handoffs in the applicable AGENTS.md.
+Show a Codex agent starting the reviewer named by submit without asking
+in the `sol` setup on a no-skill `loop` fixture with that instruction.
+Keep the original fixture as a control. Record the result against
+atelier-5zmb.
+Keep the pinned bridge if the handoff cannot be demonstrated.
 
 ## Scope
 
 Update active references, installation docs and global discovery in their
 own homes. Coordinate changes in other repositories through their own
 workflows. Preserve personal and project rules for their original audience.
-Retire the installed entry only after its readers have moved. Report
+After verifying the live switch, remove `skills/agent-factory/` from
+the repository with the remaining test and CI consumers listed in
+architecture.md. Keep the previous pair available for rollback. Report
 unreachable hosts explicitly. Work-host conversion stays with atelier-7w9s.

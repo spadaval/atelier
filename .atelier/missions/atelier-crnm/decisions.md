@@ -60,7 +60,11 @@ Deleting the skill today breaks both the binary's imports and agents
 taught to invoke it. A permanent second routing skill would leave two
 places to maintain. Use the existing Bun transition work to keep current
 callers working, move the sources and consumers, then remove the live
-dependency. A short discovery instruction remains useful outside Git.
+dependency. The bridge folds the old checklist task into the command
+fixes. Pin the live skill first because a checkout update changes both
+clients. Install the release containing atelier-9lf6 and prove discovery
+and handoffs before atelier-z3ka deletes the skill directory from master.
+A short discovery instruction remains useful outside Git.
 The older isolated installation keeps its matched skill and binary
 until its own conversion. Revisit that separation if the installations
 ever share a mutable source.

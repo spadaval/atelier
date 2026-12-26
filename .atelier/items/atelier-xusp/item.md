@@ -29,7 +29,11 @@ standalone and replacement with real base revisions on both workflows.
 Check the catalog, document, origin and relevant command pointers, in
 text and supported JSON. Exercise invalid targets, missing replacement
 content, branch-only edits and an unchanged neighboring guide. A replaced
-role cannot erase tracking rules or cause project code to run.
+role cannot erase tracking rules or cause project code to run. Validate
+against the configured catalog. Test an alternate workflow missing the
+target and an unanchored base. In both cases skip the inapplicable
+replacement and its body and report why in text and JSON. Keep guide and
+status readable on valid unanchored projects.
 
 ## Scope
 

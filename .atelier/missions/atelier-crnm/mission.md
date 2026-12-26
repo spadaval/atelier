@@ -25,7 +25,9 @@ The owner described role philosophy as “nudges for busy/overwhelmed
 agents”. A gardener and an implementer may write the same repair for
 different reasons. The writing spike found no clear gain from loading
 longer role text. Preserve the judgment and test how much needs to reach
-each agent.
+each agent. The owner also asked us to “provide a way for projects to
+override if they really want to.” No local project inspected in review
+needed replacement yet. Keep that work separate from role delivery.
 
 ## Outcome
 
@@ -53,10 +55,11 @@ principles now scattered across instructions.
   reviewer through their handoffs, including a disputed finding. Show a
   gardener can investigate and improve a shared problem without taking a
   pending feature. No role requires reading all the others.
-- Publish a reproducible account of the behavioral comparisons and which
-  text they justified. Keep the existing review scales and retain the
-  proven review path where evidence for new guidance is weak. An agent
-  can use a shared method without acquiring another role's assignment.
+- Publish reproducible comparisons and distinguish observed results,
+  unrun cases and what the evidence justifies. Keep the existing review
+  scales and retain the proven review path where evidence for new
+  guidance is weak. An agent can use a shared method without acquiring
+  another role's assignment.
 - On the maintained home setup, fresh agents find the right guides after
   the skill is unlinked. Inventory callers, verify the installed version,
   exercise rollback and check that feedback guidance still reaches a
@@ -74,19 +77,19 @@ principles now scattered across instructions.
 
 - [Portable implementer guide](../../items/atelier-cdgo/item.md) proves the
   whole read path on the built tool.
-- [Current checklist wording](../../items/atelier-pm0z/item.md) prepares
-  the linked skill. Then [Bun discovery bridge](../../items/atelier-zmho/item.md)
-  moves current readers onto commands they can run. These two open items
-  join this mission to avoid competing edits.
+- [Bun discovery bridge](../../items/atelier-zmho/item.md) isolates the
+  live skill from checkout changes and fixes commands and checklist
+  wording in one pass. It absorbs atelier-pm0z.
 
 ### Delivery
 
 - After the portable slice, [project overrides](../../items/atelier-xusp/item.md)
   and [behavioral comparisons](../../items/atelier-0tvd/item.md) can proceed
-  separately.
-- [Role and procedure split](../../items/atelier-9lf6/item.md) brings those
-  results together with the discovery bridge. Keep the shared rationale
-  in the product documentation and actionable guidance with each role.
+  independently. Neither blocks the split.
+- [Role and procedure split](../../items/atelier-9lf6/item.md) needs the
+  portable read and discovery bridge. Use available results, keeping
+  the current defaults where the evidence is missing. Keep the shared
+  rationale in product documentation and actionable advice with each role.
 - [Installation and retirement](../../items/atelier-z3ka/item.md) moves
   callers, checks the fresh experience and removes the old entry point.
 
@@ -102,6 +105,14 @@ The lead may change the implementation and shrink what loads by default
 as evidence arrives. Keep product direction with the owner. Ask about a
 changed deliverable while alternatives are live and continue unaffected
 work. No formal sign-off. Independent review stays.
+
+This plan authorizes no new model spend. Use deterministic fixtures first.
+For live comparisons, use only existing authorized capacity. State the
+decision and total up front. Limit the first trial to one matched pair
+per decision. Expand only when a result could change the choice. If capacity
+is unavailable or uncertain, publish the fixtures and unrun cases, keep
+unproven prose optional and continue the split. Keep the working entry
+point until actual handoffs have been demonstrated.
 
 Use reversible trials and ordinary repository delivery. Stay within
 authorized model, host and publishing access. Before an irreversible
