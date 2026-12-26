@@ -303,7 +303,7 @@ export function readConfig(git: Git, commit: string): Effect.Effect<Config, GitE
 }
 
 /** The forge remote assumed until the base's configuration names one. */
-const DEFAULT_FORGE_REMOTE = "origin"
+export const DEFAULT_FORGE_REMOTE = "origin"
 
 /**
  * Resolves the base once, for every reader. The branch is `atelier.base` in

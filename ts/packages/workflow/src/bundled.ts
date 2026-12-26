@@ -2,8 +2,13 @@
 // serves the Agent Factory skill's roles and procedures from the skill's own
 // files, so the installed tracker and this tool read one source until the
 // cutover. `latest` adds what is being tried, and a project opts into it.
+// `role/implementer` is the perspective alone, which reads the same with or
+// without a project. The skill's implementer file, whose steps need a tracked
+// item, is served at `procedure/implementation`. The other roles follow
+// (atelier-9lf6).
 import type { Brief, Extension, Kind, PlanTask, ReviewTask } from "./api.ts"
-import implementer from "../../../../skills/agent-factory/roles/implementer.md" with { type: "text" }
+import implementer from "../guidance/default/roles/implementer.md" with { type: "text" }
+import implementation from "../../../../skills/agent-factory/roles/implementer.md" with { type: "text" }
 import reviewer from "../../../../skills/agent-factory/roles/reviewer.md" with { type: "text" }
 import lead from "../../../../skills/agent-factory/roles/lead.md" with { type: "text" }
 import planner from "../../../../skills/agent-factory/roles/planner.md" with { type: "text" }
@@ -11,7 +16,7 @@ import garden from "../../../../skills/agent-factory/procedures/garden.md" with 
 import checkpoint from "../../../../skills/agent-factory/procedures/checkpoint.md" with { type: "text" }
 import backlog from "../../../../skills/agent-factory/procedures/backlog.md" with { type: "text" }
 import readiness from "../../../../skills/agent-factory/procedures/readiness.md" with { type: "text" }
-import latestImplementer from "../guidance/latest/roles/implementer.md" with { type: "text" }
+import latestImplementation from "../guidance/latest/roles/implementer.md" with { type: "text" }
 import latestReviewer from "../guidance/latest/roles/reviewer.md" with { type: "text" }
 import latestLead from "../guidance/latest/roles/lead.md" with { type: "text" }
 import latestPlanner from "../guidance/latest/roles/planner.md" with { type: "text" }
@@ -40,10 +45,11 @@ const doc = (kind: Kind, name: string, text: string, file: string): Document => 
 const skill = (kind: Kind, dir: string, name: string, text: string) => doc(kind, name, text, `skills/agent-factory/${dir}/${name}.md`)
 
 const DEFAULT_DOCUMENTS: readonly Document[] = [
-  skill("role", "roles", "implementer", implementer),
+  doc("role", "implementer", implementer, "ts/packages/workflow/guidance/default/roles/implementer.md"),
   skill("role", "roles", "reviewer", reviewer),
   skill("role", "roles", "lead", lead),
   skill("role", "roles", "planner", planner),
+  doc("procedure", "implementation", implementation, "skills/agent-factory/roles/implementer.md"),
   skill("procedure", "procedures", "garden", garden),
   skill("procedure", "procedures", "checkpoint", checkpoint),
   skill("procedure", "procedures", "backlog", backlog),
@@ -54,8 +60,9 @@ const own = (kind: Kind, name: string, text: string) => doc(kind, name, text, `t
 
 /** `latest`'s own documents. One at the address of a default document replaces it. */
 const LATEST_DOCUMENTS: readonly Document[] = [
-  // The default's implementer and reviewer name the Rust tool's commands, which the skill keeps until hosts install this build (atelier-zmho).
-  own("role", "implementer", latestImplementer),
+  // The skill's implementer and reviewer name the Rust tool's commands, which it keeps until hosts install this build (atelier-zmho).
+  // `role/implementer` is the default's: nothing in it depends on the workflow.
+  doc("procedure", "implementation", latestImplementation, "ts/packages/workflow/guidance/latest/roles/implementer.md"),
   own("role", "reviewer", latestReviewer),
   own("role", "lead", latestLead),
   own("role", "planner", latestPlanner),
@@ -79,14 +86,14 @@ export type Seat = "implementer" | "reviewer" | "lead" | "planner" | "unassigned
 
 export const SEATS: Readonly<Record<WorkflowName, Readonly<Record<Seat, readonly string[]>>>> = {
   default: {
-    implementer: ["role/implementer"],
+    implementer: ["role/implementer", "procedure/implementation"],
     reviewer: ["role/reviewer"],
     lead: ["role/lead", "procedure/checkpoint"],
     planner: ["role/planner"],
     unassigned: ["role/planner", "procedure/backlog", "procedure/garden"],
   },
   latest: {
-    implementer: ["role/implementer"],
+    implementer: ["role/implementer", "procedure/implementation"],
     reviewer: ["role/reviewer", "procedure/design-first-review"],
     lead: ["role/lead", "procedure/checkpoint"],
     planner: ["role/planner", "procedure/planning", "standard/plan"],
