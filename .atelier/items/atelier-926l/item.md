@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-926l
 title: Move the server package, its API types and the service files out of desk/ into ts/, with behaviour unchanged
-status: in_review
+status: approved
 mission: atelier-5t88
 labels: []
 priority: high
