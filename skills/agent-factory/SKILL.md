@@ -36,6 +36,12 @@ or audit task reads `atelier guide procedure/garden`, and `role/gardener`
 where the list has it. Only a planner works with the human in conversation;
 every other started role runs unattended.
 
+`atelier` 0.13.0 carries an older copy of the default guidance, which names
+commands it refuses. Where a guide's first line names a file under
+`skills/agent-factory/`, such as [roles/lead.md](roles/lead.md), read that
+file beside this one in its place. Text the guide prints after it is the
+project's own, and still applies.
+
 ## Independent Review
 
 Every non-trivial change is reviewed before it merges by a thread that did

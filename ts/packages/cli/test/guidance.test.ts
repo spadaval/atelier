@@ -125,6 +125,15 @@ test("every command the skill's entry point and the default guidance name runs o
   for (const c of ["status", "guide", "plan", "start", "submit", "review", "verdict", "respond", "rule", "merge", "publish"]) expect([c, named.has(c)]).toEqual([c, true])
 }, 120_000)
 
+test("the entry point's own copy of a default guide is where the guide's first line says", async () => {
+  // 0.13.0's embedded copy is older than the skill's, so SKILL.md sends its reader from that line to the file beside it.
+  restore("item")
+  const r = await Effect.runPromise(run(["guide", "role/lead", "--repo", f.dir], { T3CODE_THREAD_ID: "me" }))
+  expect(r.out.split("\n")[0]).toContain("(skills/agent-factory/roles/lead.md)")
+  for (const [, path] of read(SKILL).matchAll(/\]\(([^)]+)\)/g)) expect(read(join("skills/agent-factory", path!)).length).toBeGreaterThan(0)
+  expect(read(SKILL)).toContain("](roles/lead.md)")
+})
+
 test("every command AGENTS.md names runs on this build", async () => {
   // One bullet or paragraph at a time: the one on planning speaks to a planner, on the mission's branch.
   const blocks = read("AGENTS.md").split(/\n(?=- |\n)/)
