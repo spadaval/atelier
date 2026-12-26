@@ -40,7 +40,7 @@ Created demo-m82p and started it on branch demo-m82p.
 [...]
 ```
 
-The implementer writes the item's Goal and its Done when lines, makes the
+The implementer writes the item's Goal and its Ready for review lines, makes the
 change, ticks each line and writes a Report of what it did and how it checked
 it. Then it submits:
 
@@ -62,13 +62,13 @@ $ atelier review demo-m82p
 You are the reviewer of demo-m82p (thread bob), round 1.
 Review the change on branch demo-m82p as someone who did not write it: [...]
 The author's reasoning is left out on purpose; judge what is there.
-[... the item's Goal, Done when and Report, and the diff to read ...]
+[... the item's Goal, Ready for review and Report, and the diff to read ...]
 Your review file: .atelier/items/demo-m82p/reviews/1-yf33.md
 [...]
 ```
 
-The reviewer writes one finding, runs `atelier verdict changes`, and commits
-its review file. The implementer's next `status` says what that means for it:
+The reviewer writes one finding and runs `atelier verdict changes`, which
+commits its review file. The implementer's next `status` says what that means for it:
 
 ```console
 $ atelier status
@@ -135,7 +135,7 @@ changes. A refusal names the way out.
     mission.md            Why, Outcome, Scope, Authority, Result
     reviews/1-k3fa.md     plan reviews
   items/<id>/
-    item.md               Goal, Done when, Scope, Report
+    item.md               Goal, Ready for review, Scope, Report
     reviews/1-x7qd.md     one file per review, with its findings and verdict
     artifacts/            screenshots and transcripts that back the Report
 ```
@@ -155,14 +155,14 @@ has none. A branch merges on what it holds:
 
 | A branch that | Merges once |
 | --- | --- |
-| Changes code: any path outside `.atelier/`, or `config.toml` | An independent review approves it, CI passes on its head, and its Goal, Done when and Scope are as approved. Only an item's branch may change code. |
+| Changes code: any path outside `.atelier/`, or `config.toml` | An independent review approves it, CI passes on its head, and its Goal, Ready for review and Scope are as approved. Only an item's branch may change code. |
 | Adds a mission | Two distinct non-planners finish blind round-1 reviews. The planner answers every round-1 fix-now finding. |
 | Amends an agreed plan | One non-planner reviews the amendment and its fix-now findings have answers. Deleting `mission.md` is refused. |
 | Changes only records, and no plan | `atelier check` passes on the merged tree. It needs no review. |
 
 For a plan, both `approve` and `changes` count. Commit the fix and run
 `atelier respond <finding> --fixed`, or use `--declined '<reason>'`.
-Commit the answers under `## Plan responses` in the mission. After plan
+Each answer is committed under `## Plan responses` in the mission. After plan
 edits or split verdicts, another round is available for advice.
 
 `atelier list` and `atelier show` read the base and every branch the clone
@@ -181,8 +181,7 @@ has fetched, and say which one each record came from.
 - Where every remaining fix is one the reviewer would accept without
   reading it, the reviewer approves on conditions with `atelier verdict
   conditional`. The implementer makes each fix in a later commit, answers
-  with `atelier respond <finding> --fixed`, commits the answer, and merges
-  with no second round.
+  with `atelier respond <finding> --fixed`, and merges with no second round.
 - A review records the model that wrote it, when the reviewer names one, so
   an implementer and its reviewer can come from different labs and the
   record shows it.
@@ -218,7 +217,7 @@ drop`.
 merges of the base made after it, since CI and the merge checks still run on
 the head; `git diff <reviewed commit> <branch>` shows what changed since the
 approval for a later look. What it does hold is a change to the item's Goal,
-Done when or Scope since the approval, an unticked Done when line, and a
+Ready for review or Scope since the approval, an unticked line, and a
 condition of a conditional approval with no later commit that fixes it. It
 runs the project's merge checks from
 `config.toml` on the merged tree. It reads that file from the base, so a
@@ -301,9 +300,11 @@ gives each command's rules.
 ## Agent Factory, the skill
 
 The tool holds procedure, and the skill holds judgment. `atelier status`
-says what to run, and [Agent Factory](skills/agent-factory/SKILL.md) says how
-to decide: a file for each role (planner, implementer, reviewer, lead) and
-procedures for a backlog pass, a readiness check and a garden run. Install it
+says what to run, and `atelier guide` prints how to
+decide: a document for each role (planner, implementer, reviewer, lead) and
+procedures for a backlog pass, a readiness check and a garden run, with the
+project's own additions. [Agent Factory](skills/agent-factory/SKILL.md) is the
+skill that sends an agent there. Install it
 for your agents with Vercel's `skills` CLI:
 
 ```bash
