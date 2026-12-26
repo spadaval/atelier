@@ -18,6 +18,52 @@ created_at: 2026-12-26T07:07:34.370Z
 
 ## Goal
 
+Make it possible to move every live card from LoR's Postgres table into
+`atelier-server` and prove nothing changed on the way. The second step of
+the programme exports the table to a file, imports that file here, exports
+again from here, and compares the two row for row. So the import must keep
+each id and each value exactly, timestamps to the character, and must be
+safe to run twice.
+
 ## Ready for review
 
+- [ ] `GET /api/v1/cards/export` and `atelier card export` write every row
+  in the format of `.atelier/missions/atelier-5t88/architecture.md`, "The export and import file", with no cap.
+  A test exports more than 200 settled cards.
+- [ ] `POST /api/v1/cards/import` and `atelier card import <file>` load a
+  file in that format in one transaction and report how many rows were
+  imported and how many were already present.
+- [ ] A test imports rows written as Postgres's `row_to_json` prints them:
+  timestamps with six fractional digits and an offset that is not UTC, a
+  null `origin_key` on two rows, a reply waiting for delivery, a settled
+  card, a snoozed card, and `links` with entries. The export then holds
+  each row equal to the imported one, value for value, timestamp strings
+  character for character.
+- [ ] After that import, the cards API shows the same cards with timestamps
+  in `toISOString()`'s form, in the right order by instant, and the waiting
+  reply can be delivered once.
+- [ ] Importing the same file again imports nothing and changes nothing.
+- [ ] A file with a row whose `id` is stored with different values, or
+  whose `origin_key` is stored under another `id`, changes nothing, answers
+  `import-conflict`, and names the row. A file with a malformed line, a
+  missing or unknown key, or a value the table would not hold changes
+  nothing and names the line.
+- [ ] `atelier card import --verify <file>` changes nothing, exits zero
+  when the store holds exactly the file's rows, and otherwise exits
+  non-zero naming each row that is missing, differs, or is stored and not
+  in the file.
+- [ ] The export and import routes follow the same token and loopback rules
+  as the other card routes, and the tests show it.
+- [ ] `docs/architecture/server.md` documents the file format completely
+  enough for another repository to write it: the keys, each value's type,
+  the timestamp form, what equality means, and the import's rules.
+  `CHANGELOG.md` notes the commands.
+- [ ] `bun run typecheck` and the changed tests pass locally; CI passes on
+  the pull request.
+
 ## Scope
+
+The two routes in `ts/packages/server/` and the two commands in
+`ts/packages/cli/`. Not the program that exports LoR's table: that belongs
+in LoR's repository, and this item documents what it must write. No real
+card is imported by this item.

@@ -17,6 +17,42 @@ created_at: 2026-12-26T07:07:26.531Z
 
 ## Goal
 
+This repository is public, and its Desk documents and installer name one
+host: its tailnet address and DNS name, its host name, home directory paths,
+and the five repositories of one person, which the installer writes into
+every new configuration. Take them out and keep the network details from
+coming back.
+
+Git history keeps what earlier commits held, and is not rewritten. Finished
+records under `.atelier/` and `docs/architecture/quality/scorecard-baseline/`
+are left as they are (`decisions.md`, "What the scrub covers").
+
 ## Ready for review
 
+- [ ] No tracked file outside `.atelier/` and
+  `docs/architecture/quality/scorecard-baseline/` holds a tailnet address
+  (`100.64.0.0/10`), a `.ts.net` name, this host's name as a host, or a home
+  directory path that is not a placeholder. Examples use the placeholders in
+  `.atelier/missions/atelier-5t88/architecture.md`, "Documents".
+- [ ] The installer writes no repository into a new configuration unless the
+  caller names it, and the document that describes the installer says how.
+  Its usage text and a test show both.
+- [ ] A test in `ts/`, run by CI's `ts` job, fails when a tracked file
+  outside the two excepted directories holds a tailnet address, a `.ts.net`
+  name or a non-placeholder home directory path, and names the file and
+  line. It passes on this branch. The test itself holds none of the removed
+  values.
+- [ ] The Report lists, without repeating the values, each kind of detail
+  removed and the files it was in, and each mention of another personal
+  repository that was left because it is that file's subject.
+- [ ] `bun run typecheck` and the changed tests pass locally; CI passes on
+  the pull request.
+
 ## Scope
+
+`docs/`, `desk/README.md`, the installer (`desk/service/install.sh`, or
+`ts/service/install.sh` once `atelier-926l` has moved it), any other tracked
+file the search finds outside the two excepted directories, and the guard
+test. No rename and no move. Do not put a removed value in a commit
+message, the Report or the pull request. Do not run the installer against
+the real home directory.
