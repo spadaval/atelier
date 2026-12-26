@@ -2,13 +2,12 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-zmho
-title: Route existing skill callers to supported Bun commands during the transition
+title: Match the linked skill and checklist to the installed Bun commands in one pass
 status: open
 mission: atelier-crnm
 labels: []
 priority: medium
-blocked_by:
-- atelier-pm0z
+blocked_by: []
 implementers: []
 ready: null
 trivial: null
