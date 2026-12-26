@@ -47,9 +47,10 @@ mission before its close reads the result. In order:
   The bundles of the line below join them before anything is deleted.
 - [ ] The build installed before the mission and the final build ran side
   by side on two spare loopback ports, each from a throwaway copy of the
-  configuration with scratch `state`, `data` and token paths and fetching
-  off, and every GET in "What the frontend calls" gave the same status and
-  JSON once `built_from`, `age_seconds` and the three fields were set
+  configuration with scratch `state`, `data` and token paths, fetching off
+  and `listen` set to its one spare port. The final build's copy leaves out
+  the removed keys, which that build would refuse. Every GET in "What the frontend calls" gave the same status and
+  JSON from both once `built_from`, `age_seconds` and the three fields were set
   aside.
 - [ ] The live configuration names no removed key, listens on loopback
   only, answers to loopback's names only, and holds no path in an

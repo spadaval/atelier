@@ -58,6 +58,11 @@ calls" up to date, and says in `notes.md` what changed.
 - `listen` takes any IPv4 or bracketed IPv6 address with a port. The
   installer's `--listen` adds addresses to a new configuration, and the
   unit's comments explain a start that fails until a tailnet address exists.
+- Two tests name a listener beyond loopback in a configuration to show a
+  route is closed there: `programs.test.ts`, whose helper lists
+  `192.0.2.1:3780`, and `cards-api.test.ts`, which starts a real server on
+  `0.0.0.0` with a port the system assigns. The second is the only test
+  behind the guard control "card routes on a loopback listener alone".
 - `ts/scripts/rehearse.ts`, which CI's `ts` job runs, starts the built
   server, reads `can_answer`, and answers a question through `POST
   /api/action`.
@@ -126,7 +131,7 @@ not repeat the cards tests, which already send the tunnel's framing.
 | `appFile`, the `/embed` page, `GET /api/embed`, `app`, `embed_origins`, `EmbedResponse` | `atelier-z5cd` |
 | `no-desk-dependency.test.ts`, which guards a directory that no longer exists | `atelier-z5cd` |
 | `POST /api/action`, `POST /api/sessions`, `act.ts`, `sessions.ts`, the `x-atelier-desk` header check, the in-flight and closing bookkeeping that exists for them | `atelier-ey7h` |
-| `forge.writes` in the server and its tests (`act.test.ts`, `stop-forge.test.ts`) | `atelier-ey7h` |
+| `forge.writes` in the server and its tests (`act.test.ts`, `stop-forge.test.ts`); `ts/packages/delivery/src/writes.ts` and its export; the server package's dependency on `@atelier/delivery` | `atelier-ey7h` |
 | The operating token, `launch` and `projects` in `t3.ts` and `threads.ts`, and `[t3] session_message` | `atelier-ey7h` |
 | `can_stop`, `can_answer`, the news `link`, `url`, the third argument of the notify command | `atelier-ey7h` |
 | The action step of `ts/scripts/rehearse.ts` | `atelier-ey7h` |
@@ -138,7 +143,10 @@ not repeat the cards tests, which already send the tunnel's framing.
 Assumptions, each checked by the item named:
 
 - Nothing but `act.ts` uses `forgeWrites` or `<state>/work-next`.
-  (`atelier-ey7h`)
+  `forgeWrites` is defined in `ts/packages/delivery/src/writes.ts`, which
+  only the server imports; `atelier` itself pushes and closes through
+  `ts/packages/delivery/src/forge.ts`, which stays. The server imports
+  nothing else from `@atelier/delivery`. (`atelier-ey7h`)
 - Nothing but `sessions.ts` uses the operating scope, `Client.launch` or
   `Threads.projects`. (`atelier-ey7h`)
 - Nothing but the two routes, their tests and the two examples uses
@@ -185,6 +193,11 @@ Removed:
 - `listen` holds `127.0.0.1:<port>` or `[::1]:<port>`. Any other address,
   `0.0.0.0` and `[::]` included, is refused with a line that names it and
   says the server listens on loopback only.
+- The loader's refusal means no test can open a network listener through a
+  configuration. A test of what a route answers beyond loopback calls
+  `Desk.handle(request, boundHost)` with the address, which is how the
+  listener's closure calls it. The checks in `handle` stay, and so does a
+  control for each.
 - A file that names no repository, root or program source is still refused.
   The two removed files no longer count as something to serve.
 - `state` holds `news.json` and nothing else. Its default stays
@@ -303,6 +316,9 @@ Items touch these in turn, which is why one runs at a time:
 - Each item from `atelier-z5cd` to `atelier-wyy7` deletes the sections
   about what it removes and adds a line to `CHANGELOG.md`'s `0.13.0 -
   Unreleased` entry. atelier-kvsh reads the whole against the tree.
+- `ts/packages/cli/test/public-files.test.ts` names
+  `docs/architecture/desk.md` as a file it must have read. atelier-kvsh
+  points it at `docs/architecture/server.md` when it deletes the other.
 - Every example uses placeholders: `<tailnet-host>`, an address from
   `192.0.2.0/24`, `~` for the home directory, `<repository>` for a
   checkout. `ts/packages/cli/test/public-files.test.ts` holds that.

@@ -39,6 +39,12 @@ check.
 - [ ] `POST /api/action` and `POST /api/sessions` answer 404 with the
   unknown route's body, with and without the `x-atelier-desk` header. Tests
   hold both.
+- [ ] `ts/packages/delivery/src/writes.ts` and its export from the package
+  are gone, once a search shows the server was their only caller, and
+  `ts/packages/server/package.json` no longer depends on
+  `@atelier/delivery` if nothing else in the server imports it. `bun
+  install --frozen-lockfile` passes with the lockfile the item commits.
+  `ts/packages/delivery/src/forge.ts` is unchanged.
 - [ ] No file under `ts/packages/server/src/` pushes, commits, closes a pull
   request or issues a T3 Code token that may operate. The Report gives the
   searches and what they print, and says what became of `forge.writes`,
@@ -70,10 +76,12 @@ check.
 
 In: `ts/packages/server` (routes, `act.ts`, `sessions.ts`, `news.ts`,
 `t3.ts`, `threads.ts`, `forge.ts`, `config.ts`, types, tests, controls),
+`ts/packages/delivery/src/writes.ts` with its export, `ts/bun.lock`,
 `ts/service/notify-mail` and its test, `ts/service/install.sh` for the keys
 it writes, `ts/scripts/rehearse.ts`, and the document sections named.
 
-Not in: `@atelier/delivery`'s forge adapter, which `atelier` itself uses;
+Not in: `ts/packages/delivery/src/forge.ts`, the adapter `atelier` itself
+uses;
 any other field of any answer; the read routes no client calls
 (atelier-l358).
 

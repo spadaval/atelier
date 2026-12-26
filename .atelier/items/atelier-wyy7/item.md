@@ -45,7 +45,12 @@ The lead may sharpen these once atelier-zhj8 has landed.
   an address beyond loopback, a tailnet, or a start that fails until one
   exists. The unit keeps `Conflicts=atelier-desk.service` and `UMask=0077`.
 - [ ] The loopback checks in `handle` for `/api/programs` and the cards
-  paths are unchanged, and their tests pass unchanged.
+  paths are unchanged. Every test that named a listener beyond loopback in
+  a configuration (`programs.test.ts`'s helper and the cards API's
+  "listener that is not loopback" test are two; the Report lists all it
+  found) now passes the bound address to `Desk.handle`, and asserts what it
+  asserted before. The guard control "card routes on a loopback listener
+  alone" still fails without its guard, and `bun test/controls.ts` passes.
 - [ ] `docs/architecture/server.md` and `docs/upgrade.md` say a host whose
   `listen` names a network address must take it out before it upgrades, and
   that a frontend on another machine reaches the server through T3 Code's
@@ -55,7 +60,8 @@ The lead may sharpen these once atelier-zhj8 has landed.
 
 ## Scope
 
-In: `ts/packages/server/src/config.ts` and its tests, `ts/service/` and the
+In: `ts/packages/server/src/config.ts` and its tests, the harness of each
+server test that built a network listener, `ts/service/` and the
 installer's test, and the documents named.
 
 Not in: the Host check and the `hosts` key, which stay; `read_origins`; any

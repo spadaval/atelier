@@ -46,8 +46,9 @@ The lead may sharpen these once atelier-wyy7 has landed.
 - [ ] `docs/upgrade.md` gives, in one place, what a host that upgrades from
   an earlier build must do: the keys to delete, the listener, the notify
   argument, and that the web app's installed files can be removed.
-- [ ] A log line and a refusal from the configuration loader say
-  `atelier-server` or "the server", not "the Desk". No text inside an HTTP
+- [ ] A log line, a refusal from the configuration loader and the subject
+  of the mail `ts/service/notify-mail` sends say `atelier-server` or "the
+  server", not "the Desk". No text inside an HTTP
   answer changes, in an error body or in a field of a 200 answer
   (`decisions.md`, "Words that say Desk"), and names in code stay.
   atelier-kt87's test passes with no assertion changed.
@@ -63,12 +64,16 @@ The lead may sharpen these once atelier-wyy7 has landed.
   `can_answer`, `x-atelier-desk`, `tailnet`.
 - [ ] No tracked document links to a file that does not exist. The Report
   says how that was checked.
-- [ ] `ts/packages/cli/test/public-files.test.ts` passes.
+- [ ] `ts/packages/cli/test/public-files.test.ts` passes. It proves it read
+  the documents by naming `docs/architecture/desk.md` among the tracked
+  files; it names `docs/architecture/server.md` instead, in the commit that
+  deletes the other.
 
 ## Scope
 
 In: the documents, the text of log lines and of the loader's refusals in
-`ts/packages/server/src/`, open items' records, and
+`ts/packages/server/src/`, `ts/service/notify-mail`,
+`ts/packages/cli/test/public-files.test.ts`, open items' records, and
 `ts/atelier-component.toml`'s description and guidance.
 
 Not in: finished records under `.atelier/`, the scorecard baseline, the

@@ -92,9 +92,10 @@ test.
   `ts/packages/cli/test/dogfood.test.ts` pass. The installer's test covers a
   fresh home directory and one that holds an `atelier-desk` installation,
   and no run of it reads `desk/`, calls `pnpm` or installs an app.
-- **no-writes:** `act.ts` and `sessions.ts` are gone. No file under
-  `ts/packages/server/src/` pushes, commits or closes a pull request, and
-  none asks T3 Code for a token that may operate. The item's Report gives
+- **no-writes:** `act.ts` and `sessions.ts` are gone, and so is
+  `ts/packages/delivery/src/writes.ts`, which existed for them. No file
+  under `ts/packages/server/src/` pushes, commits or closes a pull request,
+  and none asks T3 Code for a token that may operate. The item's Report gives
   the searches that show it. `ts/scripts/rehearse.ts` passes in CI.
 - **no-readers:** the server's `library.ts` and `private-notes.ts` are gone,
   and `@atelier/core` exports no reader that only they called. `bun run
@@ -109,7 +110,12 @@ test.
 - **untouched:** no item changes `ts/packages/server/src/programs.ts`,
   `cards.ts`, `cards-api.ts`, `cards-file.ts`, `cards-token.ts`, `store.ts`,
   `database.ts` or `backup.ts`, or what their tests assert. `git diff` from
-  the plan's merge to the last item's merge shows it.
+  the plan's merge to the last item's merge shows it. One change to those
+  tests is allowed, in atelier-wyy7: a test that reached a listener beyond
+  loopback by naming one in a configuration now passes the bound address to
+  the handler itself, because the loader refuses that configuration. It
+  asserts what it asserted, and the guard control for it still fails
+  without the guard.
 - **documents:** the searches listed in atelier-kvsh, run over the tracked
   files, find the names of what was removed only in the places that item's
   Report lists as history. `AGENTS.md`, `README.md`, `docs/index.md` and
@@ -118,8 +124,10 @@ test.
 - **host-reads:** on the first host, the build installed before this mission
   and the final build run side by side on two spare loopback ports, each
   with a throwaway copy of the host's configuration that names scratch
-  `state`, `data` and token paths, fetching off. Every GET in "What the
-  frontend calls" gives the same status and the same JSON from both, once
+  `state`, `data` and token paths, fetching off. Each copy's `listen` is its
+  one spare loopback port, and the final build's copy leaves out the removed
+  keys, which that build would refuse. Every GET in "What the frontend
+  calls" gives the same status and the same JSON from both, once
   `built_from`, `age_seconds` and the three fields are set aside.
 - **host-live:** on the first host, with the command that showed each:
   `atelier-server.service` is active on the final commit; port `3780` is
