@@ -123,6 +123,14 @@ jobs:
     if: needs.changes.outputs.evals == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # One after another the scenarios take about 18 minutes, so each job runs
+    # one part. test.sh deals every scenario into the parts, and their number
+    # is this list's length, so neither a new scenario nor a longer list can
+    # leave one out. A failure in one part does not stop the others.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       # The replay cases build their fixtures from this repository's
       # history (evals/agent-factory/harness/replay.py).
@@ -146,7 +154,10 @@ jobs:
       # The Bun atelier built from this commit, which the fixtures drive.
       - run: bun install --frozen-lockfile && bun run build
         working-directory: ts
-      - run: evals/agent-factory/test.sh ts/dist/atelier
+      - run: evals/agent-factory/test.sh ts/dist/atelier --part "$((JOB_INDEX + 1))/$JOB_TOTAL"
+        env:
+          JOB_INDEX: ${{ strategy.job-index }}
+          JOB_TOTAL: ${{ strategy.job-total }}
 
   # The Desk's app (desk/): typecheck, Vitest, the build, then Playwright on
   # the built app with the API answered from fixtures.
