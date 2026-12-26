@@ -62,5 +62,6 @@ This exits 0 and prints `Bundled guidance alone: the Git repository /tmp/outer h
 ## Finding 2: Useful: atelier guide --repo "" silently reads the current directory inside an Atelier project
 
 Recommendation: defer
+Dropped by mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f062605c0: Fixed before the merge in ff1b9d78f, with tests; the item's Responses say how
 
 In `ts/packages/cli/src/main.ts:392-395`, the empty `--repo` check runs after `findProject(values.repo)` and only when `!project.present`. Outside a project, `atelier guide --repo ""` exits 2 with `--repo is empty: it takes a directory`, while inside a configured Atelier project it exits 0 and reads the current directory's project (or exits 1 with the project's error if broken). Moving `if (command === "guide" && values.repo === "")` before `findProject` makes `--repo ""` fail consistently with exit 2 for `guide` and avoids calling `git -C ""` and `realpathSync("")`.
