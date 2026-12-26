@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-f3ax
 title: Say atelier-yclc was dropped where the documents and the Desk still wait on it
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: low
@@ -35,3 +35,7 @@ In: the files named. Out: any change to what the Desk does; atelier-to83's missi
 ## Context
 
 Line numbers are as of 2026-12-12.
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): the sentences are about the Desk's stop action, which is deleted with its documents once the T3 frontend has switched over.
