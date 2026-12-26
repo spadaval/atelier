@@ -5,7 +5,8 @@ id: atelier-v01w
 title: Say that the T3 custom frontend is verified live on atelier-server, which lets the deletions start
 status: open
 mission: atelier-w6hj
-labels: []
+labels:
+- needs-human
 priority: high
 blocked_by: []
 implementers: []
