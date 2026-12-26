@@ -6,7 +6,7 @@
 // `git push` to a bare repository, through the pre-push hook.
 import { afterEach, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, readFileSync, writeFileSync, mkdirSync, readdirSync, readlinkSync } from "node:fs"
 import { join } from "node:path"
 import { claim, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { LANDED_FILE, merge } from "@atelier/delivery"
@@ -261,4 +261,45 @@ test("with a forge named, every push that moves the base is refused, as the forg
   const r = await Effect.runPromise(run(["check", "--hook", "pre-push", "--repo", f.dir, "origin", "x"], { T3CODE_THREAD_ID: IMPL }, { stdin: async () => `refs/heads/master ${to} refs/heads/master ${from}\n` }))
   expect(r.code).toBe(1)
   expect(r.out).toContain("which only `atelier merge` moves, through the forge")
+})
+
+test("the clone's own pre-push hook gets Git's input, may leave it unread, and leaves no descriptor open", async () => {
+  const f = Fixture.withOrigin()
+  fixtures.push(f)
+  const hooks = join(f.git("rev-parse", "--path-format=absolute", "--git-common-dir"), "hooks")
+  mkdirSync(hooks, { recursive: true })
+  const own = (script: string) => writeFileSync(join(hooks, "pre-push.local"), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  const tip = f.git("rev-parse", "HEAD")
+  const pushing = (branches: number) => {
+    const moves = Array.from({ length: branches }, (_, i) => `refs/heads/b${i} ${tip} refs/heads/b${i} ${"0".repeat(40)}\n`).join("")
+    return { moves, ran: Effect.runPromise(run(["check", "--hook", "pre-push", "--repo", f.dir, "origin", "x"], { T3CODE_THREAD_ID: IMPL }, { stdin: async () => moves })) }
+  }
+  const got = join(f.dir, "got")
+  own(`cat > '${got}'`)
+  // More than a pipe holds.
+  const read = pushing(2000)
+  expect((await read.ran).code).toBe(0)
+  expect(readFileSync(got, "utf8") === read.moves).toBe(true)
+  own("exit 0")
+  expect((await pushing(2000).ran).code).toBe(0)
+  own("exit 3")
+  expect((await pushing(2000).ran).code).toBe(1)
+
+  if (process.platform !== "linux") return
+  own("cat > /dev/null")
+  // Bun holds bytes given as stdin in a memory file, until it is collected: looked for after each run, before that can happen.
+  const held = () =>
+    readdirSync("/proc/self/fd").filter((fd) => {
+      try {
+        return readlinkSync(`/proc/self/fd/${fd}`).includes("memfd:")
+      } catch {
+        return false
+      }
+    }).length
+  const after: number[] = []
+  for (let i = 0; i < 5; i++) {
+    await pushing(1).ran
+    after.push(held())
+  }
+  expect(after).toEqual([0, 0, 0, 0, 0])
 })

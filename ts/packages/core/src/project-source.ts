@@ -41,7 +41,8 @@ export async function git(root: string, args: readonly string[], cap = MAX_LINK_
     env: { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1", LC_ALL: "C" },
     stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "ignore",
   })
-  const fed = input === undefined || !proc.stdin ? undefined : feed(proc.stdin, input)
+  // Its failure is held as a value: nothing awaits it while the output is read, and an unhandled rejection ends the process.
+  const fed = feed(proc, input).then(() => null, (error: unknown) => ({ error }))
   const timer = setTimeout(() => proc.kill(), 10_000)
   try {
     const chunks: Uint8Array[] = []
@@ -52,6 +53,8 @@ export async function git(root: string, args: readonly string[], cap = MAX_LINK_
       chunks.push(chunk)
     }
     if (await proc.exited !== 0) throw Error("Git read failed")
+    const unfed = await fed
+    if (unfed) throw unfed.error
     const out = new Uint8Array(size)
     let offset = 0
     for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length }

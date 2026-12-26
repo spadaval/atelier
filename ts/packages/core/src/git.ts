@@ -84,13 +84,14 @@ export class Git {
           stderr: "pipe",
           env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...env },
         })
-        const [stdout, stderr, code] = await Promise.all([
-          new Response(p.stdout).bytes(),
-          new Response(p.stderr).text(),
-          p.exited,
-          input === undefined || !p.stdin ? undefined : feed(p.stdin, input),
-        ])
-        return { code, stdout, stderr }
+        try {
+          const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).bytes(), new Response(p.stderr).text(), p.exited, feed(p, input)])
+          return { code, stdout, stderr }
+        } catch (e) {
+          p.kill()
+          await p.exited
+          throw e
+        }
       },
       catch: (e) => new GitError({ args: [...args], message: e instanceof Error ? e.message : String(e) }),
     })
