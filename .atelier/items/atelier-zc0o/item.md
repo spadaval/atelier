@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-zc0o
 title: Stop mission control's j and k keys from skipping a row when pressed quickly
-status: draft
+status: dropped
 mission: null
 labels:
 - bug
@@ -40,3 +40,7 @@ quick case.
 ## Scope
 
 `desk/src/pages/MissionControl.tsx` and its test in `desk/e2e/host.spec.ts`.
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): this is a bug in one of that web app's pages.

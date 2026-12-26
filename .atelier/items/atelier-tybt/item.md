@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-tybt
 title: Show a finding that waits on the lead's ruling on the Desk's Disputed page
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -37,3 +37,7 @@ The Bun Desk service, `ts/packages/desk` (`disputed()` in `src/read.ts`
 lists rebuttals, split plan rounds and declined plan findings, and no
 `not built` answer), the Desk's API types under `desk/src/api/`, and the
 Desk's app under `desk/`.
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): the Disputed page exists only in that web app, and status, show and list --disputed already list such a finding.

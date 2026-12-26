@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-sorp
 title: Show a proposed plan's items as waves on the Desk, so its order and what starts first are plain
-status: draft
+status: dropped
 mission: null
 labels:
 - feature
@@ -39,3 +39,7 @@ Out: a drawn dependency graph; predicting when a wave finishes; changing the ord
 ## Context
 
 An item's `blocked_by` is the only input. The fork's version is `apps/web/src/lib/epicExecutionView.ts` at the tag `t3code-jec.1-pre-compress-20260411-51fce129` in the T3 Code checkout, for the shape of the view only. It waits on atelier-v958, which rewrites the mission page.
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): this is a new view in that web app.

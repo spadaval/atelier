@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-yy4j
 title: Delete the Desk's three T3-only pages once the release that draws them natively is installed
-status: ready
+status: dropped
 mission: atelier-osel
 labels: []
 priority: medium
@@ -48,3 +48,7 @@ An installed extension older than the native pages frames these three Desk pages
 ## No longer waits on a person (2026-12-24, atelier-6bt0)
 
 The extension left this repository for the T3 Code fork (atelier-ddsy), where `apps/web/src/atelier/` draws the mission page, This thread and the project home. Check that the installed T3 Code is a build of that fork, then delete the Desk's copies. A revert brings them back. The lines naming `t3-extension/` no longer apply.
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): all of desk/ is deleted once the T3 frontend has switched over, these three pages with it, so deleting them separately is wasted work.
