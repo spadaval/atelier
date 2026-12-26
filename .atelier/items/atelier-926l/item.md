@@ -141,3 +141,17 @@ CI passes.
 - The quoted finding in `atelier-vv54`, and `atelier-jr1b`, an extension
   item that `decisions.md` leaves undecided. `atelier-7am6` already names
   both places.
+
+### After approval: master merged in
+
+`atelier-7am6` landed first and changed the installer and
+`docs/architecture/desk.md`. Both files are now master's, with only the paths
+changed, and `CHANGELOG.md`'s note on the installer's new flags names the new
+path.
+
+Its `service-install.test.ts` now runs `ts/service/install.sh` from its new
+place with a temporary `HOME`, and all four tests pass. That covers the copy,
+configuration and `systemctl` calls that this Report says above were not
+shown. The builds, `systemctl`, `tailscale` and `curl` are stubs there, so an
+install on a real host is still untested. `scripts/ci-jobs.sh` needed no
+change: `ts/service/` is under `ts/`, so a change to it runs that test.
