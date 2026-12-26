@@ -1,7 +1,8 @@
 # Gardening investigation
 
 *Part of the `latest` workflow. It replaces the default garden run. It
-needs no record until it finds work worth doing.*
+needs no record until it finds work worth doing, and a gardener holds none
+of its own.*
 
 An investigation starts from an observation, such as a recurring review
 finding, a slow step, a rule agents keep working around, or a change ahead
@@ -52,9 +53,15 @@ still handle the cases that went right?
 ## 5. File the work
 
 File what you will do as ordinary items with `atelier new "<title>"`
-on a backlog branch, with the evidence in the Goal, and pick them up. Work
-too large for an item becomes a mission. A bug you found but
+on a backlog branch, with the evidence in the Goal, and pick them up. Carry
+each through to a verified result, with independent review. Work too large
+for an item becomes a mission, planned as any other. A bug you found but
 will not fix is filed too.
+
+Do it, make it easy to revert, and tell the human what you did. Ask first
+only before a step a revert cannot undo: lost data, money spent,
+credentials, or anything sent outside. Coordinate any change that touches an
+active mission with its lead.
 
 ## 6. Check that it helped
 

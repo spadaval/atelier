@@ -189,7 +189,7 @@ test("check --hook runs a kept hook as Git does: a native executable or a script
 test("every command the latest workflow's own guidance names is one this build has", () => {
   const own = documents("latest").filter((d) => d.file.startsWith("ts/packages/workflow/guidance/latest/"))
   expect(own.map((d) => `${d.kind}/${d.name}`)).toContain("procedure/implementation")
-  expect(own.map((d) => `${d.kind}/${d.name}`)).toContain("role/reviewer")
+  expect(own.map((d) => `${d.kind}/${d.name}`)).toContain("procedure/review")
   const named = new Set(own.flatMap((d) => [...d.text.matchAll(/`atelier\s+([a-z][a-z-]*)/g)].map((m) => m[1]!)))
   expect([...named].filter((c) => !COMMANDS.includes(c))).toEqual([])
   expect(named.has("patterns")).toBe(true)

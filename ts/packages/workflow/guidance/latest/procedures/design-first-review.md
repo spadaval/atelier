@@ -1,6 +1,6 @@
 # Design-first review
 
-*Part of the `latest` workflow. The reviewer role still applies; this
+*Part of the `latest` workflow. `procedure/review` still applies; this
 changes the order you read in.*
 
 The author's checklist and report can narrow your thinking before you have

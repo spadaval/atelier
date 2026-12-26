@@ -13,6 +13,7 @@ import {
   type Validation,
   type WorkflowName,
   ExtensionError,
+  PROCEDURES,
   PolicyError,
   TaskError,
   WORKFLOWS,
@@ -88,7 +89,11 @@ function readGuide(args: readonly string[], src: GuideSource, print: Print): Eff
   }
   const g = guide(policy, workflow, args[0]!)
   if (!g) return Effect.fail(new WorkflowUsage(`no guidance at ${args[0]}; \`atelier guide\` lists them`))
-  return Effect.succeed({ out: print({ workflow, from, base, extension, guide: g }, () => `${renderGuide(g)}\n\n<!-- ${head} -->`), code: 0 })
+  // In a project, a role read by its address alone says where its tracked steps are: a reader who was only told the role would miss them.
+  const procedure = policy && PROCEDURES[g.address]
+  const steps = procedure ? `atelier guide ${procedure}${from === "--workflow" ? ` --workflow ${workflow}` : ""}` : null
+  const next = steps ? `\n<!-- The steps for tracked work in this project: ${steps} -->` : ""
+  return Effect.succeed({ out: print({ workflow, from, base, extension, guide: g, ...(steps ? { steps } : {}) }, () => `${renderGuide(g)}\n\n<!-- ${head} -->${next}`), code: 0 })
 }
 
 /** `guide` where `findProject` found no project: the bundled documents alone, with no base, policy or extension to name. */
