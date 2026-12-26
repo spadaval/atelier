@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-jr1b
 title: Stop the T3 extension's startNote printing "cannot start until" with nothing after it
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -45,3 +45,7 @@ proposal, no human decision and no unmet condition it still prints
 ## Scope
 
 `startNote` and its test in `t3-extension/`. The field is in place.
+
+## Report
+
+Dropped: The need is gone. 0b0651a21 (atelier-ddsy) deleted t3-extension/ on 2026-12-17; T3 Code's Atelier interface now lives in the spadaval/t3code fork. The fork's startNote (apps/web/src/atelier/mission/model.ts) names the proposing branch from the row's proposal and ends in 'not ready to start' when nothing else is known, so it never prints 'cannot start until' with nothing after it.
