@@ -149,3 +149,20 @@ Rails' migration and ran the script's own statement, in UTC and in a zone at
 Not run here: the full suites and the older guards, which are CI's. CI had not
 run when this was written, so the last half of the `bun run typecheck` box
 rests on the pull request's checks.
+
+### The deferred finding, fixed after approval
+
+1-27a1.1 is fixed in 89e61d34d, at the lead's request. `atelier respond` takes
+only an open fix-now finding, so the answer is here.
+
+- **`import --verify` had the hole.** It passed a file whose row held an extra
+  `"__proto__": {}`. It now compares the rows' own keys only. The new test in
+  `card.test.ts` fails without the fix, and the guard added to `controls.ts`
+  was caught in 3 of 3 runs.
+- **The server's import did not.** It already looked at own keys only. New
+  cases in `cards-file.test.ts` hold that for `__proto__`, `constructor`,
+  `toString` and `hasOwnProperty`, in a row and in a link. They pass without
+  any change to the server, so none of them fails on the earlier code.
+
+Run one at a time with Bun 1.5.0: the typecheck exits 0, `card.test.ts` has 28
+pass and `cards-file.test.ts` 15.
