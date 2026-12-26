@@ -387,11 +387,11 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         return { out: print({ refused: "publish", ...("conditions" in stopped ? { conditions: stopped.conditions } : { message: (stopped as Error).message }), ...resume }, () => text), code: notYet ? 3 : 1 }
       return yield* Effect.fail(e)
     }
+    // An empty path reads as this directory, so a script's unset variable would get some other place's guidance.
+    if (command === "guide" && values.repo === "") return yield* Effect.fail(new UsageError("--repo is empty: it takes a directory"))
     // Reading guidance is the one thing that works without a project. Every other command needs one, and so does `guide` wherever anything says there is one:
     // then what is wrong with it is an error, with the reason the bundled guidance did not stand in.
     const project = command === "guide" ? yield* findProject(values.repo) : undefined
-    // An empty path reads as this directory, which is no reason to answer without a project: a script's unset variable looks the same.
-    if (project && !project.present && values.repo === "") return yield* Effect.fail(new UsageError("--repo is empty: it takes a directory"))
     if (project && !project.present) return yield* guideAlone(args, values, values.repo, project, print).pipe(Effect.mapError((e) => new UsageError(e.message)))
     const s: Session = yield* openSession(values.repo, caller, { skip: env[SKIP_VARIABLE] }).pipe(
       Effect.mapError((e) => (project ? new ConfigError(`${e.message}\n\`guide\` prints the bundled guidance alone only where nothing says there is an Atelier project, and here ${project.evidence}.`) : e)),

@@ -1759,15 +1759,16 @@ none:
 - outside Git, `.atelier/config.toml`, `workflow.toml`, `guidance/`,
   `items/` or `missions/` in the directory or a parent;
 - in a Git checkout, an `atelier.*` setting in the clone's config, or any of
-  those paths in the checkout, at HEAD, or at the tip of any local or
-  remote-tracking branch.
+  those paths in the checkout, at HEAD, at the tip of any local or
+  remote-tracking branch, or in a directory between the one named and the
+  checkout's top.
 
 With a trace, `guide` reads the base as every command does, and an error
 also names the trace. So on a branch that deleted `.atelier/`, `guide` reads
 the base the clone or its remote names, and where nothing names one, it
 fails and says which branch has the configuration. Anything it cannot read
-on the way is an error too: a path that does not exist, a damaged `.git`, a
-branch whose commit is missing, or a remote's default branch that is gone.
+on the way is an error too: a path that does not exist, a damaged `.git`
+(also one inside another repository, which Git passes over), a branch whose commit is missing, or a remote's default branch that is gone.
 
 What it cannot see is a project this clone holds no trace of, such as a
 single-branch clone of a branch that deleted `.atelier/`. A bare repository

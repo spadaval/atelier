@@ -175,7 +175,7 @@ describe("without a project", () => {
     const repo = plain()
     const unborn = scratch()
     git(unborn, "init", "-q")
-    for (const [d, message] of [[empty, "fatal: not a git repository"], [repo, "has no .atelier/config.toml: this is not an Atelier repository"], [unborn, "this checkout has no commit"]] as const) {
+    for (const [d, message] of [[empty, "not a git repository"], [repo, "has no .atelier/config.toml: this is not an Atelier repository"], [unborn, "this checkout has no commit"]] as const) {
       const before = state(d)
       for (const args of [["status"], ["list"], ["show", "t-a"], ["check"], ["gate", "t-a"], ["log"], ["brief", "t-a"], ["validate", "t-a"], ["trust"], ["plan", "X"], ["new", "X"], ["start", "t-a"], ["submit", "t-a"], ["merge", "t-a"]]) {
         const r = cli(d, args, "impl")
@@ -290,6 +290,18 @@ describe("with a project", () => {
     expect(existsSync(marker)).toBe(false)
   })
 
+  test("an empty --repo is refused, as it is without a project", () => {
+    const r = cli(project().dir, ["guide", "--repo", ""])
+    expect([r.code, r.out]).toEqual([2, ""])
+    expect(r.err).toContain("--repo is empty: it takes a directory")
+  })
+
+  test("a project's files inside a project, as a test fixture has, leave the outer one's guidance as it is", () => {
+    const f = project("latest")
+    f.write("fixture/.atelier/config.toml", "slug = \n")
+    expect(ok(join(f.dir, "fixture"), ["guide"])).toBe(ok(f.dir, ["guide"]))
+  })
+
   test("a base only the checkout names keeps its warning", () => {
     const f = project("latest", false)
     const j = JSON.parse(ok(f.dir, ["guide", "role/implementer", "--json"]))
@@ -304,6 +316,15 @@ describe("with a project", () => {
     rmSync(join(f.dir, ".git/objects", id.slice(0, 2), id.slice(2)), { force: true })
   }
 
+  /** A project's directory inside a plain repository, with what `make` leaves in it; the read is from its subdirectory. */
+  const nested = (make: (dir: string) => void) => {
+    const dir = join(plain(), "proj")
+    mkdirSync(join(dir, "sub"), { recursive: true })
+    make(dir)
+    return join(dir, "sub")
+  }
+
+  // Where Git's own words are printed, what is asserted is the thing they name: the words change between versions.
   const broken: readonly [string, () => string, string][] = [
     ["a branch that deletes the configuration, with nothing naming the base", () => deleted(project("default", false)).dir, "master has .atelier/config.toml"],
     ["the same with the base only on a remote-tracking branch", () => {
@@ -329,13 +350,16 @@ describe("with a project", () => {
       git(d, "update-ref", "refs/heads/other", lost)
       rmSync(join(d, ".git/objects", lost.slice(0, 2), lost.slice(2)))
       return d
-    }, "fatal"],
+    }, "other cannot be read"],
     ["a configuration Git cannot read", () => { const f = project(); lose(f, "master:.atelier/config.toml"); return f.dir }, "cannot be read"],
-    ["an .atelier directory Git cannot read, with nothing in the checkout", () => { const f = project("default", false); lose(f, "HEAD:.atelier"); f.remove(".atelier"); return f.dir }, "Could not read"],
-    ["a branch file Git cannot read", () => { const d = plain(); writeFileSync(join(d, ".git/refs/heads/other"), "garbage\n"); return d }, "broken ref refs/heads/other"],
+    ["an .atelier directory Git cannot read, with nothing in the checkout", () => { const f = project("default", false); lose(f, "HEAD:.atelier"); f.remove(".atelier"); return f.dir }, "HEAD cannot be read"],
+    ["a branch file Git cannot read", () => { const d = plain(); writeFileSync(join(d, ".git/refs/heads/other"), "garbage\n"); return d }, "refs/heads/other"],
     ["a damaged .git directory", () => { const f = project(); rmSync(join(f.dir, ".git/HEAD")); f.remove(".atelier"); return f.dir }, "Git cannot read it as a repository"],
-    ["a damaged Git config", () => { const d = plain(); writeFileSync(join(d, ".git/config"), "[core\n"); return d }, "bad config"],
-    ["a .git file that leads nowhere", () => { const d = scratch(); writeFileSync(join(d, ".git"), "gitdir: /nowhere/x\n"); return d }, "/nowhere/x"],
+    ["a damaged .git directory inside a plain repository", () => nested((d) => mkdirSync(join(d, ".git"))), "proj/.git exists, but Git passed over it"],
+    ["a project with a damaged .git directory inside a plain repository", () => nested((d) => { mkdirSync(join(d, ".git")); write(join(d, ".atelier/config.toml"), 'slug = "t"\n') }), "proj/.git exists, but Git passed over it"],
+    ["a project's files inside a plain repository", () => nested((d) => write(join(d, ".atelier/config.toml"), 'slug = "t"\n')), "proj/.atelier/config.toml exists"],
+    ["a damaged Git config", () => { const d = plain(); writeFileSync(join(d, ".git/config"), "[core\n"); return d }, ".git/config"],
+    ["a .git file that leads nowhere", () => { const d = scratch(); writeFileSync(join(d, ".git"), "gitdir: /nowhere/x\n"); return d }, "/.git"],
     ["a project's files outside Git", () => { const d = scratch(); write(join(d, ".atelier/config.toml"), 'slug = "t"\n'); mkdirSync(join(d, "sub")); return join(d, "sub") }, "/.atelier/config.toml exists"],
   ]
   test.each(broken)("%s is an error, never the bundled guidance", (_name, make, message) => {

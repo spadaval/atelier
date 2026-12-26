@@ -33,6 +33,18 @@ function exists(path: string): boolean {
 
 const look = <A>(read: () => A): Effect.Effect<A, ConfigError> => Effect.try({ try: read, catch: (e) => new ConfigError(e instanceof Error ? e.message : String(e)) })
 
+/** `dir` and its parents, below `top`, or to the filesystem's root when `top` is null. None when `dir` is not under `top`. */
+const upTo = (dir: string, top: string | null) =>
+  look(() => {
+    const end = top === null ? null : realpathSync(top)
+    const out: string[] = []
+    for (let at = realpathSync(dir); at !== end; at = dirname(at)) {
+      out.push(at)
+      if (dirname(at) === at) return end === null ? out : []
+    }
+    return out
+  })
+
 const traceIn = (dir: string) => look(() => TRACES.find((t) => exists(join(dir, t))))
 
 /**
@@ -41,7 +53,8 @@ const traceIn = (dir: string) => look(() => TRACES.find((t) => exists(join(dir, 
  * Outside Git, a project is present when `dir` or a parent holds a trace. In
  * a Git checkout it is present when the clone's config has an `atelier.*`
  * setting, or when the checkout, HEAD, or any local or remote-tracking branch
- * holds a trace. Every branch counts, not only the one HEAD is on: a branch
+ * holds a trace, or a directory between `dir` and the checkout's top does.
+ * Every branch counts, not only the one HEAD is on: a branch
  * may have deleted the configuration its base still has, and with nothing
  * naming the base, `resolveBase` cannot tell which branch that is. A branch
  * or a remote's default branch that cannot be read is an error.
@@ -55,12 +68,12 @@ export function findProject(dir: string): Effect.Effect<Presence, GitError | Con
       const failure = new GitError({ args, message: top.stderr.trim() || `git rev-parse exited ${top.code}` })
       if (!/^fatal: not a git repository/m.test(top.stderr) || process.env.GIT_DIR) return yield* Effect.fail(failure)
       // Git says the same of a damaged .git directory, which it passes over, as of none.
-      for (let at = yield* look(() => realpathSync(dir)); ; at = dirname(at)) {
+      for (const at of yield* upTo(dir, null)) {
         if (yield* look(() => exists(join(at, ".git")))) return yield* Effect.fail(new ConfigError(`${join(at, ".git")} exists, but Git cannot read it as a repository: ${failure.message}`))
         const trace = yield* traceIn(at)
         if (trace) return { present: true, evidence: `${join(at, trace)} exists` }
-        if (dirname(at) === at) return { present: false, root: null }
       }
+      return { present: false, root: null }
     }
     const root = new TextDecoder().decode(top.stdout).trim()
     const git = new Git(root)
@@ -79,11 +92,23 @@ export function findProject(dir: string): Effect.Effect<Presence, GitError | Con
     for (const prefix of ["refs/heads/", "refs/remotes/"]) for (const ref of yield* git.listRefs(prefix)) if (!tips.has(ref.target)) tips.set(ref.target, ref.name.replace(/^refs\/(heads|remotes)\//, ""))
     const found = yield* Effect.forEach(
       tips,
-      ([commit, name]) => git.text(["ls-tree", "-z", "--full-tree", "--name-only", commit, "--", ...TRACES]).pipe(Effect.map((out) => (out ? `${name} has ${out.split("\0")[0]}` : undefined))),
+      ([commit, name]) =>
+        git.text(["ls-tree", "-z", "--full-tree", "--name-only", commit, "--", ...TRACES]).pipe(
+          Effect.map((out) => (out ? `${name} has ${out.split("\0")[0]}` : undefined)),
+          Effect.mapError((e) => new GitError({ args: e.args, message: `${name} cannot be read: ${e.message}` })),
+        ),
       { concurrency: 8 },
     )
     const evidence = found.find((e) => e !== undefined)
     if (evidence) return { present: true, evidence }
+
+    // Git passes over a damaged .git directory inside another repository too, and answers for the outer one. The outer one is no project, so what lies between counts.
+    for (const at of yield* upTo(dir, root)) {
+      const nested = join(at, ".git")
+      if (yield* look(() => exists(nested))) return yield* Effect.fail(new ConfigError(`${nested} exists, but Git passed over it and answered for the repository ${root}`))
+      const trace = yield* traceIn(at)
+      if (trace) return { present: true, evidence: `${join(at, trace)} exists` }
+    }
 
     // Git leaves a remote's default branch that is gone out of its listing without a word. It names the base `resolveBase` would read, so nobody can say what that held.
     const saved = new TextDecoder().decode(yield* git.run(["remote"])).split("\n").filter(Boolean)
