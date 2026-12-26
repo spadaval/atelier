@@ -84,20 +84,22 @@ interface Asked {
   /** In place of the server's own; null sends none. */
   readonly token?: string | null
   readonly at?: number
+  /** The answer is an export: JSON Lines, given back as text. */
+  readonly lines?: boolean
 }
 
 /** Asks a server, keeps the answer for the last test, and checks what holds for every card answer. */
-async function ask(s: Server, path: string, { body, method = body === undefined ? "GET" : "POST", headers = {}, token = s.token, at = 0 }: Asked = {}) {
+async function ask(s: Server, path: string, { body, method = body === undefined ? "GET" : "POST", headers = {}, token = s.token, at = 0, lines = false }: Asked = {}) {
   const raw = typeof body === "string" || body instanceof Uint8Array || body === undefined ? body : JSON.stringify(body)
   const r = await fetch(s.urls[at]!.replace("0.0.0.0", "127.0.0.1") + path, { method, body: raw as string, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...headers } })
   const text = await r.text()
   answered.push(`${r.status} ${JSON.stringify([...r.headers])} ${text}`)
   if (path.startsWith(CARDS)) {
-    expect(r.headers.get("content-type")).toBe("application/json")
+    expect(r.headers.get("content-type")).toBe(lines ? "application/x-ndjson; charset=utf-8" : "application/json")
     expect(r.headers.get("content-length")).toBe(String(Buffer.byteLength(text)))
     expect([...r.headers.keys()].filter((h) => h.startsWith("access-control"))).toEqual([])
   }
-  return { status: r.status, body: JSON.parse(text) }
+  return { status: r.status, body: lines ? text : JSON.parse(text) }
 }
 
 /** The status and code of a refusal, which must have the shape the frontend reads. */
@@ -286,6 +288,86 @@ describe("the body", () => {
   })
 })
 
+describe("export and import", () => {
+  const [EXPORT, IMPORT] = [`${CARDS}/export`, `${CARDS}/import`]
+  // Four rows as Postgres printed them: cards-file.test.ts says how, and tests each rule of the file.
+  const FILE = readFileSync(join(import.meta.dir, "fixtures/cards-kolkata.jsonl"))
+  const [SNOOZED, WAITING] = ["0190d8f2-0000-7000-8000-000000000002", "0190d8f2-0000-7000-8000-000000000003"]
+  const parsed = (text: string) => text.split("\n").slice(0, -1).map((l) => JSON.parse(l))
+  const exported = async (s: Server): Promise<string> => {
+    const r = await ask(s, EXPORT, { lines: true })
+    expect(r.status).toBe(200)
+    return r.body
+  }
+
+  test("an imported file is exported with the same values, and importing it again changes nothing", async () => {
+    // Empty, it still has a Content-Length, which `ask` checks.
+    expect(await exported(server)).toBe("")
+    expect(await ok(server, IMPORT, FILE)).toEqual({ imported: 4, present: 0 })
+    const out = await exported(server)
+    expect(parsed(out)).toEqual(parsed(FILE.toString()))
+    expect(await ok(server, IMPORT, FILE)).toEqual({ imported: 0, present: 4 })
+    expect(await exported(server)).toBe(out)
+    const { cards } = await ok(server, `${CARDS}?state=all`)
+    expect(cards.map((c: { created_at: string }) => c.created_at)).toEqual(["2026-12-24T23:30:00.000Z", "2026-12-25T08:51:00.123Z", "2026-12-26T09:00:00.000Z", "2026-12-25T08:51:00.123Z"])
+    expect(cards[1]).toMatchObject({ id: SNOOZED, snoozed_until: "2027-01-01T09:00:00.000Z" })
+    const reply_id = cards[2].reply.id
+    expect(await twice(server, `${CARDS}/${WAITING}/delivered`, { reply_id, thread_id: "thread:w" })).toMatchObject({ state: "settled", reply: { id: reply_id, delivered_at: expect.stringMatching(ISO) } })
+  })
+
+  test("a file with one bad row changes nothing, and the refusal names it", async () => {
+    await ok(server, IMPORT, FILE)
+    const before = await exported(server)
+    const [first] = parsed(before)
+    const fresh = { ...first, id: NONE }
+    const send = (...lines: unknown[]) => ask(server, IMPORT, { body: lines.map((l) => (typeof l === "string" ? l : JSON.stringify(l))).join("\n") })
+    const said = async (...lines: unknown[]) => {
+      const { status, body } = await send(...lines)
+      return `${status} ${body.error.code} ${body.error.message}`
+    }
+    expect(await said(fresh, { ...first, body: "other" })).toBe(`409 import-conflict line 2: card ${first.id} is stored with another body`)
+    expect(await said({ ...fresh, origin_key: "k" })).toBe(`409 import-conflict line 1: card ${NONE} has the origin_key of another stored card, 11111111-1111-1111-1111-111111111111`)
+    expect(await said(fresh, "{")).toBe("400 bad-json line 2: it is not JSON in UTF-8")
+    expect(await said(fresh, { ...fresh, id: A, state: "done" })).toBe("400 bad-input line 2: state must be one of open, settled")
+    expect(await exported(server)).toBe(before)
+    expect(await ok(server, IMPORT, JSON.stringify(fresh))).toEqual({ imported: 1, present: 0 })
+  })
+
+  test("no body at all imports nothing, and neither route takes another method", async () => {
+    expect(await ok(server, IMPORT, "")).toEqual({ imported: 0, present: 0 })
+    expect(await refused(server, EXPORT, { method: "POST" })).toBe("404 no-such-endpoint")
+    expect(await refused(server, IMPORT)).toBe("404 not-found")
+    expect(await refused(server, `${IMPORT}/state`, { body: { state: "open" } })).toBe("404 not-found")
+  })
+
+  test("needs the token", async () => {
+    for (const token of [null, "wrong"]) {
+      expect(await refused(server, EXPORT, { token })).toBe("401 unauthorized")
+      expect(await refused(server, IMPORT, { token, body: FILE })).toBe("401 unauthorized")
+    }
+    expect(await exported(server)).toBe("")
+  })
+
+  test("an import takes a body of 64 MiB, and a longer one is 413", async () => {
+    const MIB = 1024 * 1024
+    // Spaces after a row, which JSON allows: the size is what is tested here.
+    const body = Buffer.alloc(64 * MIB + 1, " ")
+    FILE.copy(body, 0, 0, FILE.indexOf(10))
+    expect(await refused(server, IMPORT, { body })).toBe("413 too-large")
+    expect(await ok(server, IMPORT, body.subarray(0, -1))).toEqual({ imported: 1, present: 0 })
+  }, 30_000)
+
+  test("an export's Content-Length is its length in bytes, as the tunnel reads it", async () => {
+    const empty = await tunnelled(server, "GET", EXPORT)
+    expect([empty.status, empty.length, empty.body.length]).toEqual([200, 0, 0])
+    await ok(server, IMPORT, FILE)
+    const r = await tunnelled(server, "GET", EXPORT)
+    expect([r.status, r.length]).toEqual([200, r.body.length])
+    expect(r.body.toString().length).toBeLessThan(r.length)
+    expect(parsed(r.body.toString())).toEqual(parsed(FILE.toString()))
+  })
+})
+
 /**
  * One request over a socket of its own, as the T3 Code tunnel sends it: all
  * that comes back until the server closes, and whether any of it came before
@@ -392,6 +474,7 @@ describe("the token", () => {
     for (const key of ["token", "access_token", "authorization"]) expect(await refused(server, `${CARDS}?${key}=${token}`, { token: null })).toBe("401 unauthorized")
     expect(await refused(server, `${CARDS}/${id}/reply`, { token: null, body: { reply_id: A, text: "Yes", token } })).toBe("401 unauthorized")
     for (const path of ["", "/", `/${id}`, "/none/such/route"]) expect(await refused(server, CARDS + path, { token: null })).toBe("401 unauthorized")
+    expect(await refused(server, `${CARDS}/export`, { token: null })).toBe("401 unauthorized")
     for (const action of ["state", "snooze", "delivered"]) expect(await refused(server, `${CARDS}/${id}/${action}`, { token: null, body: {} })).toBe("401 unauthorized")
     expect((await ok(server, `${CARDS}/${id}`)).card.reply).toBeNull()
   })
@@ -455,7 +538,7 @@ test("on a listener that is not loopback a card path is an unknown route, even w
   const s = await serve(scratch(), { listen: ["127.0.0.1:0", "0.0.0.0:0"] })
   const { id } = await add(s)
   const headers = { "x-forwarded-for": "127.0.0.1", "x-forwarded-host": "localhost" }
-  const requests: [string, unknown?][] = [["", undefined], [`/${id}`], ["/none"], ["", base], [`/${id}/state`, { state: "settled" }], [`/${id}/snooze`, { until: null }], [`/${id}/reply`, { reply_id: A, text: "Yes" }], [`/${id}/delivered`, { reply_id: A, thread_id: "t" }]]
+  const requests: [string, unknown?][] = [["", undefined], [`/${id}`], ["/none"], ["", base], [`/${id}/state`, { state: "settled" }], [`/${id}/snooze`, { until: null }], [`/${id}/reply`, { reply_id: A, text: "Yes" }], [`/${id}/delivered`, { reply_id: A, thread_id: "t" }], ["/export"], ["/import", {}]]
   for (const [path, body] of requests) {
     const beyond = async (at: string, token: string | null) => {
       const r = await fetch(s.urls[1]!.replace("0.0.0.0", "127.0.0.1") + at, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) } })
@@ -524,7 +607,7 @@ test("no token is in anything a server answered or logged", async () => {
   for (const given of [token, null]) {
     for (const path of [`/${token}`, `/${token}/state`, `/x/${token}`, `/x/y/${token}`, `?state=${token}`]) await refused(server, CARDS + path, { token: given })
     await ask(server, `${CARDS}?token=${token}`, { token: given })
-    for (const body of [token, `{"${token}`, { kind: token }, { ...base, kind: token }, { ...base, source: token }, { ...base, subject: `${token}\n${token}` }, { ...base, links: [token] }]) await refused(server, CARDS, { token: given, body })
+    for (const body of [token, `{"${token}`, { kind: token }, { ...base, kind: token }, { ...base, source: token }, { ...base, subject: `${token}\n${token}` }, { ...base, links: [token] }]) for (const path of [CARDS, `${CARDS}/import`]) await refused(server, path, { token: given, body })
     await refused(server, `${CARDS}/${NONE}/reply`, { token: given, body: { reply_id: token, text: token } })
   }
   expect(tokens.size).toBeGreaterThan(3)

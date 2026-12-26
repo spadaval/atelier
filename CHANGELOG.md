@@ -71,6 +71,17 @@ from any directory. Two things differ for a script: it prints text unless given
 [docs/architecture/server.md](docs/architecture/server.md#cards-from-the-command-line)
 has the flags and the two variables that name another server.
 
+`atelier card export` writes every card to standard output as JSON Lines, and
+`atelier card import <file>` stores such a file's cards with every value as it
+is, all of them or none (atelier-hrym). A complete export of Life on Rails'
+`follow_up_card` table is such a file, so the cards kept there can move here.
+`atelier card import --verify <file>` changes nothing and names each card that
+is missing, differs or is not in the file.
+[docs/architecture/server.md](docs/architecture/server.md#the-export-and-import-file)
+defines the file for another program to write. `--thread` and `--json` now also
+work before `card`, and `card add --project <name>` works where `git` is not
+installed. A reply's id may now be a UUID of any version.
+
 Nothing waits for a person to approve it any more (atelier-6bt0). A plan
 merges once two agents have reviewed it and its planner has answered them.
 `atelier authorize`, the Desk's go-ahead form and the rules only the human

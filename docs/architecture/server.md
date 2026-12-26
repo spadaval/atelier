@@ -181,6 +181,8 @@ the host's other users.
 | `POST /api/v1/cards/<id>/snooze` | `{ until }` | `{ card }` | Hides an open card until a time with an offset, such as `2026-12-26T09:00:00Z`, or wakes it with null |
 | `POST /api/v1/cards/<id>/reply` | `{ reply_id, text }` | `{ card }` | Records the human's reply. The client makes `reply_id`, a UUID |
 | `POST /api/v1/cards/<id>/delivered` | `{ reply_id, thread_id }` | `{ card }` | Records that the reply reached a thread, and settles the card |
+| `GET /api/v1/cards/export` | | [an export file](#the-export-and-import-file) | Every card, with every stored value |
+| `POST /api/v1/cards/import` | an export file | `{ imported, present }` | Stores the file's cards. `present` counts those that were stored already |
 
 Every write can be sent again, and the repeat changes nothing. A reply that
 was already delivered is answered with 200 when it is sent again; a new one
@@ -224,7 +226,7 @@ client reads it that way. Nothing was changed.
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `bad-json` | The body is not JSON in UTF-8, whatever its `Content-Type`. No body at all is read as `{}` |
+| 400 | `bad-json` | The body, or a line of an import, is not JSON in UTF-8, whatever the `Content-Type`. No body at all is read as `{}`, and by the import as a file with no card |
 | 400 | `bad-input` | A value is missing or not one the route takes |
 | 401 | `unauthorized` | The token is missing or wrong |
 | 404 | `not-found` | No card has that id |
@@ -232,7 +234,8 @@ client reads it that way. Nothing was changed.
 | 409 | `card-settled` | A settled card cannot be snoozed |
 | 409 | `already-replied` | The card is settled and its reply was delivered: reopen it to reply again |
 | 409 | `reply-mismatch` | The reply delivered is not the one the card holds |
-| 413 | `too-large` | The body is over 1 MiB |
+| 409 | `import-conflict` | A row of an import is stored with other values, or its `origin_key` belongs to another card |
+| 413 | `too-large` | The body is over 1 MiB, or an import's over 64 MiB |
 | 503 | `token-unavailable` | The token file is not usable |
 | 503 | `store-unavailable` | The database did not open, or failed on this request. The log says why |
 
@@ -240,6 +243,84 @@ Every answer has a `Content-Length` in bytes, because T3 Code's tunnel speaks
 HTTP/1.0 and has no other way to know that an answer is whole. No answer
 carries an `Access-Control-Allow-Origin`, and none answers a preflight, so a
 page of another origin cannot use the token.
+
+### The export and import file
+
+One file holds every card, as [`atelier card export`](#cards-from-the-command-line)
+writes it and `atelier card import` reads it. It carries cards between
+servers, and it is how Life on Rails, which kept the cards before, hands them
+over: each line is what Postgres's `row_to_json` prints for a row of its
+`follow_up_card` table.
+
+It is JSON Lines in UTF-8: one JSON object on each line, one line for each
+card, no header and no blank line. No cards is an empty file. The export ends
+each line with a newline and has no cap; the import also takes a last line
+without one.
+
+Each object has exactly these 24 keys, every one present, with null for what
+a card lacks:
+
+| Key | Value |
+| --- | --- |
+| `id` | A UUID in lower case, of any version. It names the card, here and after an import |
+| `origin_key` | Text or null. No two cards have the same one; any number have null |
+| `kind` | `decide`, `look` or `warning` |
+| `subject`, `body` | Text |
+| `links` | A list of `{ label, url }`, both text and nothing else beside them. `[]` for none |
+| `project_name` | Text |
+| `project_root`, `t3_environment_id`, `t3_project_id` | Text or null |
+| `t3_thread_id`, `thread_title` | Text or null. A card with no `t3_thread_id` has no thread |
+| `source` | `agent` or `settle` |
+| `state` | `open` or `settled` |
+| `snoozed_until` | A timestamp or null |
+| `reply_id` | A UUID in lower case, or null for a card with no reply |
+| `reply_text` | Text or null |
+| `replied_at`, `reply_delivered_at` | A timestamp or null. A reply with no `reply_delivered_at` still waits for delivery |
+| `reply_thread_id`, `created_by` | Text or null |
+| `created_at`, `updated_at` | A timestamp |
+| `settled_at` | A timestamp or null |
+
+- **A timestamp** is an ISO 8601 string: `2026-12-25T08:51:00.123456+00:00`.
+  It has a `T`, seconds, none to six fractional digits, and an offset, `Z` or
+  `±hh:mm`. The year has four digits. What Postgres prints for a date outside
+  those years, or for `infinity`, is refused.
+- **Text** is stored and given back character for character. It has no limit
+  of its own here, though a request that makes a card has. Half of a UTF-16
+  surrogate pair, which UTF-8 cannot hold, is refused.
+- **Two rows are equal** when their JSON values are: every key, every string
+  character for character, and `links` as a JSON value. Spaces and the order
+  of keys do not count, and Postgres orders a link's keys otherwise than this
+  server. Timestamps are strings, so `…T09:00:00Z` and `…T09:00:00+00:00` are
+  different values.
+
+The export writes the keys in the table's order and the cards by `created_at`
+as an instant, then by `id`. Its timestamps are the text that was stored: an
+imported one as it came, one made here in UTC to the millisecond. The cards
+API shows both in the second form.
+
+An import is one transaction, so a file is stored whole or not at all:
+
+- A card whose `id` is not stored is stored as it is.
+- One that is stored with equal values is counted as present. So a file can be
+  imported again, and changes nothing.
+- One that is stored with other values, or whose `origin_key` is stored under
+  another `id`, refuses the file with `import-conflict`. The message names the
+  line, the card and the columns that differ. A card that was imported and
+  then settled, say, is such a one.
+- A line that breaks the format refuses it with `bad-json` or `bad-input`, and
+  the message names the line.
+
+To move cards, import the file and then compare it with the server:
+
+```console
+$ atelier card import cards.jsonl
+Imported 12 cards. 0 of the file's were there already.
+$ atelier card import --verify cards.jsonl
+The server holds exactly the 12 cards of cards.jsonl.
+```
+
+The file holds everything the cards say, so keep it as private as the
+database, and out of a repository.
 
 ### The token file
 
@@ -276,8 +357,14 @@ Left this card:
 | `card list [--all] [--replied]` | The open cards. `--all` adds the settled ones. `--replied` lists every card with a reply, open or settled |
 | `card show <id>` | One card, with its body, links and reply |
 | `card settle <id>`, `card reopen <id>` | Settles it, or opens it again |
+| `card export` | Writes [every card](#the-export-and-import-file) to standard output, the same with `--json` |
+| `card import <file>` | Stores the cards of such a file, and says how many were there already |
+| `card import --verify <file>` | Changes nothing. Names each card of the file that is missing here or differs, with the columns, and each stored one that is not in the file |
 
-Each prints text, or the API's JSON with `--json`. `card add` also takes:
+Each prints text, or the API's JSON with `--json`; `--verify` then prints
+`{ same, missing, differs: [{ id, columns }], extra }`. `--json` and
+`--thread` may also stand before `card` or its subcommand. `card add` also
+takes:
 
 | Flag | Value |
 | --- | --- |
@@ -304,7 +391,7 @@ is read, and the request takes no proxy and follows no redirect, so the token
 stays on the machine.
 
 It exits 0 when done, 1 with one line on standard error when the server
-refuses or cannot be asked, and 2 when the command does not read. A command
+refuses or cannot be asked, 1 when `--verify` finds a difference, and 2 when the command does not read. A command
 that got no answer can be run again: it makes no second card.
 
 ## Running it as a service

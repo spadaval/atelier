@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs"
 import { request } from "node:http"
 import { homedir } from "node:os"
 import { basename, dirname, join, resolve } from "node:path"
-import { parseArgs } from "node:util"
+import { isDeepStrictEqual, parseArgs } from "node:util"
 
 export const CARD_HELP = `atelier card: follow-up cards, what still needs the human once a thread is finished.
 T3 Code's sidebar shows them, and carries a reply back to the card's thread.
@@ -23,8 +23,14 @@ T3 Code's sidebar shows them, and carries a reply back to the card's thread.
   card show <id>                 one card, with its body, links and reply
   card settle <id>               it needs the human no longer
   card reopen <id>               it does again
+  card export                    every card with every stored value, as JSON Lines
+  card import <file>             store the cards of an export file: all of them or, where one
+                                 conflicts with a stored card, none; again, it changes nothing
+  card import --verify <file>    change nothing, and name each card that is missing here, differs,
+                                 or is not in the file; exits 1 if there is any
 
-Each takes --json, which prints the server's answer. None needs a repository.
+Each takes --json, which prints the server's answer (for --verify, the comparison; an export is
+the same either way). None needs a repository.
 
 For add:
   -              read the body from standard input, as --body - does
@@ -39,7 +45,8 @@ For add:
 ATELIER_SERVER_URL         the server (default: http://127.0.0.1:3780); its host must be loopback
 ATELIER_CARDS_TOKEN_FILE   the server's token (default: ~/.config/atelier-server/cards-token)
 
-Exit status: 0 done, 1 the server refused or could not be asked, 2 a command that does not read.`
+Exit status: 0 done, 1 the server refused or could not be asked, or --verify found a difference,
+2 a command that does not read.`
 
 /** A command line that asks for nothing this command does. */
 export class CardUsage extends Error {}
@@ -78,6 +85,8 @@ const FLAGS = {
   show: COMMON,
   settle: COMMON,
   reopen: COMMON,
+  export: COMMON,
+  import: { ...COMMON, verify: flag },
 } as const
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -123,18 +132,28 @@ function readToken(file: string): string {
   return held
 }
 
+interface Sent {
+  readonly type: string
+  readonly bytes: Buffer
+}
+interface Answer {
+  readonly status: number
+  readonly type: string | undefined
+  readonly text: string
+}
+
 /**
  * One request, by `node:http` and not by `fetch`: Bun's `fetch` sends a
  * loopback request, its token included, to the proxy that `HTTP_PROXY` names,
  * and follows a redirect to any host.
  */
-function send(url: string, method: string, token: string, body: string | undefined, wait: number): Promise<{ readonly status: number; readonly text: string }> {
+function send(url: string, token: string, body: Sent | undefined, wait: number): Promise<Answer> {
   return new Promise((done, failed) => {
-    const headers = { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(body) }) }
-    const r = request(url, { method, headers, agent: false }, (answer) => {
+    const headers = { authorization: `Bearer ${token}`, ...(body && { "content-type": body.type, "content-length": body.bytes.length }) }
+    const r = request(url, { method: body ? "POST" : "GET", headers, agent: false }, (answer) => {
       const parts: Buffer[] = []
       answer.on("data", (part: Buffer) => parts.push(part))
-      answer.on("end", () => finish(() => done({ status: answer.statusCode ?? 0, text: Buffer.concat(parts).toString("utf8") })))
+      answer.on("end", () => finish(() => done({ status: answer.statusCode ?? 0, type: answer.headers["content-type"], text: Buffer.concat(parts).toString("utf8") })))
       answer.on("error", (e) => finish(() => failed(e)))
       answer.on("aborted", () => finish(() => failed(Object.assign(new Error("cut off"), { code: "ECONNRESET" }))))
     })
@@ -147,15 +166,17 @@ function send(url: string, method: string, token: string, body: string | undefin
       r.destroy()
     }, wait)
     r.on("error", (e) => finish(() => failed(e)))
-    r.end(body)
+    r.end(body?.bytes)
   })
 }
 
-/** Asks the server, and gives the answer to a request it accepted, which holds `key`. */
-async function ask(env: Env, deps: CardDeps, key: "card" | "cards", path: string, body?: unknown): Promise<unknown> {
+const JSON_LINES = "application/x-ndjson"
+
+/** Asks the server, and gives what `read` makes of an answer that accepted the request. `read` gives null for one that is not this server's. */
+async function askFor<T>(env: Env, deps: CardDeps, path: string, body: Sent | undefined, read: (answer: Answer, data: unknown) => T | null): Promise<T> {
   const { origin, tokenFile } = serverOf(env)
   const token = readToken(tokenFile)
-  const answer = await send(`${origin}/api/v1/cards${path}`, body === undefined ? "GET" : "POST", token, body === undefined ? undefined : JSON.stringify(body), deps.wait ?? 30_000).catch((e) => {
+  const answer = await send(`${origin}/api/v1/cards${path}`, token, body, deps.wait ?? 30_000).catch((e) => {
     throw new CardFailure(`atelier-server does not answer at ${origin} (${causeOf(e)})`)
   })
   let data: unknown
@@ -164,16 +185,112 @@ async function ask(env: Env, deps: CardDeps, key: "card" | "cards", path: string
   } catch {
     data = null
   }
-  if (answer.status === 200 && typeof data === "object" && data !== null && key in data) return data
+  const accepted = answer.status === 200 ? read(answer, data) : null
+  if (accepted !== null) return accepted
   const { code, message } = (data as { error?: { code?: unknown; message?: unknown } } | null)?.error ?? {}
   if (typeof code !== "string" || typeof message !== "string") throw new CardFailure(`what answers at ${origin} is not an atelier-server that keeps cards (status ${answer.status})`)
   if (code === "unauthorized") throw new CardFailure(`atelier-server at ${origin} refused the token in ${tokenFile}: it uses the one the file held when it started`)
   throw new CardFailure(`atelier-server refused: ${message.replace(/\s+/g, " ")} (${code})`)
 }
 
+const holding = (key: string) => (_: Answer, data: unknown) => (typeof data === "object" && data !== null && key in data ? data : null)
+
+/** The JSON answer to a request, which holds `key`. */
+const ask = (env: Env, deps: CardDeps, key: "card" | "cards", path: string, body?: unknown): Promise<unknown> =>
+  askFor(env, deps, path, body === undefined ? undefined : { type: "application/json", bytes: Buffer.from(JSON.stringify(body)) }, holding(key))
+
+/** Every stored card, as the lines of an export file. */
+const exported = (env: Env, deps: CardDeps): Promise<string> => askFor(env, deps, "/export", undefined, (answer) => (answer.type?.startsWith(JSON_LINES) ? answer.text : null))
+
+type Row = Readonly<Record<string, unknown>> & { readonly id: string }
+
+/** The rows of an export file, whose lines are parsed as the server parses them. */
+function rowsOf(file: Buffer, name: string): Row[] {
+  const utf8 = new TextDecoder("utf-8", { fatal: true })
+  const rows: Row[] = []
+  for (let start = 0, end; start < file.length; start = end + 1) {
+    const newline = file.indexOf(10, start)
+    end = newline < 0 ? file.length : newline
+    let row: unknown
+    try {
+      row = JSON.parse(utf8.decode(file.subarray(start, end)))
+    } catch {
+      row = null
+    }
+    if (typeof (row as Row | null)?.id !== "string") throw new CardFailure(`line ${rows.length + 1} of ${name} is not a card: it must be a JSON object with an id`)
+    rows.push(row as Row)
+  }
+  return rows
+}
+
+interface Comparison {
+  /** How many cards the file and the server hold alike. */
+  readonly same: number
+  readonly missing: readonly string[]
+  readonly differs: readonly { readonly id: string; readonly columns: readonly string[] }[]
+  /** Stored, and not in the file. */
+  readonly extra: readonly string[]
+}
+
+/** Compares an export file with what the server holds, by each row's JSON values. */
+function compare(file: readonly Row[], held: readonly Row[]): Comparison {
+  const stored = new Map(held.map((r) => [r.id, r]))
+  const missing = new Set<string>()
+  const differs = new Map<string, string[]>()
+  for (const row of file) {
+    const other = stored.get(row.id)
+    if (!other) {
+      missing.add(row.id)
+      continue
+    }
+    // Own keys alone: a row can have one named `__proto__`, which on the other row would read as Object.prototype.
+    const same = (c: string) => Object.hasOwn(row, c) && Object.hasOwn(other, c) && isDeepStrictEqual(row[c], other[c])
+    const columns = [...new Set([...Object.keys(row), ...Object.keys(other)])].filter((c) => !same(c))
+    if (columns.length) differs.set(row.id, columns)
+  }
+  const given = new Set(file.map((r) => r.id))
+  return {
+    same: given.size - missing.size - differs.size,
+    missing: [...missing],
+    differs: [...differs].map(([id, columns]) => ({ id, columns })),
+    extra: held.filter((r) => !given.has(r.id)).map((r) => r.id),
+  }
+}
+
+const cardsOf = (n: number) => `${n} card${n === 1 ? "" : "s"}`
+
+function comparison(c: Comparison, name: string): string {
+  const found = [...c.missing.map((id) => `- missing here: ${id}`), ...c.differs.map((d) => `- differs: ${d.id} (${d.columns.join(", ")})`), ...c.extra.map((id) => `- not in the file: ${id}`)]
+  if (!found.length) return `The server holds exactly the ${cardsOf(c.same)} of ${name}.`
+  return [`The server does not hold exactly the cards of ${name}; ${cardsOf(c.same)} ${c.same === 1 ? "is" : "are"} the same:`, ...found].join("\n")
+}
+
+/** `card import`: what it prints, and its exit status. */
+async function importFile(file: string, verify: boolean, json: boolean, env: Env, deps: CardDeps): Promise<Printed> {
+  let bytes: Buffer
+  try {
+    bytes = readFileSync(file)
+  } catch (e) {
+    throw new CardUsage(`${file} cannot be read: ${causeOf(e)}`)
+  }
+  if (verify) {
+    const c = compare(rowsOf(bytes, file), rowsOf(Buffer.from(await exported(env, deps)), "the server's export"))
+    return { out: json ? JSON.stringify(c, null, 2) : comparison(c, file), code: c.missing.length + c.differs.length + c.extra.length ? 1 : 0 }
+  }
+  const count = (await askFor(env, deps, "/import", { type: JSON_LINES, bytes }, holding("imported"))) as { imported: number; present: number }
+  return { out: json ? JSON.stringify(count, null, 2) : `Imported ${cardsOf(count.imported)}. ${count.present} of the file's ${count.present === 1 ? "was" : "were"} there already.`, code: 0 }
+}
+
 /** The project's checkout, or null outside Git. In a linked worktree, where most T3 threads run, it is the main one, by whose path T3 knows the project. */
 function checkoutOf(cwd: string): string | null {
-  const r = Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"], { cwd, stdout: "pipe", stderr: "ignore" })
+  let r
+  try {
+    r = Bun.spawnSync(["git", "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"], { cwd, stdout: "pipe", stderr: "ignore" })
+  } catch (e) {
+    // Without Git on the PATH there is no checkout to find, and a card needs none.
+    if (causeOf(e) === "ENOENT") return null
+    throw e
+  }
   if (r.exitCode !== 0) return null
   const [top, own, common] = r.stdout.toString().trimEnd().split("\n") as [string, string, string]
   return own !== common && basename(common) === ".git" ? dirname(common) : top
@@ -217,7 +334,7 @@ async function newCard(argv: readonly string[], env: Env, stdin: CardDeps["stdin
   const checkout = checkoutOf(process.cwd())
   const root = values.root === undefined ? checkout : resolve(values.root)
   const name = values.project ?? (root === null ? undefined : basename(root))
-  if (name === undefined) throw new CardUsage("card add needs --project <name>: this directory is in no Git checkout to name the project by")
+  if (name === undefined) throw new CardUsage("card add needs --project <name>: there is no Git checkout here to name the project by")
   const t3_environment_id = env.T3CODE_ENVIRONMENT_ID || undefined
   return {
     kind,
@@ -246,21 +363,34 @@ function line(c: Card): string {
 
 const whole = (c: Card) => [`# ${c.subject}`, line(c), c.body.trim(), c.links.map((l) => `- ${l.label}: ${l.url}`).join("\n")].filter(Boolean).join("\n\n")
 
-/** Whether these arguments of `atelier` are for this command, which reads its own flags. */
-export const isCard = (argv: readonly string[]) => argv.find((a) => a !== "--json") === "card" || (argv[0] === "help" && argv[1] === "card")
+/** The index, from `from` on, of the first argument that is neither one of `atelier`'s global options nor its value. */
+function afterOptions(argv: readonly string[], from: number): number {
+  let at = from
+  while (at < argv.length && /^(?:--json|-h|--help|--(?:thread|repo|at)(?:=.*)?)$/s.test(argv[at]!)) at += /^--(?:thread|repo|at)$/.test(argv[at]!) ? 2 : 1
+  return at
+}
 
-/** Runs `atelier card`, and gives what it prints. It throws CardUsage or CardFailure. */
-export async function runCard(argv: readonly string[], env: Env, deps: CardDeps = {}): Promise<string> {
-  if (argv[0] === "help") return CARD_HELP
-  const named = argv.indexOf("card")
-  const at = argv.findIndex((a, i) => i > named && a !== "--json")
-  const command = at < 0 ? undefined : argv[at]
+/** Whether these arguments of `atelier` are for this command, which reads its own flags. */
+export const isCard = (argv: readonly string[]) => argv[afterOptions(argv, 0)] === "card" || (argv[0] === "help" && argv[1] === "card")
+
+export interface Printed {
+  readonly out: string
+  readonly code: number
+}
+
+/** Runs `atelier card`, and gives what it prints and its exit status. It throws CardUsage or CardFailure. */
+export async function runCard(argv: readonly string[], env: Env, deps: CardDeps = {}): Promise<Printed> {
+  if (argv[0] === "help") return { out: CARD_HELP, code: 0 }
+  const named = afterOptions(argv, 0)
+  const at = afterOptions(argv, named + 1)
+  const command = argv[at]
+  // An option before the subcommand is read with those after it.
   const rest = argv.filter((_, i) => i !== named && i !== at)
-  if (command === "--help" || command === "-h") return CARD_HELP
+  if (argv.slice(0, at).some((a) => a === "--help" || a === "-h")) return { out: CARD_HELP, code: 0 }
   if (command === undefined || !Object.hasOwn(FLAGS, command)) throw new CardUsage(`${command === undefined ? "card needs a subcommand" : `\`card ${command}\` is not a command`}\n\n${CARD_HELP}`)
-  const { values, positionals } = parse(rest, FLAGS[command as keyof typeof FLAGS] as typeof FLAGS.add & typeof FLAGS.list)
-  if (values.help) return CARD_HELP
-  const print = (answer: unknown, words: () => string) => (values.json ? JSON.stringify(answer, null, 2) : words())
+  const { values, positionals } = parse(rest, FLAGS[command as keyof typeof FLAGS] as typeof FLAGS.add & typeof FLAGS.list & typeof FLAGS.import)
+  if (values.help) return { out: CARD_HELP, code: 0 }
+  const print = (answer: unknown, words: () => string): Printed => ({ out: values.json ? JSON.stringify(answer, null, 2) : words(), code: 0 })
   if (command === "add") {
     const answer = (await ask(env, deps, "card", "", await newCard(rest, env, deps.stdin))) as { card: Card; created: boolean }
     return print(answer, () => `${answer.created ? "Left this card" : "This card was there already, so none was made"}:\n${line(answer.card)}`)
@@ -271,6 +401,16 @@ export async function runCard(argv: readonly string[], env: Env, deps: CardDeps 
     const query = [...(values.all || values.replied ? ["state=all"] : []), ...(values.replied ? ["replied=1"] : [])].join("&")
     const answer = (await ask(env, deps, "cards", query && `?${query}`)) as { cards: readonly Card[] }
     return print(answer, () => answer.cards.map(line).join("\n") || "No cards.")
+  }
+  if (command === "export") {
+    if (positionals.length) throw new CardUsage(`card export takes no text (got "${positionals.join(" ")}"): it writes to standard output`)
+    // Whoever prints this ends it with a newline, as the last row ends.
+    return { out: (await exported(env, deps)).replace(/\n$/, ""), code: 0 }
+  }
+  if (command === "import") {
+    const [file, ...more] = positionals
+    if (!file || more.length) throw new CardUsage("card import takes one file, which `atelier card export` or Life on Rails' export wrote")
+    return importFile(file, values.verify ?? false, values.json ?? false, env, deps)
   }
   const [id, ...more] = positionals
   if (!id || more.length) throw new CardUsage(`card ${command} takes one card's id, which \`atelier card list\` gives`)

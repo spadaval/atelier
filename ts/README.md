@@ -578,7 +578,8 @@ Changing, each committing to one branch and pushing nothing:
 | `rule <id> fix\|reshape --reason "<why>"` | `rule` | the item's branch |
 
 Follow-up cards, which `atelier-server` keeps and no record holds: `atelier card
-add | list | show <id> | settle <id> | reopen <id>` (`packages/cli/src/card.ts`).
+add | list | show <id> | settle <id> | reopen <id> | export | import [--verify]
+<file>` (`packages/cli/src/card.ts`).
 It is a client of the server's cards API, so it runs in any directory, reads no
 record and takes no `--repo`. It has a parser of its own, because a card's text
 may start with a dash, and it exits 1 with one line when the server refuses or
@@ -1806,8 +1807,9 @@ service's `work/`. A key neither service knows is refused.
 
 `data`, which the Rust service does not know, is the directory of its SQLite
 database of follow-up cards (atelier-t3ky): `src/database.ts` holds the
-schema, `src/store.ts` opens it, `src/cards.ts` has the operations and
-`src/backup.ts` the backups. `src/cards-api.ts` serves them over HTTP on a
+schema, `src/store.ts` opens it, `src/cards.ts` has the operations,
+`src/cards-file.ts` the export and import (atelier-hrym) and `src/backup.ts`
+the backups. `src/cards-api.ts` serves them over HTTP on a
 loopback listener (atelier-tho0) to a caller with the token of
 `src/cards-token.ts`; `cards_token_file`, which the Rust service does not
 know either, names that token's file. [Data](../docs/architecture/server.md#data)

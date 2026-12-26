@@ -225,6 +225,13 @@ describe("what add sends", () => {
     expect(await project(dir, "--project", "kiln")).toEqual({ name: "kiln", root: null, t3_environment_id: "env-1", t3_project_id: null })
   })
 
+  test("with no git on the PATH it needs only --project or --root", async () => {
+    const env = { PATH: join(dir, "none") }
+    expect((await answer([...DECIDE, "--project", "kiln"], { env })).card.project).toMatchObject({ name: "kiln", root: null })
+    expect((await answer(["add", "--kind", "look", "--subject", "Read", "--root", dir], { env })).card.project.root).toBe(dir)
+    expect(await card(DECIDE, { env })).toEqual({ code: 2, out: "", err: expect.stringMatching(/^card add needs --project <name>[^\n]+\n$/) })
+  })
+
   test("outside Git it asks for --project", async () => {
     expect(await card(DECIDE)).toEqual({ code: 2, out: "", err: expect.stringMatching(/^card add needs --project <name>[^\n]+\n$/) })
   })
@@ -259,6 +266,11 @@ describe("what add sends", () => {
       [[...look, "--all"], "--all"],
       [["list", "--kind", "look"], "--kind"],
       [["list", "open"], 'got "open"'],
+      [["export", "cards.jsonl"], 'got "cards.jsonl"'],
+      [["import"], "takes one file"],
+      [["import", "a", "b"], "takes one file"],
+      [["import", "none.jsonl"], "none.jsonl cannot be read: ENOENT"],
+      [["export", "--verify"], "--verify"],
       [["show"], "one card's id"],
       [["settle", "a", "b"], "one card's id"],
       [["snooze", "a"], "`card snooze` is not a command"],
@@ -266,6 +278,118 @@ describe("what add sends", () => {
     ]
     for (const [args, said] of cases) expect([args, await card(args, { env: { ATELIER_SERVER_URL: s.url } })]).toEqual([args, { code: 2, out: "", err: expect.stringContaining(said) }])
     expect(s.asked).toEqual([])
+  })
+})
+
+describe("export and import", () => {
+  // Rows as Postgres printed them: ../../server/test/cards-file.test.ts says how.
+  const FIXTURE = readFileSync(join(ts, "packages/server/test/fixtures/cards-kolkata.jsonl"), "utf8")
+  type Row = Record<string, unknown> & { id: string }
+  const rows = (text: string): Row[] => text.split("\n").slice(0, -1).map((l) => JSON.parse(l))
+  const write = (name: string, held: readonly unknown[]) => {
+    writeFileSync(join(dir, name), held.map((r) => `${JSON.stringify(r)}\n`).join(""))
+    return name
+  }
+  const NO_THREAD = { env: { T3CODE_THREAD_ID: "" } }
+  const done = (out: string) => ({ code: 0, err: "", out })
+
+  test("an imported file is exported with the same values, and again it changes nothing, with no thread", async () => {
+    writeFileSync(join(dir, "cards.jsonl"), FIXTURE)
+    expect(await card(["export"], NO_THREAD)).toEqual(done(""))
+    expect(await card(["import", "cards.jsonl"], NO_THREAD)).toEqual(done("Imported 4 cards. 0 of the file's were there already.\n"))
+    const out = await card(["export"], NO_THREAD)
+    expect(rows(out.out)).toEqual(rows(FIXTURE))
+    expect(await card(["import", "cards.jsonl"], NO_THREAD)).toEqual(done("Imported 0 cards. 4 of the file's were there already.\n"))
+    expect(await answer(["import", "cards.jsonl"])).toEqual({ imported: 0, present: 4 })
+    expect(await card(["import", "--verify", "cards.jsonl"], NO_THREAD)).toEqual(done("The server holds exactly the 4 cards of cards.jsonl.\n"))
+    // The export is the server's bytes, with --json too, and a file like any other.
+    expect(await card(["export", "--json"])).toEqual(out)
+    const direct = await fetch(`${url}/api/v1/cards/export`, { headers: { authorization: `Bearer ${readFileSync(tokenFile, "utf8")}` } })
+    expect(out.out).toBe(await direct.text())
+    writeFileSync(join(dir, "own.jsonl"), out.out)
+    expect((await card(["import", "--verify", "own.jsonl"])).code).toBe(0)
+  })
+
+  test("--verify names each card that is missing, differs or is not in the file, exits 1 and changes nothing", async () => {
+    const [a, b, c, d] = rows(FIXTURE) as [Row, Row, Row, Row]
+    await card(["import", write("stored.jsonl", [a, b, c])])
+    const before = (await card(["export"])).out
+    // The same instant in another zone is another value.
+    const other = { ...b, body: "other", created_at: "2026-12-25T08:51:00.123456+00:00" }
+    const relinked = { ...c, links: (c.links as { url: string; label: string }[]).map(({ url, label }) => ({ label, url })) }
+    const file = write("other.jsonl", [d, relinked, other])
+    expect(await card(["import", "--verify", file], NO_THREAD)).toEqual({
+      code: 1, err: "",
+      out: `The server does not hold exactly the cards of other.jsonl; 1 card is the same:\n- missing here: ${d.id}\n- differs: ${b.id} (body, created_at)\n- not in the file: ${a.id}\n`,
+    })
+    const r = await card(["import", file, "--verify", "--json"])
+    expect([r.code, JSON.parse(r.out)]).toEqual([1, { same: 1, missing: [d.id], differs: [{ id: b.id, columns: ["body", "created_at"] }], extra: [a.id] }])
+    // Any one of the three is enough.
+    for (const held of [[a, b, c, d], [a, b], [a, b, { ...c, seen_at: null }]]) expect((await card(["import", "--verify", write("one.jsonl", held)])).code).toBe(1)
+    expect((await card(["import", "--verify", write("none.jsonl", [])])).code).toBe(1)
+    expect((await card(["export"])).out).toBe(before)
+  })
+
+  test("--verify counts a key that every object inherits as a difference, in a row and in a link", async () => {
+    const [, , c] = rows(FIXTURE) as [Row, Row, Row]
+    await card(["import", write("stored.jsonl", [c])])
+    const text = JSON.stringify(c)
+    // JSON.parse makes `__proto__` a key of the object's own, and reading it from another gives Object.prototype.
+    for (const key of ["__proto__", "constructor", "toString"])
+      for (const [given, column] of [[text.replace("{", `{"${key}":{},`), key], [text.replace('"links":[{', `"links":[{"${key}":{},`), "links"]] as const) {
+        writeFileSync(join(dir, "odd.jsonl"), `${given}\n`)
+        const r = await card(["import", "--verify", "--json", "odd.jsonl"])
+        expect([r.code, JSON.parse(r.out).differs]).toEqual([1, [{ id: c.id, columns: [column] }]])
+      }
+  })
+
+  test("a refused file changes nothing, and says which line in one", async () => {
+    const [a, b] = rows(FIXTURE) as [Row, Row]
+    await card(["import", write("stored.jsonl", [a])])
+    expect(await failure(["import", write("conflict.jsonl", [b, { ...a, body: "other" }])])).toBe(`atelier-server refused: line 2: card ${a.id} is stored with another body (import-conflict)`)
+    writeFileSync(join(dir, "broken.jsonl"), `${JSON.stringify(b)}\n{"id":`)
+    expect(await failure(["import", "broken.jsonl"])).toBe("atelier-server refused: line 2: it is not JSON in UTF-8 (bad-json)")
+    expect(await failure(["import", "--verify", "broken.jsonl"])).toBe("line 2 of broken.jsonl is not a card: it must be a JSON object with an id")
+    expect(rows((await card(["export"])).out)).toEqual([a])
+  })
+
+  test("more than 200 settled cards are exported whole through a pipe", async () => {
+    const [a] = rows(FIXTURE) as [Row]
+    const many = Array.from({ length: 1000 }, (_, i) => ({ ...a, id: `0190d8f2-0000-7000-8000-${String(i).padStart(12, "0")}`, state: "settled", settled_at: a.created_at, body: "x".repeat(1000) }))
+    const file = write("many.jsonl", many)
+    expect((await card(["import", file])).out).toStartWith("Imported 1000 cards.")
+    expect(rows((await card(["export"])).out)).toEqual(many)
+    expect((await card(["import", "--verify", file])).code).toBe(0)
+  })
+
+  test("an export from what is not this server is a failure, and not an empty file", async () => {
+    for (const reply of [() => new Response(""), () => new Response("<p>hello"), () => Response.json({ cards: [] })]) {
+      const s = standIn(reply)
+      expect(await failure(["export"], { env: { ATELIER_SERVER_URL: s.url } })).toContain("is not an atelier-server that keeps cards")
+    }
+  })
+})
+
+describe("options of atelier itself before the subcommand", () => {
+  test("--thread, --json and --help reach card, wherever they stand", async () => {
+    const add = [...DECIDE, "--project", "kiln", "--json"]
+    const by = async (args: string[]) => JSON.parse((await atelier(args)).out).card.created_by
+    expect(await by(["--thread", "thread:a", "card", ...add])).toBe("thread:a")
+    expect(await by(["--thread=thread:b", "card", ...add])).toBe("thread:b")
+    expect(await by(["card", "--thread", "thread:c", ...add])).toBe("thread:c")
+    expect(await by(["--json", "--thread", "card", "card", "--thread=thread:d", ...DECIDE, "--project", "kiln"])).toBe("thread:d")
+    expect(JSON.parse((await atelier(["--thread", "card", "card", "--json", "list"])).out).cards).toHaveLength(4)
+    const help = (await card(["--help"])).out
+    expect(help).toStartWith("atelier card: ")
+    for (const args of [["--help", "card"], ["-h", "card", "list"], ["--thread", "x", "--help", "card"], ["card", "--thread", "x", "--help"]]) expect(await atelier(args)).toEqual({ code: 0, err: "", out: help })
+  })
+
+  test("--repo and --at reach card, which has neither and says so", async () => {
+    for (const option of ["--repo", "--at"])
+      for (const args of [[option, ".", "card", "list"], [`${option}=.`, "card", "list"], ["card", option, ".", "list"]]) {
+        const r = await atelier(args)
+        expect([r.code, r.out, r.err.split("\n")[0]]).toEqual([2, "", expect.stringContaining(`'${option}'`)])
+      }
   })
 })
 
@@ -333,9 +457,9 @@ describe("the server and its token", () => {
 test("--help lists card, and card --help gives each subcommand with its flags, with no server asked", async () => {
   const none = { env: { ATELIER_SERVER_URL: "http://192.0.2.7", T3CODE_THREAD_ID: "" } }
   const all = (await atelier(["--help"], none)).out
-  for (const name of ["card add", "card list", "card show", "card settle", "card reopen"]) expect(all).toContain(name)
+  for (const name of ["card add", "card list", "card show", "card settle", "card reopen", "card export", "card import"]) expect(all).toContain(name)
   const own = await card(["--help"], none)
   expect([own.code, own.err]).toEqual([0, ""])
-  for (const part of ["card add --kind decide|look|warning --subject", "--body-file", "--link", "--project", "--root", "--key", "--no-thread", "--thread", "card list [--all] [--replied]", "card show <id>", "card settle <id>", "card reopen <id>", "--json"]) expect(own.out).toContain(part)
+  for (const part of ["card add --kind decide|look|warning --subject", "--body-file", "--link", "--project", "--root", "--key", "--no-thread", "--thread", "card list [--all] [--replied]", "card show <id>", "card settle <id>", "card reopen <id>", "card export", "card import <file>", "card import --verify <file>", "--json"]) expect(own.out).toContain(part)
   for (const args of [["help", "card"], ["card", "add", "--help"], ["card", "list", "-h"]]) expect((await atelier(args, none)).out).toBe(own.out)
 })
