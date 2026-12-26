@@ -32,6 +32,7 @@ const here = join(import.meta.dir, "..")
 const ACT = "test/act.test.ts"
 const CARDS = "test/cards.test.ts"
 const CARDS_API = "test/cards-api.test.ts"
+const CARDS_FILE = "test/cards-file.test.ts"
 const CONFIG = "test/config.test.ts"
 const DESK = "test/desk.test.ts"
 const FAILURES = "test/failures.test.ts"
@@ -140,7 +141,7 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a backup on request that creates no database", "src/backup.ts", "if (!existsSync(file)) throw", "if (false) throw", [STORE]],
   ["one card for one origin_key", "src/cards.ts", "    if (existing) return { card: toCard(existing), created: false }\n", "", [CARDS]],
   ["one environment on a card", "src/cards.ts", "if (projectEnvironment && threadEnvironment && projectEnvironment !== threadEnvironment) throw", "if (false) throw", [CARDS]],
-  ["cards ordered by instant", "src/cards.ts", ".all().sort(by((r) => stored(r.created_at)))", ".all().sort(by((r) => r.created_at))", [CARDS]],
+  ["cards ordered by instant", "src/cards.ts", "((r) => stored(r.created_at))", "((r) => r.created_at)", [CARDS]],
   ["a state the card already has", "src/cards.ts", "    if (card.state === state) return null\n", "", [CARDS]],
   ["a snooze the card already has", "src/cards.ts", "return was === at || card.snoozed_until === to ? null :", "return false ? null :", [CARDS]],
   ["no snooze of a settled card", "src/cards.ts", 'if (card.state === "settled") throw', "if (false) throw", [CARDS]],
@@ -156,9 +157,18 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a token file only its owner reads", "src/cards-token.ts", '{ mode: 0o600, flag: "wx" }', '{ mode: 0o644, flag: "wx" }', [CARDS_API]],
   ["a token file never replaced", "src/cards-token.ts", '{ mode: 0o600, flag: "wx" }', "{ mode: 0o600 }", [CARDS_API]],
   ["a server whose token file is unusable", "src/main.ts", "  token = loadCardsToken(config.cardsTokenFile)\n} catch (e) {", "  token = loadCardsToken(config.cardsTokenFile)\n} catch (e) {\n  process.exit(1)", [CARDS_API]],
-  ["a card request's body within the limit", "src/cards-api.ts", 'if (!bytes) return refusal("too-large"', 'if (false) return refusal("too-large"', [CARDS_API]],
-  ["a body over the limit read to its end", "src/cards-api.ts", "    if (size > BODY_LIMIT) parts = []\n", "    if (size > BODY_LIMIT) return null\n", [CARDS_API]],
+  ["a card request's body within the limit", "src/cards-api.ts", 'if (!body) return refusal("too-large"', 'if (false) return refusal("too-large"', [CARDS_API]],
+  ["a body over the limit read to its end", "src/cards-api.ts", "    if (size > limit) parts = []\n", "    if (size > limit) return null\n", [CARDS_API]],
   ["a card request's body in UTF-8", "src/cards-api.ts", 'new TextDecoder("utf-8", { fatal: true })', "new TextDecoder()", [CARDS_API]],
+  ["an import of the whole file or none of it", "src/cards-file.ts", "return store.write(() => {", "return ((run: () => { imported: number; present: number }) => run())(() => {", [CARDS_FILE]],
+  ["an import over a stored card that differs", "src/cards-file.ts", "if (differing.length) throw", "if (false) throw", [CARDS_FILE]],
+  ["an import of another card's origin_key", "src/cards-file.ts", "if (holder) throw", "if (false) throw", [CARDS_FILE]],
+  ["an import of a key that is no column", "src/cards-file.ts", "if (Object.keys(given).length !== COLUMNS.length) throw", "if (false) throw", [CARDS_FILE]],
+  ["an import of a value the table would not hold", "src/cards-file.ts", "if (!takes(given[column])) throw", "if (false) throw", [CARDS_FILE]],
+  ["an import of text SQLite would change", "src/cards-file.ts", 'typeof v === "string" && v.isWellFormed()', 'typeof v === "string"', [CARDS_FILE]],
+  ["an import of a time finer than a microsecond", "src/cards-file.ts", " && !/\\.\\d{7}/.test(v)", "", [CARDS_FILE]],
+  ["an import in UTF-8", "src/cards-file.ts", 'new TextDecoder("utf-8", { fatal: true })', "new TextDecoder()", [CARDS_FILE]],
+  ["an import's limit apart from a card's", "src/cards-api.ts", "limit: 64,", "limit: 1,", [CARDS_API]],
   ["a backup beside one whose partial file goes", "src/backup.ts", "statSync(join(dir, n), { throwIfNoEntry: false })", "statSync(join(dir, n))", [STORE]],
   ["no hook counted as a failed test", "test/failures.ts", '    if (test !== "(unnamed)") out.push(test)', "    out.push(test)", [FAILURES]],
   ["only a test case with a failure counted", "test/failures.ts", '    if (name === undefined || !/<(failure|error)\\b/.test(m[2] ?? "")) continue', "    if (name === undefined) continue", [FAILURES]],

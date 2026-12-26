@@ -6,9 +6,9 @@
 // before (.atelier/missions/atelier-5t88/architecture.md, "Operations").
 import type { Store } from "./store.ts"
 
-const KINDS = ["decide", "look", "warning"] as const
-const SOURCES = ["agent", "settle"] as const
-const STATES = ["open", "settled"] as const
+export const KINDS = ["decide", "look", "warning"] as const
+export const SOURCES = ["agent", "settle"] as const
+export const STATES = ["open", "settled"] as const
 /** How many settled cards a list holds. Open ones have no limit. */
 const SETTLED_SHOWN = 200
 
@@ -70,7 +70,7 @@ export interface Card {
 /** An operation that was refused, with the API's code for why. Nothing was changed. */
 export class CardRefusal extends Error {
   constructor(
-    readonly code: "bad-input" | "not-found" | "card-settled" | "already-replied" | "reply-mismatch",
+    readonly code: "bad-json" | "bad-input" | "not-found" | "card-settled" | "already-replied" | "reply-mismatch" | "import-conflict",
     message: string,
   ) {
     super(message)
@@ -140,8 +140,8 @@ function oneOf<T extends string>(value: unknown, at: string, known: readonly T[]
 
 const optional = <T>(value: unknown, at: string, read: (value: unknown, at: string) => T): T | null => (value === undefined || value === null ? null : read(value, at))
 
-/** RFC 9562's UUIDs, the nil and max ones included. */
-const UUID = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|0{8}-0{4}-0{4}-0{4}-0{12}|f{8}-f{4}-f{4}-f{4}-f{12})$/
+/** Any 128 bits, whatever version they claim: Postgres's `uuid` columns, whose rows an import brings, check no more. */
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
 /** `value` as a stored UUID, which is lower-case, or null where it is none. */
 export function uuid(value: unknown): string | null {
@@ -187,6 +187,11 @@ function toCard(r: CardRow): Card {
   }
 }
 
+/** Stores a row as it is, inside a transaction of the caller's. */
+export function insertCard(store: Store, row: CardRow): void {
+  store.db.query(`INSERT INTO follow_up_card (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map((c) => `$${c}`).join(", ")})`).run({ ...row })
+}
+
 /** Makes a card. One whose `origin_key` is stored already is given back as it is now, and `created` is false. */
 export function createCard(store: Store, body: unknown): { card: Card; created: boolean } {
   const b = object(body, "the card")
@@ -228,7 +233,7 @@ export function createCard(store: Store, body: unknown): { card: Card; created: 
   return store.write(() => {
     const existing = row.origin_key === null ? null : store.db.query<CardRow, [string]>("SELECT * FROM follow_up_card WHERE origin_key = ?").get(row.origin_key)
     if (existing) return { card: toCard(existing), created: false }
-    store.db.query(`INSERT INTO follow_up_card (${COLUMNS.join(", ")}) VALUES (${COLUMNS.map((c) => `$${c}`).join(", ")})`).run({ ...row })
+    insertCard(store, row)
     return { card: toCard(row), created: true }
   })
 }
@@ -239,11 +244,13 @@ const by = <T extends { id: string }>(key: (row: T) => string) => (a: T, b: T) =
   return x < y ? -1 : x > y ? 1 : a.id < b.id ? -1 : 1
 }
 
+/** Orders by when the card was made. Stored offsets differ, so SQL cannot order by the column. */
+export const oldestFirst = by<Pick<CardRow, "id" | "created_at">>((r) => stored(r.created_at))
+
 /** The open cards, oldest first; with `all`, then the latest settled ones, newest first. `replied` keeps those with a reply. */
 export function listCards(store: Store, { all = false, replied = false }: { all?: boolean; replied?: boolean } = {}): Card[] {
   const only = replied ? "AND reply_id IS NOT NULL" : ""
-  // Stored offsets differ, so SQL cannot order by these columns.
-  const open = store.db.query<CardRow, []>(`SELECT * FROM follow_up_card WHERE state = 'open' ${only}`).all().sort(by((r) => stored(r.created_at)))
+  const open = store.db.query<CardRow, []>(`SELECT * FROM follow_up_card WHERE state = 'open' ${only}`).all().sort(oldestFirst)
   if (!all) return open.map(toCard)
   const settled = store.db
     .query<{ id: string; settled_at: string | null }, []>(`SELECT id, settled_at FROM follow_up_card WHERE state = 'settled' ${only}`)

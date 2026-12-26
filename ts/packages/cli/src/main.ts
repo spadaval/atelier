@@ -130,6 +130,8 @@ Follow-up cards (kept by atelier-server; needs no repository; \`atelier card --h
                                  or a warning
   card list [--all] [--replied] | card show <id> | card settle <id> | card reopen <id>
                                  read the cards and their replies, and settle or reopen one
+  card export | card import [--verify] <file>
+                                 write every card to a file, store such a file's cards, or compare the two
 
 ${WORKFLOW_HELP}
 
@@ -190,7 +192,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     // Before the parse: it reads its own flags, and no record or identity.
     if (isCard(argv))
       return yield* Effect.tryPromise({
-        try: async () => ({ out: await runCard(argv, env, { stdin: deps.stdin, wait: deps.cardWait }), code: 0 }),
+        try: () => runCard(argv, env, { stdin: deps.stdin, wait: deps.cardWait }),
         catch: (e) => (e instanceof CardUsage ? new UsageError(e.message) : e),
       })
     // The Rust tool's `new --mission` takes no value, so it is caught before the parse.

@@ -1,7 +1,7 @@
 // Negative controls for the pre-commit hook's record rules, the pre-push
 // hook's rule for a base with no forge, and where `card` sends the cards
-// token and whom it names as a card's writer: removes each
-// guard in turn, runs only the test files that cover it, and puts the guard
+// token, whom it names as a card's writer and what it takes for an export:
+// removes each guard in turn, runs only the test files that cover it, and puts the guard
 // back. Every guard must make a named test fail when removed; the run exits
 // non-zero naming any that does not. ../../delivery/test/run-controls.ts
 // says how a run is judged.
@@ -38,6 +38,8 @@ const guards: readonly Guard[] = [
   { name: "card sends only what has a token's form", file: "src/card.ts", guarded: "if (!/^[0-9a-f]{64}$/i.test(held)) throw", removed: "if (false) throw", tests: [CARD], filter: "holds no token" },
   { name: "card add takes no other harness's session for a T3 thread", file: "src/card.ts", guarded: "(values.thread ?? env.T3CODE_THREAD_ID)?.trim()", removed: "(values.thread ?? (env.T3CODE_THREAD_ID || env.CLAUDE_CODE_SESSION_ID))?.trim()", tests: [CARD], filter: "with no thread" },
   { name: "card add needs its writer with --no-thread too", file: "src/card.ts", guarded: "if (!writer) throw", removed: "if (!writer && !values[\"no-thread\"]) throw", tests: [CARD], filter: "with no thread" },
+  { name: "card export takes no other server's answer for an empty export", file: "src/card.ts", guarded: "(answer.type?.startsWith(JSON_LINES) ? answer.text : null)", removed: "answer.text", tests: [CARD], filter: "not an empty file" },
+  { name: "card import --verify fails on a difference", file: "src/card.ts", guarded: "code: c.missing.length + c.differs.length + c.extra.length ? 1 : 0", removed: "code: 0", tests: [CARD], filter: "--verify names" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)
