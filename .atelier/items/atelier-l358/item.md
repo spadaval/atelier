@@ -17,6 +17,27 @@ created_at: 2026-12-26T14:22:49.557Z
 
 ## Goal
 
+Decide whether `GET /api/motion`, `/api/proposed`, `/api/disputed`,
+`/api/threads` and `/api/checks` should stay in `atelier-server`. Only the
+web app in `desk/` called them, and atelier-w6hj deletes it. The T3
+frontend's source sends none of the five. atelier-w6hj leaves them alone,
+because the direction for it listed what to delete and these were not on
+the list.
+
+They are not free to keep: each has a reader in
+`ts/packages/server/src/read.ts`, types, tests and a section of the
+reference, and atelier-lmwb is about the read behind one of them. They are
+not free to delete either: a view the T3 frontend may want next (what is in
+motion, what is disputed) would read exactly these.
+
 ## Ready for review
 
+- [ ] Sumeet or the lead of the T3 frontend's work has said which of the
+  five a planned view needs.
+- [ ] The rest are deleted with their readers, types, tests and reference
+  sections, or this item is closed saying all five stay and why.
+
 ## Scope
+
+`ts/packages/server` and its reference document. Not in: any route the T3
+frontend calls.
