@@ -21,7 +21,9 @@
 # tests) runs when a change touches ts/, what ts/ reads from outside it (the
 # skill skills/agent-factory/ its build embeds, pi-extension/, every
 # atelier-component.toml and scripts/ci-jobs.test.sh, which
-# ts/packages/cli/test/dogfood.test.ts compares with each other),
+# ts/packages/cli/test/dogfood.test.ts compares with each other, and
+# docs/architecture/server.md, whose restore commands
+# ts/packages/server/test/restore.test.ts runs),
 # .atelier/config.toml, whose merge checks its tests run, the CI workflow or
 # this script. It reads nothing else in desk/, so a change to the app alone
 # does not run it.
@@ -46,6 +48,7 @@ needs_ts() {
   case $1 in
     ts/* | skills/agent-factory/* | pi-extension/*) return 0 ;;
     atelier-component.toml | */atelier-component.toml | scripts/ci-jobs.test.sh) return 0 ;;
+    docs/architecture/server.md) return 0 ;;
     .atelier/config.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
     *) return 1 ;;
   esac

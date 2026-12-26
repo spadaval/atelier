@@ -416,8 +416,8 @@ describe("the service", () => {
     const dir = mkdtempSync(join(tmpdir(), "desk-process-"))
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
     const config = join(dir, "desk.toml")
-    writeFileSync(config, `caller = "human"\nrepos = [${JSON.stringify(f.dir)}]\nfetch_seconds = 0\nstate = ${JSON.stringify(join(dir, "state"))}\nlisten = ["127.0.0.1:0"]\n\n[t3]\ncommand = ${JSON.stringify(t3.command)}\nurl = ${JSON.stringify(t3.url)}\n`)
-    const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), "--config", config], { stdout: "pipe", stderr: "pipe" })
+    writeFileSync(config, `caller = "human"\nrepos = [${JSON.stringify(f.dir)}]\nfetch_seconds = 0\nstate = ${JSON.stringify(join(dir, "state"))}\ndata = ${JSON.stringify(join(dir, "data"))}\nlisten = ["127.0.0.1:0"]\n\n[t3]\ncommand = ${JSON.stringify(t3.command)}\nurl = ${JSON.stringify(t3.url)}\n`)
+    const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), "--config", config], { env: { ...process.env, XDG_CACHE_HOME: join(dir, "cache") }, stdout: "pipe", stderr: "pipe" })
     const reader = child.stderr.getReader()
     let err = ""
     while (!/serving on (\S+)\n/.test(err)) {
@@ -454,8 +454,8 @@ describe("the service", () => {
     const dir = mkdtempSync(join(tmpdir(), "desk-process-"))
     cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
     const config = join(dir, "desk.toml")
-    writeFileSync(config, `caller = "human"\nrepos = [${JSON.stringify(f.dir)}]\nfetch_seconds = 0\nstate = ${JSON.stringify(join(dir, "state"))}\nlisten = ["127.0.0.1:0"]\n\n[t3]\ncommand = ${JSON.stringify(t3.command)}\nurl = ${JSON.stringify(t3.url)}\n`)
-    const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), "--config", config], { stdout: "pipe", stderr: "pipe" })
+    writeFileSync(config, `caller = "human"\nrepos = [${JSON.stringify(f.dir)}]\nfetch_seconds = 0\nstate = ${JSON.stringify(join(dir, "state"))}\ndata = ${JSON.stringify(join(dir, "data"))}\nlisten = ["127.0.0.1:0"]\n\n[t3]\ncommand = ${JSON.stringify(t3.command)}\nurl = ${JSON.stringify(t3.url)}\n`)
+    const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), "--config", config], { env: { ...process.env, XDG_CACHE_HOME: join(dir, "cache") }, stdout: "pipe", stderr: "pipe" })
     cleanup.push(() => child.kill("SIGKILL"))
     const reader = child.stderr.getReader()
     let err = ""

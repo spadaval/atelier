@@ -1,7 +1,7 @@
 // The Desk's configuration: the Rust service's file loads, and a key or a
 // value that would widen what the Desk answers to is refused.
 import { describe, expect, test } from "bun:test"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { ConfigProblem, loadConfig, parseConfig } from "../src/config.ts"
@@ -21,6 +21,41 @@ describe("configuration", () => {
   test("state is under ~/.cache/atelier-server unless the file names another directory", () => {
     expect(parse({}).state).toBe(join(homedir(), ".cache/atelier-server"))
     expect(parse({ state: "~/.cache/atelier-desk" }).state).toBe(join(homedir(), ".cache/atelier-desk"))
+  })
+
+  test("data is under ~/.local/share/atelier-server unless the file names another directory", () => {
+    expect(parse({}).data).toBe(join(homedir(), ".local/share/atelier-server/data"))
+    expect(parse({ data: "/srv/cards" }).data).toBe("/srv/cards")
+    expect(parse({ data: "../cards" }).data).toBe("/home/me/.config/cards")
+    expect(() => parse({ data: 1 })).toThrow("data is not a string")
+  })
+
+  test("data inside the user's cache directory is refused, however the path gets there", () => {
+    const dir = mkdtempSync(join(tmpdir(), "atelier-config-"))
+    const was = process.env.XDG_CACHE_HOME
+    try {
+      // Without the variable, or with a relative one, which its specification has ignored.
+      for (const unset of [undefined, "", "cache"]) {
+        if (unset === undefined) delete process.env.XDG_CACHE_HOME
+        else process.env.XDG_CACHE_HOME = unset
+        for (const data of ["~/.cache", "~/.cache/atelier-server/data", "~/.local/../.cache/x"]) expect(() => parse({ data })).toThrow("inside the cache directory")
+        expect(parse({ data: "~/.cache-not/data" }).data).toBe(join(homedir(), ".cache-not/data"))
+      }
+      const cache = join(dir, "cache")
+      process.env.XDG_CACHE_HOME = cache
+      expect(() => parse({ data: join(cache, "data") })).toThrow(ConfigProblem)
+      mkdirSync(cache)
+      symlinkSync(cache, join(dir, "link"))
+      expect(() => parse({ data: join(dir, "link/not/made/yet") })).toThrow(ConfigProblem)
+      expect(parse({ data: join(dir, "data") }).data).toBe(join(dir, "data"))
+      const file = join(dir, "config.toml")
+      writeFileSync(file, `caller = "ada"\nrepos = ["/r"]\ndata = "cache/data"\n`)
+      expect(() => loadConfig(file)).toThrow(ConfigProblem)
+    } finally {
+      if (was === undefined) delete process.env.XDG_CACHE_HOME
+      else process.env.XDG_CACHE_HOME = was
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test("a file written for atelier-desk, with every key it knew, loads unchanged", () => {
@@ -62,6 +97,7 @@ session_message = "Plan {mission} in {repo}."
         programRepos: [{ dir: "/r/programs", name: "programs", branch: "main" }],
         fetchSeconds: 60,
         state: home(".cache/atelier-desk"),
+        data: home(".local/share/atelier-server/data"),
         url: "http://desk.example:3780",
         gh: "/usr/bin/gh",
         listen: [

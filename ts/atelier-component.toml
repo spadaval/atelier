@@ -8,6 +8,8 @@ lifecycle = "production"
 # packages/cli/test/dogfood.test.ts reads every component's descriptor and
 # the cases of scripts/ci-jobs.test.sh. scripts/ci-jobs.sh routes the ts job
 # by the same paths.
+# packages/server/test/restore.test.ts runs the restore commands of
+# docs/architecture/server.md.
 #
 # No merge check of its own: the root checks of .atelier/config.toml install
 # ts/ from its lockfile and typecheck it on every item's merge, and while the
@@ -21,6 +23,7 @@ watch = [
     ".atelier/config.toml",
     "**/atelier-component.toml",
     "scripts/ci-jobs.test.sh",
+    "docs/architecture/server.md",
 ]
 
 [review]

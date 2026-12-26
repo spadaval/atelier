@@ -454,6 +454,7 @@ const steps = [
         if (!repos) await Bun.sleep(100)
       }
       expect(repos, "the Desk answers /api/repos")
+      expect(existsSync(join(home, ".local/share/atelier-server/data/atelier-server.sqlite")), "the installed server created its database")
       const name = (Array.isArray(repos) ? repos : repos.repos)[0].name as string
       const missions = await (await fetch(`${base}/api/repos/${name}/missions`)).json()
       const item = (await (await fetch(`${base}/api/repos/${name}/items/${Q}`)).json()) as any

@@ -49,6 +49,7 @@ check() {
 
 expect false false false markdown-at-root README.md
 expect false false false markdown-in-docs docs/adr/0001-x.md docs/strategies/y.md
+expect false false true server-document docs/architecture/server.md
 expect false false false item-markdown .atelier/items/a/item.md .atelier/items/a/reviews/01.md
 expect false false false item-artifacts .atelier/items/a/artifacts/shot.png .atelier/items/a/artifacts/.gitattributes
 expect false false false mission-markdown .atelier/missions/m/mission.md .atelier/missions/m/reviews/01.md

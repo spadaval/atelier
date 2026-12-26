@@ -19,13 +19,16 @@ in that contract still say `atelier-desk` or Desk, because clients send or
 match them: the header `x-atelier-desk: 1`, which `POST /api/action` and
 `POST /api/sessions` require, and the wording of some errors.
 
+It keeps one thing of its own that must last, [follow-up
+cards](#data), in a SQLite database outside the cache.
+
 It has no sign-in. Anyone who reaches an address it listens on, by a name in
 `hosts`, reads every repository it serves and can act as its `caller`. It
 therefore listens on loopback unless told otherwise.
 
 ## Running it
 
-It takes one argument, the configuration file:
+It takes the configuration file as its argument:
 
 ```console
 $ cd ts && bun install --frozen-lockfile && bun scripts/build.ts atelier-server
@@ -37,7 +40,8 @@ It prints that line for each address and serves until SIGINT or SIGTERM,
 then revokes its T3 Code session and exits with success. The commit is the
 checkout's `HEAD` when it was built, which `GET /api/repos` gives too as
 `built_from`; changes not committed are not marked. `atelier-server
---version` prints `atelier-server <version>`. `bun
+--version` prints `atelier-server <version>`, and `atelier-server backup
+--config <file>` [writes a backup](#backup-and-restore). `bun
 packages/server/src/main.ts --config <file>`, from `ts/`, runs it from
 source.
 
@@ -68,6 +72,7 @@ url = "http://127.0.0.1:3773/mcp"
 | `program_repos` | none | `[[program_repos]]` tables with `path` and an optional `branch`, for the [local program reads](desk.md#local-program-reads) |
 | `fetch_seconds` | `300` | How often each repository's remote is fetched (the forge's remote, else `origin`). `0` fetches nothing |
 | `state` | `~/.cache/atelier-server` | The server's own directory: `news.json`, what it has told of, and `work-next/`, the clones it writes the human's actions in |
+| `data` | `~/.local/share/atelier-server/data` | The directory of [the database and its backups](#data). One inside the user's cache directory (`$XDG_CACHE_HOME`, else `~/.cache`) is refused, since a clean-up would delete it |
 | `url` | none | The address the human opens it at, for the links it sends. Without it a link is a path |
 | `gh` | `gh` | The `gh` command, for pull requests on a GitHub forge |
 | `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `<IP address>:<port>` |
@@ -84,6 +89,68 @@ url = "http://127.0.0.1:3773/mcp"
 It needs something to serve: at least one of `repos`, `roots`,
 `program_repos`, `library_sources` and `private_notes_file`.
 
+## Data
+
+A follow-up card is what still needs the human after a conversation is
+finished: a decision, something to look at, or a warning. The server keeps
+cards in the data directory (`data` above). No route or command reads or
+writes them yet.
+
+| Path in `data` | What it is |
+| --- | --- |
+| `atelier-server.sqlite` | The database. Its one table is `follow_up_card` |
+| `atelier-server.sqlite-wal`, `-shm` | SQLite's write-ahead log and its index, there while the database is open or after a crash. The log can hold writes the database file does not, so move or copy the three together |
+| `backups/` | The backups |
+
+- Only the owner can read any of it. At every start the server sets both
+  directories to mode `0700` and the database and backups to `0600`.
+- A write that the server has acknowledged survives a crash or a power cut
+  (`journal_mode=WAL`, `synchronous=FULL`).
+- The schema's version is SQLite's `user_version`. At start the server
+  brings an older database up to date, after writing a backup of it. It does
+  not open one that a newer build wrote.
+- When the database does not open, the server says why in its log and serves
+  everything else as before.
+
+One server uses a data directory at a time. To run a second one, give it a
+configuration with a `data` of its own.
+
+### Backup and restore
+
+The server writes a backup soon after it starts when the newest one is a day
+old or there is none, and then once a day. Each is a whole database that
+SQLite has checked, named for the UTC time it was taken, such as
+`atelier-server-20261226T070729655Z.sqlite`. The newest 14 are kept. They
+are on the same disk as the database, so copy them elsewhere to survive the
+loss of that disk.
+
+To write one now, beside a running server or without one:
+
+```console
+$ ~/.local/share/atelier-server/atelier-server backup --config ~/.config/atelier-server/config.toml
+~/.local/share/atelier-server/data/backups/atelier-server-20261226T070729655Z.sqlite
+```
+
+It only reads the database, and never creates or migrates one. With no
+database, or one whose schema version it does not know, it writes nothing
+and exits with status 1.
+
+To restore, put a backup's name in place of `<backup>`:
+
+```sh
+systemctl --user stop atelier-server.service
+cd ~/.local/share/atelier-server/data &&
+  aside=aside-$(date +%s) && mkdir "$aside" &&
+  find . -maxdepth 1 -name 'atelier-server.sqlite*' -exec mv {} "$aside"/ \; &&
+  cp backups/<backup> atelier-server.sqlite &&
+  systemctl --user start atelier-server.service
+```
+
+If a step fails, the service stays stopped. What was written after that
+backup is only in the `aside-` directory, which nothing deletes. Never leave
+the old `-wal` file beside a restored database: SQLite would apply it to the
+wrong one.
+
 ## Running it as a service
 
 `ts/service/install.sh` installs it as the systemd user service
@@ -98,8 +165,9 @@ It needs something to serve: at least one of `repos`, `roots`,
 | `ts/service/notify-mail` | `~/.local/share/atelier-server/notify-mail` | A `[notify] command` that mails the human, off until they turn it on |
 | written once by `install.sh` | `~/.config/atelier-server/config.toml` | The configuration |
 
-The server keeps its state in `~/.cache/atelier-server/`, and its temporary
-files in `tmp/` there.
+The server keeps its cards in `~/.local/share/atelier-server/data/`
+([Data](#data)), which the installer never touches. What it can lose is in
+`~/.cache/atelier-server/`, with its temporary files in `tmp/` there.
 
 ### Install
 

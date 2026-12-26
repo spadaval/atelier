@@ -37,6 +37,7 @@ const JOBS: readonly (readonly [string, string])[] = [
 const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["markdown-at-root", []],
   ["markdown-in-docs", []],
+  ["server-document", [TS]],
   ["item-markdown", []],
   ["item-artifacts", []],
   ["mission-markdown", []],

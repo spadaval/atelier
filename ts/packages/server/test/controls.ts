@@ -30,11 +30,14 @@ const here = join(import.meta.dir, "..")
 
 // The test files a guard can name.
 const ACT = "test/act.test.ts"
+const CARDS = "test/cards.test.ts"
 const CONFIG = "test/config.test.ts"
 const DESK = "test/desk.test.ts"
 const FAILURES = "test/failures.test.ts"
 const NEWS = "test/news.test.ts"
+const RESTORE = "test/restore.test.ts"
 const STOP_FORGE = "test/stop-forge.test.ts"
+const STORE = "test/store.test.ts"
 const T3 = "test/t3.test.ts"
 
 /** A guard: its file, the text that guards, that text with the guard removed, and the test files that fail without it. */
@@ -118,6 +121,32 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a first look tells nothing", "src/news.ts", "const events = was ? this.compare(repo, was, missions) : []", "const events = this.compare(repo, was ?? { proposed: [], agreed: [] }, missions)", [NEWS]],
   ["news kept across a restart", "src/news.ts", "this.state = loaded(path)", "this.state = loaded(null)", [NEWS]],
   ["no news from a repository with an unread record", "src/server.ts", "const seen = await this.whole(name)\n        .then(() => this.read(", "const seen = await Promise.resolve()\n        .then(() => this.read(", [NEWS]],
+  ["data outside the cache directory", "src/config.ts", "if (`${real(path)}${sep}`.startsWith(`${real(cache)}${sep}`))", "if (false)", [CONFIG]],
+  ["data that a link takes into the cache directory", "src/config.ts", "if (`${real(path)}${sep}`.startsWith(`${real(cache)}${sep}`))", "if (`${path}${sep}`.startsWith(`${cache}${sep}`))", [CONFIG]],
+  ["a data directory only its owner reads", "src/store.ts", "      chmodSync(dir, 0o700)\n", "", [STORE]],
+  ["a database and backups that were readable by others", "src/store.ts", "if (existsSync(path)) chmodSync(path, 0o600)", "if (false) chmodSync(path, 0o600)", [STORE]],
+  ["a database from a newer build", "src/store.ts", "if (version < 0 || version > migrations.length)", "if (false)", [STORE]],
+  ["a newer database opened only to read", "src/database.ts", "new Database(file, { readonly: true })", "new Database(file)", [STORE]],
+  ["a backup before a migration", "src/store.ts", "if (holds && version < migrations.length) writeBackup(found, backups, now())", "", [STORE]],
+  ["a write acknowledged once it is on the disk", "src/store.ts", 'db.run("PRAGMA synchronous = FULL")', 'db.run("PRAGMA synchronous = NORMAL")', [STORE]],
+  ["a write in one transaction", "src/store.ts", "return this.db.transaction(change).immediate()", "return change()", [CARDS]],
+  ["a server whose database does not open", "src/main.ts", "  store = Store.open(config.data)\n} catch (e) {", "  store = Store.open(config.data)\n} catch (e) {\n  process.exit(1)", [STORE]],
+  ["a backup named once it is checked", "src/backup.ts", 'if (said.join() !== "ok") throw', "if (false) throw", [STORE]],
+  ["a backup written under another name", "src/backup.ts", 'const PARTIAL = ".partial-"', 'const PARTIAL = "atelier-server-"', [STORE]],
+  ["a backup only its owner reads", "src/backup.ts", 'closeSync(openSync(partial, "wx", 0o600))', 'closeSync(openSync(partial, "wx", 0o644))', [STORE]],
+  ["a backup dated in the future", "src/backup.ts", "times.filter((t) => t <= now.getTime()).at(-1)", "times.at(-1)", [STORE]],
+  ["a backup on request of a schema it does not know", "src/backup.ts", "if (version < 1 || version > MIGRATIONS.length)", "if (false)", [STORE]],
+  ["a backup on request that creates no database", "src/backup.ts", "if (!existsSync(file)) throw", "if (false) throw", [STORE]],
+  ["one card for one origin_key", "src/cards.ts", "    if (existing) return { card: toCard(existing), created: false }\n", "", [CARDS]],
+  ["one environment on a card", "src/cards.ts", "if (projectEnvironment && threadEnvironment && projectEnvironment !== threadEnvironment) throw", "if (false) throw", [CARDS]],
+  ["cards ordered by instant", "src/cards.ts", ".all().sort(by((r) => stored(r.created_at)))", ".all().sort(by((r) => r.created_at))", [CARDS]],
+  ["a state the card already has", "src/cards.ts", "    if (card.state === state) return null\n", "", [CARDS]],
+  ["a snooze the card already has", "src/cards.ts", "return was === at || card.snoozed_until === to ? null :", "return false ? null :", [CARDS]],
+  ["no snooze of a settled card", "src/cards.ts", 'if (card.state === "settled") throw', "if (false) throw", [CARDS]],
+  ["a repeated reply", "src/cards.ts", "    if (card.reply_id === reply_id) return null\n", "", [CARDS]],
+  ["no second reply once one is delivered", "src/cards.ts", 'if (card.state === "settled" && card.reply_delivered_at !== null) throw', "if (false) throw", [CARDS]],
+  ["a delivery of another reply", "src/cards.ts", "if (card.reply_id !== reply_id) throw", "if (false) throw", [RESTORE]],
+  ["a repeated delivery", "src/cards.ts", "    if (card.reply_delivered_at !== null) return null\n", "", [CARDS]],
   ["no hook counted as a failed test", "test/failures.ts", '    if (test !== "(unnamed)") out.push(test)', "    out.push(test)", [FAILURES]],
   ["only a test case with a failure counted", "test/failures.ts", '    if (name === undefined || !/<(failure|error)\\b/.test(m[2] ?? "")) continue', "    if (name === undefined) continue", [FAILURES]],
 ]
