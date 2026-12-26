@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-y0mw
 title: Stop a restore when moving the old database fails, and refuse card text SQLite would change
-status: in_review
+status: approved
 mission: atelier-5t88
 labels: []
 priority: high
