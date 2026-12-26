@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-cdgo
 title: Read implementer guidance in a scratch directory without hiding project errors
-status: open
+status: building
 mission: atelier-crnm
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa30f5e34-8089-4fbc-866f-3b46e89e6557%3Adelegate-task%3A8dac4bfe-9105-466b-af88-2d06a1e43988
 ready: null
 trivial: null
 caused_by: null
