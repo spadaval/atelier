@@ -2,31 +2,46 @@
 # Installs or updates the Desk as a systemd user service on this host, from
 # the clean checkout this script is in:
 #
-#   ts/service/install.sh [--caller <name>]
+#   ts/service/install.sh [--caller <name>] [--repo <dir>]... [--root <dir>]...
 #
 # It builds atelier-desk, the Bun executable from ts/ (bun run build's
 # ts/scripts/build.ts), and the app (pnpm build), copies
 # them, the t3 wrapper and notify-mail to ~/.local/share/atelier-desk/, writes
 # ~/.config/atelier-desk/config.toml when it does not exist (which needs
-# --caller, the name the human acts under), installs the unit as
+# --caller, the name the human acts under, and at least one --repo, a
+# repository to serve, or --root, a directory whose repositories it serves),
+# installs the unit as
 # ~/.config/systemd/user/atelier-desk.service, enables it and restarts it,
 # and checks that it answers with the commit it was built from. It never
 # overwrites an existing configuration. docs/architecture/desk.md, "Running
 # it as a service", explains each file.
 set -euo pipefail
+usage() {
+  echo "usage: $0 [--caller <name>] [--repo <dir>]... [--root <dir>]..." >&2
+  exit 2
+}
 caller=
-case $# in
-  0) ;;
-  2) [ "$1" = --caller ] && caller=$2 || { echo "usage: $0 [--caller <name>]" >&2; exit 2; } ;;
-  *) echo "usage: $0 [--caller <name>]" >&2; exit 2 ;;
-esac
+repos=()
+roots=()
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] && [ -n "$2" ] || usage
+  case $1 in
+    --caller) caller=$2 ;;
+    --repo | --root)
+      # Absolute, since the server reads a relative path from the
+      # configuration's directory.
+      dir=$(CDPATH='' cd -- "$2" 2>/dev/null && pwd) || { echo "$1 $2 is not a directory" >&2; exit 2; }
+      if [ "$1" = --repo ]; then repos+=("$dir"); else roots+=("$dir"); fi
+      ;;
+    *) usage ;;
+  esac
+  shift 2
+done
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/../.." && pwd)
 share=$HOME/.local/share/atelier-desk
 config=$HOME/.config/atelier-desk/config.toml
 unit=$HOME/.config/systemd/user/atelier-desk.service
-mkdir -p "$HOME/.cache/atelier-desk/tmp" "$share" "$(dirname "$config")" "$(dirname "$unit")"
-export TMPDIR=$HOME/.cache/atelier-desk/tmp
 
 # The server reports the commit it was built from, which marks no change
 # that is not committed: build only from a clean checkout.
@@ -35,10 +50,13 @@ if [ -n "$(git -C "$top" status --porcelain --untracked-files=no)" ]; then
   exit 1
 fi
 commit=$(git -C "$top" rev-parse HEAD)
-if [ ! -e "$config" ] && [ -z "$caller" ]; then
-  echo "$config does not exist: give --caller <name>, the name the human acts under" >&2
+if [ ! -e "$config" ] && { [ -z "$caller" ] || [ $((${#repos[@]} + ${#roots[@]})) = 0 ]; }; then
+  echo "$config does not exist: give --caller <name>, the name the human acts under," \
+    "and at least one --repo <dir> or --root <dir>, what the Desk serves" >&2
   exit 2
 fi
+mkdir -p "$HOME/.cache/atelier-desk/tmp" "$share" "$(dirname "$config")" "$(dirname "$unit")"
+export TMPDIR=$HOME/.cache/atelier-desk/tmp
 
 echo "Building atelier-desk at $commit"
 (cd "$top/ts" && bun install --frozen-lockfile && bun scripts/build.ts atelier-desk)
@@ -58,6 +76,15 @@ cp -r "$top/desk/dist" "$share/app.new"
 mv "$share/app.new" "$share/app"
 rm -rf "$share/app.old"
 
+# The arguments as the elements of a TOML array of strings, one on each line.
+toml_strings() {
+  local value
+  for value in "$@"; do
+    value=${value//\\/\\\\}
+    printf '  "%s",\n' "${value//\"/\\\"}"
+  done
+}
+
 if [ ! -e "$config" ]; then
   # This host's tailnet address and names, from tailscale itself.
   read -r ip dns host < <(tailscale status --json | python3 -I -c '
@@ -70,13 +97,13 @@ print(ip, me["DNSName"].rstrip("."), me["HostName"])')
 # "Running the server", explains each key. Written by
 # ts/service/install.sh, which never overwrites it.
 caller = "$caller"
-# The live repositories, each served under its directory name.
+# Repositories, each served under its directory name.
 repos = [
-  "~/projects/atelier",
-  "~/projects/astromech",
-  "~/projects/demiurge",
-  "~/projects/life-on-rails",
-  "~/projects/cosplay-studio",
+$(toml_strings "${repos[@]}")
+]
+# Directories whose child repositories are each served under their names.
+roots = [
+$(toml_strings "${roots[@]}")
 ]
 # Each repository's remote is fetched this often, in seconds.
 fetch_seconds = 300
@@ -101,6 +128,9 @@ EOF
   echo "Wrote $config"
 else
   echo "Kept $config"
+  if [ $((${#repos[@]} + ${#roots[@]})) != 0 ]; then
+    echo "--repo and --root change nothing in it: edit it to serve other repositories" >&2
+  fi
 fi
 
 cp "$here/atelier-desk.service" "$unit"

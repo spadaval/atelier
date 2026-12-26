@@ -29,6 +29,13 @@ jobs:
         with:
           fetch-depth: 0
       - run: scripts/ci-jobs.test.sh
+      # Every tracked file of this public repository is held to it, docs/
+      # included, which the ts job does not run for. It needs no install.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: ts/.bun-version
+      - run: bun test ./packages/cli/test/public-files.test.ts
+        working-directory: ts
       - id: jobs
         run: scripts/ci-jobs.sh "$BASE" HEAD >> "$GITHUB_OUTPUT"
 

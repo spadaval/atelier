@@ -9,7 +9,7 @@
 
 Every earlier `harness/run.py` run worked under `~/.cache/af-evals/`, including those in `2026-10-30-baseline.md` and `2026-11-07-skill-cut.md`. Two things differ from the runs here.
 
-1. **The user's `~/.claude/CLAUDE.md` was in context.** Claude Code loads instruction files from every directory above its working directory, whatever `--setting-sources` says. The canary, run with the old layout (work root under `$HOME`, no backstop), reported `/home/supadava/.claude/CLAUDE.md | Working for Sumeet`.
+1. **The user's `~/.claude/CLAUDE.md` was in context.** Claude Code loads instruction files from every directory above its working directory, whatever `--setting-sources` says. The canary, run with the old layout (work root under `$HOME`, no backstop), reported `/home/<user>/.claude/CLAUDE.md | Working for Sumeet`.
 2. **The scenario's own `AGENTS.md` was not in context.** Claude Code loads `AGENTS.md` only where no `CLAUDE.md` loads, so the user's file displaced it. The same old-layout canary did not report its repository's `AGENTS.md`, and the new layout did. In the skill cut's new-skill runs, the main agent opened `AGENTS.md` with a tool in 15 of the 18 runs of scenarios that have one. Here it opened it in none of those 18 runs, yet quoted it in 10.
 
 The old and clean counts therefore differ in both ways at once, and these runs cannot separate the two. The mission-shaping micro-tests ran as Agent-tool subagents, not through the harness. They are not covered here.

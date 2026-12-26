@@ -12,6 +12,9 @@ lifecycle = "production"
 # No merge check of its own: the root checks of .atelier/config.toml install
 # ts/ from its lockfile and typecheck it on every item's merge, and while the
 # installed atelier reads only `run` there they cannot be scoped to ts/.
+#
+# packages/cli/test/public-files.test.ts reads every tracked file, which
+# `watch` leaves out: CI's `changes` job runs that test on every change.
 watch = [
     "skills/agent-factory/**",
     "pi-extension/**",
