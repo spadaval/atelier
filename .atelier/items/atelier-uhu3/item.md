@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-uhu3
 title: "Rename atelier-desk to atelier-server: executable, unit, configuration and data directories, build, install and release"
-status: building
+status: in_review
 mission: atelier-5t88
 labels: []
 priority: high
