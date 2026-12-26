@@ -50,7 +50,8 @@ prints the bundle alone only when it finds none. A trace is an `atelier.*`
 setting in the clone's config, or `.atelier/config.toml`, `workflow.toml`,
 `guidance/`, `items/` or `missions/` in the checkout, at HEAD or at the tip
 of any local or remote-tracking branch. Outside Git it looks in the
-directory and its parents. With a trace, `guide` opens the project as before
+directory and its parents, and in a checkout also in each directory between
+the one named and the checkout's top. With a trace, `guide` opens the project as before
 and shows its error, now followed by the trace that was found. Anything
 unreadable on the way is an error. Only `guide` does this.
 
@@ -75,13 +76,13 @@ temporary directory outside the source tree and runs only that executable.
    `ATELIER_TRUST_EXTENSIONS=1`.
 4. On a branch that deleted `.atelier/`, every read equals the one from
    master: policy, workflow, additions and base, with a trusted extension
-   not run. The unanchored warning is unchanged. 20 broken cases each exit 1
+   not run. The unanchored warning is unchanged. 23 broken cases each exit 1
    with their own message in text and JSON, among them that same deletion
    with nothing naming the base, a malformed configuration and policy, a
    missing or unreadable base, a damaged `.git` and a project's files
    outside Git.
-5. `bun test/controls.ts` in `ts/packages/cli` catches all 30 guards. Six are
-   new: two that swallow an error, three that skip part of the search, and
+5. `bun test/controls.ts` in `ts/packages/cli` catches all 31 guards. Seven are
+   new: two that swallow an error, four that skip part of the search, and
    one that puts `atelier submit` in the role. Outside a project, 29 other
    command forms gave the same output and exit status as master's build in
    an empty directory, an unborn repository and a plain one. `setup` was
@@ -109,6 +110,9 @@ Not covered:
   atelier-0tvd. Here it was only checked for tracker words.
 - A partial clone without trees was not tried. Git may fetch while `guide`
   looks at its branches. macOS and Windows were not tried.
+- Inside a healthy Atelier project, `guide` still reads that project from a
+  subdirectory holding its own `.atelier/` or a damaged `.git`, as every
+  command does. This repository's test fixtures are such directories.
 - The skill's files are unchanged. No component descriptor or
   `scripts/ci-jobs.sh` change was needed, since the tests read nothing new
   outside `ts/`.
