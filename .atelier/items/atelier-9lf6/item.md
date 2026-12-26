@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9lf6
 title: Give five roles their own perspective and bring in procedures with the assignment
-status: open
+status: building
 mission: atelier-crnm
 labels: []
 priority: medium
 blocked_by:
 - atelier-cdgo
 - atelier-zmho
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A402aa4a8-093a-412d-a741-18fe75bf371b%3Adelegate-task%3A9c54754a-8f5e-47ad-8eae-30ac0e8b8c28
 ready: null
 trivial: null
 caused_by: null
