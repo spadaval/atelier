@@ -239,3 +239,4 @@ to Sumeet.
 - 1-6wma.4: fixed in 361f9491e2a93c7af10396b6d8abc90e70ed3f83
 - 1-6wma.5: fixed in 361f9491e2a93c7af10396b6d8abc90e70ed3f83
 - 1-6wma.6: fixed in 361f9491e2a93c7af10396b6d8abc90e70ed3f83
+- 1-6wma.7: fixed in 361f9491e2a93c7af10396b6d8abc90e70ed3f83
