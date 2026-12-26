@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-hrym
 title: Export every card, and import a complete export of the old follow_up_card table by id with every value kept exactly
-status: building
+status: in_review
 mission: atelier-5t88
 labels: []
 priority: high
