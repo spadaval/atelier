@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-tho0
 title: Serve the follow-up cards API on the loopback listener, behind a token read from a 0600 file
-status: open
+status: building
 mission: atelier-5t88
 labels: []
 priority: high
 blocked_by:
 - atelier-t3ky
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A07be927c-7c93-4dc4-99a4-254e9ec396e4%3Adelegate-task%3A92a95de2-5583-452b-939f-7ee867513ed8
 ready: null
 trivial: null
 caused_by: null
