@@ -177,3 +177,44 @@ descriptors before and after its reads: 15, then 14. The cause is in
   The forced collection no longer fails the test. `bun run typecheck` exits 0;
   the core and server tests in one process: 464 pass, with none of these
   descriptors open after any test; the delivery tests: 211 pass, 4 skipped.
+
+### The second reading of that fix
+
+0a547e2f2 was made after the approval, so the lead had a second reviewer
+(gemini-4-neon) read it. Atelier gives an approved item no further verdict, so
+what it found is here and not in a review file. It confirmed the cause and that
+a pipe removes it. 7792a5be8 answers all three points:
+
+1. **An error lost or unhandled in the bounded read** (`project-source.ts`). A
+   failed write could end the process as an unhandled rejection, or replace the
+   read's own error. The failure is now held from the start, and thrown only
+   when the read itself succeeded.
+2. **A Git left waiting** (`feed.ts`, `git.ts`). After a failed write, stdin
+   stayed open: the bounded read took its full 10 seconds, and `Git.exec` left
+   Git running. `feed` now closes stdin on every path, `Git.exec` kills Git and
+   waits for it when any read fails, and a thrown value need not be an object.
+3. **The same leak in `packages/cli/src/hooks.ts`.** `feed` fitted, so the
+   clone's own pre-push hook gets its input that way too. A hook that cannot be
+   run is now reported as "could not be run", since it may have started.
+
+One thing differs from the reviewer's proposal: `feed` kills the child before
+it closes stdin. Closing alone would tell Git that a shortened input is
+complete. In a trial, `git update-ref --stdin` cut off at a line's end exited 0
+and moved the first ref alone, and Atelier relies on that command to move a
+branch and its claims together or not at all.
+
+Each has a test that fails without it, in `packages/core/test/feed.test.ts` and
+`packages/cli/test/pre-push.test.ts`.
+
+CI's `ts` job on 0a547e2f2 passed `bun test`, then failed in
+`packages/server/test/controls.ts`: no test caught the removal of this item's
+guard "a body over the limit read to its end". The server was right and the
+test weak. It waited for an early answer to break the connection, which here
+happened in 3 of 6 runs, so the earlier claim that each guard is caught held
+for this one only by luck. 3d9192f1b looks for the early answer itself, and
+caught the removal in 8 of 8 runs.
+
+Run one at a time with CI's Bun 1.4.5: `bun run typecheck` exits 0; core 245
+pass, server 229 pass, delivery 211 pass and 4 skipped; of the CLI's tests,
+`hooks`, `pre-push`, `forms`, `install` and `integration` 37 pass. With
+3d9192f1b, the typecheck and `cards-api.test.ts` (31 pass) ran again.
