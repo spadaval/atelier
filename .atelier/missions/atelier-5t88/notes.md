@@ -65,3 +65,14 @@ For whoever switches the agents' skills over. It prints text unless given
 exits 0, and every refusal exits 1. An unknown flag is refused. The default
 origin key is worked out the same way, so an old command run again finds a
 card that was moved over.
+
+## 2026-12-26: a check before the close found two faults, and an item for them
+
+All seven items were approved in their first round, each within ten
+minutes, by one model. The lead therefore had another family's model check
+every criterion and read the riskiest code before closing. It confirmed the
+criteria's named checks and found two faults none of the reviews had: the
+documented restore goes on when moving the old database aside fails, and a
+card write accepts text that SQLite then changes. The mission gets one more
+item for both. For a later mission: one model's quick first-round approvals
+are worth a second read by another family on anything that holds data.
