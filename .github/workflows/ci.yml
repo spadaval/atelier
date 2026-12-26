@@ -40,7 +40,7 @@ jobs:
         run: scripts/ci-jobs.sh "$BASE" HEAD >> "$GITHUB_OUTPUT"
 
   # The TypeScript implementation in ts/: a frozen Bun install, the type
-  # check, its tests, the Desk service's guard controls, the compiled
+  # check, its tests, the compiled
   # executables and `atelier check` on this repository's records, from a
   # fresh checkout; then Pi's extension's tests. Its parity test reads the
   # Rust baseline's recorded answers (ts/parity/README.md).
@@ -67,9 +67,6 @@ jobs:
         working-directory: ts
       - run: bun test
         working-directory: ts
-      # Each guard of the Desk service makes a test fail when removed.
-      - run: bun test/controls.ts
-        working-directory: ts/packages/server
       - run: bun run build
         working-directory: ts
       - run: ts/dist/atelier check --repo . --at HEAD
@@ -113,6 +110,30 @@ jobs:
         working-directory: ts/packages/delivery
       - run: bun test/controls.ts
         working-directory: ts/packages/cli
+
+  # Negative controls for the server (ts/packages/server/test/controls.ts):
+  # each guard of the Desk service makes a test fail when removed. Its own
+  # job since atelier-8miw: inside ts it took about 7 minutes after 10 to 12
+  # of tests, and ts was cancelled at its 20 minute limit with every step
+  # passed.
+  server-controls:
+    needs: changes
+    if: needs.changes.outputs.ts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: ts/.bun-version
+      # The tests make repositories and commits.
+      - run: |
+          git config --global user.name "Atelier CI"
+          git config --global user.email "ci@atelier.invalid"
+      - run: bun install --frozen-lockfile
+        working-directory: ts
+      - run: bun test/controls.ts
+        working-directory: ts/packages/server
 
   # Agent Factory's eval fixtures and harness tests
   # (evals/agent-factory/test.sh) against the atelier built from this
