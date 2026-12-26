@@ -142,6 +142,8 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["one card for one origin_key", "src/cards.ts", "    if (existing) return { card: toCard(existing), created: false }\n", "", [CARDS]],
   ["one environment on a card", "src/cards.ts", "if (projectEnvironment && threadEnvironment && projectEnvironment !== threadEnvironment) throw", "if (false) throw", [CARDS]],
   ["cards ordered by instant", "src/cards.ts", "((r) => stored(r.created_at))", "((r) => r.created_at)", [CARDS]],
+  ["text SQLite would change", "src/cards.ts", "if (!value.isWellFormed()) throw", "if (false) throw", [CARDS_API]],
+  ["a restore stopped by a file it cannot move", "../../../docs/architecture/server.md", ' "$aside"/ || exit 1\n', ' "$aside"/\n', [RESTORE]],
   ["a state the card already has", "src/cards.ts", "    if (card.state === state) return null\n", "", [CARDS]],
   ["a snooze the card already has", "src/cards.ts", "return was === at || card.snoozed_until === to ? null :", "return false ? null :", [CARDS]],
   ["no snooze of a settled card", "src/cards.ts", 'if (card.state === "settled") throw', "if (false) throw", [CARDS]],
