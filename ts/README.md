@@ -19,8 +19,9 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
 
 - `packages/core` (`@atelier/core`): the model. Records and their Markdown
   (`records.ts`, `markdown.ts`), findings and responses (`findings.ts`), Git
-  (`git.ts`), where each record is read from (`repository.ts`), what a thread
-  does next (`actions.ts`), and the orientation every client renders
+  (`git.ts`), where each record is read from (`repository.ts`), whether a
+  directory has a project at all (`presence.ts`), what a thread does next
+  (`actions.ts`), and the orientation every client renders
   (`orientation.ts`). The write side: record editing (`edit.ts`), new IDs
   (`ids.ts`), the compare-and-swap commit (`commit.ts`) and the operations
   (`lifecycle.ts`, with `set` and `drop` in `planning.ts`, amendments of an
@@ -1620,6 +1621,10 @@ A project gets guidance from three places, read in this order:
    `skills/agent-factory/` itself, embedded in the executable, so the
    installed skill and this tool read one source until the cutover.
    `latest` adds its own documents from `packages/workflow/guidance/latest/`.
+   Both serve one `role/implementer`, from
+   `packages/workflow/guidance/default/`: what an implementer weighs in any
+   setting. The steps that need a tracked item are `procedure/implementation`,
+   which is still the skill's `roles/implementer.md`, or `latest`'s.
 2. The project's Markdown, `.atelier/guidance/{roles,procedures,standards}/<name>.md`.
    A file at the address of a bundled document is printed after it; any
    other is a document of its own. Markdown is data and runs nothing.
@@ -1642,7 +1647,8 @@ The base is core's one base (`resolveBase`, see the shared contract): the
 session, the policy, guidance and validators all read it, so a branch that
 rewrites `.atelier/config.toml` to name another base, slug, prefix or forge
 changes nothing about what judges it. A base core cannot resolve or read
-refuses every command, `guide` and `brief` included. When only the
+refuses every command, `guide` and `brief` included. `guide` alone also
+works where there is no project ([below](#guidance-without-a-project)). When only the
 checkout's configuration named the base (`anchored: false`), `guide` and
 `brief` still print the Markdown and say it is not trusted policy, no
 extension loads, and `validate` is refused. `trust` records `atelier.base`
@@ -1679,15 +1685,15 @@ imported from there, so it is one file: `import type` is erased and Node's
 and Bun's built-ins resolve, but a relative or package import does not.
 
 What `latest` serves, from `packages/workflow/guidance/latest/`: the roles
-`implementer`, `reviewer`, `lead`, `planner`, `product-manager` and
-`gardener`; the procedures
+`reviewer`, `lead`, `planner`, `product-manager` and
+`gardener`; the procedures `implementation`,
 `planning` (problem map, competing designs and a solution tree, spikes,
 presenting a fork), `design-first-review` (items and plans), `checkpoint`
 (a fresh architect's assessment), `garden` (an investigation that ends in
 items) and `backlog`; and the standards `plan` and `writing`. A `latest`
 document at a default address replaces the skill's. Only
-`procedure/readiness` stays the skill's. `latest` has its own implementer
-and reviewer because the skill's name the Rust tool's commands, which it
+`procedure/readiness` stays the skill's. `latest` has its own implementation
+procedure and reviewer because the skill's name the Rust tool's commands, which it
 keeps until hosts install this build (atelier-zmho).
 
 The commands point at the guidance that fits the caller (`SEATS` in
@@ -1711,13 +1717,15 @@ Commands:
 
 - `guide [ADDRESS] [--workflow W]`: the documents and where each part comes
   from, or one document with its parts' sources. It says whether the
-  project has an extension and whether this clone runs it.
+  project has an extension and whether this clone runs it, or that there is
+  no project and it prints the bundled documents alone.
 - `brief <ID> [--details] [--workflow W]`: an item's review brief or a
   mission's plan brief, each line under its source. `review` prints it.
 
 `guide` and `brief` with `--json` give `base: { branch, tip, anchored,
 reason? }`: `anchored` is false, with the reason, when only the checkout's
 configuration named the base and its guidance is not trusted policy.
+`guide` gives `base: null` where there is no project.
 - `validate [<ID>] [--verdict V]`: runs the base's validators on the review
   whose verdict counts and the paths the item's unmerged branch changes, and
   exits 0 only when they ran and found nothing. For an approved item that
@@ -1734,6 +1742,40 @@ policy from `readPolicy(git, session.view.base.tip)` and the task from
 the anchored base's tip (`refused: "base"`), an untrusted extension
 (`refused: "untrusted"`) or one that cannot be imported, throws or answers in
 the wrong shape (`refused: "broken"`) never passes.
+
+### Guidance without a project
+
+`atelier guide` and `atelier guide <address>` work in any directory, such as
+one for a throwaway experiment. Outside an Atelier project they print the
+bundled documents of `default`, or of the workflow `--workflow` names, say
+so, and write nothing. Every other command still needs a project.
+
+A project that is there and broken is an error, never the bundled
+documents. Git reports a missing project and a broken one alike, so
+`findProject` (`packages/core/src/presence.ts`) does not read absence from a
+failure. It looks for a trace, and there is no project only when it finds
+none:
+
+- outside Git, `.atelier/config.toml`, `workflow.toml`, `guidance/`,
+  `items/` or `missions/` in the directory or a parent;
+- in a Git checkout, an `atelier.*` setting in the clone's config, or any of
+  those paths in the checkout, at HEAD, or at the tip of any local or
+  remote-tracking branch.
+
+With a trace, `guide` reads the base as every command does, and an error
+also names the trace. So on a branch that deleted `.atelier/`, `guide` reads
+the base the clone or its remote names, and where nothing names one, it
+fails and says which branch has the configuration. Anything it cannot read
+on the way is an error too: a path that does not exist, a damaged `.git`, a
+branch whose commit is missing, or a remote's default branch that is gone.
+
+What it cannot see is a project this clone holds no trace of, such as a
+single-branch clone of a branch that deleted `.atelier/`. A bare repository
+is refused, as by every other command.
+
+`bun test/controls.ts` in `packages/cli` makes `guide` swallow such an error
+and puts a tracker step in the role, among its other guards, and fails
+unless `test/guide.test.ts` notices.
 
 ## Patterns in delivered work
 

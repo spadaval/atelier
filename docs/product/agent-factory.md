@@ -282,6 +282,14 @@ procedure, so a procedure belongs to no role. In the skill,
 `gardener`) and standards (`plan`, `writing`). Using a procedure never needs a
 new tracker status.
 
+A role reads the same whether or not the work is tracked, so an agent on a
+throwaway experiment gets its priorities without steps it cannot follow. The
+steps of a tracked item are a procedure, which the tool names beside the role.
+The implementer is split this way: `role/implementer`, in
+`ts/packages/workflow/guidance/default/`, and `procedure/implementation`, which
+is the skill's `roles/implementer.md` until the skill is retired. The other
+roles still hold both.
+
 ### Each role reads only what it needs
 
 An agent acts on what it reads, so instructions meant for another role are not
