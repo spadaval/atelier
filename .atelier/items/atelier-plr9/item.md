@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-plr9
 title: 'Show a mission''s page in the thread: a one-file snapshot an agent renders with html_render'
-status: draft
+status: dropped
 mission: null
 labels:
 - feature
@@ -43,3 +43,7 @@ Out: any change to T3 Code; an MCP endpoint on `atelier-desk`; acts from a snaps
 ## Context
 
 Every read in the app goes through `fetchInto` in `desk/src/lib/api.ts`. `html_render` takes an absolute file path, of at most 25 MiB, and a height from 80 to 2,000 px; past that height a phone scrolls inside the frame. Its inline HTML is capped at 512,000 characters, less than the app's script, so the file path is the only way. The built app was 493 kB of script and 32 kB of styles on 2026-11-11. It waits on atelier-v958, which rewrites the mission page and reads plans from branches.
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): it snapshots that web app's mission page, and the T3 frontend now draws the mission page beside the thread.
