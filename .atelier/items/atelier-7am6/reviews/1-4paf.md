@@ -31,6 +31,7 @@ What was checked and how:
 
 ## Finding 1: Useful: Empty array expansion in desk/service/install.sh fails under Bash 3.2 with set -u
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3Af754bb37-cda0-455a-90d2-6e350af23493%3Adelegate-task%3A5c34f58c-5c05-4e94-8906-8f2a2d757f0a: Taken into atelier-uhu3's checklist, which rewrites the same lines of the installer.
 
 `desk/service/install.sh` enables `set -euo pipefail` and expands `"${repos[@]}"` and `"${roots[@]}"` on lines 102 and 106. When a caller passes only `--root` (or only `--repo`), the other array is empty. Bash 4.4 and newer (including Linux hosts and CI's `ubuntu-latest`) allow expanding an empty array under `set -u`, but Bash 3.2 (stock `/bin/bash` on macOS) aborts with an unbound variable error. Because `ts/packages/cli/test/service-install.test.ts` runs `install.sh` with an empty `repos` array inside `bun test`, running the `ts/` test suite on macOS without a newer Bash on `PATH` would fail there.
 
