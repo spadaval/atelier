@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ic22
 title: Add a Cmd-K finder to the Desk, so any mission or item is one keystroke and a few letters away
-status: draft
+status: dropped
 mission: null
 labels:
 - feature
@@ -37,3 +37,7 @@ Out: searching record bodies, reviews or transcripts; running commands or acts f
 ## Context
 
 The Desk's product and architecture notes are `docs/product/desk.md` and `docs/architecture/desk.md`. Filed for later: it is a draft with no go-ahead.
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): the finder is for that web app only, and T3 Code has its own.
