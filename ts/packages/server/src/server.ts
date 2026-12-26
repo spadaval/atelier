@@ -11,6 +11,7 @@ import { existsSync, statSync } from "node:fs"
 import { join, normalize, sep } from "node:path"
 import { type ActionAnswer, type ActionBody, type Acting, Malformed, answer as answerItem, answerBranch, parseAction, stop } from "./act.ts"
 import type * as Api from "./api.ts"
+import { type CardsAccess, cards, isCardsPath } from "./cards-api.ts"
 import { type Config, repositories, repository } from "./config.ts"
 import { Fetches, originIdentity, remoteOf } from "./fetch.ts"
 import { checksState, type Forge } from "./forge.ts"
@@ -134,6 +135,8 @@ export class Desk {
   readonly threads: Threads
   /** Plans proposed and merged, as the Desk saw them. */
   readonly news: News
+  /** What the follow-up card routes need, set once the server has opened it. */
+  cards: CardsAccess = { store: null, token: null }
   /** How many responses were built rather than taken from the cache. */
   built = 0
   private readonly cache = new Map<string, Kept>()
@@ -356,6 +359,8 @@ export class Desk {
       if (boundHost !== "127.0.0.1" && boundHost !== "::1") return json(404, { error: "No such route." })
       return this.programs(request, url)
     }
+    // On any other listener a card path goes on to be an unknown route, whatever token it carries.
+    if (isCardsPath(path) && (boundHost === "127.0.0.1" || boundHost === "::1")) return cards(request, url, this.cards)
     if (path === "/api/action" || path === "/api/sessions") return this.acting(request, path)
     const headers: Record<string, string> = {}
     if (request.method === "GET" && this.config.readOrigins.length && integrationRead(url)) {

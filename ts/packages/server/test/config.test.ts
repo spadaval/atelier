@@ -30,6 +30,13 @@ describe("configuration", () => {
     expect(() => parse({ data: 1 })).toThrow("data is not a string")
   })
 
+  test("the cards token is beside the configuration unless the file names another path", () => {
+    expect(parse({}).cardsTokenFile).toBe("/home/me/.config/atelier-server/cards-token")
+    expect(parse({ cards_token_file: "~/keys/cards" }).cardsTokenFile).toBe(join(homedir(), "keys/cards"))
+    expect(parse({ cards_token_file: "../cards" }).cardsTokenFile).toBe("/home/me/.config/cards")
+    expect(() => parse({ cards_token_file: 1 })).toThrow("cards_token_file is not a string")
+  })
+
   test("data inside the user's cache directory is refused, however the path gets there", () => {
     const dir = mkdtempSync(join(tmpdir(), "atelier-config-"))
     const was = process.env.XDG_CACHE_HOME
@@ -98,6 +105,7 @@ session_message = "Plan {mission} in {repo}."
         fetchSeconds: 60,
         state: home(".cache/atelier-desk"),
         data: home(".local/share/atelier-server/data"),
+        cardsTokenFile: join(dir, "cards-token"),
         url: "http://desk.example:3780",
         gh: "/usr/bin/gh",
         listen: [

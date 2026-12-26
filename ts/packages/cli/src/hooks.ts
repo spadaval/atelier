@@ -27,7 +27,7 @@
 // - post-checkout prints nothing and never fails; the Rust tool prints
 //   `status` on a branch switch (dropped: ts/README.md says why).
 import { Effect } from "effect"
-import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readConfig, readForValidation, resolveBase, validate, validateRecord } from "@atelier/core"
+import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, feed, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readConfig, readForValidation, resolveBase, validate, validateRecord } from "@atelier/core"
 import { existsSync, readFileSync } from "node:fs"
 import { HOOKS, hooksDir, landedMerges, runs } from "@atelier/delivery"
 import { join } from "node:path"
@@ -129,7 +129,7 @@ function kept(git: Git, name: HookName, args: readonly string[], input: string |
   return Effect.gen(function* () {
     const path = join(yield* hooksDir(git), `${name}.local`)
     if (!runs(path)) return undefined
-    const spawn = (command: string[]) => Bun.spawn(command, { cwd: git.root, stdin: input === undefined ? "inherit" : new TextEncoder().encode(input), stdout: "inherit", stderr: "inherit" })
+    const spawn = (command: string[]) => Bun.spawn(command, { cwd: git.root, stdin: input === undefined ? "inherit" : "pipe", stdout: "inherit", stderr: "inherit" })
     const code = yield* Effect.tryPromise({
       try: () => {
         let p
@@ -140,9 +140,9 @@ function kept(git: Git, name: HookName, args: readonly string[], input: string |
           if ((e as NodeJS.ErrnoException).code !== "ENOEXEC") throw e
           p = spawn(["/bin/sh", path, ...args])
         }
-        return p.exited
+        return Promise.all([p.exited, feed(p, input)]).then(([code]) => code)
       },
-      catch: (e) => new Error(`it could not start: ${e instanceof Error ? e.message : String(e)}`),
+      catch: (e) => new Error(`it could not be run: ${e instanceof Error ? e.message : String(e)}`),
     })
     return code === 0 ? undefined : `it exited with ${code}`
   })

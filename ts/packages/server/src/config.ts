@@ -35,6 +35,8 @@ export interface Config {
   readonly state: string
   /** The directory of the database and its backups, which nothing may clear. */
   readonly data: string
+  /** The file of the token that opens the follow-up card routes. */
+  readonly cardsTokenFile: string
   readonly url: string | null
   readonly gh: string
   /** `host:port` pairs to listen on. */
@@ -57,7 +59,7 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
 const T3_KEYS = new Set(["command", "url", "session_message"])
 const NOTIFY_KEYS = new Set(["command"])
 
@@ -223,6 +225,7 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     fetchSeconds,
     state: resolve(here, raw.state === undefined ? "~/.cache/atelier-server" : text(raw.state, "state", file)),
     data: dataDirectory(resolve(here, raw.data === undefined ? "~/.local/share/atelier-server/data" : text(raw.data, "data", file)), file),
+    cardsTokenFile: resolve(here, raw.cards_token_file === undefined ? "cards-token" : text(raw.cards_token_file, "cards_token_file", file)),
     url: raw.url === undefined ? null : text(raw.url, "url", file),
     gh: raw.gh === undefined ? "gh" : text(raw.gh, "gh", file),
     listen: raw.listen === undefined ? [{ hostname: "127.0.0.1", port: DEFAULT_PORT }] : strings(raw.listen, "listen", file).map((s) => socket(s, file)),

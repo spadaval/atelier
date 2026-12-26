@@ -14,17 +14,20 @@ and every route stayed the same; its executable, unit and directories were
 renamed. [Moving from atelier-desk](#moving-from-atelier-desk) says how a
 host changes over, and how it goes back.
 
-[The Desk's API](desk.md#routes) gives every route and response. Two names
-in that contract still say `atelier-desk` or Desk, because clients send or
-match them: the header `x-atelier-desk: 1`, which `POST /api/action` and
-`POST /api/sessions` require, and the wording of some errors.
+[The Desk's API](desk.md#routes) gives every route and response but those
+for follow-up cards, which are [below](#the-cards-api). Two names in that
+contract still say `atelier-desk` or Desk, because clients send or match
+them: the header `x-atelier-desk: 1`, which `POST /api/action` and `POST
+/api/sessions` require, and the wording of some errors.
 
 It keeps one thing of its own that must last, [follow-up
 cards](#data), in a SQLite database outside the cache.
 
 It has no sign-in. Anyone who reaches an address it listens on, by a name in
 `hosts`, reads every repository it serves and can act as its `caller`. It
-therefore listens on loopback unless told otherwise.
+therefore listens on loopback unless told otherwise. Only the follow-up
+card routes ask for more: [a token](#the-token-file), and a listener on
+loopback.
 
 ## Running it
 
@@ -73,6 +76,7 @@ url = "http://127.0.0.1:3773/mcp"
 | `fetch_seconds` | `300` | How often each repository's remote is fetched (the forge's remote, else `origin`). `0` fetches nothing |
 | `state` | `~/.cache/atelier-server` | The server's own directory: `news.json`, what it has told of, and `work-next/`, the clones it writes the human's actions in |
 | `data` | `~/.local/share/atelier-server/data` | The directory of [the database and its backups](#data). One inside the user's cache directory (`$XDG_CACHE_HOME`, else `~/.cache`) is refused, since a clean-up would delete it |
+| `cards_token_file` | `cards-token`, beside this file | The file of [the token](#the-token-file) that opens the [card routes](#the-cards-api) |
 | `url` | none | The address the human opens it at, for the links it sends. Without it a link is a path |
 | `gh` | `gh` | The `gh` command, for pull requests on a GitHub forge |
 | `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `<IP address>:<port>` |
@@ -93,8 +97,8 @@ It needs something to serve: at least one of `repos`, `roots`,
 
 A follow-up card is what still needs the human after a conversation is
 finished: a decision, something to look at, or a warning. The server keeps
-cards in the data directory (`data` above). No route or command reads or
-writes them yet.
+cards in the data directory (`data` above), and [the cards
+API](#the-cards-api) reads and writes them.
 
 | Path in `data` | What it is |
 | --- | --- |
@@ -109,8 +113,8 @@ writes them yet.
 - The schema's version is SQLite's `user_version`. At start the server
   brings an older database up to date, after writing a backup of it. It does
   not open one that a newer build wrote.
-- When the database does not open, the server says why in its log and serves
-  everything else as before.
+- When the database does not open, the server says why in its log, the card
+  routes answer 503, and everything else is served as before.
 
 One server uses a data directory at a time. To run a second one, give it a
 configuration with a `data` of its own.
@@ -138,8 +142,8 @@ and exits with status 1.
 To restore, put a backup's name in place of `<backup>`:
 
 ```sh
-systemctl --user stop atelier-server.service
-cd ~/.local/share/atelier-server/data &&
+systemctl --user stop atelier-server.service &&
+  cd ~/.local/share/atelier-server/data &&
   aside=aside-$(date +%s) && mkdir "$aside" &&
   find . -maxdepth 1 -name 'atelier-server.sqlite*' -exec mv {} "$aside"/ \; &&
   cp backups/<backup> atelier-server.sqlite &&
@@ -150,6 +154,107 @@ If a step fails, the service stays stopped. What was written after that
 backup is only in the `aside-` directory, which nothing deletes. Never leave
 the old `-wal` file beside a restored database: SQLite would apply it to the
 wrong one.
+
+## The cards API
+
+T3 Code's sidebar and agents read and write follow-up cards here. The routes
+exist only on a listener at `127.0.0.1` or `::1`: on any other address in
+`listen` they answer 404, as a path that is no route does, whatever the
+request carries. Each request needs [the token](#the-token-file).
+
+```console
+$ printf 'Authorization: Bearer %s' "$(cat ~/.config/atelier-server/cards-token)" |
+    curl -s -H @- http://127.0.0.1:3780/api/v1/cards
+{"cards":[]}
+```
+
+The header goes in by a pipe because a process's arguments can be read by
+the host's other users.
+
+| Route | Body | Answers | What it does |
+| --- | --- | --- | --- |
+| `GET /api/v1/cards` | | `{ cards }` | The open cards, oldest first. `?state=all` adds the settled ones, the latest 200, newest first. `?replied=1` keeps only cards with a reply |
+| `POST /api/v1/cards` | a new card | `{ card, created }` | Makes a card. One whose `origin_key` is stored already is given back as it is, with `created` false |
+| `GET /api/v1/cards/<id>` | | `{ card }` | One card |
+| `POST /api/v1/cards/<id>/state` | `{ state }` | `{ card }` | Settles (`settled`) or reopens (`open`) it |
+| `POST /api/v1/cards/<id>/snooze` | `{ until }` | `{ card }` | Hides an open card until a time with an offset, such as `2026-12-26T09:00:00Z`, or wakes it with null |
+| `POST /api/v1/cards/<id>/reply` | `{ reply_id, text }` | `{ card }` | Records the human's reply. The client makes `reply_id`, a UUID |
+| `POST /api/v1/cards/<id>/delivered` | `{ reply_id, thread_id }` | `{ card }` | Records that the reply reached a thread, and settles the card |
+
+Every write can be sent again, and the repeat changes nothing. A reply that
+was already delivered is answered with 200 when it is sent again; a new one
+to that card is refused until the card is reopened. A card settled by hand
+takes a reply and stays settled.
+
+A new card:
+
+| Key | Value |
+| --- | --- |
+| `kind` | Required: `decide`, `look` or `warning` |
+| `subject` | Required: one line of 1 to 200 characters |
+| `project` | Required: `{ name, root, t3_environment_id, t3_project_id }`, of which only `name` is required, up to 200 characters |
+| `body` | Up to 64,000 characters. Default `""` |
+| `links` | Up to 20 of `{ label, url }`, up to 200 and 4,000 characters. Default `[]` |
+| `thread` | `{ id, t3_environment_id, title }`, of which only `id` is required. Without it the card has no thread |
+| `origin_key` | What makes a repeat of this create the same card |
+| `source` | `agent` or `settle`. Default `agent` |
+| `created_by` | Who made it |
+
+An optional key may be null, and an unknown one is ignored. A card has one T3
+environment, so a `project` and a `thread` that name different ones are
+refused. Ids, roots and the other names of things outside this server are
+text of up to 1,000 characters, as is a thread's title.
+
+A card in an answer has every key, with null for what it lacks. Times are UTC
+to the millisecond, such as `2026-12-26T09:00:00.000Z`.
+
+```
+{ id, origin_key, kind, subject, body, links: [{ label, url }],
+  project: { name, root, t3_environment_id, t3_project_id },
+  thread: { t3_environment_id, id, title } | null,
+  source, state, snoozed_until,
+  reply: { id, text, at, delivered_at, thread_id } | null,
+  created_by, created_at, updated_at, settled_at }
+```
+
+Success is 200. A refusal is `{ "error": { "code", "message" } }`, unlike the
+`{ "error": "<text>" }` of the server's other routes, because the frontend's
+client reads it that way. Nothing was changed.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `bad-json` | The body is not JSON in UTF-8, whatever its `Content-Type`. No body at all is read as `{}` |
+| 400 | `bad-input` | A value is missing or not one the route takes |
+| 401 | `unauthorized` | The token is missing or wrong |
+| 404 | `not-found` | No card has that id |
+| 404 | `no-such-endpoint` | No card route has that method and path |
+| 409 | `card-settled` | A settled card cannot be snoozed |
+| 409 | `already-replied` | The card is settled and its reply was delivered: reopen it to reply again |
+| 409 | `reply-mismatch` | The reply delivered is not the one the card holds |
+| 413 | `too-large` | The body is over 1 MiB |
+| 503 | `token-unavailable` | The token file is not usable |
+| 503 | `store-unavailable` | The database did not open, or failed on this request. The log says why |
+
+Every answer has a `Content-Length` in bytes, because T3 Code's tunnel speaks
+HTTP/1.0 and has no other way to know that an answer is whole. No answer
+carries an `Access-Control-Allow-Origin`, and none answers a preflight, so a
+page of another origin cannot use the token.
+
+### The token file
+
+The server makes `cards_token_file` when it starts and finds none, with mode
+`0600` and 64 hex digits in it, and never changes one that is there. The
+token opens the card routes and nothing else. It is read only from the
+`Authorization: Bearer` header, never from the address or the body, and is in
+no log line or answer. It is needed on loopback too, because T3 Code's tunnel
+arrives there as any local connection does.
+
+To change the token, delete the file and restart the server.
+
+A file that others can read or write, or that holds anything but 64 hex
+digits (a newline at the end included), is not used: the log says which it
+is, the card routes answer 503, and every other route is served as before.
+Delete it and restart. The file is read only at start.
 
 ## Running it as a service
 
@@ -164,6 +269,7 @@ wrong one.
 | `ts/service/t3` | `~/.local/share/atelier-server/t3` | The `[t3] command`: runs the `t3` of the T3 Code version that is running |
 | `ts/service/notify-mail` | `~/.local/share/atelier-server/notify-mail` | A `[notify] command` that mails the human, off until they turn it on |
 | written once by `install.sh` | `~/.config/atelier-server/config.toml` | The configuration |
+| written once by the server | `~/.config/atelier-server/cards-token` | [The token](#the-token-file) of the card routes |
 
 The server keeps its cards in `~/.local/share/atelier-server/data/`
 ([Data](#data)), which the installer never touches. What it can lose is in

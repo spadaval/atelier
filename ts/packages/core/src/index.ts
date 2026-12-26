@@ -2,6 +2,7 @@
 export * from "./markdown.ts"
 export * from "./records.ts"
 export * from "./findings.ts"
+export * from "./feed.ts"
 export * from "./git.ts"
 export * from "./repository.ts"
 export * from "./identity.ts"

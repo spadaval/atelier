@@ -40,7 +40,12 @@ function sync(path: string) {
  */
 export function writeBackup(db: Database, dir: string, at: Date): string {
   // A backup that was killed leaves its partial file. One a day old belongs to no running backup.
-  for (const n of readdirSync(dir)) if (n.startsWith(PARTIAL) && Date.now() - statSync(join(dir, n)).mtimeMs > DAY) rmSync(join(dir, n), { force: true })
+  for (const n of readdirSync(dir)) {
+    if (!n.startsWith(PARTIAL)) continue
+    // A backup running beside this one may have renamed or removed its own since the directory was read.
+    const found = statSync(join(dir, n), { throwIfNoEntry: false })
+    if (found && Date.now() - found.mtimeMs > DAY) rmSync(join(dir, n), { force: true })
+  }
   const partial = join(dir, `${PARTIAL}${crypto.randomUUID()}`)
   // VACUUM INTO accepts an empty file, so the copy is private from its first byte.
   closeSync(openSync(partial, "wx", 0o600))

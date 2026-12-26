@@ -7,6 +7,7 @@
 // `atelier-server backup --config <file>` writes one backup of its database.
 import { VERSION } from "@atelier/core"
 import { backupNow, keepBackingUp } from "./backup.ts"
+import { loadCardsToken } from "./cards-token.ts"
 import { loadConfig } from "./config.ts"
 import { type Forge, GitHubForge, forgeWrites } from "./forge.ts"
 import { Desk, keepFetching, serveDesk } from "./server.ts"
@@ -66,6 +67,13 @@ try {
 } catch (e) {
   console.error(`atelier-server: follow-up cards are unavailable, because the database under ${config.data} does not open: ${message(e)}`)
 }
+let token: Buffer | null = null
+try {
+  token = loadCardsToken(config.cardsTokenFile)
+} catch (e) {
+  console.error(`atelier-server: follow-up cards are unavailable: ${message(e)}`)
+}
+desk.cards = { store, token }
 for (const s of servers) {
   const host = s.hostname?.includes(":") ? `[${s.hostname}]` : s.hostname
   console.error(`atelier-server: built from ${desk.options.builtFrom}, serving on http://${host}:${s.port}`)

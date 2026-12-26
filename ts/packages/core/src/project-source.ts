@@ -1,6 +1,7 @@
 // Shared authorization and bounded local Git reads. No checkout content is executed.
 import { lstat, open, realpath } from "node:fs/promises"
 import { isAbsolute, relative, resolve, sep } from "node:path"
+import { feed } from "./feed.ts"
 
 export const MAX_LINK_BYTES = 1024 * 1024
 export const MAX_PATH_BYTES = 4096
@@ -38,8 +39,10 @@ export async function git(root: string, args: readonly string[], cap = MAX_LINK_
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")))
   const proc = Bun.spawn(["git", "--no-pager", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-C", root, ...args], {
     env: { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1", LC_ALL: "C" },
-    stdin: input === undefined ? "ignore" : new TextEncoder().encode(input), stdout: "pipe", stderr: "ignore",
+    stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "ignore",
   })
+  // Its failure is held as a value: nothing awaits it while the output is read, and an unhandled rejection ends the process.
+  const fed = feed(proc, input).then(() => null, (error: unknown) => ({ error }))
   const timer = setTimeout(() => proc.kill(), 10_000)
   try {
     const chunks: Uint8Array[] = []
@@ -50,6 +53,8 @@ export async function git(root: string, args: readonly string[], cap = MAX_LINK_
       chunks.push(chunk)
     }
     if (await proc.exited !== 0) throw Error("Git read failed")
+    const unfed = await fed
+    if (unfed) throw unfed.error
     const out = new Uint8Array(size)
     let offset = 0
     for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length }
@@ -58,6 +63,7 @@ export async function git(root: string, args: readonly string[], cap = MAX_LINK_
     clearTimeout(timer)
     if (proc.exitCode === null) proc.kill()
     await proc.exited
+    await fed
   }
 }
 export const gitText = async (root: string, args: readonly string[], cap?: number) => decoder.decode(await git(root, args, cap))
