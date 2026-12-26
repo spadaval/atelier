@@ -117,8 +117,11 @@ function object(value: unknown, at: string): Record<string, unknown> {
   return value as Record<string, unknown>
 }
 
+/** Every string of a request that is stored is read here, so what a write answers is what a later read gives. */
 function text(value: unknown, at: string, max: number): string {
   if (typeof value !== "string") throw bad(`${at} must be a string`)
+  // SQLite would store another character in its place, and take two origin_keys that differ only there for one.
+  if (!value.isWellFormed()) throw bad(`${at} holds half of a UTF-16 surrogate pair, which cannot be stored`)
   if (value.length > max) throw bad(`${at} must be at most ${max} characters`)
   return value
 }

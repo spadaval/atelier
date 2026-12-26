@@ -188,6 +188,10 @@ The behaviour is LoR's, which the T3 frontend already depends on.
   and environment ids are references, not UUIDs. An unknown key is ignored,
   as LoR ignores it.
 
+  Every string that a create, a reply or a delivery stores must be
+  well-formed Unicode. One with half of a UTF-16 surrogate pair is
+  `bad-input`, because SQLite would store another character in its place.
+
   A row has one `t3_environment_id`. It is `thread.t3_environment_id` if
   given, else `project.t3_environment_id`, else null. If both are given and
   differ, the create is refused (`bad-input`). On a read, both

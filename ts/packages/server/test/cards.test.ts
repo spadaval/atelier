@@ -121,6 +121,21 @@ describe("create", () => {
     expect(count()).toBe(0)
   })
 
+  test("a string that is not well-formed Unicode is refused wherever a card stores one", () => {
+    // Each half of a surrogate pair by itself: SQLite would store U+FFFD for it, or for one end of it.
+    for (const bad of ["a\ud83d", "\ude00b", "a\ude00\ud83db"]) {
+      const project = (more: object) => ({ ...base, project: { name: "kiln", ...more } })
+      const thread = (more: object) => ({ ...base, thread: { id: "t", ...more } })
+      for (const body of [
+        { ...base, subject: bad }, { ...base, body: bad }, { ...base, links: [{ label: bad, url: "https://a" }] }, { ...base, links: [{ label: "a", url: bad }] },
+        project({ name: bad }), project({ root: bad }), project({ t3_environment_id: bad }), project({ t3_project_id: bad }),
+        thread({ id: bad }), thread({ t3_environment_id: bad }), thread({ title: bad }), { ...base, origin_key: bad }, { ...base, created_by: bad },
+      ])
+        expect([body, refused(() => createCard(store, body))]).toEqual([body, "bad-input"])
+      expect(count()).toBe(0)
+    }
+  })
+
   test("a card has one environment: its thread's, else its project's, and two that differ are refused", () => {
     const made = (project: string | null, thread: string | null) => add({ project: { name: "kiln", t3_environment_id: project }, thread: { id: "t", t3_environment_id: thread } })
     for (const [project, thread, both] of [["e", null, "e"], [null, "e", "e"], ["e", " e ", "e"], [null, null, null]] as const) {

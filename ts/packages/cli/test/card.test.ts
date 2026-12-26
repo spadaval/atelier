@@ -428,6 +428,14 @@ describe("the server and its token", () => {
     expect(await failure(["add", "--project", "kiln", "--kind", "query", "--subject", "Read"])).toBe("atelier-server refused: kind must be one of decide, look, warning (bad-input)")
   })
 
+  test("a refusal of text the server cannot store", async () => {
+    // Run in this process: Bun ends one whose arguments are not UTF-8 before its code runs, and no argument in UTF-8 holds half a surrogate pair.
+    const args = ["card", "add", "--project", "kiln", "--thread", THREAD, "--kind", "look", "--subject", "Read", "--body", "a\ud800"]
+    const r = await Effect.runPromise(Effect.result(run(args, { ATELIER_SERVER_URL: url, ATELIER_CARDS_TOKEN_FILE: tokenFile })))
+    expect(r._tag === "Failure" && (r.failure as Error).message).toBe("atelier-server refused: body holds half of a UTF-16 surrogate pair, which cannot be stored (bad-input)")
+    expect((await answer(["list", "--all"])).cards).toEqual([])
+  })
+
   test("a server that does not answer, or is not this one", async () => {
     const gone = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() })
     const free = `http://127.0.0.1:${gone.port}`
