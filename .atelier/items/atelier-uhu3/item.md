@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-uhu3
 title: "Rename atelier-desk to atelier-server: executable, unit, configuration and data directories, build, install and release"
-status: open
+status: building
 mission: atelier-5t88
 labels: []
 priority: high
 blocked_by:
 - atelier-926l
 - atelier-7am6
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A6f990792-cfa9-4e5e-a611-c7c7e916397d%3Adelegate-task%3Ac5bce048-3575-4180-9b4b-f1494a9c3ec1
 ready: null
 trivial: null
 caused_by: null
