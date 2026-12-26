@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-pv58
 title: Move astromech's ATELIER_REV pin before astromech files its next item
-status: open
+status: done
 mission: null
 labels: []
 priority: high
@@ -48,3 +48,7 @@ Facts for whoever decides this; nothing here is decided. astromech's workflow in
 ## No longer waits on a person (2026-12-24, atelier-6bt0)
 
 Any agent may do this in an astromech checkout. Moving a CI pin is a commit a revert undoes.
+
+## Report
+
+Done in astromech by 5beb369c and 41d929eb (2026-12-25). ATELIER_REV there is c035faa61, the 0.13.0 Bun build, which holds 3066eb0ba and is on Atelier's master. The 'atelier check' job passed on main at 479f3a7cb (2026-12-26), whose records include open items written with '## Ready for review' (astromech-49n8, 4y4n, fui4). That evidence is a push run and not a pull request run: astromech has opened no pull request since the pin moved, and the workflow runs the same job for both.

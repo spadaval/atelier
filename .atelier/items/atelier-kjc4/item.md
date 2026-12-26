@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kjc4
 title: t3-extension's test-extension.mjs fails intermittently in CI
-status: draft
+status: dropped
 mission: null
 labels:
 - bug
@@ -36,3 +36,7 @@ again. It waits until Sumeet reopens `t3-extension/`, which he froze on
 ## Scope
 
 In: `t3-extension/` tests and the code they find at fault.
+
+## Report
+
+Dropped: The need is gone. 0b0651a21 (atelier-ddsy) deleted t3-extension/ on 2026-12-17; T3 Code's Atelier interface now lives in the spadaval/t3code fork. test-extension.mjs, run-tests.mjs and their CI job went with it, so this timeout can no longer fail a merge.

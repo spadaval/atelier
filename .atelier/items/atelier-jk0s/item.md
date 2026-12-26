@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-jk0s
 title: Allocate an ID that no item added on another unmerged branch already has
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -34,3 +34,7 @@ reading, by atelier-u6oy's implementer.
 ## Scope
 
 `Repo::new_id` and that paragraph of `docs/design.md`.
+
+## Report
+
+Already true in the Bun tool. takenIds in ts/packages/core/src/ids.ts takes every ID the view holds, unmerged local and fetched branches included, and the test 'a new ID is never one an unmerged branch adds, local or fetched (atelier-jk0s)' in ts/packages/core/test/lifecycle.test.ts holds it. Both came with 9ca78a515. docs/design.md says the same.

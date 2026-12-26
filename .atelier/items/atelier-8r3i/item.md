@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-8r3i
 title: Let the extension's updater find its release past the first 100 releases
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -27,3 +27,7 @@ Keep a device able to find a newer extension release however many `atelier` rele
 ## Scope
 
 In: `t3-extension/`.
+
+## Report
+
+Dropped: The need is gone. 0b0651a21 (atelier-ddsy) deleted t3-extension/ on 2026-12-17; T3 Code's Atelier interface now lives in the spadaval/t3code fork, which has no t3-custom updater and no t3-extension-v* releases.

@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-u914
 title: 't3-instance start times out on today''s T3 Nightly: it waits for a ''Worked for'' marker the timeline no longer shows, and its default free model is gone'
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -33,3 +33,7 @@ A start that cannot tell a finished turn wastes three minutes each time and bloc
 ## Scope
 
 `t3-extension/t3-instance.mjs` and its README section only.
+
+## Report
+
+Dropped: The need is gone. 0b0651a21 (atelier-ddsy) deleted t3-extension/ on 2026-12-17; T3 Code's Atelier interface now lives in the spadaval/t3code fork. t3-instance.mjs and test-contract.mjs, this item's whole Scope, went with it.
