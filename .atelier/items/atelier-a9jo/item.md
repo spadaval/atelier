@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-a9jo
 title: The cutover's agent template still bans every remote branch deletion
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: low
@@ -32,3 +32,7 @@ its agents the tool breaks its own rule.
 ## Scope
 
 In: `scripts/cutover/agents/atelier.md` and the kit's tests if they compare it.
+
+## Report
+
+Dropped: Another item covers it: atelier-1sqp rewrites the same file, scripts/cutover/agents/atelier.md, to say what AGENTS.md says about branches, and its first checklist line now names this rule on remote branch deletion.
