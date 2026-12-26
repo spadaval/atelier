@@ -28,10 +28,11 @@ the old code.
 
 `evals/agent-factory/test.sh` sets up and grades every case against a
 binary built from this tree, with no agent and no model: by default the Bun
-build, `ts/dist/atelier`. CI's `evals` job builds it with Bun and runs the
-script when `evals/` or the CI workflow changes; a change under `ts/` alone
-does not run it. `test.sh <binary> <scenario>...` runs only those scenarios'
-fixtures.
+build, `ts/dist/atelier`. CI's four `evals` jobs build it with Bun and
+each run a quarter of the script (`--part <k>/<n>`) when `evals/`, `ts/`, the
+CI workflow or `scripts/ci-jobs.sh` changes. Every scenario directory falls
+into one part, so a new one needs no edit to the workflow. `test.sh <binary>
+<scenario>...` runs only those scenarios' fixtures.
 
 The results below were all made with the Rust `atelier`. Moving the fixtures
 to the Bun build (atelier-gfm4) retired no case; each still grades the rule
