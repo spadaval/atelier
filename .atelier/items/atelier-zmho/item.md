@@ -18,23 +18,19 @@ created_at: 2026-12-12T14:34:37.130200414Z
 
 ## Goal
 
-Agents on hosts that run the Bun tool read guidance that matches its commands. The skill is linked into every project from this repository, so it changes only once hosts run the Bun tool; until then it must keep matching the installed 0.10.0 tool.
+Give existing users of the linked skill a working route to the installed
+Bun CLI while the portable guides are built. Keep the transition reversible.
 
-## Done when
+## Ready for review
 
-- [ ] `skills/agent-factory` is a small discovery skill that names the Bun commands and sends the agent to the role, procedure and standard texts the tool prints, with no command the Bun tool refuses.
-- [ ] The workflow sections of `AGENTS.md` describe the Bun commands.
-- [ ] A test fails when the skill or `AGENTS.md` names a command the built `atelier` refuses.
+- [ ] Existing invocations find the selected workflow and project guidance through the installed tool. Tracking instructions are confined to configured repositories. Until the installed CLI can read guides elsewhere, a scratch task still proceeds without tracker steps.
+- [ ] Check the actual commands in the entry point, default guidance and this repository's AGENTS.md against the supported Bun tool. Cover planning, item submission, review and disagreement. A regression case catches a refused form such as submitting a mission as an item.
+- [ ] Resolve the obsolete `atelier-next` entry point. Keep fresh-thread launch advice and the reviewer's scales reachable. Preserve the files the build imports until their consumers move.
 
 ## Scope
 
-`skills/`, `AGENTS.md` and the workflow guidance in `ts/packages/workflow`. Start only after the hosts have installed the Bun tool (atelier-en75 or its successor).
-
-## No longer blocked (2026-12-26)
-
-The home host, whose installed tool goes with the linked skill, runs the Bun
-0.13.0 since 2026-12-24, and astromech's CI builds 0.13.0. The work host has
-not been through the cutover: it keeps its older tool, skill and records
-until atelier-7w9s converts it, so it does not hold this back. atelier-pm0z
-changes the checklist's name in the same skill, so whoever starts either
-should look at the other first.
+This is the small discovery bridge from the original item. Keep it usable
+on the current home installation, including the default workflow baked into
+that binary. Verify in an isolated copy before switching any shared link.
+The last item retires discovery by skill. The older work installation
+remains on its own version.

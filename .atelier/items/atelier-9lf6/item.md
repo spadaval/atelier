@@ -20,6 +20,23 @@ created_at: 2026-12-26T19:25:04.125Z
 
 ## Goal
 
+Make common engineering judgment and the five role perspectives available
+independently. A tracked agent can find the next procedure without reading
+other roles. A scratch agent can use the same perspective on its own.
+
 ## Ready for review
 
+After the comparisons, the lead names the shortest supported delivery for
+each role. Exercise planner, lead, implementer, reviewer and gardener on
+both workflows, including a task with no record yet. Retain latest product
+stewardship and the distinct gardening scopes. Show how a shared platform
+fault reaches a lead, a disputed fact reaches a fresh reviewer and a scope
+decision stays with the outcome owner. Record what remains on demand.
+
 ## Scope
+
+Move bundled sources off the installed skill tree. Update guidance,
+pointers, related documentation and their consumers together, including
+compiled tests, component watches, CI selection and current eval fixtures.
+Keep the old installation usable until atelier-z3ka. Preserve prior
+review scales and independent review even if new prose is withheld.
