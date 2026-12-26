@@ -44,6 +44,7 @@ mission before its close reads the result. In order:
 - [ ] The evidence directory exists under `~/.cache/graia-evidence/`, mode
   `0700`, holding `private-notes.json`, `library-projects.json`, every
   configuration file this item changes or removes, and the old unit file.
+  The bundles of the line below join them before anything is deleted.
 - [ ] The build installed before the mission and the final build ran side
   by side on two spare loopback ports, each from a throwaway copy of the
   configuration with scratch `state`, `data` and token paths and fetching
@@ -60,8 +61,12 @@ mission before its close reads the result. In order:
   server when framed as the tunnel frames it, and a card route answers 200
   with the token and 401 without.
 - [ ] The card export after the install equals the one saved before it.
-- [ ] Each clone in the old state directory was checked for a commit that
-  is on no remote branch, and the result says what was found.
+- [ ] Every Git repository under the old and the new state directory was
+  found, wherever it sits, and checked for commits reachable from a ref,
+  `HEAD` or a reflog that no branch of its remote holds. Each one that held
+  any is saved as a bundle in the evidence directory, `git bundle verify`
+  passes on it, and a scratch clone of the bundle shows every such commit.
+  The result lists each repository and what was found.
 - [ ] Only then: the old unit file, the `atelier-desk` executable on
   `PATH`, `~/.config/atelier-desk/`, `~/.local/share/atelier-desk/`,
   `~/.cache/atelier-desk/` and the installed web app under

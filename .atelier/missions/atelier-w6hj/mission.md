@@ -77,7 +77,8 @@ test.
   branch. `atelier show atelier-w6hj` and the items' first commits show it.
 - **frontend-requests:** one test in the server package sends every request
   in "What the frontend calls", framed as T3 Code's tunnel frames it, and
-  holds each one's status, `Content-Length` and body. It merges before any
+  holds each one's status, `Content-Length` and body. Each answers 200, the
+  thread read from a stand-in for T3 Code included. It merges before any
   deletion and passes on every later item. Across the mission its assertions
   change only to drop the three fields, and each item's Report says which
   assertions it changed.
@@ -129,7 +130,8 @@ test.
   export holds the same rows as before the install; no `atelier-desk` unit,
   executable or directory remains; `private-notes.json` and
   `library-projects.json` are gone, and their copies sit in the dated
-  directory under `~/.cache/graia-evidence/`. The Result records each, with
+  directory under `~/.cache/graia-evidence/`, beside a verified bundle of
+  every old clone that held a commit its remote does not. The Result records each, with
   no host name, address or home path.
 - **ci:** every item's pull request passes CI, and `master` passes it after
   the last merge.
@@ -175,8 +177,8 @@ Delivery:
    their readers in core and their configuration.
 5. `atelier-wyy7` (high): refuse a `listen` address that is not loopback,
    and take `--listen` out of the installer.
-6. `atelier-kvsh` (high): the documents, the server's messages and the open
-   items, read against the tree as it then is.
+6. `atelier-kvsh` (high): the documents, the server's log lines and
+   refusals and the open items, read against the tree as it then is.
 7. `atelier-lb8m` (high): the first host. The lead does this one itself,
    after everything else has merged, and closes it with its result.
 
@@ -191,15 +193,16 @@ Out of scope:
 - `/api/programs`, the cards API, the store and its backups.
 - The read routes no client calls: `/api/motion`, `/api/proposed`,
   `/api/disputed`, `/api/threads` and `/api/checks`. The direction named
-  what to delete and did not name these. atelier-l358, outside this mission,
-  asks whether they should go.
+  what to delete and did not name these. atelier-l358, outside this mission
+  and blocked by its last item, asks whether they should go.
 - The seven open items atelier-5t88 kept (`atelier-3zh2`, `atelier-h7e9`,
   `atelier-vv54`, `atelier-lmwb`, `atelier-b0lx`, `atelier-jz8q`,
   `atelier-5l1y`). No deletion here makes one of them moot
   (`decisions.md`, "The seven kept items"); item 6 only corrects the paths
   and checks they name.
 - Server state with no reader, and any new table, key or route.
-- Renaming code that says `Desk` (the class, `serveDesk`, test file names).
+- Renaming code that says `Desk` (the class, `serveDesk`, test file names),
+  and rewording any text inside an HTTP answer.
 - The T3 frontend, Life on Rails, and the skills and documents of other
   repositories.
 - Any host but the first, and anything on the first host this plan does not
@@ -223,6 +226,12 @@ do not wait for him a second time. Before deleting, the item copies the two
 files and each configuration file it changes or removes to a dated
 directory under `~/.cache/graia-evidence/`, readable by its owner only, and
 it deletes nothing until the final build answers the frontend's requests.
+
+The old state directory is not covered by that direction as it stands: a
+clone there can hold a stop or an answer whose push failed, in a commit
+that exists nowhere else. The item deletes such a clone only after a bundle
+of it is in the evidence directory and a scratch clone of the bundle shows
+the commits (`architecture.md`, "The first host").
 
 The limits below are stricter than normal development:
 

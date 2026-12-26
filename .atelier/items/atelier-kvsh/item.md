@@ -19,9 +19,9 @@ created_at: 2026-12-26T14:22:46.209Z
 
 ## Goal
 
-Read the documents, the server's messages and the open items against the
-tree as it is once the deletions have landed, and make them say what
-exists. Earlier items each removed the sections about what they deleted;
+Read the documents, the server's log lines and refusals and the open items
+against the tree as it is once the deletions have landed, and make them say
+what exists. Earlier items each removed the sections about what they deleted;
 this one is the pass over the whole, and it gives the reference for the
 routes that stay a home that is not named after the web app.
 
@@ -46,10 +46,11 @@ The lead may sharpen these once atelier-wyy7 has landed.
 - [ ] `docs/upgrade.md` gives, in one place, what a host that upgrades from
   an earlier build must do: the keys to delete, the listener, the notify
   argument, and that the web app's installed files can be removed.
-- [ ] A message a person reads from the server (an error body, a log line,
-  a refusal from the loader) says `atelier-server` or "the server", not
-  "the Desk". Names in code stay. atelier-kt87's test changes only where an
-  error body's wording does, and the Report quotes each change.
+- [ ] A log line and a refusal from the configuration loader say
+  `atelier-server` or "the server", not "the Desk". No text inside an HTTP
+  answer changes, in an error body or in a field of a 200 answer
+  (`decisions.md`, "Words that say Desk"), and names in code stay.
+  atelier-kt87's test passes with no assertion changed.
 - [ ] The seven open items atelier-5t88 kept (`atelier-3zh2`,
   `atelier-h7e9`, `atelier-vv54`, `atelier-lmwb`, `atelier-b0lx`,
   `atelier-jz8q`, `atelier-5l1y`) and atelier-7x4a name no deleted file and
@@ -66,8 +67,9 @@ The lead may sharpen these once atelier-wyy7 has landed.
 
 ## Scope
 
-In: the documents, the text of messages in `ts/packages/server/src/`, open
-items' records, and `ts/atelier-component.toml`'s description and guidance.
+In: the documents, the text of log lines and of the loader's refusals in
+`ts/packages/server/src/`, open items' records, and
+`ts/atelier-component.toml`'s description and guidance.
 
 Not in: finished records under `.atelier/`, the scorecard baseline, the
 cutover kit's account of the hosts it was written for, Git history, and

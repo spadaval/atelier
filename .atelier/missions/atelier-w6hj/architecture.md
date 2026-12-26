@@ -30,8 +30,10 @@ calls" up to date, and says in `notes.md` what changed.
   read routes in `route()`.
 - `GET /api/embed` answers the `embed_origins` list. Only the web app's
   `/embed` page reads it.
-- `act.ts` (353 lines) commits a stop or an answer in a clone under
-  `<state>/clones` and pushes it through `forgeWrites`. `sessions.ts` starts
+- `act.ts` (353 lines) commits a stop or an answer in a clone at
+  `<state>/work-next/<repo>` and pushes it through `forgeWrites`. When the
+  push fails the commit stays in that clone and nowhere else. The retired
+  Rust service kept its clones under `<state>/work/`. `sessions.ts` starts
   a T3 Code thread with a token that may operate, issued for that one call.
   Every other use of T3 Code is with a token that only reads.
 - A mission's page carries `can_stop` and an item's page `can_answer`. Both
@@ -103,7 +105,13 @@ The frontend sends nothing to `/embed`, `/api/embed`, `/api/action`,
 no request to a path outside `/api/`.
 
 atelier-kt87's test sends requests 1 to 17 against a fixture, framed as the
-tunnel frames them, and holds status, `Content-Length` and body. It also
+tunnel frames them, and holds status, `Content-Length` and body. Every one
+of the seventeen answers 200 there. The fixture configures T3 Code through
+the stand-in in `ts/packages/server/test/t3-stand-in.ts`, with a thread
+whose identity the records name, so that request 14 answers with that
+thread's full read and the mission and item pages carry its joins. Without
+it the baseline would hold a 404 and empty joins, and would not notice the
+thread read breaking when the session code goes. It also
 holds which of them answer a direct read from a configured origin with
 `access-control-allow-origin`, as `integrationRead` decides today. It does
 not repeat the cards tests, which already send the tunnel's framing.
@@ -129,7 +137,7 @@ not repeat the cards tests, which already send the tunnel's framing.
 
 Assumptions, each checked by the item named:
 
-- Nothing but `act.ts` uses `forgeWrites` or `<state>/clones`.
+- Nothing but `act.ts` uses `forgeWrites` or `<state>/work-next`.
   (`atelier-ey7h`)
 - Nothing but `sessions.ts` uses the operating scope, `Client.launch` or
   `Threads.projects`. (`atelier-ey7h`)
@@ -233,14 +241,26 @@ What atelier-lb8m leaves, with `~` for the home directory:
 
 - The evidence directory is `~/.cache/graia-evidence/<date>-atelier-server/`,
   mode `0700`. It holds the two JSON files, every configuration file the
-  item changes or removes, the old unit file, and a list of what was
-  deleted with each file's size and checksum.
-- The old state directory holds the clones `act.ts` committed in. Before
-  deleting them the item looks in each for a commit that is on no remote
-  branch, and the Result says what it found.
-- Order: take a card backup and an export; save the evidence; run the
-  side-by-side comparison; edit the configuration and install; check the
-  live server; only then remove the old install and the two files.
+  item changes or removes, the old unit file, a bundle of every clone that
+  held a commit its remote does not, and a list of what was deleted with
+  each file's size and checksum.
+- The old state directories may hold the only copy of a person's answer or
+  stop: `act.ts` commits before it pushes and leaves the commit in its clone
+  when the push fails. So before anything under a state directory is
+  deleted, the item finds every Git repository under the old and the new
+  state directory, wherever it sits (`work-next/`, the Rust service's
+  `work/`, and any other), and in each lists the commits reachable from any
+  ref, from `HEAD` or from a reflog that no branch of its remote holds.
+- A repository with no such commit is deleted with the rest. One that has
+  any is first saved as a Git bundle in the evidence directory, with a tag
+  on each commit only a reflog held. The bundle counts as saved once `git
+  bundle verify` passes and a scratch clone made from it shows every listed
+  commit. Only then is the source deleted. The Result lists each repository,
+  what was found, and where its bundle is.
+- Order: take a card backup and an export; save the evidence, the bundles
+  included; run the side-by-side comparison; edit the configuration and
+  install; check the live server; only then remove the old install and the
+  two files.
 - Going back after this item: install the earlier build from its commit and
   copy the saved configuration back. `atelier-desk.service` cannot be
   brought back from what the host holds.

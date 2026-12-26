@@ -158,7 +158,9 @@ app is gone no client does.
 
 Deleting them here was turned down. The direction lists what to delete and
 these are not on it, and an open item, atelier-lmwb, is about the read
-behind one of them. atelier-l358 asks the question outside this mission.
+behind one of them. atelier-l358 asks the question outside this mission. It
+is blocked by atelier-lb8m, so that it cannot delete a route the web app
+still calls while this mission waits behind its gate.
 
 ## The seven kept items
 
@@ -179,14 +181,21 @@ atelier-kvsh corrects the paths and checks they name. It changes no Goal.
 
 ## Words that say Desk
 
-Messages a person reads (an error body, a log line, a refusal from the
-loader) and the documents say `atelier-server` or "the server". Names in
-code (`Desk`, `serveDesk`, `desk.test.ts`) stay.
+The documents, the log lines and the loader's refusals say `atelier-server`
+or "the server". Text inside an HTTP answer stays exactly as it is, whether
+in an error body or in a field of a 200 answer, and so do names in code
+(`Desk`, `serveDesk`, `desk.test.ts`).
 
-atelier-5t88 left the words in responses for this step, because a client
-might have matched on them. The frontend shows an error's text and matches
-on none of it. Renaming the class and the files was turned down: it would
-touch most of the package for no change anyone can observe.
+atelier-5t88 left the words in responses for this step. Rewording them here
+was turned down. The promise this mission makes about the answers the
+frontend reads is that three fields go and nothing else changes, and one of
+those words sits in a field of an ordinary 200 answer: `t3.error` says "the
+Desk's configuration has no [t3] table" when T3 Code is not configured. A
+second list of permitted changes would weaken the one check every deletion
+is judged against, to change words no person is confused by. A log line or
+a loader's refusal is in no answer, so those are reworded. Renaming the
+class and the files was turned down: it would touch most of the package for
+no change anyone can observe.
 
 ## The version stays 0.13.0, and no tag is pushed
 

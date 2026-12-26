@@ -34,6 +34,14 @@ the list as it stands when this item starts.
   port the system assigns, over a fixture that holds at least one mission
   with items, one item with a review, one piece of news and one program
   source, and sends requests 1 to 17 of the list.
+- [ ] The server is configured with T3 Code through the existing stand-in,
+  `test/t3-stand-in.ts`, which serves a thread whose identity the fixture's
+  records name as a holder. No live T3 Code is used.
+- [ ] All seventeen answer 200. Request 14 answers with that thread's full
+  read, not empty; the mission page and the item page carry the thread in
+  their joins; and `t3` in each answer that has it says T3 Code was
+  reached. A refusal or a missing record is a case of its own, never one of
+  the seventeen.
 - [ ] Each is sent as T3 Code's tunnel sends it: a raw `GET <path>
   HTTP/1.0` with `Host: 127.0.0.1:<port>`, `Accept: application/json` and
   `Connection: close`. The test reads the bytes that come back and holds
