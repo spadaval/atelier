@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-bp3s
-title: Add a suite merge check to demiurge, cosplay-studio and life-on-rails
+title: Add a suite merge check to cosplay-studio and life-on-rails
 status: draft
 mission: null
 labels: []
