@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-eqzk
 title: Stop test-extension.mjs leaving its temp folder behind in /tmp
-status: draft
+status: dropped
 mission: null
 labels: []
 priority: low
@@ -32,3 +32,7 @@ for an implementer of atelier-9f7b.
 
 In: the test scripts under `t3-extension/`. Out: review clones other tools
 leave in `/tmp`.
+
+## Report
+
+Dropped: The need is gone. 0b0651a21 (atelier-ddsy) deleted t3-extension/ on 2026-12-17; T3 Code's Atelier interface now lives in the spadaval/t3code fork. test-extension.mjs and the other test scripts that left temp folders went with it.
