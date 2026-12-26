@@ -1,0 +1,228 @@
+# atelier-server
+
+`atelier-server` is the HTTP service that reads Atelier records for programs
+that draw them. For each repository it is told to serve, it answers with
+missions, items, reviews and what is in motion, read from commits through
+the tracker's own core (`@atelier/core`), and joins them to T3 Code's
+threads. Its main client is the Atelier frontend in the T3 Code fork. It
+also serves the Desk's web app from [`desk/`](../../desk/README.md) while
+that exists. Its source is `ts/packages/server`; its unit, installer and
+helpers are in `ts/service/`.
+
+Until 0.13.0 it was named `atelier-desk`. Its port, its configuration keys
+and every route stayed the same; its executable, unit and directories were
+renamed. [Moving from atelier-desk](#moving-from-atelier-desk) says how a
+host changes over, and how it goes back.
+
+[The Desk's API](desk.md#routes) gives every route and response. Two names
+in that contract still say `atelier-desk` or Desk, because clients send or
+match them: the header `x-atelier-desk: 1`, which `POST /api/action` and
+`POST /api/sessions` require, and the wording of some errors.
+
+It has no sign-in. Anyone who reaches an address it listens on, by a name in
+`hosts`, reads every repository it serves and can act as its `caller`. It
+therefore listens on loopback unless told otherwise.
+
+## Running it
+
+It takes one argument, the configuration file:
+
+```console
+$ cd ts && bun install --frozen-lockfile && bun scripts/build.ts atelier-server
+$ dist/atelier-server --config ~/.config/atelier-server/config.toml
+atelier-server: built from <commit>, serving on http://127.0.0.1:3780
+```
+
+It prints that line for each address and serves until SIGINT or SIGTERM,
+then revokes its T3 Code session and exits with success. The commit is the
+checkout's `HEAD` when it was built, which `GET /api/repos` gives too as
+`built_from`; changes not committed are not marked. `atelier-server
+--version` prints `atelier-server <version>`. `bun
+packages/server/src/main.ts --config <file>`, from `ts/`, runs it from
+source.
+
+## Configuration
+
+The file is TOML. An unknown key is refused, so a typo is never ignored. A
+path may start with `~/`, and a relative one is read from the
+configuration file's directory; that holds for `t3.command` too, while a
+`notify.command` program is resolved only when it starts with `~/`. A
+change takes effect at the next restart.
+
+```toml
+caller = "ada"
+repos = ["~/projects/atelier", "<repository>"]
+listen = ["127.0.0.1:3780", "192.0.2.10:3780"]
+hosts = ["localhost", "127.0.0.1", "192.0.2.10", "<tailnet-host>"]
+
+[t3]
+command = "~/.local/share/atelier-server/t3"
+url = "http://127.0.0.1:3773/mcp"
+```
+
+| Key | Default | What it is |
+| --- | --- | --- |
+| `caller` | required | The name the human acts under; every view is computed for it |
+| `repos` | `[]` | Repositories served, each under its directory name. Of two with the same name the first is served, and the second is listed with an error, as is one that does not read |
+| `roots` | `[]` | Directories: each direct child that is a Git checkout whose `HEAD` holds `.atelier/config.toml` is served too, and any other child is skipped |
+| `program_repos` | none | `[[program_repos]]` tables with `path` and an optional `branch`, for the [local program reads](desk.md#local-program-reads) |
+| `fetch_seconds` | `300` | How often each repository's remote is fetched (the forge's remote, else `origin`). `0` fetches nothing |
+| `state` | `~/.cache/atelier-server` | The server's own directory: `news.json`, what it has told of, and `work-next/`, the clones it writes the human's actions in |
+| `url` | none | The address the human opens it at, for the links it sends. Without it a link is a path |
+| `gh` | `gh` | The `gh` command, for pull requests on a GitHub forge |
+| `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `<IP address>:<port>` |
+| `hosts` | `["localhost", "127.0.0.1", "[::1]"]` | The names a request's `Host` header may give, without the port. Any other is refused with 403 |
+| `app` | none | The built web app's directory, served for every path outside `/api`. Without it only the API is served |
+| `embed_origins` | `[]` | Origins of the pages that may frame the Desk ([The host contract](desk.md#the-host-contract)) |
+| `read_origins` | `[]` | Origins that may read the API from a page ([Cross-origin reads](desk.md#cross-origin-reads)) |
+| `library_sources`, `library_origins` | none | [Local Library reads](desk.md#local-library-reads) |
+| `private_notes_file` | none | An absolute path: the grants of [`POST /api/private-notes`](private-notes.md) |
+| `[t3]` `command`, `url` | none | How to reach T3 Code: the `t3` program that matches the running T3 Code, and its MCP server's address. Without the table every response reports its threads as unavailable |
+| `[t3]` `session_message` | see [`POST /api/sessions`](desk.md#post-apisessions) | The first message of a planning session's thread, with `{mission}` and `{repo}` filled in |
+| `[notify]` `command` | none | A program and its first arguments, run when a plan is proposed or merges with a title, a line of text and a link added ([Being told](desk.md#being-told)) |
+
+It needs something to serve: at least one of `repos`, `roots`,
+`program_repos`, `library_sources` and `private_notes_file`.
+
+## Running it as a service
+
+`ts/service/install.sh` installs it as the systemd user service
+`atelier-server`:
+
+| Source | Installed as | What it is |
+| --- | --- | --- |
+| `ts/service/atelier-server.service` | `~/.config/systemd/user/atelier-server.service` | The unit |
+| `ts/dist/atelier-server`, built | `~/.local/share/atelier-server/atelier-server` | The server |
+| `desk/dist`, built | `~/.local/share/atelier-server/app/` | The web app, while `desk/` exists |
+| `ts/service/t3` | `~/.local/share/atelier-server/t3` | The `[t3] command`: runs the `t3` of the T3 Code version that is running |
+| `ts/service/notify-mail` | `~/.local/share/atelier-server/notify-mail` | A `[notify] command` that mails the human, off until they turn it on |
+| written once by `install.sh` | `~/.config/atelier-server/config.toml` | The configuration |
+
+The server keeps its state in `~/.cache/atelier-server/`, and its temporary
+files in `tmp/` there.
+
+### Install
+
+From a clean checkout of the branch to install:
+
+```console
+$ ts/service/install.sh --caller ada --repo ~/projects/atelier --root <directory>
+```
+
+It builds the server and the web app, copies them and the helpers into
+place, writes the configuration, enables the unit and restarts it, and fails
+unless the server answers on loopback with the commit it was built from. It
+refuses a checkout with uncommitted changes, since that commit would not
+mark them.
+
+- `--repo <dir>` adds a repository to `repos` and `--root <dir>` a directory
+  to `roots`; both can be repeated. Without a configuration, `install.sh`
+  needs `--caller` and at least one of them, and stops before it changes
+  anything when they are missing.
+- A new configuration listens on `127.0.0.1:3780` only. `--listen
+  <address>`, repeatable, adds an IP address, such as the host's own on a
+  tailnet, to `listen` and `hosts`; the port is 3780 unless it names one.
+  To open the server by a name, such as `<tailnet-host>`, add the name to
+  `hosts` in the file.
+- `--no-build` installs what `ts/dist/` and `desk/dist/` already hold,
+  whatever state the checkout is in. It checks that the running server
+  answers with a commit the installed executable holds.
+- Without `desk/`, or with `--no-build` and no built app, it installs the
+  server alone.
+
+### Update
+
+Run it again from a clean checkout of `master`, with no argument:
+
+```console
+$ ts/service/install.sh
+```
+
+It never edits an existing configuration, and says so when given `--repo`,
+`--root` or `--listen`. New commits in a served repository need no update
+and no restart: every request reads the repository's refs.
+
+### Check
+
+```console
+$ systemctl --user status atelier-server
+$ curl -s -H 'Host: localhost' http://127.0.0.1:3780/api/repos | jq -r .built_from
+$ curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: elsewhere.example' http://127.0.0.1:3780/api/repos   # 403
+$ journalctl --user -u atelier-server
+```
+
+### The unit
+
+- It starts at boot where lingering is enabled for the user
+  (`loginctl enable-linger`), and restarts five seconds after a crash or a
+  SIGKILL, with no limit on how often. `systemctl --user stop` is a clean
+  exit, so it stays stopped.
+- `MemoryMax=1G`, `CPUQuota=100%` and `Nice=10` keep it from starving the
+  host's other services.
+- `UMask=0077` makes every file the server creates readable by its owner
+  only.
+- `Conflicts=atelier-desk.service` stops the old unit when this one starts,
+  and the other way round, because both listen on the same addresses.
+  `After=` makes systemd finish that stop first.
+- An address beyond loopback may not exist yet at boot. A tailnet's exists
+  only once `tailscaled`, a system service that a user unit cannot be
+  ordered after, has brought it up. Until then the server exits with an
+  error and systemd starts it again, so loopback is not served in that time
+  either.
+
+### The `t3` command after a T3 Code update
+
+A T3 Code update adds a directory under `~/.t3/runtime/versions/` and removes
+old ones, so the configuration names no version. The wrapper reads
+`activeVersion` from `~/.t3/runtime/service-state.json` and runs that
+version's `t3`. The server runs it for each new token, so the next token
+after an update comes from the new version. `~/.local/share/atelier-server/t3
+--version` prints the version it finds. The configuration holds no token.
+
+## Moving from atelier-desk
+
+1. Copy the configuration, and point the paths into the old installed
+   directory at the new one:
+
+   ```sh
+   mkdir -p ~/.config/atelier-server
+   cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
+   sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
+   ```
+
+   The keys that changes are `app`, `[t3]` `command` and, where it is turned
+   on, `[notify]` `command`. Left as they were, they would keep running the
+   old installation's files. Every other key stays, `listen`, `hosts` and
+   `url` among them, so the server answers at the same addresses.
+
+   Leave `state` as it is for as long as you may go back. The two servers
+   never run at once, and sharing the directory means that neither forgets
+   the news in the inbox or tells you of a plan a second time. To move it
+   later, stop the service, copy `news.json` into `~/.cache/atelier-server/`,
+   set `state` to that directory and start the service. Until you do, do not
+   delete `~/.cache/atelier-desk`.
+
+2. Run `ts/service/install.sh`, with no argument. It disables
+   `atelier-desk.service` if that is enabled, prints the commands that go
+   back, and starts `atelier-server.service`, which stops the old one. The
+   old unit, installed directory and configuration are left as they were.
+
+To go back to `atelier-desk`:
+
+```sh
+systemctl --user disable --now atelier-server.service
+systemctl --user enable --now atelier-desk.service
+```
+
+To swap to `atelier-server` again, with no reinstall:
+
+```sh
+systemctl --user disable --now atelier-desk.service
+systemctl --user enable --now atelier-server.service
+```
+
+Once you are sure you will not go back, delete
+`~/.config/systemd/user/atelier-desk.service`, `~/.config/atelier-desk/` and
+`~/.local/share/atelier-desk/` by hand; the installer never does. An
+`atelier-desk` that `ts/scripts/install.ts` put in a `<prefix>/bin` stays
+there too.

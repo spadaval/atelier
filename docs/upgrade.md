@@ -1,7 +1,8 @@
 # Moving a host to the Bun build, and back
 
 Atelier 0.13.0 is the Bun build in `ts/`: two executables, `atelier` and
-`atelier-desk`, compiled with `bun build --compile`. They read the same
+`atelier-server` (the Desk's server, `atelier-desk` before 0.13.0), compiled
+with `bun build --compile`. They read the same
 records in Git as the Rust 0.10.0 and 0.12.0 releases, and the hooks and
 session hooks call them by the same names. This page is for whoever installs
 it on a host. No tag `v0.13.0` exists yet, so there is no release archive to
@@ -33,7 +34,7 @@ What was rehearsed, and what was not, is at the end of this page.
 
    ```sh
    cd ts
-   bun scripts/install.ts --prefix ~/.local   # installs ~/.local/bin/atelier and ~/.local/bin/atelier-desk
+   bun scripts/install.ts --prefix ~/.local   # installs ~/.local/bin/atelier and ~/.local/bin/atelier-server
    ```
 
    `--prefix` has no default. The script installs the locked dependencies,
@@ -58,16 +59,12 @@ What was rehearsed, and what was not, is at the end of this page.
      worktree add` exit 1 with `exec: atelier: not found`. Keep one of the
      two tools on PATH at every moment.
 
-4. The Desk: `ts/service/install.sh` builds the Bun `atelier-desk` and the
-   app from the clean checkout it is in, installs them under
-   `~/.local/share/atelier-desk/`, writes the systemd user unit and
-   restarts the service. It keeps an existing
-   `~/.config/atelier-desk/config.toml`, which the Bun service reads as the
-   Rust service did. The Bun service writes the human's actions in its own
-   clones, `<state>/work-next/<repo>/` (by default
-   `~/.cache/atelier-desk/work-next/`), apart from the Rust service's
-   `work/`, which it never touches. Delete `work/` only after you are sure you
-   will not roll back the Desk.
+4. The Desk's server: move it as [the next
+   section](#from-atelier-desk-to-atelier-server) says. The Bun service reads
+   the Rust service's configuration as the Rust service did. It writes the
+   human's actions in its own clones, `<state>/work-next/<repo>/`, apart from
+   the Rust service's `work/`, which it never touches. Delete `work/` only
+   after you are sure you will not roll back the Desk.
 
 5. The Desk app and the T3 Code fork use the Bun Desk service. Pi's extension
    needs the Bun `atelier` for `status --json`. Update the service and CLI
@@ -78,6 +75,50 @@ What was rehearsed, and what was not, is at the end of this page.
    That is a per-clone opt-in, never committed. A repository that adopts
    one needs `atelier trust` in each clone that reviews or merges; CI sets
    `ATELIER_TRUST_EXTENSIONS=1`.
+
+## From atelier-desk to atelier-server
+
+This is for any host that runs `atelier-desk.service`, the Rust one or an
+earlier Bun one. The server's executable, unit and directories are renamed in
+0.13.0; its port, configuration keys and routes are not, so no client
+changes. The service is down for a few seconds.
+
+1. Copy the configuration, and point the paths into the old installed
+   directory at the new one:
+
+   ```sh
+   mkdir -p ~/.config/atelier-server
+   cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
+   sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
+   ```
+
+   That changes `app`, `[t3]` `command` and `[notify]` `command`. Keep every
+   other key, `state` included, for as long as you may go back: both servers
+   then share what they have told you of.
+
+2. From a clean checkout of `master`, run `ts/service/install.sh` with no
+   argument. It builds the server and the web app, installs them under
+   `~/.local/share/atelier-server/`, disables `atelier-desk.service`, starts
+   `atelier-server.service` in its place, and checks that it answers. It
+   leaves the old unit, directories and configuration as they were.
+
+To go back:
+
+```sh
+systemctl --user disable --now atelier-server.service
+systemctl --user enable --now atelier-desk.service
+```
+
+To swap again:
+
+```sh
+systemctl --user disable --now atelier-desk.service
+systemctl --user enable --now atelier-server.service
+```
+
+[atelier-server](architecture/server.md#moving-from-atelier-desk) says why
+each key stays or changes, how to move `state` later, and what to delete once
+you will not go back.
 
 ## Pinned installs from source (astromech, atelier-pv58)
 
@@ -129,7 +170,7 @@ have no `decisions`.
      `config.json` (its `t3-extension/README.md`, "Install"). Then reload T3
      Code's scripts, or restart its injector (`stop`, then `launch`).
 2. Take `<prefix>/bin` off PATH, or remove `<prefix>/bin/atelier` and
-   `atelier-desk`, in the same step as putting Rust 0.12.0 back first on
+   `atelier-server`, in the same step as putting Rust 0.12.0 back first on
    PATH. Hooks need one of the two at every moment (above).
 3. In each clone, `atelier check` with the Rust tool should pass. The Bun
    tool writes the records the Rust tool reads, with three things to know:
@@ -141,8 +182,9 @@ have no `decisions`.
    - A publish the Bun tool stopped part way leaves an ownership record the
      Rust tool refuses, and the other way round. Finish it with the tool that
      started it, or remove its checkout with `git worktree remove`.
-4. The Desk: reinstall the Rust service with `desk/service/install.sh` from
-   the checkout of `e7d88f83a`, the base just before atelier-43ls's merge.
+4. The Desk: run `systemctl --user disable --now atelier-server.service`,
+   then reinstall the Rust service with `desk/service/install.sh` from the
+   checkout of `e7d88f83a`, the base just before atelier-43ls's merge.
    That is the last commit whose script builds the Rust `atelier-desk`, and
    its app still reads the Rust service's answers; later commits' scripts
    build the Bun service, and from `694df136d` the app and the T3 extension
@@ -216,7 +258,9 @@ Not tested:
   never run.
 - The release's publish job, which runs only on a tag.
 - `ts/service/install.sh` on a real host, and the systemd unit: it
-  restarts the host's service, which no rehearsal may touch.
+  restarts the host's service, which no rehearsal may touch. Its test
+  (`ts/packages/cli/test/service-install.test.ts`) runs it with a temporary
+  home, stand-in builds and a stub `systemctl`.
 - A real forge: every merge went through the controlled `gh`.
 - T3 Code itself. Its desktop integration is tested in the T3 Code fork.
 - Live model runs: the evals' fixtures and graders run in CI with no model

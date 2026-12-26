@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun ../../scripts/build.ts atelier-desk"
+    "build": "bun ../../scripts/build.ts atelier-server"
   },
   "dependencies": { "@atelier/core": "workspace:*", "@atelier/delivery": "workspace:*", "@atelier/workflows": "workspace:*", "effect": "4.2.1" }
 }

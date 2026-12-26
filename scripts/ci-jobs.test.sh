@@ -67,7 +67,7 @@ expect true false false desk-readme desk/README.md
 expect true false false desk-fixtures desk/e2e/fixtures.ts
 expect true false false desk-app-types desk/src/lib/words.ts desk/tsconfig.json
 expect false true true ts-server-api-index ts/packages/server/src/api.ts
-expect false true true ts-service ts/service/install.sh ts/service/atelier-desk.service
+expect false true true ts-service ts/service/install.sh ts/service/atelier-server.service
 expect true true true ts-and-desk ts/packages/cli/src/main.ts desk/src/App.tsx
 expect false true true ci-jobs-script scripts/ci-jobs.sh
 expect false false true ci-jobs-test scripts/ci-jobs.test.sh

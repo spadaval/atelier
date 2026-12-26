@@ -4,7 +4,7 @@ const port = Number(process.env.DESK_E2E_PORT ?? 4794);
 
 // Loads the built app (`pnpm build` first) from Vite's preview server. Every
 // /api request is answered in the browser from e2e/fixtures.ts, so no
-// atelier-desk and no Rust build is needed.
+// atelier-server and no Rust build is needed.
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,

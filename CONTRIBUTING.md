@@ -29,7 +29,7 @@ Atelier is written in TypeScript on Bun, in `ts/`. From `ts/`, with Bun
 $ bun install --frozen-lockfile
 $ bun run typecheck
 $ bun test
-$ bun run build                              # ts/dist/atelier and ts/dist/atelier-desk
+$ bun run build                              # ts/dist/atelier and ts/dist/atelier-server
 $ bun scripts/install.ts --prefix <dir>      # both, into <dir>/bin, and nothing else
 ```
 

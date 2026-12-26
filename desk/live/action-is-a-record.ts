@@ -2,13 +2,13 @@
 // `atelier drop` leaves, and publishes it, as one command.
 //
 //   pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>]
-//       [--desk <atelier-desk binary>] [--app <built app>] [--differ] [--keep]
+//       [--desk <atelier-server binary>] [--app <built app>] [--differ] [--keep]
 //
 // It works only on copies under a new scratch directory, which it removes
 // at the end (unless --keep). It makes a bare copy of <repository>'s base
 // branch to stand for the forge's remote, proposes a mission there on its
 // own branch, and clones the remote twice. It serves the first with
-// atelier-desk and the built app, on a loopback port of its own, with no T3
+// atelier-server and the built app, on a loopback port of its own, with no T3
 // Code and with a `gh` stand-in, and stops the plan from the mission's page
 // in a headless browser; in the second it runs `atelier drop <mission>
 // --reason <reason>` on the plan's branch as the human, the caller the Desk
@@ -23,7 +23,7 @@
 // ada): the Desk's caller, named in the pull request's close comment. --differ gives the
 // CLI's drop another reason, so the two must differ and the command must
 // fail: it shows the comparison can fail. The binaries default to this
-// checkout's Bun builds (ts/dist/atelier and ts/dist/atelier-desk, from `bun
+// checkout's Bun builds (ts/dist/atelier and ts/dist/atelier-server, from `bun
 // run build` in ts/) and the app to desk/dist.
 //
 // The Desk service names the repository on GitHub from the remote's URL: the
@@ -39,7 +39,7 @@ import os from "node:os";
 import path from "node:path";
 
 const usage =
-  "usage: pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>] [--desk <atelier-desk binary>] [--app <built app>] [--differ] [--keep]";
+  "usage: pnpm action-is-a-record <repository> [--by <name>] [--atelier <binary>] [--desk <atelier-server binary>] [--app <built app>] [--differ] [--keep]";
 const REASON = "Stopped by action-is-a-record, in a scratch copy";
 const IDENTITIES = ["T3CODE_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID", "CODEX_THREAD_ID", "GROK_SESSION_ID"];
 
@@ -55,7 +55,7 @@ function parseArgs(argv: string[]) {
     clone: "",
     by: "ada",
     atelier: built("ts/dist/atelier"),
-    desk: built("ts/dist/atelier-desk"),
+    desk: built("ts/dist/atelier-server"),
     app: path.join(top, "desk/dist"),
     differ: false,
     keep: false,
@@ -74,7 +74,7 @@ function parseArgs(argv: string[]) {
   }
   if (!o.clone) fail(usage);
   if (!o.atelier || !existsSync(o.atelier)) fail("No new atelier binary: build it, or give --atelier <binary>");
-  if (!o.desk || !existsSync(o.desk)) fail("No atelier-desk binary: build it, or give --desk <binary>");
+  if (!o.desk || !existsSync(o.desk)) fail("No atelier-server binary: build it, or give --desk <binary>");
   if (!existsSync(path.join(o.app, "index.html"))) fail(`No built app at ${o.app}: run pnpm build, or give --app <dir>`);
   return { ...o, clone: path.resolve(o.clone), atelier: path.resolve(o.atelier), desk: path.resolve(o.desk), app: path.resolve(o.app) };
 }
@@ -120,12 +120,12 @@ function missionRecord(id: string): string {
   return `---\nschema: atelier.mission\nschema_version: 3\nid: ${id}\ntitle: Check that a stop from the Desk is a record\nstatus: open\nlabels: []\nlead: null\nplanners:\n- action-is-a-record\ncreated_at: 2026-11-13T00:00:00Z\n---\n\n${sections}\n## Result\n`;
 }
 
-/** Starts atelier-desk and gives it with the address it serves on. */
+/** Starts atelier-server and gives it with the address it serves on. */
 async function startDesk(desk: string, config: string): Promise<{ server: ChildProcess; address: string }> {
   const server = spawn(desk, ["--config", config], { env: environment(), stdio: ["ignore", "ignore", "pipe"] });
   let said = "";
   const address = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`atelier-desk did not start: ${said}`)), 30_000);
+    const timer = setTimeout(() => reject(new Error(`atelier-server did not start: ${said}`)), 30_000);
     server.stderr!.on("data", (chunk: Buffer) => {
       said += chunk.toString();
       const m = said.match(/serving on (http:\/\/\S+)\n/);
@@ -134,7 +134,7 @@ async function startDesk(desk: string, config: string): Promise<{ server: ChildP
         resolve(m[1]);
       }
     });
-    server.on("exit", (code) => reject(new Error(`atelier-desk exited with ${code}: ${said}`)));
+    server.on("exit", (code) => reject(new Error(`atelier-server exited with ${code}: ${said}`)));
   });
   return { server, address };
 }
@@ -147,7 +147,7 @@ async function main() {
   const slug = config.match(/^slug = "(.+)"$/m)?.[1] ?? fail(`${o.clone} names no slug`);
   if (!/^\[forge\]/m.test(config)) fail(`${o.clone} names no forge, so the Desk publishes no stop there`);
   const scratch = mkdtempSync(path.join(process.env.XDG_CACHE_HOME ?? path.join(os.homedir(), ".cache"), "action-is-a-record-"));
-  console.log(`Repository ${o.clone}; scratch ${scratch}; atelier ${o.atelier}; atelier-desk ${o.desk}; app ${o.app}; by ${o.by}`);
+  console.log(`Repository ${o.clone}; scratch ${scratch}; atelier ${o.atelier}; atelier-server ${o.desk}; app ${o.app}; by ${o.by}`);
   const problems: string[] = [];
   // One line per comparison: a short value whole, a long one by its line
   // count, and a difference by its first differing line.

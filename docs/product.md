@@ -14,7 +14,7 @@ binary has it. The mission's items bring the binary to this page, and until
 each has merged, the part of the page it covers is ahead of the code.
 
 On 2026-12-11 the human set a third direction, mission atelier-lbf7: a
-replacement in TypeScript, built from `ts/` as `atelier` and `atelier-desk`
+replacement in TypeScript, built from `ts/` as `atelier` and `atelier-server`
 (installed beside, not over, the Rust tracker until the cutover), with
 guidance served by the tool. The product
 thinking below ("Why", "Principles", "Words") states the decisions of that

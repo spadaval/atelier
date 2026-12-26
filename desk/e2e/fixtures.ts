@@ -1,4 +1,4 @@
-// Responses the Playwright suite serves in place of atelier-desk, typed with
+// Responses the Playwright suite serves in place of atelier-server, typed with
 // the generated API types so they cannot drift from the server's contract.
 // They are modelled on atelier-z4cr, with a review, a finished item, a
 // proposed plan, a stop under way and a dispute added so every part of a
@@ -867,7 +867,7 @@ export type Sent = { path: string; header: string | undefined; body: unknown };
 
 /**
  * The fixture server: every response above, and actions that change them as
- * atelier-desk would. Each test gets its own, so an action never leaks into
+ * atelier-server would. Each test gets its own, so an action never leaks into
  * another test.
  */
 export class World {
@@ -902,7 +902,7 @@ export class World {
     return item ? { repo: "atelier", kind: "item", id, title: item.row.title, status: item.row.status } : null;
   }
 
-  /** The response for one API request, as atelier-desk would give it. */
+  /** The response for one API request, as atelier-server would give it. */
   respond(method: string, url: URL, header: string | undefined, body: string | null): { status: number; body: unknown } {
     const path = url.pathname;
     if (method === "POST") {

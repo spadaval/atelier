@@ -273,7 +273,7 @@ export class Client {
   private async attempt(params: Json): Promise<Posted> {
     await this.freshToken()
     if (this.session === null) {
-      const initialize = { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "atelier-desk", version: "next" } }
+      const initialize = { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "atelier-server", version: "next" } }
       const opened = await this.post("initialize", initialize, null)
       if ("refused" in opened) return opened
       if (opened.session === null) throw new T3Error("T3 Code's MCP server opened no session")
@@ -348,7 +348,7 @@ export class Client {
   }
 
   private async issue(): Promise<Token> {
-    const argv = [this.command, "auth", "session", "issue", "--subject", "mcp-client", "--scope", this.scope, "--ttl", this.ttl, "--label", "atelier-desk", "--json"]
+    const argv = [this.command, "auth", "session", "issue", "--subject", "mcp-client", "--scope", this.scope, "--ttl", this.ttl, "--label", "atelier-server", "--json"]
     let ran: Awaited<ReturnType<typeof run>>
     try {
       ran = await run(argv)

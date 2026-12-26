@@ -1,5 +1,5 @@
 // The cutover rehearsal (atelier-k2if): install the Bun `atelier` and
-// `atelier-desk` into a temporary prefix with scripts/install.ts, then use
+// `atelier-server` into a temporary prefix with scripts/install.ts, then use
 // only those executables, under a PATH that holds no Rust toolchain, no Rust
 // `atelier` and no Bun, on disposable repositories:
 //
@@ -215,8 +215,8 @@ const onForge = (path: string) => git(bare, "show", `master:${path}`)
 
 const steps = [
   step("install and PATH", () => {
-    const where = sh(root, ["sh", "-c", "command -v atelier; command -v atelier-desk; for t in cargo rustc rustup bun; do command -v $t && echo \"found $t\"; done; true"])
-    expect(where.out.trim() === `${join(BIN, "atelier")}\n${join(BIN, "atelier-desk")}`, "the PATH finds the installed executables and nothing Rust or Bun", where.out)
+    const where = sh(root, ["sh", "-c", "command -v atelier; command -v atelier-server; for t in cargo rustc rustup bun; do command -v $t && echo \"found $t\"; done; true"])
+    expect(where.out.trim() === `${join(BIN, "atelier")}\n${join(BIN, "atelier-server")}`, "the PATH finds the installed executables and nothing Rust or Bun", where.out)
     const version = atOk(root, "rehearsal", "--version").trim()
     evidence.version = version
     evidence.path = "<prefix>/bin:<stub gh>:" + SYSTEM_PATH
@@ -442,7 +442,7 @@ const steps = [
     const port = 38000 + Math.floor(Math.random() * 2000)
     const config = join(root, "desk.toml")
     writeFileSync(config, `caller = "human"\nrepos = [${JSON.stringify(repo)}]\nfetch_seconds = 0\nstate = ${JSON.stringify(state)}\ngh = ${JSON.stringify(GH)}\nlisten = ["127.0.0.1:${port}"]\n`)
-    const desk = Bun.spawn(["atelier-desk", "--config", config], { cwd: root, env: env(HUMAN), stdout: "pipe", stderr: "pipe" })
+    const desk = Bun.spawn(["atelier-server", "--config", config], { cwd: root, env: env(HUMAN), stdout: "pipe", stderr: "pipe" })
     try {
       const base = `http://127.0.0.1:${port}`
       let repos: any = null

@@ -335,8 +335,9 @@ work pushed from another machine shows up too.
   <img alt="The Desk's In motion page: missions in progress with their lead threads, and started items with the thread that holds each" src="docs/images/desk-in-motion-light.png">
 </picture>
 
-It is a Bun server, `atelier-desk`, built from `ts/` on the tracker's own
-core, and a React app in [`desk/`](desk/README.md). What it is for is in its [product
+It is a Bun server, [`atelier-server`](docs/architecture/server.md), built
+from `ts/` on the tracker's own core, and a React app in
+[`desk/`](desk/README.md). What it is for is in its [product
 intent](docs/product/desk.md), and its API in
 [docs/architecture/desk.md](docs/architecture/desk.md).
 
@@ -345,7 +346,7 @@ intent](docs/product/desk.md), and its API in
 The [Atelier frontend](https://github.com/spadaval/t3code/tree/fork/main/apps/web/src/atelier)
 lives in the T3 Code fork. Its sidebar, project home, mission pages, thread
 panel and chat links use the Desk API. The fork includes setup and development
-instructions. Continue running `atelier-desk` from this repository.
+instructions. Continue running `atelier-server` from this repository.
 
 When moving from the old injector, stop it and remove its startup entry
 before choosing the custom frontend in T3 Code Nightly. Grant the desktop
@@ -394,13 +395,13 @@ record](docs/design.md) says how it is built and what was tried and removed.
 
 ## Install
 
-Atelier is two executables, `atelier` and `atelier-desk` (the Desk's
+Atelier is two executables, `atelier` and `atelier-server` (the Desk's
 server), built with [Bun](https://bun.sh) 1.4.5 from `ts/`. To build both
 from a checkout and install them into a directory you choose:
 
 ```console
 $ cd ts
-$ bun scripts/install.ts --prefix ~/.local   # installs ~/.local/bin/atelier and ~/.local/bin/atelier-desk
+$ bun scripts/install.ts --prefix ~/.local   # installs ~/.local/bin/atelier and ~/.local/bin/atelier-server
 $ atelier --version
 ```
 
@@ -476,7 +477,7 @@ commands and the records change when its one user needs them to.
 
 | Path | What it is |
 | --- | --- |
-| [`ts/`](ts/README.md) | Atelier in TypeScript and Bun, built as `atelier` and `atelier-desk` |
+| [`ts/`](ts/README.md) | Atelier in TypeScript and Bun, built as `atelier` and `atelier-server` |
 | [`desk/`](desk/README.md) | The Desk's web app |
 | [`skills/agent-factory/`](skills/agent-factory) | The skill |
 | [`evals/agent-factory/`](evals/agent-factory/README.md) | The skill's evals and their recorded results |

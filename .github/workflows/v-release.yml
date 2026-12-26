@@ -1,6 +1,6 @@
 # Releases atelier on v<major>.<minor>.<patch> tags.
 #
-# It builds the Bun executables, `atelier` and `atelier-desk`, for Linux and
+# It builds the Bun executables, `atelier` and `atelier-server`, for Linux and
 # macOS on x64 and arm64 with ts/scripts/build.ts, the build `bun run build`
 # and the install command use. Each target is packed as
 # atelier-<version>-<os>-<arch>.tar.gz with a SHA-256 checksum, and every
@@ -69,20 +69,20 @@ jobs:
         if: matrix.runs
         run: |
           "$RUNNER_TEMP/out/atelier" --version | grep -qx "atelier ${VERSION%%-dev.*}"
-          "$RUNNER_TEMP/out/atelier-desk" --version | grep -qx "atelier-desk ${VERSION%%-dev.*}"
+          "$RUNNER_TEMP/out/atelier-server" --version | grep -qx "atelier-server ${VERSION%%-dev.*}"
         env:
           VERSION: ${{ steps.version.outputs.version }}
       - name: Check the format of a cross-compiled executable
         if: ${{ !matrix.runs }}
         run: |
-          for f in atelier atelier-desk; do
+          for f in atelier atelier-server; do
             file "$RUNNER_TEMP/out/$f" | tee /dev/stderr | grep -q 'Mach-O 64-bit executable x86_64'
           done
       - name: Pack
         run: |
           name="atelier-$VERSION-${{ matrix.target }}"
           mkdir -p dist
-          tar -C "$RUNNER_TEMP/out" -czf "dist/$name.tar.gz" atelier atelier-desk
+          tar -C "$RUNNER_TEMP/out" -czf "dist/$name.tar.gz" atelier atelier-server
           (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
           cat "dist/$name.tar.gz.sha256"
         env:
@@ -113,4 +113,4 @@ jobs:
       - run: >-
           gh release create "$TAG" dist/* --verify-tag
           --title "atelier $VERSION"
-          --notes "The Bun build of atelier and atelier-desk $VERSION for Linux and macOS. Unpack the archive for your system and put both executables on PATH."
+          --notes "The Bun build of atelier and atelier-server $VERSION for Linux and macOS. Unpack the archive for your system and put both executables on PATH."

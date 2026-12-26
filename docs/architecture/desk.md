@@ -14,8 +14,8 @@ for is in [its product intent](../product/desk.md).
 
 The Rust server and core this page names were removed from `master` on
 2026-12-12 (atelier-zsqd); Git history keeps them at 694df136d. The service
-that serves this API now is the Bun `atelier-desk` built from `ts/`
-([below](#running-the-server)), and the Rust paths here say where each
+that serves this API now is the Bun [`atelier-server`](server.md) built from
+`ts/`, and the Rust paths here say where each
 answer was first defined.
 
 ## Verdict
@@ -86,96 +86,16 @@ blocking task that uses them.
 
 ## Running the server
 
-Saved private Markdown has a separate opt-in local proof route:
-[`POST /api/private-notes`](private-notes.md). Its external grant setting,
-`private_notes_file`, takes an absolute path and permits a private-only
-Desk. It does not add roots to any listing, cache or Library operation.
+The service is `ts/packages/server`, built as `atelier-server`, and named
+`atelier-desk` until 0.13.0. [atelier-server](server.md) says how to run it,
+what each configuration key means, how to install, update and check it as a
+systemd user service, and how a host moves from `atelier-desk` and back. The
+Rust crate `crates/atelier-desk` was its first implementation, and Git
+history keeps it.
 
-The service is `ts/packages/server`, and its binary is `atelier-desk`, built
-with the tracker by `ts/scripts/build.ts` (the Rust crate
-`crates/atelier-desk` was its first implementation, and Git history keeps
-it).
-
-It takes one argument, the configuration file:
-
-```console
-$ cd ts && bun scripts/build.ts atelier-desk
-$ dist/atelier-desk --config ~/.config/atelier-desk/config.toml
-atelier-desk: built from 66af635eef253e133ab4630aba02285b943431f6, serving on http://127.0.0.1:3780
-```
-
-It serves until it gets SIGINT or SIGTERM, then revokes its T3 Code
-session and exits with success (`tests/signals.rs`). The commit it names is
-the checkout's `HEAD` when it was built (`build.rs`), and `GET /api/repos`
-gives it too; changes not committed are not marked. The configuration is
-TOML:
-
-```toml
-# The name the human acts under; every view is computed for it.
-caller = "ada"
-# Repositories served, each under its directory name, first. One that does
-# not open, or holds a record that does not read, is listed by /api/repos
-# with its error.
-repos = ["~/projects/atelier", "<repository>"]
-# Each direct child of a root that is a Git checkout whose HEAD holds
-# .atelier/config.toml is served under its directory name too; a child with
-# no Atelier config is skipped. Optional; at least one of repos and roots.
-roots = []
-# How often, in seconds, each repository's remote is fetched: the forge's
-# remote, else origin. 0 fetches nothing. Default 300.
-fetch_seconds = 300
-# The Desk's own directory: news.json, what it has told of, and work/, the
-# clones it writes a stop in. Default ~/.cache/atelier-desk.
-state = "~/.cache/atelier-desk"
-# The Desk's address as the human opens it, for the links it sends.
-# Optional; without it a link is a path.
-url = "http://<tailnet-host>:3780"
-# The gh command, for pull requests on a GitHub forge. Default gh.
-gh = "gh"
-# Addresses to listen on. Default: 127.0.0.1:3780.
-listen = ["127.0.0.1:3780"]
-# The names a request's Host header may give, without its port. Any other
-# is refused with 403. Default: localhost, 127.0.0.1 and [::1].
-hosts = ["localhost", "127.0.0.1"]
-# The built app's directory, served for every path outside /api, with its
-# index.html for a path that names no file. Without it only /api is served.
-app = "/path/to/atelier/desk/dist"
-# The origins of the pages that may frame the Desk in its embedded mode and
-# talk to it (The host contract). Each is scheme://host[:port], with no
-# path; `*` and `null` are refused. Default: none, and the framed Desk then
-# sends and reads nothing.
-embed_origins = ["t3code://app"]
-# Optional. Uncomment only for a trusted frontend that reads this Desk.
-# Without this setting no origin has cross-origin API read access.
-# read_origins = ["t3code://app"]
-
-# How to reach T3 Code. Without this table the Desk makes no call to T3
-# Code and every response reports its threads as unavailable. Both keys
-# are needed.
-[t3]
-# The t3 binary that matches the running T3 Code, which the Desk runs for
-# a token: not the older t3 on PATH. The service names a wrapper that
-# finds it (see Running it as a service).
-command = "~/.local/share/atelier-desk/t3"
-# T3 Code's MCP server.
-url = "http://127.0.0.1:3773/mcp"
-# The first message of a planning session's thread. {mission} and {repo}
-# are replaced by the mission's ID and the repository's name. Optional; the
-# default is given under POST /api/sessions.
-session_message = "Start a planning session for mission {mission} ..."
-
-# How the human is told when a plan is proposed or merges. Optional; without
-# it the inbox lists the news and nothing is sent.
-[notify]
-# The program and its first arguments; the Desk adds a title, a line of
-# text and a link to the plan's page, as three more arguments.
-command = ["~/.local/share/atelier-desk/notify-mail", "personal"]
-```
-
-A path may start with `~/`, and a relative one is read from the
-configuration file's directory; that holds for `t3.command` and the program
-of `notify.command` too. When two repositories have the same name, the first
-is served and the second is listed with an error.
+The two checks against the live service, `desk-matches-cli` and
+`action-is-a-record`, are commands in `desk/live/`; `desk/README.md` says how
+to run them.
 
 The app's TypeScript types are in `ts/packages/server/src/api/`, one file per
 type, written by hand; the app imports them as `@atelier/api/<Type>`
@@ -187,119 +107,9 @@ the wrong type or not declared fails it. Until then `ts-rs` generated them
 from the Rust service's `src/api.rs`; the Rust service no longer sends what
 they declare, and atelier-zsqd removes it.
 
-## Running it as a service
-
-The Desk runs as the systemd user service `atelier-desk`,
-reached over the tailnet at `http://<tailnet-host>:3780/`
-(item atelier-va99). It serves the repositories its configuration names in
-`repos` and `roots`. Everything it needs is in `ts/service/`:
-
-| File in the repository | Installed as | What it is |
-| --- | --- | --- |
-| `atelier-desk.service` | `~/.config/systemd/user/atelier-desk.service` | The unit |
-| `t3` | `~/.local/share/atelier-desk/t3` | The `[t3] command`: runs the `t3` of the T3 Code version that is running |
-| `notify-mail` | `~/.local/share/atelier-desk/notify-mail` | The `[notify] command` on this host, off until the human turns it on |
-| `notify-mail.test.sh` | | Checks `notify-mail` against a `gog` stand-in; nothing is sent |
-| `install.sh` | | Builds, installs or updates, restarts and checks the service |
-| (written by `install.sh` once) | `~/.config/atelier-desk/config.toml` | The configuration |
-| (the Bun build, `ts/dist/atelier-desk`) | `~/.local/share/atelier-desk/atelier-desk` | The server |
-| (`desk/dist`) | `~/.local/share/atelier-desk/app/` | The built app |
-| (the Desk's state) | `~/.cache/atelier-desk/news.json`, `~/.cache/atelier-desk/work-next/<repo>/` | What it has told of, and the clones it writes the human's actions in (`work/` was the Rust server's) |
-
-**The unit** starts at boot (`WantedBy=default.target`, with lingering
-enabled for the user) and has the limits of `atelier-serve.service`:
-`MemoryMax=1G`, `CPUQuota=100%` and `Nice=10`, so it cannot starve T3 Code.
-`Restart=on-failure` with `RestartSec=5` restarts it after a crash or a
-SIGKILL; `systemctl --user stop` sends SIGTERM, on which it exits cleanly
-and stays stopped. `StartLimitIntervalSec=0` lets systemd restart it
-without limit.
-
-**At boot**, the tailnet address exists only once `tailscaled`, a system
-service, has brought `tailscale0` up, and a user unit cannot be ordered
-after a system unit. Until then binding `192.0.2.10:3780` fails, the
-server exits with an error, and systemd starts it again five seconds later,
-until the address exists. Loopback is not served in that time either.
-
-**The configuration** listens on `127.0.0.1:3780` and the tailnet address
-`192.0.2.10:3780`, never on `0.0.0.0`, and answers the hosts
-`localhost`, `127.0.0.1`, `192.0.2.10`, the host's short name and
-`<tailnet-host>`; any other `Host` is refused with 403. It is
-not published with `tailscale serve` or `funnel`. Port 7341 is the old
-site's and port 80 on the tailnet address is T3 Code's. `install.sh` writes
-it from `tailscale status` when it does not exist and never overwrites it.
-It holds no token: the server gets each from the `t3` command and keeps it
-in memory.
-
-**The `t3` command after a T3 Code update.** An update adds a directory
-under `~/.t3/runtime/versions/` and removes old ones, so the configuration
-does not name a version. It names the wrapper `~/.local/share/atelier-desk/t3`,
-which reads `activeVersion`, the version T3 Code runs, from
-`~/.t3/runtime/service-state.json` and runs that version's `t3`. The Desk
-runs it for each new token, so after an update the next token comes from
-the new version with no step of ours. `~/.local/share/atelier-desk/t3
---version` prints the version it finds.
-
-### Install
-
-Once, from a clean checkout of the branch to install:
-
-```console
-$ ts/service/install.sh --caller ada --repo ~/projects/atelier --root <directory>
-```
-
-The new configuration serves only what the command names. `--repo <dir>`
-adds a repository to `repos`, and `--root <dir>` adds a directory to
-`roots`, whose child repositories are each served. Both can be repeated.
-Without a configuration, `install.sh` needs `--caller` and at least one of
-them, and stops before it changes anything when they are missing: the server
-refuses a configuration that names no repository.
-
-`install.sh` builds `atelier-desk` from `ts/` with Bun (`bun scripts/build.ts
-atelier-desk`, a few seconds) and the app, copies them and the wrapper
-into `~/.local/share/atelier-desk/`, writes the configuration, installs and
-enables the unit, restarts it, and fails unless the server answers on
-loopback with the commit it was built from. It refuses a checkout with
-changes not committed, since the commit it reports would not mark them.
-Since atelier-43ls it installs the TypeScript service below in place of the
-Rust one. To go back, run `install.sh` from a checkout of a commit before
-that change, such as 694df136d, where the script is
-`desk/service/install.sh` and builds the Rust server.
-
-### Update
-
-From a clean checkout of `master` after a merge, such as the one with
-`master` out:
-
-```console
-$ ts/service/install.sh
-```
-
-`install.sh` keeps the configuration, so it needs no argument here, and
-`--caller`, `--repo` and `--root` change nothing in it. The server reads each
-repository's commits and refs on every request, so a commit or a fetch shows
-at once.
-A configuration written before atelier-v958 names the converted clones in
-`roots`; replace that line with a `repos` line that names the live
-repositories, and add the `fetch_seconds`, `state` and `url` lines
-`install.sh` writes now.
-
-### Check
-
-```console
-$ systemctl --user status atelier-desk
-$ curl -s -H 'Host: localhost' http://127.0.0.1:3780/api/repos | jq -r .built_from
-$ curl -s -o /dev/null -w '%{http_code}\n' http://<tailnet-host>:3780/api/repos
-$ curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: elsewhere.example' http://127.0.0.1:3780/api/repos   # 403
-$ journalctl --user -u atelier-desk
-```
-
-The two checks against the live service, `desk-matches-cli` and
-`action-is-a-record`, are commands in `desk/live/`; `desk/README.md` says how
-to run them.
-
 ## The TypeScript service
 
-`atelier-desk` built from `ts/packages/server` (atelier-9gat), `ts/dist/atelier-desk`, is the replacement
+`atelier-server`, built from `ts/packages/server` (atelier-9gat), is the replacement
 for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
 in the same shapes, type-checked against `ts/packages/server/src/api/`, reads T3 Code's
@@ -832,7 +642,7 @@ which every response then serves with its age.
 
 The client is `atelier_desk::t3::Client`. It runs the configured command as
 `auth session issue --subject mcp-client --scope orchestration:read --ttl
-1h --label atelier-desk --json` and keeps the token in memory only: it is
+1h --label atelier-server --json` and keeps the token in memory only: it is
 never logged, written to disk or put in a response or an error. It opens
 an MCP session (`initialize`, then `notifications/initialized`) and sends
 the token as a bearer token with each request. A token within two minutes
@@ -1356,7 +1166,7 @@ Access).
 
 #### On the TypeScript service
 
-The TypeScript `atelier-desk` (`ts/packages/server/src/act.ts`, atelier-c63p and
+The TypeScript service (`ts/packages/server/src/act.ts`, atelier-c63p and
 atelier-r56m) takes two actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
 `<state>/work-next/<repo>`, apart from the Rust service's `work/` so the two
 never share one, and publishes the commit through the forge's writes
@@ -1485,8 +1295,8 @@ fetch reads a list with the drop fetched. It covers a push the remote
 refuses, a lost lease on a rewound plan branch and on a backlog branch that
 appeared, a branch with no pull request, a `gh` failure and the stop sent
 again, a plan merged on the forge with its branch deleted or kept, and a
-finish refused once the forge no longer holds the drop. `desk/live/action-is-a-record.ts
---next` runs the same stop through the built app against the TypeScript `atelier-desk`.
+finish refused once the forge no longer holds the drop. `desk/live/action-is-a-record.ts`
+runs the same stop through the built app against `atelier-server`.
 
 ### `POST /api/sessions`
 
@@ -1523,7 +1333,7 @@ How it starts the thread:
    the thread starts in it.
 2. **Get a token that may operate.** Only now, the server runs the
    configured `t3` command as `auth session issue --subject mcp-client
-   --scope orchestration:operate --ttl 5m --label atelier-desk --json`.
+   --scope orchestration:operate --ttl 5m --label atelier-server --json`.
    The token is held in memory for this one request: it is never logged,
    written to disk, or put in a response or an error, and no other route
    uses it. The read token cannot launch: T3 Code refuses it with
