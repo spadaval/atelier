@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-jz8q
-title: Move /api/history and /api/launch to core's record history when t3-extension reopens
+title: Move /api/history and /api/launch to core's record history
 status: draft
 mission: null
 labels: []
