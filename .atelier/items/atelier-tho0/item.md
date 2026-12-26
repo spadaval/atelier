@@ -147,3 +147,33 @@ Run one at a time, on Linux, with Bun 1.5.0 (CI pins 1.4.5):
 
 Not run here: the older guards of `controls.ts`, and the full suites, which are
 CI's.
+
+### The CI failure after approval
+
+CI's `ts` job failed on the approved head in one test of
+`packages/core/test/private-notes.test.ts`, which counts the process's open
+descriptors before and after its reads: 15, then 14. The cause is in
+`packages/core`, is older than this item, and is fixed here.
+
+- **Cause.** `Git.exec` (since 2026-12-11) and the bounded Git read in
+  `project-source.ts` gave their input to `Bun.spawn` as bytes. Bun 1.4.5 and
+  1.5.0 both hold such bytes in a descriptor that stays open after Git exits,
+  until garbage collection. Earlier tests left some open, and a collection
+  during this test closed one.
+- **Not this item's code.** `packages/core` was the same as on `master`. With
+  only core's own test files in one process and a collection forced inside the
+  failing test, it fails in the same way: 11 then 10 after two of the files, 16
+  then 10 after three others. A record of every descriptor after every test
+  showed no server, SQLite or token-file descriptor left open by
+  `cards-api.test.ts`. Its new tests can only have changed when a collection
+  falls, which I infer: CI's log does not say which descriptor closed.
+- **Without a forced collection it did not fail here**, with either Bun version.
+- **Fix.** Both now write to a pipe and close it (`packages/core/src/feed.ts`).
+  A running server gains too, since it used the same code. The failing test is
+  not changed.
+- **Checks, with CI's Bun 1.4.5.** `packages/core/test/feed.test.ts` finds 7 and
+  10 descriptors left open without the fix and none with it, also in 1.5.0. It
+  also covers more input than a pipe holds, and a Git that exits without reading.
+  The forced collection no longer fails the test. `bun run typecheck` exits 0;
+  the core and server tests in one process: 464 pass, with none of these
+  descriptors open after any test; the delivery tests: 211 pass, 4 skipped.

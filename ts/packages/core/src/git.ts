@@ -2,6 +2,7 @@
 // read never depends on the checkout's files. Asynchronous, so a long-running
 // service can share it.
 import { Effect, Schema as S } from "effect"
+import { feed } from "./feed.ts"
 
 export class GitError extends S.TaggedError<GitError>()("GitError", {
   args: S.Array(S.String),
@@ -78,7 +79,7 @@ export class Git {
     return Effect.tryPromise({
       try: async () => {
         const p = Bun.spawn(["git", "-C", this.root, ...args], {
-          stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
+          stdin: input === undefined ? "ignore" : "pipe",
           stdout: "pipe",
           stderr: "pipe",
           env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...env },
@@ -87,6 +88,7 @@ export class Git {
           new Response(p.stdout).bytes(),
           new Response(p.stderr).text(),
           p.exited,
+          input === undefined || !p.stdin ? undefined : feed(p.stdin, input),
         ])
         return { code, stdout, stderr }
       },
