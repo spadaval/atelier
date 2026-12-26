@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-bbia
 title: 'Show a gardener''s run on the Desk: its numbers, its proposals and whether it waits for a session'
-status: draft
+status: dropped
 mission: null
 labels:
 - feature
@@ -49,3 +49,7 @@ left `docs/product/desk.md` wrong in two places: "Sessions, not queues"
 still lists gardening as a session that leaves no list to answer later, and
 the roadmap's "Sessions for gardening". Whether the Desk shows `"Garden
 proposals"` as a list is Sumeet's to decide; fix those lines with this item.
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): this is a new page in that web app.
