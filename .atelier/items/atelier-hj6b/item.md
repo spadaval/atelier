@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-hj6b
 title: 'Show a mission''s history on the Desk: the Activity tab, plan against actual, and when each item merged'
-status: draft
+status: dropped
 mission: null
 labels:
 - feature
@@ -35,3 +35,7 @@ Decision note of 2026-11-11 on atelier-z4cr. The strategy `docs/strategies/desk.
 Relationships of the old record that the new format has no field for.
 
 - discovered_from: atelier-z4cr (Build the Desk: the human's place to plan missions and read results, on the redesigned records)
+
+## Report
+
+Dropped: The standalone Desk web app is being retired (the human's direction of 2026-12-26, mission atelier-5t88): this is a new tab in that web app.
