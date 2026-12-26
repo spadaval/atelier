@@ -155,7 +155,15 @@ describe("a file that is refused whole, naming the row", () => {
       const { [column]: _, ...rest } = row(2)
       expect(refused(file(row(1), rest))).toBe(`bad-input: line 2: it has no ${column}`)
     }
-    for (const key of ["seen_at", "__proto__", "ID"]) expect(refused(Buffer.from(JSON.stringify(row(1)).replace("{", `{"${key}":null,`)))).toBe("bad-input: line 1: it has a key that is no column of follow_up_card")
+    // JSON.parse makes `__proto__` a key of the row's own, and every object inherits the last four.
+    const inherited = ["__proto__", "constructor", "toString", "hasOwnProperty"]
+    for (const key of ["seen_at", "ID", ...inherited])
+      for (const value of ["null", "{}", '"x"']) expect(refused(Buffer.from(JSON.stringify(row(1)).replace("{", `{"${key}":${value},`)))).toBe("bad-input: line 1: it has a key that is no column of follow_up_card")
+    // Nor does one stand in for a key that is missing, in a row or in a link.
+    const { body: _, ...bodiless } = row(1)
+    expect(refused(Buffer.from(JSON.stringify(bodiless).replace("{", '{"__proto__":{"body":"x"},')))).toBe("bad-input: line 1: it has no body")
+    for (const link of [...inherited.map((key) => `{"label":"a","url":"b","${key}":{}}`), '{"label":"a","__proto__":{"url":"b"}}'])
+      expect(refused(Buffer.from(JSON.stringify(row(1)).replace('"links":[]', `"links":[${link}]`)))).toStartWith("bad-input: line 1: links must be ")
   })
 
   test("a value the table would not hold, or not give back as it came", () => {

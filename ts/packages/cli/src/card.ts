@@ -243,7 +243,9 @@ function compare(file: readonly Row[], held: readonly Row[]): Comparison {
       missing.add(row.id)
       continue
     }
-    const columns = [...new Set([...Object.keys(row), ...Object.keys(other)])].filter((c) => !isDeepStrictEqual(row[c], other[c]))
+    // Own keys alone: a row can have one named `__proto__`, which on the other row would read as Object.prototype.
+    const same = (c: string) => Object.hasOwn(row, c) && Object.hasOwn(other, c) && isDeepStrictEqual(row[c], other[c])
+    const columns = [...new Set([...Object.keys(row), ...Object.keys(other)])].filter((c) => !same(c))
     if (columns.length) differs.set(row.id, columns)
   }
   const given = new Set(file.map((r) => r.id))

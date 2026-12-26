@@ -40,6 +40,7 @@ const guards: readonly Guard[] = [
   { name: "card add needs its writer with --no-thread too", file: "src/card.ts", guarded: "if (!writer) throw", removed: "if (!writer && !values[\"no-thread\"]) throw", tests: [CARD], filter: "with no thread" },
   { name: "card export takes no other server's answer for an empty export", file: "src/card.ts", guarded: "(answer.type?.startsWith(JSON_LINES) ? answer.text : null)", removed: "answer.text", tests: [CARD], filter: "not an empty file" },
   { name: "card import --verify fails on a difference", file: "src/card.ts", guarded: "code: c.missing.length + c.differs.length + c.extra.length ? 1 : 0", removed: "code: 0", tests: [CARD], filter: "--verify names" },
+  { name: "card import --verify compares the rows' own keys", file: "src/card.ts", guarded: "Object.hasOwn(row, c) && Object.hasOwn(other, c) && ", removed: "", tests: [CARD], filter: "every object inherits" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)

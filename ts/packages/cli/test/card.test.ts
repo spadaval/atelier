@@ -330,6 +330,19 @@ describe("export and import", () => {
     expect((await card(["export"])).out).toBe(before)
   })
 
+  test("--verify counts a key that every object inherits as a difference, in a row and in a link", async () => {
+    const [, , c] = rows(FIXTURE) as [Row, Row, Row]
+    await card(["import", write("stored.jsonl", [c])])
+    const text = JSON.stringify(c)
+    // JSON.parse makes `__proto__` a key of the object's own, and reading it from another gives Object.prototype.
+    for (const key of ["__proto__", "constructor", "toString"])
+      for (const [given, column] of [[text.replace("{", `{"${key}":{},`), key], [text.replace('"links":[{', `"links":[{"${key}":{},`), "links"]] as const) {
+        writeFileSync(join(dir, "odd.jsonl"), `${given}\n`)
+        const r = await card(["import", "--verify", "--json", "odd.jsonl"])
+        expect([r.code, JSON.parse(r.out).differs]).toEqual([1, [{ id: c.id, columns: [column] }]])
+      }
+  })
+
   test("a refused file changes nothing, and says which line in one", async () => {
     const [a, b] = rows(FIXTURE) as [Row, Row]
     await card(["import", write("stored.jsonl", [a])])
