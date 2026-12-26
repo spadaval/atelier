@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-0tvd
 title: Compare role guidance with a short prompt on decisions under pressure
-status: open
+status: building
 mission: atelier-crnm
 labels: []
 priority: medium
 blocked_by:
 - atelier-cdgo
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A402aa4a8-093a-412d-a741-18fe75bf371b%3Adelegate-task%3A2c0e74b6-3238-4673-988a-ca90b23f613f
 ready: null
 trivial: null
 caused_by: null
