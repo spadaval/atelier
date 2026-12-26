@@ -116,7 +116,7 @@ caller = "ada"
 # Repositories served, each under its directory name, first. One that does
 # not open, or holds a record that does not read, is listed by /api/repos
 # with its error.
-repos = ["~/projects/atelier", "~/projects/life-on-rails"]
+repos = ["~/projects/atelier", "<repository>"]
 # Each direct child of a root that is a Git checkout whose HEAD holds
 # .atelier/config.toml is served under its directory name too; a child with
 # no Atelier config is skipped. Optional; at least one of repos and roots.
@@ -129,7 +129,7 @@ fetch_seconds = 300
 state = "~/.cache/atelier-desk"
 # The Desk's address as the human opens it, for the links it sends.
 # Optional; without it a link is a path.
-url = "http://buildbot.tail47515a.ts.net:3780"
+url = "http://<tailnet-host>:3780"
 # The gh command, for pull requests on a GitHub forge. Default gh.
 gh = "gh"
 # Addresses to listen on. Default: 127.0.0.1:3780.
@@ -188,11 +188,10 @@ they declare, and atelier-zsqd removes it.
 
 ## Running it as a service
 
-On this host the Desk runs as the systemd user service `atelier-desk`,
-reached over the tailnet at <http://buildbot.tail47515a.ts.net:3780/>
-(item atelier-va99). It serves the five live repositories under
-`~/projects/` (atelier-v958): atelier, astromech, demiurge, life-on-rails and
-cosplay-studio. Everything it needs is in `desk/service/`:
+The Desk runs as the systemd user service `atelier-desk`,
+reached over the tailnet at `http://<tailnet-host>:3780/`
+(item atelier-va99). It serves the repositories its configuration names in
+`repos` and `roots`. Everything it needs is in `desk/service/`:
 
 | File in the repository | Installed as | What it is |
 | --- | --- | --- |
@@ -216,14 +215,14 @@ without limit.
 
 **At boot**, the tailnet address exists only once `tailscaled`, a system
 service, has brought `tailscale0` up, and a user unit cannot be ordered
-after a system unit. Until then binding `100.124.153.80:3780` fails, the
+after a system unit. Until then binding `192.0.2.10:3780` fails, the
 server exits with an error, and systemd starts it again five seconds later,
 until the address exists. Loopback is not served in that time either.
 
 **The configuration** listens on `127.0.0.1:3780` and the tailnet address
-`100.124.153.80:3780`, never on `0.0.0.0`, and answers the hosts
-`localhost`, `127.0.0.1`, `100.124.153.80`, `buildbot` and
-`buildbot.tail47515a.ts.net`; any other `Host` is refused with 403. It is
+`192.0.2.10:3780`, never on `0.0.0.0`, and answers the hosts
+`localhost`, `127.0.0.1`, `192.0.2.10`, the host's short name and
+`<tailnet-host>`; any other `Host` is refused with 403. It is
 not published with `tailscale serve` or `funnel`. Port 7341 is the old
 site's and port 80 on the tailnet address is T3 Code's. `install.sh` writes
 it from `tailscale status` when it does not exist and never overwrites it.
@@ -244,8 +243,15 @@ the new version with no step of ours. `~/.local/share/atelier-desk/t3
 Once, from a clean checkout of the branch to install:
 
 ```console
-$ desk/service/install.sh --caller ada
+$ desk/service/install.sh --caller ada --repo ~/projects/atelier --root <directory>
 ```
+
+The new configuration serves only what the command names. `--repo <dir>`
+adds a repository to `repos`, and `--root <dir>` adds a directory to
+`roots`, whose child repositories are each served. Both can be repeated.
+Without a configuration, `install.sh` needs `--caller` and at least one of
+them, and stops before it changes anything when they are missing: the server
+refuses a configuration that names no repository.
 
 `install.sh` builds `atelier-desk` from `ts/` with Bun (`bun scripts/build.ts
 atelier-desk`, a few seconds) and the app, copies them and the wrapper
@@ -266,18 +272,21 @@ From a clean checkout of `master` after a merge, such as the one with
 $ desk/service/install.sh
 ```
 
-`install.sh` keeps the configuration. The server reads each repository's
-commits and refs on every request, so a commit or a fetch shows at once.
+`install.sh` keeps the configuration, so it needs no argument here, and
+`--caller`, `--repo` and `--root` change nothing in it. The server reads each
+repository's commits and refs on every request, so a commit or a fetch shows
+at once.
 A configuration written before atelier-v958 names the converted clones in
-`roots`; replace that line with the `repos`, `fetch_seconds`, `state` and
-`url` lines `install.sh` writes now.
+`roots`; replace that line with a `repos` line that names the live
+repositories, and add the `fetch_seconds`, `state` and `url` lines
+`install.sh` writes now.
 
 ### Check
 
 ```console
 $ systemctl --user status atelier-desk
 $ curl -s -H 'Host: localhost' http://127.0.0.1:3780/api/repos | jq -r .built_from
-$ curl -s -o /dev/null -w '%{http_code}\n' http://buildbot.tail47515a.ts.net:3780/api/repos
+$ curl -s -o /dev/null -w '%{http_code}\n' http://<tailnet-host>:3780/api/repos
 $ curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: elsewhere.example' http://127.0.0.1:3780/api/repos   # 403
 $ journalctl --user -u atelier-desk
 ```
