@@ -32,15 +32,19 @@ function documented(): string {
   return /```sh\n([\s\S]*?)```/.exec(section)![1]!
 }
 
-/** Runs them for `backup` in `home`, and gives what systemctl was asked. */
-function restore(home: string, backup: string): string {
+/**
+ * Runs them for `backup` in `home`, and gives the status and what systemctl
+ * was asked. The shell reads them as lines and without `-e`, as when a person
+ * pastes them. `failing` is a systemctl command that fails.
+ */
+function restore(home: string, backup: string, failing = "none"): { code: number | null; asked: string } {
   const bin = join(home, "bin")
   mkdirSync(bin)
-  writeFileSync(join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> "$HOME/calls"\n`)
+  writeFileSync(join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> "$HOME/calls"\n[ "$2" != ${failing} ]\n`)
   chmodSync(join(bin, "systemctl"), 0o755)
-  const p = Bun.spawnSync(["sh", "-ec", documented().replace("<backup>", backup)], { cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, stdout: "pipe", stderr: "pipe" })
-  expect({ code: p.exitCode, err: p.stderr.toString() }).toEqual({ code: 0, err: "" })
-  return readFileSync(join(home, "calls"), "utf8")
+  const p = Bun.spawnSync(["sh"], { stdin: Buffer.from(documented().replace("<backup>", backup)), cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, stdout: "pipe", stderr: "pipe" })
+  expect(p.stderr.toString()).toBe("")
+  return { code: p.exitCode, asked: readFileSync(join(home, "calls"), "utf8") }
 }
 
 /** A backup of a store whose card has a reply that is recorded and not delivered, and that card. */
@@ -70,7 +74,7 @@ test.each(["a fresh data directory", "one whose server crashed with writes in it
   }
   copyFileSync(file, join(backupsDir(data), basename(file)))
 
-  expect(restore(home, basename(file))).toBe("--user stop atelier-server.service\n--user start atelier-server.service\n")
+  expect(restore(home, basename(file))).toEqual({ code: 0, asked: "--user stop atelier-server.service\n--user start atelier-server.service\n" })
   const aside = readdirSync(data).filter((n) => n.startsWith("aside-"))
   expect(aside).toHaveLength(1)
   if (into !== "a fresh data directory") {
@@ -91,6 +95,22 @@ test.each(["a fresh data directory", "one whose server crashed with writes in it
   expect(settled.reply!.delivered_at).not.toBeNull()
   expect(markReplyDelivered(store, waiting.id, { reply_id: REPLY, thread_id: "thread:other" })).toEqual(settled)
   expect(() => markReplyDelivered(store, waiting.id, { reply_id: OTHER, thread_id: "thread:kiln" })).toThrow("not this card's recorded reply")
+})
+
+test("the documented restore touches nothing when the service does not stop", () => {
+  const { file } = backedUp()
+  const home = scratch()
+  const data = join(home, ".local/share/atelier-server/data")
+  const running = Store.open(data)
+  cleanup.push(() => running.close())
+  createCard(running, { ...card, subject: "Still served" })
+  copyFileSync(file, join(backupsDir(data), basename(file)))
+  const before = readdirSync(data).sort()
+  const { code, asked } = restore(home, basename(file), "stop")
+  expect(code).not.toBe(0)
+  expect(asked).toBe("--user stop atelier-server.service\n")
+  expect(readdirSync(data).sort()).toEqual(before)
+  expect(listCards(running).map((c) => c.subject)).toEqual(["Still served"])
 })
 
 test("a reply whose write returned is there after a SIGKILL", async () => {

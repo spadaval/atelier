@@ -31,6 +31,7 @@ const here = join(import.meta.dir, "..")
 // The test files a guard can name.
 const ACT = "test/act.test.ts"
 const CARDS = "test/cards.test.ts"
+const CARDS_API = "test/cards-api.test.ts"
 const CONFIG = "test/config.test.ts"
 const DESK = "test/desk.test.ts"
 const FAILURES = "test/failures.test.ts"
@@ -147,6 +148,18 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["no second reply once one is delivered", "src/cards.ts", 'if (card.state === "settled" && card.reply_delivered_at !== null) throw', "if (false) throw", [CARDS]],
   ["a delivery of another reply", "src/cards.ts", "if (card.reply_id !== reply_id) throw", "if (false) throw", [RESTORE]],
   ["a repeated delivery", "src/cards.ts", "    if (card.reply_delivered_at !== null) return null\n", "", [CARDS]],
+  ["card routes on a loopback listener alone", "src/server.ts", 'if (isCardsPath(path) && (boundHost === "127.0.0.1" || boundHost === "::1"))', "if (isCardsPath(path))", [CARDS_API]],
+  ["the token on a card route", "src/cards-api.ts", 'if (!opensCards(request.headers.get("authorization"), token))', "if (false)", [CARDS_API]],
+  ["a token compared in constant time", "src/cards-token.ts", "crypto.timingSafeEqual(digest(header.slice(7)), token)", 'digest(header.slice(7)).toString("hex") === token.toString("hex")', [CARDS_API]],
+  ["a token file others can read", "src/cards-token.ts", "if (found.mode & 0o066) throw", "if (false) throw", [CARDS_API]],
+  ["a token file that holds something else", "src/cards-token.ts", "if (!/^[0-9a-f]{64}$/i.test(token)) throw", "if (false) throw", [CARDS_API]],
+  ["a token file only its owner reads", "src/cards-token.ts", '{ mode: 0o600, flag: "wx" }', '{ mode: 0o644, flag: "wx" }', [CARDS_API]],
+  ["a token file never replaced", "src/cards-token.ts", '{ mode: 0o600, flag: "wx" }', "{ mode: 0o600 }", [CARDS_API]],
+  ["a server whose token file is unusable", "src/main.ts", "  token = loadCardsToken(config.cardsTokenFile)\n} catch (e) {", "  token = loadCardsToken(config.cardsTokenFile)\n} catch (e) {\n  process.exit(1)", [CARDS_API]],
+  ["a card request's body within the limit", "src/cards-api.ts", 'if (!bytes) return refusal("too-large"', 'if (false) return refusal("too-large"', [CARDS_API]],
+  ["a body over the limit read to its end", "src/cards-api.ts", "    if (size > BODY_LIMIT) parts = []\n", "    if (size > BODY_LIMIT) return null\n", [CARDS_API]],
+  ["a card request's body in UTF-8", "src/cards-api.ts", 'new TextDecoder("utf-8", { fatal: true })', "new TextDecoder()", [CARDS_API]],
+  ["a backup beside one whose partial file goes", "src/backup.ts", "statSync(join(dir, n), { throwIfNoEntry: false })", "statSync(join(dir, n))", [STORE]],
   ["no hook counted as a failed test", "test/failures.ts", '    if (test !== "(unnamed)") out.push(test)', "    out.push(test)", [FAILURES]],
   ["only a test case with a failure counted", "test/failures.ts", '    if (name === undefined || !/<(failure|error)\\b/.test(m[2] ?? "")) continue', "    if (name === undefined) continue", [FAILURES]],
 ]

@@ -258,7 +258,7 @@ export function listCards(store: Store, { all = false, replied = false }: { all?
 function find(store: Store, id: string): CardRow {
   const known = uuid(id)
   const found = known && store.db.query<CardRow, [string]>("SELECT * FROM follow_up_card WHERE id = ?").get(known)
-  if (!found) throw new CardRefusal("not-found", `no card ${JSON.stringify(id)}`)
+  if (!found) throw new CardRefusal("not-found", "no card has that id")
   return found
 }
 

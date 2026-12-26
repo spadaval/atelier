@@ -1799,8 +1799,12 @@ service's `work/`. A key neither service knows is refused.
 `data`, which the Rust service does not know, is the directory of its SQLite
 database of follow-up cards (atelier-t3ky): `src/database.ts` holds the
 schema, `src/store.ts` opens it, `src/cards.ts` has the operations and
-`src/backup.ts` the backups. [Data](../docs/architecture/server.md#data)
-describes the files and how to restore one.
+`src/backup.ts` the backups. `src/cards-api.ts` serves them over HTTP on a
+loopback listener (atelier-tho0) to a caller with the token of
+`src/cards-token.ts`; `cards_token_file`, which the Rust service does not
+know either, names that token's file. [Data](../docs/architecture/server.md#data)
+describes the files and how to restore one, and [The cards
+API](../docs/architecture/server.md#the-cards-api) the routes.
 
 T3 Code (`[t3]`) is read as the Rust service reads it
 (`docs/architecture/desk.md`, `GET /api/threads` and `POST /api/sessions`):
