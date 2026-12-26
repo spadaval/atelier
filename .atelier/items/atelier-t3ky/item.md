@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-t3ky
 title: "Give atelier-server a durable SQLite store for follow-up cards: migrations, transactional writes, a nightly backup and a tested restore"
-status: in_review
+status: approved
 mission: atelier-5t88
 labels: []
 priority: high
