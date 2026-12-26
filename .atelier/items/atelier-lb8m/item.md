@@ -49,9 +49,9 @@ mission before its close reads the result. In order:
   by side on two spare loopback ports, each from a throwaway copy of the
   configuration with scratch `state`, `data` and token paths, fetching off
   and `listen` set to its one spare port. The final build's copy leaves out
-  the removed keys, which that build would refuse. Every GET in "What the frontend calls" gave the same status and
-  JSON from both once `built_from`, `age_seconds` and the three fields were set
-  aside.
+  the removed keys, which that build would refuse. Every GET in "What the
+  frontend calls" gave the same status and JSON from both once
+  `built_from`, `age_seconds` and the three fields were set aside.
 - [ ] The live configuration names no removed key, listens on loopback
   only, answers to loopback's names only, and holds no path in an
   `atelier-desk` directory. `news.json` is in the new state directory.
