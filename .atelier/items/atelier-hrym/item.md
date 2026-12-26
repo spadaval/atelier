@@ -65,6 +65,13 @@ safe to run twice.
 - [ ] `bun run typecheck` and the changed tests pass locally; CI passes on
   the pull request.
 
+- [ ] Two findings deferred from atelier-ue0o's review are fixed here, in
+  the file this item edits: a global option before `card`, or `--thread`
+  between `card` and its subcommand, reaches the card command instead of an
+  error that says `card` is no command (1-ft8s.1); and `card add` with
+  `--project` or `--root` works where `git` is not on `PATH` (1-ft8s.2).
+  Each has a test.
+
 ## Scope
 
 The two routes in `ts/packages/server/` and the two commands in
