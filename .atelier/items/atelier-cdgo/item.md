@@ -116,3 +116,8 @@ Not covered:
 - The skill's files are unchanged. No component descriptor or
   `scripts/ci-jobs.sh` change was needed, since the tests read nothing new
   outside `ts/`.
+
+### Responses
+
+- 1-wbfg.1: fixed in ff1b9d78f4a2fba8239a10e25cecfcb53bc1799a
+- 1-wbfg.2: fixed in ff1b9d78f4a2fba8239a10e25cecfcb53bc1799a
