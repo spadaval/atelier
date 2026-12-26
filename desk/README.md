@@ -78,8 +78,7 @@ error, and compares the title, status and per-status item counts with
 needs-human items in the inbox with `atelier list --needs-human` there:
 
 ```console
-$ pnpm desk-matches-cli http://buildbot.tail47515a.ts.net:3780 ~/projects/atelier \
-    ~/projects/astromech ~/projects/demiurge ~/projects/life-on-rails ~/projects/cosplay-studio
+$ pnpm desk-matches-cli http://<tailnet-host>:3780 ~/projects/atelier <repository>...
 ```
 
 **action-is-a-record** never touches the repository it is given or the

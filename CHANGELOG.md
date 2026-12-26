@@ -24,6 +24,12 @@ could pass are gone. Plans that hold an `## Authorization` section still
 read. The guidance now says to act, make the change easy to revert, and ask
 first only before a step a revert cannot undo.
 
+`desk/service/install.sh` no longer writes a fixed list of repositories
+into a new configuration (atelier-7am6). Name what the Desk serves with
+`--repo <dir>` and `--root <dir>`, each repeatable; a first install needs at
+least one of them beside `--caller`. An existing configuration is kept as it
+is, so an update needs no argument.
+
 ## [0.12.0] - 2026-12-10
 
 An agent can now update any item from the branch it is already on. `set`,

@@ -143,7 +143,10 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `atelier check` on the records, and Pi's extension), `controls` (the
   delivery and CLI guard controls), `desk` (the Desk's app) and `evals`. Each
   runs only for the paths `scripts/ci-jobs.sh` names for it, so a change
-  to tracker records or top-level docs alone runs none of them. The parity test
+  to tracker records or top-level docs alone runs none of them. The
+  `changes` job, which runs on every change, also refuses a tailnet address
+  or name or a home directory path in a tracked file
+  (`ts/packages/cli/test/public-files.test.ts`). The parity test
   against the retired Rust tool reads its recorded answers
   (`ts/parity/README.md`).
 - The root merge checks in `.atelier/config.toml` run `bun` on the merged
