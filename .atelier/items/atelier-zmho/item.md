@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-zmho
 title: Match the linked skill and checklist to the installed Bun commands in one pass
-status: open
+status: building
 mission: atelier-crnm
 labels: []
 priority: medium
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa30f5e34-8089-4fbc-866f-3b46e89e6557%3Adelegate-task%3Aa01ccb83-5a97-4cdf-8c18-e83af322ff5e
 ready: null
 trivial: null
 caused_by: null
