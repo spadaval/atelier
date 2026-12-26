@@ -36,21 +36,35 @@ as they are, and a host can return to `atelier-desk.service`.
   `atelier-server`, and its pull-request run passes for the four targets.
 - [ ] `ts/service/atelier-server.service` runs
   `~/.local/share/atelier-server/atelier-server --config
-  ~/.config/atelier-server/config.toml` and declares
-  `Conflicts=atelier-desk.service`.
+  ~/.config/atelier-server/config.toml`, declares
+  `Conflicts=atelier-desk.service` and sets `UMask=0077`.
 - [ ] The installer installs into the new directories, never removes or
   edits the old unit, directories or configuration, disables the old unit
-  if it is enabled, and prints the rollback commands. A test runs it with a
-  temporary `HOME` and a stubbed `systemctl` and checks each of those,
-  including a `HOME` that already holds an `atelier-desk` installation.
-- [ ] The installer installs the server when `desk/` is absent, and the web
-  app too when it is present. The test covers both.
+  if it is enabled, and prints the rollback commands.
+- [ ] A new configuration listens on `127.0.0.1:3780` only, `--listen` adds
+  addresses, and the installer no longer calls `tailscale`. An existing
+  configuration is never edited.
+- [ ] `--no-build` installs what `dist/` already holds and skips the
+  clean-checkout check.
+- [ ] The installer's test, run by CI's `ts` job, follows "Rules for tests
+  and checks": a temporary `HOME`, `--no-build`, and stubs for `systemctl`
+  and `curl`. It opens no connection and needs no `tailscale`, `pnpm` or
+  build. It covers a fresh `HOME`, a `HOME` that already holds an
+  `atelier-desk` installation with its unit enabled, a run where the web
+  app's built files are absent (server only) and one where they are present
+  (the app is installed too), and each line above.
 - [ ] `state` defaults to `~/.cache/atelier-server`. No configuration key is
   added, removed or renamed, and a configuration file written for
   `atelier-desk` loads unchanged. A test holds it.
 - [ ] The server package's contract tests pass with their assertions about
-  routes, statuses and bodies unchanged. The web app's tests and its
-  end-to-end fixtures pass against the renamed executable.
+  routes, statuses and bodies unchanged.
+- [ ] The two scripts that run the built server by name do so under its new
+  name: `ts/scripts/rehearse.ts`, which CI's `ts` job runs, passes, and
+  `desk/live/action-is-a-record.ts`, which CI does not run, defaults to
+  `ts/dist/atelier-server`. The web app's own suites (`pnpm test`, and
+  `pnpm e2e`, which answers every API call from fixtures and starts no
+  server) pass in CI's `desk` job; they show the app still builds, not that
+  the executable runs.
 - [ ] `docs/architecture/server.md` exists and says what the server is, its
   configuration keys, how to run it as a service, how a host moves from
   `atelier-desk` (which keys of a copied configuration to change), and the

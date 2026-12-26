@@ -35,6 +35,18 @@ caller that sends the token from a `0600` file.
 - [ ] A card in a response has every field of the shape there, with `thread`
   and `reply` null as it says and timestamps in `toISOString()`'s form. A
   test checks the fields one by one.
+- [ ] The create route takes exactly the body in "Operations", with its
+  required and optional keys, defaults and the one-environment rule; reply
+  and delivered refuse a `reply_id` that is not a UUID and store an
+  upper-case one lower-case; and the reply and delivered rules apply in the
+  order given there. Tests cover a retried reply after delivery (unchanged,
+  200), a new reply to a settled card whose reply was delivered (409), and a
+  reply to a card settled by hand (recorded, still settled).
+- [ ] A body over 1 MiB is refused with 413 before it is parsed, text that
+  is not JSON with 400 `bad-json`, and both whatever `Content-Type` says.
+- [ ] A test starts the server as its own process, sends a reply over HTTP,
+  kills the server with `SIGKILL` once the 200 has arrived, starts it again
+  on the same data directory, and reads the reply from the API.
 - [ ] A request written as the T3 tunnel writes it (HTTP/1.0,
   `Connection: close`, over a raw socket), for one GET and one POST, gets a
   response whose `Content-Length` equals its body's byte length.

@@ -45,9 +45,10 @@ adds and renames, and nothing the T3 frontend reads today may change.
 - The server builds, tests, installs and runs with no file under `desk/`.
   `desk/` still builds and works, reading the response types from `ts/`.
 - The server is `atelier-server`: the executable, the systemd unit, the
-  configuration directory `~/.config/atelier-server/`, the data directory
-  `~/.local/share/atelier-server/`, the build and install scripts, and the
-  release archive. It listens on port `3780` as before, and every route that
+  configuration directory `~/.config/atelier-server/`, the installed
+  directory `~/.local/share/atelier-server/` with durable data in its
+  `data/` subdirectory, the build and install scripts, and the release
+  archive. It listens on port `3780` as before, and every route that
   answered before answers the same. A host can go back to
   `atelier-desk.service` with two commands.
 - The tracked documents and scripts no longer name one host's tailnet
@@ -97,7 +98,9 @@ test.
   tailnet address, a tailnet DNS name or a home directory path, outside the
   two excepted directories `decisions.md` names, and passes on `master`.
 - **durable-store:** the store's tests pass: a fresh database is created
-  under the data directory in WAL mode at the current schema version; a
+  under the data directory in WAL mode at the current schema version, with
+  the directory, the database, its `-wal` file and a backup readable by
+  their owner only; a
   database at an older version is migrated in order and backed up first; a
   newer one is refused without being changed; a configuration whose data
   directory is under the user's cache directory is refused; a write that

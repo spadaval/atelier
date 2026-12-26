@@ -34,9 +34,15 @@ are left as they are (`decisions.md`, "What the scrub covers").
   (`100.64.0.0/10`), a `.ts.net` name, this host's name as a host, or a home
   directory path that is not a placeholder. Examples use the placeholders in
   `.atelier/missions/atelier-5t88/architecture.md`, "Documents".
-- [ ] The installer writes no repository into a new configuration unless the
-  caller names it, and the document that describes the installer says how.
-  Its usage text and a test show both.
+- [ ] The installer writes into a new configuration only the repositories
+  and roots the caller names with `--repo <dir>` and `--root <dir>`. Writing
+  a new configuration without at least one of them stops before anything
+  is changed, since the server refuses a configuration that names no
+  repository. The usage text and the document that describes the installer
+  say so, and a test covers a run with them and a run without. The test
+  follows "Rules for tests and checks" in
+  `.atelier/missions/atelier-5t88/architecture.md` as far as the installer
+  then allows; `atelier-uhu3` completes the installer's test.
 - [ ] A test in `ts/`, run by CI's `ts` job, fails when a tracked file
   outside the two excepted directories holds a tailnet address, a `.ts.net`
   name or a non-placeholder home directory path, and names the file and

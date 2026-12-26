@@ -53,7 +53,11 @@ safe to run twice.
   non-zero naming each row that is missing, differs, or is stored and not
   in the file.
 - [ ] The export and import routes follow the same token and loopback rules
-  as the other card routes, and the tests show it.
+  as the other card routes, and the tests show it. The export answers
+  `application/x-ndjson; charset=utf-8` with a `Content-Length`, and an
+  empty body when there are no cards. The import accepts a body up to
+  64 MiB and refuses a larger one with 413. `import`, `import --verify` and
+  `export` need no thread.
 - [ ] `docs/architecture/server.md` documents the file format completely
   enough for another repository to write it: the keys, each value's type,
   the timestamp form, what equality means, and the import's rules.

@@ -33,7 +33,12 @@ agents what to run change one word when the programme switches over.
   `--project`).
 - [ ] The same `add` run twice makes one card, and `--key` sets the origin
   key.
-- [ ] A write without a thread is refused before any request is sent.
+- [ ] `add` takes its writer from `--thread` or `T3CODE_THREAD_ID` and from
+  nothing else. With neither, it is refused before any request is sent,
+  also with `--no-thread` and also when another harness's session variable
+  is set. `--no-thread` leaves only the card's `thread` out. Tests cover
+  each case and show the `created_by`, origin key and `thread` sent.
+- [ ] `list`, `show`, `settle` and `reopen` work with no thread set.
 - [ ] A URL whose host is not loopback is refused before the token file is
   read.
 - [ ] A missing token file, a refused token, a server that does not answer
