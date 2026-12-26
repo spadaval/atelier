@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-t3ky
 title: "Give atelier-server a durable SQLite store for follow-up cards: migrations, transactional writes, a nightly backup and a tested restore"
-status: open
+status: building
 mission: atelier-5t88
 labels: []
 priority: high
 blocked_by:
 - atelier-uhu3
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A6f990792-cfa9-4e5e-a611-c7c7e916397d%3Adelegate-task%3Aa42c4355-7845-445d-b262-d1fb34b83fb6
 ready: null
 trivial: null
 caused_by: null
