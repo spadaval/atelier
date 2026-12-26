@@ -66,11 +66,11 @@ with `reshape` once it has changed the Goal, checklist or Scope. `submit`
 refuses the next round until that ruling is recorded.
 
 With no mission you answer for the work, so these calls are yours. Rule at the
-round cap with `atelier rule`, or pass a rule with
-`ATELIER_SKIP="<why>" atelier merge`, and tell the thread that started you. The commit records you and your reason. Do it where the rule
-costs more than it protects and a revert would undo a mistake. An independent
-review stays worth having, so skip one only when none can be had. Do not act
-as `--thread human`.
+round cap with `atelier rule`, or pass a rule with `ATELIER_SKIP="<why>"
+atelier merge`, and tell the thread that started you. The commit records you
+and your reason. Do it where the rule costs more than it protects and a revert
+would undo a mistake. An independent review stays worth having, so skip one
+only when none can be had. Do not act as `--thread human`.
 
 A finding that does not block, at `defer` or `no action`, needs no line. You
 may leave it with a basic reason in the Report.
@@ -81,9 +81,9 @@ A reviewer who runs `atelier verdict conditional` approves the item on
 condition that you make each fix-now fix its review holds open. No second
 round reviews those fixes, so `status` says how many are left to make.
 
-- To fix one, commit the fix after the verdict commit, run
-  `atelier respond <finding> --fixed`, and run `atelier merge`. It checks that each cited commit follows the verdict
-  and that CI covers the latest code.
+- To fix one, commit the fix after the verdict commit, run `atelier respond
+  <finding> --fixed`, and run `atelier merge`. It checks that each cited
+  commit follows the verdict and that CI covers the latest code.
 - Where a condition is wrong, rebut it as above, and run `atelier submit`:
   a fresh reviewer judges a rebuttal, so the item goes back to review.
 - Where one is real and not worth building, answer it `--not-built` as

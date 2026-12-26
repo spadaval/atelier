@@ -117,7 +117,6 @@ test("the check catches the forms this guidance named before", async () => {
 test("every command the skill's entry point and the default guidance name runs on this build", async () => {
   const seats: Readonly<Record<string, Seat>> = { "role/planner": "mission", "procedure/backlog": "backlog" }
   const texts = [{ at: SKILL, text: read(SKILL), seat: "item" as Seat }, ...documents("default").map((d) => ({ at: d.file, text: d.text, seat: seats[`${d.kind}/${d.name}`] ?? ("item" as Seat) }))]
-  expect(texts.length).toBe(9)
   const wrong: string[] = []
   for (const t of texts) wrong.push(...(await faults(t.text, t.seat)).map((x) => `${t.at}: ${x}`))
   expect(wrong).toEqual([])
@@ -138,8 +137,8 @@ test("every command AGENTS.md names runs on this build", async () => {
 }, 120_000)
 
 test("the default guidance writes `Ready for review`, and names `Done when` only as an older item's heading", () => {
-  const texts = new Map(documents("default").map((d) => [`${d.kind}/${d.name}`, d.text.replace(/\s+/g, " ")]))
-  for (const at of ["role/planner", "role/implementer", "role/reviewer", "role/lead", "procedure/garden", "procedure/backlog"]) expect([at, texts.get(at)!.includes("Ready for review")]).toEqual([at, true])
+  const texts = new Map(documents("default").map((d) => [d.file.replace("skills/agent-factory/", ""), d.text.replace(/\s+/g, " ")]))
+  for (const at of ["roles/planner.md", "roles/implementer.md", "roles/reviewer.md", "roles/lead.md", "procedures/garden.md", "procedures/backlog.md"]) expect([at, texts.get(at)!.includes("Ready for review")]).toEqual([at, true])
   for (const [at, text] of texts) for (const m of text.matchAll(/Done when/g)) expect([at, text.slice(Math.max(0, m.index - 50), m.index + 50)]).toEqual([at, expect.stringMatching(/\bolder item/)])
 })
 

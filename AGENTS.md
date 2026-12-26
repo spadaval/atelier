@@ -61,11 +61,11 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
 - An item, in order: `atelier start <id>` (a branch named `<id>`), switch to
   it, implement, tick every box under `## Ready for review` (legacy `## Done
   when`), write the `## Report`, commit, and `atelier submit`. A reviewer, in
-  a thread that did not write the change, runs `atelier review <id>` and `atelier verdict approve`, `conditional` or
-  `changes`. After `changes` the implementer fixes and submits again. After
-  `conditional` it fixes each open finding in a later commit and runs
-  `atelier respond <finding> --fixed`. The approved item lands with
-  `atelier merge`.
+  a thread that did not write the change, runs `atelier review <id>` and
+  `atelier verdict approve`, `conditional` or `changes`. After `changes` the
+  implementer fixes and submits again. After `conditional` it fixes each open
+  finding in a later commit and runs `atelier respond <finding> --fixed`. The
+  approved item lands with `atelier merge`.
 - A question the implementer cannot settle goes to the thread that started
   it, as advice. A finding it disputes is rebutted in the Report's
   Responses with `atelier respond <finding> --rebutted '<fact>'`, and a fresh
@@ -89,14 +89,14 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   writes. `submit` and `publish` also trim records changed on the branch.
 - `atelier submit` pushes an item's branch and opens its pull request, so CI
   runs during the review. For any other branch `merge` or `publish` does both.
-  `atelier merge` waits for CI on the branch's latest code for up to 9 minutes, runs the merge checks in `config.toml`
-  on the merged tree, and has the forge merge the pull request. Exit status
-  3 means the forge or CI is not ready. An item can reuse ancestor CI
-  when its diff to the head touches only `.atelier/items/` and
-  `.atelier/missions/`. Changing `.atelier/config.toml` needs fresh CI.
-  Record-only merges skip the workflow wait and still run local
-  `atelier check` on the merged tree. Branch protection still applies. Use
-  Atelier to open and merge pull requests.
+  `atelier merge` waits for CI on the branch's latest code for up to 9
+  minutes, runs the merge checks in `config.toml` on the merged tree, and has
+  the forge merge the pull request. Exit status 3 means the forge or CI is not
+  ready. An item can reuse ancestor CI when its diff to the head touches only
+  `.atelier/items/` and `.atelier/missions/`. Changing `.atelier/config.toml`
+  needs fresh CI. Record-only merges skip the workflow wait and still run
+  local `atelier check` on the merged tree. Branch protection still applies.
+  Use Atelier to open and merge pull requests.
 - Git hooks guard the rules: pre-commit validates every record a commit
   changes, and pre-push refuses every push that moves `master`, since the
   forge makes its merges. `atelier setup` installs them in a

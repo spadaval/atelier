@@ -45,15 +45,15 @@ that branch before locking the plan:
    waits for the answer.
 3. **Check:** Write the finished plan and its items on the mission's branch,
    commit, and push the branch with `git push <remote> <mission>` if the
-   repository has a remote. Start two independent reviewers from
-   different labs where available, each with `"Run atelier review <mission> and
-   follow what it prints."` in its own detached checkout at that commit
-   (`git worktree add --detach`), telling neither about the other. `review` and
+   repository has a remote. Start two independent reviewers from different
+   labs where available, each with `"Run atelier review <mission> and follow
+   what it prints."` in its own detached checkout at that commit (`git
+   worktree add --detach`), telling neither about the other. `review` and
    `verdict` commit each review on the mission's branch. Once a verdict is
-   there, remove its temporary worktree (`git worktree remove --force`, since a
-   spare copy of the review stays in it). Answer the round-1 findings as below,
-   then run `atelier merge`. The merge is the agreement, and `atelier gate
-   <mission>` says what still holds it.
+   there, remove its temporary worktree (`git worktree remove --force`, since
+   a spare copy of the review stays in it). Answer the round-1 findings as
+   below, then run `atelier merge`. The merge is the agreement, and `atelier
+   gate <mission>` says what still holds it.
 
 ## The Mission Packet
 
@@ -114,6 +114,7 @@ the finding would take the plan in the wrong direction, record why with
 under `## Plan responses`.
 
 When the revision raises a question worth an independent read, have a fresh
-thread run `atelier review <mission>` again, which opens the next round. Later reviewers see the diff and the
-answers. Their verdicts are advice. The planner can merge once every
-round-1 fix-now finding has an answer, even if a later round disagrees.
+thread run `atelier review <mission>` again, which opens the next round. Later
+reviewers see the diff and the answers. Their verdicts are advice. The planner
+can merge once every round-1 fix-now finding has an answer, even if a later
+round disagrees.

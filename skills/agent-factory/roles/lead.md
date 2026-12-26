@@ -24,8 +24,9 @@ You are responsible for finishing the mission. The process is your default:
 You may depart from any of it, a review included, by giving your reason:
 `ATELIER_SKIP="<reason>"` in front of `start`, `close` or `merge`. The commit
 the command makes keeps it, and `atelier log` prints it. Where no rule refuses
-what you do, as when you take an item over, write the reason in its Report. Never depart silently: not by writing a
-status by hand, changing a hook, or calling a change trivial that is not.
+what you do, as when you take an item over, write the reason in its Report.
+Never depart silently: not by writing a status by hand, changing a hook, or
+calling a change trivial that is not.
 
 You settle a dispute between an implementer and a reviewer in your mission,
 either way, and record the ruling. For the implementer, merge past the
@@ -89,21 +90,20 @@ Start each mission with a fresh lead thread and keep delivery moving:
 On long missions (roughly every 8–10 merged items, or whenever `status`'s pace
 line shows rising rounds, repeated rewrites, or stalled items), pause new
 starts and run a mission checkpoint (`atelier guide procedure/checkpoint`) —
-either by delegating
-an advisory read-only pass to a fresh (ideally cross-lab) thread, or by
-handing off cleanly to a fresh lead via `atelier publish lead <mission>`.
-Reshape, reorder, or drop remaining items from what it finds before
-continuing.
+either by delegating an advisory read-only pass to a fresh (ideally cross-lab)
+thread, or by handing off cleanly to a fresh lead via `atelier publish lead
+<mission>`. Reshape, reorder, or drop remaining items from what it finds
+before continuing.
 
 ## Closing the Mission
 
-Before closing the mission, verify the assembled mission
-end-to-end on the base rather than relying on individual item merges alone.
-Check every `## Success criteria` line and cross-item integration against real
-running output at HEAD (for non-trivial missions, delegate this check to a
-fresh read-only thread), and record the observed evidence in `## Result`. Write
-it on a backlog branch, run `atelier close <mission> --branch backlog/<slug>`
-there, and land it with `atelier publish`.
+Before closing the mission, verify the assembled mission end-to-end on the
+base rather than relying on individual item merges alone. Check every `##
+Success criteria` line and cross-item integration against real running output
+at HEAD (for non-trivial missions, delegate this check to a fresh read-only
+thread), and record the observed evidence in `## Result`. Write it on a
+backlog branch, run `atelier close <mission> --branch backlog/<slug>` there,
+and land it with `atelier publish`.
 
 When you report on the mission to the human, give its review pace as
 `status` prints it: rounds per item, the time a round took, and the new

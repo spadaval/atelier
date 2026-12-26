@@ -21,7 +21,8 @@ own additions, and `atelier guide` lists every address. `status` and the
 commands name the ones for what you hold. Read one role, then follow what
 `status` prints:
 
-- the implementer of an item: `atelier guide role/implementer`;
+- the implementer of an item: `atelier guide role/implementer`, and
+  `procedure/implementation` where the list has it;
 - the reviewer of an item or a plan: `atelier guide role/reviewer`;
 - the lead of a mission: `atelier guide role/lead`.
 
