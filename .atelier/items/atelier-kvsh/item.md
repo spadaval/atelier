@@ -2,7 +2,7 @@
 schema: atelier.item
 schema_version: 3
 id: atelier-kvsh
-title: Bring the documents, the server's messages and the open items to a tree with no web app
+title: Bring the documents, the server's log lines and refusals, and the open items to a tree with no web app
 status: open
 mission: atelier-w6hj
 labels: []
