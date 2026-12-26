@@ -1789,12 +1789,18 @@ dist/atelier-server --config ~/.config/atelier-server/config.toml
 
 `bun packages/server/src/main.ts --config <file>` runs it from source. While
 another one runs, give this one a copy of the file with another `listen`
-address and `state`. It serves until SIGINT or SIGTERM.
+address, `state` and `data`. It serves until SIGINT or SIGTERM.
 
 It reads every key the Rust service reads, as it does. Of `state` it uses
 `news.json`, which it shares the Rust service's format for, and
 `work-next/`, its clones for the human's actions, apart from the Rust
 service's `work/`. A key neither service knows is refused.
+
+`data`, which the Rust service does not know, is the directory of its SQLite
+database of follow-up cards (atelier-t3ky): `src/database.ts` holds the
+schema, `src/store.ts` opens it, `src/cards.ts` has the operations and
+`src/backup.ts` the backups. [Data](../docs/architecture/server.md#data)
+describes the files and how to restore one.
 
 T3 Code (`[t3]`) is read as the Rust service reads it
 (`docs/architecture/desk.md`, `GET /api/threads` and `POST /api/sessions`):

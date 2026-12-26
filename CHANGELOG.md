@@ -45,6 +45,15 @@ repeatable, adds others, and the installer no longer needs `tailscale`.
 `--no-build` installs the executables already built. An existing
 configuration is still never edited.
 
+`atelier-server` now has a database, for follow-up cards (atelier-t3ky). No
+route or command uses it yet. The new configuration key `data` names its
+directory, `~/.local/share/atelier-server/data` unless set, and one inside
+the cache directory is refused. An existing configuration needs no change.
+The server backs the database up every day and keeps 14 backups;
+`atelier-server backup --config <file>` writes one now.
+[docs/architecture/server.md](docs/architecture/server.md#data) has the
+steps that restore one.
+
 Nothing waits for a person to approve it any more (atelier-6bt0). A plan
 merges once two agents have reviewed it and its planner has answered them.
 `atelier authorize`, the Desk's go-ahead form and the rules only the human

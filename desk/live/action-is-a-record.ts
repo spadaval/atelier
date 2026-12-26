@@ -205,7 +205,7 @@ async function main() {
     const toml = (s: string) => JSON.stringify(s);
     writeFileSync(
       deskConfig,
-      `caller = ${toml(o.by)}\nrepos = [${toml(served)}]\nstate = ${toml(path.join(scratch, "state"))}\ngh = ${toml(gh)}\nlisten = ["127.0.0.1:0"]\napp = ${toml(o.app)}\n`,
+      `caller = ${toml(o.by)}\nrepos = [${toml(served)}]\nstate = ${toml(path.join(scratch, "state"))}\ndata = ${toml(path.join(scratch, "data"))}\ngh = ${toml(gh)}\nlisten = ["127.0.0.1:0"]\napp = ${toml(o.app)}\n`,
     );
     const started = await startDesk(o.desk, deskConfig);
     server = started.server;

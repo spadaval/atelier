@@ -2,9 +2,9 @@
 // (crates/atelier-desk/src/config.rs), and the repositories it serves. The
 // same file serves either service: an unknown key is refused, as Rust's
 // `deny_unknown_fields` refuses it, so a typo is never silently ignored.
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs"
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
-import { basename, dirname, isAbsolute, join, resolve as resolvePath } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep } from "node:path"
 
 export const FETCH_SECONDS = 300
 export const DEFAULT_PORT = 3780
@@ -33,6 +33,8 @@ export interface Config {
   readonly programRepos: readonly ProgramRepo[]
   readonly fetchSeconds: number
   readonly state: string
+  /** The directory of the database and its backups, which nothing may clear. */
+  readonly data: string
   readonly url: string | null
   readonly gh: string
   /** `host:port` pairs to listen on. */
@@ -55,7 +57,7 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
 const T3_KEYS = new Set(["command", "url", "session_message"])
 const NOTIFY_KEYS = new Set(["command"])
 
@@ -84,6 +86,25 @@ function socket(text: string, file: string): { hostname: string; port: number } 
   const port = m ? Number(m[2]) : NaN
   if (!m || port > 65535) throw new ConfigProblem(`${file}: listen holds ${JSON.stringify(text)}, which is not an address such as 127.0.0.1:3780`)
   return { hostname: m[1]!.replace(/^\[|\]$/g, ""), port }
+}
+
+/** `path` with every symbolic link in the part of it that exists followed. */
+function real(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return dirname(path) === path ? path : join(real(dirname(path)), basename(path))
+  }
+}
+
+/** The data directory. One inside the user's cache directory is refused, because what is there may be deleted at any time. */
+function dataDirectory(path: string, file: string): string {
+  // The XDG specification has a relative path ignored.
+  const xdg = process.env.XDG_CACHE_HOME
+  const cache = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".cache")
+  if (`${real(path)}${sep}`.startsWith(`${real(cache)}${sep}`))
+    throw new ConfigProblem(`${file}: data is ${path}, inside the cache directory ${cache}, where a clean-up would delete it: name a directory elsewhere`)
+  return path
 }
 
 function strings(value: unknown, key: string, file: string): string[] {
@@ -201,6 +222,7 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     programRepos,
     fetchSeconds,
     state: resolve(here, raw.state === undefined ? "~/.cache/atelier-server" : text(raw.state, "state", file)),
+    data: dataDirectory(resolve(here, raw.data === undefined ? "~/.local/share/atelier-server/data" : text(raw.data, "data", file)), file),
     url: raw.url === undefined ? null : text(raw.url, "url", file),
     gh: raw.gh === undefined ? "gh" : text(raw.gh, "gh", file),
     listen: raw.listen === undefined ? [{ hostname: "127.0.0.1", port: DEFAULT_PORT }] : strings(raw.listen, "listen", file).map((s) => socket(s, file)),
