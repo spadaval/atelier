@@ -3,7 +3,7 @@
 // commands of docs/architecture/server.md as they are written there, with
 // HOME a temporary directory and a stand-in for systemctl.
 import { afterEach, expect, test } from "bun:test"
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { type Card, createCard, getCard, listCards, markReplyDelivered, replyToCard } from "../src/cards.ts"
@@ -33,18 +33,46 @@ function documented(): string {
 }
 
 /**
- * Runs them for `backup` in `home`, and gives the status and what systemctl
- * was asked. The shell reads them as lines and without `-e`, as when a person
- * pastes them. `failing` is a systemctl command that fails.
+ * Runs them for `backup` in `home`, and gives the status, what systemctl was
+ * asked and what was said on standard error. The shell reads them as lines
+ * and without `-e`, as when a person pastes them. `stop` fails the stop, and
+ * `move` is the one file that `mv` fails to move.
  */
-function restore(home: string, backup: string, failing = "none"): { code: number | null; asked: string } {
+function restore(home: string, backup: string, fails: { stop?: boolean; move?: string } = {}): { code: number | null; asked: string; said: string } {
   const bin = join(home, "bin")
   mkdirSync(bin)
-  writeFileSync(join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> "$HOME/calls"\n[ "$2" != ${failing} ]\n`)
-  chmodSync(join(bin, "systemctl"), 0o755)
+  const stand = (name: string, script: string) => writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
+  stand("systemctl", `echo "$*" >> "$HOME/calls"\n[ "$2" != ${fails.stop ? "stop" : "none"} ]`)
+  if (fails.move) stand("mv", `for a; do [ "\${a##*/}" != ${fails.move} ] || { echo "mv: cannot move \${a##*/}" >&2; exit 1; }; done\nPATH=/usr/bin:/bin exec mv "$@"`)
   const p = Bun.spawnSync(["sh"], { stdin: Buffer.from(documented().replace("<backup>", backup)), cwd: home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, stdout: "pipe", stderr: "pipe" })
-  expect(p.stderr.toString()).toBe("")
-  return { code: p.exitCode, asked: readFileSync(join(home, "calls"), "utf8") }
+  return { code: p.exitCode, asked: readFileSync(join(home, "calls"), "utf8"), said: p.stderr.toString() }
+}
+
+const STOPPED = "--user stop atelier-server.service\n"
+const RESTARTED = `${STOPPED}--user start atelier-server.service\n`
+const FILES = ["atelier-server.sqlite", "atelier-server.sqlite-shm", "atelier-server.sqlite-wal"]
+/** The database's files in `dir`, as the server names them. */
+const databaseFiles = (dir: string) => readdirSync(dir).filter((n) => n.startsWith("atelier-server.sqlite")).sort()
+
+/** Fills `data` as a server that crashed leaves it: the log holds a card written since the backup, and the database file does not. */
+function crashedInto(data: string) {
+  const crashed = Store.open(scratch())
+  cleanup.push(() => crashed.close())
+  createCard(crashed, { ...card, subject: "Written since" })
+  // Copied while it is open, since closing it folds the log in.
+  cpSync(crashed.data, data, { recursive: true })
+  expect(databaseFiles(data)).toEqual(FILES)
+  expect(statSync(`${databaseFile(data)}-wal`).size).toBeGreaterThan(0)
+}
+
+/** Fills `data` as a server that was stopped leaves it: one database file that holds the card. */
+function stoppedInto(data: string) {
+  const store = Store.open(data)
+  createCard(store, { ...card, subject: "Written since" })
+  // Some builds of SQLite leave an empty log behind.
+  store.db.run("PRAGMA wal_checkpoint(TRUNCATE)")
+  store.close()
+  for (const end of ["-wal", "-shm"]) rmSync(databaseFile(data) + end, { force: true })
 }
 
 /** A backup of a store whose card has a reply that is recorded and not delivered, and that card. */
@@ -59,25 +87,24 @@ function backedUp(): { file: string; waiting: Card } {
   }
 }
 
-test.each(["a fresh data directory", "one whose server crashed with writes in its log"])("the documented restore, into %s, keeps a reply that waits for its delivery", (into) => {
+test.each([
+  ["a fresh data directory", null],
+  ["one whose server crashed with writes in its log", crashedInto],
+  ["one with no -wal or -shm file", stoppedInto],
+] as const)("the documented restore, into %s, keeps a reply that waits for its delivery", (_, fill) => {
   const { file, waiting } = backedUp()
   const home = scratch()
   const data = join(home, ".local/share/atelier-server/data")
   mkdirSync(backupsDir(data), { recursive: true })
-  if (into !== "a fresh data directory") {
-    const crashed = Store.open(scratch())
-    cleanup.push(() => crashed.close())
-    createCard(crashed, { ...card, subject: "Written since" })
-    // Copied while it is open, so the log holds the card and the database file does not.
-    cpSync(crashed.data, data, { recursive: true })
-    expect(statSync(`${databaseFile(data)}-wal`).size).toBeGreaterThan(0)
-  }
+  fill?.(data)
   copyFileSync(file, join(backupsDir(data), basename(file)))
 
-  expect(restore(home, basename(file))).toEqual({ code: 0, asked: "--user stop atelier-server.service\n--user start atelier-server.service\n" })
+  expect(restore(home, basename(file))).toEqual({ code: 0, asked: RESTARTED, said: "" })
+  // No log of the old database is left for SQLite to apply to the restored one.
+  expect(databaseFiles(data)).toEqual(["atelier-server.sqlite"])
   const aside = readdirSync(data).filter((n) => n.startsWith("aside-"))
   expect(aside).toHaveLength(1)
-  if (into !== "a fresh data directory") {
+  if (fill) {
     // What the restore replaced can still be read.
     const replaced = Store.open(join(data, aside[0]!))
     cleanup.push(() => replaced.close())
@@ -106,11 +133,28 @@ test("the documented restore touches nothing when the service does not stop", ()
   createCard(running, { ...card, subject: "Still served" })
   copyFileSync(file, join(backupsDir(data), basename(file)))
   const before = readdirSync(data).sort()
-  const { code, asked } = restore(home, basename(file), "stop")
-  expect(code).not.toBe(0)
-  expect(asked).toBe("--user stop atelier-server.service\n")
+  expect(restore(home, basename(file), { stop: true })).toEqual({ code: 1, asked: STOPPED, said: "" })
   expect(readdirSync(data).sort()).toEqual(before)
   expect(listCards(running).map((c) => c.subject)).toEqual(["Still served"])
+})
+
+test.each(FILES)("the documented restore stops, and copies nothing into place, when %s cannot be moved aside", (kept) => {
+  const { file } = backedUp()
+  const home = scratch()
+  const data = join(home, ".local/share/atelier-server/data")
+  crashedInto(data)
+  copyFileSync(file, join(backupsDir(data), basename(file)))
+  const before = readFileSync(databaseFile(data))
+  expect(restore(home, basename(file), { move: kept })).toEqual({ code: 1, asked: STOPPED, said: `mv: cannot move ${kept}\n` })
+  // The database moves last, so it is in place, and with what was moved put back it is what it was.
+  expect(readFileSync(databaseFile(data)).equals(before)).toBe(true)
+  const aside = join(data, readdirSync(data).find((n) => n.startsWith("aside-"))!)
+  expect(databaseFiles(aside)).not.toContain(kept)
+  for (const n of databaseFiles(aside)) renameSync(join(aside, n), join(data, n))
+  expect(databaseFiles(data)).toEqual(FILES)
+  const old = Store.open(data)
+  cleanup.push(() => old.close())
+  expect(listCards(old).map((c) => c.subject)).toEqual(["Written since"])
 })
 
 test("a reply whose write returned is there after a SIGKILL", async () => {

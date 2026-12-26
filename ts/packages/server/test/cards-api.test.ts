@@ -288,6 +288,41 @@ describe("the body", () => {
   })
 })
 
+describe("text", () => {
+  test("half of a surrogate pair is refused in a create, a reply and a delivery, and nothing is stored", async () => {
+    const half = "body\ud800"
+    // It is sent as the escape \ud800, so the request is JSON in UTF-8.
+    expect(JSON.stringify(half)).toBe('"body\\ud800"')
+    expect((await ask(server, CARDS, { body: { ...base, body: half } }))).toEqual({ status: 400, body: { error: { code: "bad-input", message: "body holds half of a UTF-16 surrogate pair, which cannot be stored" } } })
+    expect(await ok(server, `${CARDS}?state=all`)).toEqual({ cards: [] })
+
+    const { id } = await add(server)
+    expect(await refused(server, `${CARDS}/${id}/reply`, { body: { reply_id: A, text: half } })).toBe("400 bad-input")
+    expect((await ok(server, `${CARDS}/${id}`)).card.reply).toBeNull()
+    const { card } = await ok(server, `${CARDS}/${id}/reply`, { reply_id: A, text: "Yes" })
+    expect(await refused(server, `${CARDS}/${id}/delivered`, { body: { reply_id: A, thread_id: half } })).toBe("400 bad-input")
+    expect(await ok(server, `${CARDS}/${id}`)).toEqual({ card })
+  })
+
+  test("any other text is read back as the write answered it", async () => {
+    // A whole pair, a NUL at each end, a byte order mark, a noncharacter, U+FFFD itself, and é in two forms.
+    const odd = "\0\ufeff😀 \uffff \ufffd é e\u0301\r\n\u2028\0"
+    // A name is trimmed, and a subject is one line, so their ends and breaks differ.
+    const name = "x\0\ufeff😀 \uffff \ufffd é e\u0301x"
+    const card = await add(server, {
+      subject: name, body: odd, links: [{ label: name, url: name }], origin_key: name, created_by: name,
+      project: { name, root: name, t3_environment_id: name, t3_project_id: name }, thread: { id: name, title: odd },
+    })
+    expect(card).toMatchObject({ subject: name, body: odd, links: [{ label: name, url: name }], origin_key: name, thread: { id: name, title: odd } })
+    expect(await ok(server, `${CARDS}/${card.id}`)).toEqual({ card })
+    const replied = await twice(server, `${CARDS}/${card.id}/reply`, { reply_id: A, text: odd })
+    expect(replied.reply.text).toBe(odd)
+    const delivered = await twice(server, `${CARDS}/${card.id}/delivered`, { reply_id: A, thread_id: name })
+    expect(delivered.reply.thread_id).toBe(name)
+    expect(await ok(server, `${CARDS}/${card.id}`)).toEqual({ card: delivered })
+  })
+})
+
 describe("export and import", () => {
   const [EXPORT, IMPORT] = [`${CARDS}/export`, `${CARDS}/import`]
   // Four rows as Postgres printed them: cards-file.test.ts says how, and tests each rule of the file.

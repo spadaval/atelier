@@ -145,15 +145,23 @@ To restore, put a backup's name in place of `<backup>`:
 systemctl --user stop atelier-server.service &&
   cd ~/.local/share/atelier-server/data &&
   aside=aside-$(date +%s) && mkdir "$aside" &&
-  find . -maxdepth 1 -name 'atelier-server.sqlite*' -exec mv {} "$aside"/ \; &&
+  (for end in -journal -shm -wal ''; do
+    [ ! -e "atelier-server.sqlite$end" ] || mv "atelier-server.sqlite$end" "$aside"/ || exit 1
+  done) &&
   cp backups/<backup> atelier-server.sqlite &&
   systemctl --user start atelier-server.service
 ```
 
-If a step fails, the service stays stopped. What was written after that
-backup is only in the `aside-` directory, which nothing deletes. Never leave
-the old `-wal` file beside a restored database: SQLite would apply it to the
-wrong one.
+If a step fails, the ones after it do not run and the service stays stopped.
+Correct what failed, then run all of it again. The database file moves last,
+so when a file could not be moved it is still in place. To start the service
+on it again in place of a restore, first move what is in the new `aside-`
+directory back beside it: the old `-wal` file can hold writes that the
+database file does not.
+
+What was written after that backup is only in the `aside-` directory, which
+nothing deletes. Never leave the old `-wal` file beside a restored database:
+SQLite would apply it to the wrong one.
 
 ## The cards API
 
@@ -206,7 +214,9 @@ A new card:
 An optional key may be null, and an unknown one is ignored. A card has one T3
 environment, so a `project` and a `thread` that name different ones are
 refused. Ids, roots and the other names of things outside this server are
-text of up to 1,000 characters, as is a thread's title.
+text of up to 1,000 characters, as is a thread's title. Text here, in a reply
+and in a delivery is refused when it holds half of a UTF-16 surrogate pair,
+which UTF-8 cannot hold: SQLite would store another character in its place.
 
 A card in an answer has every key, with null for what it lacks. Times are UTC
 to the millisecond, such as `2026-12-26T09:00:00.000Z`.
