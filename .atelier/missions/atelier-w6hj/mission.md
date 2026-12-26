@@ -281,3 +281,4 @@ to Sumeet.
 - 1-zns2.1: fixed in 056c17287945bec182ca860782eadce1c14a9d86
 - 1-zns2.2: fixed in 056c17287945bec182ca860782eadce1c14a9d86
 - 1-zns2.3: fixed in 056c17287945bec182ca860782eadce1c14a9d86
+- 1-zns2.4: fixed in 056c17287945bec182ca860782eadce1c14a9d86
