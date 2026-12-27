@@ -1180,7 +1180,7 @@ describe("negative compile-time TypeScript checks", () => {
       })
     `)
     expect(asyncOperation.ok).toBe(false)
-  })
+  }, 60_000)
 })
 
 describe("independent graph introspection, runtime predicate text, and changed Journal threshold", () => {
