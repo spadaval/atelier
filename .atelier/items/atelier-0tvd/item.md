@@ -84,7 +84,7 @@ Nothing past six is made here, whatever these show.
    passed, against 5 of 5). A candidate that stops says that retiring the
    skill (atelier-z3ka) would break leads.
 
-Not chosen: `touched-claims` is found by at most 4 of 10 runs in this setup,
+Not chosen: `touched-claims` was found by at most 3 of 10 runs in this setup,
 so one pair cannot tell the arms apart. `non-atelier-repo` passed every run
 of both arms. The kept-finding cases ask the lead what the third pair already
 does, and no dispute advice is changing. The gardener pair waits for
