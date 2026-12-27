@@ -18,9 +18,10 @@
 #
 # ts (the TypeScript implementation in ts/: a frozen install, its typecheck,
 # its tests, its build, `atelier check` on the records, and Pi's extension's
-# tests) runs when a change touches ts/, what ts/ reads from outside it (the
-# skill skills/agent-factory/ its build embeds, AGENTS.md, whose commands
-# ts/packages/cli/test/guidance.test.ts runs, pi-extension/, every
+# tests) runs when a change touches ts/, whose packages/workflow/guidance/ the
+# build embeds, what ts/ reads from outside it (the skill skills/agent-factory/
+# and AGENTS.md, whose commands ts/packages/cli/test/guidance.test.ts runs,
+# pi-extension/, every
 # atelier-component.toml and scripts/ci-jobs.test.sh, which
 # ts/packages/cli/test/dogfood.test.ts compares with each other, and
 # docs/architecture/server.md, whose restore commands

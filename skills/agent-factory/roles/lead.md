@@ -102,7 +102,8 @@ base rather than relying on individual item merges alone. Check every `##
 Success criteria` line and cross-item integration against real running output
 at HEAD (for non-trivial missions, delegate this check to a fresh read-only
 thread), and record the observed evidence in `## Result`. Write it on a
-backlog branch, run `atelier close <mission> --branch backlog/<slug>` there,
+backlog branch and commit it, since `close` reads the commit and refuses
+without one. Then run `atelier close <mission> --branch backlog/<slug>` there,
 and land it with `atelier publish`.
 
 When you report on the mission to the human, give its review pace as

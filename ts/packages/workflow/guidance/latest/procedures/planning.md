@@ -7,8 +7,8 @@ weighing an investment.*
 Planning answers two questions: what would be worth achieving, and which
 design would serve it best. Use the steps that help and reuse answers that
 already exist. New evidence can send you back a step at any time, and
-nothing here is a tracker stage: the records change only when you file an
-item or write a plan.
+nothing in sections 1 to 5 is a tracker stage: the records change only when
+you file an item or write a plan.
 
 ## 1. Map the problem
 
@@ -88,4 +88,39 @@ Describe the proposed system in the present tense and walk through
 ordinary use, awkward cases and failures. Turn the most revealing walk-
 throughs into checks. Record why the strongest alternatives were rejected
 and what would make them worth revisiting. Then write the plan to
-`standard/plan`.
+`atelier guide standard/plan`.
+
+## 6. Get a mission agreed
+
+Who decides:
+
+- **The human** says what they want and why. Talk to them while the plan
+  takes shape, and bring them the forks where their taste or goals would
+  change the answer. Ask before a step a revert cannot undo: lost data,
+  money spent, credentials, or anything sent outside.
+- **You** decide the rest and say so in the plan. Where the human has not
+  answered, take the choice that is easiest to undo and keep going.
+- **Contributors** develop alternatives. Give each the same problem map
+  and let them work independently before they see each other's designs.
+- **Reviewers** judge the framing and the plan.
+
+The steps:
+
+1. Work through sections 1 to 5. Stop early if the problem dissolves or a
+   plain item would do.
+2. `atelier plan "<title>"` makes the mission's branch. Write the plan
+   to `atelier guide standard/plan`, file its items with
+   `atelier new "<title>" --in <mission>`, and commit.
+3. Push the branch. Two threads that did not plan it review it: give each
+   only `In <checkout>, run atelier review <mission> and follow what
+   it prints.` Each can read the other's review once it is committed on the
+   branch, so start them together and tell neither about the other.
+4. Answer each fix-now finding: commit a fix, then `atelier respond
+   <finding> --fixed`, or `--declined "<why>"`.
+5. Run `atelier merge`, and tell the human what was agreed and what starts
+   next. `atelier gate <mission>` says what still holds the merge.
+
+No step waits for a sign-off. The human can redirect or stop a mission at
+any time, and a plan that turns out wrong is amended or reverted. Never ask
+the human to approve a finished plan, and never record their words as an
+approval.

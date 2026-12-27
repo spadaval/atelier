@@ -718,7 +718,7 @@ describe("precedence and provenance", () => {
     r.f.commit("Project guidance")
     const g = await r.sh(REV, "guide", "role/reviewer", "--json")
     const parts = JSON.parse(g.out).guide.parts as { source: string; file: string; text: string }[]
-    expect(parts.map((p) => p.file)).toEqual(["skills/agent-factory/roles/reviewer.md", ".atelier/guidance/roles/reviewer.md"])
+    expect(parts.map((p) => p.file)).toEqual(["ts/packages/workflow/guidance/default/roles/reviewer.md", ".atelier/guidance/roles/reviewer.md"])
     expect(parts[0]!.source).toBe("bundled default workflow")
     expect(parts[1]!.source).toMatch(/^this project, \.atelier\/guidance\/roles\/reviewer\.md at [0-9a-f]{12}$/)
     const text = await r.sh(REV, "guide", "roles/reviewer")
@@ -756,7 +756,7 @@ describe("the distributed build", () => {
       const p = Bun.spawnSync([exe, ...args], { cwd: out, stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH ?? "", HOME: out, T3CODE_THREAD_ID: REV } })
       return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }
     }
-    expect(sh("guide", "role/lead", "--repo", r.f.dir).out).toContain("skills/agent-factory/roles/lead.md")
+    expect(sh("guide", "role/lead", "--repo", r.f.dir).out).toContain("ts/packages/workflow/guidance/default/roles/lead.md")
     expect(sh("validate", "t-a1", "--verdict", "approve", "--repo", r.f.dir).code).toBe(1)
     expect(existsSync(r.marker)).toBe(false)
     expect(sh("trust", "--repo", r.f.dir).code).toBe(0)

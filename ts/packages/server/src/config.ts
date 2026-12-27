@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep } from
 export const FETCH_SECONDS = 300
 export const DEFAULT_PORT = 3780
 export const SESSION_MESSAGE =
-  "Start a planning session for mission {mission} in this repository ({repo}). Load the Agent Factory skill (/agent-factory) and plan {mission} with me: read the mission and its documents, then work with me on its plan."
+  "Start a planning session for mission {mission} in this repository ({repo}). Run `atelier guide role/planner` and `atelier guide procedure/planning`, then plan {mission} with me: read the mission and its documents, then work with me on its plan."
 
 export interface T3Config {
   readonly command: string

@@ -1,34 +1,38 @@
-// The two bundled workflows: their documents and their briefs. `default`
-// serves the Agent Factory skill's roles and procedures from the skill's own
-// files, so the installed tracker and this tool read one source until the
-// cutover. `latest` adds what is being tried, and a project opts into it.
-// `role/implementer` is the perspective alone, which reads the same with or
-// without a project. The skill's implementer file, whose steps need a tracked
-// item, is served at `procedure/implementation`. The other roles follow
-// (atelier-9lf6).
+// The two bundled workflows: their documents and their briefs. `latest` adds
+// what is being tried, and a project opts into it. A document's file is its
+// address under guidance/<workflow>/, which test/moments.test.ts holds.
+//
+// A role is a perspective that reads the same with or without a project, so
+// both workflows serve one text of each. What a tracked assignment has to do
+// is the procedure beside it. The default procedures for the four seats were
+// the Agent Factory skill's roles, and the skill keeps its own copy, for hosts
+// whose build still points there, until atelier-z3ka retires it.
 import type { Brief, Extension, Kind, PlanTask, ReviewTask } from "./api.ts"
-import implementer from "../guidance/default/roles/implementer.md" with { type: "text" }
-import implementation from "../../../../skills/agent-factory/roles/implementer.md" with { type: "text" }
-import reviewer from "../../../../skills/agent-factory/roles/reviewer.md" with { type: "text" }
-import lead from "../../../../skills/agent-factory/roles/lead.md" with { type: "text" }
-import planner from "../../../../skills/agent-factory/roles/planner.md" with { type: "text" }
-import garden from "../../../../skills/agent-factory/procedures/garden.md" with { type: "text" }
-import checkpoint from "../../../../skills/agent-factory/procedures/checkpoint.md" with { type: "text" }
-import backlog from "../../../../skills/agent-factory/procedures/backlog.md" with { type: "text" }
-import readiness from "../../../../skills/agent-factory/procedures/readiness.md" with { type: "text" }
-import latestImplementation from "../guidance/latest/roles/implementer.md" with { type: "text" }
-import latestReviewer from "../guidance/latest/roles/reviewer.md" with { type: "text" }
-import latestLead from "../guidance/latest/roles/lead.md" with { type: "text" }
-import latestPlanner from "../guidance/latest/roles/planner.md" with { type: "text" }
-import productManager from "../guidance/latest/roles/product-manager.md" with { type: "text" }
-import gardener from "../guidance/latest/roles/gardener.md" with { type: "text" }
-import planning from "../guidance/latest/procedures/planning.md" with { type: "text" }
-import designFirst from "../guidance/latest/procedures/design-first-review.md" with { type: "text" }
+import defaultPlannerRole from "../guidance/default/roles/planner.md" with { type: "text" }
+import defaultLeadRole from "../guidance/default/roles/lead.md" with { type: "text" }
+import defaultImplementerRole from "../guidance/default/roles/implementer.md" with { type: "text" }
+import defaultReviewerRole from "../guidance/default/roles/reviewer.md" with { type: "text" }
+import defaultGardenerRole from "../guidance/default/roles/gardener.md" with { type: "text" }
+import defaultPlanning from "../guidance/default/procedures/planning.md" with { type: "text" }
+import defaultLead from "../guidance/default/procedures/lead.md" with { type: "text" }
+import defaultImplementation from "../guidance/default/procedures/implementation.md" with { type: "text" }
+import defaultReview from "../guidance/default/procedures/review.md" with { type: "text" }
+import defaultCheckpoint from "../guidance/default/procedures/checkpoint.md" with { type: "text" }
+import defaultGarden from "../guidance/default/procedures/garden.md" with { type: "text" }
+import defaultBacklog from "../guidance/default/procedures/backlog.md" with { type: "text" }
+import defaultReadiness from "../guidance/default/procedures/readiness.md" with { type: "text" }
+import defaultEngineeringStandard from "../guidance/default/standards/engineering.md" with { type: "text" }
+import latestProductManagerRole from "../guidance/latest/roles/product-manager.md" with { type: "text" }
+import latestPlanning from "../guidance/latest/procedures/planning.md" with { type: "text" }
+import latestLead from "../guidance/latest/procedures/lead.md" with { type: "text" }
+import latestImplementation from "../guidance/latest/procedures/implementation.md" with { type: "text" }
+import latestReview from "../guidance/latest/procedures/review.md" with { type: "text" }
+import latestDesignFirstReview from "../guidance/latest/procedures/design-first-review.md" with { type: "text" }
 import latestCheckpoint from "../guidance/latest/procedures/checkpoint.md" with { type: "text" }
 import latestGarden from "../guidance/latest/procedures/garden.md" with { type: "text" }
 import latestBacklog from "../guidance/latest/procedures/backlog.md" with { type: "text" }
-import planStandard from "../guidance/latest/standards/plan.md" with { type: "text" }
-import writing from "../guidance/latest/standards/writing.md" with { type: "text" }
+import latestPlanStandard from "../guidance/latest/standards/plan.md" with { type: "text" }
+import latestWritingStandard from "../guidance/latest/standards/writing.md" with { type: "text" }
 
 export type WorkflowName = "default" | "latest"
 export const WORKFLOWS: readonly WorkflowName[] = ["default", "latest"]
@@ -41,63 +45,76 @@ export interface Document {
   readonly file: string
 }
 
-const doc = (kind: Kind, name: string, text: string, file: string): Document => ({ kind, name, text, file })
-const skill = (kind: Kind, dir: string, name: string, text: string) => doc(kind, name, text, `skills/agent-factory/${dir}/${name}.md`)
+const doc = (workflow: WorkflowName, kind: Kind, name: string, text: string): Document => ({ kind, name, text, file: `ts/packages/workflow/guidance/${workflow}/${kind}s/${name}.md` })
 
 const DEFAULT_DOCUMENTS: readonly Document[] = [
-  doc("role", "implementer", implementer, "ts/packages/workflow/guidance/default/roles/implementer.md"),
-  skill("role", "roles", "reviewer", reviewer),
-  skill("role", "roles", "lead", lead),
-  skill("role", "roles", "planner", planner),
-  doc("procedure", "implementation", implementation, "skills/agent-factory/roles/implementer.md"),
-  skill("procedure", "procedures", "garden", garden),
-  skill("procedure", "procedures", "checkpoint", checkpoint),
-  skill("procedure", "procedures", "backlog", backlog),
-  skill("procedure", "procedures", "readiness", readiness),
+  doc("default", "role", "planner", defaultPlannerRole),
+  doc("default", "role", "lead", defaultLeadRole),
+  doc("default", "role", "implementer", defaultImplementerRole),
+  doc("default", "role", "reviewer", defaultReviewerRole),
+  doc("default", "role", "gardener", defaultGardenerRole),
+  doc("default", "procedure", "planning", defaultPlanning),
+  doc("default", "procedure", "lead", defaultLead),
+  doc("default", "procedure", "implementation", defaultImplementation),
+  doc("default", "procedure", "review", defaultReview),
+  doc("default", "procedure", "checkpoint", defaultCheckpoint),
+  doc("default", "procedure", "garden", defaultGarden),
+  doc("default", "procedure", "backlog", defaultBacklog),
+  doc("default", "procedure", "readiness", defaultReadiness),
+  doc("default", "standard", "engineering", defaultEngineeringStandard),
 ]
-
-const own = (kind: Kind, name: string, text: string) => doc(kind, name, text, `ts/packages/workflow/guidance/latest/${kind}s/${name}.md`)
 
 /** `latest`'s own documents. One at the address of a default document replaces it. */
 const LATEST_DOCUMENTS: readonly Document[] = [
-  // The skill's implementer and reviewer name the Rust tool's commands, which it keeps until hosts install this build (atelier-zmho).
-  // `role/implementer` is the default's: nothing in it depends on the workflow.
-  doc("procedure", "implementation", latestImplementation, "ts/packages/workflow/guidance/latest/roles/implementer.md"),
-  own("role", "reviewer", latestReviewer),
-  own("role", "lead", latestLead),
-  own("role", "planner", latestPlanner),
-  own("role", "product-manager", productManager),
-  own("role", "gardener", gardener),
-  own("procedure", "planning", planning),
-  own("procedure", "design-first-review", designFirst),
-  own("procedure", "checkpoint", latestCheckpoint),
-  own("procedure", "garden", latestGarden),
-  own("procedure", "backlog", latestBacklog),
-  own("standard", "plan", planStandard),
-  own("standard", "writing", writing),
+  doc("latest", "role", "product-manager", latestProductManagerRole),
+  doc("latest", "procedure", "planning", latestPlanning),
+  doc("latest", "procedure", "lead", latestLead),
+  doc("latest", "procedure", "implementation", latestImplementation),
+  doc("latest", "procedure", "review", latestReview),
+  doc("latest", "procedure", "design-first-review", latestDesignFirstReview),
+  doc("latest", "procedure", "checkpoint", latestCheckpoint),
+  doc("latest", "procedure", "garden", latestGarden),
+  doc("latest", "procedure", "backlog", latestBacklog),
+  doc("latest", "standard", "plan", latestPlanStandard),
+  doc("latest", "standard", "writing", latestWritingStandard),
 ]
+
+/** The procedure with a role's tracked steps, in either workflow: what a reader of the role alone is still missing in a project. */
+export const PROCEDURES: Readonly<Record<string, string>> = {
+  "role/planner": "procedure/planning",
+  "role/lead": "procedure/lead",
+  "role/implementer": "procedure/implementation",
+  "role/reviewer": "procedure/review",
+  "role/gardener": "procedure/garden",
+}
 
 /**
  * Where a caller's work points it, by the seat it holds: the documents a
  * command names after it acts, and `status` beside each role. `unassigned`
- * is a thread holding nothing, which can still ask for a role.
+ * is a thread holding nothing, which can still ask for a role; gardening is
+ * one of those, since no command makes a gardener.
+ *
+ * A reviewer is not sent to `role/reviewer`. Its procedure holds the scales
+ * the evals tested, and the one passage tried beside them cost half the known
+ * defects found (docs/product/agent-factory.md, section 6), so the role waits
+ * on demand until a comparison supports it (atelier-0tvd).
  */
 export type Seat = "implementer" | "reviewer" | "lead" | "planner" | "unassigned"
 
 export const SEATS: Readonly<Record<WorkflowName, Readonly<Record<Seat, readonly string[]>>>> = {
   default: {
     implementer: ["role/implementer", "procedure/implementation"],
-    reviewer: ["role/reviewer"],
-    lead: ["role/lead", "procedure/checkpoint"],
-    planner: ["role/planner"],
-    unassigned: ["role/planner", "procedure/backlog", "procedure/garden"],
+    reviewer: ["procedure/review"],
+    lead: ["role/lead", "procedure/lead"],
+    planner: ["role/planner", "procedure/planning"],
+    unassigned: ["role/planner", "procedure/planning", "procedure/backlog", "role/gardener", "procedure/garden"],
   },
   latest: {
     implementer: ["role/implementer", "procedure/implementation"],
-    reviewer: ["role/reviewer", "procedure/design-first-review"],
-    lead: ["role/lead", "procedure/checkpoint"],
+    reviewer: ["procedure/review", "procedure/design-first-review"],
+    lead: ["role/lead", "procedure/lead"],
     planner: ["role/planner", "procedure/planning", "standard/plan"],
-    unassigned: ["role/planner", "role/product-manager", "role/gardener"],
+    unassigned: ["role/planner", "procedure/planning", "role/product-manager", "role/gardener", "procedure/garden"],
   },
 }
 

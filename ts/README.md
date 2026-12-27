@@ -618,7 +618,8 @@ rollback step runs only with `--rust <a Rust atelier>`; CI has none.
 rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
 every intended difference from the Rust tool.
 `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/` reads
-from outside it (`skills/agent-factory/`, `AGENTS.md`, `pi-extension/`, every
+from outside it (`skills/agent-factory/`, whose commands and copies of the
+default procedures a test checks, `AGENTS.md`, `pi-extension/`, every
 `atelier-component.toml` and `scripts/ci-jobs.test.sh`),
 `.atelier/config.toml`, the CI workflow or that script.
 `ts/atelier-component.toml` names the same paths in its `watch`.
@@ -1617,17 +1618,17 @@ A project gets guidance from three places, read in this order:
 
 1. The bundled workflow the base's policy selects: `default`, or `latest`
    for what is being tried. `--workflow` overrides it for one command.
-   `default` serves the Agent Factory skill's roles and procedures from
-   `skills/agent-factory/` itself, embedded in the executable, so the
-   skill and this tool have one source.
-   `latest` adds its own documents from `packages/workflow/guidance/latest/`.
-   Both serve one `role/implementer`, from
-   `packages/workflow/guidance/default/`: what an implementer weighs in any
-   setting. The steps that need a tracked item are `procedure/implementation`,
-   which is still the skill's `roles/implementer.md`, or `latest`'s.
+   Both are embedded in the executable from `packages/workflow/guidance/`,
+   where a document's path is its address: `default/roles/lead.md` is
+   `role/lead`. `latest` is `default` with its own additions and
+   replacements. A role is what to weigh in any setting, one text for both
+   workflows, and names no tracker step. The steps are the procedure beside
+   it: `planning`, `lead`, `implementation`, `review` or `garden`.
 2. The project's Markdown, `.atelier/guidance/{roles,procedures,standards}/<name>.md`.
    A file at the address of a bundled document is printed after it; any
    other is a document of its own. Markdown is data and runs nothing.
+   [Steps a project added to a role](#moving-a-projects-steps-out-of-a-role)
+   belong with the procedure now.
 3. The project's extension, one TypeScript or JavaScript module the policy
    names, which adds to briefs and validates verdicts.
 
@@ -1684,22 +1685,24 @@ The module is copied out of the base commit into a private directory and
 imported from there, so it is one file: `import type` is erased and Node's
 and Bun's built-ins resolve, but a relative or package import does not.
 
-What `latest` serves, from `packages/workflow/guidance/latest/`: the roles
-`reviewer`, `lead`, `planner`, `product-manager` and
-`gardener`; the procedures `implementation`,
-`planning` (problem map, competing designs and a solution tree, spikes,
-presenting a fork), `design-first-review` (items and plans), `checkpoint`
-(a fresh architect's assessment), `garden` (an investigation that ends in
-items) and `backlog`; and the standards `plan` and `writing`. A `latest`
-document at a default address replaces the skill's. Only
-`procedure/readiness` stays the skill's. `latest` has its own implementation
-procedure and reviewer because the skill's name the Rust tool's commands, which it
-keeps until hosts install this build (atelier-zmho).
+What `latest` has of its own: the role `product-manager`; the procedures
+`implementation`, `lead`, `review`, `planning` (problem map, competing designs
+and a solution tree, spikes, presenting a fork, getting a mission agreed),
+`design-first-review` (items and plans), `checkpoint` (a fresh architect's
+assessment), `garden` (an investigation that ends in items) and `backlog`; and
+the standards `plan` and `writing`. A `latest` document at a default address
+replaces the default's. The five shared roles, `procedure/readiness` and
+`standard/engineering` are the default's.
 
 The commands point at the guidance that fits the caller (`SEATS` in
 `bundled.ts`, read with `pointers`). `status` adds a `Guidance` block that
-names, for each role the caller holds, the documents to read and, for a
-reviewer, its brief; a thread holding nothing gets the roles it can ask for.
+names, for each role the caller holds, its role and its procedure and, for a
+reviewer, its brief; a thread holding nothing gets the roles it can ask for,
+the gardener among them. A reviewer is sent to `procedure/review`, whose scales
+the evals tested, and not to `role/reviewer`, unless the project adds to that
+role. In a project, `guide role/<name>` ends with the command for that role's
+procedure, and `--json` gives it as `steps`, for a reader who was told only
+the role.
 Each line of the block is one command to run as printed, and keeps a
 `--workflow` the caller gave. `--workflow` is checked before any command acts.
 `plan`, `lead`, `start` and `review` print the same block after they act,
@@ -1742,6 +1745,34 @@ policy from `readPolicy(git, session.view.base.tip)` and the task from
 the anchored base's tip (`refused: "base"`), an untrusted extension
 (`refused: "untrusted"`) or one that cannot be imported, throws or answers in
 the wrong shape (`refused: "broken"`) never passes.
+
+### Moving a project's steps out of a role
+
+Since atelier-9lf6 a bundled role holds no tracker steps, and the procedure
+beside it does. A project's `.atelier/guidance/roles/<name>.md` is still printed
+after the role, and its readers are still pointed there, so nothing has to
+change. Steps in it read better after the bundled steps. Move them on a branch,
+and the new place counts once it is on the base:
+
+```sh
+mkdir -p .atelier/guidance/procedures
+git mv .atelier/guidance/roles/reviewer.md .atelier/guidance/procedures/review.md
+atelier guide procedure/review   # after the merge: the bundled steps, then yours
+```
+
+`planner` goes to `planning`, `lead` to `lead`, `implementer` to
+`implementation`, `reviewer` to `review` and `gardener` to `garden`. Leave in
+the role what an agent should weigh, and move only what it should run.
+
+A project may already have a document of its own at an address the bundle now
+fills: `role/gardener`, `procedure/planning`, `procedure/lead`,
+`procedure/review` or `standard/engineering`. It used to be the whole guide and
+is now printed after the bundled one. Rename the file to keep it alone. To
+check, list the addresses with two sources:
+
+```sh
+atelier guide | grep '; this project'
+```
 
 ### Guidance without a project
 

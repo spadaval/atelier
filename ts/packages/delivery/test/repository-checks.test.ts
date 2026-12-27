@@ -1,7 +1,6 @@
 // This repository's own root merge checks (.atelier/config.toml), run as a
 // merge runs them: on a detached checkout of a commit, with no node_modules.
-// The commit is a scratch repository holding this checkout's ts/, and what
-// ts/ reads from outside it, as Git lists them, uncommitted edits included,
+// The commit is a scratch repository holding this checkout's ts/, as Git lists it, uncommitted edits included,
 // so the test judges the tree under test. Each Bun check must pass on it and fail on the defect it exists to
 // catch. The Cargo checks were dropped in a merge of their own (atelier-nuag)
 // before the Rust workspace is removed, and none may come back.
@@ -32,8 +31,8 @@ function sh(cwd: string, args: string[]): string {
 
 const g = (cwd: string, ...args: string[]) => sh(cwd, ["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args])
 
-/** What the checks read: ts/, and the skill its build embeds from outside it. Nothing in desk/. */
-const READ = ["ts", "skills/agent-factory"]
+/** What the checks read: ts/ alone. Nothing it builds or typechecks comes from the skill or desk/. */
+const READ = ["ts"]
 
 /** A repository whose one commit holds this checkout's READ, as Git lists it, with `change` applied. */
 function copyOfTs(change: (dir: string) => void = () => {}): { git: Git; commit: string } {

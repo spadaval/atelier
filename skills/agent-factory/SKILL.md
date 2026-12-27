@@ -23,12 +23,15 @@ commands name the ones for what you hold. Read one role, then follow what
 
 - the implementer of an item: `atelier guide role/implementer`, and
   `procedure/implementation` where the list has it;
-- the reviewer of an item or a plan: `atelier guide role/reviewer`;
-- the lead of a mission: `atelier guide role/lead`.
+- the reviewer of an item or a plan: `atelier guide procedure/review` where
+  the list has it, and `atelier guide role/reviewer` where it does not;
+- the lead of a mission: `atelier guide role/lead`, and `procedure/lead` where
+  the list has it.
 
 Asked to plan or shape work, such as a mission or an item, or to go
-over, sweep or reorder the backlog, read `atelier guide role/planner`,
-whatever `status` suggests you start.
+over, sweep or reorder the backlog, read `atelier guide role/planner`, and
+`procedure/planning` where the list has it, whatever `status` suggests you
+start.
 
 Holding nothing else, read the role your task gives you: a task to start an
 item makes you its implementer, and one to lead a mission its lead. A garden

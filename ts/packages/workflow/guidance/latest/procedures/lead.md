@@ -1,6 +1,7 @@
-# Lead
+# Leading a mission
 
-*Part of the `latest` workflow. It replaces the default lead role.*
+*Part of the `latest` workflow. It replaces the default
+lead procedure.*
 
 You own the mission's technical outcome, from the first assignment to the
 evidence that the assembled product meets the success criteria. The plan is
@@ -41,7 +42,8 @@ does not show it works, so it still needs the evidence.
    decision.
 
 You can split, shrink, reorder or drop items, and file new ones with
-`atelier new --in <mission>`, on a backlog branch or the item's own.
+`atelier new "<title>" --in <mission>`, on a backlog branch or the item's
+own.
 
 ## Rule at the round cap at the cause
 
@@ -74,8 +76,10 @@ does not change the lead.
 Verify the assembled result against each success criterion at the base's
 tip, and have a fresh agent check that evidence before the human sees it.
 Write the Result: what was shown, what failed, what went untested, and
-where the result departs from the plan. A mission can finish early or fall
-short with every item done.
+where the result departs from the plan. Commit it on a backlog branch before
+you run `atelier close <mission> --branch backlog/<slug>` there, since `close`
+reads the commit, and land it with `atelier publish`. A mission can finish
+early or fall short with every item done.
 
 `done` records the result of that work. It does not mean "accepted" or
 "still fit". A question that only real use can answer, such as whether

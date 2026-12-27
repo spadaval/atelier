@@ -15,7 +15,15 @@ setDefaultTimeout(60_000)
 
 const WORKFLOWS = ["default", "latest"] as const
 const ROLE_FILE = "ts/packages/workflow/guidance/default/roles/implementer.md"
-const PROCEDURE_FILE = { default: "skills/agent-factory/roles/implementer.md", latest: "ts/packages/workflow/guidance/latest/roles/implementer.md" }
+const ROLES = ["planner", "lead", "implementer", "reviewer", "gardener"] as const
+/** The procedure with each role's tracked steps, and a step it must hold. */
+const PROCEDURE = {
+  planner: ["planning", /`atelier plan "<title>"`/],
+  lead: ["lead", /`atelier rule <id> /],
+  implementer: ["implementation", /`atelier submit`/],
+  reviewer: ["review", /`Reject:`/],
+  gardener: ["garden", /`atelier new "/],
+} as const
 
 let tools = ""
 let bin = ""
@@ -94,7 +102,15 @@ const bundled = (out: string) => {
 }
 
 /** What only a tracked item needs: the tracker's name, its commands and its records. */
-const TRACKING = /\b(atelier|submit\w*|respond|review\w*|merg\w+|tracker|mission|item|record|checklist|verdict|approv\w+|findings?|rebut\w*|handoff|lead)\b/gi
+const TRACKING = /\b(atelier|submit\w*|respond|review\w*|merg\w+|tracker|missions?|items?|records?|checklist|backlog|branch\w*|verdict|approv\w+|findings?|rebut\w*|handoff|lead)\b/gi
+/** Ordinary words in one role that name a tracker step in another. */
+const OWN: Partial<Record<string, readonly string[]>> = {
+  planner: ["branch"], // what each branch of a choice costs
+  lead: ["lead"],
+  reviewer: ["reviewer", "rebuttal"],
+  gardener: ["lead"], // lead a redesign
+}
+const steps = (role: string, text: string) => [...text.matchAll(TRACKING)].map((m) => m[0].toLowerCase()).filter((w) => !OWN[role]?.includes(w))
 
 describe("without a project", () => {
   const places: readonly [string, () => { cwd: string; repo?: string; tree: string; where: string }][] = [
@@ -123,7 +139,8 @@ describe("without a project", () => {
       const list = ok(p.cwd, ["guide", ...flag, ...at])
       expect(list).toStartWith(head)
       expect(list).toMatch(new RegExp(`^role/implementer +bundled ${workflow} workflow$`, "m"))
-      expect(list).toMatch(new RegExp(`^procedure/implementation +bundled ${workflow} workflow$`, "m"))
+      for (const role of ROLES) for (const a of [`role/${role}`, `procedure/${PROCEDURE[role][0]}`]) expect(list).toMatch(new RegExp(`^${a} +bundled ${workflow} workflow$`, "m"))
+      expect(ok(p.cwd, ["guide", "standard/engineering", ...flag, ...at])).toContain("# Engineering judgment")
       const role = ok(p.cwd, ["guide", "role/implementer", ...flag, ...at])
       expect(role).toStartWith(`<!-- role/implementer: from the bundled ${workflow} workflow (${ROLE_FILE}) -->\n# Implementer\n`)
       expect(role).toEndWith(`<!-- ${head} -->\n`)
@@ -145,7 +162,7 @@ describe("without a project", () => {
     for (const [args, code, message] of [
       [["guide", "--workflow", "latset"], 2, "--workflow is default or latest"],
       [["guide", "role/implementor"], 2, "no guidance at role/implementor; `atelier guide` lists them"],
-      [["guide", "role/gardener"], 2, "no guidance at role/gardener"],
+      [["guide", "role/product-manager"], 2, "no guidance at role/product-manager"],
       [["guide", "role/implementer", "extra"], 2, "guide [ADDRESS] [--workflow W]"],
       [["guide", "--repo", "missing"], 1, "missing"],
       [["guide", "--repo", "file"], 1, "file"],
@@ -188,24 +205,69 @@ describe("without a project", () => {
   })
 })
 
-describe("the implementer's role and procedure", () => {
-  test.each(WORKFLOWS)("under %s, the role reads the same with and without a project and holds no tracker step", (workflow) => {
+describe("the five roles and their procedures", () => {
+  const cells = WORKFLOWS.flatMap((w) => ROLES.map((r) => [w, r] as const))
+  test.each(cells)("under %s, role/%s reads the same with and without a project and holds no tracker step, and names its procedure in a project", (workflow, role) => {
     const f = project()
-    f.write(".atelier/guidance/roles/implementer.md", "Run `make e2e` before you call it done.\n").commit("Add to the role")
-    const read = ["guide", "role/implementer", "--json", "--workflow", workflow]
-    const alone = bundled(ok(scratch(), read))
+    f.write(`.atelier/guidance/roles/${role}.md`, "Run `make e2e` before you call it done.\n").commit("Add to the role")
+    const read = ["guide", `role/${role}`, "--json", "--workflow", workflow]
+    const alone = ok(scratch(), read)
     const tracked = ok(f.dir, read)
-    expect(alone).toHaveLength(1)
-    expect(bundled(tracked)).toEqual(alone)
+    expect(bundled(alone)).toHaveLength(1)
+    expect(bundled(tracked)).toEqual(bundled(alone))
     expect(JSON.parse(tracked).guide.parts.at(-1).text).toContain("make e2e")
+    const text = bundled(alone)[0]!.text
+    expect(steps(role, text)).toEqual([])
 
-    expect(alone[0]!.text.match(TRACKING)).toBeNull()
-    expect(alone[0]!.text).toContain("A throwaway\n  experiment needs one observation that answers its question")
-    // The procedure is the one with the steps, under either wording of the checklist's heading.
-    const procedure = bundled(ok(f.dir, ["guide", "procedure/implementation", "--json", "--workflow", workflow]))
-    expect(procedure.map((p) => p.file)).toEqual([PROCEDURE_FILE[workflow]])
-    for (const step of [/`atelier submit`/, /`atelier respond <finding> --fixed`/, /`atelier merge`/, /Done when|Ready for review/]) expect(procedure[0]!.text).toMatch(step)
-    expect(procedure[0]!.text.match(TRACKING)!.length).toBeGreaterThan(20)
+    // Only a project's reader is told where the steps are, in text and JSON alike.
+    const [name, step] = PROCEDURE[role]
+    const next = `atelier guide procedure/${name} --workflow ${workflow}`
+    expect(JSON.parse(alone).steps).toBeUndefined()
+    expect(ok(scratch(), ["guide", `role/${role}`, "--workflow", workflow])).not.toContain("tracked work")
+    expect(JSON.parse(tracked).steps).toBe(next)
+    expect(ok(f.dir, ["guide", `role/${role}`, "--workflow", workflow])).toEndWith(`<!-- The steps for tracked work in this project: ${next} -->\n`)
+    expect(ok(f.dir, ["guide", `role/${role}`])).toEndWith(`: atelier guide procedure/${name} -->\n`)
+    const procedure = bundled(ok(f.dir, [...next.split(" ").slice(1), "--json"]))
+    expect(procedure.map((p) => p.file)).toEqual([`ts/packages/workflow/guidance/${workflow}/procedures/${name}.md`])
+    expect(procedure[0]!.text).toMatch(step)
+    expect(steps(role, procedure[0]!.text).length).toBeGreaterThan(10)
+  })
+
+  test("common engineering judgment is one short standard with no tracker step, which no seat loads", () => {
+    for (const workflow of WORKFLOWS) {
+      const [part, ...more] = bundled(ok(scratch(), ["guide", "standard/engineering", "--json", "--workflow", workflow]))
+      expect([part!.file, more]).toEqual(["ts/packages/workflow/guidance/default/standards/engineering.md", []])
+      expect(steps("", part!.text)).toEqual([])
+      expect(ok(project(workflow).dir, ["status"], "nobody")).not.toContain("standard/engineering")
+    }
+  })
+
+  test.each(WORKFLOWS)("under %s, a project's addition to a role keeps its readers, and once moved to the procedure is read there", (workflow) => {
+    const f = project(workflow)
+    f.item("t-r").commit("File t-r")
+    f.onBranch("t-r", (x) => x.item("t-r", { status: "in_review", implementers: ["impl"], body: "## Goal\n\nDo R.\n\n## Ready for review\n\n- [x] R works.\n\n## Report\n\nR works.\n" }).write("r.txt", "R\n"))
+    ok(f.dir, ["review", "t-r"], "rev")
+    /** What `status` names for the reviewer, and which of those texts hold the project's step. */
+    const seat = () => {
+      const { commands } = JSON.parse(ok(f.dir, ["status", "--json"], "rev")).guidance.seats[0] as { commands: string[] }
+      const guides = commands.filter((c) => c.startsWith("atelier guide "))
+      return guides.map((c) => [c.split(" ")[2], ok(f.dir, c.split(" ").slice(1), "rev").includes("make e2e")])
+    }
+    const rest = workflow === "latest" ? [["procedure/design-first-review", false]] : []
+    // The scales alone are the reviewer's default; the role stays on demand.
+    expect(seat()).toEqual([["procedure/review", false], ...rest])
+    // An addition written before the split sits at the role, so the reviewer is still sent there.
+    const old = ".atelier/guidance/roles/reviewer.md"
+    f.write(old, "Run `make e2e` before approving.\n").commit("Add to the role")
+    expect(seat()).toEqual([["role/reviewer", true], ["procedure/review", false], ...rest])
+    // The migration is one move.
+    mkdirSync(join(f.dir, ".atelier/guidance/procedures"))
+    f.git("mv", old, ".atelier/guidance/procedures/review.md")
+    f.commit("Move the step to the procedure")
+    expect(seat()).toEqual([["procedure/review", true], ...rest])
+    // A document a project already had at an address the bundle now fills is printed after the bundled one.
+    const both = JSON.parse(ok(f.dir, ["guide", "procedure/review", "--json"])).guide.parts.map((x: { file: string }) => x.file)
+    expect(both).toEqual([`ts/packages/workflow/guidance/${workflow}/procedures/review.md`, ".atelier/guidance/procedures/review.md"])
   })
 
   const cases = WORKFLOWS.flatMap((w) => ["Done when", "Ready for review"].map((h) => [w, h] as const))

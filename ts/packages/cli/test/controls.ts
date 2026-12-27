@@ -50,6 +50,9 @@ const guards: readonly Guard[] = [
   { name: "a project inside an outer repository is not the outer one", file: "../core/src/presence.ts", guarded: "for (const at of yield* upTo(dir, root))", removed: "for (const at of (yield* upTo(dir, root)).slice(0, 0))", tests: [GUIDE], filter: "inside a plain repository" },
   { name: "a remote's default branch that is gone is not a plain repository", file: "../core/src/presence.ts", guarded: "for (const remote of new Set([...saved, DEFAULT_FORGE_REMOTE]))", removed: "for (const remote of saved.slice(saved.length))", tests: [GUIDE], filter: "default branch that is gone" },
   { name: "the implementer's role holds no tracker step", file: "../workflow/guidance/default/roles/implementer.md", guarded: "When you finish, say what", removed: "Run `atelier submit`. When you finish, say what", tests: [GUIDE], filter: "holds no tracker step" },
+  { name: "the reviewer's role holds no tracker step", file: "../workflow/guidance/default/roles/reviewer.md", guarded: "Say what you checked and how", removed: "Run `atelier verdict`. Say what you checked and how", tests: [GUIDE], filter: "holds no tracker step" },
+  { name: "a project's addition to a role its seat leaves on demand is still pointed at", file: "../workflow/src/guide.ts", guarded: "added && !seated.includes(role) ? [role, ...seated] : seated", removed: "seated", tests: [GUIDE], filter: "addition to a role keeps its readers" },
+  { name: "a role read by its address in a project names its steps", file: "src/workflow.ts", guarded: "policy && PROCEDURES[g.address]", removed: "null as string | null", tests: [GUIDE], filter: "names its procedure in a project" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)

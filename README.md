@@ -301,9 +301,10 @@ gives each command's rules.
 
 The tool holds procedure, and the skill holds judgment. `atelier status`
 says what to run, and `atelier guide` prints how to
-decide: a document for each role (planner, implementer, reviewer, lead) and
-procedures for a backlog pass, a readiness check and a garden run, with the
-project's own additions. [Agent Factory](skills/agent-factory/SKILL.md) is the
+decide: what each role weighs (planner, lead, implementer, reviewer, gardener),
+the procedure with each one's steps, and procedures for a backlog pass, a
+readiness check and a checkpoint, with the project's own additions. It works
+outside a project too. [Agent Factory](skills/agent-factory/SKILL.md) is the
 skill that sends an agent there. Install it
 for your agents with Vercel's `skills` CLI:
 

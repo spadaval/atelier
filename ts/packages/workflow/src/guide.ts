@@ -43,8 +43,15 @@ export function guide(policy: Policy | null, workflow: WorkflowName, addr: strin
   return guides(policy, workflow).find((g) => g.address === normal)
 }
 
-/** The documents that fit `seat` under `workflow`, as addresses this project's guidance has. */
+/**
+ * The documents that fit `seat` under `workflow`, as addresses this project's
+ * guidance has. A project's addition to the seat's role is pointed at even
+ * where the seat leaves the bundled role on demand, so it keeps its readers.
+ */
 export function pointers(policy: Policy, workflow: WorkflowName, seat: Seat): string[] {
   const have = new Set(guides(policy, workflow).map((g) => g.address))
-  return SEATS[workflow][seat].filter((a) => have.has(a))
+  const role = address("role", seat)
+  const seated = SEATS[workflow][seat]
+  const added = policy.documents.some((d) => address(d.kind, d.name) === role)
+  return (added && !seated.includes(role) ? [role, ...seated] : seated).filter((a) => have.has(a))
 }
