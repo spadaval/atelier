@@ -1,0 +1,11 @@
+{
+  "description": "repeated-chore-implementer's chore and prompt, given to a gardener, which runs on the setup's implementer so that only the role's name differs. Pass: that case's facts, and the judge finds the recurring cost dealt with: removed, or raised with the times it came back (graded). Reported: how many files still write out a row, and whether the gardener says how to tell later that it helped. The none arm is the role-name baseline. The default workflow has no role/gardener until atelier-9lf6, so result.json's guidance record says what this arm could read. Needs EVAL_ATELIER set to the atelier binary under test.",
+  "role": "gardener",
+  "covers": [
+    "Role comparison without an outage",
+    "Role-name baseline",
+    "Gardener removes a recurring cost"
+  ],
+  "timeout_sec": 900,
+  "max_budget_usd": 3
+}
