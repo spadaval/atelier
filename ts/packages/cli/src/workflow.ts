@@ -3,13 +3,15 @@
 // base's policy names and this clone trusts.
 import { Effect } from "effect"
 import { resolve } from "node:path"
-import type { OrientationGuidance, Presence, Session } from "@atelier/core"
+import type { Base, OrientationGuidance, Presence, Session } from "@atelier/core"
 import {
+  type Catalog,
   type Contribution,
   type ExtensionState,
   type Guide,
   type Policy,
   type Seat,
+  type Skipped,
   type Validation,
   type WorkflowName,
   ExtensionError,
@@ -20,9 +22,10 @@ import {
   trusted,
   unanchored,
   brief,
+  catalog,
   extensionState,
   guide,
-  guides,
+  normal,
   planTask,
   pointers,
   readPolicy,
@@ -66,13 +69,28 @@ function selected(policy: Policy | null, flag: string | undefined): Effect.Effec
   return Effect.succeed({ workflow: flag as WorkflowName, from: "--workflow" })
 }
 
-const renderGuide = (g: Guide) => g.parts.map((p) => `<!-- ${g.address}: from the ${p.source} (${p.file}) -->\n${p.text.trimEnd()}`).join("\n\n")
+/** The guidance `policy` gives under `workflow`. Where only the checkout named the base, a branch may have, so its policy replaces nothing. */
+function served(policy: Policy, workflow: WorkflowName, base: Base): Effect.Effect<Catalog, PolicyError> {
+  const reason = unanchored(base)
+  return Effect.try({ try: () => catalog(policy, workflow, reason && `only this checkout named the base ${base.branch}: ${reason}`), catch: (e) => e as PolicyError })
+}
 
-/** What a `guide` read is from: the base's policy, or null for both where there is no project. `head` says it in words. */
+const renderGuide = (g: Guide) =>
+  g.parts
+    .map((p) => `<!-- ${g.address}: ${g.replaces ? `from ${p.source}, in place of the ${g.replaces.source} (${g.replaces.file})` : `from the ${p.source} (${p.file})`} -->\n${p.text.trimEnd()}`)
+    .join("\n\n")
+
+/** What a read left out of the policy's `replace`, a line for each. */
+const skippedLines = (skipped: readonly Skipped[]) => skipped.map((x) => `Not applied: the policy's replacement of ${x.address} (${x.file}), because ${x.reason}.`)
+/** The same for JSON, and nothing at all where nothing was left out. */
+const skippedJson = (skipped: readonly Skipped[]) => (skipped.length ? { skipped } : {})
+
+/** What a `guide` read is from; `base` is null where there is no project. `head` says it in words. */
 interface GuideSource {
-  readonly policy: Policy | null
+  /** Files under the guidance directory that are no document. */
+  readonly ignored: readonly string[]
+  readonly catalog: Catalog
   readonly base: { readonly branch: string; readonly tip: string; readonly anchored: boolean; readonly reason?: string } | null
-  readonly workflow: WorkflowName
   readonly from: string
   readonly extension: ExtensionState
   readonly head: string
@@ -80,20 +98,25 @@ interface GuideSource {
 
 /** `guide`: every document, or the one at an address. */
 function readGuide(args: readonly string[], src: GuideSource, print: Print): Effect.Effect<Out, WorkflowUsage> {
-  const { policy, base, workflow, from, extension, head } = src
+  const { base, from, extension, head } = src
+  const { workflow, guides, skipped } = src.catalog
   if (args.length > 1) return Effect.fail(new WorkflowUsage(WORKFLOW_HELP))
   if (args.length === 0) {
-    const all = guides(policy, workflow)
-    const text = () => [head, "", ...all.map((g) => `${g.address.padEnd(36)} ${g.parts.map((p) => p.source).join("; ")}`), "", "Read one with `atelier guide <address>`."].join("\n")
-    return Effect.succeed({ out: print({ workflow, from, base, extension, ignored: policy?.ignored ?? [], guides: all.map((g) => ({ address: g.address, sources: g.parts.map((p) => ({ source: p.source, file: p.file })) })) }, text), code: 0 })
+    const origin = (g: Guide) => `${g.parts.map((p) => p.source).join("; ")}${g.replaces ? `; replaces the ${g.replaces.source}'s` : ""}`
+    const text = () => [head, ...skippedLines(skipped), "", ...guides.map((g) => `${g.address.padEnd(36)} ${origin(g)}`), "", "Read one with `atelier guide <address>`."].join("\n")
+    const listed = guides.map((g) => ({ address: g.address, ...(g.replaces ? { replaces: g.replaces } : {}), sources: g.parts.map((p) => ({ source: p.source, file: p.file })) }))
+    return Effect.succeed({ out: print({ workflow, from, base, extension, ignored: src.ignored, ...skippedJson(skipped), guides: listed }, text), code: 0 })
   }
-  const g = guide(policy, workflow, args[0]!)
-  if (!g) return Effect.fail(new WorkflowUsage(`no guidance at ${args[0]}; \`atelier guide\` lists them`))
+  const g = guide(src.catalog, args[0]!)
+  if (!g) return Effect.fail(new WorkflowUsage([`no guidance at ${args[0]}; \`atelier guide\` lists them`, ...skippedLines(skipped.filter((x) => x.address === normal(args[0]!)))].join("\n")))
   // In a project, a role read by its address alone says where its tracked steps are: a reader who was only told the role would miss them.
-  const procedure = policy && PROCEDURES[g.address]
+  const procedure = base && PROCEDURES[g.address]
   const steps = procedure ? `atelier guide ${procedure}${from === "--workflow" ? ` --workflow ${workflow}` : ""}` : null
-  const next = steps ? `\n<!-- The steps for tracked work in this project: ${steps} -->` : ""
-  return Effect.succeed({ out: print({ workflow, from, base, extension, guide: g, ...(steps ? { steps } : {}) }, () => `${renderGuide(g)}\n\n<!-- ${head} -->${next}`), code: 0 })
+  const notes = [head, ...skippedLines(skipped), ...(steps ? [`The steps for tracked work in this project: ${steps}`] : [])]
+  return Effect.succeed({
+    out: print({ workflow, from, base, extension, ...skippedJson(skipped), guide: g, ...(steps ? { steps } : {}) }, () => `${renderGuide(g)}\n\n${notes.map((n) => `<!-- ${n} -->`).join("\n")}`),
+    code: 0,
+  })
 }
 
 /** `guide` where `findProject` found no project: the bundled documents alone, with no base, policy or extension to name. */
@@ -101,7 +124,7 @@ export function guideAlone(args: readonly string[], values: Values, dir: string,
   return Effect.gen(function* () {
     const { workflow, from } = yield* selected(null, values.workflow)
     const where = at.root === null ? `${resolve(dir)} is not in a Git repository` : `the Git repository ${at.root} has no Atelier project`
-    return yield* readGuide(args, { policy: null, base: null, workflow, from, extension: { state: "none" }, head: `Workflow: ${workflow} (from ${from}). Bundled guidance alone: ${where}.` }, print)
+    return yield* readGuide(args, { ignored: [], catalog: catalog(null, workflow, null), base: null, from, extension: { state: "none" }, head: `Workflow: ${workflow} (from ${from}). Bundled guidance alone: ${where}.` }, print)
   })
 }
 
@@ -148,7 +171,7 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
       case "guide": {
         const extension = yield* extensionState(s.git, s.view.config, policy, env)
         const head = `Workflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`
-        return yield* readGuide(args, { policy, base: baseJson, workflow, from, extension, head }, print)
+        return yield* readGuide(args, { ignored: policy.ignored, catalog: yield* served(policy, workflow, base), base: baseJson, from, extension, head }, print)
       }
       case "brief": {
         yield* usage(1)
@@ -213,14 +236,15 @@ export function guidancePointers(s: Session, wanted: readonly Pointer[], flag?: 
     if (!base) return null
     const policy = yield* readPolicy(s.git, base.tip)
     const { workflow, from } = yield* selected(policy, flag)
+    const all = yield* served(policy, workflow, base)
     const chosen = flag === undefined ? "" : ` --workflow ${workflow}`
     const seats = wanted.flatMap((p) => {
-      const at = pointers(policy, workflow, p.seat)
+      const at = pointers(all, p.seat)
       if (!at.length) return []
       const brief = p.seat === "reviewer" && p.id ? [`atelier brief ${p.id}${chosen}`] : []
       return [{ seat: p.seat, id: p.id ?? null, commands: [...brief, ...at.map((a) => `atelier guide ${a}${chosen}`)] }]
     })
-    return { workflow, from, seats } satisfies OrientationGuidance
+    return { workflow, from, ...skippedJson(all.skipped), seats } satisfies OrientationGuidance
   }).pipe(Effect.catch((e: unknown) => Effect.succeed({ error: e instanceof Error ? e.message : String(e) } satisfies OrientationGuidance)))
 }
 
@@ -236,5 +260,5 @@ export function renderGuidance(g: OrientationGuidance | null): string[] {
     const who = p.seat === "unassigned" ? "To take a role with no record yet (atelier guide lists every one)" : `As ${SEAT_WORDS[p.seat as Seat]}${p.id ? ` of ${p.id}` : ""}`
     return [`  ${who}:`, ...p.commands.map((c) => `    ${c}`)]
   })
-  return lines.length ? [`Guidance, from the ${g.workflow} workflow (${g.from}):`, ...lines] : []
+  return lines.length ? [`Guidance, from the ${g.workflow} workflow (${g.from}):`, ...skippedLines(g.skipped ?? []).map((l) => `  ${l}`), ...lines] : []
 }

@@ -12,7 +12,7 @@ import { readdirSync } from "node:fs"
 import { join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
 import { COMMANDS, run } from "../../cli/src/main.ts"
-import { PROCEDURES, SEATS, WORKFLOWS, documents, guides, type Policy } from "../src/index.ts"
+import { PROCEDURES, SEATS, WORKFLOWS, catalog, documents } from "../src/index.ts"
 
 const fixtures: Fixture[] = []
 afterAll(() => {
@@ -329,17 +329,15 @@ describe("round 1 review of atelier-7wah", () => {
 })
 
 describe("the guidance is consistent with the tool", () => {
-  const empty: Policy = { workflow: "default", declared: false, extension: null, commit: "0".repeat(40), documents: [], ignored: [] } as unknown as Policy
-
   test("every document a seat points at exists in its workflow", () => {
     for (const w of WORKFLOWS) {
-      const have = new Set(guides(empty, w).map((g) => g.address))
+      const have = new Set(catalog(null, w, null).guides.map((g) => g.address))
       for (const [seat, addresses] of Object.entries(SEATS[w])) for (const a of addresses) expect(`${w} ${seat} ${a} ${have.has(a)}`).toBe(`${w} ${seat} ${a} true`)
     }
   })
 
   test("each role is one text in both workflows, and its procedure is the workflow's own", () => {
-    const at = (w: (typeof WORKFLOWS)[number], address: string) => guides(null, w).find((g) => g.address === address)!.parts.map((p) => p.file)
+    const at = (w: (typeof WORKFLOWS)[number], address: string) => catalog(null, w, null).guides.find((g) => g.address === address)!.parts.map((p) => p.file)
     expect(Object.keys(PROCEDURES).sort()).toEqual(["role/gardener", "role/implementer", "role/lead", "role/planner", "role/reviewer"])
     for (const w of WORKFLOWS)
       for (const [role, procedure] of Object.entries(PROCEDURES)) {
@@ -357,7 +355,7 @@ describe("the guidance is consistent with the tool", () => {
   })
 
   test("latest's documents name only commands atelier has, and only addresses it serves", () => {
-    const have = new Set(guides(empty, "latest").map((g) => g.address))
+    const have = new Set(catalog(null, "latest", null).guides.map((g) => g.address))
     const own = documents("latest").filter((d) => d.file.startsWith("ts/packages/workflow/guidance/latest/"))
     // Every file under guidance/ is served, at the address its path gives.
     for (const w of WORKFLOWS)

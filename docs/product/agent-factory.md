@@ -347,4 +347,5 @@ therefore hold what that role needs to do its work, and nothing more.
 The tool prints its documents in every repository. Never hardcode
 Atelier-specific item IDs, repository paths, or internal scripts inside them. A project's own facts and practices go beside its work, in
 `.atelier/guidance/{roles,procedures,standards}/`, which the Bun `atelier` prints
-after the bundled document at the same address.
+after the bundled document at the same address, or in place of a role or
+standard the project's policy names in `replace`.

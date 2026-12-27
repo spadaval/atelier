@@ -31,7 +31,7 @@ import { type PlanStanding, proposalStanding } from "./standing.ts"
 
 export const ORIENTATION_SCHEMA = "atelier.orientation"
 /** Bumped on any change a client could notice. */
-export const ORIENTATION_VERSION = 6
+export const ORIENTATION_VERSION = 7
 
 /** Why an open item can or cannot start, in the order they are checked. */
 export type Readiness = "startable" | "needs human" | "blocked" | "mission inactive" | "proposed" | "branch exists"
@@ -156,7 +156,13 @@ export interface Planned {
  * cannot be read is an `error`, never a failed orientation.
  */
 export type OrientationGuidance =
-  | { readonly workflow: string; readonly from: string; readonly seats: readonly { readonly seat: string; readonly id: string | null; readonly commands: readonly string[] }[] }
+  | {
+      readonly workflow: string
+      readonly from: string
+      /** Guides the policy replaces that this read did not apply, and why; absent when there are none. */
+      readonly skipped?: readonly { readonly address: string; readonly file: string; readonly reason: string }[]
+      readonly seats: readonly { readonly seat: string; readonly id: string | null; readonly commands: readonly string[] }[]
+    }
   | { readonly error: string }
 
 export interface Orientation {

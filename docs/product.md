@@ -101,7 +101,12 @@ once.
    points at the one that fits the moment. A role says what to weigh and
    names no tracker step, so it reads the same on a throwaway experiment;
    the steps of a tracked assignment are the procedure beside it. A project adds its own under
-   `.atelier/guidance/`. `atelier guide` also works where there is no
+   `.atelier/guidance/`. It can also put its own role or standard in place of
+   a bundled one, by naming the address in `replace` in
+   `.atelier/workflow.toml`, and take that back by removing the line. It
+   cannot replace a procedure, which holds the rules of tracked work, and a
+   branch cannot replace what its own review reads
+   ([how, with an example](../ts/README.md#replacing-a-bundled-role-or-standard)). `atelier guide` also works where there is no
    project.
 9. **Hooks guard, commands act.** Agents use Git for what Git does: branches,
    commits, pushes. A rule about a Git action is checked by a Git hook, where
