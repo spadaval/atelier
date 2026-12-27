@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-0tvd
 title: Compare role guidance with a short prompt on decisions under pressure
-status: building
+status: in_review
 mission: atelier-crnm
 labels: []
 priority: medium
