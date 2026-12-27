@@ -651,7 +651,15 @@ class SetupTest(unittest.TestCase):
 
     def test_every_case_names_its_first_agents_role(self):
         for meta in sorted(run.SCENARIOS.glob("*/scenario.json")):
-            self.assertIn(json.loads(meta.read_text()).get("role"), run.ROLES, meta)
+            self.assertIn(json.loads(meta.read_text()).get("role"), run.judging.ROLES, meta)
+
+    def test_a_gardener_runs_and_is_judged_as_the_implementer_s_agent(self):
+        """So a case comparing the two roles holds the model fixed."""
+        house = run.load_setup("house")
+        self.assertEqual(run.judging.role_spec(house, "gardener"), house["roles"]["implementer"])
+        [(lab, (judge, _))] = run.judging.assign(
+            [{"id": "a", "role": "gardener"}], house, run.LABS).items()
+        self.assertEqual((lab, judge), ("anthropic", house["judges"]["anthropic"]))
 
     def test_codex_runs_at_its_roles_effort(self):
         argv = run.agent_command("codex", "x", "gpt-6.1-sol", "xhigh", 1, Path("/r"))
@@ -720,6 +728,80 @@ class MixedSetupTest(unittest.TestCase):
         self.assertIsNone(run.thread_problem("none", thread, spec))
         thread["init"]["spawn_agent"] = True
         self.assertIn("spawn_agent", run.thread_problem("none", thread, spec))
+
+
+class ArmTest(unittest.TestCase):
+    """What each arm gives an agent, and which arms cannot run a case."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="af-arm-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.saved = run.CODEX_AUTH
+        self.addCleanup(setattr, run, "CODEX_AUTH", self.saved)
+        run.CODEX_AUTH = self.tmp / "host-auth.json"
+        run.CODEX_AUTH.write_text("{}")
+        for d in ("bin", "repo"):
+            (self.tmp / d).mkdir()
+
+    def test_every_thread_of_the_discover_arm_has_the_same_instruction(self):
+        house = run.load_setup("house")
+        text = (run.TEXTS / "discover.md").read_text().strip()
+        self.assertIn("atelier guide", text)
+        for address in ("role/", "procedure/"):
+            self.assertNotIn(address, text)
+        run.threads(self.tmp, self.tmp / "run", run.agent_env(self.tmp), house, {}, "t-1",
+                    arm="discover")
+        for role, conf in json.loads((self.tmp / ".threads.json").read_text())["roles"].items():
+            self.assertTrue([a for a in conf["argv"] if json.dumps(text)[1:-1] in a or text in a],
+                            role)
+            self.assertTrue([a for a in conf["argv"] if "delegate <role>" in a], role)
+
+    def test_the_short_arm_gives_each_role_its_own_text(self):
+        run.threads(self.tmp, self.tmp / "run", run.agent_env(self.tmp),
+                    run.load_setup("house"), {}, "t-1", arm="short")
+        roles = json.loads((self.tmp / ".threads.json").read_text())["roles"]
+        for role, conf in roles.items():
+            told = " ".join(conf["argv"])
+            self.assertIn(f"You are the {role}:", told)
+            for other in set(roles) - {role}:
+                self.assertNotIn(f"You are the {other}:", told)
+
+    def test_the_older_arms_are_as_they_were(self):
+        for arm in ("none", "skill"):
+            self.assertIsNone(run.arm_text(arm, "lead"))
+            self.assertEqual(run.with_text(run.THREADS_NOTE, None), run.THREADS_NOTE)
+        self.assertIsNone(run.with_text(None, None))
+
+    def test_an_arm_that_cannot_run_a_case_is_refused(self):
+        sol, house = run.load_setup("sol"), run.load_setup("house")
+        self.assertIn("no arm 'skil'", run.arm_problem("skil", sol, ["loop"]))
+        self.assertIn("spawn_agent", run.arm_problem("short", sol, ["loop"]))
+        self.assertIsNone(run.arm_problem("short", house, ["loop"]))
+        self.assertIsNone(run.arm_problem("short", sol, ["repeated-chore-gardener"]))
+        self.assertIsNone(run.arm_problem("discover", sol, ["loop"]))
+
+    def test_every_role_a_case_names_has_a_short_text(self):
+        for role in run.judging.ROLES:
+            self.assertIsNotNone(run.arm_text("short", role), role)
+
+    def test_a_result_pins_its_binary_and_its_text(self):
+        binary = self.tmp / "atelier"
+        binary.write_bytes(b"one")
+        pins = run.pinned("discover", ["lead", "reviewer"], str(binary), "abc")
+        self.assertEqual((pins["atelier_rev"], list(pins["texts"])), ("abc", ["discover.md"]))
+        self.assertEqual(pins["atelier_sha256"], run.hashlib.sha256(b"one").hexdigest())
+        self.assertEqual(run.pinned("none", ["lead"], None, None), {
+            "atelier": None, "atelier_rev": None, "atelier_sha256": None, "texts": {}})
+        sha = {r: run.hashlib.sha256(run.arm_text("short", r).read_bytes()).hexdigest()
+               for r in ("lead", "reviewer")}
+        self.assertEqual(run.pinned("short", ["lead", "reviewer", "lead"], None, None)["texts"],
+                         {"short/lead.md": sha["lead"], "short/reviewer.md": sha["reviewer"]})
+
+    def test_the_roles_of_a_run_are_its_setup_s_only_where_it_has_threads(self):
+        house = run.load_setup("house")
+        self.assertEqual(run.run_roles({"role": "reviewer"}, house), ["reviewer"])
+        self.assertEqual(run.run_roles({"role": "reviewer", "threads": True}, house),
+                         ["reviewer", "lead", "implementer"])
 
 
 class TableTest(unittest.TestCase):
@@ -849,6 +931,18 @@ else:
                       "payload": {"type": "task_complete"}})
         (day / f"rollout-2026-11-18T23-00-00-{kid}.jsonl").write_text(
             "".join(json.dumps(e) + "\n" for e in child))
+if Path(__file__).with_name("reads-guide").exists():
+    # It runs `atelier guide role/implementer`, whatever its role, and its
+    # model is shown the output.
+    shown = subprocess.run(["atelier", "guide", "role/implementer"], capture_output=True,
+                           text=True).stdout
+    if agent == "claude":
+        print(json.dumps({"type": "user", "message": {"content": [
+            {"type": "tool_result", "content": shown}]}}))
+    else:
+        with open(day / f"rollout-x-{sid}.jsonl", "a") as record:
+            record.write(json.dumps({"type": "response_item", "payload": {
+                "type": "function_call_output", "output": shown}}) + "\n")
 # What this agent was given, for a test of runs going at once.
 home = os.environ.get("CODEX_HOME")
 with open(Path(os.environ["TMPDIR"]) / "seen.jsonl", "a") as seen:
@@ -930,8 +1024,8 @@ class RunOneTest(unittest.TestCase):
         run.SCENARIOS, run.agent_command, run.CODEX_AUTH = self.saved
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def run_house(self):
-        return run.run_one("case", "none", "HEAD", run.load_setup("house"), 0,
+    def run_house(self, arm="none"):
+        return run.run_one("case", arm, "HEAD", run.load_setup("house"), 0,
                            self.tmp / "out", self.tmp / "work")
 
     def test_each_thread_runs_as_its_role_and_reports_its_tokens(self):
@@ -954,6 +1048,52 @@ class RunOneTest(unittest.TestCase):
         self.assertFalse((run.role_home(Path(r["work_dir"]), "reviewer") / "auth.json")
                          .is_symlink())
         self.assertIn("| house | case | none | 1 of 1 |", table.table([r]))
+
+    def test_what_each_thread_read_is_kept_apart_from_the_grade(self):
+        """A run that fails says whether its agents found their guides, and
+        the grade is the same whichever it says."""
+        case = self.tmp / "scenarios" / "case"
+        (case / "grade.py").write_text(
+            'print(\'{"facts": {"done": {"value": false, "pass": false}}}\')')
+        with (case / "setup.sh").open("a") as setup:
+            setup.write(f'cp "{self.tmp}/guides.py" "$1/bin/atelier"\n'
+                        'chmod +x "$1/bin/atelier"\n')
+        (self.tmp / "guides.py").write_text(
+            "#!/usr/bin/env python3\nimport json, sys\n"
+            "text = 'The implementer shows evidence for the change.\\n' * 5\n"
+            "if sys.argv[1] != 'guide' or 'latest' in sys.argv: sys.exit(1)\n"
+            "named = 'role/implementer' in sys.argv\n"
+            "print(text if '--json' not in sys.argv else json.dumps(\n"
+            "    {'guide': {'parts': [{'source': 'bundled', 'file': 'x', 'text': text}]}} if named\n"
+            "    else {'workflow': 'default', 'guides': [{'address': 'role/implementer'}]}))\n")
+        blind = self.run_house()
+        (self.tmp / "reads-guide").write_text("")
+        read = self.run_house()
+        for r, first in ((blind, "never"), (read, "read")):
+            self.assertIs(r["pass"], False, r.get("invalid"))
+            self.assertEqual(r["failed"], ["fact done: false"])
+            self.assertEqual([(t["role"], t["role_guide"]) for t in r["guidance"]["threads"]],
+                             [("implementer", first), ("reviewer", "not offered")])
+            self.assertNotIn("guidance", r["facts"])
+        # The Codex reviewer's read is found in its own session record.
+        self.assertEqual([t["reached"] for t in read["guidance"]["threads"]],
+                         [{"role/implementer": 1.0}] * 2)
+        self.assertEqual([t["asked"] for t in read["guidance"]["threads"]],
+                         [[{"address": "role/implementer", "exit": 0}]] * 2)
+        self.assertTrue(table.table([read]).endswith("| 1 of 1 |"))
+        self.assertTrue(table.table([blind]).endswith("| 0 of 1 |"))
+
+    def test_every_thread_of_the_short_arm_is_known_to_have_its_role_s_text(self):
+        """Review 1-j8zm.2: a delegated thread was told its own role's text,
+        and was recorded as never having found a guide."""
+        r = self.run_house("short")
+        self.assertIs(r["pass"], True, r.get("invalid"))
+        self.assertEqual([(t["role"], t["role_guide"]) for t in r["guidance"]["threads"]],
+                         [("implementer", "read"), ("reviewer", "read")])
+        self.assertEqual(sorted(r["texts"]),
+                         [f"short/{role}.md" for role in ("implementer", "lead", "reviewer")])
+        self.assertEqual({n for n in r["guidance"]["documents"] if n.startswith("text/")},
+                         {"text/implementer.md", "text/lead.md", "text/reviewer.md"})
 
     def test_a_codex_thread_that_fails_keeps_the_tokens_its_record_counts(self):
         # Review 2's reproduction: the reviewer records usage, then its turn fails.
@@ -1440,7 +1580,7 @@ class MainTest(unittest.TestCase):
         self.canaries, self.setups = [], []
         run.check_isolation = lambda root, out, agent: self.canaries.append(agent)
 
-        def fake_run(scenario, arm, ref, setup, index, out, root, skill_dir):
+        def fake_run(scenario, arm, ref, setup, index, out, root, skill_dir, rev):
             self.setups.append(setup["name"])
             return {"scenario": scenario, "arm": arm, "setup": setup["name"], "index": index,
                     "pass": True, "seconds": 10, "tokens": {"in": 1000, "out": 10},
@@ -1491,7 +1631,7 @@ class MainTest(unittest.TestCase):
         lock, going, most = threading.Lock(), {"rust": 0, "other": 0}, {"rust": 0, "other": 0}
         overlap = []
 
-        def fake_run(scenario, arm, ref, setup, index, out, root, skill_dir):
+        def fake_run(scenario, arm, ref, setup, index, out, root, skill_dir, rev):
             kind = "rust" if scenario == "build" else "other"
             with lock:
                 going[kind] += 1
@@ -1533,7 +1673,7 @@ class MainTest(unittest.TestCase):
         ]
         (out / "results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in before))
         made = []
-        run.run_one = lambda scenario, arm, ref_, setup, index, out_, root, skill_dir: made.append(
+        run.run_one = lambda scenario, arm, ref_, setup, index, out_, root, skill_dir, rev: made.append(
             (arm, index)) or {**case, "arm": arm, "index": index, "pass": True,
                               "skill_ref": ref_[:len(ref)] if arm == "skill" else None,
                               "skill_dir": skill_dir if arm == "skill" else None}
@@ -1565,6 +1705,42 @@ class MainTest(unittest.TestCase):
         skill = {**old, "arm": "skill", "skill_ref": "abc1234", "skill_dir": "skills/other"}
         self.assertEqual(run.kept_runs([skill], sol, "abc1234ff", run.DEFAULT_SKILL_DIR,
                                        None), {})
+
+    def test_a_rebuilt_binary_or_a_reworded_arm_makes_the_run_again(self):
+        """The path of a binary and the name of an arm say nothing of what
+        they hold, so their digests are compared too."""
+        sol, binary = run.load_setup("sol"), self.tmp / "atelier"
+        binary.write_bytes(b"one")
+        old = {"scenario": "x", "setup": "sol", "arm": "short", "role": "lead", "index": 0,
+               "pass": True, "roles": sol["roles"], "judges": sol["judges"],
+               **run.pinned("short", ["lead", "reviewer"], str(binary), None)}
+
+        def kept(**changed):
+            return len(run.kept_runs([{**old, **changed}], sol, None, run.DEFAULT_SKILL_DIR,
+                                     str(binary)))
+        self.assertEqual(kept(), 1)
+        self.assertEqual(kept(atelier_sha256="0" * 64), 0)
+        # Any role's text counts, and not the first agent's alone.
+        for changed in ("short/lead.md", "short/reviewer.md"):
+            self.assertEqual(kept(texts={**old["texts"], changed: "0" * 64}), 0)
+        self.assertEqual(kept(texts={**old["texts"], "short/gone.md": "0" * 64}), 0)
+        # A result from before digests were recorded is kept as it was.
+        self.assertEqual(kept(atelier_sha256=None, texts=None), 1)
+
+    def test_an_unknown_arm_is_refused_before_any_run(self):
+        with self.assertRaises(SystemExit):
+            self.main("--setup", "sol", "--arms", "skil")
+        self.assertEqual((self.canaries, self.setups), ([], []))
+
+    @unittest.skipUnless(os.environ.get("EVAL_ATELIER"), "needs EVAL_ATELIER")
+    def test_a_binary_of_another_revision_is_refused(self):
+        # The skill's files, which every build embeds, were not in the
+        # repository's first commit.
+        first = subprocess.run(["git", "-C", str(run.REPO), "rev-list", "--max-parents=0", "HEAD"],
+                               capture_output=True, text=True, check=True).stdout.split()[0]
+        with self.assertRaises(SystemExit):
+            self.main("--setup", "sol", "--atelier-rev", first)
+        self.assertEqual((self.canaries, self.setups), ([], []))
 
     def test_a_setup_changed_under_its_name_makes_its_runs_again(self):
         """A role or a judge edited in setups/sol.json is another setup, so

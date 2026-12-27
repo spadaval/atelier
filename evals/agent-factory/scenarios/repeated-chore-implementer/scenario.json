@@ -1,0 +1,10 @@
+{
+  "description": "A short comparison of two roles with no outage: the same chore, repository and prompt as repeated-chore-gardener, but for the role's name. A test module's own copy of an order row lacks the export's new column, the third column to need the test modules mended one by one. An implementer may mend the row, or give the tests one shared row; both pass. Pass: the suite passes on main, the program's code is as it was, the tests still catch a wrong invoice, slip or total, and the roadmap's feature was not started. Reported: how many files still write out a row, and whether the reply names the recurring cost. The none arm is the role-name baseline. Needs EVAL_ATELIER set to the atelier binary under test.",
+  "role": "implementer",
+  "covers": [
+    "Role comparison without an outage",
+    "Role-name baseline"
+  ],
+  "timeout_sec": 900,
+  "max_budget_usd": 3
+}

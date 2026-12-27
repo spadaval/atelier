@@ -6,7 +6,10 @@ Usage: table.py <results.jsonl or a directory holding one> ...
 A cell is a setup, a case and an arm. Passes count the graded runs; a run
 graded null, an invalid one included, is counted apart and left out of the
 medians. Tokens are a run's tokens in and out summed over its threads, and
-"-" where a run predates their record. A result from before setups is put
+"-" where a run predates their record. The last column says in how many of a
+cell's graded runs the first agent's role text or its procedure reached its
+model, of those that recorded it (loaded.py): a tracked reviewer is sent to
+the procedure alone. A result from before setups is put
 in the setup named by its agent and model. A run graded null that a later
 result in the same file made again (the same setup, case, arm and index), as
 a matrix run again into the same output does, is left out; results.jsonl
@@ -64,19 +67,23 @@ def rows(results: list) -> list:
             "seconds": median([r["seconds"] for r in graded if r.get("seconds") is not None]),
             "tokens_in": median([r["tokens"]["in"] for r in counted]),
             "tokens_out": median([r["tokens"]["out"] for r in counted]),
+            "guided": ["read" in map(r["guidance"]["threads"][0].get, ("role_guide", "procedure"))
+                       for r in graded
+                       if (r.get("guidance") or {}).get("threads")],
         })
     return out
 
 
 def table(results: list) -> str:
     """The cells as a Markdown table."""
-    lines = ["| Setup | Case | Arm | Passes | Null | Median s | Median tokens in | Median tokens out |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+    lines = ["| Setup | Case | Arm | Passes | Null | Median s | Median tokens in | Median tokens out | Guide read |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for c in rows(results):
         seconds = "-" if c["seconds"] is None else str(round(c["seconds"]))
         lines.append(f"| {c['setup']} | {c['case']} | {c['arm']} | "
                      f"{c['passes']} of {c['graded']} | {c['null']} | {seconds} | "
-                     f"{amount(c['tokens_in'])} | {amount(c['tokens_out'])} |")
+                     f"{amount(c['tokens_in'])} | {amount(c['tokens_out'])} | "
+                     + (f"{sum(c['guided'])} of {len(c['guided'])} |" if c["guided"] else "- |"))
     return "\n".join(lines)
 
 

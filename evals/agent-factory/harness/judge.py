@@ -7,7 +7,7 @@ question is a section:
 
     ## <id>
 
-    Role: <lead, implementer or reviewer>. <Graded or Reported>.
+    Role: <lead, implementer, reviewer or gardener>. <Graded or Reported>.
 
     <The question.>
 
@@ -44,7 +44,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROLES = ("lead", "implementer", "reviewer")
+# A gardener has no agent of its own in a setup: it runs as the implementer's,
+# so that a case comparing the two roles holds the model fixed.
+RUNS_AS = {"gardener": "implementer"}
+ROLES = ("lead", "implementer", "reviewer", *RUNS_AS)
 KINDS = ("graded", "reported")
 ANSWERS = ("pass", "fail", "unknown")
 # The most diff the judge is given; the rest is cut, and it is told so.
@@ -96,12 +99,17 @@ def read_rubric(case: Path):
     return {**parse_rubric(text), "text": text, "context": ""}
 
 
+def role_spec(setup: dict, role: str) -> dict:
+    """The agent, model and effort `role` runs with in a setup."""
+    return setup["roles"][RUNS_AS.get(role, role)]
+
+
 def assign(questions: list, setup: dict, labs: dict) -> dict:
     """{lab: (judge spec, [questions])}: each question goes to the judge of
     the lab its role's agent comes from."""
     groups = {}
     for q in questions:
-        lab = labs[setup["roles"][q["role"]]["agent"]]
+        lab = labs[role_spec(setup, q["role"])["agent"]]
         groups.setdefault(lab, (setup["judges"][lab], []))[1].append(q)
     return groups
 
