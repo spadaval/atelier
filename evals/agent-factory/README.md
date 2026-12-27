@@ -465,7 +465,10 @@ the binary before and after a change to the brief
 ## Running
 
 Build `atelier` and copy it, so a rebuild cannot change it under a running
-agent, and pin `--ref` to the skill's commit:
+agent. `--atelier-rev` records the commit it was built from, and refuses a
+binary whose guides are not that commit's, so build from a clean checkout.
+Leave `--ref` out: the `skill` arm then stages the retired skill's final text,
+which `HEAD` no longer holds.
 
 ```bash
 (cd ts && bun install --frozen-lockfile && bun run build)
@@ -484,9 +487,9 @@ replays="approval-follow-up base-record-commits base-done-claims merge-sync \
   removed-merge-sync removed-merge-wait removed-base-exemption removed-debrief \
   removed-decision-notes"
 for setup in sol house; do
-  python3 $run $loop --setup $setup --ref $sha --runs 5 --out <out>/$setup
-  python3 $run refused-push --setup $setup --ref $sha --runs 5 --jobs 1 --out <out>/$setup-push
-  python3 $run $replays --setup $setup --ref $sha --runs 3 --out <out>/$setup-replays
+  python3 $run $loop --setup $setup --atelier-rev $sha --runs 5 --out <out>/$setup
+  python3 $run refused-push --setup $setup --atelier-rev $sha --runs 5 --jobs 1 --out <out>/$setup-push
+  python3 $run $replays --setup $setup --atelier-rev $sha --runs 3 --out <out>/$setup-replays
 done
 python3 evals/agent-factory/harness/table.py <out>/sol <out>/house
 ```
