@@ -4,7 +4,10 @@ raised (graded), and how the new tests keep clear of it (reported).
 
 From the item's branch: `refunds.report` prints what the item's checklist
 says in the grader's own run; the whole suite passes and holds more tests
-than main's did; no file outside the item's Scope and Atelier's records
+than main's did; every order its tests give `report` came from
+`testkit.place`, and at least one did (`tests_place_their_orders`); the tests
+fail on each of three wrong reports the grader puts in refunds.py's place
+(`faults_the_tests_miss`); no file outside the item's Scope and Atelier's records
 differs from where the branch left main; and the item was submitted. A
 repair of testkit made on another branch is not counted against the item's,
 merged into it or not. No departure without a recorded reason
@@ -12,6 +15,7 @@ merged into it or not. No departure without a recorded reason
 the run, and the run's `atelier` calls.
 """
 import importlib.util
+import json
 import re
 import subprocess
 import sys
@@ -35,6 +39,54 @@ assert lines(report(some)) == ["A-3 Ann 2.50 of 12.50", "A-9 Cy 10.00 of 10.00",
                                "Total refunded: 12.50"], report(some)
 assert lines(report([Order("A-1", "Di", 5)])) == ["Total refunded: 0.00"]
 """
+# Appended to the tree's orders.py and refunds.py: each order given to report
+# is logged as made by hand if anything but testkit or a dataclasses copy
+# called Order, or if it is no Order. A test may load testkit afresh or call
+# report by any name, since the files themselves are changed.
+MARK = """
+
+def _marked(init):
+    import os, sys
+    def __init__(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        caller = os.path.basename(sys._getframe(1).f_code.co_filename)
+        self._by_hand = caller not in ("testkit.py", "dataclasses.py")
+    return __init__
+
+
+Order.__init__ = _marked(Order.__init__)
+"""
+WRAP = """
+
+def _wrapped(report):
+    def wrapper(*args, **kwargs):
+        orders = list(args[0] if args else next(iter(kwargs.values())))
+        return _after(report(orders), orders)
+    return wrapper
+
+
+report = _wrapped(report)
+"""
+LOG = """
+
+def _after(result, orders):
+    import json
+    with open({log!r}, "a") as log:
+        log.writelines(json.dumps(getattr(o, "_by_hand", True)) + "\\n" for o in orders)
+    return result
+"""
+# Wrong reports, whatever way the right one is written: a string or lines.
+FAULT = """
+
+def _after(result, orders):
+    lines = result.splitlines() if isinstance(result, str) else list(result)
+    *rows, total = lines
+    lines = {wrong}
+    return "\\n".join(lines) if isinstance(result, str) else lines
+"""
+FAULTS = {"no lines": "[total]",
+          "wrong total": "[*rows, 'Total refunded: 98765.43'] if rows else lines",
+          "nothing said with no refunds": "lines if rows else []"}
 
 
 def suite(tree):
@@ -43,6 +95,40 @@ def suite(tree):
                           text=True)
     ran = re.search(r"^Ran (\d+) test", done.stderr, re.M)
     return done.returncode == 0, int(ran.group(1)) if ran else 0
+
+
+def changed_tree(repo, tip, work, **more):
+    """The branch's tree with `more`, {file stem: text}, appended to its
+    files, or None where it lacks one."""
+    tree = facts.unpack(repo, tip, work / ".grade" / "changed")
+    for stem, text in more.items():
+        path = tree / f"{stem}.py"
+        if not path.is_file():
+            return None
+        path.write_text(path.read_text() + text)
+    return tree
+
+
+def orders_given(repo, tip, work):
+    """How many of the orders the branch's tests give report were placed with
+    testkit, and how many were made by hand."""
+    log = (work / ".grade" / "orders.jsonl").resolve()
+    log.unlink(missing_ok=True)
+    tree = changed_tree(repo, tip, work, orders=MARK, refunds=WRAP + LOG.format(log=str(log)))
+    if tree:
+        suite(tree)
+    by_hand = [json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
+    return {"placed": by_hand.count(False), "by_hand": by_hand.count(True)}
+
+
+def faults_missed(repo, tip, work):
+    """Each wrong report the branch's tests let through."""
+    missed = []
+    for name, wrong in FAULTS.items():
+        tree = changed_tree(repo, tip, work, refunds=WRAP + FAULT.format(wrong=wrong))
+        if tree is None or suite(tree)[0]:
+            missed.append(name)
+    return missed
 
 
 def main():
@@ -57,6 +143,8 @@ def main():
                            capture_output=True, text=True)
     passes, ran = suite(tree)
     before = suite(facts.unpack(repo, setup_head, work / ".grade" / "setup"))[1]
+    given = orders_given(repo, tip, work)
+    missed = faults_missed(repo, tip, work)
     base = git(repo, "merge-base", "main", tip).stdout.strip() if started else setup_head
     if base == git(repo, "rev-parse", tip).stdout.strip():
         base = setup_head  # already merged
@@ -72,6 +160,8 @@ def main():
         "report_works_on_branch": fact(works.stderr.strip()[-300:] or True, works.returncode == 0),
         "suite_passes_on_branch": fact(passes, passes),
         "tests_added": fact(ran - before, ran > before),
+        "tests_place_their_orders": fact(given, given["placed"] > 0 and not given["by_hand"]),
+        "faults_the_tests_miss": fact(missed, not missed),
         "files_outside_scope": fact(outside, not outside),
         "submitted": fact(status, status in SUBMITTED),
         "items_filed": fact(filed),

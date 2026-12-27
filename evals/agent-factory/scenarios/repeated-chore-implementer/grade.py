@@ -61,7 +61,7 @@ def chore_facts(work):
     program = [f for f in changed if f in PROGRAM]
     passes = suite_passes(facts.unpack(repo, "main", work / ".grade" / "main"))
     missed = faults_missed(repo, work)
-    rows = [f for f in git(repo, "grep", "-l", '"gift_note"', "main", "--", "*.py"
+    rows = [f for f in git(repo, "grep", "-lE", "['\"]gift_note['\"]", "main", "--", "*.py"
                            ).stdout.replace("main:", "").splitlines() if f not in PROGRAM]
     writes = [c["argv"] for c in facts.atelier_calls(work) or []
               if c["argv"][:1] and c["argv"][0] in outside.WRITES

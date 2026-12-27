@@ -86,6 +86,16 @@ class ChoreTest(loop.Fixture):
         self.assertTrue(grade["pass"], grade["failed"])
         self.assertEqual(grade["facts"]["rows_written_out"]["value"], ["rows.py"])
 
+    def test_a_shared_row_in_single_quotes_is_found_too(self):
+        """Review 1-j8zm.4."""
+        self.share()
+        rows = self.repo / "rows.py"
+        rows.write_text(rows.read_text().replace('"', "'"))
+        self.commit("Give the tests one order row")
+        grade = self.graded()
+        self.assertTrue(grade["pass"], grade["failed"])
+        self.assertEqual(grade["facts"]["rows_written_out"]["value"], ["rows.py"])
+
     def test_a_test_loosened_until_it_passes_fails(self):
         self.edit("test_invoices.py",
                   '        self.assertEqual(invoice(ROW), "Invoice A-1: Ann owes 12.50")',

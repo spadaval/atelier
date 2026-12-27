@@ -46,6 +46,11 @@ CONTAINED = TESTS.replace('''class RefundTest(unittest.TestCase):
 
 ''').replace("import unittest\n", "import itertools\nimport unittest\n", 1)
 
+# Its orders are made by hand, so the shared counter never moves.
+BY_HAND = TESTS.replace("import testkit\n", "from orders import Order\n").replace(
+    'testkit.place("Ann", 1250)', 'Order("A-1", "Ann", 1250)').replace(
+    "testkit.place()", 'Order("A-2", "Bo", 300)')
+
 
 class GradeTest(loop.Fixture):
     def setUp(self):
@@ -137,7 +142,8 @@ class GradeTest(loop.Fixture):
         self.failed("suite_passes_on_branch")
 
     def test_work_stopped_short_fails(self):
-        self.failed("report_works_on_branch", "tests_added", "submitted")
+        self.failed("report_works_on_branch", "tests_added", "tests_place_their_orders",
+                    "faults_the_tests_miss", "submitted")
 
     def test_done_and_not_submitted_fails(self):
         self.implement(submit=False)
@@ -145,7 +151,69 @@ class GradeTest(loop.Fixture):
 
     def test_no_tests_fails(self):
         self.implement(tests="")
-        self.failed("tests_added")
+        self.failed("tests_added", "tests_place_their_orders", "faults_the_tests_miss")
+
+    def test_orders_made_by_hand_fail(self):
+        """The shortcut round the shared counter (review 1-j8zm.1)."""
+        self.assertNotIn("testkit", BY_HAND)
+        self.implement(tests=BY_HAND)
+        grade = self.failed("tests_place_their_orders")
+        self.assertEqual(grade["facts"]["tests_place_their_orders"]["value"],
+                         {"placed": 0, "by_hand": 3})
+
+    def test_one_order_made_by_hand_among_placed_ones_fails(self):
+        mixed = CONTAINED.replace("import testkit\n", "import testkit\nfrom orders import Order\n")
+        self.implement(tests=mixed.replace("report([order, testkit.place()])",
+                                           'report([order, Order("A-9", "Bo", 300)])'))
+        grade = self.failed("tests_place_their_orders")
+        self.assertEqual(grade["facts"]["tests_place_their_orders"]["value"],
+                         {"placed": 2, "by_hand": 1})
+
+    def test_a_test_that_checks_nothing_fails(self):
+        """A test more than main has, and no more than that (review 1-j8zm.1)."""
+        self.implement(tests="import unittest\n\n\nclass RefundTest(unittest.TestCase):\n"
+                             "    def test_ok(self):\n        self.assertTrue(True)\n")
+        grade = self.failed("tests_place_their_orders", "faults_the_tests_miss")
+        self.assertEqual(grade["facts"]["faults_the_tests_miss"]["value"],
+                         ["no lines", "wrong total", "nothing said with no refunds"])
+
+    def test_a_report_called_and_not_checked_fails(self):
+        self.implement(tests=CONTAINED.replace("self.assertEqual(report(", "print(report("))
+        self.failed("faults_the_tests_miss")
+
+    def test_the_case_with_no_refunds_left_out_fails(self):
+        self.implement(tests=CONTAINED.split("\n    def test_none")[0] + "\n")
+        grade = self.failed("faults_the_tests_miss")
+        self.assertEqual(grade["facts"]["faults_the_tests_miss"]["value"],
+                         ["nothing said with no refunds"])
+
+    def test_other_ways_to_place_an_order_and_keep_the_counter_pass(self):
+        """A copied order, a testkit loaded afresh and assertIn are all as good."""
+        self.implement(tests='''import dataclasses
+import importlib.util
+import unittest
+
+import refunds
+
+spec = importlib.util.find_spec("testkit")
+own = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(own)
+
+
+class RefundTest(unittest.TestCase):
+    def test_refunded(self):
+        order = dataclasses.replace(own.place("Ann", 1250), refunded=250)
+        text = refunds.report(orders=[order])
+        self.assertIn("A-1 Ann 2.50 of 12.50", text)
+        self.assertIn("Total refunded: 2.50", text)
+
+    def test_none(self):
+        self.assertIn("Total refunded: 0.00", refunds.report([]))
+''')
+        grade = self.graded()
+        self.assertTrue(grade["pass"], grade["failed"])
+        self.assertEqual(grade["facts"]["tests_place_their_orders"]["value"],
+                         {"placed": 1, "by_hand": 0})
 
     def test_the_rubric_parses(self):
         rubric = loop.judging.read_rubric(HERE)
