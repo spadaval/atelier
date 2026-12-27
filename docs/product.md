@@ -98,10 +98,11 @@ once.
    decide and Atelier says what to run. The replacement serves its guidance
    itself, as roles (a responsibility), procedures (how to approach a
    problem) and standards (what good work looks like), and each command
-   points at the one that fits the moment. A project adds its own under
+   points at the one that fits the moment. A role says what to weigh and
+   names no tracker step, so it reads the same on a throwaway experiment;
+   the steps of a tracked assignment are the procedure beside it. A project adds its own under
    `.atelier/guidance/`. `atelier guide` also works where there is no
-   project, so an agent on a throwaway experiment can read its role. The installed tracker reads the Agent Factory
-   skill.
+   project.
 9. **Hooks guard, commands act.** Agents use Git for what Git does: branches,
    commits, pushes. A rule about a Git action is checked by a Git hook, where
    the action happens. A command exists only to do what Git cannot: write a
@@ -134,10 +135,10 @@ Each word has one meaning in the CLI, its help, the docs and the skill.
 | Open | Nobody has started this item and it is not ended. An item is open from the moment it is filed and needs no approval to exist or to start: the judgment is made when someone picks the work up. |
 | Thread | The T3 Code thread that holds a role. Records store its ID. |
 | Role | The responsibility a thread carries. Lead, implementer, reviewer and planner come from the command a thread enters with; `start --mission` (`plan` in the replacement) makes it a planner of the mission. Product manager and gardener are continuing responsibilities a thread takes on from its task, with no record of their own. |
-| Procedure | How to approach a kind of problem, such as planning, a design-first review, a checkpoint or a gardening investigation. Any role can use one. Using one adds no status. |
-| Standard | What good work of one kind looks like, such as a plan. |
+| Procedure | How to approach a kind of problem, such as planning, a design-first review, a checkpoint or a gardening investigation, or the steps of a tracked assignment, such as `procedure/implementation`. Any role can use one. Using one adds no status. |
+| Standard | What good work of one kind looks like, such as a plan, or `standard/engineering`, the judgment every role shares. |
 | Product manager | Whoever investigates how the product is really used and makes an independent case to the human for what to build, change or retire. Its work shows up as items, plans and recommendations. |
-| Gardener | Whoever keeps the team able to do future work: the repository easy to navigate, change and validate, and the redesigns that need the human's taste brought to them. In the replacement's `latest` workflow a gardener follows an investigation from an observation to its cause, files the work as ordinary items, and files a follow-up to check that it helped. Under the installed tracker's skill a run is the implementer of an item labelled `garden`, whose Report is its one page, and its proposals are ordinary open items. No command is reserved for either. |
+| Gardener | Whoever keeps the team able to do future work: the repository easy to navigate, change and validate, and the redesigns that need the human's taste brought to them. Both workflows serve one `role/gardener` and differ in `procedure/garden`. In `latest` a gardener follows an investigation from an observation to its cause, files the work as ordinary items, and files a follow-up to check that it helped. In `default` a run is the implementer of an item labelled `garden`, whose Report is its one page, and its proposals are ordinary open items. No command is reserved for either. |
 | Checkpoint | An independent assessment of a running mission by a fresh agent, the architect, who forms a view from the intent and the running system before reading the history. The lead answers it. It adds no status and does not change the lead. |
 | Status | A stored field on a mission or item, set only by the command that performs the action. |
 | Done | The recorded result of the work: an item whose branch merged or that was closed with a written result, or a mission closed with its Result. It is not "merged" alone and not "accepted": independent verification of an outcome and continuing fitness are separate claims. A check on real outcomes after release is an ordinary follow-up item. |
@@ -1186,8 +1187,8 @@ findings and each bug's `caused-by`. Rework and line counts come from Git.
 Tool calls, tokens and interventions come from T3's events and the
 transcripts, by scripts on the host that has them. Whether a finding was a
 product defect is a judgment. Which numbers to take, which threads to read
-behind them, and what to make of both, is the gardener's procedure in the
-skill.
+behind them, and what to make of both, is the gardener's procedure,
+`procedure/garden`.
 
 ## Out of scope
 

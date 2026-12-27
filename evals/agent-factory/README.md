@@ -447,8 +447,11 @@ instead, for a new model's first run. The `none` arm runs with no skills;
 the `skill` arm stages `--skill-dir` (default `skills/agent-factory`) from
 `--ref` as `agent-factory`, for every agent the run can start. Since
 atelier-zmho the skill's `SKILL.md` sends an agent to `atelier guide`, whose
-text is the binary's, and with a 0.13.0 build to the staged copy of the default
-roles. To compare two role texts, change `EVAL_ATELIER` and `--ref` together.
+text is the binary's, and with a 0.13.0 build from before atelier-9lf6 to the
+staged copy of the default roles. With a later build the staged files change
+only `SKILL.md`: to compare two texts of a role or a procedure, compare two
+binaries with `EVAL_ATELIER`. `harness/handoffs.py <binary> --before <older>`
+first shows, with no model, which sentences each role is given in each.
 The contract
 between the harness and a case is the docstring of
 [harness/run.py](harness/run.py), and `harness/test_run.py` tests each rule

@@ -8,9 +8,9 @@ product policy in the linked sources instead of duplicating it here.
 Run `atelier status` first; Claude Code and Codex run it at session start
 through the hooks in `.claude/settings.json` and `.codex/hooks.json`. It
 says who you are in this repository, what you hold, and the next command.
-`atelier guide` lists the guidance on how to decide, and `atelier guide
-role/<name>` prints yours; the Agent Factory skill (`skills/agent-factory`,
-loaded as `/agent-factory`) routes to it. `atelier --help` says what each
+`atelier guide` lists the guidance: `role/<name>` is what your role weighs,
+and the procedure `status` names beside it holds the steps. The Agent Factory
+skill (`skills/agent-factory`, loaded as `/agent-factory`) routes to it. `atelier --help` says what each
 command does.
 If a session starts in a different repository from its task, run `atelier
 status` again in the task's checkout.

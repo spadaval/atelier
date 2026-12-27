@@ -84,6 +84,7 @@ expect false true true ts-cli ts/packages/cli/src/main.ts
 expect false true true ts-build ts/scripts/build.ts
 expect false true true ts-install ts/scripts/install.ts
 expect false true true ts-readme ts/README.md
+expect false true true ts-guidance ts/packages/workflow/guidance/default/roles/gardener.md ts/packages/workflow/guidance/latest/procedures/review.md
 expect false true true ts-parity-record ts/parity/fixture-baseline.json
 expect false false true pi-extension pi-extension/test.mjs
 expect false true true ts-descriptor ts/atelier-component.toml

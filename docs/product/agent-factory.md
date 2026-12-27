@@ -11,14 +11,15 @@ is a means to that end. A procedure followed where it cannot change the outcome
 is waste, not rigor.
 
 Its guidance reaches agents through the Bun `atelier`, built from `ts/`. The
-tool embeds the documents in `skills/agent-factory/` and serves them as its
-`default` workflow. Its `latest` workflow adds and replaces some, from
-`ts/packages/workflow/guidance/latest/`. The commands point an agent at the
+tool embeds the documents in `ts/packages/workflow/guidance/`: `default/` is
+its `default` workflow, and `latest/` holds what the `latest` workflow adds and
+replaces. The commands point an agent at the
 role, procedure or standard that fits the moment (`atelier guide`). The Agent
 Factory skill's `SKILL.md` is the entry point for an agent that starts from the
 skill: it sends the agent to those guides, and stands aside in a project
-Atelier does not track. Mission atelier-crnm retires it once agents find the
-guides without it.
+Atelier does not track. The skill keeps a copy of the default procedures for a
+host whose build still points there. Mission atelier-crnm retires it once
+agents find the guides without it.
 
 ---
 
@@ -79,7 +80,7 @@ check `merge` runs, the judgment is already made, and the implementer
 discharges each fix with a later commit and passing CI, with no second round.
 The author still settles nothing: a rebuttal of a condition goes to a fresh
 reviewer. When to approve on conditions is in the item review brief the CLI
-prints, not in `roles/reviewer.md`, and its calibration awaits the live eval
+prints, not in `procedure/review`, and its calibration awaits the live eval
 run in `atelier-f2ii`.
 
 ### Drift is the default
@@ -199,7 +200,7 @@ the strongest case for every branch and a recommendation.
 
 ### Act, and make it easy to revert
 
-No procedure in this skill waits for a human to approve something. An agent
+No procedure waits for a human to approve something. An agent
 decides, ships a small change that a revert undoes, and says what it did. It
 asks first only before a step a revert cannot undo: lost data, money spent,
 credentials, or anything sent outside. Where an approval seems needed because
@@ -276,20 +277,35 @@ another rule's edge case, simplify or remove the first rule.
 A role is a responsibility an agent carries, a procedure is how to approach
 one kind of problem, and a standard says what good work of one kind looks
 like. A lead, a gardener and a product manager can all use the same planning
-procedure, so a procedure belongs to no role. In the skill,
-`skills/agent-factory/roles/` holds the roles with a CLI lifecycle
-(`planner`, `lead`, `implementer`, `reviewer`) and `procedures/` the rest. The
-`latest` workflow adds two roles without a lifecycle (`product-manager`,
-`gardener`) and standards (`plan`, `writing`). Using a procedure never needs a
-new tracker status.
+procedure, so a procedure belongs to no role. Four roles have a CLI lifecycle
+(`planner`, `lead`, `implementer`, `reviewer`). `gardener` has none, and
+neither does `product-manager`, which `latest` adds. `standard/engineering` is
+the judgment every role shares, and `latest` adds `standard/plan` and
+`standard/writing`. Using a procedure never needs a new tracker status.
 
 A role reads the same whether or not the work is tracked, so an agent on a
 throwaway experiment gets its priorities without steps it cannot follow. The
-steps of a tracked item are a procedure, which the tool names beside the role.
-The implementer is split this way: `role/implementer`, in
-`ts/packages/workflow/guidance/default/`, and `procedure/implementation`, which
-is the skill's `roles/implementer.md` until the skill is retired. The other
-roles still hold both.
+steps of tracked work are a procedure, which the tool names beside the role:
+
+| Role | Its steps |
+| --- | --- |
+| `role/planner` | `procedure/planning` |
+| `role/lead` | `procedure/lead` |
+| `role/implementer` | `procedure/implementation` |
+| `role/reviewer` | `procedure/review` |
+| `role/gardener` | `procedure/garden` |
+
+Each role is one text for both workflows, since nothing in it depends on the
+tracker, and each workflow has its own procedures. An activity belongs to
+nobody: a gardener and an implementer may write the same fix, the first to
+remove a cost that keeps coming back and the second for today's change.
+
+The roles' prose is new and no comparison has tested it (atelier-0tvd). The
+procedures are the earlier role texts, moved. So a tracked reviewer is sent to
+`procedure/review` alone, and `role/reviewer` and `standard/engineering` wait
+on demand. A tracked planner, lead and implementer get a role of under 350
+words with the procedure. Drop it from `SEATS` in
+`ts/packages/workflow/src/bundled.ts` if a comparison shows no gain.
 
 ### Each role reads only what it needs
 
@@ -309,7 +325,8 @@ therefore hold what that role needs to do its work, and nothing more.
   the exact mechanism — interaction across the body or with the role file —
   remains unresolved; keeping `SKILL.md` minimal is the resulting design
   judgment, not a claim that one section was proven causal.
-- **`roles/reviewer.md` holds decision scales, not checklists.** Prefer scales
+- **`procedure/review` holds decision scales, not checklists.** It was
+  `roles/reviewer.md` when these runs were made. Prefer scales
   that weigh and classify findings (`Size and Verdict`, `Severity`) over
   prescriptive *"what to look for"* passages, and require eval evidence before
   adding review passages. In `atelier-oiwy`'s two `sol` matrices across 14
@@ -332,6 +349,6 @@ therefore hold what that role needs to do its work, and nothing more.
 
 `skills/agent-factory/` installs globally across repositories. Never hardcode
 Atelier-specific item IDs, repository paths, or internal scripts inside the
-skill. A project's own facts and practices go beside its work, in
+skill or the documents the tool embeds, which every project reads. A project's own facts and practices go beside its work, in
 `.atelier/guidance/{roles,procedures,standards}/`, which the Bun `atelier` prints
 after the bundled document at the same address.
