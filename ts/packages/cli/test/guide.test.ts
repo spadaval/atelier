@@ -572,7 +572,9 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     ["no replacement text", (f) => declare(f, "latest", ["standard/plan"]), ["standard/plan has no replacement text: the base has no .atelier/guidance/standards/plan.md"]],
     ["blank replacement text", (f) => declare(guidance(f, { "role/lead": " \n\t\n" }), "default", ["role/lead"]), ["role/lead has no replacement text: .atelier/guidance/roles/lead.md is empty"]],
     ["a symbolic link for replacement text", (f) => { declare(f, "default", ["role/lead"]); mkdirSync(join(f.dir, ".atelier/guidance/roles"), { recursive: true }); symlinkSync("../../../README.md", join(f.dir, ours("role/lead"))) }, ["role/lead has no replacement text: .atelier/guidance/roles/lead.md is a symbolic link"]],
-    ["a procedure", (f) => declare(guidance(f, { "procedure/review": "Approve.\n" }), "default", ["procedure/review"]), ["procedure/review cannot be replaced: a procedure holds the steps and rules of tracked work"]],
+    ["a bundled procedure", (f) => declare(guidance(f, { "procedure/review": "Approve.\n" }), "default", ["procedure/review"]), ["procedure/review cannot be replaced: a procedure holds the steps and rules of tracked work", "procedures/review.md is printed after the bundled one"]],
+    ["a procedure only another workflow has", (f) => declare(guidance(f, { "procedure/design-first-review": "Ours\n" }), "default", ["procedure/design-first-review"]), ['"procedure/design-first-review" is not a document the default workflow bundles; those that can be replaced are role/gardener']],
+    ["a procedure nothing has", (f) => declare(f, "default", ["procedure/nonexistent"]), ['"procedure/nonexistent" is not a document the default workflow bundles']],
     ["two mistakes", (f) => declare(f, "default", ["role/leed", "role/lead"]), ['"role/leed" is not', "role/lead has no replacement text"]],
     ["something that is not a list", (f) => f.write(".atelier/workflow.toml", 'replace = "role/lead"\n'), ['`replace` is "role/lead"; it is a list of addresses']],
     ["an unknown setting", (f) => f.write(".atelier/workflow.toml", 'replaces = ["role/lead"]\n'), ["unknown settings: replaces; it takes `workflow`, `extension` and `replace`"]],
@@ -641,6 +643,35 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     expect(ok(f.dir, ["guide", "role/lead"])).toContain("Edited on a branch.")
     // Even so, the review's scales and steps are the bundled ones.
     expect(ok(f.dir, ["guide", "procedure/review"]).replace(/[0-9a-f]{12}/g, "SHA")).toBe(before[3]!.replace(/[0-9a-f]{12}/g, "SHA"))
+  })
+
+  test("the preview ts/README.md gives shows the branch's replacement, and its mistakes, where the forge's base has moved on", () => {
+    const readme = readFileSync(join(import.meta.dir, "../../../README.md"), "utf8")
+    const [, snippet, ...more] = readme.split("```").filter((x) => x.startsWith("sh\n") && x.includes("mktemp -d") && x.includes("atelier guide --repo")).flatMap((x) => ["", x.slice(3)])
+    expect(more).toEqual([])
+    const f = Fixture.withOrigin()
+    fixtures.push(f)
+    f.git("remote", "set-head", "origin", "master")
+    f.git("checkout", "-q", "-b", "t-br")
+    declare(guidance(f, { "role/lead": "# Our lead\n" }), "default", ["role/lead"]).commit("Replace the lead")
+    f.git("checkout", "-q", "master")
+    f.write("other.txt", "x\n").commit("Move the base on")
+    f.git("push", "-q", "origin", "master")
+    const wt = `${f.dir}-wt-br`
+    f.git("worktree", "add", "-q", wt, "t-br")
+    const preview = () => {
+      const p = Bun.spawnSync(["sh", "-c", snippet!], { cwd: wt, env: { PATH: `${dirname(bin)}:${process.env.PATH}`, HOME: home, TMPDIR: tools, GIT_CONFIG_NOSYSTEM: "1" }, stdout: "pipe", stderr: "pipe" })
+      return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() }
+    }
+    expect(ok(wt, ["guide"])).not.toContain("replaces the")
+    const good = preview()
+    expect([good.code, good.err]).toEqual([0, ""])
+    expect(good.out).toMatch(/^role\/lead +this project, \.atelier\/guidance\/roles\/lead\.md at [0-9a-f]{12}; replaces the bundled default workflow's$/m)
+    expect(good.out).not.toContain("Not applied")
+    write(join(wt, ".atelier/workflow.toml"), 'replace = ["role/leed"]\n')
+    git(wt, "commit", "-q", "-am", "Misspell it")
+    const bad = preview()
+    expect([bad.code, bad.out]).toEqual([1, expect.stringContaining('"role/leed" is not a document')])
   })
 
   test("a base whose replacement lost its text still merges the item that puts it right", () => {

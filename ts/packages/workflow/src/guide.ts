@@ -52,13 +52,14 @@ const projectFile = (addr: string) => `${GUIDANCE_DIR}/${addr.replace("/", "s/")
  * each holds steps and rules of tracked work, and the scales of a review.
  */
 function problems(policy: Policy): string[] {
-  const bundled = documents(policy.workflow).filter((d) => d.kind !== "procedure").map((d) => address(d.kind, d.name))
+  const bundled = documents(policy.workflow).map((d) => address(d.kind, d.name))
+  const procedure = (a: string) => a.startsWith("procedure/")
   const own = new Map(policy.documents.map((d) => [address(d.kind, d.name), d]))
   return [...new Set(policy.replace)].flatMap((a) => {
     const file = projectFile(a)
     if (policy.replace.filter((x) => x === a).length > 1) return [`${a} is listed more than once`]
-    if (a.startsWith("procedure/")) return [`${a} cannot be replaced: a procedure holds the steps and rules of tracked work. Without the declaration, ${file} is printed after the bundled one`]
-    if (!bundled.includes(a)) return [`${JSON.stringify(a)} is not a document the ${policy.workflow} workflow bundles; those that can be replaced are ${bundled.sort().join(", ")}`]
+    if (!bundled.includes(a)) return [`${JSON.stringify(a)} is not a document the ${policy.workflow} workflow bundles; those that can be replaced are ${bundled.filter((x) => !procedure(x)).sort().join(", ")}`]
+    if (procedure(a)) return [`${a} cannot be replaced: a procedure holds the steps and rules of tracked work. Without the declaration, ${file} is printed after the bundled one`]
     const d = own.get(a)
     if (!d) return [`${a} has no replacement text: the base has no ${file}`]
     if (d.link) return [`${a} has no replacement text: ${file} is a symbolic link, and only the file itself is read`]

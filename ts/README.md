@@ -1797,13 +1797,16 @@ declaration alone drops the bundled text before it. The line must come before
 any `[table]`, and an existing `replace` gets the address added to its list.
 
 Nothing changes until the branch is on the base, for its own review included.
-To see what it will give, commit it and read it in a clone that takes the
-branch for its base (`master` here):
+To see what it will give, commit it and, from the top of the checkout, read it
+in a new repository whose base (`master` here) is the branch:
 
 ```sh
-d="$(mktemp -d)" && git clone -q . "$d" && git -C "$d" checkout -q -B master
-git -C "$d" config atelier.base master && atelier guide --repo "$d"
+d="$(mktemp -d)" && git init -q -b master "$d" && git -C "$d" pull -q "$PWD" HEAD &&
+  git -C "$d" config atelier.base master && atelier guide --repo "$d"
 ```
+
+A clone would not do: it carries the real base along as `origin/master`, and
+reads that one once it has moved past the branch.
 
 `atelier guide` then lists the address as `this project, <file> at <commit>;
 replaces the bundled default workflow's`, the document's first line says the
