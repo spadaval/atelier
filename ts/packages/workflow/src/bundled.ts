@@ -5,8 +5,8 @@
 // A role is a perspective that reads the same with or without a project, so
 // both workflows serve one text of each. What a tracked assignment has to do
 // is the procedure beside it. The default procedures for the four seats were
-// the Agent Factory skill's roles, and the skill keeps its own copy, for hosts
-// whose build still points there, until atelier-z3ka retires it.
+// the Agent Factory skill's roles until atelier-z3ka retired it; no other copy
+// is kept in step with these.
 import type { Brief, Extension, Kind, PlanTask, ReviewTask } from "./api.ts"
 import defaultPlannerRole from "../guidance/default/roles/planner.md" with { type: "text" }
 import defaultLeadRole from "../guidance/default/roles/lead.md" with { type: "text" }
