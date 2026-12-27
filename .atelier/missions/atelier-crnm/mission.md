@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-crnm
 title: Give agents portable role guidance from Atelier, even outside a repository
-status: open
+status: done
 labels: []
 lead: mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f062605c0
 planners:
@@ -123,6 +123,93 @@ records. No changes to a separate installation without its own access and
 scope.
 
 ## Result
+
+An agent now reads its role from `atelier guide role/<name>` in any
+directory, and a tracked assignment names the procedure that holds its steps.
+The installed Agent Factory skill is unlinked on the home host and
+`skills/agent-factory/` is gone from the repository. What the trials do not
+show is how a model chooses with the new guides over time.
+
+A fresh agent that wrote none of it checked master at `bfa7ec09888b` against
+each criterion on 27 December 2026, with a build of its own whose digest
+matched the installed CLI.
+
+- **Portable reads: met.** 504 guide reads through the compiled CLI covered
+  the five roles and `standard/engineering`, text and JSON, both workflows,
+  `--workflow` and `--repo`, outside Git, in plain repositories (committed,
+  unborn, a subdirectory) and in configured projects, with 42 more in an
+  empty directory. Recursive listings before and after were identical and no
+  extension or preload marker appeared. Malformed config or policy, damaged
+  Git, a missing `--repo` path and a deleted `.atelier/` with nothing naming
+  the base stayed errors.
+- **Additions and replacement: met.** An addition still appends. `replace =
+  ["role/lead"]` on the base replaces that guide alone. A branch that edits
+  policy, a replacement or review guidance does not change what is read for
+  it. An unanchored read exits 0, keeps bundled text and additions, and says
+  what it skipped. Roles and standards can be replaced and procedures cannot,
+  which is narrower than the plan's "one bundled document": every procedure
+  names tracker commands and `procedure/review` holds the reviewer's scales.
+- **Roles and handoffs: met as a deterministic trace.** In both workflows
+  distinct threads went from plan through two plan reviews, lead, start,
+  submit, a `changes` verdict, a rebuttal, a fresh reviewer's withdrawal,
+  approval and merge, each reading only what `status` and the commands
+  named. A gardener improved a shared document through its own item and left
+  a pending feature alone. This shows what a reader can find, not what a
+  model does.
+- **Published comparisons: partly met.**
+  `evals/agent-factory/results/2026-12-26-role-guidance.md` keeps observed
+  results, unrun cases and conclusions apart. Six live runs, one per arm on
+  one model: agents with a five-line instruction and no skill passed the same
+  three cases as agents with the skill. That is too little to shorten any
+  guidance, so the reviewer's text and scales are unchanged and a tracked
+  reviewer is still sent to `procedure/review`. One candidate pass cannot be
+  regraded with the grader a review strengthened, because its work tree was
+  deleted, and the six invocations are not published as one recipe.
+- **Home setup: partly met.** The CLI and server installed there are built
+  from `bfa7ec09888b`, no client lists the skill, the saved pairs pass their
+  checksums, and a rollback to the earlier pair and forward again was run
+  once. Six more live runs, all passing, covered a scratch task, a handoff
+  with a disputed finding, a non-engineering feedback task and the Codex
+  case of atelier-5zmb with its control. The control passed too, so the
+  handoff sentence is shown compatible, not necessary, and atelier-5zmb
+  stays open. The feedback caller got its guidance from the owner's global
+  instructions and never read `standard/engineering`. The discovery line was
+  added to the owner's global instructions after the last run, and the
+  rollback script was repointed at the final build after it was last run, so
+  neither is exercised in its final form.
+- **Checks: met at the head, with one red run on the way.** `atelier check`,
+  the typecheck and the targeted tests pass. CI passed on the merges of
+  atelier-zmho, atelier-cdgo, atelier-8miw, atelier-9lf6, atelier-0tvd and
+  atelier-z3ka. On atelier-xusp's merge the `ts` job failed on a trial's
+  compiler test that ran close to Bun's 5 second default; atelier-joa3 gave
+  it 60 seconds, and CI passed on that merge, run 52042250619.
+
+Two items were added. atelier-8miw moved the server's guard controls into
+their own CI job, because `ts` was cancelled at its 20 minute limit with
+every step passed. atelier-joa3 is above. The lead merged both without a
+reviewer, each with its reason in the merge commit. Sibling projects
+cosplay-studio, demiurge (with worldcrafter) and life-on-rails name `atelier
+guide` in their own instructions, each through its own workflow.
+
+Not done, and why:
+
+- Astromech's instructions and one project's vendored copy of the skill
+  still name it. The first belongs to another conversation and the second
+  has its own owner.
+- The Windows machine, the Mac and the work host were not reached. Their
+  copies of the global instructions do not have the discovery line.
+- Live runs were held to fifteen (three in atelier-zmho, six in
+  atelier-0tvd, six in atelier-z3ka, besides three isolation checks on
+  cheap models and the judge calls): no gardener, planner or product manager
+  case, no Claude agents in the comparison, no role-name baseline, and no
+  disputed finding in either direction under comparison.
+- atelier-poa2, filed from atelier-xusp, is open outside the mission: a base
+  whose workflow policy does not parse blocks the merge that would fix it.
+
+Review pace: seven items, each approved or conditionally approved in round
+one. Three of the six reviewed items had findings to fix before the merge
+(atelier-0tvd, atelier-xusp, atelier-z3ka), and atelier-cdgo had two deferred
+findings the lead had fixed first. No item needed a second round.
 
 ## Plan responses
 
