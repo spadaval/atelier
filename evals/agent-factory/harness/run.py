@@ -67,7 +67,8 @@ agent, model, effort, seconds and tokens in and out, and its failed
 results.jsonl, and the matrix prints its own when it ends.
 
 Arms: "none" runs with no skills, "skill" stages --skill-dir (default
-skills/agent-factory) from a git ref of this repository, without maintainers/,
+skills/agent-factory, which left the tree with atelier-z3ka) from a git ref of
+this repository (default DEFAULT_SKILL_REF), without maintainers/,
 which describes the expected behaviour, under the name agent-factory: into
 the workspace's .claude/skills for Claude Code, and into each scratch
 CODEX_HOME's skills/ for Codex, where Codex 0.167 loads a user's skills,
@@ -177,6 +178,8 @@ RENAMED = {f"next-{name}": name for name in (
 DEFAULT_OUT = Path.home() / ".cache" / "af-evals" / "runs"
 DEFAULT_WORK_ROOT = Path("/var/tmp/af-evals")
 DEFAULT_SKILL_DIR = "skills/agent-factory"
+# The last commit of master that holds the skill, which atelier-z3ka deleted.
+DEFAULT_SKILL_REF = "6940654c144db086dc34df722330986e95cf048f"
 SKILL_LINE = "Use the agent-factory skill for this task.\n\n"
 # Passed through to the agent; everything else in the parent environment
 # (including a parent Claude Code or T3 session's sockets and tokens) is dropped.
@@ -1320,7 +1323,8 @@ def main() -> None:
                    help="with --model and --effort, a setup of one model in every "
                    "role (default claude)")
     p.add_argument("--arms", default="none,skill")
-    p.add_argument("--ref", default="HEAD", help="git ref of the skill to stage")
+    p.add_argument("--ref", default=DEFAULT_SKILL_REF,
+                   help="git ref of the skill to stage (default the last commit that holds it)")
     p.add_argument("--skill-dir", default=DEFAULT_SKILL_DIR,
                    help="the skill's directory in this repository, staged as agent-factory")
     p.add_argument("--model", help="the one model's name (default opus)")
@@ -1370,6 +1374,11 @@ def main() -> None:
         if found.returncode != 0:
             p.error(f"--ref {a.ref} names no commit of this repository")
         ref = found.stdout.strip()
+
+    if ref and subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{ref}:{a.skill_dir}"],
+                              capture_output=True).returncode != 0:
+        p.error(f"--ref {a.ref} holds no {a.skill_dir}; the last commit that holds "
+                f"{DEFAULT_SKILL_DIR} is {DEFAULT_SKILL_REF[:9]}")
 
     every = [(s, arm, i) for s in a.scenarios for arm in arms for i in range(a.runs)]
     results_path = a.out / "results.jsonl"

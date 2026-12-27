@@ -19,6 +19,12 @@ You are responsible for finishing the mission. The process is your default:
   `notes.md`, `architecture.md`, and `decisions.md` with Git first before
   running `atelier publish`.
 
+Starting each thread is your job, with your harness's own tool. A Codex
+subagent from `spawn_agent` is a thread of its own; pass `fork_turns: "none"`.
+A Claude Code subagent from the `Agent` tool runs as your thread, so one
+cannot review what another wrote. Use a tool that starts a separate thread,
+such as T3 Code's `delegate_task`.
+
 ## Departing From It
 
 You may depart from any of it, a review included, by giving your reason:

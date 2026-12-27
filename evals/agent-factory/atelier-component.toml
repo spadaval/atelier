@@ -2,19 +2,18 @@ schema_version = 3
 name = "agent-factory-evals"
 description = "Agent Factory's eval cases, their graders and harness, and recorded results"
 lifecycle = "experimental"
-# Its harness tests stage the skill from this repository, run its fixtures
-# against the Bun atelier built from ts/, and check the removal and defect
+# Its harness tests stage the retired skill from this repository's history, run
+# its fixtures against the Bun atelier built from ts/, and check the removal and defect
 # replays against the rows of the two documents they cite.
 watch = [
     "ts/**",
-    "skills/agent-factory/**",
     "docs/design.md",
     "docs/architecture/quality/scorecard-baseline/defects.md",
 ]
 
 [review]
 guidance = """
-Decisions about the skill and the brief rest on these results. A grader that passes a wrong run, \
+Decisions about the guidance and the brief rest on these results. A grader that passes a wrong run, \
 or a fixture called correct that review would reject, makes every result built on it wrong, so each \
 fixture is proved by its test_grade.py against the binary."""
 docs = ["README.md", "../../docs/product/agent-factory.md"]

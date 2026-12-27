@@ -20,7 +20,8 @@ WORKFLOWS=${CUTOVER_WORKFLOWS:-"astromech:.github/workflows/atelier.yml"}
 INSTALL_ROOT=${CUTOVER_INSTALL_ROOT:-$HOME/.cargo}
 BUILD=${CUTOVER_BUILD:-'cargo build --release --locked -j 4 -p atelier-cli --target-dir "$STATE/target"'}
 INSTALL=${CUTOVER_INSTALL:-'cargo install --path crates/atelier-cli --locked -j 4 --root "$INSTALL_ROOT" --target-dir "$STATE/target"'}
-# The skill checkout every session loads Agent Factory from, and, for
+# The skill checkout every session loads Agent Factory from, at a commit that
+# still holds skills/agent-factory/ (README.md), and, for
 # `adopt` on a host that installs the skill another way, the command that
 # installs it and the directory it installs into.
 SKILL=${CUTOVER_SKILL:-$P/atelier-skill}

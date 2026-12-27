@@ -61,7 +61,6 @@ expect false false true config-and-records .atelier/config.toml .atelier/items/a
 expect false false false workflow-policy .atelier/workflow.yaml
 expect false true true github-workflow .github/workflows/ci.yml
 expect false false false script scripts/x.sh
-expect false false true skill skills/agent-factory/SKILL.md skills/agent-factory/evals.json
 expect false true true markdown-and-code README.md ts/packages/cli/src/main.ts
 expect true false false desk-app desk/src/pages/Mission.tsx desk/package.json
 expect true true true server-api-types ts/packages/server/src/api/MissionPage.ts
@@ -90,7 +89,6 @@ expect false false true pi-extension pi-extension/test.mjs
 expect false true true ts-descriptor ts/atelier-component.toml
 expect true false true desk-descriptor desk/atelier-component.toml
 expect false true false eval-scenario evals/agent-factory/scenarios/x/setup.sh evals/agent-factory/README.md
-expect false false true skill-reference skills/agent-factory/roles/implementer.md
 
 # Moving a file out of ts/ changes ts/.
 repo="$scratch/rename"

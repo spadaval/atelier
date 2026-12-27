@@ -120,6 +120,28 @@ systemctl --user enable --now atelier-server.service
 each key stays or changes, how to move `state` later, and what to delete once
 you will not go back.
 
+## From the Agent Factory skill
+
+`atelier guide` replaces the installed skill, `/agent-factory`. A build
+without `role/gardener` in `atelier guide` is too old: it serves text that the
+skill corrected, so install first.
+
+1. Install both executables as above, and check that `atelier guide
+   role/gardener` prints a guide in a directory outside any repository.
+2. Add the instruction in the [README](../README.md#agent-factory-the-guidance)
+   to what your agents load everywhere, and the handoff sentence to the
+   `AGENTS.md` of each repository Codex works in.
+3. Keep a copy of the skill and of the executables you replaced. The two go
+   back together: an older build and this instruction name different guides.
+4. Remove the skill from each client that has it. The usual places are
+   `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/config/skills` and
+   `~/.agents/skills`, and each may be a link to another. A session that
+   starts after that does not list it.
+
+To go back, put the skill where it was and the older executables beside it.
+The last commit of `master` that holds the skill is `6940654c1`. A host still
+on Rust keeps its own copy, because Rust 0.10.0 has no `atelier guide`.
+
 ## Pinned installs from source (astromech, atelier-pv58)
 
 A CI job that runs `cargo install --git https://github.com/spadaval/atelier
@@ -211,11 +233,10 @@ have no `decisions`.
 - Any local process that can reach the Desk on loopback, or run `atelier
   --thread human`, can record an answer or a stop. Both are commits a revert
   undoes, so this is accepted (atelier-kmb9).
-- `skills/agent-factory` and the workflow sections of `AGENTS.md` name the
-  Bun tool's commands (atelier-zmho), and the skill sends its reader to
-  `atelier guide`, which Rust 0.10.0 does not have. A host still on Rust keeps
-  the copy of the skill that matches its binary, and rolls the two back
-  together.
+- The workflow sections of `AGENTS.md` name the Bun tool's commands
+  (atelier-zmho) and `atelier guide`, which Rust 0.10.0 does not have. A host
+  still on Rust keeps the copy of the Agent Factory skill that matches its
+  binary, and rolls the two back together.
 
 ## What the rehearsal covered
 

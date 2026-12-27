@@ -28,6 +28,13 @@ was, so switch to the branch before you build. When the work is done, tick each
 Ready for review line, write the `## Report`, commit, and run `atelier submit`.
 It prints the reviewer's task as `Task: <line>`: give that line, and nothing
 else, to a fresh thread that did not write the change.
+Starting that thread is your job, with your harness's own tool:
+
+- Under Codex, a subagent from `spawn_agent` is a thread of its own and may
+  review. Pass `fork_turns: "none"`, since its default copies your context.
+- Under Claude Code, a subagent from the `Agent` tool runs as your thread, so
+  Atelier refuses its review. Use a tool that starts a separate thread, such
+  as T3 Code's `delegate_task`.
 
 `new`, `submit` and `respond` commit their own change to the record, so there
 is nothing left for you to commit after them.

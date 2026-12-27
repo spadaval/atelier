@@ -49,7 +49,6 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["workflow-policy", []],
   ["github-workflow", []],
   ["script", []],
-  ["skill", [EVALS, TS]],
   ["markdown-and-code", [EVALS, TS]],
   ["desk-app", [DESK]],
   ["server-api-types", [EVALS, TS, DESK]],
@@ -78,16 +77,12 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["ts-descriptor", [EVALS, TS]],
   ["desk-descriptor", [TS, DESK]],
   ["eval-scenario", [EVALS]],
-  ["skill-reference", [EVALS, TS]],
 ]
 
-const EVALS_STAGE_THE_SKILL = "the evals' harness tests stage the skill from this repository, and CI runs them only when evals/ or ts/ changes"
 const CI_ITSELF = "CI runs every job when its own workflow or routing changes; that is CI's rule, not a component's"
 
 /** Where CI's answer for a job and the components' answer differ, by case and job, with why. */
 const DIFFERENCES: readonly (readonly [string, string, string])[] = [
-  ["skill", "evals", EVALS_STAGE_THE_SKILL],
-  ["skill-reference", "evals", EVALS_STAGE_THE_SKILL],
   ["github-workflow", "evals", CI_ITSELF],
   ["github-workflow", "ts", CI_ITSELF],
   ["ci-jobs-script", "evals", CI_ITSELF],

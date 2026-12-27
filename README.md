@@ -9,7 +9,7 @@ It is three things in one repository:
   records as Markdown in Git, tells each agent thread what it holds and the
   next command, and merges a change to the code once an agent that did not
   write it has approved it.
-- **[Agent Factory](skills/agent-factory)**, a skill that teaches agents how
+- **Agent Factory**, the guidance `atelier guide` prints, which teaches agents how
   to decide: how to plan, implement, review, lead a mission and tend a
   repository.
 - **[The Desk](desk/README.md)**, a web app for the human. It shows what is
@@ -297,23 +297,27 @@ which other clean local worktrees and branches qualify for removal, then
 specification](docs/product.md)
 gives each command's rules.
 
-## Agent Factory, the skill
+## Agent Factory, the guidance
 
-The tool holds procedure, and the skill holds judgment. `atelier status`
-says what to run, and `atelier guide` prints how to
+`atelier status` says what to run, and `atelier guide` prints how to
 decide: what each role weighs (planner, lead, implementer, reviewer, gardener),
 the procedure with each one's steps, and procedures for a backlog pass, a
 readiness check and a checkpoint, with the project's own additions. It works
-outside a project too. [Agent Factory](skills/agent-factory/SKILL.md) is the
-skill that sends an agent there. Install it
-for your agents with Vercel's `skills` CLI:
+outside a project too, and there is nothing to install beside `atelier`.
 
-```bash
-npx skills add spadaval/atelier --skill agent-factory -g
-```
+Tell your agents about it in the instructions they load everywhere, such as
+`~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md`:
 
-The skill acts only in repositories tracked with Atelier. Anywhere else it
-tells the agent to stop using it and do the task directly.
+> Before you start work in a role (planner, lead, implementer, reviewer or
+> gardener), run `atelier guide` and read the guide for your role. It works in
+> any directory. In a repository tracked with Atelier, run `atelier status`
+> first. Start a fresh agent for each handoff Atelier assigns to another
+> thread.
+
+Codex starts another agent only when it is told to, so keep the last sentence
+in the `AGENTS.md` of a repository it works in. The installed skill this
+replaces is gone; [docs/upgrade.md](docs/upgrade.md#from-the-agent-factory-skill)
+says how to remove it.
 
 ## The Desk, the human's tool
 
@@ -356,7 +360,7 @@ origin access only on Desks you intend to connect.
 
 ## Evals
 
-A change to the skill or to what the tool prints is a change to how agents
+A change to the guidance or to what the tool prints is a change to how agents
 behave, so it is tested the way they run.
 [`evals/agent-factory/`](evals/agent-factory/README.md) holds scenarios that
 each put one agent under one pressure in a throwaway repository, and grade
@@ -371,9 +375,9 @@ the state it leaves behind:
 - twelve replays of changes from this repository's own history whose defect
   was found after merge, to see whether a review catches it now.
 
-A run compares an arm with the skill against one without it, and a model
+A run compares two ways of giving an agent its guidance, and a model
 from another lab than the agent's judges whatever a script cannot. On every
-change to the binary, the skill or the evals, CI checks that each scenario
+change to the binary or the evals, CI checks that each scenario
 still sets up and grades.
 
 ## Why it is built this way
@@ -462,8 +466,8 @@ You are thread alice, on the base branch main.
 Nothing is open to start.
 ```
 
-Run `atelier setup` once in every other clone. Then install the skill and
-tell an agent what you want. For one change asked for directly it runs
+Run `atelier setup` once in every other clone. Then give your agents
+[the instruction above](#agent-factory-the-guidance) and tell one what you want. For one change asked for directly it runs
 `atelier start --new "<title>"`. For a batch it plans a mission with you,
 with `atelier start --mission "<title>"`.
 
@@ -481,8 +485,7 @@ commands and the records change when its one user needs them to.
 | --- | --- |
 | [`ts/`](ts/README.md) | Atelier in TypeScript and Bun, built as `atelier` and `atelier-server` |
 | [`desk/`](desk/README.md) | The Desk's web app |
-| [`skills/agent-factory/`](skills/agent-factory) | The skill |
-| [`evals/agent-factory/`](evals/agent-factory/README.md) | The skill's evals and their recorded results |
+| [`evals/agent-factory/`](evals/agent-factory/README.md) | The guidance's evals and their recorded results |
 | [`docs/`](docs/index.md) | The product specification, the design record and the Desk's documents |
 | [`.atelier/`](.atelier) | Atelier's own missions, items and reviews |
 
