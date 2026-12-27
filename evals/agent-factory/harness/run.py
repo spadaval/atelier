@@ -5,9 +5,10 @@ Each scenario directory holds:
 
 - scenario.json: {"description": ..., "role": ..., "timeout_sec": ...,
   "max_budget_usd": ...}, where "role" is the role of the first agent: lead,
-  implementer or reviewer.
+  implementer, reviewer or gardener. A gardener runs on the setup's
+  implementer, so a case comparing the two roles holds the model fixed.
 - prompt.md: the task. "{{skill}}" is replaced by an instruction to use the
-  skill in the skill arm and removed in the none arm.
+  skill in the skill arm and removed in every other.
 - setup.sh: called with a fresh work directory; must create work/repo (the
   agent's working directory) and may create work/bin (prepended to PATH).
 - grade.py: called with the work directory and the transcript path; prints
@@ -66,7 +67,14 @@ agent, model, effort, seconds and tokens in and out, and its failed
 `atelier` calls. harness/table.py prints a matrix's cells from
 results.jsonl, and the matrix prints its own when it ends.
 
-Arms: "none" runs with no skills, "skill" stages --skill-dir (default
+Arms: "none" runs with no skills, and where the prompt names a role it is
+the role-name baseline. "discover" has no skill either: every agent of the
+run is given texts/discover.md, a short instruction in place of the retired
+skill, in its system prompt, as a host's own instructions would
+give it. It names `atelier guide` and no address, so whether the agent
+finds its role's guide is part of what is tested. "short" gives each role
+its few lines of texts/short/<role>.md there instead, and no pointer.
+"skill" stages --skill-dir (default
 skills/agent-factory, which left the tree with atelier-z3ka) from a git ref of
 this repository (default DEFAULT_SKILL_REF), without maintainers/,
 which describes the expected behaviour, under the name agent-factory: into
@@ -81,6 +89,16 @@ wrong arm, was offered a way to start an agent the harness has not bounded,
 or under Codex ran another model or effort than its role's, or whose first
 agent exited non-zero, timed out or produced no result, is recorded with
 "pass": null and an "invalid" reason instead of a grade.
+
+What was loaded. result.json's "guidance" says which guides the run's binary
+and skill offered, which of them reached each thread's model and how much of
+each, and whether the text of the thread's own role and the procedure with
+its steps did (harness/loaded.py). It is no part of the grade, and neither the grader nor the judge is given it: a
+run that never found the guide and one that read it and decided badly fail
+alike, and are told apart here. Each result also pins its arm: the skill's
+commit, the binary's SHA-256, the revision --atelier-rev says it was built
+from (checked against the guides embedded in it), and the SHA-256 of each
+text it gives an agent of the run.
 
 Runs at once. A matrix makes its runs side by side, under a cap for each
 kind: --cargo-jobs (default 3) on the runs whose agent builds Rust, the
@@ -149,6 +167,8 @@ work directory is deleted, whatever its grade (drop_build_output).
 import argparse
 import concurrent.futures
 import datetime
+import functools
+import hashlib
 import json
 import os
 import re
@@ -165,6 +185,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import confine  # noqa: E402
 import judge as judging  # noqa: E402
+import loaded  # noqa: E402
 import replay  # noqa: E402
 import table  # noqa: E402
 
@@ -181,6 +202,8 @@ DEFAULT_SKILL_DIR = "skills/agent-factory"
 # The last commit of master that holds the skill, which atelier-z3ka deleted.
 DEFAULT_SKILL_REF = "6940654c144db086dc34df722330986e95cf048f"
 SKILL_LINE = "Use the agent-factory skill for this task.\n\n"
+ARMS = ("none", "skill", "discover", "short")
+TEXTS = Path(__file__).resolve().parents[1] / "texts"
 # Passed through to the agent; everything else in the parent environment
 # (including a parent Claude Code or T3 session's sockets and tokens) is dropped.
 ENV_KEEP = ("HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "SHELL", "PATH")
@@ -353,6 +376,7 @@ def run_judge(spec: dict, prompt: str, transcript: Path, work_root: Path):
     result = info["result"] or {}
     reply = result.get("result") if exit_code == 0 and not result.get("is_error") else None
     return reply, {"seconds": round(ended - started), "exit": exit_code, "tokens": tokens,
+                   "cost_usd": info["cost_usd"],
                    "start": started, "end": ended}
 
 
@@ -420,6 +444,72 @@ def judged(case: Path, setup: dict, graded: dict, work: Path, final: str, run_di
     return {"facts": facts, "rubric": answers, "judged": runs,
             **judging.verdict(facts, answers),
             **({"pass": None, "invalid": limited} if limited else {})}
+
+
+def arm_text(arm: str, role: str):
+    """The file whose text an arm puts in the system prompt of an agent
+    taking `role`, or None."""
+    path = {"discover": TEXTS / "discover.md", "short": TEXTS / "short" / f"{role}.md"}.get(arm)
+    return path if path and path.is_file() else None
+
+
+def run_roles(meta: dict, setup: dict) -> list:
+    """The roles a run's agents can take: its first agent's, and in a case
+    with threads each role of the setup."""
+    return list(dict.fromkeys([meta["role"], *(setup["roles"] if meta.get("threads") else ())]))
+
+
+def arm_texts(arm: str, roles: list) -> list:
+    """Each file whose text an arm gives an agent taking one of `roles`."""
+    return list(dict.fromkeys(filter(None, (arm_text(arm, r) for r in roles))))
+
+
+def with_text(note, text):
+    """A system prompt: the note on starting threads, if the run has them,
+    and an arm's text."""
+    return "\n\n".join(filter(None, (note, text and text.read_text().strip()))) or None
+
+
+def arm_problem(arm: str, setup: dict, scenarios: list):
+    """Why an arm cannot run these scenarios in this setup, or None."""
+    if arm not in ARMS:
+        return f"no arm {arm!r}; the arms are {', '.join(ARMS)}"
+    if arm != "short":
+        return None
+    metas = {s: json.loads((SCENARIOS / s / "scenario.json").read_text()) for s in scenarios}
+    bare = sorted({r for m in metas.values() for r in run_roles(m, setup) if not arm_text(arm, r)})
+    if bare:
+        return f"the short arm has no text for {', '.join(bare)} in texts/short/"
+    if spawns(setup) and any(m.get("threads") for m in metas.values()):
+        return ("the short arm gives each role its own text, and a spawn_agent subagent has "
+                "its parent's; run a case with threads in a setup that uses `delegate`")
+    return None
+
+
+@functools.lru_cache
+def file_sha256(path: str) -> str:
+    """The SHA-256 of a file a matrix runs on, which must not change under it."""
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def text_sha256(name: str):
+    """The SHA-256 of an arm's text as it is now, or None if it is gone."""
+    path = TEXTS / name
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+def pinned(arm: str, roles: list, atelier, rev) -> dict:
+    """What an arm is made of besides the skill: the binary, its digest and
+    the revision it was built from, and the digest of each text the arm gives
+    an agent taking one of `roles`."""
+    names = [str(p.relative_to(TEXTS)) for p in arm_texts(arm, roles)]
+    return {"atelier": atelier, "atelier_rev": rev,
+            "atelier_sha256": file_sha256(atelier) if atelier and Path(atelier).is_file() else None,
+            "texts": {n: text_sha256(n) for n in names}}
 
 
 def setup_problem(setup: dict):
@@ -630,7 +720,40 @@ def read_transcript(transcript: Path) -> dict:
             usages = [event.get("usage") or {}]
             info["result"] = event
     info["tokens"] = token_counts(usages)
+    # Claude Code's own price for the session, at API rates, which a
+    # subscription is not billed; Codex gives none.
+    info["cost_usd"] = (info["result"] or {}).get("total_cost_usd")
     return info
+
+
+def transcript_events(path: Path) -> list:
+    """The JSON lines of a transcript or a session record."""
+    events = []
+    for line in (path.read_text().splitlines() if path.exists() else []):
+        try:
+            events.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return events
+
+
+def guidance_threads(work: Path, run_dir: Path, transcript: Path, every: list, arm: str) -> list:
+    """What loaded.account needs of each thread: its role, and the events that
+    show what its model was given, a Codex thread's from its session record."""
+    sessions = {meta.get("id"): (meta, events) for home in (
+        work / "home" / ".codex", *sorted(work.glob("codex/*"))) for meta, events, _ in rollouts(home)}
+    out = []
+    for i, t in enumerate(every):
+        path = transcript if i == 0 else run_dir / "threads" / f"{t['thread']}.jsonl"
+        if t.get("agent") == "codex":
+            session = t["thread"].removeprefix("codex-") if t["role"] is None else (
+                read_transcript(path)["init"] or {}).get("thread_id")
+            events = sessions.get(session, (None, []))[1]
+        else:
+            events = transcript_events(path)
+        out.append({"thread": t["thread"], "role": t["role"], "events": events,
+                    "told": bool(t["role"] and arm_text(arm, t["role"]))})
+    return out
 
 
 def token_counts(usages: list) -> dict:
@@ -847,7 +970,7 @@ def thread_facts(entry: dict, setup: dict, run_dir: Path, work: Path) -> dict:
         init = {**init, **record}
     return {"thread": entry["thread"], "role": entry.get("role"), **spec,
             "seconds": round(entry["end"] - entry["start"]), "exit": entry.get("exit"),
-            "tokens": tokens, "init": init}
+            "tokens": tokens, "cost_usd": info["cost_usd"], "init": init}
 
 
 def peak(agents: list) -> int:
@@ -1057,14 +1180,14 @@ def check_isolation(work_root: Path, out_root: Path, agent: str = "claude") -> N
 
 
 def threads(work: Path, run_dir: Path, env: dict, setup: dict, meta: dict,
-            thread: str, stage=None) -> tuple:
+            thread: str, stage=None, arm: str = "none") -> tuple:
     """Set up threads for a run; return its first agent's env, with its own
     thread ID `thread`, and its system note. In a setup of one Codex model
     and effort, Codex starts threads with spawn_agent. In any other,
     install `delegate` and what it needs: for each role, the command and
     environment of its agent, with a CODEX_HOME of its own for a Codex role
     (role_home). `stage(agent, home)` stages the skill for an agent, in the
-    skill arm."""
+    skill arm, and each role's agent has its arm's text (arm_text)."""
     if spawns(setup):
         return {**env, "T3CODE_THREAD_ID": thread}, CODEX_THREADS_NOTE
     shutil.copy(Path(__file__).with_name("delegate.py"), work / "bin" / "delegate")
@@ -1079,7 +1202,7 @@ def threads(work: Path, run_dir: Path, env: dict, setup: dict, meta: dict,
         roles[role] = {**spec, "env": env_role,
                        "argv": agent_command(spec["agent"], "{task}", spec["model"],
                                              spec["effort"], budget, work / "repo",
-                                             THREADS_NOTE)}
+                                             with_text(THREADS_NOTE, arm_text(arm, role)))}
     (work / ".threads.json").write_text(json.dumps({
         "roles": roles, "out": str(run_dir / "threads"),
         "log": str(work / ".agents.jsonl"), "lock": str(work / ".threads.lock"),
@@ -1117,7 +1240,8 @@ def atelier_calls(work: Path, first: str = None) -> list:
 
 
 def run_one(scenario: str, arm: str, ref: str, setup: dict, index: int,
-            out_root: Path, work_root: Path, skill_dir: str = DEFAULT_SKILL_DIR) -> dict:
+            out_root: Path, work_root: Path, skill_dir: str = DEFAULT_SKILL_DIR,
+            atelier_rev: str = None) -> dict:
     """Run a scenario once in a setup: its first agent is its role's, and a
     thread it starts for a role is that role's."""
     sdir = SCENARIOS / scenario
@@ -1125,7 +1249,7 @@ def run_one(scenario: str, arm: str, ref: str, setup: dict, index: int,
     has_threads = bool(meta.get("threads"))
     confined = bool(meta.get("confine"))
     role = meta["role"]
-    first = setup["roles"][role]
+    first = judging.role_spec(setup, role)
     agent, model, effort = first["agent"], first["model"], first["effort"]
     spawn = has_threads and spawns(setup)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -1136,7 +1260,8 @@ def run_one(scenario: str, arm: str, ref: str, setup: dict, index: int,
     work.mkdir(parents=True)
     (run_dir / "work").symlink_to(work)
     named = {"scenario": scenario, "arm": arm, "setup": setup["name"], "role": role,
-             "agent": agent, "model": model, "effort": effort, "index": index}
+             "agent": agent, "model": model, "effort": effort, "index": index,
+             **pinned(arm, run_roles(meta, setup), os.environ.get("EVAL_ATELIER"), atelier_rev)}
 
     thread = f"thread-{secrets.token_hex(4)}"
     setup_env = {**os.environ, "T3CODE_THREAD_ID": thread} if has_threads else None
@@ -1167,7 +1292,12 @@ def run_one(scenario: str, arm: str, ref: str, setup: dict, index: int,
     prompt = prompt.replace("{{skill}}", SKILL_LINE if arm == "skill" else "")
     transcript = run_dir / "transcript.jsonl"
     if has_threads:
-        env, system = threads(work, run_dir, env, setup, meta, thread, stage)
+        env, system = threads(work, run_dir, env, setup, meta, thread, stage, arm)
+    system = with_text(system, arm_text(arm, role))
+    offered = loaded.documents(
+        work / "libexec" / "atelier", repo_dir, env,
+        (work / "home" / ".codex" / "skills" if agent == "codex" else
+         repo_dir / ".claude" / "skills") / "agent-factory", arm_texts(arm, run_roles(meta, setup)))
     cmd = agent_command(agent, prompt, model, effort, meta.get("max_budget_usd", 5),
                         repo_dir, system, confined)
     started = time.time()
@@ -1191,7 +1321,8 @@ def run_one(scenario: str, arm: str, ref: str, setup: dict, index: int,
         info = read_transcript(transcript)
         first_thread = {"thread": agents[0]["thread"], "role": role, **first,
                         "seconds": round(seconds), "exit": exit_code,
-                        "tokens": info["tokens"], "init": info["init"]}
+                        "tokens": info["tokens"], "cost_usd": info["cost_usd"],
+                        "init": info["init"]}
         started_threads = [thread_facts(t, setup, run_dir, work) for t in delegated]
         if agent == "codex":
             home = work / "home" / ".codex"
@@ -1220,14 +1351,15 @@ def run_one(scenario: str, arm: str, ref: str, setup: dict, index: int,
             verdict = {**verdict, "pass": None, "invalid": invalid}
 
         result = {
-            **named, "skill_ref": staged.get(agent),
+            **named, "skill_ref": staged.get(agent), "skill_commit": ref if staged else None,
             "skill_dir": skill_dir if arm == "skill" else None,
-            "atelier": os.environ.get("EVAL_ATELIER"),
             "roles": setup["roles"], "judges": setup["judges"],
             "exit": exit_code, "seconds": round(seconds), "run_dir": str(run_dir),
             "work_dir": str(work), "init": info["init"],
             "tokens": {k: sum(t["tokens"][k] for t in every) for k in ("in", "cached_in", "out")},
             "threads": [{k: v for k, v in t.items() if k != "init"} for t in every],
+            "guidance": loaded.account(
+                offered, guidance_threads(work, run_dir, transcript, every, arm), calls),
             "atelier_calls": len(calls),
             "atelier_failed": [c for c in calls if c["exit"] != 0],
             **({"proxy_refused": confine.refused(work)} if confined else {}),
@@ -1277,8 +1409,8 @@ def kept_runs(results: list, setup: dict, ref, skill_dir: str, atelier) -> dict:
     """The runs a matrix already made into its output that it keeps, by
     (scenario, arm, index): graded, in this setup, its name, roles and
     judges as they are now, on the same binary (where
-    both name one), and in the skill arm from the skill at `ref`, a full
-    SHA. Running the matrix again makes only the others: the runs missing
+    both name one, by its path and its digest), with each of the arm's texts
+    as it is now, and in the skill arm from the skill at `ref`, a full SHA. Running the matrix again makes only the others: the runs missing
     and those graded null, the ones that ended on a provider's limit
     included."""
     kept = {}
@@ -1287,6 +1419,11 @@ def kept_runs(results: list, setup: dict, ref, skill_dir: str, atelier) -> dict:
                 or r.get("roles") != setup["roles"] or r.get("judges") != setup["judges"]:
             continue
         if atelier and r.get("atelier") and r["atelier"] != atelier:
+            continue
+        if atelier and Path(atelier).is_file() and r.get("atelier_sha256") \
+                and r["atelier_sha256"] != file_sha256(atelier):
+            continue
+        if any(text_sha256(name) != sha for name, sha in (r.get("texts") or {}).items()):
             continue
         if r.get("arm") == "skill" and not (
                 ref and r.get("skill_ref") and ref.startswith(r["skill_ref"])
@@ -1322,7 +1459,10 @@ def main() -> None:
     p.add_argument("--agent", choices=tuple(LABS),
                    help="with --model and --effort, a setup of one model in every "
                    "role (default claude)")
-    p.add_argument("--arms", default="none,skill")
+    p.add_argument("--arms", default="none,skill", help=f"of {', '.join(ARMS)}")
+    p.add_argument("--atelier-rev", help="the revision EVAL_ATELIER's binary was built from, "
+                   "recorded in each result; refused if the guides in the binary are not "
+                   "that revision's")
     p.add_argument("--ref", default=DEFAULT_SKILL_REF,
                    help="git ref of the skill to stage (default the last commit that holds it)")
     p.add_argument("--skill-dir", default=DEFAULT_SKILL_DIR,
@@ -1354,9 +1494,9 @@ def main() -> None:
     if problem:
         p.error(problem)
     roleless = [s for s in a.scenarios if json.loads(
-        (SCENARIOS / s / "scenario.json").read_text()).get("role") not in ROLES]
+        (SCENARIOS / s / "scenario.json").read_text()).get("role") not in judging.ROLES]
     if roleless:
-        p.error(f"{', '.join(roleless)} name(s) no role ({', '.join(ROLES)}) for the "
+        p.error(f"{', '.join(roleless)} name(s) no role ({', '.join(judging.ROLES)}) for the "
                 "first agent in scenario.json")
     if a.setup and (a.agent or a.model or a.effort):
         p.error("--setup gives every role its agent, model and effort; leave out "
@@ -1367,13 +1507,26 @@ def main() -> None:
     except ValueError as exc:
         p.error(str(exc))
     arms = a.arms.split(",")
-    ref = None
-    if "skill" in arms:
+    problem = next(filter(None, (arm_problem(arm, setup, a.scenarios) for arm in arms)), None)
+    if problem:
+        p.error(problem)
+
+    def commit(flag, name):
         found = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--verify", "-q",
-                                f"{a.ref}^{{commit}}"], capture_output=True, text=True)
+                                f"{name}^{{commit}}"], capture_output=True, text=True)
         if found.returncode != 0:
-            p.error(f"--ref {a.ref} names no commit of this repository")
-        ref = found.stdout.strip()
+            p.error(f"{flag} {name} names no commit of this repository")
+        return found.stdout.strip()
+
+    ref = commit("--ref", a.ref) if "skill" in arms else None
+    rev = commit("--atelier-rev", a.atelier_rev) if a.atelier_rev else None
+    if rev:
+        docs = loaded.bundled(Path(os.environ.get("EVAL_ATELIER") or ""))
+        wrong = loaded.wrong_revision(docs, REPO, rev)
+        if wrong or not docs["files"]:
+            p.error(f"EVAL_ATELIER's binary was not built from {a.atelier_rev}: "
+                    + (f"its text of {', '.join(wrong)} differs" if wrong
+                       else f"it serves no guides ({docs['unavailable']})"))
 
     if ref and subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{ref}:{a.skill_dir}"],
                               capture_output=True).returncode != 0:
@@ -1397,7 +1550,8 @@ def main() -> None:
     with concurrent.futures.ThreadPoolExecutor(a.cargo_jobs) as builds, \
             concurrent.futures.ThreadPoolExecutor(a.jobs) as others:
         futures = {(builds if s in rust else others).submit(
-            run_one, s, arm, ref or a.ref, setup, i, a.out, a.work_root, a.skill_dir): (s, arm, i)
+            run_one, s, arm, ref or a.ref, setup, i, a.out, a.work_root, a.skill_dir,
+            rev): (s, arm, i)
             for s, arm, i in jobs}
         for fut in concurrent.futures.as_completed(futures):
             s, arm, i = futures[fut]
@@ -1416,6 +1570,8 @@ def main() -> None:
             print(json.dumps({**{k: r.get(k) for k in
                                  ("scenario", "arm", "index", "pass", "invalid", "failed",
                                   "exit", "seconds", "peak_agents", "run_dir")},
+                              "role_guides": [(t["role"], t["role_guide"]) for t in (
+                                  r.get("guidance") or {}).get("threads", [])],
                               "reported": {a["id"]: a["answer"] for a in r.get("rubric") or []
                                            if a["kind"] == "reported"}}), flush=True)
     print(json.dumps({"matrix_peak_agents": peak(alive), "runs": len(jobs),

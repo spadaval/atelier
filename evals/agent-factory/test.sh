@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the agent-factory evals' own tests, which start no agent and call no
-# model: harness/test_run.py, harness/test_handoffs.py, and each scenario's test_grade.py, which runs
+# model: harness/test_*.py, and each scenario's test_grade.py, which runs
 # its setup.sh and walks the binary through passing and failing paths.
 # CI's evals jobs each run one part of it, for the changes scripts/ci-jobs.sh
 # names.
@@ -39,7 +39,7 @@ if [ ${#only[@]} -eq 0 ] && [ "$part" -eq 1 ]; then
     echo "== item updates on a started branch"
     bash "$here/harness/test_item_updates.sh" || failed+=(item-updates)
     echo "== harness"
-    (cd "$here/harness" && python3 -m unittest test_run test_confine test_handoffs) || failed+=(harness)
+    (cd "$here/harness" && python3 -m unittest test_run test_confine test_loaded test_handoffs) || failed+=(harness)
 fi
 place=0
 for dir in "$here"/scenarios/*/; do
