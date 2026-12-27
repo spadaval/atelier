@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-xusp
 title: Let a project replace one guide without losing other additions
-status: open
+status: building
 mission: atelier-crnm
 labels: []
 priority: medium
 blocked_by:
 - atelier-cdgo
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Abc92a832-32a1-4273-936a-52622111bf6d%3Adelegate-task%3Ab1ac422c-1563-4d65-9768-d8b1e7bcb0fb
 ready: null
 trivial: null
 caused_by: null
