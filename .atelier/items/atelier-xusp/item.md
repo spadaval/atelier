@@ -78,7 +78,7 @@ because nothing else composes parts.
 ### Evidence, by box
 
 The new tests are the `atelier-xusp` block of `ts/packages/cli/test/guide.test.ts`,
-32 of them. Each runs the compiled CLI on disposable repositories outside the
+35 of them. Each runs the compiled CLI on disposable repositories outside the
 source tree.
 
 1. **Four kinds of project.** Each runs under both workflows. The list, every
@@ -91,7 +91,7 @@ source tree.
 2. **Only its address, and undo.** All documents are read before, with the
    replacement, and after each of the two undo steps. Only `role/lead` changes,
    and the end equals the start.
-3. **Refusals.** Twelve wrong policies, each read with the base named and not
+3. **Refusals.** Fourteen wrong policies, each read with the base named and not
    named, with another `--workflow`, and through `status`.
 4. **Trust.** An item branch that replaces `role/reviewer` and edits an existing
    replacement goes through submit, review and merge. Until the merge, `guide`
@@ -113,7 +113,9 @@ source tree.
    installed build calls itself 0.13.0 too, so the documents tell builds apart
    by `atelier status --json`: `version` 7 or more has `replace`.
 7. **Documents.** `ts/README.md`, "Replacing a bundled role or standard", has the
-   migration, a way to preview a branch, and the undo. I ran each as written.
+   migration, a way to preview a branch, and the undo. I ran each as written. A
+   test takes the preview out of the README and runs it on a branch whose
+   forge's base has moved on, once with a good policy and once with a wrong one.
    `docs/product.md`, `docs/design.md`, `docs/product/agent-factory.md` and the
    changelog have the rest.
 
@@ -125,6 +127,21 @@ test caught each.
 - `status --json` is version 7, by the README's rule for a change a client can
   notice. `guidance.skipped` is there only when something was left out. Pi's
   extension takes 6 or later, and its tests pass.
+
+### After round 1
+
+All three findings held.
+
+- **1-777e.1:** the CLI's own test still expected `status --json` version 6. I
+  had not run that file. I searched the tree, and nothing else pins 6: Pi's
+  extension takes 6 or later, and no eval fixture or recorded parity answer
+  holds the version.
+- **1-777e.2:** the documented preview cloned the repository, so the clone had
+  the real base as `origin/master` and read that once it had moved. The new
+  one pulls the branch into an empty repository with no remote. The old one
+  fails the new test.
+- **1-777e.3:** a procedure the configured workflow does not bundle is now
+  called that, not said to be "printed after the bundled one".
 
 ### Found, and filed as atelier-poa2
 
@@ -145,3 +162,4 @@ the documented preview.
 
 - 1-777e.1: fixed in d88285f3374e9a6ca7733bc42ba07825f087181d
 - 1-777e.2: fixed in 89522aca908d7837685e857a48b1a26caaebd277
+- 1-777e.3: fixed in 89522aca908d7837685e857a48b1a26caaebd277
