@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-z3ka
 title: Retire the installed Agent Factory skill without losing any readers
-status: building
+status: in_review
 mission: atelier-crnm
 labels: []
 priority: medium
