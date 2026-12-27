@@ -170,7 +170,8 @@ skill from `--ref`, which defaults to 6940654c1, the commit with its
 final text, and refuses a revision without it. The cutover
 kit says it needs a checkout such as 694df136d.
 
-Checked after merging `origin/master` with atelier-0tvd: the typecheck; the
+Checked after merging `origin/master` with atelier-0tvd, and again with
+atelier-xusp except for the fixtures: the typecheck; the
 CLI, workflow and repository-check tests that cover the change; the harness
 tests; the `loop`, `loop-told`, `three-findings` and `lead-stalled-item`
 fixtures; `scripts/ci-jobs.test.sh`; `atelier check`; and every guide from a
