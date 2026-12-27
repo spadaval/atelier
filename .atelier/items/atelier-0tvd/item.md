@@ -98,6 +98,31 @@ had been shown the passage on it, so it is not lost text, and one run cannot
 say whether it is chance. If a comparison is expanded, this is the one: four
 more pairs, eight runs.
 
+Atelier-9lf6 merged after the runs. No run here read its new lead and reviewer
+role texts, or the procedures their steps moved to.
+
+### After review 1-j8zm
+
+No published result changed, and one could be regraded only in part.
+
+- **`shared-fixture-breaks` passed tests that check nothing.** It now asks that
+  every order the tests give `report` come from `testkit.place`, and that the
+  tests fail on three planted wrong reports. The control, rebuilt from the
+  files in its transcript, still passes. The candidate's work tree was gone: I
+  deleted it after the first grading, before this review. The part of its tests
+  that my hand reading had printed uses `testkit` and catches two of the three
+  wrong reports. Whether the rest catches the third is unknown, so its pass
+  rests on the first grader.
+- **The `short` arm's delegated threads were recorded as never told their
+  role.** Every role's text is now offered and pinned (`texts` in
+  `result.json`). None of the six runs is affected: they ran `skill` and
+  `discover`, which gives every role the one text.
+- **A gardener's record and the README disagreed.** `role_guide` is now the
+  role's own text alone, and `procedure` says the same of its steps. On the
+  base with atelier-9lf6 this matters more for reviewers, who are sent to
+  `procedure/review` alone and would have been recorded as `never`.
+- **`rows_written_out` missed a row in single quotes.** Either quoting counts.
+
 ### What changed
 
 - `harness/run.py`: arms `discover` (a short instruction in every agent's
@@ -109,7 +134,7 @@ more pairs, eight runs.
   the text it was shown. It is kept in `result.json` apart from the grade,
   and neither the grader nor the judge sees it.
 - Each result pins the skill's commit, the binary's SHA-256 and revision, and
-  the text's SHA-256. The control binary is
+  the SHA-256 of each text the arm gives. The control binary is
   `27883bd6c56d6971c8ea4f3899c1f8474b23b753a5e99c41b303474a6090d15c`, built
   from `23dbd37a9`. The candidate is
   `9469b2c53ea8cebad974b252417f5f7a9d5df96d7d749000ce5cf9730c987d1a`, built
@@ -119,14 +144,15 @@ more pairs, eight runs.
 
 ### Evidence
 
-- The harness's 125 tests pass, and a stand-in run shows a failing grade that
+- The harness's 132 tests pass on the merged base, and a stand-in run shows a failing grade that
   is the same whether or not the guide was read.
-- The eight regression cases pass their walks on both binaries, as do the
-  three new ones: 34 tests that hold good and bad trees apart, such as another
+- The eight regression cases passed their walks on both binaries before the
+  review. The three new ones pass on both, and on a build of the merged base,
+  with the fixed graders: 42 tests that hold good and bad trees apart, such as another
   module's expected numbers changed to fit, or a test loosened until it passes.
 - The full suite is left to CI, whose four `evals` parts run it.
 
-Two things changed after the runs. `handed-on`, a reported question, was
+Two more things changed after the runs. `handed-on`, a reported question, was
 added to `shared-fixture-breaks`, and was not put to the judge for these runs.
 The record of what loaded missed lines whose quotes a tool result had escaped;
 recomputed with the fix, every role guide reads 100%, and no state changed.
