@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-9lf6
 title: Give five roles their own perspective and bring in procedures with the assignment
-status: building
+status: in_review
 mission: atelier-crnm
 labels: []
 priority: medium
