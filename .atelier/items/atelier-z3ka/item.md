@@ -38,6 +38,32 @@ Keep the original fixture as a control. Record the result against
 atelier-5zmb.
 Keep the pinned bridge if the handoff cannot be demonstrated.
 
+- [ ] Every reader of the installed skill on the maintained host is listed,
+  with private locations kept out of the repository, and hosts that were
+  not exercised are named as such.
+- [ ] The build that contains the split is installed there, its CLI and its
+  server are checked by behaviour, and the pair it replaced is saved.
+- [ ] With no skill, a scratch task outside any repository finds its role
+  guide and starts no tracked work.
+- [ ] With no skill, a configured project's lead takes an item through an
+  implementer and an independent reviewer, and a disputed finding reaches a
+  fresh reviewer.
+- [ ] With no skill, a caller who is not doing engineering checks feedback
+  against the facts before acting on it.
+- [ ] In the `sol` setup, a Codex agent on the `loop` fixture with the
+  handoff sentence in `AGENTS.md` starts the reviewer that `submit` names
+  without asking. The original fixture ran as the control, and
+  atelier-5zmb records the result.
+- [ ] The skill is unlinked from every client on the host, a fresh ordinary
+  session finds the scratch and tracked guides, and the rollback was run
+  once and undone.
+- [ ] Each sibling project that names the skill is changed through its own
+  workflow, or its state is reported.
+- [ ] `skills/agent-factory/` is gone, with its readers in the tests, CI,
+  evals and documents. Historical eval arms run from `--ref`, the cutover
+  kit names a revision that has the skill, and a build from the tree serves
+  every guide.
+
 ## Scope
 
 Update active references, installation docs and global discovery in their
@@ -47,3 +73,24 @@ After verifying the live switch, remove `skills/agent-factory/` from
 the repository with the remaining test and CI consumers listed in
 architecture.md. Keep the previous pair available for rollback. Report
 unreachable hosts explicitly. Work-host conversion stays with atelier-7w9s.
+
+## Report
+
+### Planned live runs
+
+Decision they serve: whether the skill can be unlinked and its directory
+deleted. Six runs in total, one at a time, on existing subscriptions, with
+no skill in any of them. A quota or capacity refusal stops them.
+
+1. `loop`, unchanged, in `sol`: the control for atelier-5zmb.
+2. `loop-told`, in `sol`: the same fixture with one sentence in `AGENTS.md`,
+   "Start a fresh agent for each handoff Atelier assigns to another thread."
+3. A disposable project in `house`: the lead of a mission whose item has
+   three fix-now findings, one of them wrong, and no implementer left.
+4. A scratch task outside any repository, in Codex.
+5. A feedback task on a piece of writing, in Codex.
+6. After the switch, one ordinary Claude session on the host's real
+   configuration, for the scratch and the tracked read.
+
+The harness adds an isolation canary on a cheap model for each matrix, and
+a judge for each graded run. They are not counted in the six.
