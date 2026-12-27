@@ -511,7 +511,7 @@ instead, for a new model's first run. `--arms` names the [arms](#arms). The
 the `skill` arm stages the retired skill, `--skill-dir` (default
 `skills/agent-factory`) from `--ref` as `agent-factory`, for every agent the
 run can start. atelier-z3ka deleted it from the tree, so `--ref` defaults to
-the last commit of `master` that holds it, and an older one stages the skill
+`6940654c1`, which holds its final text, and an older one stages the skill
 as it was then. Since atelier-zmho the skill's `SKILL.md` sends an agent to `atelier guide`, whose
 text is the binary's, and with a 0.13.0 build from before atelier-9lf6 to the
 staged copy of the default roles. With a later build the staged files change

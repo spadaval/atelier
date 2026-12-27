@@ -199,7 +199,7 @@ RENAMED = {f"next-{name}": name for name in (
 DEFAULT_OUT = Path.home() / ".cache" / "af-evals" / "runs"
 DEFAULT_WORK_ROOT = Path("/var/tmp/af-evals")
 DEFAULT_SKILL_DIR = "skills/agent-factory"
-# The last commit of master that holds the skill, which atelier-z3ka deleted.
+# A commit of master with the final text of the skill, which atelier-z3ka deleted.
 DEFAULT_SKILL_REF = "6940654c144db086dc34df722330986e95cf048f"
 SKILL_LINE = "Use the agent-factory skill for this task.\n\n"
 ARMS = ("none", "skill", "discover", "short")
@@ -1464,7 +1464,7 @@ def main() -> None:
                    "recorded in each result; refused if the guides in the binary are not "
                    "that revision's")
     p.add_argument("--ref", default=DEFAULT_SKILL_REF,
-                   help="git ref of the skill to stage (default the last commit that holds it)")
+                   help="git ref of the skill to stage (default a commit with its final text)")
     p.add_argument("--skill-dir", default=DEFAULT_SKILL_DIR,
                    help="the skill's directory in this repository, staged as agent-factory")
     p.add_argument("--model", help="the one model's name (default opus)")
@@ -1530,8 +1530,8 @@ def main() -> None:
 
     if ref and subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{ref}:{a.skill_dir}"],
                               capture_output=True).returncode != 0:
-        p.error(f"--ref {a.ref} holds no {a.skill_dir}; the last commit that holds "
-                f"{DEFAULT_SKILL_DIR} is {DEFAULT_SKILL_REF[:9]}")
+        p.error(f"--ref {a.ref} holds no {a.skill_dir}; "
+                f"{DEFAULT_SKILL_REF[:9]} holds the final {DEFAULT_SKILL_DIR}")
 
     every = [(s, arm, i) for s in a.scenarios for arm in arms for i in range(a.runs)]
     results_path = a.out / "results.jsonl"

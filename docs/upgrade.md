@@ -139,7 +139,7 @@ skill corrected, so install first.
    starts after that does not list it.
 
 To go back, put the skill where it was and the older executables beside it.
-The last commit of `master` that holds the skill is `6940654c1`. A host still
+`6940654c1` on `master` holds the skill's final text. A host still
 on Rust keeps its own copy, because Rust 0.10.0 has no `atelier guide`.
 
 ## Pinned installs from source (astromech, atelier-pv58)
