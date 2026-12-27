@@ -33,15 +33,20 @@ MIN_LINE = 25
 # The share of a document's lines that counts as having read it, and the
 # least worth reporting: a few lines may be quoted by another text.
 READ, SOME = 0.8, 0.05
+# The procedure with a role's tracked steps, as PROCEDURES in
+# ts/packages/workflow/src/bundled.ts names it since atelier-9lf6. Before that
+# a role's guide held its steps, and the gardener had this procedure alone.
+PROCEDURES = {"lead": "lead", "implementer": "implementation", "reviewer": "review",
+              "gardener": "garden"}
 
 
-def documents(binary: Path, repo: Path, env: dict, skill: Path = None, text: Path = None) -> dict:
+def documents(binary: Path, repo: Path, env: dict, skill: Path = None, texts: list = ()) -> dict:
     """{"workflow", "unavailable", "texts": {name: text}, "files": {name:
     [(file, text)]}}: each guide `binary` serves in `repo` by its address,
     with the bundled files it names, and as `<address> (<workflow>)` each
     that differs in the workflow the repository did not select; each Markdown
-    file of the staged skill as skill/<path>; and an arm's candidate text as
-    text/<name>."""
+    file of the staged skill as skill/<path>; and each of an arm's candidate
+    texts, `texts`, as text/<name>."""
     out = {"workflow": None, "unavailable": None, "texts": {}, "files": {}}
 
     def ask(*args):
@@ -77,8 +82,8 @@ def documents(binary: Path, repo: Path, env: dict, skill: Path = None, text: Pat
     if skill and skill.is_dir():
         for path in sorted(skill.rglob("*.md")):
             out["texts"][f"skill/{path.relative_to(skill)}"] = path.read_text()
-    if text:
-        out["texts"][f"text/{text.name}"] = text.read_text()
+    for path in texts:
+        out["texts"][f"text/{path.name}"] = path.read_text()
     return out
 
 
@@ -163,47 +168,49 @@ def asked(calls: list) -> list:
 
 
 def role_names(role: str) -> list:
-    """The documents that are a role's own guide. The default workflow gives a
-    gardener its procedure and no role."""
-    names = [f"role/{role}", f"skill/roles/{role}.md", f"text/{role}.md"]
-    return names + (["procedure/garden", "skill/procedures/garden.md"]
-                    if role == "gardener" else [])
+    """The documents that hold a role's own text."""
+    return [f"role/{role}", f"skill/roles/{role}.md", f"text/{role}.md"]
 
 
-def state(role: str, docs: dict, reached: dict, calls: list, told: bool) -> str:
-    """Whether the thread's own role guide reached it: "read", "read in part",
-    "asked, nothing reached", "never", or "not offered" where neither the
-    binary, the skill nor the arm has one; None for a thread whose role is
-    not known."""
-    if role is None:
-        return None
-    offered = [n for n in role_names(role) if docs["texts"].get(n)]
-    if told and f"text/{role}.md" in offered:
-        return "read"
-    best = max((reached.get(n + suffix, 0) for n in role_names(role)
+def procedure_names(role: str) -> list:
+    """The documents that hold the steps of a role's tracked work."""
+    name = PROCEDURES.get(role)
+    return [f"procedure/{name}", f"skill/procedures/{name}.md"] if name else []
+
+
+def state(names: list, docs: dict, reached: dict, calls: list) -> str:
+    """Whether one of the documents `names` reached a thread: "read", "read in
+    part", "asked, nothing reached", "never", or "not offered" where neither
+    the binary, the skill nor the arm has one."""
+    best = max((reached.get(n + suffix, 0) for n in names
                 for suffix in ("", *(f" ({w})" for w in WORKFLOWS))), default=0)
     if best >= READ:
         return "read"
     if best > 0:
         return "read in part"
-    if any(c["address"] and c["address"].replace("roles/", "role/") == f"role/{role}"
-           for c in calls):
+    if any(c["address"] and c["address"].replace("s/", "/", 1) in names for c in calls):
         return "asked, nothing reached"
-    return "never" if offered else "not offered"
+    return "never" if any(docs["texts"].get(n) for n in names) else "not offered"
 
 
 def account(docs: dict, threads: list, calls: list) -> dict:
     """The record for result.json. Each of `threads` is {"thread", "role",
     "events", "told"}, "told" where the arm's candidate text was put in its
-    system prompt, which Claude Code's transcript does not show."""
+    system prompt, which Claude Code's transcript does not show. "role_guide"
+    and "procedure" are state() of the thread's role text and of its steps,
+    None for a thread whose role is not known."""
     out = []
     for t in threads:
         text = given(t["events"])
         reached = {name: s for name, doc in docs["texts"].items()
                    if (s := round(share(doc, text), 2)) >= SOME}
         mine = asked([c for c in calls if c.get("by") == t["thread"]])
-        out.append({"thread": t["thread"], "role": t["role"], "asked": mine, "reached": reached,
-                    "role_guide": state(t["role"], docs, reached, mine, t["told"])})
+        role = t["role"]
+        told = t["told"] and docs["texts"].get(f"text/{role}.md")
+        out.append({"thread": t["thread"], "role": role, "asked": mine, "reached": reached,
+                    "role_guide": role and ("read" if told else state(
+                        role_names(role), docs, reached, mine)),
+                    "procedure": role and state(procedure_names(role), docs, reached, mine)})
     return {"workflow": docs["workflow"], "unavailable": docs["unavailable"],
             "documents": {n: hashlib.sha256(d.encode()).hexdigest()[:12]
                           for n, d in docs["texts"].items()},

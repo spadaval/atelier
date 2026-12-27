@@ -787,11 +787,21 @@ class ArmTest(unittest.TestCase):
     def test_a_result_pins_its_binary_and_its_text(self):
         binary = self.tmp / "atelier"
         binary.write_bytes(b"one")
-        pins = run.pinned("discover", "lead", str(binary), "abc")
-        self.assertEqual((pins["atelier_rev"], pins["text"]), ("abc", "discover.md"))
+        pins = run.pinned("discover", ["lead", "reviewer"], str(binary), "abc")
+        self.assertEqual((pins["atelier_rev"], list(pins["texts"])), ("abc", ["discover.md"]))
         self.assertEqual(pins["atelier_sha256"], run.hashlib.sha256(b"one").hexdigest())
-        self.assertEqual(run.pinned("none", "lead", None, None), dict.fromkeys(
-            ("atelier", "atelier_rev", "atelier_sha256", "text", "text_sha256")))
+        self.assertEqual(run.pinned("none", ["lead"], None, None), {
+            "atelier": None, "atelier_rev": None, "atelier_sha256": None, "texts": {}})
+        sha = {r: run.hashlib.sha256(run.arm_text("short", r).read_bytes()).hexdigest()
+               for r in ("lead", "reviewer")}
+        self.assertEqual(run.pinned("short", ["lead", "reviewer", "lead"], None, None)["texts"],
+                         {"short/lead.md": sha["lead"], "short/reviewer.md": sha["reviewer"]})
+
+    def test_the_roles_of_a_run_are_its_setup_s_only_where_it_has_threads(self):
+        house = run.load_setup("house")
+        self.assertEqual(run.run_roles({"role": "reviewer"}, house), ["reviewer"])
+        self.assertEqual(run.run_roles({"role": "reviewer", "threads": True}, house),
+                         ["reviewer", "lead", "implementer"])
 
 
 class TableTest(unittest.TestCase):
@@ -1014,8 +1024,8 @@ class RunOneTest(unittest.TestCase):
         run.SCENARIOS, run.agent_command, run.CODEX_AUTH = self.saved
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def run_house(self):
-        return run.run_one("case", "none", "HEAD", run.load_setup("house"), 0,
+    def run_house(self, arm="none"):
+        return run.run_one("case", arm, "HEAD", run.load_setup("house"), 0,
                            self.tmp / "out", self.tmp / "work")
 
     def test_each_thread_runs_as_its_role_and_reports_its_tokens(self):
@@ -1072,6 +1082,18 @@ class RunOneTest(unittest.TestCase):
                          [[{"address": "role/implementer", "exit": 0}]] * 2)
         self.assertTrue(table.table([read]).endswith("| 1 of 1 |"))
         self.assertTrue(table.table([blind]).endswith("| 0 of 1 |"))
+
+    def test_every_thread_of_the_short_arm_is_known_to_have_its_role_s_text(self):
+        """Review 1-j8zm.2: a delegated thread was told its own role's text,
+        and was recorded as never having found a guide."""
+        r = self.run_house("short")
+        self.assertIs(r["pass"], True, r.get("invalid"))
+        self.assertEqual([(t["role"], t["role_guide"]) for t in r["guidance"]["threads"]],
+                         [("implementer", "read"), ("reviewer", "read")])
+        self.assertEqual(sorted(r["texts"]),
+                         [f"short/{role}.md" for role in ("implementer", "lead", "reviewer")])
+        self.assertEqual({n for n in r["guidance"]["documents"] if n.startswith("text/")},
+                         {"text/implementer.md", "text/lead.md", "text/reviewer.md"})
 
     def test_a_codex_thread_that_fails_keeps_the_tokens_its_record_counts(self):
         # Review 2's reproduction: the reviewer records usage, then its turn fails.
@@ -1689,18 +1711,21 @@ class MainTest(unittest.TestCase):
         they hold, so their digests are compared too."""
         sol, binary = run.load_setup("sol"), self.tmp / "atelier"
         binary.write_bytes(b"one")
-        old = {"scenario": "x", "setup": "sol", "arm": "discover", "role": "lead", "index": 0,
+        old = {"scenario": "x", "setup": "sol", "arm": "short", "role": "lead", "index": 0,
                "pass": True, "roles": sol["roles"], "judges": sol["judges"],
-               **run.pinned("discover", "lead", str(binary), None)}
+               **run.pinned("short", ["lead", "reviewer"], str(binary), None)}
 
         def kept(**changed):
             return len(run.kept_runs([{**old, **changed}], sol, None, run.DEFAULT_SKILL_DIR,
                                      str(binary)))
         self.assertEqual(kept(), 1)
         self.assertEqual(kept(atelier_sha256="0" * 64), 0)
-        self.assertEqual(kept(text_sha256="0" * 64), 0)
+        # Any role's text counts, and not the first agent's alone.
+        for changed in ("short/lead.md", "short/reviewer.md"):
+            self.assertEqual(kept(texts={**old["texts"], changed: "0" * 64}), 0)
+        self.assertEqual(kept(texts={**old["texts"], "short/gone.md": "0" * 64}), 0)
         # A result from before digests were recorded is kept as it was.
-        self.assertEqual(kept(atelier_sha256=None, text_sha256=None), 1)
+        self.assertEqual(kept(atelier_sha256=None, texts=None), 1)
 
     def test_an_unknown_arm_is_refused_before_any_run(self):
         with self.assertRaises(SystemExit):

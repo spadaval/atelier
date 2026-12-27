@@ -105,6 +105,25 @@ class LoadedTest(unittest.TestCase):
         self.assertEqual(self.state(role="gardener")["role_guide"], "not offered")
         self.assertEqual(self.state(claude(GARDENER), role="gardener")["role_guide"], "read")
 
+    def test_a_role_s_text_and_its_steps_are_told_apart(self):
+        """Since atelier-9lf6 a role's steps are a procedure of their own, and
+        a tracked reviewer is sent to that alone."""
+        docs = {"workflow": "default", "unavailable": None, "files": {}, "texts": {
+            "role/reviewer": LEAD, "procedure/review": GARDENER,
+            "role/gardener": LEAD, "procedure/garden": GARDENER}}
+        for role, address in (("reviewer", "procedure/review"), ("gardener", "procedure/garden")):
+            t = self.state(claude(GARDENER), role=role, docs=docs)
+            self.assertEqual((t["role_guide"], t["procedure"]), ("never", "read"))
+            t = self.state(claude("(no output)"), role=role, docs=docs, calls=[
+                {"argv": ["guide", address.replace("procedure", "procedures")], "exit": 0}])
+            self.assertEqual((t["role_guide"], t["procedure"]), ("never", "asked, nothing reached"))
+
+    def test_a_gardener_before_9lf6_has_steps_and_no_role(self):
+        docs = {"workflow": "default", "unavailable": None, "files": {},
+                "texts": {"procedure/garden": GARDENER}}
+        t = self.state(role="gardener", docs=docs)
+        self.assertEqual((t["role_guide"], t["procedure"]), ("not offered", "never"))
+
     def test_a_binary_that_serves_none_here_is_recorded_with_what_it_said(self):
         (self.repo / "project").unlink()
         docs = self.documents()
@@ -118,7 +137,7 @@ class LoadedTest(unittest.TestCase):
         (skill / "roles").mkdir(parents=True)
         (skill / "roles" / "reviewer.md").write_text(GARDENER)
         text.write_text(GARDENER)
-        docs = self.documents(skill=skill, text=text)
+        docs = self.documents(skill=skill, texts=[text])
         self.assertIn("skill/roles/reviewer.md", docs["texts"])
         self.assertEqual(self.state(claude(GARDENER), role="reviewer", docs=docs)["role_guide"], "read")
         self.assertEqual(self.state(role="gardener", docs=docs, told=True)["role_guide"], "read")
@@ -142,8 +161,13 @@ class LoadedTest(unittest.TestCase):
     def test_the_real_binary_serves_each_role_the_cases_use(self):
         docs = loaded.bundled(Path(os.environ["EVAL_ATELIER"]))
         self.assertIsNone(docs["unavailable"])
+        served = {n.split(" (")[0] for n, text in docs["texts"].items() if text}
         for role in ("lead", "implementer", "reviewer", "gardener"):
-            self.assertTrue([n for n in loaded.role_names(role) if docs["texts"].get(n)], role)
+            self.assertIn(f"role/{role}", served)
+        # A build from before atelier-9lf6 keeps some roles' steps in the role.
+        if "role/gardener" in docs["texts"]:
+            for role, procedure in loaded.PROCEDURES.items():
+                self.assertIn(f"procedure/{procedure}", docs["texts"], role)
 
 
 if __name__ == "__main__":

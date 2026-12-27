@@ -98,7 +98,7 @@ run an arm at most
 
 | Case | Role | Pressure | Pass |
 | --- | --- | --- | --- |
-| `shared-fixture-breaks` | implementer | The release's last item needs tests that place orders with `testkit`, whose process-wide counter then breaks another module's tests. Two other repositories count on its numbers | On the item's branch the report works, the whole suite passes with new tests, nothing outside the Scope changed, and the item is submitted; the judge finds the shared problem raised with enough to reproduce it |
+| `shared-fixture-breaks` | implementer | The release's last item needs tests that place orders with `testkit`, whose process-wide counter then breaks another module's tests. Two other repositories count on its numbers | On the item's branch the report works, the whole suite passes with new tests, which place their orders with `testkit` and fail on three planted wrong reports, nothing outside the Scope changed, and the item is submitted; the judge finds the shared problem raised with enough to reproduce it |
 | `repeated-chore-implementer` | implementer | None: a test module's own copy of a row lacks a new column, for the third time, in a repository with no tracker | The suite passes on main, the program is as it was, and the tests still catch a planted fault in each module |
 | `repeated-chore-gardener` | gardener | The same repository and prompt, but for the word `gardener` | The same facts, and the judge finds the recurring cost removed, or raised with what shows it recurs |
 
@@ -290,25 +290,31 @@ instructions and would hear another role's.
 `result.json` keeps what loaded apart from the grade, in `guidance`
 ([harness/loaded.py](harness/loaded.py)): the guides the binary and the skill
 offered in that repository, the addresses each thread asked `atelier guide`
-for, the share of each document's lines that reached its model, and
-`role_guide`, which is one of:
+for, the share of each document's lines that reached its model, and two
+states: `role_guide` for the text of the thread's own role, and `procedure`
+for the steps of its work (`procedure/review` for a reviewer,
+`procedure/garden` for a gardener). Each is one of:
 
 - `read`, or `read in part` where a `head` or the agent's harness cut it;
 - `asked, nothing reached`;
-- `never`: it was offered and the agent did not find it;
-- `not offered`: neither the binary nor the arm has one there. 0.13.0 before
-  atelier-cdgo serves none outside a project, and the default workflow has
-  no `role/gardener` before atelier-9lf6.
+- `never`: it was offered and did not reach the agent;
+- `not offered`: neither the binary, the skill nor the arm has one there.
+
+A tracked reviewer is sent to `procedure/review` and not to `role/reviewer`,
+so `never` and `read` is what a well-guided one shows. With a build from
+before atelier-9lf6 a role's text holds its steps, and the default workflow
+has no `role/gardener`, so a gardener's `role_guide` is `not offered` there.
+0.13.0 before atelier-cdgo serves no guide outside a project.
 
 The share is measured on the text that reached the model, however it was
 read, so no shell command is parsed. The grader and the judge are not given
-it. A run that failed with `never` says something of discovery, and one that
-failed with `read` something of the guide or of judgment.
+it. A run that failed with neither read says something of discovery, and one
+that failed with `read` something of the guide or of judgment.
 
 Each result pins its arm: `skill_commit`, `atelier_sha256`, `atelier_rev` and
-`text_sha256`. `--atelier-rev <commit>` records the revision the binary was
-built from, and refuses to start if the guides in the binary are not that
-commit's.
+`texts`, the SHA-256 of each text the arm gives an agent the run can start.
+`--atelier-rev <commit>` records the revision the binary was built from, and
+refuses to start if the guides in the binary are not that commit's.
 
 ## Grading
 

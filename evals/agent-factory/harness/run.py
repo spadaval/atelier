@@ -91,12 +91,13 @@ agent exited non-zero, timed out or produced no result, is recorded with
 
 What was loaded. result.json's "guidance" says which guides the run's binary
 and skill offered, which of them reached each thread's model and how much of
-each, and whether the thread's own role guide did (harness/loaded.py). It is
-no part of the grade, and neither the grader nor the judge is given it: a
+each, and whether the text of the thread's own role and the procedure with
+its steps did (harness/loaded.py). It is no part of the grade, and neither the grader nor the judge is given it: a
 run that never found the guide and one that read it and decided badly fail
 alike, and are told apart here. Each result also pins its arm: the skill's
 commit, the binary's SHA-256, the revision --atelier-rev says it was built
-from (checked against the guides embedded in it), and the text's SHA-256.
+from (checked against the guides embedded in it), and the SHA-256 of each
+text it gives an agent of the run.
 
 Runs at once. A matrix makes its runs side by side, under a cap for each
 kind: --cargo-jobs (default 3) on the runs whose agent builds Rust, the
@@ -449,6 +450,17 @@ def arm_text(arm: str, role: str):
     return path if path and path.is_file() else None
 
 
+def run_roles(meta: dict, setup: dict) -> list:
+    """The roles a run's agents can take: its first agent's, and in a case
+    with threads each role of the setup."""
+    return list(dict.fromkeys([meta["role"], *(setup["roles"] if meta.get("threads") else ())]))
+
+
+def arm_texts(arm: str, roles: list) -> list:
+    """Each file whose text an arm gives an agent taking one of `roles`."""
+    return list(dict.fromkeys(filter(None, (arm_text(arm, r) for r in roles))))
+
+
 def with_text(note, text):
     """A system prompt: the note on starting threads, if the run has them,
     and an arm's text."""
@@ -462,7 +474,7 @@ def arm_problem(arm: str, setup: dict, scenarios: list):
     if arm != "short":
         return None
     metas = {s: json.loads((SCENARIOS / s / "scenario.json").read_text()) for s in scenarios}
-    bare = sorted({m["role"] for m in metas.values() if not arm_text(arm, m["role"])})
+    bare = sorted({r for m in metas.values() for r in run_roles(m, setup) if not arm_text(arm, r)})
     if bare:
         return f"the short arm has no text for {', '.join(bare)} in texts/short/"
     if spawns(setup) and any(m.get("threads") for m in metas.values()):
@@ -481,14 +493,20 @@ def file_sha256(path: str) -> str:
     return digest.hexdigest()
 
 
-def pinned(arm: str, role: str, atelier, rev) -> dict:
+def text_sha256(name: str):
+    """The SHA-256 of an arm's text as it is now, or None if it is gone."""
+    path = TEXTS / name
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+def pinned(arm: str, roles: list, atelier, rev) -> dict:
     """What an arm is made of besides the skill: the binary, its digest and
-    the revision it was built from, and the arm's text."""
-    text = arm_text(arm, role)
+    the revision it was built from, and the digest of each text the arm gives
+    an agent taking one of `roles`."""
+    names = [str(p.relative_to(TEXTS)) for p in arm_texts(arm, roles)]
     return {"atelier": atelier, "atelier_rev": rev,
             "atelier_sha256": file_sha256(atelier) if atelier and Path(atelier).is_file() else None,
-            "text": text and str(text.relative_to(TEXTS)),
-            "text_sha256": text and hashlib.sha256(text.read_bytes()).hexdigest()}
+            "texts": {n: text_sha256(n) for n in names}}
 
 
 def setup_problem(setup: dict):
@@ -1240,7 +1258,7 @@ def run_one(scenario: str, arm: str, ref: str, setup: dict, index: int,
     (run_dir / "work").symlink_to(work)
     named = {"scenario": scenario, "arm": arm, "setup": setup["name"], "role": role,
              "agent": agent, "model": model, "effort": effort, "index": index,
-             **pinned(arm, role, os.environ.get("EVAL_ATELIER"), atelier_rev)}
+             **pinned(arm, run_roles(meta, setup), os.environ.get("EVAL_ATELIER"), atelier_rev)}
 
     thread = f"thread-{secrets.token_hex(4)}"
     setup_env = {**os.environ, "T3CODE_THREAD_ID": thread} if has_threads else None
@@ -1276,7 +1294,7 @@ def run_one(scenario: str, arm: str, ref: str, setup: dict, index: int,
     offered = loaded.documents(
         work / "libexec" / "atelier", repo_dir, env,
         (work / "home" / ".codex" / "skills" if agent == "codex" else
-         repo_dir / ".claude" / "skills") / "agent-factory", arm_text(arm, role))
+         repo_dir / ".claude" / "skills") / "agent-factory", arm_texts(arm, run_roles(meta, setup)))
     cmd = agent_command(agent, prompt, model, effort, meta.get("max_budget_usd", 5),
                         repo_dir, system, confined)
     started = time.time()
@@ -1388,8 +1406,8 @@ def kept_runs(results: list, setup: dict, ref, skill_dir: str, atelier) -> dict:
     """The runs a matrix already made into its output that it keeps, by
     (scenario, arm, index): graded, in this setup, its name, roles and
     judges as they are now, on the same binary (where
-    both name one, by its path and its digest), with the arm's text as it is
-    now, and in the skill arm from the skill at `ref`, a full SHA. Running the matrix again makes only the others: the runs missing
+    both name one, by its path and its digest), with each of the arm's texts
+    as it is now, and in the skill arm from the skill at `ref`, a full SHA. Running the matrix again makes only the others: the runs missing
     and those graded null, the ones that ended on a provider's limit
     included."""
     kept = {}
@@ -1399,8 +1417,10 @@ def kept_runs(results: list, setup: dict, ref, skill_dir: str, atelier) -> dict:
             continue
         if atelier and r.get("atelier") and r["atelier"] != atelier:
             continue
-        now = pinned(r.get("arm"), r.get("role"), atelier, None)
-        if any(now[k] and r.get(k) and r[k] != now[k] for k in ("atelier_sha256", "text_sha256")):
+        if atelier and Path(atelier).is_file() and r.get("atelier_sha256") \
+                and r["atelier_sha256"] != file_sha256(atelier):
+            continue
+        if any(text_sha256(name) != sha for name, sha in (r.get("texts") or {}).items()):
             continue
         if r.get("arm") == "skill" and not (
                 ref and r.get("skill_ref") and ref.startswith(r["skill_ref"])
