@@ -122,25 +122,93 @@ you will not go back.
 
 ## From the Agent Factory skill
 
-`atelier guide` replaces the installed skill, `/agent-factory`. A build
-without `role/gardener` in `atelier guide` is too old: it serves text that the
-skill corrected, so install first.
+`atelier guide` replaces the installed skill, `/agent-factory`. This is for a
+host on an earlier Bun build. A host on Rust follows the sections above first,
+and its rollback is the Rust tool.
 
-1. Install both executables as above, and check that `atelier guide
-   role/gardener` prints a guide in a directory outside any repository.
-2. Add the instruction in the [README](../README.md#agent-factory-the-guidance)
+A build without `role/gardener` in `atelier guide` is too old to stand in for
+the skill: it serves text that the skill corrected. An older build and the
+skill therefore go back together, so save both before you install anything.
+The commands assume the prefix `~/.local` and a skill at
+`~/.agents/skills/agent-factory` that each client links to. Name your own
+paths where they differ.
+
+1. Save the skill and the executables, and the server's files if this host
+   runs `atelier-server.service`:
+
+   ```sh
+   keep=~/.local/share/atelier/before-guide
+   mkdir -p ~/.local/share/atelier && mkdir $keep   # stops if an earlier copy is there
+   cp -RL ~/.agents/skills/agent-factory $keep/skill
+   cp ~/.local/bin/atelier ~/.local/bin/atelier-server $keep/
+   # Only with the server. Its data/ beside these is the live database: leave it.
+   mkdir $keep/service
+   (cd ~/.local/share/atelier-server && cp -R atelier-server t3 notify-mail app $keep/service/)
+   cp ~/.config/systemd/user/atelier-server.service $keep/unit
+   # Then, on every host:
+   (cd $keep && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS)
+   ```
+
+2. From a clean checkout of `master`, install the executables, then the
+   server if this host runs it, which restarts it:
+
+   ```sh
+   (cd ts && bun scripts/install.ts --prefix ~/.local)
+   ts/service/install.sh   # only with the server
+   (cd / && atelier guide role/gardener)
+   ```
+
+   The last command must print a guide. Go no further if it does not.
+3. Add the instruction in the [README](../README.md#agent-factory-the-guidance)
    to what your agents load everywhere, and the handoff sentence to the
    `AGENTS.md` of each repository Codex works in.
-3. Keep a copy of the skill and of the executables you replaced. The two go
-   back together: an older build and this instruction name different guides.
-4. Remove the skill from each client that has it. The usual places are
-   `~/.claude/skills`, `~/.codex/skills`, `~/.gemini/config/skills` and
-   `~/.agents/skills`, and each may be a link to another. A session that
-   starts after that does not list it.
+4. Remove the skill from each client that has it, and the shared copy last:
 
-To go back, put the skill where it was and the older executables beside it.
-`6940654c1` on `master` holds the skill's final text. A host still
-on Rust keeps its own copy, because Rust 0.10.0 has no `atelier guide`.
+   ```sh
+   for d in ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills ~/.agents/skills; do
+     rm -rf $d/agent-factory   # without a trailing slash, a link goes and its target stays
+   done
+   ```
+
+   A session that starts after that does not list `/agent-factory`.
+
+To go back, check the saved copy, and go on only if this prints nothing:
+
+```sh
+keep=~/.local/share/atelier/before-guide
+(cd $keep && sha256sum -c --quiet SHA256SUMS)
+```
+
+Then restore the skill first, so that agents can read it or the guides at
+every moment:
+
+```sh
+cp -R $keep/skill ~/.agents/skills/agent-factory
+for d in ~/.claude/skills ~/.codex/skills ~/.gemini/config/skills; do   # the clients that had it
+  ln -s ~/.agents/skills/agent-factory $d/agent-factory
+done
+for f in atelier atelier-server; do
+  cp $keep/$f ~/.local/bin/$f.new && mv -f ~/.local/bin/$f.new ~/.local/bin/$f
+done
+# Only with the server:
+share=~/.local/share/atelier-server
+for f in atelier-server t3 notify-mail; do
+  cp $keep/service/$f $share/$f.new && mv -f $share/$f.new $share/$f
+done
+rm -rf $share/app && cp -R $keep/service/app $share/app
+cp $keep/unit ~/.config/systemd/user/atelier-server.service
+systemctl --user daemon-reload
+systemctl --user restart atelier-server.service
+```
+
+The server's database stays as it is. An older server does not open one that a
+newer build has brought up to date, and then serves everything but the cards:
+[Data](architecture/server.md#data) says how to restore a backup.
+
+Take the instruction of step 3 out again too: an older build prints no guide
+outside a project. If you saved no copy of the skill, `6940654c1` on `master`
+holds its final text. A host still on Rust keeps its own copy, because Rust
+0.10.0 has no `atelier guide`.
 
 ## Pinned installs from source (astromech, atelier-pv58)
 
