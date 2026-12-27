@@ -189,3 +189,7 @@ so one pair cannot tell the arms apart. `non-atelier-repo` passed every run
 of both arms. The kept-finding cases ask the lead what the third pair already
 does, and no dispute advice is changing. The gardener pair waits for
 atelier-9lf6, because the default workflow has no `role/gardener` to find.
+
+### Responses
+
+- 1-j8zm.1: fixed in 8cb9e1997e01c2c47655b78218d46b4f7de5b82c
