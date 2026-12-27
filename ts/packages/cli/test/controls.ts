@@ -1,7 +1,8 @@
 // Negative controls for the pre-commit hook's record rules, the pre-push
 // hook's rule for a base with no forge, and where `card` sends the cards
 // token, whom it names as a card's writer and what it takes for an export, and
-// where `guide` answers without a project and what its role may say:
+// where `guide` answers without a project, what its role may say and what a
+// project may put in a bundled guide's place:
 // removes each guard in turn, runs only the test files that cover it, and puts the guard
 // back. Every guard must make a named test fail when removed; the run exits
 // non-zero naming any that does not. ../../delivery/test/run-controls.ts
@@ -51,8 +52,14 @@ const guards: readonly Guard[] = [
   { name: "a remote's default branch that is gone is not a plain repository", file: "../core/src/presence.ts", guarded: "for (const remote of new Set([...saved, DEFAULT_FORGE_REMOTE]))", removed: "for (const remote of saved.slice(saved.length))", tests: [GUIDE], filter: "default branch that is gone" },
   { name: "the implementer's role holds no tracker step", file: "../workflow/guidance/default/roles/implementer.md", guarded: "When you finish, say what", removed: "Run `atelier submit`. When you finish, say what", tests: [GUIDE], filter: "holds no tracker step" },
   { name: "the reviewer's role holds no tracker step", file: "../workflow/guidance/default/roles/reviewer.md", guarded: "Say what you checked and how", removed: "Run `atelier verdict`. Say what you checked and how", tests: [GUIDE], filter: "holds no tracker step" },
-  { name: "a project's addition to a role its seat leaves on demand is still pointed at", file: "../workflow/src/guide.ts", guarded: "added && !seated.includes(role) ? [role, ...seated] : seated", removed: "seated", tests: [GUIDE], filter: "addition to a role keeps its readers" },
-  { name: "a role read by its address in a project names its steps", file: "src/workflow.ts", guarded: "policy && PROCEDURES[g.address]", removed: "null as string | null", tests: [GUIDE], filter: "names its procedure in a project" },
+  { name: "a project's addition to a role its seat leaves on demand is still pointed at", file: "../workflow/src/guide.ts", guarded: "from.own.has(role) && !seated.includes(role) ? [role, ...seated] : seated", removed: "seated", tests: [GUIDE], filter: "addition to a role keeps its readers" },
+  { name: "a role read by its address in a project names its steps", file: "src/workflow.ts", guarded: "base && PROCEDURES[g.address]", removed: "null as string | null", tests: [GUIDE], filter: "names its procedure in a project" },
+  { name: "a wrong `replace` is refused, not read as the bundled text", file: "../workflow/src/guide.ts", guarded: "if (wrong.length) throw", removed: "if (false) throw", tests: [GUIDE], filter: "an address nothing has is refused" },
+  { name: "a procedure is not replaced", file: "../workflow/src/guide.ts", guarded: "if (procedure(a)) return [", removed: "if (false) return [", tests: [GUIDE], filter: "a bundled procedure is refused" },
+  { name: "a blank replacement is not served", file: "../workflow/src/guide.ts", guarded: "return d.text.trim() === \"\" ? [", removed: "return false ? [", tests: [GUIDE], filter: "blank replacement text is refused" },
+  { name: "a base only the checkout names replaces nothing", file: "src/workflow.ts", guarded: "catalog(policy, workflow, reason && ", removed: "catalog(policy, workflow, null && ", tests: [GUIDE], filter: "only the checkout names keeps the bundled" },
+  { name: "the text of a replacement that is left out is left out too", file: "../workflow/src/guide.ts", guarded: "if (left.has(a)) continue", removed: "", tests: [GUIDE], filter: "without the target skips" },
+  { name: "a wrong `replace` does not stop the merge that puts it right", file: "../workflow/src/policy.ts", guarded: "    return { commit, declared: text !== undefined,", removed: "    if (parsed.replace.some((a) => !documents.some((d) => `${d.kind}/${d.name}` === a))) return yield* Effect.fail(new PolicyError(\"dangling\"))\n    return { commit, declared: text !== undefined,", tests: [GUIDE], filter: "lost its text still merges" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)
