@@ -68,5 +68,6 @@ Dropped by mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f06
 ## Finding 4: Useful: `repeated-chore-implementer` `rows_written_out` misses files that quote `'gift_note'` with single quotes
 
 Recommendation: defer
+Dropped by mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f062605c0: Fixed before the merge, with a test; the item's Responses say how
 
 In `evals/agent-factory/scenarios/repeated-chore-implementer/grade.py` (shared with `repeated-chore-gardener`), `rows_written_out` runs `git grep -l '"gift_note"'`. If an agent introduces a shared fixture helper such as `rows.py` using Python single quotes (`'gift_note': ''`) and removes the three double-quoted copies from `test_*.py`, `rows_written_out` reports `[]` instead of `["rows.py"]`. Although this fact is reported rather than graded, the judge reads it when answering `recurring-cost` and `names-the-cost`. Matching either quote style avoids misreporting a single-quoted helper.
