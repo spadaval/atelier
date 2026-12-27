@@ -72,6 +72,7 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["ts-build", [EVALS, TS]],
   ["ts-install", [EVALS, TS]],
   ["ts-readme", [EVALS, TS]],
+  ["ts-guidance", [EVALS, TS]],
   ["ts-parity-record", [EVALS, TS]],
   ["pi-extension", [TS]],
   ["ts-descriptor", [EVALS, TS]],

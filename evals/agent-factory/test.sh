@@ -39,7 +39,7 @@ if [ ${#only[@]} -eq 0 ] && [ "$part" -eq 1 ]; then
     echo "== item updates on a started branch"
     bash "$here/harness/test_item_updates.sh" || failed+=(item-updates)
     echo "== harness"
-    (cd "$here/harness" && python3 -m unittest test_run test_confine test_loaded) || failed+=(harness)
+    (cd "$here/harness" && python3 -m unittest test_run test_confine test_loaded test_handoffs) || failed+=(harness)
 fi
 place=0
 for dir in "$here"/scenarios/*/; do

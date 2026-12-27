@@ -99,6 +99,19 @@ priorities, and its tracker steps moved to `procedure/implementation`;
 move steps in it to `procedures/implementation.md`. A project that already has
 a file there now finds it printed after the bundled procedure.
 
+The other roles are split the same way (atelier-9lf6). `role/planner`,
+`role/lead`, `role/reviewer` and a new default `role/gardener` hold only what to
+weigh. Their steps moved, mostly word for word, to `procedure/planning`,
+`procedure/lead`, `procedure/review` and `procedure/garden`, and `status` and the
+commands name them. A lead is no longer pointed at `procedure/checkpoint`
+directly: `procedure/lead` names it. `standard/engineering` is new, on demand.
+The build embeds all of it from `ts/`, so the skill in `skills/agent-factory/`
+is only a copy for a host that has not installed this build. The Desk's default
+`session_message` names the planner's guides in place of the skill. A project
+document already at one of those addresses is now printed after the bundled
+one; `ts/README.md`, "Moving a project's steps out of a role", says how to check
+and how to move steps.
+
 `ts/service/install.sh` no longer writes a fixed list of repositories
 into a new configuration (atelier-7am6). Name what the server serves with
 `--repo <dir>` and `--root <dir>`, each repeatable; a first install needs at

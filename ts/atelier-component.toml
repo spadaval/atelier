@@ -2,13 +2,16 @@ schema_version = 3
 name = "atelier-ts"
 description = "The TypeScript replacement for atelier and the Desk's server (mission atelier-lbf7): the shared model, the CLI, delivery, workflows and the Desk service"
 lifecycle = "production"
-# Its build embeds the skill in skills/agent-factory/. Its CI job runs Pi's
-# extension's tests against the `status --json` it builds.
+# Its build embeds the guidance in packages/workflow/guidance/ and nothing from
+# outside ts/. Its CI job runs Pi's extension's tests against the `status
+# --json` it builds.
 # A test runs the merge checks of .atelier/config.toml, and
 # packages/cli/test/dogfood.test.ts reads every component's descriptor and
 # the cases of scripts/ci-jobs.test.sh. scripts/ci-jobs.sh routes the ts job
 # by the same paths.
-# packages/cli/test/guidance.test.ts runs the commands AGENTS.md names.
+# packages/cli/test/guidance.test.ts runs the commands AGENTS.md and the skill
+# in skills/agent-factory/ name, and holds the skill's copies of the default
+# procedures to the ones the build embeds.
 # packages/server/test/restore.test.ts runs the restore commands of
 # docs/architecture/server.md.
 #

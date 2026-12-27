@@ -43,6 +43,7 @@ PR #501's `CI/changes` and all four `CI/evals` jobs passed, and Linux release bu
 ## Finding 1: Useful: findProject falls back to bundled defaults when a damaged .git directory sits inside an enclosing plain Git repository
 
 Recommendation: defer
+Dropped by mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f062605c0: Fixed before the merge in ff1b9d78f, with tests; the item's Responses say how
 
 In `ts/packages/core/src/presence.ts:51-71`, `findProject` only checks for a damaged `.git` directory that Git skipped (and intermediate `.atelier/*` traces) when `git rev-parse --show-toplevel` exits non-zero. If an ancestor directory is a valid plain Git repository (for example a dotfiles repo in a parent directory or a plain workspace repo), Git skips a damaged `.git` directory lacking `HEAD` and returns exit 0 with the enclosing repository's root. `findProject` then inspects only the enclosing root and returns bundled guidance alone.
 
@@ -61,5 +62,6 @@ This exits 0 and prints `Bundled guidance alone: the Git repository /tmp/outer h
 ## Finding 2: Useful: atelier guide --repo "" silently reads the current directory inside an Atelier project
 
 Recommendation: defer
+Dropped by mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f062605c0: Fixed before the merge in ff1b9d78f, with tests; the item's Responses say how
 
 In `ts/packages/cli/src/main.ts:392-395`, the empty `--repo` check runs after `findProject(values.repo)` and only when `!project.present`. Outside a project, `atelier guide --repo ""` exits 2 with `--repo is empty: it takes a directory`, while inside a configured Atelier project it exits 0 and reads the current directory's project (or exits 1 with the project's error if broken). Moving `if (command === "guide" && values.repo === "")` before `findProject` makes `--repo ""` fail consistently with exit 2 for `guide` and avoids calling `git -C ""` and `realpathSync("")`.

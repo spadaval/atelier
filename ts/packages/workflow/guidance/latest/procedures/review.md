@@ -1,4 +1,4 @@
-# Reviewer
+# Reviewing
 
 *Part of the `latest` workflow, which names this build's commands.
 `atelier review <id>` opens your review file and prints the brief, and

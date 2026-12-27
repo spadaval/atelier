@@ -8,9 +8,9 @@ product policy in the linked sources instead of duplicating it here.
 Run `atelier status` first; Claude Code and Codex run it at session start
 through the hooks in `.claude/settings.json` and `.codex/hooks.json`. It
 says who you are in this repository, what you hold, and the next command.
-`atelier guide` lists the guidance on how to decide, and `atelier guide
-role/<name>` prints yours; the Agent Factory skill (`skills/agent-factory`,
-loaded as `/agent-factory`) routes to it. `atelier --help` says what each
+`atelier guide` lists the guidance: `role/<name>` is what your role weighs,
+and the procedure `status` names beside it holds the steps. The Agent Factory
+skill (`skills/agent-factory`, loaded as `/agent-factory`) routes to it. `atelier --help` says what each
 command does.
 If a session starts in a different repository from its task, run `atelier
 status` again in the task's checkout.
@@ -38,8 +38,9 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   From any checkout, `atelier publish` accepts `lead`, `set`, `drop` or
   `close <item> '<result>'` with their usual arguments. For batches,
   `new`, `new --from` or a mission Result, author on a backlog branch and
-  run bare `atelier publish`. A mission closes there with `atelier close
-  <mission> --branch backlog/<slug>`. Resume with the command it prints.
+  run bare `atelier publish`. To close a mission, commit its `## Result`
+  there, then run `atelier close <mission> --branch backlog/<slug>`, which
+  reads the commit. Resume with the command it prints.
 - Nothing here waits for a person to approve it. Decide, ship a change a
   revert undoes, and tell the human. Ask first only before a step a revert
   cannot undo (lost data, money spent, credentials, anything sent outside).

@@ -1354,9 +1354,9 @@ The first message is `[t3] session_message`, with `{mission}` and `{repo}`
 replaced. Its default (`atelier_desk::config::SESSION_MESSAGE`) is:
 
 > Start a planning session for mission {mission} in this repository
-> ({repo}). Load the Agent Factory skill (/agent-factory) and plan
-> {mission} with me: read the mission and its documents, then work with me
-> on its plan.
+> ({repo}). Run `atelier guide role/planner` and `atelier guide
+> procedure/planning`, then plan {mission} with me: read the mission and its
+> documents, then work with me on its plan.
 
 ## Fetching
 
