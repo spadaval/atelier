@@ -201,3 +201,7 @@ no skill in any of them. A quota or capacity refusal stops them.
 
 The harness adds an isolation canary on a cheap model for each matrix, and
 a judge for each graded run. They are not counted in the six.
+
+### Responses
+
+- 1-e6i5.1: fixed in 3df73834b3836ee0aae7a675522155f8d40888fe
