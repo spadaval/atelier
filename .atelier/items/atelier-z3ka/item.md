@@ -77,18 +77,10 @@ unreachable hosts explicitly. Work-host conversion stays with atelier-7w9s.
 ## Report
 
 The Agent Factory skill is unlinked on the maintained host and deleted here.
-Agents with no skill found and read their guides in all six live runs. Three
-things remain open and need someone else:
-
-- **The global instruction is not in place.** On the host, the owner's global
-  instruction file still says nothing about `atelier guide`. Until it does,
-  an agent outside a tracked repository has nothing that points it there. The
-  README's "Agent Factory, the guidance" holds the text to add.
-- **Three sibling repositories still name the skill on their base branch.**
-  Their changes are pushed and wait for a reviewer (below).
-- **The comment at the top of `ts/packages/workflow/src/bundled.ts` is
-  stale.** It says the skill keeps a copy of the guides. atelier-xusp is
-  changing that directory, so this item left it.
+Agents with no skill found and read their guides in all six live runs.
+The owner's global instructions on the host now carry the instruction, which
+the lead added after those runs. No live run has used it from there: runs 4
+to 6 were given the same text another way (below).
 
 ### Readers
 
@@ -147,7 +139,7 @@ What these do not show:
 - Runs 4 and 5 used a separate Codex home: a copy of the owner's
   instructions plus the recommended text, every other skill, and not this
   one. Run 6 took the text from a `CLAUDE.md` in the folder above both jobs,
-  because the global file does not have it. Its reviewer was left out.
+  because the global file did not have it yet. Its reviewer was left out.
 - Run 3's fixture is not in the tree. In runs 1 and 2 the reviewer's first
   `verdict approve` was refused and the second passed: each had replaced the
   review file without its front matter. It cost one retry.
@@ -159,13 +151,15 @@ two judge calls.
 
 ### Sibling repositories
 
-Each changes `AGENTS.md` to name `atelier guide` and adds the handoff
-sentence. Each repository requires a reviewer from another thread, so none
-is merged:
+Each changed `AGENTS.md` to name `atelier guide` and add the handoff
+sentence, was approved by an independent reviewer, and is merged and pushed:
 
-- cosplay-studio: `cosplay-studio-826x`, in review.
-- demiurge: `worldcrafter-b722`, in review.
-- life-on-rails: `lor-s082`, in review.
+- cosplay-studio: `cosplay-studio-826x`, merged at e7b979f45.
+- demiurge: `worldcrafter-b722`, merged at 6d75f33a9.
+- life-on-rails: `lor-s082`, merged at 8b62b320f.
+
+Each review deferred one finding about older stale lines near the edit. Those
+stay with their repositories.
 
 ### Removal
 
@@ -202,7 +196,24 @@ no skill in any of them. A quota or capacity refusal stops them.
 The harness adds an isolation canary on a cheap model for each matrix, and
 a judge for each graded run. They are not counted in the six.
 
+### After round 1
+
+- `docs/upgrade.md`: the steps now save the skill, the executables and the
+  server's program files before they install, and the undo has commands. A
+  first draft of that undo replaced the server's whole directory, which holds
+  its live database, so both now name the program files alone. The commands
+  were run as written in a scratch home, starting from the older build with
+  the bridge skill linked: the undo gave back every file and link, and the
+  database was untouched. There, `systemctl` was a stub and the new server
+  files were copied in place of running `ts/service/install.sh`, which ran for
+  real in the host's own install.
+- `evals/agent-factory/README.md`: the "Running" commands pass
+  `--atelier-rev`. With stub agents in place of the model clients, all six
+  `run.py` commands got through their checks to the first model call. The
+  rest of that README and `test.sh` do not assume the skill is in `HEAD`.
+
 ### Responses
 
 - 1-e6i5.1: fixed in 3df73834b3836ee0aae7a675522155f8d40888fe
 - 1-e6i5.2: fixed in 2ae9c666aae8366a2ac793f7f79039d97d47654d
+- 1-e6i5.3: fixed in 80ec3a2f1806047e1ad1eaff53b6c3f905da9474
