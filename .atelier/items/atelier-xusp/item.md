@@ -140,3 +140,7 @@ the documented preview.
 - No agent has read a replaced role in real work.
 - The full suites and all 40 negative controls run in CI, not here.
 - Blank means whitespace only. A file that holds just a comment counts as text.
+
+### Responses
+
+- 1-777e.1: fixed in d88285f3374e9a6ca7733bc42ba07825f087181d
