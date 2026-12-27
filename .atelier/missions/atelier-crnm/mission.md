@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-crnm
 title: Give agents portable role guidance from Atelier, even outside a repository
-status: open
+status: done
 labels: []
 lead: mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f062605c0
 planners:
