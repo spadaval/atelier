@@ -61,6 +61,7 @@ Pass every role text used by the arm into `loaded.documents()` (and consider has
 ## Finding 3: Useful: `loaded.py` and `README.md` disagree on a gardener's `role_guide` state before `atelier-9lf6`
 
 Recommendation: defer
+Dropped by mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f062605c0: Fixed before the merge, with a test; the item's Responses say how
 
 `evals/agent-factory/README.md` states that `role_guide` is `not offered` for a gardener before `atelier-9lf6` because the default workflow has no `role/gardener`. However, `evals/agent-factory/harness/loaded.py` includes `procedure/garden` in `role_names("gardener")`, which the real default workflow binary does serve, so on `b6f0b8caf` a gardener that does not read it gets `never` rather than `not offered`. In addition, `loaded.state()` checks only `role/{role}` (not `procedure/garden`) for `asked, nothing reached`, so a gardener that asks for `procedure/garden` and gets no output is also reported as `never`. Align the README wording and the `asked, nothing reached` check to match `role_names(role)`.
 
