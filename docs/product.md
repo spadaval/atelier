@@ -123,7 +123,7 @@ once.
 
 ## Words
 
-Each word has one meaning in the CLI, its help, the docs and the skill.
+Each word has one meaning in the CLI, its help, the docs and the guidance.
 
 | Word | Meaning |
 | --- | --- |
@@ -483,28 +483,21 @@ A thread that runs another role's command gets one line back and no change:
 Atelier never starts an agent. Whoever holds the status starts the next thread
 with the harness's own tool, using a line the tool prints:
 
-- `submit` prints: "A reviewer must be a thread other than yours, and
-  starting it is your job: it is part of the task you were given, even as
-  another thread's child or subagent, and nobody else will start it. So
-  start one yourself now, without waiting to be asked. Under Codex a subagent
-  you start is one; under Claude Code a subagent runs as your thread and is
-  refused, so use your harness's tool for a new agent thread. Give it fresh
-  context, not a fork of yours, and give it this task: In <path>, run
-  atelier review atelier-06jc and follow what it prints. Then wait for its
-  verdict, and run `atelier status`." `<path>` is the checkout on the item's
-  branch, where `review` runs: a new thread often starts in the main
-  checkout. A Claude Code subagent carries its parent's identity, so
-  it cannot review its parent's item; a Codex subagent has one of its own
-  ([design record, Threads and
-  roles](design.md#threads-and-roles)). It says starting the
-  thread is the reader's own job and part of its task because, told less,
-  threads under both harnesses stopped: Codex threads waited for their user's
-  word before starting a subagent (atelier-t747), and a Claude Code thread
-  that T3 Code had started as a child, told to start no agent unless its
-  task said so, stopped for its lead (the first real item under the new
-  tool, mission atelier-qr5s). The line and its task have no backticks,
-  which an agent pasting the task into a double-quoted shell argument would
-  run as a command.
+- `submit` prints "A thread that did not write it reviews it; give it this
+  task and nothing else.", then "Task: In <path>, run atelier review
+  atelier-06jc and follow what it prints." `<path>` is the checkout on the
+  item's branch, where `review` runs: a new thread often starts in the main
+  checkout. The task has no backticks, which an agent pasting it into a
+  double-quoted shell argument would run as a command.
+- `procedure/implementation` and `procedure/lead` say that starting the
+  thread is the reader's own job, and how each harness does it. A Claude Code
+  subagent carries its parent's identity, so it cannot review its parent's
+  item; a Codex subagent has one of its own ([design record, Threads and
+  roles](design.md#threads-and-roles)).
+- A Codex thread starts a subagent only when its user, an `AGENTS.md` or a
+  skill asks (atelier-5zmb). A repository that Codex works in says so in its
+  `AGENTS.md`: "Start a fresh agent for each handoff Atelier assigns to
+  another thread."
 - `lead` prints one, with a `start` task for each item that can start now,
   and the lead's `status` repeats it.
 
@@ -674,7 +667,7 @@ record is committed on the base.
   way: it merges past the finding with its ruling as the skip's reason, has
   the implementer fix it, or moves the disputed work out of the item's
   Scope into an item of its own.
-- **The skill applies three of these rules:** a rebuttal's one try, the
+- **The guidance applies three of these rules:** a rebuttal's one try, the
   fresh reviewer for a rebuttal and the 3-round cap. The tool refuses none;
   `status` shows the round, the one-try rule and the cap.
 - **Deferred findings stay in their review file.** Merge creates no

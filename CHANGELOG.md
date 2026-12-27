@@ -17,6 +17,13 @@ switches by putting the new executables ahead of the Rust ones on PATH.
 intended behaviour difference, among them who may set or drop work, and project extensions a clone must trust. No tag
 exists yet.
 
+The Agent Factory skill is gone (atelier-z3ka): agents read how to decide
+from `atelier guide`, in or out of a repository. A host that installed the
+skill keeps its copy until you remove it, and that copy will not be updated.
+[docs/upgrade.md](docs/upgrade.md#from-the-agent-factory-skill) has the steps
+and the short instruction your agents need in its place, without which Codex
+may ask before it starts a reviewer.
+
 The Desk's server is renamed from `atelier-desk` to `atelier-server`
 (atelier-uhu3), because it now serves T3 Code's frontend and outlives the web
 app. The executable, the unit (`atelier-server.service`) and the directories

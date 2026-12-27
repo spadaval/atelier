@@ -8,9 +8,12 @@ come: another host adopting ([below](#another-host-adopts)), then deleting
 this directory. Read this page first on the day.
 
 The kit builds and installs the Rust tool from the checkout it runs in.
-`master` no longer holds that tool's source (atelier-zsqd), so run the kit
-from a checkout of 694df136d, or of another commit that still holds
-`crates/`, and read "master" below as that commit.
+It also installs the Agent Factory skill, `skills/agent-factory`, from there.
+`master` no longer holds that tool's source (atelier-zsqd) or the skill
+(atelier-z3ka), so run the kit from a checkout of 694df136d, or of another
+commit that still holds `crates/` and `skills/agent-factory/`, and read
+"master" below as that commit. Every `skills/agent-factory` path in this
+directory is a path in that checkout.
 
 | File | What it is |
 | --- | --- |

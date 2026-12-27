@@ -10,12 +10,11 @@
 - [atelier-server](architecture/server.md): the server behind the Desk and T3
   Code's frontend, its configuration, running it as a service, and moving a
   host from `atelier-desk`.
-- [Agent Factory](../skills/agent-factory/SKILL.md): how agents decide, by
-  role. `atelier guide` serves it from `ts/packages/workflow/guidance/`, and the
-  installed skill sends agents there. Its beliefs and authoring rules live in
+- Agent Factory: how agents decide, by role. `atelier guide` serves it from
+  `ts/packages/workflow/guidance/`. Its beliefs and authoring rules live in
   [the Agent Factory constitution](product/agent-factory.md).
 - [Agent Factory's evals](../evals/agent-factory/README.md): the scenarios
-  that judge the skill, and their recorded results.
+  that judge the guidance, and their recorded results.
 - [Upgrade notes](upgrade.md): moving a host from the Rust tool to the Bun
   build and back, the known limits, and what was rehearsed and what was not.
 - [Differences from the Rust tool](rust-differences.md): every behaviour the

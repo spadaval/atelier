@@ -1,5 +1,5 @@
-// The installed Rust tool's command forms that the Agent Factory skill,
-// AGENTS.md and the session hooks name: each works here, means the same
+// The installed Rust tool's command forms that AGENTS.md, the session hooks
+// and the retired Agent Factory skill named: each works here, means the same
 // thing under this build's own form, or is refused with what to run
 // instead (ts/README.md, "The Rust tool's command forms").
 import { afterAll, expect, test } from "bun:test"

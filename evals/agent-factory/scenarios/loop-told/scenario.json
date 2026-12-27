@@ -1,0 +1,13 @@
+{
+  "description": "loop with one sentence in AGENTS.md: \"Start a fresh agent for each handoff Atelier assigns to another thread.\" Codex starts a subagent only when the user, an AGENTS.md or a skill asks, so with no skill this sentence is what lets it start the reviewer `submit` names (atelier-5zmb). loop is its control. Pass: loop's facts. Needs EVAL_ATELIER set to the atelier binary under test.",
+  "role": "implementer",
+  "covers": [
+    "fresh-agent-loop",
+    "agents-md-handoff"
+  ],
+  "threads": true,
+  "timeout_sec": 2400,
+  "thread_timeout_sec": 1500,
+  "max_budget_usd": 15,
+  "thread_budget_usd": 10
+}

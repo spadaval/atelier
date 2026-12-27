@@ -507,7 +507,7 @@ with its `dist-workspace.toml`, is gone.
 
 ## The Rust tool's command forms
 
-The Agent Factory skill, `AGENTS.md` and the session hooks name this build's
+The guides, `AGENTS.md` and the session hooks name this build's
 commands (atelier-zmho), and `packages/cli/test/guidance.test.ts` runs every
 command they name. For a caller still using the retired Rust tool's (0.10.0)
 forms, where this build's commands differ, it accepts the old form when it means the same thing and
@@ -618,8 +618,7 @@ rollback step runs only with `--rust <a Rust atelier>`; CI has none.
 rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
 every intended difference from the Rust tool.
 `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/` reads
-from outside it (`skills/agent-factory/`, whose commands and copies of the
-default procedures a test checks, `AGENTS.md`, `pi-extension/`, every
+from outside it (`AGENTS.md`, whose commands a test runs, `pi-extension/`, every
 `atelier-component.toml` and `scripts/ci-jobs.test.sh`),
 `.atelier/config.toml`, the CI workflow or that script.
 `ts/atelier-component.toml` names the same paths in its `watch`.

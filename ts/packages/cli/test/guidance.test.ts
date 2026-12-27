@@ -1,5 +1,5 @@
-// Every command the Agent Factory skill's entry point, both workflows'
-// guidance and this repository's AGENTS.md name is one this build runs
+// Every command both workflows' guidance and this repository's AGENTS.md
+// name is one this build runs
 // (atelier-zmho, atelier-9lf6). Each form is run against a scratch repository, with the
 // checkout on the kind of branch its reader would be on, since the same words
 // can be right for one reader and refused for another: `atelier submit` sends
@@ -17,7 +17,6 @@ import { Fixture } from "../../core/test/fixture.ts"
 import { COMMANDS, UsageError, run } from "../src/main.ts"
 
 const ROOT = join(import.meta.dir, "../../../..")
-const SKILL = "skills/agent-factory/SKILL.md"
 
 /** The branch a text's reader has out when it runs the commands. */
 type Seat = "item" | "mission" | "backlog"
@@ -115,9 +114,9 @@ test("the check catches the forms this guidance named before", async () => {
     expect([old, (await faults(old, "item")).length]).toEqual([old, 1])
 }, 60_000)
 
-test("every command the skill's entry point and the guidance of either workflow name runs on this build", async () => {
+test("every command the guidance of either workflow names runs on this build", async () => {
   const seats: Readonly<Record<string, Seat>> = { "procedure/planning": "mission", "procedure/backlog": "backlog" }
-  const texts = [{ at: SKILL, text: read(SKILL), seat: "item" as Seat, workflow: "default" as WorkflowName }]
+  const texts: { at: string; text: string; seat: Seat; workflow: WorkflowName }[] = []
   for (const workflow of WORKFLOWS)
     for (const d of documents(workflow)) if (!texts.some((x) => x.at === d.file)) texts.push({ at: d.file, text: d.text, seat: seats[`${d.kind}/${d.name}`] ?? "item", workflow })
   const wrong: string[] = []
@@ -127,23 +126,6 @@ test("every command the skill's entry point and the guidance of either workflow 
   const named = new Set(texts.flatMap((t) => forms(t.text)).map(command))
   for (const c of ["status", "guide", "plan", "start", "submit", "review", "verdict", "respond", "rule", "merge", "publish"]) expect([c, named.has(c)]).toEqual([c, true])
 }, 120_000)
-
-/** A document without its first heading and with its line breaks joined. */
-const body = (text: string) => text.replace(/^# .*\n/, "").replace(/\s+/g, " ").trim()
-
-test("the skill's copy of each default procedure says what the served one says, until the skill is retired", () => {
-  // A 0.13.0 build that still points at the skill's files sends its reader to these copies (SKILL.md), and atelier-z3ka deletes them.
-  const COPIES = { "roles/planner": "planning", "roles/lead": "lead", "roles/implementer": "implementation", "roles/reviewer": "review", "procedures/garden": "garden", "procedures/checkpoint": "checkpoint", "procedures/backlog": "backlog", "procedures/readiness": "readiness" }
-  const served = new Map(documents("default").map((d) => [`${d.kind}/${d.name}`, d]))
-  for (const [copy, name] of Object.entries(COPIES)) {
-    const d = served.get(`procedure/${name}`)!
-    expect(d.file).toBe(`ts/packages/workflow/guidance/default/procedures/${name}.md`)
-    // The one pointer that moved: the planner's steps are a procedure here.
-    expect(body(read(`skills/agent-factory/${copy}.md`)).replace("(`atelier guide role/planner`)", "(`atelier guide procedure/planning`)")).toBe(body(d.text))
-  }
-  for (const [, path] of read(SKILL).matchAll(/\]\(([^)]+)\)/g)) expect(read(join("skills/agent-factory", path!)).length).toBeGreaterThan(0)
-  expect(read(SKILL)).toContain("](roles/lead.md)")
-})
 
 test("closing a mission as the lead's procedure and AGENTS.md say needs its Result committed first", async () => {
   for (const [at, text] of [...WORKFLOWS.map((w) => [w, documents(w).find((d) => d.kind === "procedure" && d.name === "lead")!.text]), ["AGENTS.md", read("AGENTS.md")]] as [string, string][]) {
@@ -181,9 +163,7 @@ test("the default guidance writes `Ready for review`, and names `Done when` only
   for (const [at, text] of texts) for (const m of text.matchAll(/Done when/g)) expect([at, text.slice(Math.max(0, m.index - 50), m.index + 50)]).toEqual([at, expect.stringMatching(/\bolder item/)])
 })
 
-test("the entry point stands aside for the three answers `status` gives where no project is tracked, and not for a broken one", async () => {
-  const skill = read(SKILL).replace(/\s+/g, " ")
-  expect(skill).toContain("`status` says that this is not a Git repository, has no commit, or has no `.atelier/config.toml`, the project is not tracked with Atelier.")
+test("`status` says that a directory is not tracked in three cases, and says something else of a broken project", async () => {
   const UNTRACKED = /not a git repository|has no commit|has no \.atelier\/config\.toml/
   const dir = mkdtempSync(join(tmpdir(), "atelier-untracked-"))
   const git = (...args: string[]) => {

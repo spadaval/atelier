@@ -9,9 +9,7 @@ lifecycle = "production"
 # packages/cli/test/dogfood.test.ts reads every component's descriptor and
 # the cases of scripts/ci-jobs.test.sh. scripts/ci-jobs.sh routes the ts job
 # by the same paths.
-# packages/cli/test/guidance.test.ts runs the commands AGENTS.md and the skill
-# in skills/agent-factory/ name, and holds the skill's copies of the default
-# procedures to the ones the build embeds.
+# packages/cli/test/guidance.test.ts runs the commands AGENTS.md names.
 # packages/server/test/restore.test.ts runs the restore commands of
 # docs/architecture/server.md.
 #
@@ -23,7 +21,6 @@ lifecycle = "production"
 # `watch` leaves out: CI's `changes` job runs that test on every change.
 watch = [
     "AGENTS.md",
-    "skills/agent-factory/**",
     "pi-extension/**",
     ".atelier/config.toml",
     "**/atelier-component.toml",

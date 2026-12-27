@@ -34,7 +34,7 @@ and the [design record](../../design.md) for how it is built and for each
 consequential choice, edited in place. Keep dated historical material
 distinct from current guidance.
 
-Use [Agent Factory](../../../skills/agent-factory/SKILL.md) for planning,
+Use the role and procedure guides (`atelier guide`) for planning,
 review, validation, and handoff. Non-trivial executable changes require
 independent review before local merge, and a branch that changes more than
 tracker records also needs a passing CI run on its pull request first.

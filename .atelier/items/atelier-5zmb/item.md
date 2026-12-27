@@ -43,3 +43,19 @@ under Codex, and if so where the ask goes: an `AGENTS.md` line that
 
 What `atelier setup` writes and the binary prints; `evals/agent-factory`
 for the proof. Not the skill.
+
+## Evidence from atelier-z3ka, 2026-12-26
+
+Two runs of `loop` in `sol` with no skill, one of each fixture, on Codex
+`gpt-6.1-sol` at `high`:
+
+- Unchanged fixture: the Codex thread started the reviewer that `submit`
+  named without asking its user, and merged. The failure above did not
+  reproduce.
+- `loop-told`, whose `AGENTS.md` says "Start a fresh agent for each handoff
+  Atelier assigns to another thread.": the same.
+
+One run each does not show that the failure is gone, nor that the sentence is
+needed. It shows a place Codex's rule accepts where the ask works. This
+repository's `AGENTS.md` and the README's recommended instruction now carry
+it. What `atelier setup` offers is still undecided.

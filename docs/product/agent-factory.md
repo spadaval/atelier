@@ -1,9 +1,8 @@
 # Agent Factory Constitution
 
 This document states what Agent Factory is for, the beliefs it acts on, and the
-rules for changing the skill itself. It lives in `docs/` rather than inside
-`skills/agent-factory/` so it is never auto-loaded on an agent's hot path or
-mistaken for dead code inside the installed skill bundle.
+rules for changing its guidance. It lives in `docs/` rather than beside the
+guides so that no agent reads it as one of them.
 
 Agent Factory exists to get trustworthy results from AI agents: work that is
 correct, well-built, and able to be continued by someone else. Every procedure
@@ -14,12 +13,11 @@ Its guidance reaches agents through the Bun `atelier`, built from `ts/`. The
 tool embeds the documents in `ts/packages/workflow/guidance/`: `default/` is
 its `default` workflow, and `latest/` holds what the `latest` workflow adds and
 replaces. The commands point an agent at the
-role, procedure or standard that fits the moment (`atelier guide`). The Agent
-Factory skill's `SKILL.md` is the entry point for an agent that starts from the
-skill: it sends the agent to those guides, and stands aside in a project
-Atelier does not track. The skill keeps a copy of the default procedures for a
-host whose build still points there. Mission atelier-crnm retires it once
-agents find the guides without it.
+role, procedure or standard that fits the moment (`atelier guide`). An agent
+that no command has pointed yet learns of the guides from one short
+instruction, in its host's global instructions or a repository's `AGENTS.md`
+(the [README](../../README.md#agent-factory-the-guidance) has the text). Until
+2026-12-26 an installed skill, `/agent-factory`, did that and held the text.
 
 ---
 
@@ -265,9 +263,9 @@ guidance owns judgment. Under the Bun `atelier` the tool also delivers that
 guidance: a command that already knows the task points at the document that
 fits it, so an agent reads it when it is useful instead of loading it up
 front. Do not duplicate command syntax, `atelier status` output,
-or rules the binary already enforces. Do not add skill instructions unless a
+or rules the binary already enforces. Do not add guidance unless a
 comparison shows they improve behavior over what agents already do from the
-CLI and existing skill (in `atelier-8phx`, `house` implementers filed a
+CLI and existing guides (in `atelier-8phx`, `house` implementers filed a
 planted `outside-problem` bug in 5 of 5 runs both with and without an added
 filing section, so the section was removed). If a rule exists only to patch
 another rule's edge case, simplify or remove the first rule.
@@ -315,16 +313,15 @@ tend to review the work itself instead of arranging an independent review. A
 worker that reads how to merge will tend to merge. Each role's instructions
 therefore hold what that role needs to do its work, and nothing more.
 
-- **`SKILL.md` stays minimal and universal.** Every role — including reviewers
-  — loads it on the hottest path, so keep it to role routing, core review
-  invariants, and thread-starting. On the `touched-claims` replay, arms
-  carrying the `SKILL.md` body found the defect less often than no-skill or
-  threads-only arms (`4/26` vs. `15/26` in `atelier-7h71`; `3/103` vs. `8/23`
-  in `sol` across `atelier-7h71` and `atelier-oiwy`). Cutting the top four
-  sections one at a time still did not isolate a single culprit (`1/40`), so
-  the exact mechanism — interaction across the body or with the role file —
-  remains unresolved; keeping `SKILL.md` minimal is the resulting design
-  judgment, not a claim that one section was proven causal.
+- **What every agent loads stays minimal.** The instruction that sends an
+  agent to the guides is loaded by every role, reviewers included, so it names
+  the guides and the handoff rule and nothing else. The evidence is from the
+  skill it replaced: on the `touched-claims` replay, arms carrying the
+  `SKILL.md` body found the defect less often than no-skill or threads-only
+  arms (`4/26` vs. `15/26` in `atelier-7h71`; `3/103` vs. `8/23` in `sol`
+  across `atelier-7h71` and `atelier-oiwy`). Cutting its top four sections one
+  at a time did not isolate a culprit (`1/40`), so the mechanism is unresolved
+  and brevity is a design judgment.
 - **`procedure/review` holds decision scales, not checklists.** It was
   `roles/reviewer.md` when these runs were made. Prefer scales
   that weigh and classify findings (`Size and Verdict`, `Severity`) over
@@ -347,9 +344,8 @@ therefore hold what that role needs to do its work, and nothing more.
 
 ### Stay repository-agnostic
 
-`skills/agent-factory/` installs globally across repositories. Never hardcode
-Atelier-specific item IDs, repository paths, or internal scripts inside the
-skill or the documents the tool embeds, which every project reads. A project's own facts and practices go beside its work, in
+The tool prints its documents in every repository. Never hardcode
+Atelier-specific item IDs, repository paths, or internal scripts inside them. A project's own facts and practices go beside its work, in
 `.atelier/guidance/{roles,procedures,standards}/`, which the Bun `atelier` prints
 after the bundled document at the same address, or in place of a role or
 standard the project's policy names in `replace`.

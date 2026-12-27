@@ -25,6 +25,12 @@ Send every change that is not evident from its diff to an implementer, and
 have a thread that did not write it review it. That the human liked an idea
 does not show it works, so it still needs the evidence.
 
+Starting each thread is your job, with your harness's own tool. A Codex
+subagent from `spawn_agent` is a thread of its own; pass `fork_turns: "none"`.
+A Claude Code subagent from the `Agent` tool runs as your thread, so one
+cannot review what another wrote. Use a tool that starts a separate thread,
+such as T3 Code's `delegate_task`.
+
 ## When a discovery changes the plan
 
 1. Name the decision that needs reopening and the assumption that failed.

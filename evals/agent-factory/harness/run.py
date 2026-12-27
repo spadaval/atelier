@@ -69,13 +69,14 @@ results.jsonl, and the matrix prints its own when it ends.
 
 Arms: "none" runs with no skills, and where the prompt names a role it is
 the role-name baseline. "discover" has no skill either: every agent of the
-run is given texts/discover.md, the short instruction that is to replace the
-installed skill, in its system prompt, as a host's own instructions would
+run is given texts/discover.md, a short instruction in place of the retired
+skill, in its system prompt, as a host's own instructions would
 give it. It names `atelier guide` and no address, so whether the agent
 finds its role's guide is part of what is tested. "short" gives each role
 its few lines of texts/short/<role>.md there instead, and no pointer.
 "skill" stages --skill-dir (default
-skills/agent-factory) from a git ref of this repository, without maintainers/,
+skills/agent-factory, which left the tree with atelier-z3ka) from a git ref of
+this repository (default DEFAULT_SKILL_REF), without maintainers/,
 which describes the expected behaviour, under the name agent-factory: into
 the workspace's .claude/skills for Claude Code, and into each scratch
 CODEX_HOME's skills/ for Codex, where Codex 0.167 loads a user's skills,
@@ -198,6 +199,8 @@ RENAMED = {f"next-{name}": name for name in (
 DEFAULT_OUT = Path.home() / ".cache" / "af-evals" / "runs"
 DEFAULT_WORK_ROOT = Path("/var/tmp/af-evals")
 DEFAULT_SKILL_DIR = "skills/agent-factory"
+# A commit of master with the final text of the skill, which atelier-z3ka deleted.
+DEFAULT_SKILL_REF = "6940654c144db086dc34df722330986e95cf048f"
 SKILL_LINE = "Use the agent-factory skill for this task.\n\n"
 ARMS = ("none", "skill", "discover", "short")
 TEXTS = Path(__file__).resolve().parents[1] / "texts"
@@ -1460,7 +1463,8 @@ def main() -> None:
     p.add_argument("--atelier-rev", help="the revision EVAL_ATELIER's binary was built from, "
                    "recorded in each result; refused if the guides in the binary are not "
                    "that revision's")
-    p.add_argument("--ref", default="HEAD", help="git ref of the skill to stage")
+    p.add_argument("--ref", default=DEFAULT_SKILL_REF,
+                   help="git ref of the skill to stage (default a commit with its final text)")
     p.add_argument("--skill-dir", default=DEFAULT_SKILL_DIR,
                    help="the skill's directory in this repository, staged as agent-factory")
     p.add_argument("--model", help="the one model's name (default opus)")
@@ -1523,6 +1527,11 @@ def main() -> None:
             p.error(f"EVAL_ATELIER's binary was not built from {a.atelier_rev}: "
                     + (f"its text of {', '.join(wrong)} differs" if wrong
                        else f"it serves no guides ({docs['unavailable']})"))
+
+    if ref and subprocess.run(["git", "-C", str(REPO), "cat-file", "-e", f"{ref}:{a.skill_dir}"],
+                              capture_output=True).returncode != 0:
+        p.error(f"--ref {a.ref} holds no {a.skill_dir}; "
+                f"{DEFAULT_SKILL_REF[:9]} holds the final {DEFAULT_SKILL_DIR}")
 
     every = [(s, arm, i) for s in a.scenarios for arm in arms for i in range(a.runs)]
     results_path = a.out / "results.jsonl"

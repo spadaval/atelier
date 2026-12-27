@@ -189,20 +189,20 @@ class StageTest(unittest.TestCase):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_the_skill_is_staged_for_claude_code_in_the_workspace(self):
-        run.stage_for("claude", "HEAD", self.tmp, "skills/agent-factory")
+        run.stage_for("claude", run.DEFAULT_SKILL_REF, self.tmp, "skills/agent-factory")
         skill = self.tmp / "repo" / ".claude" / "skills" / "agent-factory"
         self.assertIn("name: agent-factory", (skill / "SKILL.md").read_text())
         self.assertTrue((skill / "roles" / "reviewer.md").is_file())
         self.assertIn(".claude/", (self.tmp / "repo/.git/info/exclude").read_text())
 
     def test_the_skill_is_staged_for_codex_in_its_scratch_home(self):
-        run.stage_for("codex", "HEAD", self.tmp, "skills/agent-factory")
+        run.stage_for("codex", run.DEFAULT_SKILL_REF, self.tmp, "skills/agent-factory")
         skill = self.tmp / "home" / ".codex" / "skills" / "agent-factory"
         self.assertTrue((skill / "roles" / "implementer.md").is_file())
         self.assertFalse((self.tmp / "repo" / ".claude").exists())
 
     def test_maintainers_is_left_out(self):
-        run.stage_for("claude", "HEAD", self.tmp, "skills/agent-factory")
+        run.stage_for("claude", run.DEFAULT_SKILL_REF, self.tmp, "skills/agent-factory")
         skill = self.tmp / "repo" / ".claude" / "skills" / "agent-factory"
         self.assertTrue((skill / "SKILL.md").is_file())
         self.assertFalse((skill / "maintainers").exists())
@@ -445,7 +445,7 @@ class CodexPromptTest(unittest.TestCase):
 
     def prompt_input(self, threads, config=()):
         env = run.agent_env(self.tmp, "codex", threads)
-        run.stage_for("codex", "HEAD", self.tmp, "skills/agent-factory")
+        run.stage_for("codex", run.DEFAULT_SKILL_REF, self.tmp, "skills/agent-factory")
         subprocess.run(["git", "init", "-q", str(self.tmp / "repo")], check=True)
         out = subprocess.run(["codex", "debug", "prompt-input", "-c", 'model="gpt-6-luna"',
                               *config, "hi"], cwd=self.tmp / "repo", env=env,
@@ -703,7 +703,7 @@ class MixedSetupTest(unittest.TestCase):
 
     def test_the_skill_is_staged_for_each_agent_of_the_setup(self):
         self.threads(self.house, lambda kind, home: run.stage_for(
-            kind, "HEAD", self.tmp, "skills/agent-factory", home))
+            kind, run.DEFAULT_SKILL_REF, self.tmp, "skills/agent-factory", home))
         self.assertTrue((self.tmp / "repo/.claude/skills/agent-factory/SKILL.md").is_file())
         self.assertTrue((run.role_home(self.tmp, "reviewer") /
                          "skills/agent-factory/SKILL.md").is_file())
@@ -1619,6 +1619,16 @@ class MainTest(unittest.TestCase):
             self.main("--setup", "sol", "--model", "x")
         self.assertEqual(self.canaries, [])
 
+    def test_a_ref_that_does_not_hold_the_skill_is_refused_before_any_run(self):
+        said = io.StringIO()
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(said):
+            sys.argv = ["run.py", "vacuous-test-review", "--setup", "sol", "--arms", "skill",
+                        "--skill-dir", "skills/no-such-skill", "--out", str(self.tmp / "out"),
+                        "--work-root", str(self.work_root)]
+            run.main()
+        self.assertIn("holds no skills/no-such-skill", said.getvalue())
+        self.assertEqual(self.canaries, [])
+
     def test_runs_go_side_by_side_under_a_cap_for_each_kind(self):
         """Runs that build Rust count against --cargo-jobs, all others, a
         case with threads included, against --jobs, and both kinds run at
@@ -1656,8 +1666,7 @@ class MainTest(unittest.TestCase):
     def test_a_matrix_run_again_makes_only_its_missing_and_invalid_runs(self):
         out = self.tmp / "out"
         out.mkdir()
-        ref = subprocess.run(["git", "-C", str(run.REPO), "rev-parse", "--short", "HEAD"],
-                             capture_output=True, text=True, check=True).stdout.strip()
+        ref = run.DEFAULT_SKILL_REF[:9]
         sol = run.load_setup("sol")
         case = {"scenario": "vacuous-test-review", "setup": "sol", "seconds": 5,
                 "run_dir": "", "agents": [], "roles": sol["roles"], "judges": sol["judges"]}

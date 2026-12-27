@@ -31,7 +31,7 @@ function sh(cwd: string, args: string[]): string {
 
 const g = (cwd: string, ...args: string[]) => sh(cwd, ["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args])
 
-/** What the checks read: ts/ alone. Nothing it builds or typechecks comes from the skill or desk/. */
+/** What the checks read: ts/ alone. Nothing it builds or typechecks comes from outside it. */
 const READ = ["ts"]
 
 /** A repository whose one commit holds this checkout's READ, as Git lists it, with `change` applied. */
