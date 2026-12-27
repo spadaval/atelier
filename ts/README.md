@@ -750,8 +750,9 @@ round in review and its reviewer, also `Entry.round` and `Entry.reviewer`),
 | CLI `finished`, `heldReview` (`cli/src/main.ts`) | `isFinished`, `work.reviewsHeld` (done here) |
 | branch-to-record lookups (`branchItem`, `validate`'s, Desk's `endsWith(row.id)`) | `work.ofBranch` |
 
-Bump `ORIENTATION_VERSION` for any change a client could notice. It is 6:
-version 6 added `checkout` (the caller's branch and its record, by the
+Bump `ORIENTATION_VERSION` for any change a client could notice. It is 7:
+version 7 added `guidance.skipped`, the declared replacements a read left out,
+present only when there are some (atelier-xusp). Version 6 added `checkout` (the caller's branch and its record, by the
 configured prefix) and `guidance` (the guidance pointers as runnable
 commands), so a client reads identity, role and the checkout's record without
 parsing text or branch names (atelier-3dnm). Version 5 added `waitsOnHuman` and `ended` to each `Entry`, `begun` to each
@@ -1625,19 +1626,24 @@ A project gets guidance from three places, read in this order:
    workflows, and names no tracker step. The steps are the procedure beside
    it: `planning`, `lead`, `implementation`, `review` or `garden`.
 2. The project's Markdown, `.atelier/guidance/{roles,procedures,standards}/<name>.md`.
-   A file at the address of a bundled document is printed after it; any
-   other is a document of its own. Markdown is data and runs nothing.
+   A file at the address of a bundled document is printed after it, or
+   [in its place](#replacing-a-bundled-role-or-standard) if the policy says
+   so; any other is a document of its own. Markdown is data and runs nothing.
    [Steps a project added to a role](#moving-a-projects-steps-out-of-a-role)
    belong with the procedure now.
 3. The project's extension, one TypeScript or JavaScript module the policy
    names, which adds to briefs and validates verdicts.
 
-The policy is `.atelier/workflow.toml`, both settings optional:
+The policy is `.atelier/workflow.toml`, every setting optional:
 
 ```toml
 workflow = "latest"                 # default: "default"
 extension = ".atelier/extension.ts" # a .ts, .js or .mjs file under .atelier/
+replace = ["role/lead"]             # bundled roles and standards the project's own stand in for
 ```
+
+A setting it does not know is an error, so a build older than a setting
+refuses the policy instead of passing over it.
 
 Every part of the policy is read from the base tip: never the checkout's
 files, the branch it has out, or a branch under review. A branch that edits
@@ -1713,8 +1719,8 @@ what to run, so under `latest` the checklist and Report wait for
 review is on the same branch, names it once it exists, and asks each to say
 whether it read it before its verdict. These pointers read the policy's
 Markdown only and never import an extension; a policy that cannot be read
-is said in their place, and the command still succeeds. `status --json`
-is unchanged.
+is said in their place, and the command still succeeds. `status --json` has
+them under `guidance`.
 
 Commands:
 
@@ -1773,6 +1779,67 @@ check, list the addresses with two sources:
 ```sh
 atelier guide | grep '; this project'
 ```
+
+### Replacing a bundled role or standard
+
+Adding is the default, and needs no setting. To have a project's text read
+instead of the bundled one, write it and name its address in the policy, on a
+branch:
+
+```sh
+mkdir -p .atelier/guidance/roles
+$EDITOR .atelier/guidance/roles/lead.md    # the whole role, not an addition to it
+echo 'replace = ["role/lead"]' >> .atelier/workflow.toml
+```
+
+If the project already adds to that role, the file is there, and the
+declaration alone drops the bundled text before it. The line must come before
+any `[table]`, and an existing `replace` gets the address added to its list.
+
+Nothing changes until the branch is on the base, for its own review included.
+To see what it will give, commit it and read it in a clone that takes the
+branch for its base (`master` here):
+
+```sh
+d="$(mktemp -d)" && git clone -q . "$d" && git -C "$d" checkout -q -B master
+git -C "$d" config atelier.base master && atelier guide --repo "$d"
+```
+
+`atelier guide` then lists the address as `this project, <file> at <commit>;
+replaces the bundled default workflow's`, the document's first line says the
+same, and `--json` adds `replaces: { source, file }`, the bundled document left
+out. No other address changes.
+
+To undo it, remove the address from `replace`. The text is then printed after
+the bundled one, so remove the file too unless it still reads well there.
+
+- **What can be replaced:** any role or standard of the workflow the policy
+  configures.
+- **What cannot:** a procedure. Each holds the steps and rules of tracked work,
+  or a review's scales, so a project adds to it and the bundled part stays. A
+  replaced role still ends with the command for its procedure, and `status`,
+  `start` and `review` still name that procedure.
+- **What is refused:** an address listed twice, one the configured workflow
+  does not bundle (a document of the project's own needs no declaration), and
+  one whose file is missing, blank or a symbolic link. `guide` exits 1 and
+  names the address, and `status` says the guidance could not be read. `brief`,
+  `validate` and `merge` do not read these documents and go on working, so the
+  fix can merge.
+- **What is left out, and said:** a replacement the workflow given with
+  `--workflow` has no document for, and every replacement where only the
+  checkout named the base, since a branch could have. The bundled text and the
+  project's additions are still served, the replacement's text is not, and the
+  command exits 0. `guide` and `status` print a line that starts `Not
+  applied:`, and their JSON has `skipped: [{ address, file, reason }]`, in
+  `status --json` under `guidance`.
+
+**Before a project opts in, update every host that reads it.** `replace` needs
+0.13.0 as released. A build made before atelier-xusp merged also calls itself
+0.13.0 and does not have it: in any project, `atelier status --json` must give
+`version` 7 or more. An older build refuses every `guide`, `brief` and
+item `merge` in the project, with `.atelier/workflow.toml has unknown settings:
+replace`. `status`, `start` and `review` still work there and print that line in
+place of the guides. A project that declares nothing needs no change.
 
 ### Guidance without a project
 

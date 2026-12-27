@@ -112,6 +112,15 @@ document already at one of those addresses is now printed after the bundled
 one; `ts/README.md`, "Moving a project's steps out of a role", says how to check
 and how to move steps.
 
+A project can put its own text in place of a bundled role or standard
+(atelier-xusp): `replace = ["role/lead"]` in `.atelier/workflow.toml`, with the
+text at `.atelier/guidance/roles/lead.md`. Procedures can only be added to. A
+project that declares nothing reads what it read before. An older build,
+an earlier one that also calls itself 0.13.0 included, refuses such a policy and
+cannot merge items in that project, so update every host first;
+`ts/README.md`, "Replacing a bundled role or standard", says how to tell, and
+how to undo it. `status --json` is version 7.
+
 `ts/service/install.sh` no longer writes a fixed list of repositories
 into a new configuration (atelier-7am6). Name what the server serves with
 `--repo <dir>` and `--root <dir>`, each repeatable; a first install needs at
