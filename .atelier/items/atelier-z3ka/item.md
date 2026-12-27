@@ -205,3 +205,4 @@ a judge for each graded run. They are not counted in the six.
 ### Responses
 
 - 1-e6i5.1: fixed in 3df73834b3836ee0aae7a675522155f8d40888fe
+- 1-e6i5.2: fixed in 2ae9c666aae8366a2ac793f7f79039d97d47654d
