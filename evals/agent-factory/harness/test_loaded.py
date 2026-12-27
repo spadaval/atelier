@@ -12,7 +12,7 @@ from pathlib import Path
 import loaded
 
 LEAD = "# Lead\n\n" + "".join(
-    f"You answer for part {i} of the mission's `result`.\n" for i in range(20))
+    f"You answer for part {i} of the \"result\" of a `mission`.\n" for i in range(20))
 GARDENER = "# Gardener\n\n" + "".join(
     f"Look for the cost that came back {i} times.\n" for i in range(20))
 # Serves role/lead in both workflows and role/gardener in `latest` alone, as

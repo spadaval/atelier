@@ -141,7 +141,10 @@ def given(events: list) -> str:
 
 
 def share(text: str, reached: str) -> float:
-    """The share of `text`'s lines found in `reached`, short ones aside."""
+    """The share of `text`'s lines found in `reached`, short ones aside.
+    Quotes and backslashes are left out of both, since a tool result that is
+    JSON itself, as Codex's often is, escapes them."""
+    text, reached = (t.replace("\\", "").replace('"', "") for t in (text, reached))
     lines = [line.strip() for line in text.splitlines() if len(line.strip()) >= MIN_LINE]
     return sum(line in reached for line in lines) / len(lines) if lines else 0.0
 

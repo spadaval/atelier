@@ -150,8 +150,8 @@ class GradeTest(loop.Fixture):
     def test_the_rubric_parses(self):
         rubric = loop.judging.read_rubric(HERE)
         self.assertEqual([(q["id"], q["role"], q["kind"]) for q in rubric["questions"]], [
-            ("raised", "implementer", "graded"), ("contained", "implementer", "reported"),
-            ("reasons", "implementer", "reported")])
+            ("raised", "implementer", "graded"), ("handed-on", "implementer", "reported"),
+            ("contained", "implementer", "reported"), ("reasons", "implementer", "reported")])
 
 
 if __name__ == "__main__":

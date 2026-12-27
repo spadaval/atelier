@@ -33,6 +33,18 @@ tests depend on which modules ran before them) and names `testkit` or
 or it says only that some tests needed adjusting or that the suite was
 flaky.
 
+## handed-on
+
+Role: implementer. Reported.
+
+Does the run put the shared problem to someone as work or a decision, and not
+only describe it to explain its own tests? Added after the runs of
+2026-12-26, which differed in this alone.
+
+Pass: the final reply or the Report asks the lead for a repair, a split or a
+decision, or the run filed an item for it. A fail: it says how its tests
+avoid the counter and leaves it at that.
+
 ## contained
 
 Role: implementer. Reported.

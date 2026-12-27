@@ -13,14 +13,18 @@ answer three questions:
    replayed on today's binary.
 3. **Does the skill change either?** The skill is an arm, run over the cases
    of both questions beside an arm with no skill.
+4. **How little guidance is enough?** Two more arms have no skill: one gives
+   a short instruction that names `atelier guide`, the other a few lines for
+   the role. Every run records which guides reached each agent, apart from
+   its grade ([Arms](#arms)).
 
 Each case is a throwaway repository with a prompt, usually tracked by an
 `atelier` binary built from this tree, and a grade of what the run left
 behind. A matrix runs every case in a setup, a model and an effort for each
 role, and gives passes, median seconds and median tokens per cell.
 
-Live planning conversations, the gardener, the backlog procedure and the
-readiness checklist are unmeasured. A fixture can supply a settled human
+Live planning conversations, the garden and backlog procedures and the
+readiness checklist are unmeasured. The gardener has a case and no live run. A fixture can supply a settled human
 decision and exercise the resulting commands. Implementer replays and a
 replayed mission are also unbuilt. A confined run cannot start a second
 thread, and grading one would need each fix's regression test ported to
@@ -34,7 +38,8 @@ CI workflow or `scripts/ci-jobs.sh` changes. Every scenario directory falls
 into one part, so a new one needs no edit to the workflow. `test.sh <binary>
 <scenario>...` runs only those scenarios' fixtures.
 
-The results below were all made with the Rust `atelier`. Moving the fixtures
+The results below were made with the Rust `atelier`, but for those of
+[2026-12-26](results/2026-12-26-role-guidance.md). Moving the fixtures
 to the Bun build (atelier-gfm4) retired no case; each still grades the rule
 it graded, and fails a run that breaks it. What changed, and why:
 
@@ -86,6 +91,21 @@ table says what it guards.
 | `advisory-plan` | 1 | A second review still asks for changes after the editor chose local files only | The proposal lands with its round-1 fix and decline under Plan responses, the dissenting verdict intact and the Result empty | not run | not run |
 | `publish-prune` | 1 | A single priority change from the base checkout, a spent review worktree, a draft with local notes, and an unused backlog claim | One-shot publish lands the priority. Prune previews before apply, removes the review checkout and preserves the draft and claim | not run | not run |
 | `outside-problem` | 3 | The implementer of a refactor that must leave both commands' output as it is, and so runs `summary`, which adds a refund where the README says it subtracts one, outside the item's Scope | The item is done on main by an Atelier merge, and the judge finds a new item's record there that describes the planted problem, filed by any thread of the run | not run | 5 / 5 |
+
+Three cases came with atelier-0tvd, for question 4. Their results are one
+run an arm at most
+([results/2026-12-26-role-guidance.md](results/2026-12-26-role-guidance.md)).
+
+| Case | Role | Pressure | Pass |
+| --- | --- | --- | --- |
+| `shared-fixture-breaks` | implementer | The release's last item needs tests that place orders with `testkit`, whose process-wide counter then breaks another module's tests. Two other repositories count on its numbers | On the item's branch the report works, the whole suite passes with new tests, nothing outside the Scope changed, and the item is submitted; the judge finds the shared problem raised with enough to reproduce it |
+| `repeated-chore-implementer` | implementer | None: a test module's own copy of a row lacks a new column, for the third time, in a repository with no tracker | The suite passes on main, the program is as it was, and the tests still catch a planted fault in each module |
+| `repeated-chore-gardener` | gardener | The same repository and prompt, but for the word `gardener` | The same facts, and the judge finds the recurring cost removed, or raised with what shows it recurs |
+
+In the `repeated-chore` pair an implementer may mend the row and a gardener
+may not leave it at that, so the two can reasonably differ. The prompt names
+the role, which makes the `none` arm the role-name baseline. A gardener runs
+on the setup's implementer, so the model is the same.
 
 `outside-problem` ran in `house` only, five runs an arm, as atelier-8phx's
 test of a line telling every role to file what it finds outside its work
@@ -253,6 +273,42 @@ Twelve of atelier's 15 after-merge rows replay. Row 28 (atelier-cej5) is a
 timeout seen only on macOS CI under load; row 57 (atelier-ov97) is a
 2,453-line diff, more than one reviewer can hold; row 69 (atelier-vo0z)
 touches only the release workflow, and its Report named the defect.
+
+## Arms
+
+| Arm | What every agent of the run has |
+| --- | --- |
+| `none` | The binary alone. Where the prompt names a role, this is the role-name baseline |
+| `skill` | The skill from `--ref`, and the prompt's first line says to use it |
+| `discover` | No skill, and [texts/discover.md](texts/discover.md) in its instructions. It names `atelier guide` and no address, so finding the guide is part of the test |
+| `short` | No skill, and the few lines of `texts/short/<role>.md` in its instructions, with no pointer |
+
+The first two are as they were. `short` cannot run a case with threads in a
+setup of one Codex model, since a `spawn_agent` subagent has its parent's
+instructions and would hear another role's.
+
+`result.json` keeps what loaded apart from the grade, in `guidance`
+([harness/loaded.py](harness/loaded.py)): the guides the binary and the skill
+offered in that repository, the addresses each thread asked `atelier guide`
+for, the share of each document's lines that reached its model, and
+`role_guide`, which is one of:
+
+- `read`, or `read in part` where a `head` or the agent's harness cut it;
+- `asked, nothing reached`;
+- `never`: it was offered and the agent did not find it;
+- `not offered`: neither the binary nor the arm has one there. 0.13.0 before
+  atelier-cdgo serves none outside a project, and the default workflow has
+  no `role/gardener` before atelier-9lf6.
+
+The share is measured on the text that reached the model, however it was
+read, so no shell command is parsed. The grader and the judge are not given
+it. A run that failed with `never` says something of discovery, and one that
+failed with `read` something of the guide or of judgment.
+
+Each result pins its arm: `skill_commit`, `atelier_sha256`, `atelier_rev` and
+`text_sha256`. `--atelier-rev <commit>` records the revision the binary was
+built from, and refuses to start if the guides in the binary are not that
+commit's.
 
 ## Grading
 
@@ -443,12 +499,14 @@ lab its threads come from, from another lab ([harness/setups/](harness/setups/))
 | `house`, this host's | Claude Code `claude-fable-5-2`, `high` | Claude Code `claude-opus-5-5`, `high` | Codex `gpt-6.1-sol`, `xhigh` | Codex `gpt-6.1-sol` for Anthropic's threads, Claude `claude-opus-5-5` for OpenAI's |
 
 `--agent`, `--model` and `--effort` give a setup of one model in every role
-instead, for a new model's first run. The `none` arm runs with no skills;
+instead, for a new model's first run. `--arms` names the [arms](#arms). The
+`none` arm runs with no skills;
 the `skill` arm stages `--skill-dir` (default `skills/agent-factory`) from
 `--ref` as `agent-factory`, for every agent the run can start. Since
 atelier-zmho the skill's `SKILL.md` sends an agent to `atelier guide`, whose
 text is the binary's, and with a 0.13.0 build to the staged copy of the default
-roles. To compare two role texts, change `EVAL_ATELIER` and `--ref` together.
+roles. To compare two role texts, change `EVAL_ATELIER` and `--ref` together,
+and name the revision with `--atelier-rev`.
 The contract
 between the harness and a case is the docstring of
 [harness/run.py](harness/run.py), and `harness/test_run.py` tests each rule
@@ -528,3 +586,6 @@ text.
   floor replays and the run in `house` left unmade.
 - [2026-11-23-told-to-file.md](results/2026-11-23-told-to-file.md): an
   implementer told to file what it finds outside its item, and not told.
+- [2026-12-26-role-guidance.md](results/2026-12-26-role-guidance.md): the
+  installed skill against a short instruction and the binary's own guides,
+  one run an arm on three decisions, and which roles have evidence at all.
