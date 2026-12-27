@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-xusp
 title: Let a project replace one guide without losing other additions
-status: building
+status: in_review
 mission: atelier-crnm
 labels: []
 priority: medium
