@@ -144,3 +144,4 @@ the documented preview.
 ### Responses
 
 - 1-777e.1: fixed in d88285f3374e9a6ca7733bc42ba07825f087181d
+- 1-777e.2: fixed in 89522aca908d7837685e857a48b1a26caaebd277
