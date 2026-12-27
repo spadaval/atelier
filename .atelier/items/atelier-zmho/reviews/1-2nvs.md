@@ -40,6 +40,7 @@ created_at: 2026-12-26T23:06:28.271Z
 ## Finding 1: Useful: Closing a mission in roles/lead.md omits committing `## Result` before `atelier close`
 
 Recommendation: defer
+Dropped by mcp:launch:fec49bbe8fd284ff13397b9e7db8a5debb5d30a2aa8e369f7ff7665f062605c0: Fixed in atelier-9lf6: the lead procedure and AGENTS.md say to commit the Result before atelier close
 
 In `skills/agent-factory/roles/lead.md` (lines 104-106), the mission-closing sequence says:
 
