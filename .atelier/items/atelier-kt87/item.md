@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kt87
 title: Hold every request the T3 frontend sends in one test, before anything is deleted
-status: building
+status: in_review
 mission: atelier-w6hj
 labels: []
 priority: high
