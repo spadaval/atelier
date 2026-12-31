@@ -36,5 +36,6 @@ In `ts/packages/core/src/scrub.ts`, `USER_AT` matches `(?=\[(?:host|address)\])`
 ## Finding 2: Useful: Read finish-time blobs only for finished missions
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A64af0de9-e701-4217-95e6-a0a585d1b260%3Adelegate-task%3A2387a9ac-a2ca-4596-8a06-55e9db3e7166: Fixed before the merge, in f98f5f8e2: finishes() reads only finished missions' blobs, and the partial-clone test covers it.
 
 In `ts/packages/core/src/snapshot.ts`, `finishes()` collects every historical `mission.md` blob across all `view.missions` (including open and proposed missions whose finish times are never read) into one `git.readBlobs` batch with `Effect.orElseSucceed(() => [])`. In a partial clone, a single missing older `mission.md` blob on an unrelated open mission fails the whole batch and causes every finished mission to fall back to its newest commit timestamp instead of when it finished, and in full clones it reads and parses YAML for blobs that are discarded. Filtering `runs` to finished missions avoids both.
