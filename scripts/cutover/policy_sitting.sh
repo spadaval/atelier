@@ -56,16 +56,27 @@ lost() { ! git -C "${dir[$1]}" cat-file -e "$2:.atelier/config.toml" 2>/dev/null
 conversion() { git -C "${dir[$1]}" log --first-parent -1 --format=%H --diff-filter=D "$2" -- .atelier/config.toml; }
 # The checkout that has <branch> of <name> out, if one has.
 checkout() { git -C "${dir[$1]}" worktree list --porcelain | awk -v b="branch refs/heads/$2" '/^worktree /{w=substr($0,10)} $0==b{print w}'; }
-fetch() { git -C "${dir[$1]}" fetch -q origin || stop "$1: its remote could not be fetched"; }
+fetch() { git -C "${dir[$1]}" fetch -q origin || stop "$1: its remote could not be fetched. Mend the remote or the network, and run the same step again"; }
 # Copies <files> from one directory over those of another, each by a rename, since they may be running.
 put() { local f from=$1 to=$2; shift 2; for f; do cp "$from/$f" "$to/$f.new" && mv -f "$to/$f.new" "$to/$f" || return; done; }
 # Builds the atelier in <checkout> into the state directory, which installs nothing.
 build() { (cd "$1/ts" && bun scripts/install.ts --prefix "$state/new"); }
-# Whether that build accepts the base of the clone it is run in, and <ref> of it.
+# Whether <atelier> accepts the base of the clone it is run in, and <ref> of it.
 accepts() {
   local said
-  said=$(export ATELIER_TRUST_EXTENSIONS=1; "$state/new/bin/atelier" status 2>&1 && "$state/new/bin/atelier" check --at "$1" 2>&1) || { echo "$said"; return 1; }
+  said=$("$1" status 2>&1 && "$1" check --at "$2" 2>&1) || { echo "$said"; return 1; }
 }
+# Adds to `wrong` each repository whose clone <atelier> refuses. It asks in the clones themselves, since the build
+# takes the remote's tip as the base where that is not in the local one.
+refused() {
+  local r b tip
+  for r in "${names[@]}"; do
+    b=${base[$r]} tip=${base[$r]}
+    git -C "${dir[$r]}" merge-base --is-ancestor "origin/$b" "$b" || { tip=origin/$b; echo "$r: origin/$b has commits that $b lacks, so the new build goes by origin/$b"; }
+    (cd "${dir[$r]}" && accepts "$1" "$tip") || wrong="$wrong $r"
+  done
+}
+again="Where a remote moved, run \`back <name>\` for that repository alone and do what it prints, then ready, merge and install again. Or run back for all"
 # Whether it can use the prepared <ref> of <name> as the base. It compares the base and the forge's remote that
 # atelier.ts declares with Git's only at the base's tip, which <ref> is not yet, so it is given a clone where it is.
 # That clone has no remote but origin, so a forge on another one is refused.
@@ -76,7 +87,8 @@ loads() (
   git clone -q --shared --no-checkout --single-branch "${dir[$1]}" "$look" && cd "$look" || exit
   git update-ref "refs/heads/$b" "$c" && git update-ref "refs/remotes/origin/$b" "$c" || exit
   git symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$b" || exit
-  accepts "$b"
+  export ATELIER_TRUST_EXTENSIONS=1
+  accepts "$state/new/bin/atelier" "$b"
 )
 address() { python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb")).get("listen", ["127.0.0.1:3780"])[0])' "$config"; }
 ask() { curl -fsS --max-time 20 -H "Host: localhost" "http://$(address)/api/$1"; }
@@ -188,17 +200,18 @@ install)
   [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${base[atelier]}")" ] || stop "${base[atelier]} is ahead of its remote"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || stop "${dir[atelier]} has uncommitted changes"
   build "${dir[atelier]}" || stop "the new atelier could not be built. Nothing was installed. Mend that and run install again, or run back"
-  # In the clones themselves, since the build takes the remote's tip as the base where that is not in the local one.
   wrong=
-  for r in "${names[@]}"; do
-    b=${base[$r]} tip=${base[$r]}
-    git -C "${dir[$r]}" merge-base --is-ancestor "origin/$b" "$b" || { tip=origin/$b; echo "$r: origin/$b has commits that $b lacks, so the new build goes by origin/$b"; }
-    (cd "${dir[$r]}" && accepts "$tip") || wrong="$wrong $r"
-  done
-  [ -z "$wrong" ] || stop "the new build refuses, for the reasons above:$wrong. Nothing was installed. Where a remote moved, run \`back <name>\` for that repository alone and do what it prints, then ready, merge and install again. Or run back for all"
+  ATELIER_TRUST_EXTENSIONS=1 refused "$state/new/bin/atelier"
+  [ -z "$wrong" ] || stop "the new build refuses, for the reasons above:$wrong. Nothing was installed. $again"
   put "$state/new/bin" ~/.local/bin atelier atelier-server
   for r in "${names[@]}"; do echo "== $r"; (cd "${dir[$r]}" && atelier trust) || wrong="$wrong $r"; done
-  [ -z "$wrong" ] || stop "not trusted:$wrong"
+  # Again, since `trust` does not load the policy, and a fetch may have moved a base since: the server fetches too.
+  [ -n "$wrong" ] || refused ~/.local/bin/atelier
+  if [ -n "$wrong" ]; then
+    # ready and merge need the released build.
+    put "$keep" ~/.local/bin atelier atelier-server
+    stop "the new build refuses, for the reasons above:$wrong. The released executables are back. $again"
+  fi
   ;;
 
 server)
@@ -306,7 +319,11 @@ back)
         [ -z "$merged" ] || git show-ref -q --verify "refs/heads/$i" || echo "git -C '$d' branch $i $merged"
       else
         # In a worktree of its own, so that nothing staged or on top is committed or pushed with it.
-        [ ! -e "$undo" ] || echo "git -C '$d' worktree remove --force '$undo'"
+        if [ -e "$undo" ]; then
+          echo "# This is left from an earlier try. If Git will not remove it, it holds changes, and nothing below has run:"
+          echo "# look at them, keep what you want somewhere else, remove it yourself, and run this again."
+          echo "git -C '$d' worktree remove '$undo'"
+        fi
         echo "git -C '$d' worktree add --detach '$undo' $at"
         echo "git -C '$undo' revert --no-commit ${merged:+-m 1 }$m"
         [ -z "$(git ls-tree "$at" .atelier/items)" ] || echo "git -C '$undo' checkout HEAD -- .atelier/items   # the delivery records stay"
