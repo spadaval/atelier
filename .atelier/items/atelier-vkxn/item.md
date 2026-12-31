@@ -29,7 +29,7 @@ a checkout can run it.
 ## Ready for review
 
 - [ ] The **shape** test passes, and `ts/README.md` gives the schema with an example taken from this repository.
-- [ ] The **nothing-private** test passes: no path on a host, no tailnet name and no thread address survives from a title or a lead, and this repository's snapshot is under 20 KB.
+- [ ] The **nothing-private** test passes: no path on a host, no tailnet name and no thread address survives from a title or a lead, a title that names a route such as `/api/history` is kept whole, and this repository's snapshot is under 20 KB.
 - [ ] `atelier snapshot --at <revision>` gives the base-only view for a caller with no branches, and the snapshot says which view it is.
 - [ ] The command changes no record and needs no network.
 
@@ -38,5 +38,5 @@ a checkout can run it.
 In: the command, its projection in `@atelier/core`, its tests, the schema
 in `ts/README.md`.
 
-Out: sending (atelier-u50w), components (atelier-19yo), and the records
-under `.atelier/work/`.
+Out: sending (atelier-u50w), components, and the records under
+`.atelier/work/`.

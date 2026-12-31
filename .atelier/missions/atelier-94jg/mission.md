@@ -44,21 +44,21 @@ six tracked repositories have no CI; and what the summary holds
 - On the first host, when a repository's state changes, its snapshot
   reaches the receiver named in a file on that host within one fetch
   interval of `atelier-server`, with no step by a person or an agent. A
-  send that fails changes nothing else and is repaired at the next change.
+  send that fails changes nothing else and is tried again at the next
+  fetch, and a change that arrives during a send is sent after it.
 - No repository carries the receiver's address or a credential.
 - The notes vault's server keeps the latest snapshot of each repository
   outside the notes, gives it to an agent in bash and to the viewer, and
   its own documents and threat model say so.
-- Once components can declare documents (`atelier-a7yt`), a snapshot
-  carries each component and its documents' health.
 
 ## Success criteria
 
 - **shape:** a test builds a repository with a proposed mission on a
   branch, an open mission with items in each status, a `needs-human` item
   and an item in review, and finds each in the snapshot where
-  `decisions.md`, 3, puts it. The schema is in `ts/README.md` with an
-  example.
+  `decisions.md`, 3, puts it. The proposed mission is among the missions
+  and not among what waits on a person. A record that does not read sets
+  `incomplete`. The schema is in `ts/README.md` with an example.
 - **nothing-private:** a test builds records whose titles hold a home
   directory path and a tailnet name and whose lead is a thread address,
   and finds none of them in the snapshot; the snapshot of this repository
@@ -67,20 +67,28 @@ six tracked repositories have no CI; and what the summary holds
 - **careful-send:** tests run the sender against a local receiver that
   redirects to a second listener, and find that neither the credential nor
   the body reaches the second; that a sign-in page is not counted as
-  delivered; and that an acknowledgement for another slug or revision is a
-  failure.
-- **on-change:** a test moves a served repository's ref and finds the
-  server started the sender once for that repository, and that a receiver
-  which is down costs nothing but that send.
+  delivered; that an acknowledgement for another slug or revision is a
+  failure; that a plain `http` destination that is not loopback is
+  refused; and that a proxy named in the environment sees nothing.
+- **on-change:** tests against a stand-in receiver show each of these with
+  no further change to the repository: a moved ref starts the sender once;
+  a send that fails is tried again at the next fetch and then succeeds; a
+  repository never sent is sent when the server starts; and, with the
+  first request held open, a branch moved again without the base moving is
+  sent after the first finishes, with no two senders at once, checked by
+  the branch-derived content since both snapshots carry one revision.
 - **received:** recorded by the programme's lead in atelier-fhxb: the
   vault's server stores a snapshot, refuses one whose slug does not match
   its address or that is over the cap while keeping the one before, and
   serves it in bash and to the viewer.
-- **live:** on the first host, for each of the six tracked repositories,
-  the item's Report quotes the receiver's copy with a revision that is the
-  repository's base tip at that time; and after an item is sent to review
-  in this repository, the receiver's copy shows it in review without any
-  command being run for it.
+- **live:** checked by the lead after atelier-u50w has merged and the
+  build is installed on the first host, and written in this mission's
+  Result, not in an item's Report before review. The Result quotes the
+  receiver's copy for this repository, which is public, with a revision
+  that is its base tip at that time, and shows an item sent to review here
+  appearing in that copy with no command run for it. For the five other
+  repositories it says only that each one's copy matched its base tip.
+  Their titles are not quoted here; some of them are private.
 
 What will still not be true or proven when this closes:
 
@@ -89,6 +97,10 @@ What will still not be true or proven when this closes:
   state and its time.
 - CI publishes nothing, and no token is limited to the snapshot route
   (`decisions.md`, 1).
+- A snapshot says nothing of components or their documents. That is an
+  item to file once this mission and `atelier-a7yt` have both merged, since
+  it needs the report that mission builds and an item cannot be blocked by
+  one that is not yet on the base.
 - Nobody has measured whether a returning reader finds what they need in
   one. The cold-start usability check can say, once the viewer shows them.
 
@@ -97,16 +109,16 @@ What will still not be true or proven when this closes:
 - atelier-vkxn: `atelier snapshot` prints the snapshot. It can start now
   and needs nothing else.
 - atelier-fhxb: the vault's server accepts and serves a snapshot. The work
-  is in a private repository under its own rules; this item records that
-  it is live, and holds atelier-u50w back until then.
+  is in a private repository under its own rules, done by agents there;
+  this item records that it is live, and holds atelier-u50w back until
+  then. The programme's lead closes it.
 - atelier-u50w: `atelier snapshot --send`, and `atelier-server` starting
-  it when a repository's state changes, live for the six repositories.
-- atelier-19yo: components and their documents' health in the snapshot,
-  once `atelier-a7yt` has built the report they come from.
+  it when a repository's state differs from the last one sent.
 
 Out of scope: anything in the viewer; sending from CI; a token limited to
-one route; the records under `.atelier/work/`; live thread state; history
-beyond the last three finished missions.
+one route; components and their documents' health; the records under
+`.atelier/work/`; live thread state; history beyond the last three
+finished missions.
 
 ## Authority
 
