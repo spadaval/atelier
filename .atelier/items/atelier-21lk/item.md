@@ -42,22 +42,27 @@ account of what the contracts cost to write.
 - [x] Each document here was written or corrected from the code, and the Report says how long the contracts took and which required heading, if any, had nothing true to say.
 - [x] The review brief of a change to `atelier-server` in this repository names its threat model, and the Report quotes the line.
 - [x] The application repository's lead reports the commit at which its `atelier.ts` declares its components and `atelier check` passes there. That repository has no items, so `atelier` shows its threat model to no reviewer; its own review instructions point at the file, as they do today.
+- [x] The review brief names each document a component declares in `docs`, with its kind, and tests show it; a document in `docs` and `review.docs` is named once.
 
 ## Scope
 
-In: this repository's `atelier.ts` and documents; the report from the
-second repository.
+In: this repository's `atelier.ts` and documents; the review brief naming a component's kinded documents; the report from the second repository.
 
 Out: writing the second repository's documents from here.
 
 ## Report
 
 A reviewer of a change to `atelier-server` is now shown its threat model, and
-one of a change to the command is not. That holds only because `atelier.ts`
-lists the threat model twice, in `docs` and in `review.docs`: the brief prints
-`review.docs` alone, so a `threatModel(...)` declared only in `docs` is checked
-and reported on and shown to no reviewer. That is a gap in what the mission
-built, not in this repository, and it is left for another item.
+one of a change to the command is not. The review brief used to print
+`review.docs` alone, so a `threatModel(...)` declared in `docs` was checked
+and reported on and shown to no reviewer. It now names every document a
+component declares, once, with the kind `docs` gives it, and `atelier.ts`
+declares the threat model only in `docs`. The `atelier` installed on this host
+is older and shows no document declared only in `docs` until a newer build is
+installed.
+
+The brief's line on edits to the review policy follows the same list, so it now
+also names an edited document that only `docs` declares, a design included.
 
 The server is a third component, `atelier-server`, inside `atelier-ts`. It
 declares `docs/architecture/server.md` as its design and the new
@@ -74,13 +79,18 @@ From `brief` in a scratch repository with this `atelier.ts`, for a change to
 - atelier-server, in ts/packages/server/: production.
   Guidance: It runs as the owner with no sign-in, so read the threat model first. A hole in a defence it states is a finding, and so is a new route or command it does not cover. Hardening what it lists under Not defended is not, unless the reason given there is wrong.
   Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:
-    git show 99dbf78c4a11:docs/architecture/server-threat-model.md
+    design: git show 26c965516ff4:docs/architecture/server.md
+    threat model: git show 26c965516ff4:docs/architecture/server-threat-model.md
 ```
 
-A test in `dogfood.test.ts` holds this. With the threat model taken out of
-`review.docs` that test failed, so it can fail.
+`dogfood.test.ts` holds this for this repository. In `components.test.ts`,
+three new tests hold it for any: a document only in `docs` is named with its
+kind, from the base or, for a component the branch adds, from the branch; one
+in both lists is named once; and one the base lacks is said to be missing. All
+three, and the two in `dogfood.test.ts` that read the brief's documents, failed
+on the old brief.
 
-### The checks, at f5fd556cc on the branch
+### The checks, at 04bed51db on the branch
 
 The build in this tree:
 
@@ -95,7 +105,7 @@ document checks, so it says nothing about the documents:
 
 ```text
 Every record reads.
-The atelier.ts of f5fd556cceb2042374ec39280b1042bcd7258cbc is valid (3 components).
+The atelier.ts of 04bed51dbfa2bb36a9fd945d39dd2c709fac997e is valid (3 components).
 ```
 
 Neither was run on the base, which has none of this until the merge. The check
@@ -122,7 +132,8 @@ stand with their reasons.
 
 ### What `atelier docs` said
 
-First, with the new declarations and before any document was corrected:
+First, with the declarations as they then were, the threat model in both lists,
+and before any document was corrected:
 
 ```text
 6 documents are declared in this checkout's atelier.ts. First come those whose component has changed most since the document did.
@@ -182,7 +193,7 @@ ts/README.md
   Nothing in ts/ has changed since.
 ```
 
-At f5fd556cc no declared document is behind. All six read "Nothing in ... has
+At 04bed51db no declared document is behind. All six read "Nothing in ... has
 changed since", and the missing paths are the same. Every one of the six was
 changed for something it had wrong or lacked, or is new. No `verified_at` was
 written. The zero means only that: it does not say each document was verified
@@ -219,14 +230,13 @@ adopting edit had just touched.
 
 ### Not tested
 
-`dogfood.test.ts`, `public-files.test.ts` and the typecheck pass. The server's
+`components.test.ts`, `docs.test.ts`, `dogfood.test.ts`, `public-files.test.ts`
+and the typecheck pass. The server's
 tests, `guide.test.ts`, the full suite, a build and a running server were not
 run. No claim in the threat model was tried as an attack.
 
 ### Left for other items
 
-- The brief should name what a component declares in `docs`, or the product
-  documents should say that only `review.docs` reaches a reviewer.
 - `docs/design.md` needs its rewrite for the Bun build.
 - `ts/README.md` and a comment in `setup.ts` still speak of a time before the
   first host's cutover.
