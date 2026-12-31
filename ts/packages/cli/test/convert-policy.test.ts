@@ -170,7 +170,9 @@ test("this repository's TOML files at the released commit, whose [forge] is cut 
   const own = files.filter((p) => p === CONFIG || p.endsWith("/atelier-component.toml"))
   expect(own.length).toBeGreaterThan(1)
   const show = (p: string) => Bun.spawnSync(["git", "show", `${RELEASED}:${p}`], { cwd: ROOT }).stdout.toString()
-  for (const p of [...own, "ts/README.md", "evals/agent-factory/README.md", "docs/product/agent-factory.md"]) f.write(p, show(p))
+  for (const p of own) f.write(p, show(p))
+  // The documents they declare, without their links, whose targets the fixture does not hold.
+  for (const p of ["ts/README.md", "evals/agent-factory/README.md", "docs/product/agent-factory.md"]) f.write(p, "# A document\n")
   f.write(CONFIG, show(CONFIG).replace(/\n\[forge\][\s\S]*/, "\n"))
   f.commit("This repository's")
   await same(f)

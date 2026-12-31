@@ -1555,6 +1555,7 @@ rather than matching globs again:
 | What does the base declare? | `projectAtBase`, or `loadProject` for a revision the caller named (`core/src/project.ts`) | every command |
 | What does a change declare: a branch, a merged tree, the index or the checkout? | `declaredIn` (`core/src/declared.ts`) | `catalogIn` alone |
 | Is that valid in its tree? | `catalogOf` for the base's, `catalogIn` for a change's (`delivery/src/components.ts`) | `select`, `check`, the pre-commit hook, `review` |
+| Do the documents it declares hold in that tree? | `documentProblems` (`delivery/src/documents.ts`) | `check`, the pre-commit hook, `merge`, and no other |
 | Which checks does this merge run? | `select` (`delivery/src/components.ts`) | `merge`, `affected <base> <head>` |
 | Which would it run if this branch merged now? | `forecast`: a virtual `git merge-tree`, or the branch's changes since it forked where that conflicts | `status`, `affected` |
 | Which components does a change touch, and whose standards hold? | `Catalog.touched`, `reviewStandards` (`cli/src/components.ts`) | `review` |
@@ -1574,6 +1575,11 @@ rather than matching globs again:
   make a `Catalog`, and both validate it. The alternative is a list of
   problems, and Git failing is an error. None is ever turned into an
   empty catalog or an empty selection.
+- **A document is not part of whether a catalog is valid.** An invalid catalog
+  is a refusal in every command that needs it, and no reason passes it. A
+  document that is missing or has a broken link is neither (atelier-4xxn), so
+  it stops only the three commands that ask `documentProblems`. The parser is
+  loaded, and a document read, only there and in `atelier docs`.
 - **Every diff is `--no-renames --ignore-submodules=none`.** A rename counts
   at both paths, and a submodule pointer hidden by `.gitmodules` or local
   config still counts.
@@ -1837,7 +1843,7 @@ The cutover's rollback restores a clone's hooks directory from a copy, so
 
 | Hook | Rule |
 | --- | --- |
-| pre-commit | Every staged record parses and validates: a `mission.md`, an `item.md` or a review file. An `atelier.ts` in the index that differs from the base's loads and validates. Other files under `.atelier/`, such as a mission's documents and an item's artifacts, are not examined. Where a record's status differs from the one in `HEAD`, the action table lists that change. A commit made on the base branch that adds, changes or deletes any file under `.atelier/` is refused, naming `start --backlog <slug>` and `start --mission`. The conditions of an action are the command's to check, not the hook's. |
+| pre-commit | Every staged record parses and validates: a `mission.md`, an `item.md` or a review file. An `atelier.ts` in the index that differs from the base's loads and validates. The declared documents the commit changes hold (`documentProblems`), or all of them where it changes `atelier.ts` or a file it imports; a reason passes this. `check` and `merge` read them all. Other files under `.atelier/`, such as a mission's documents and an item's artifacts, are not examined. Where a record's status differs from the one in `HEAD`, the action table lists that change. A commit made on the base branch that adds, changes or deletes any file under `.atelier/` is refused, naming `start --backlog <slug>` and `start --mission`. The conditions of an action are the command's to check, not the hook's. |
 | pre-push | The base receives only merges. With a forge configured, any push that moves the base is refused, naming `atelier merge`, since the forge makes every merge. Without one, each new commit on the base's first-parent line must be an Atelier merge: two parents, and the `Atelier-Merge:` trailer that `merge` writes in its message's last paragraph. What a merge brings in on its second parent is not examined. |
 | post-checkout | None. On a branch switch it prints what `status` prints. |
 

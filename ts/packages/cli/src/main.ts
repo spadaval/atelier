@@ -59,7 +59,7 @@ import {
 import type { Forge } from "@atelier/core"
 import { VERSION, startBacklog } from "@atelier/core"
 import { NotYet, PruneRefused, type PublishCommand, Unfinished, merge, prune, publish, pullRequestText, setupHarness, setupHooks, share } from "@atelier/delivery"
-import { AFFECTED_HELP, type ProjectCheck, affected, affectedText, checkProject, forecastLines, heldForecasts, projectText } from "./components.ts"
+import { AFFECTED_HELP, type ProjectCheck, affected, affectedText, checkProject, fails, forecastLines, heldForecasts, projectText } from "./components.ts"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, guideAlone, pointerLines, runTrust, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
@@ -81,9 +81,9 @@ Reading (writes nothing):
                                  every open (or finished) item by mission; each flag given narrows it
   list --deferred | --disputed [--mission M]
                                  instead, unsettled deferred findings of done items, or what is disputed
-  check [--staged]               records that do not read, and what is wrong with the checkout's atelier.ts
-                                 and the components it declares; with --staged, only the index's atelier.ts,
-                                 which the pre-commit hook checks with the staged records; exit 1 if any
+  check [--staged]               records that do not read, and what is wrong with the checkout's atelier.ts,
+                                 the components it declares and their documents; with --staged, only the
+                                 index's, which the pre-commit hook checks with the staged records; exit 1 if any
 ${AFFECTED_HELP}
   gate <ID> | gate <BRANCH>      whether an approved item, a proposed plan, or a branch's plan changes may merge,
                                  and what holds it
@@ -331,7 +331,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       yield* usage(0)
       const git = new Git(values.repo)
       const p = yield* checkProject(git, (yield* projectAtBase(git, env)).project, "index", env)
-      return { out: print({ project: p }, () => projectText(p)), code: p.problems.length ? 1 : 0 }
+      return { out: print({ project: p }, () => projectText(p)), code: fails(p) ? 1 : 0 }
     }
     if (command === "snapshot") {
       yield* usage(0)
@@ -745,11 +745,10 @@ function read(
       case "check": {
         yield* usage(0)
         const problems = work.problems
-        const broken = !!project?.problems.length
         const records = () => (problems.length ? render.problems(problems) : "Every record reads.")
         return {
           out: print({ problems, ...(project ? { project } : {}) }, () => [records(), ...(project ? [projectText(project)] : [])].join("\n")),
-          code: problems.length || broken ? 1 : 0,
+          code: problems.length || (project && fails(project)) ? 1 : 0,
         }
       }
     }

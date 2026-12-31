@@ -157,6 +157,46 @@ describe("a verified_at date", () => {
   })
 })
 
+describe("front matter", () => {
+  const now = new Date("2026-12-31T12:00:00Z")
+  const read = async (text: string) => {
+    const { headings, frontMatter } = await readDocumentText(text)
+    return { headings: headings.map((h) => `${h.line}: ${h.text}`), verified: verifiedAt(frontMatter, now) }
+  }
+  const DAY = "verified_at: 2026-12-30"
+  const FORMS: [string, string][] = [
+    ["a plain key", `title: x\n${DAY}`],
+    ["a quoted key with a space", `"my title": x\n${DAY}`],
+    ["a plain key with a space", `my title: x\n${DAY}`],
+    ["a key that starts with a dot", `.title: x\n${DAY}`],
+    ["a key that starts with a dash", `-title: x\n${DAY}`],
+    ["an indented mapping", `  title: x\n  ${DAY}`],
+    ["a flow mapping", `{title: x, ${DAY}}`],
+    ["a blank first line", `\ntitle: x\n${DAY}`],
+    ["leading comments", `# One\n# Two\ntitle: x\n${DAY}`],
+    ["a block that holds a heading", `title: |\n  # Hidden\n${DAY}`],
+  ]
+  test.each(FORMS)("is a YAML mapping: %s", async (_, yaml) => {
+    const body = yaml.split("\n").length + 3
+    for (const end of ["---", "..."]) {
+      const text = `---\n${yaml}\n${end}\n# Body\n`
+      for (const as of [text, text.replaceAll("\n", "\r\n"), `\uFEFF${text}`]) expect(await read(as)).toEqual({ headings: [`${body}: Body`], verified: { on: "2026-12-30" } })
+    }
+  })
+
+  test("is nothing else between two `---` lines, which are then thematic breaks", async () => {
+    for (const [text, headings] of [
+      ["---\n# Decisions\n---\n# Body\n", ["2: Decisions", "4: Body"]],
+      ["---\n# Decisions\n\nProse.\n\n---\n# Body\n", ["2: Decisions", "7: Body"]],
+      ["---\n- # Decisions\n\n---\n# Body\n", ["2: Decisions", "5: Body"]],
+      ["---\n---\n# Body\n", ["3: Body"]],
+      ["---\n# Decisions\n\n[a: b\n\n---\n# Body\n", ["2: Decisions", "7: Body"]],
+      ["---\ntitle: x\n\n# Body\n", ["4: Body"]],
+    ] as const)
+      expect(await read(text)).toEqual({ headings: [...headings], verified: undefined })
+  })
+})
+
 describe("paths that are gone", () => {
   const dead = async (f: Fixture) => (await only(f)).dead.map((d) => [d.path, d.lines, d.deleted?.subject ?? null] as const)
 
@@ -257,7 +297,7 @@ describe("what a document names is read as CommonMark", () => {
 
   test("empty front matter ends at its own closing line, and line numbers are the file's", async () => {
     expect(await read("---\n---\n# Title\n\nSee `api/old.ts` and [gone](gone.md).\n\n---\n\nAfter.\n")).toEqual({ spans: ["5: api/old.ts"], links: ["5: gone.md"] })
-    expect(await read("\uFEFF---\r\na: `x/y`\r\n---\r\n`api/old.ts`\r\n")).toEqual({ spans: ["4: api/old.ts"], links: [] })
+    expect(await read("\uFEFF---\r\na: '`x/y`'\r\n---\r\n`api/old.ts`\r\n")).toEqual({ spans: ["4: api/old.ts"], links: [] })
   })
 })
 
@@ -301,9 +341,22 @@ test("only a wrong command or a project that cannot be read is an error", async 
     expect(r._tag === "Failure" && r.failure).toBeInstanceOf(UsageError)
   }
   f.remove("api/DESIGN.md")
+  expect(await docs(f)).toEqual({ code: 0, out: "api/DESIGN.md, which api declares, is not a file in the checkout: `atelier check` refuses that." })
+  expect(await report(f)).toMatchObject({ documents: [], missing: [{ path: "api/DESIGN.md", components: ["api"] }] })
+  // Below a file there is no document either, whether it never was there or a file took its directory's place.
+  const missing = (path: string) => ({ code: 0, out: `${path}, which api declares, is not a file in the checkout: \`atelier check\` refuses that.` })
+  f.write("atelier.ts", projectText({ components: [{ name: "api", dir: "api", docs: [{ kind: "design", path: "main.ts/child.md" }] }] }))
+  expect(await docs(f)).toEqual(missing("api/main.ts/child.md"))
+  f.write("api/sub/D.md", "# D\n").write("api/LINKS.md", "[x](sub/D.md)\n").write("atelier.ts", projectText({ components: [{ name: "api", dir: "api", review: { docs: ["sub/D.md", "LINKS.md"] } }] })).commit("Add a directory")
+  f.remove("api/sub/D.md").remove("api/sub").write("api/sub", "a file\n")
+  expect((await docs(f)).code).toBe(0)
+  expect(await report(f)).toMatchObject({ missing: [{ path: "api/sub/D.md" }] })
+  const check = await Effect.runPromise(run(["check", "--repo", f.dir], {}))
+  expect(check.out).toContain("api/LINKS.md:1: it links to `sub/D.md`, and api/sub/D.md is no file or directory")
+  f.write("atelier.ts", projectText({ components: [{ ...API, dir: "gone" }] }))
   const r = await docs(f)
   expect(r.code).toBe(1)
-  expect(r.out).toContain("api/DESIGN.md, which is not a file in the tree")
+  expect(r.out).toContain("the tree has no directory gone/")
   f.git("config", "--unset", "atelier.trust")
   expect((await Effect.runPromise(Effect.result(run(["docs", "--repo", f.dir], {}))))._tag).toBe("Failure")
 })

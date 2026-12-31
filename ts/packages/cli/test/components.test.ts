@@ -123,15 +123,13 @@ describe("check reads the checkout's atelier.ts, check --staged the index's, che
     expect((await cli(f, "check")).code).toBe(1)
   })
 
-  test("a file that is a symbolic link, a document that is missing and an atelier.ts taken away are named and never skipped", async () => {
+  test("a file that is a symbolic link, and an atelier.ts taken away are named and never skipped", async () => {
     const f = base()
     const said = async () => {
       const c = await cli(f, "check", "--json")
       expect(c.code).toBe(1)
       return JSON.parse(c.out).project.problems.map((p: { message: string }) => p.message)
     }
-    f.write("atelier.ts", declared({ ...API, review: { docs: ["REVIEW.md"] } }))
-    expect(await said()).toEqual(["`REVIEW.md` names api/REVIEW.md, which is not a file in the tree"])
     f.write("real.ts", f.config).remove("atelier.ts")
     expect(await said()).toEqual(["it is gone, and every command reads the project from it"])
     symlinkSync("real.ts", join(f.dir, "atelier.ts"))
@@ -449,6 +447,22 @@ describe("review's brief gives the standards of the components the change touche
     expect(out).toContain("- ui, in ui/.\n")
     expect(out).toContain(`- web, in web/.\n  This branch adds it, so its documents are the branch's, at the commit under review:\n    git show ${head}:web/NOTES.md`)
     expect(out).toContain("This branch edits review policy: atelier.ts.")
+  })
+
+  test("a document missing on the base is said to be, and stops neither the review nor the brief", async () => {
+    const f = base({ components: [api, UI] })
+    const { out, head } = await reviewed(f, "t-a", { "api/handler.txt": "changed\n", "web/page": "x\n", "atelier.ts": declared(api, UI, { ...WEB, review: { docs: ["NOTES.md"] } }) })
+    expect(out).toContain(`    api/REVIEW.md, which is missing at ${f.git("rev-parse", "master").slice(0, 12)}\n`)
+    expect(out).toContain(`    web/NOTES.md, which is missing at ${head}`)
+    expect(out).not.toContain("is not valid")
+  })
+
+  test("a directory named as a review document is one that is missing", async () => {
+    const f = base({ components: [{ ...api, review: { docs: ["notes"] } }] })
+    onBase(f, { "api/notes/x.md": "x\n" })
+    const { out } = await reviewed(f, "t-a", { "api/handler.txt": "changed\n" })
+    expect(out).toContain(`    api/notes, which is missing at ${f.git("rev-parse", "master").slice(0, 12)}`)
+    expect(out).not.toContain("git show")
   })
 
   test("a moved component keeps the base's standards, and one renamed in place shows its old name with them and its new one as added", async () => {

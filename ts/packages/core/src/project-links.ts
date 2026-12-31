@@ -14,6 +14,9 @@ export interface ProjectAddress {
 
 const KEY = /^[a-z0-9][a-z0-9-]{0,62}$/
 
+/** Whether a link's destination is meant as an address of this kind, well formed or not. */
+export const addressesProject = (destination: string): boolean => /^atelier:/i.test(destination)
+
 /** Parse without URL normalization: dot segments and encoded separators fail. */
 export function parseProjectAddress(address: string): ProjectAddress | undefined {
   if (/[\s\\\x00-\x1f\x7f]/u.test(address)) return undefined
@@ -54,17 +57,20 @@ export interface ProjectLinkHit {
 
 export type ProjectLinkResult = ProjectLinkHit | ProjectLinkFailure
 
-/** A deliberately limited heading dialect, without renderer-specific suffixes. */
-function headingLines(text: string, slug: string): number[] {
+/** What a fragment calls the heading `title`. */
+export const headingKey = (title: string): string => title.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu, "").trim().replace(/\s+/gu, "-")
+
+/** The one-based lines of the headings of `text` under each key: a deliberately limited dialect, without renderer-specific suffixes. */
+export function headingsOf(text: string): Map<string, number[]> {
+  const matches = new Map<string, number[]>()
   const lines = text.replace(/^\uFEFF/, "").split("\n")
   let body = 0
   if (lines[0]?.trimEnd() === "---") {
     const end = lines.findIndex((line, i) => i > 0 && /^(---|\.\.\.)[ \t]*\r?$/.test(line))
-    if (end === -1) return []
+    if (end === -1) return matches
     body = end + 1
   }
   const source = lines.slice(body).join("\n")
-  const matches: number[] = []
   let previous = 0
   let number = body + 1
   for (const { start, text: line } of unfencedLines(source)) {
@@ -73,8 +79,8 @@ function headingLines(text: string, slug: string): number[] {
     const heading = /^ {0,3}#{1,6}(?:[ \t]+(.*))?$/.exec(line.replace(/\r$/, ""))
     if (!heading) continue
     const title = (heading[1] ?? "").trim().replace(/[ \t]+#+[ \t]*$/, "")
-    const key = title.toLowerCase().replace(/[^\p{L}\p{N}_\s-]/gu, "").trim().replace(/\s+/gu, "-")
-    if (key === slug) matches.push(number)
+    const key = headingKey(title)
+    matches.set(key, [...(matches.get(key) ?? []), number])
   }
   return matches
 }
@@ -98,7 +104,7 @@ export function projectDocument(target: ProjectAddress, commit: string, text: st
       if (parseMission(target.path, text).id !== target.mission) return failure("invalid_document")
     } catch { return failure("invalid_document") }
   }
-  const lines = target.heading === undefined ? [] : headingLines(text, target.heading)
+  const lines = target.heading === undefined ? [] : (headingsOf(text).get(target.heading) ?? [])
   if (target.heading !== undefined && lines.length !== 1) return failure(lines.length ? "ambiguous_heading" : "heading_not_found")
   return { ok: true, kind: target.mission ? "mission" : "markdown", project: target.project, commit, path: target.path, ...(lines[0] === undefined ? {} : { line: lines[0] }), text }
 }

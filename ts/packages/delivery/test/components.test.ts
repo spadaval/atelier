@@ -121,9 +121,7 @@ describe("declared components", () => {
       "setup: a setup command is empty",
       "review.docs: `/etc/passwd` starts with `/`: give it relative to the component's directory, ui",
       "review.docs: `../../outside.md` leaves the repository",
-      "review.docs: `MISSING.md` names ui/MISSING.md, which is not a file in the tree",
       "docs: `../../DESIGN.md` leaves the repository",
-      "docs: `THREATS.md` names ui/THREATS.md, which is not a file in the tree",
       "checks 1: `run` is empty",
       "checks 1: name: `setup` names a component's setup commands",
       "checks 1: cwd: `../..` leaves the repository",
@@ -135,10 +133,6 @@ describe("declared components", () => {
     found.forEach((f, i) => expect(f).toStartWith(at + expected[i]!))
     expect(problems([], [{ name: "ui", dir: "ui", watch: ["src/["] }])[0]).toContain("`src/[` is not a glob")
     expect(problems([], [{ name: "ui", dir: "ui", watch: ["!"] }])[0]).toContain("`!` is not a glob: it is empty")
-  })
-
-  test("a document that is a directory is no document", () => {
-    expect(problems(["ui/docs/x.md"], [{ name: "ui", dir: "ui", review: { docs: ["docs"] } }])[0]).toContain("review.docs: `docs` names ui/docs, which is not a file in the tree")
   })
 
   test("an unnamed check whose command is `setup` is refused in a component and allowed at the root", () => {
@@ -371,7 +365,7 @@ function commit(repo: string, message: string): string {
 }
 
 const TRUSTED = { ATELIER_TRUST_EXTENSIONS: "1" }
-const declared = ({ checks = [] }: Pick<ProjectDefinition, "checks">, files = ["atelier.ts"]) => policyOf({ commit: "", digest: "", config: {} as never, checks, components: [], guidance: {}, handlers: [], files })
+const declared = ({ checks = [] }: Pick<ProjectDefinition, "checks">, files = ["atelier.ts"]) => policyOf({ commit: "", digest: "", config: {} as never, checks, components: [], links: [], guidance: {}, handlers: [], files })
 const RUST = { name: "rust", run: "true", paths: ["crates/**"] }
 const TESTS = { name: "tests", run: "true" }
 const API = { name: "api", dir: "api", checks: [TESTS] }
@@ -496,7 +490,7 @@ describe("selection in a repository", () => {
     expect(s.changed).toEqual(["atelier.ts", "\uFEFFweb/page"])
   })
 
-  test("nested components and their documents are found in one reading of the tree, however they are named", async () => {
+  test("nested components are found in one reading of the tree, and a document that goes does not make them invalid", async () => {
     const nestedIn = [API, UI, { name: "in", dir: "ui/in", review: { docs: ["../../docs/A.md", ":x.md"] } }]
     const { repo } = repository()
     for (const p of ["ui/in/file", "docs/A.md", "ui/in/:x.md"]) put(repo, p, "x\n")
@@ -505,6 +499,6 @@ describe("selection in a repository", () => {
     put(repo, "ui/in/file", "y\n")
     expect((await chosen(repo, base, commit(repo, "in"))).touched).toEqual(["in", "ui"])
     sh(repo, "rm", "-q", "docs/A.md")
-    expect(((await selection(repo, base, commit(repo, "drop"))) as Invalid).problems.map(problemLine)).toEqual(["atelier.ts: component `in` in ui/in/: review.docs: `../../docs/A.md` names docs/A.md, which is not a file in the tree"])
+    expect((await chosen(repo, base, commit(repo, "drop"))).touched).toEqual(["in", "ui"])
   })
 })

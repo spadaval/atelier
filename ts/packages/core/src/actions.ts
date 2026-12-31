@@ -124,6 +124,8 @@ export type Reason =
   | "unfinished"
   // A merge whose `atelier.ts` names another base branch or forge remote than Git does.
   | "renames base"
+  // A declared document of the merged tree that is missing, lacks a heading or has a broken link.
+  | "documents"
   | "validator"
   // The forge's merge (atelier-00p7): the forge cannot be read or refused, and CI on the head.
   | "forge"

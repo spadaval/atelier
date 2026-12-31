@@ -305,6 +305,31 @@ describe("the base's components judge the merge", () => {
     }
   })
 
+  test("the documents the merged tree declares are judged in that tree, under a rule a reason passes and the merge commit records", async () => {
+    const design = { kind: "design", path: "DESIGN.md" } as const
+    const f = fixture({ docs: null }, {}, (f) => f.write("ui/ui.txt", "ui\n"))
+    const documented = declared({ docs: null, api: { ...API, docs: [design] } })
+    // The branch is held to the declaration it adds, though the base has none.
+    await approved(f, "t-a", { "atelier.ts": documented, "api/DESIGN.md": "# Design\n\n[x](new.md)\n" })
+    const r = await refused(f, IMPL, "t-a")
+    expect(r.reasons).toEqual(["refused:documents:implementer", "refused:documents:implementer"])
+    expect(r.message).toContain("merged into master, t-a leaves a declared document that does not hold: api/DESIGN.md:1: it has no heading \"Decisions\"")
+    expect(r.message).toContain("api/DESIGN.md:3: it links to `new.md`, and api/new.md is no file or directory on t-a merged into master")
+    commitOn(f, "t-a", { "api/DESIGN.md": "# Decisions\n\n[x](new.md)\n", "api/new.md": "# New\n" }, "Head it, and add what it links to")
+    await landed(f, IMPL, "t-a")
+    // One that deletes what the base's document links to is held to the document as it stays.
+    await approved(f, "t-b", {})
+    onBranch(f, "t-b", (git) => git("rm", "-q", "api/new.md"))
+    expect((await refused(f, IMPL, "t-b")).reasons).toEqual(["refused:documents:implementer"])
+    expect((await refused(f, IMPL, "t-b", "it goes")).reasons).toContain("refused:not lead:lead")
+    expect((await landed(f, LEAD, "t-b", "the link goes next")).overridden?.rules).toEqual([expect.stringContaining("api/DESIGN.md:3")])
+    expect(lastMessage(f)).toMatch(/^Atelier-Skip: .*api\/new\.md.*: the link goes next$/m)
+    // One that takes the document and its declaration away is held to neither.
+    await approved(f, "t-c", { "atelier.ts": declared({ docs: null }) })
+    onBranch(f, "t-c", (git) => git("rm", "-q", "api/DESIGN.md"))
+    await landed(f, IMPL, "t-c")
+  })
+
   test("atelier.ts and what it imports are code, so a records branch cannot change one", async () => {
     const f = fixture({}, {}, (f) => f.write("atelier.ts", `import ui from "./ui/component"\n${declared({ ui: null }).replace('"components": [', '"components": [ui, ')}`).write("ui/component.ts", `export default ${JSON.stringify(UI)}\n`))
     for (const [n, files] of [{ "atelier.ts": declared({ ui: null }) }, { "ui/component.ts": `export default ${JSON.stringify({ ...UI, checks: [] })}\n` }].entries()) {

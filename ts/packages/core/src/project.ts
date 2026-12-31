@@ -31,6 +31,8 @@ export interface Declared {
   readonly checks: readonly CheckSpec[]
   /** In the order written. Their fields have their types; whether they name what the tree holds is `catalogOf`'s in @atelier/delivery. */
   readonly components: readonly Component[]
+  /** The other repositories its documents may link to. */
+  readonly links: readonly string[]
   /** Which bundled guidance it uses. The addresses in `replace` are as written: `catalog` in @atelier/workflow checks them. */
   readonly guidance: GuidanceSpec
   /** The handlers it has, by name alone: `runHandler` runs one. */
@@ -64,7 +66,7 @@ const ComponentDefinition = S.Struct({
   setup: texts,
   checks: S.optionalKey(S.Array(Check)),
   review: S.optionalKey(S.Struct({ guidance: S.optionalKey(S.String), docs: texts })),
-  docs: S.optionalKey(S.Array(S.Struct({ kind: S.Literals(["design", "threatModel"]), path: S.String }))),
+  docs: S.optionalKey(S.Array(S.Struct({ kind: S.Literals(["design", "threatModel"]), path: S.String, headings: texts }))),
 })
 const Definition = S.Struct({
   slug: S.String.check(S.isPattern(SLUG)),
@@ -73,6 +75,7 @@ const Definition = S.Struct({
   forge: S.optionalKey(S.Struct({ provider: text, remote: text, ciWorkflow: S.optionalKey(text) })),
   checks: S.optionalKey(S.Array(Check)),
   components: S.optionalKey(S.Array(ComponentDefinition)),
+  links: texts,
   guidance: S.optionalKey(S.Struct({ workflow: S.optionalKey(S.Literals(["default", "latest"])), replace: texts })),
   handlers: S.Array(S.Literals(HANDLERS)),
 })
@@ -101,6 +104,7 @@ export function decodeProject(raw: unknown): Loaded {
     },
     checks: p.checks ?? [],
     components: (p.components ?? []).map(componentOf),
+    links: p.links ?? [],
     guidance: p.guidance ?? {},
     handlers: p.handlers,
   }
