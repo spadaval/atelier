@@ -180,3 +180,52 @@ The lead ruled these out. Please do not reopen them without a new fact.
   `/opt`, `/Volumes`, `/private`) **stay.** They cost a route such as
   `/media/history`, and the second reader measured no ordinary title here
   changed by them.
+
+### Second fix handoff after the approval
+
+The mission's lead assigned a third thread this last handoff, which took the
+item over. The second reader had read the fix above again, and the lead ruled
+on what it found. The code is commit 714a69523.
+
+1. A name after `~` starts with a letter of any script or `_`, or is empty.
+   `~10ms/request` and `~-3/4` are kept again, and `~9name/x` is now kept too.
+   This replaces the `~` half of point 2 above, and its special case for a
+   plain number is gone. The path pattern takes the `u` flag for it.
+2. A test covers `//server/share` where the share starts outside ASCII.
+3. The comment on the loop in `scrub` no longer claims a proof that it ends,
+   which `file:.` disproved. It says what the loop is for and what the tests
+   run it on.
+4. `ts/README.md` names the quotation marks the scrub knows, and as not
+   caught: a path inside any other mark, a first directory that starts with a
+   space, a name after `~` that starts with anything but a letter or `_`, and
+   a tailnet IPv4 address after a digit and a dot. Checking its sentences
+   against the code added two: a quoted path ends at the next mark of its
+   kind, so at an apostrophe too, and a server's name in `//server/share` is
+   ASCII only.
+
+**What was run,** from `ts/`, one at a time, after the last edit to the code:
+`bun run typecheck`, clean, and `bun test` on each file whole, with no failure:
+`core/test/scrub` (8), `cli/test/snapshot` (10), `cli/test/public-files` (3),
+`cli/test/guidance` (6) and `cli/test/dogfood` (7). `core/test/scrub` failed
+with the share fix removed, with the old `~` rule, and with a name after `~`
+held to ASCII letters. The snapshot is still 5,123 bytes with the branches and
+5,104 with `--at master`. Of the 488 item and mission titles, the scrub
+changes one, atelier-gl2y, as before. `controls.ts` was not run, and none of
+its entries names a line changed here.
+
+**What the second read found and the lead ruled out:**
+
+- **A tailnet IPv4 address directly after a word that ends in a digit and a
+  dot,** such as `node7.`: kept, because the same guard keeps version numbers
+  whole. The README names it.
+- **Quotation marks beyond the ones listed,** such as single guillemets and
+  corner brackets: there is no end to the list. The README names it.
+- **A space directly after the root inside a quoted path:** ruled out with no
+  separate reason given. The README names it.
+- **The opening quote lost when the user before a bracketed tailnet IPv6
+  address is removed:** cosmetic.
+- **`finished_at` of a mission finished on its own unmerged branch while the
+  base still has it open:** the snapshot gives the base's older time until the
+  branch merges, which is minutes, and the next snapshot corrects it.
+- **The optional simplification of the IPv6 prefix pattern:** not taken. The
+  pattern is written so that `public-files.test.ts` does not match its text.
