@@ -1,7 +1,7 @@
 // The Desk's configuration file, read as the Rust service reads it
-// (crates/atelier-desk/src/config.rs), and the repositories it serves. The
-// same file serves either service: an unknown key is refused, as Rust's
-// `deny_unknown_fields` refuses it, so a typo is never silently ignored.
+// (crates/atelier-desk/src/config.rs), and the repositories it serves. An
+// unknown key is refused, as Rust's `deny_unknown_fields` refuses it, so a
+// typo is never silently ignored, and so is a key that was removed.
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep } from "node:path"
@@ -42,8 +42,6 @@ export interface Config {
   /** `host:port` pairs to listen on. */
   readonly listen: readonly { readonly hostname: string; readonly port: number }[]
   readonly hosts: readonly string[]
-  readonly app: string | null
-  readonly embedOrigins: readonly string[]
   /** Exact origins allowed to read the integration subset of the API. */
   readonly readOrigins: readonly string[]
   /** Operator-owned grants, independent of public and program repositories. */
@@ -59,9 +57,16 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "url", "gh", "listen", "hosts", "app", "embed_origins", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "url", "gh", "listen", "hosts", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
 const T3_KEYS = new Set(["command", "url", "session_message"])
 const NOTIFY_KEYS = new Set(["command"])
+/** The keys earlier builds read, by table, each with what was removed. A file that still holds one is refused in words of its own, so its owner learns that the key does nothing now. */
+const REMOVED: Record<string, Record<string, string>> = {
+  "the configuration": {
+    app: "the web app was removed",
+    embed_origins: "the web app was removed, and its embedded page with it",
+  },
+}
 
 /** `path` with `~/` as the home directory, and a relative path read from `here`. */
 function resolve(here: string, path: string): string {
@@ -72,7 +77,7 @@ function resolve(here: string, path: string): string {
 
 /**
  * Whether `origin` is `scheme://host[:port]` with no path, and not `*` or
- * `null`, which would let any page read what the Desk posts.
+ * `null`, which would let any page read the API.
  */
 export function isOrigin(origin: string): boolean {
   const at = origin.indexOf("://")
@@ -120,6 +125,9 @@ function text(value: unknown, key: string, file: string): string {
 }
 
 function unknownKeys(table: Record<string, unknown>, known: Set<string>, where: string, file: string) {
+  const removed = REMOVED[where] ?? {}
+  const gone = Object.keys(table).filter((k) => Object.hasOwn(removed, k))
+  if (gone.length) throw new ConfigProblem(gone.map((k) => `${file}: ${where} still has ${k}, but ${removed[k]}: delete the line`).join("\n"))
   const extra = Object.keys(table).filter((k) => !known.has(k))
   if (extra.length) throw new ConfigProblem(`${file}: ${where} has the unknown key${extra.length > 1 ? "s" : ""} ${extra.join(", ")}`)
 }
@@ -191,9 +199,6 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
   if (!repos.length && !roots.length && !programRepos.length && librarySources === null && privateNotesFile === null) throw new ConfigProblem(`${file} names no repository and no root`)
   const fetchSeconds = raw.fetch_seconds === undefined ? FETCH_SECONDS : raw.fetch_seconds
   if (typeof fetchSeconds !== "number" || !Number.isInteger(fetchSeconds) || fetchSeconds < 0) throw new ConfigProblem(`${file}: fetch_seconds is not a whole number of seconds`)
-  const embedOrigins = strings(raw.embed_origins ?? [], "embed_origins", file)
-  for (const origin of embedOrigins)
-    if (!isOrigin(origin)) throw new ConfigProblem(`${file}: embed_origins holds ${JSON.stringify(origin)}, which is not an origin such as \`t3code://app\` or \`https://host:port\``)
   const readOrigins = exactOrigins(raw.read_origins, "read_origins", file)
   const libraryOrigins = exactOrigins(raw.library_origins, "library_origins", file)
   let t3: T3Config | null = null
@@ -230,8 +235,6 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     gh: raw.gh === undefined ? "gh" : text(raw.gh, "gh", file),
     listen: raw.listen === undefined ? [{ hostname: "127.0.0.1", port: DEFAULT_PORT }] : strings(raw.listen, "listen", file).map((s) => socket(s, file)),
     hosts: raw.hosts === undefined ? ["localhost", "127.0.0.1", "[::1]"] : strings(raw.hosts, "hosts", file),
-    app: raw.app === undefined ? null : resolve(here, text(raw.app, "app", file)),
-    embedOrigins,
     readOrigins,
     librarySources,
     libraryOrigins,

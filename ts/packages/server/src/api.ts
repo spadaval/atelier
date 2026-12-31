@@ -1,4 +1,4 @@
-// The response types the Desk app and the T3 extension read, in
+// The response types T3 Code's Atelier frontend reads, in
 // ts/packages/server/src/api/. This service owns them: they are written by hand, and the
 // service is typed against them, so a response that drifts from what the
 // clients read fails the type check. test/contract.test.ts checks the JSON
@@ -24,7 +24,6 @@ export type { DisputedResponse } from "./api/DisputedResponse.ts"
 export type { DocResponse } from "./api/DocResponse.ts"
 export type { Document } from "./api/Document.ts"
 export type { DoneWhen } from "./api/DoneWhen.ts"
-export type { EmbedResponse } from "./api/EmbedResponse.ts"
 export type { Ended } from "./api/Ended.ts"
 export type { EventKind } from "./api/EventKind.ts"
 export type { FetchMark } from "./api/FetchMark.ts"

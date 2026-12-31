@@ -3,8 +3,8 @@
 // with HOME set to a temporary directory and --no-build over stand-in builds.
 // Stubs come first on PATH: `systemctl` keeps a small state, `curl` answers
 // the check that the service runs the installed commit, and `bun`, `pnpm` and
-// `tailscale` fail, since nothing here may build or ask for a network. Each
-// records its call. Nothing opens a connection or reads the real home
+// `tailscale` fail, since nothing here may build, install a package or ask for
+// a network. Each records its call. Nothing opens a connection or reads the real home
 // directory.
 import { afterEach, expect, test } from "bun:test"
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -47,11 +47,10 @@ afterEach(() => {
 })
 
 /**
- * A checkout holding the installer and stand-in builds, an empty home, and
- * the stubs. `app` leaves the web app's built files out; `answers` is the
- * commit the service reports.
+ * A checkout holding the installer and a stand-in build, an empty home, and
+ * the stubs. `answers` is the commit the service reports.
  */
-function host({ app = true, answers = BUILT } = {}) {
+function host({ answers = BUILT } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "atelier-service-")))
   scratch.push(dir)
   const [checkout, home, bin, calls, enabled] = ["checkout", "home", "bin", "calls", "enabled"].map((name) => join(dir, name)) as [string, string, string, string, string]
@@ -59,7 +58,6 @@ function host({ app = true, answers = BUILT } = {}) {
   mkdirSync(enabled)
   cpSync(SERVICE, join(checkout, "ts/service"), { recursive: true })
   write(join(checkout, "ts/dist/atelier-server"), `a stand-in server built from ${BUILT}\n`, 0o755)
-  if (app) write(join(checkout, "desk/dist/index.html"), "a stand-in app\n")
   const stub = (name: string, body: string) => write(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${calls}'\n${body}\n`, 0o755)
   // An enabled unit is a file in `enabled`; one with no unit file in the home is not found.
   stub(
@@ -108,19 +106,17 @@ esac`,
 }
 
 const toml = (path: string) => Bun.TOML.parse(readFileSync(path, "utf8")) as Record<string, unknown>
-/** What an installation of the stand-in builds leaves under ~/.local/share/atelier-server. */
-const installed = (app: boolean) => [...(app ? ["app/index.html"] : []), "atelier-server", "notify-mail", "t3"]
 
-test("a fresh home gets the server, the web app, the unit and a configuration on loopback alone", () => {
+test("a fresh home gets the server, the unit and a configuration on loopback alone", () => {
   const h = host()
   const r = h.install("--no-build", "--caller", "ada", "--repo", h.dir)
   expect(r).toMatchObject({ code: 0, err: "" })
   expect(r.out).toContain(`atelier-server is running ${BUILT} on 127.0.0.1:3780`)
-  expect(Object.keys(files(h.share))).toEqual(installed(true))
+  expect(Object.keys(files(h.share))).toEqual(["atelier-server", "notify-mail", "t3"])
   expect(readFileSync(join(h.share, "atelier-server"), "utf8")).toContain(BUILT)
   for (const name of ["atelier-server", "t3", "notify-mail"]) expect(statSync(join(h.share, name)).mode & 0o111).toBe(0o111)
-  expect(toml(h.config)).toMatchObject({ caller: "ada", listen: ["127.0.0.1:3780"], hosts: ["localhost", "127.0.0.1"], state: "~/.cache/atelier-server", app: "~/.local/share/atelier-server/app" })
-  expect(toml(h.config)).not.toHaveProperty("url")
+  expect(toml(h.config)).toMatchObject({ caller: "ada", listen: ["127.0.0.1:3780"], hosts: ["localhost", "127.0.0.1"], state: "~/.cache/atelier-server" })
+  for (const key of ["app", "embed_origins", "url"]) expect(toml(h.config)).not.toHaveProperty(key)
   expect(loadConfig(h.config).listen).toEqual([{ hostname: "127.0.0.1", port: 3780 }])
   expect(readFileSync(h.unit, "utf8")).toBe(readFileSync(join(SERVICE, NEW), "utf8"))
   expect(existsSync(join(h.home, ".cache/atelier-server/tmp"))).toBe(true)
@@ -136,16 +132,6 @@ test("a fresh home gets the server, the web app, the unit and a configuration on
   ])
 }, 30_000)
 
-test("without the web app's built files it installs the server alone", () => {
-  const h = host({ app: false })
-  const r = h.install("--no-build", "--caller", "ada", "--root", h.dir)
-  expect(r).toMatchObject({ code: 0, err: "" })
-  expect(r.out).toContain("installing the server alone")
-  expect(Object.keys(files(h.share))).toEqual(installed(false))
-  expect(toml(h.config)).not.toHaveProperty("app")
-  expect(loadConfig(h.config)).toMatchObject({ app: null, repos: [], roots: [h.dir] })
-}, 30_000)
-
 test("a home with atelier-desk enabled gets that unit disabled, the way back printed, and nothing else of it changed", () => {
   const h = host()
   h.desk()
@@ -155,9 +141,10 @@ test("a home with atelier-desk enabled gets that unit disabled, the way back pri
   expect(refused.code).toBe(2)
   expect(refused.err).toContain(`copy it there first (docs/upgrade.md)`)
   expect(files(h.home)).toEqual(before)
-  // The documented move: a copy of the old configuration, which the installer then keeps.
-  const copied = before[".config/atelier-desk/config.toml"]!
+  // The documented move: a copy of the old configuration without the removed keys, which the installer then keeps.
+  const copied = before[".config/atelier-desk/config.toml"]!.replace(/^app = .*\n/m, "")
   write(h.config, copied)
+  expect(loadConfig(h.config).caller).toBe("ada")
   const r = h.install("--no-build")
   expect(r).toMatchObject({ code: 0, err: "" })
   expect(r.out).toContain(ROLLBACK)

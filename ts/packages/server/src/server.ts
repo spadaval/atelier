@@ -1,14 +1,13 @@
 // The Desk's HTTP service on the shared model: the reading routes, the Host
-// and app checks, the cache, and the built app's files, as the Rust service
-// serves them (crates/atelier-desk/src/server.rs). It acts as the configured
+// and app checks and the cache, as the Rust service has them
+// (crates/atelier-desk/src/server.rs). It acts as the configured
 // caller, never as a value from a request, and puts no value from a request
 // on a command line: a repository is looked up among those served, an ID is
 // checked, a pull request is a number, a document path stays in the
 // repository.
 import { openSession } from "@atelier/core"
 import { Effect } from "effect"
-import { existsSync, statSync } from "node:fs"
-import { join, normalize, sep } from "node:path"
+import { join } from "node:path"
 import { type ActionAnswer, type ActionBody, type Acting, Malformed, answer as answerItem, answerBranch, parseAction, stop } from "./act.ts"
 import type * as Api from "./api.ts"
 import { type CardsAccess, cards, isCardsPath } from "./cards-api.ts"
@@ -352,7 +351,7 @@ export class Desk {
     const host = request.headers.get("host")
     if (host === null || !this.answersTo(hostName(host))) return json(403, { error: "This Desk does not answer to that host name." })
     const path = url.pathname
-    if (path !== "/api" && !path.startsWith("/api/")) return this.appFile(path)
+    if (path !== "/api" && !path.startsWith("/api/")) return json(404, { error: "No such route." })
     // Only the listener closure supplies boundHost. Host, Origin and proxy
     // headers cannot opt a network request into these private local reads.
     if (path === "/api/programs") {
@@ -514,7 +513,6 @@ export class Desk {
     const n = seg.length
     const handler = (f: () => Promise<unknown>) => (probe ? async () => null : f)
     if (n === 2 && a === "repos") return handler(() => this.repos())
-    if (n === 2 && a === "embed") return handler(async () => ({ origins: [...this.config.embedOrigins] }) satisfies Api.EmbedResponse)
     if (n === 4 && a === "repos" && c === "missions") return handler(() => this.missions(b!, q("done") === "true"))
     if (n === 5 && a === "repos" && c === "missions") return handler(() => this.mission(b!, d!))
     if (n === 6 && a === "repos" && c === "missions" && e2 === "history") return handler(() => this.missionHistory(b!, d!))
@@ -859,22 +857,6 @@ export class Desk {
       },
     )
     return { repos, t3: this.threads.snapshot().state }
-  }
-
-  /** A file of the built app, or its index.html for a path that names none; 404 without an app. */
-  private appFile(path: string): Response {
-    const app = this.config.app
-    if (!app) return json(404, { error: "No such route." })
-    let rel: string
-    try {
-      rel = decodeURIComponent(path)
-    } catch {
-      rel = path
-    }
-    const file = normalize(join(app, rel))
-    const inside = file === app || file.startsWith(app.endsWith(sep) ? app : app + sep)
-    if (inside && existsSync(file) && statSync(file).isFile()) return new Response(Bun.file(file))
-    return new Response(Bun.file(join(app, "index.html")), { headers: { "content-type": "text/html;charset=utf-8" } })
   }
 }
 

@@ -66,8 +66,7 @@ What was rehearsed, and what was not, is at the end of this page.
    the Rust service's `work/`, which it never touches. Delete `work/` only
    after you are sure you will not roll back the Desk.
 
-5. The Desk app and the T3 Code fork use the Bun Desk service. Pi's extension
-   needs the Bun `atelier` for `status --json`. Update the service and CLI
+5. The T3 Code fork uses the Bun Desk service. Pi's extension needs the Bun `atelier` for `status --json`. Update the service and CLI
    before updating their clients.
 
 6. A trusted project extension (`.atelier/workflow.toml` naming
@@ -80,24 +79,28 @@ What was rehearsed, and what was not, is at the end of this page.
 
 This is for any host that runs `atelier-desk.service`, the Rust one or an
 earlier Bun one. The server's executable, unit and directories are renamed in
-0.13.0; its port, configuration keys and routes are not, so no client
-changes. The service is down for a few seconds.
+0.13.0, and its port is not. The web app it served is gone, with `/embed`,
+`GET /api/embed` and the configuration keys `app` and `embed_origins`: the
+server does not start on a file that still holds one of them. The service is
+down for a few seconds.
 
-1. Copy the configuration, and point the paths into the old installed
-   directory at the new one:
+1. Copy the configuration, point the paths into the old installed directory
+   at the new one, and delete the removed keys:
 
    ```sh
    mkdir -p ~/.config/atelier-server
    cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
    sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
+   sed -i -E '/^(app|embed_origins) *=/d' ~/.config/atelier-server/config.toml
    ```
 
-   That changes `app`, `[t3]` `command` and `[notify]` `command`. Keep every
+   That changes `[t3]` `command` and `[notify]` `command`, and deletes a
+   removed key written on one line, as the installer wrote them. Keep every
    other key, `state` included, for as long as you may go back: both servers
    then share what they have told you of.
 
 2. From a clean checkout of `master`, run `ts/service/install.sh` with no
-   argument. It builds the server and the web app, installs them under
+   argument. It builds the server, installs it under
    `~/.local/share/atelier-server/`, disables `atelier-desk.service`, starts
    `atelier-server.service` in its place, and checks that it answers. It
    leaves the old unit, directories and configuration as they were.

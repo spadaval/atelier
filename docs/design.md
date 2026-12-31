@@ -128,7 +128,7 @@ the direct way: the job that built and tested `next/` deleted the root
 one's paths. Since the Rust job went, the `ts` job builds and tests the
 TypeScript tool and runs its `atelier check` on the records, and
 `ts/packages/cli/test/dogfood.test.ts` compares the component descriptors
-with that script's cases. The Desk's job tests its app. The evals' job tests
+with that script's cases. The evals' job tests
 Agent Factory's eval fixtures and harness against the Bun `atelier`.
 `scripts/count_non_test_rust.py` counts the non-test Rust of a historical
 commit.

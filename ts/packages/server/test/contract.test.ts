@@ -1,8 +1,8 @@
 // The response types in ts/packages/server/src/api/ are the contract between this service
-// and its clients, the Desk app and the T3 Code fork. The service is
-// typed against them, but a type check of the code cannot see a value that
-// reaches JSON through a cast, a spread or `any`. This test reads every route
-// the clients use from a repository with something on each page, and posts
+// and its client, the T3 Code fork. The service is typed against them, but a
+// type check of the code cannot see a value that reaches JSON through a cast,
+// a spread or `any`. This test reads every route from a repository with
+// something on each page, and posts
 // each kind of answer an action and a session give, then writes each JSON
 // answer as a literal of its declared type, and type-checks that file:
 // a missing field, a field of the wrong type, or a field the types do not
@@ -102,7 +102,6 @@ function routes(repo: string): [string, string][] {
     ["/api/repos", "ReposResponse"],
     ["/api/programs", "ProgramReposResponse"],
     [`/api/programs?repo=${r}`, "ProgramsResponse"],
-    ["/api/embed", "EmbedResponse"],
     [`/api/repos/${r}/missions`, "MissionsResponse"],
     [`/api/repos/${r}/missions?done=true`, "MissionsResponse"],
     [`/api/repos/${r}/missions/t-m1`, "MissionPage"],

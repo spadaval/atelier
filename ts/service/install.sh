@@ -6,10 +6,9 @@
 #                         [--root <dir>]... [--listen <address>]...
 #
 # It builds atelier-server, the Bun executable from ts/ (ts/scripts/build.ts),
-# and, while desk/ is there, the web app (pnpm build). It copies them, the t3
-# wrapper and notify-mail to ~/.local/share/atelier-server/, installs the unit
-# as ~/.config/systemd/user/atelier-server.service, enables and restarts it,
-# and checks that it answers with the commit it was built from.
+# copies it, the t3 wrapper and notify-mail to ~/.local/share/atelier-server/,
+# installs the unit as ~/.config/systemd/user/atelier-server.service, enables
+# and restarts it, and checks that it answers with the commit it was built from.
 #
 # It writes ~/.config/atelier-server/config.toml only when there is none, and
 # never edits one. A new one needs --caller, the name the human acts under,
@@ -17,8 +16,7 @@
 # repositories it serves. It listens on 127.0.0.1:3780, and on each --listen
 # address too (port 3780 where it names none).
 #
-# --no-build installs what ts/dist/ and desk/dist/ already hold, from any
-# checkout, and leaves the web app out when desk/dist/ holds none.
+# --no-build installs what ts/dist/ already holds, from any checkout.
 #
 # On a host that ran atelier-desk, the server's name until 0.13.0, it disables
 # that unit if it is enabled, prints how to go back, and changes nothing else
@@ -82,7 +80,6 @@ config=$HOME/.config/atelier-server/config.toml
 old_config=$HOME/.config/atelier-desk/config.toml
 unit=$HOME/.config/systemd/user/atelier-server.service
 server=$top/ts/dist/atelier-server
-app=$top/desk/dist
 
 if [ "$build" = yes ]; then
   # The server reports the commit it was built from, which marks no change
@@ -110,14 +107,6 @@ export TMPDIR=$HOME/.cache/atelier-server/tmp
 if [ "$build" = yes ]; then
   echo "Building atelier-server at $commit"
   (cd "$top/ts" && bun install --frozen-lockfile && bun scripts/build.ts atelier-server)
-  if [ -e "$top/desk/package.json" ]; then
-    echo "Building the web app"
-    (cd "$top/desk" && pnpm install --frozen-lockfile && pnpm build)
-  else
-    app=
-  fi
-elif [ ! -e "$app/index.html" ]; then
-  app=
 fi
 
 echo "Installing into $share"
@@ -127,15 +116,6 @@ for tool in t3 notify-mail; do
   cp "$here/$tool" "$share/$tool.new"
   mv -f "$share/$tool.new" "$share/$tool"
 done
-if [ -n "$app" ]; then
-  rm -rf "$share/app.new" "$share/app.old"
-  cp -r "$app" "$share/app.new"
-  [ ! -e "$share/app" ] || mv "$share/app" "$share/app.old"
-  mv "$share/app.new" "$share/app"
-  rm -rf "$share/app.old"
-else
-  echo "No built web app: installing the server alone"
-fi
 
 # Each argument as a TOML string.
 toml_strings() {
@@ -150,8 +130,6 @@ toml_elements() {
 }
 
 if [ ! -e "$config" ]; then
-  app_line='# app = "~/.local/share/atelier-server/app"'
-  [ -z "$app" ] || app_line=${app_line#\# }
   cat > "$config" <<EOF
 # atelier-server's configuration on this host; docs/architecture/server.md,
 # "Configuration", explains each key. Written by ts/service/install.sh,
@@ -178,10 +156,6 @@ $(toml_elements "${listen[@]}")
 hosts = [
 $(toml_elements "${hosts[@]}")
 ]
-# The built web app, served beside the API.
-$app_line
-# T3 Code's desktop app frames the embedded Desk in its panel.
-embed_origins = ["t3code://app"]
 
 # Mail when a plan is proposed or merges, from the human's own account to
 # itself. Off until they turn it on; the inbox lists the news either way.

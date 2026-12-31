@@ -5,13 +5,13 @@ that draw them. For each repository it is told to serve, it answers with
 missions, items, reviews and what is in motion, read from commits through
 the tracker's own core (`@atelier/core`), and joins them to T3 Code's
 threads. Its main client is the Atelier frontend in the T3 Code fork. It
-also serves the Desk's web app from [`desk/`](../../desk/README.md) while
-that exists. Its source is `ts/packages/server`; its unit, installer and
-helpers are in `ts/service/`.
+answers under `/api` alone: any other path is an unknown route, 404. Its
+source is `ts/packages/server`; its unit, installer and helpers are in
+`ts/service/`.
 
-Until 0.13.0 it was named `atelier-desk`. Its port, its configuration keys
-and every route stayed the same; its executable, unit and directories were
-renamed. [Moving from atelier-desk](#moving-from-atelier-desk) says how a
+Until 0.13.0 it was named `atelier-desk`, and served the Desk's web app too.
+Its port stayed the same; its executable, unit and directories were renamed,
+and the app is gone, with the keys and the route it needed. [Moving from atelier-desk](#moving-from-atelier-desk) says how a
 host changes over, and how it goes back.
 
 [The Desk's API](desk.md#routes) gives every route and response but those
@@ -50,8 +50,9 @@ source.
 
 ## Configuration
 
-The file is TOML. An unknown key is refused, so a typo is never ignored. A
-path may start with `~/`, and a relative one is read from the
+The file is TOML. An unknown key is refused, so a typo is never ignored. So
+is [a key that was removed](#removed-keys), in a line that names it. A path
+may start with `~/`, and a relative one is read from the
 configuration file's directory; that holds for `t3.command` too, while a
 `notify.command` program is resolved only when it starts with `~/`. A
 change takes effect at the next restart.
@@ -81,8 +82,6 @@ url = "http://127.0.0.1:3773/mcp"
 | `gh` | `gh` | The `gh` command, for pull requests on a GitHub forge |
 | `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `<IP address>:<port>` |
 | `hosts` | `["localhost", "127.0.0.1", "[::1]"]` | The names a request's `Host` header may give, without the port. Any other is refused with 403 |
-| `app` | none | The built web app's directory, served for every path outside `/api`. Without it only the API is served |
-| `embed_origins` | `[]` | Origins of the pages that may frame the Desk ([The host contract](desk.md#the-host-contract)) |
 | `read_origins` | `[]` | Origins that may read the API from a page ([Cross-origin reads](desk.md#cross-origin-reads)) |
 | `library_sources`, `library_origins` | none | [Local Library reads](desk.md#local-library-reads) |
 | `private_notes_file` | none | An absolute path: the grants of [`POST /api/private-notes`](private-notes.md) |
@@ -92,6 +91,16 @@ url = "http://127.0.0.1:3773/mcp"
 
 It needs something to serve: at least one of `repos`, `roots`,
 `program_repos`, `library_sources` and `private_notes_file`.
+
+### Removed keys
+
+The server does not start on a file that still holds one of these. Delete
+its line.
+
+| Key | Removed with |
+| --- | --- |
+| `app` | The web app |
+| `embed_origins` | The web app's page for another page to frame |
 
 ## Data
 
@@ -413,7 +422,6 @@ that got no answer can be run again: it makes no second card.
 | --- | --- | --- |
 | `ts/service/atelier-server.service` | `~/.config/systemd/user/atelier-server.service` | The unit |
 | `ts/dist/atelier-server`, built | `~/.local/share/atelier-server/atelier-server` | The server |
-| `desk/dist`, built | `~/.local/share/atelier-server/app/` | The web app, while `desk/` exists |
 | `ts/service/t3` | `~/.local/share/atelier-server/t3` | The `[t3] command`: runs the `t3` of the T3 Code version that is running |
 | `ts/service/notify-mail` | `~/.local/share/atelier-server/notify-mail` | A `[notify] command` that mails the human, off until they turn it on |
 | written once by `install.sh` | `~/.config/atelier-server/config.toml` | The configuration |
@@ -431,10 +439,9 @@ From a clean checkout of the branch to install:
 $ ts/service/install.sh --caller ada --repo ~/projects/atelier --root <directory>
 ```
 
-It builds the server and the web app, copies them and the helpers into
-place, writes the configuration, enables the unit and restarts it, and fails
-unless the server answers on loopback with the commit it was built from. It
-refuses a checkout with uncommitted changes, since that commit would not
+It builds the server, copies it and the helpers into place, writes the
+configuration, enables the unit and restarts it, and fails unless the server
+answers on loopback with the commit it was built from. It refuses a checkout with uncommitted changes, since that commit would not
 mark them.
 
 - `--repo <dir>` adds a repository to `repos` and `--root <dir>` a directory
@@ -446,11 +453,9 @@ mark them.
   tailnet, to `listen` and `hosts`; the port is 3780 unless it names one.
   To open the server by a name, such as `<tailnet-host>`, add the name to
   `hosts` in the file.
-- `--no-build` installs what `ts/dist/` and `desk/dist/` already hold,
-  whatever state the checkout is in. It checks that the running server
-  answers with a commit the installed executable holds.
-- Without `desk/`, or with `--no-build` and no built app, it installs the
-  server alone.
+- `--no-build` installs what `ts/dist/` already holds, whatever state the
+  checkout is in. It checks that the running server answers with a commit
+  the installed executable holds.
 
 ### Update
 
@@ -461,7 +466,8 @@ $ ts/service/install.sh
 ```
 
 It never edits an existing configuration, and says so when given `--repo`,
-`--root` or `--listen`. New commits in a served repository need no update
+`--root` or `--listen`. Delete any [removed key](#removed-keys) from the file
+first, or the server does not start. New commits in a served repository need no update
 and no restart: every request reads the repository's refs.
 
 ### Check
@@ -503,18 +509,20 @@ after an update comes from the new version. `~/.local/share/atelier-server/t3
 
 ## Moving from atelier-desk
 
-1. Copy the configuration, and point the paths into the old installed
-   directory at the new one:
+1. Copy the configuration, point the paths into the old installed directory
+   at the new one, and delete each [removed key](#removed-keys):
 
    ```sh
    mkdir -p ~/.config/atelier-server
    cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
    sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
+   sed -i -E '/^(app|embed_origins) *=/d' ~/.config/atelier-server/config.toml
    ```
 
-   The keys that changes are `app`, `[t3]` `command` and, where it is turned
-   on, `[notify]` `command`. Left as they were, they would keep running the
-   old installation's files. Every other key stays, `listen`, `hosts` and
+   The first `sed` changes `[t3]` `command` and, where it is turned on,
+   `[notify]` `command`. Left as they were, they would keep running the old
+   installation's files. The second deletes a removed key written on one
+   line, as the installer wrote them. Every other key stays, `listen`, `hosts` and
    `url` among them, so the server answers at the same addresses.
 
    Leave `state` as it is for as long as you may go back. The two servers

@@ -65,8 +65,8 @@ describe("configuration", () => {
     }
   })
 
-  test("a file written for atelier-desk, with every key it knew, loads unchanged", () => {
-    // Every key a 0.12.0 or an unreleased 0.13.0 atelier-desk read, with the paths its installer wrote.
+  test("a file written for atelier-desk loads unchanged once it holds no removed key", () => {
+    // Every key an atelier-desk read that the server still reads, with the paths its installer wrote.
     const source = `caller = "ada"
 repos = ["~/projects/atelier"]
 roots = ["~/clones"]
@@ -77,8 +77,6 @@ url = "http://desk.example:3780"
 gh = "/usr/bin/gh"
 listen = ["127.0.0.1:3780", "192.0.2.10:3780"]
 hosts = ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"]
-app = "~/.local/share/atelier-desk/app"
-embed_origins = ["t3code://app"]
 read_origins = ["t3code://app"]
 library_sources = "library.json"
 library_origins = ["t3code://app"]
@@ -113,8 +111,6 @@ session_message = "Plan {mission} in {repo}."
           { hostname: "192.0.2.10", port: 3780 },
         ],
         hosts: ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"],
-        app: home(".local/share/atelier-desk/app"),
-        embedOrigins: ["t3code://app"],
         readOrigins: ["t3code://app"],
         librarySources: join(dir, "library.json"),
         libraryOrigins: ["t3code://app"],
@@ -132,13 +128,18 @@ session_message = "Plan {mission} in {repo}."
     expect(() => parse({ t3: { command: "t3", url: "http://x", extra: 1 } })).toThrow(ConfigProblem)
   })
 
-  test("an embedding origin that is any page, or no origin, is refused", () => {
-    for (const origin of ["*", "null", "https://host/path", "host:80"]) expect(() => parse({ embed_origins: [origin] })).toThrow(ConfigProblem)
-    expect(parse({ embed_origins: ["t3code://app", "https://desk.example:8443"] }).embedOrigins).toHaveLength(2)
+  test("a removed key is refused by name, with what was removed and what to do", () => {
+    const refused: [Record<string, unknown>, string][] = [
+      [{ app: "~/app" }, "the configuration still has app, but the web app was removed: delete the line"],
+      [{ embed_origins: ["t3code://app"] }, "the configuration still has embed_origins, but the web app was removed, and its embedded page with it: delete the line"],
+    ]
+    for (const [raw, says] of refused) expect(() => parse(raw)).toThrow(new ConfigProblem(`/home/me/.config/atelier-server/config.toml: ${says}`))
+    // A file that holds several learns of them all at once.
+    expect(() => parse({ app: "~/app", embed_origins: [] })).toThrow(/still has app,.*\n.*still has embed_origins,/)
   })
 
   test("integration reads require an explicit desktop or serialized web origin", () => {
-    expect(parse({ embed_origins: ["t3code://app"] }).readOrigins).toEqual([])
+    expect(parse({}).readOrigins).toEqual([])
     const read_origins = ["t3code://app", "t3code-dev://app", "https://desk.example", "http://[::1]:5173"]
     expect(parse({ read_origins }).readOrigins).toEqual(read_origins)
     for (const origin of ["*", "null", "https://*.example", "https://host/path", "https://host:invalid", "file://host", "t3code://other", "http://username@host"])

@@ -1919,8 +1919,7 @@ round, and for each path or component an item to inspect and one to compare.
 
 ## The Desk service
 
-`atelier-server` serves data to the Desk app and the T3 Code fork from
-`@atelier/core`. `ts/service/install.sh` installs it as the host's service
+`atelier-server` serves data to the T3 Code fork from `@atelier/core`. `ts/service/install.sh` installs it as the host's service
 (atelier-43ls); hosts that have not run it since keep the Rust
 `atelier-desk`. It serves every `GET` route of
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
@@ -1943,7 +1942,8 @@ dist/atelier-server --config ~/.config/atelier-server/config.toml
 another one runs, give this one a copy of the file with another `listen`
 address, `state` and `data`. It serves until SIGINT or SIGTERM.
 
-It reads every key the Rust service reads, as it does. Of `state` it uses
+It reads the keys the Rust service reads, as it does, and refuses by name
+those that were removed (`REMOVED` in `src/config.ts`). Of `state` it uses
 `news.json`, which it shares the Rust service's format for, and
 `work-next/`, its clones for the human's actions, apart from the Rust
 service's `work/`. A key neither service knows is refused.
@@ -2036,8 +2036,8 @@ response and its type disagree. They carry the shared model's facts
 (atelier-uzmq): an item's row has `started`, `waits_on_human`, `ended`,
 `next` with its `unmet` conditions, `decisions` and a proposal's `branch`
 and `reason`; a mission's row has `begun`; a plan change's standing has the
-`requirements` still owed and its `head`. The Desk app and the T3 Code fork read these and keep no
-copy of the stage predicates.
+`requirements` still owed and its `head`. The T3 Code fork reads these and
+keeps no copy of the stage predicates.
 
 Where it differs from the Rust service on purpose. [Where the TypeScript
 service differs](../docs/product/desk.md#where-the-typescript-service-differs)

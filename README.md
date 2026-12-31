@@ -12,9 +12,9 @@ It is three things in one repository:
 - **Agent Factory**, the guidance `atelier guide` prints, which teaches agents how
   to decide: how to plan, implement, review, lead a mission and tend a
   repository.
-- **[The Desk](desk/README.md)**, a web app for the human. It shows what is
-  proposed and in motion across their repositories and lets them stop a
-  mission. The [T3 Code fork](#inside-t3-code) shows it alongside your threads.
+- **[`atelier-server`](docs/architecture/server.md)**, a server that reads the
+  records of the human's repositories. The [T3 Code fork](#inside-t3-code)
+  draws what is proposed and in motion from it, alongside your threads.
 
 Atelier starts no agent and calls no model. It runs under Claude Code, Codex
 and T3 Code, and this repository is built with it: [`.atelier/`](.atelier)
@@ -342,8 +342,8 @@ work pushed from another machine shows up too.
 </picture>
 
 It is a Bun server, [`atelier-server`](docs/architecture/server.md), built
-from `ts/` on the tracker's own core, and a React app in
-[`desk/`](desk/README.md). What it is for is in its [product
+from `ts/` on the tracker's own core. The web app that drew these pages was
+removed in 0.13.0. What it was for is in its [product
 intent](docs/product/desk.md), and its API in
 [docs/architecture/desk.md](docs/architecture/desk.md).
 
@@ -484,9 +484,8 @@ commands and the records change when its one user needs them to.
 | Path | What it is |
 | --- | --- |
 | [`ts/`](ts/README.md) | Atelier in TypeScript and Bun, built as `atelier` and `atelier-server` |
-| [`desk/`](desk/README.md) | The Desk's web app |
 | [`evals/agent-factory/`](evals/agent-factory/README.md) | The guidance's evals and their recorded results |
-| [`docs/`](docs/index.md) | The product specification, the design record and the Desk's documents |
+| [`docs/`](docs/index.md) | The product specification, the design record and the server's documents |
 | [`.atelier/`](.atelier) | Atelier's own missions, items and reviews |
 
 To change something here, read [CONTRIBUTING.md](CONTRIBUTING.md): work goes

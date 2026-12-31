@@ -28,15 +28,21 @@ The Desk's server is renamed from `atelier-desk` to `atelier-server`
 (atelier-uhu3), because it now serves T3 Code's frontend and outlives the web
 app. The executable, the unit (`atelier-server.service`) and the directories
 (`~/.config/atelier-server/`, `~/.local/share/atelier-server/` and, for
-`state`, `~/.cache/atelier-server/`) have the new name. The port, every
-configuration key and every route are unchanged, so clients need no change.
+`state`, `~/.cache/atelier-server/`) have the new name. The port is
+unchanged.
+
+The Desk's web app is gone (atelier-z5cd): the pages at `/` and `/embed`,
+which T3 Code's Atelier frontend replaces, and `GET /api/embed`. The server
+answers under `/api` alone, and any other path is 404. The configuration keys
+`app` and `embed_origins` went with it. **The server does not start on a file
+that still holds one**: it names the key, and you delete the line.
 
 To move a host that runs `atelier-desk.service`:
 
 1. Copy `~/.config/atelier-desk/config.toml` to `~/.config/atelier-server/`,
    and in the copy change `~/.local/share/atelier-desk/` to
-   `~/.local/share/atelier-server/` in `app`, `[t3]` `command` and
-   `[notify]` `command`.
+   `~/.local/share/atelier-server/` in `[t3]` `command` and `[notify]`
+   `command`, and delete `app` and `embed_origins`.
 2. Run `ts/service/install.sh` from a clean checkout. It swaps the two
    units, prints the two commands that go back, and leaves the old unit,
    files and configuration in place.
