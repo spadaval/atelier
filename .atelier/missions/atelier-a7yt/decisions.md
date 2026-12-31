@@ -259,7 +259,7 @@ to rewrite, so contracts written now would be rewritten with it.
 The mission proceeds on the vault's server repository. Another choice
 changes one item's last line.
 
-## 10. The work host. **Put to the owner**
+## 10. The work host. **Decided by the lead; the owner may still say a clone there matters**
 
 `atelier-7w9s` says the owner's work host still runs the Rust tool at
 0.10.0, and no agent here can reach it. The planner assumes it reads none
@@ -268,6 +268,18 @@ stop working there at the cutover, since 0.10.0 cannot read a repository
 with no `config.toml`. Either way that host needs the converter when it is
 moved, so atelier-mob2 moves the converter beside the cutover kit in
 `scripts/cutover/` instead of deleting it, until `atelier-7w9s` closes.
+
+**Decided on 31 December 2026 by the programme's lead: the cutover does not
+wait for this.** It is the lead's call and not the owner's answer, which
+had not come in twelve hours. `atelier-7w9s` says the work host "keeps the
+old binary, skill and records, which still work together", and that its
+records need the cutover kit run from `694df136d`. So the cutover of 12
+December on the first host already put these repositories' records in a
+form the Rust 0.10.0 tool does not read: a clone of any of them on the
+work host either has not pulled since, or stopped working there three
+weeks ago. Deleting `config.toml` adds nothing to that. If the owner says
+a clone there matters, the answers are the sitting's way back and the work
+host's own conversion, for which the converter stays in `scripts/cutover/`.
 
 ## 11. What `ATELIER_SKIP` passes in the document check
 
