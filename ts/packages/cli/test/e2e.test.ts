@@ -122,7 +122,7 @@ function heldAtRefWrite(w: World, thread: string, ...args: string[]) {
     child,
     async reached() {
       while (!existsSync(held)) {
-        if (child.exitCode !== null) throw new Error(`\`atelier ${args.join(" ")}\` exited ${child.exitCode} before it wrote a ref: ${await new Response(child.stdout).text()}`)
+        if (child.exitCode !== null) throw new Error(`\`atelier ${args.join(" ")}\` exited ${child.exitCode} before it wrote a ref: ${await new Response(child.stdout).text()}${await new Response(child.stderr).text()}`)
         await Bun.sleep(20)
       }
     },

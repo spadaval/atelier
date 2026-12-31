@@ -103,3 +103,13 @@ is refused. That is filed as atelier-ls8i. Nothing about `start` changed here.
 `update-ref` commands run at the same instant, so it relies on Git's own ref
 lock for that case. It covers two threads in one clone, not two clones. The
 runs were on Linux only.
+
+### After the approval
+
+Review 1-yzjd approved the item and deferred one finding: the helper's error
+for a `start` that ends before it writes a ref quoted standard output alone.
+The lead that started this work took the item over to fix that before the
+merge, since the item is in no mission and only its holder may merge it, and
+since that error is the first thing a reader sees if this test ever fails
+again. The error now quotes standard error too. The path has no test: the
+whole file passed once more with the change, which does not reach it.
