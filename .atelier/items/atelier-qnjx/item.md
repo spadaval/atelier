@@ -7,8 +7,7 @@ status: open
 mission: null
 labels: []
 priority: medium
-blocked_by:
-- atelier-oz72
+blocked_by: []
 implementers: []
 ready: null
 trivial: null
