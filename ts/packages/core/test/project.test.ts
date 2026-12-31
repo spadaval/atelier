@@ -179,8 +179,7 @@ describe("a file that does not load is a refusal naming it and the base commit, 
   }, 30_000)
 
   test("one that never returns is stopped at the limit, and leaves nothing behind", async () => {
-    // Its own text, since a process remembers what a file gave by its content, whichever test loaded it.
-    const f = fixture(`for (;;) {} // ${crypto.randomUUID()}\n`)
+    const f = fixture("for (;;) {}\n")
     const before = readdirSync(tmpdir()).filter((n) => n.startsWith("atelier-project-")).length
     const started = performance.now()
     const { message } = await refusal(f)

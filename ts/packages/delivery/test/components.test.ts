@@ -12,7 +12,7 @@ import { type Component, type ComponentSpec, Git, type SourceFiles, componentOf,
 import { Catalog, type Invalid, type Problem, type Selection, catalogOf, checkId, policyOf, problemLine, rootChecks, select, selectedIds } from "../src/index.ts"
 import { Globs, resolve } from "../src/globs.ts"
 import type { ProjectDefinition } from "../../core/src/define.ts"
-import { projectText as textOf } from "../../core/test/fixture.ts"
+import { ownText, projectText as textOf } from "../../core/test/fixture.ts"
 
 /** The files of a tree of `paths`, which holds each directory a path names. */
 const tree = (paths: readonly string[]): SourceFiles => ({
@@ -361,7 +361,7 @@ function sh(repo: string, ...args: string[]): string {
 
 function put(repo: string, path: string, text: string) {
   mkdirSync(dirname(join(repo, path)), { recursive: true })
-  writeFileSync(join(repo, path), text)
+  writeFileSync(join(repo, path), ownText(repo, path, text))
 }
 
 function commit(repo: string, message: string): string {

@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, ownText } from "../../core/test/fixture.ts"
 import { ensureEvalSdkPlugin } from "../src/eval-loader.ts"
 import { UsageError, run } from "../src/main.ts"
 
@@ -45,7 +45,7 @@ function tempDir(prefix: string): string {
 function writeRel(root: string, rel: string, content: string): void {
   const abs = join(root, rel)
   mkdirSync(dirname(abs), { recursive: true })
-  writeFileSync(abs, content, "utf8")
+  writeFileSync(abs, ownText(root, rel, content), "utf8")
 }
 
 interface ProjectRepoOptions {

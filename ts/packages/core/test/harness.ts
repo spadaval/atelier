@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import { mkdirSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { type Done, type OperationError, type Session, type SessionOptions, Work, openRepository, openSession } from "../src/index.ts"
-import type { Fixture } from "./fixture.ts"
+import { type Fixture, ownText } from "./fixture.ts"
 
 export type Op<A = Done> = (s: Session) => Effect.Effect<A, OperationError | unknown>
 
@@ -55,7 +55,7 @@ export function commitOn(f: Fixture, branch: string, files: Record<string, strin
   const existing = out ? out.split("\n")[0]!.slice("worktree ".length) : undefined
   const wt = existing ?? `${f.dir}-wt-${Math.random().toString(36).slice(2, 8)}`
   if (!existing) f.git("worktree", "add", "-q", wt, branch)
-  for (const [path, text] of Object.entries(files)) writeFile(wt, path, text)
+  for (const [path, text] of Object.entries(files)) writeFile(wt, path, ownText(f.dir, path, text))
   const g = (...args: string[]) => {
     const p = Bun.spawnSync(["git", ...args], { cwd: wt, stdout: "pipe", stderr: "pipe" })
     if (!p.success) throw new Error(p.stderr.toString())

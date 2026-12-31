@@ -3,7 +3,7 @@
 // anywhere Git runs.
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import type { ForgeSpec, ProjectDefinition } from "../src/define.ts"
 
 const TIME = "2026-12-01T00:00:00Z"
@@ -93,14 +93,29 @@ export const projectText = (over: Partial<ProjectDefinition> = {}): string => `i
 
 export const FORGE: ForgeSpec = { provider: "github", remote: "origin", ciWorkflow: "ci.yml" }
 
+/**
+ * `text` as `repo`'s own `atelier.ts`. A process remembers what a file gave
+ * by its text, so two tests that write one text share one run of it, and the
+ * second sees no log line, no hang and the first's failure. Everything that
+ * writes an `atelier.ts` to be loaded in the test's process passes it through
+ * here, which ends it with a line naming the repository's own temporary
+ * directory: no other test's file is the same, while in one repository the
+ * same text stays the same, as a branch that changes nothing needs.
+ */
+export function ownText(repo: string, path: string, text: string): string {
+  if (path !== "atelier.ts") return text
+  const mark = `// ${basename(repo)}\n`
+  return text.includes(mark) ? text : `${text}${text.endsWith("\n") ? "" : "\n"}${mark}`
+}
+
 /** A repository whose clone names its base and trusts its `atelier.ts`, as one `atelier trust` was run in does. */
 export class Fixture {
   readonly dir: string
   /** The `atelier.ts` its first commit holds. */
   readonly config: string
   constructor(project: Partial<ProjectDefinition> | string = {}) {
-    this.config = typeof project === "string" ? project : projectText(project)
     this.dir = mkdtempSync(join(tmpdir(), "atelier-fixture-"))
+    this.config = ownText(this.dir, "atelier.ts", typeof project === "string" ? project : projectText(project))
     this.git("init", "-q", "-b", "master")
     this.git("config", "user.name", "Fixture")
     this.git("config", "user.email", "fixture@atelier.invalid")
@@ -131,7 +146,7 @@ export class Fixture {
   write(path: string, text: string): this {
     const full = join(this.dir, path)
     mkdirSync(dirname(full), { recursive: true })
-    writeFileSync(full, text)
+    writeFileSync(full, ownText(this.dir, path, text))
     return this
   }
 

@@ -193,8 +193,7 @@ describe("reading", () => {
   test("a repository whose atelier.ts hangs costs its own answers alone", async () => {
     const good = project()
     const hung = fixture()
-    // Its own text, since a process remembers what a file gave by its content, whichever test loaded it.
-    hung.write("atelier.ts", `for (;;) {} // ${crypto.randomUUID()}\n`).commit("Hang")
+    hung.write("atelier.ts", "for (;;) {}\n").commit("Hang")
     const d = desk([hung.dir, good.dir])
     let ended = false
     const waiting = get(d, `/api/repos/${name(hung)}/missions`).finally(() => (ended = true))

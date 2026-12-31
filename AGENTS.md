@@ -156,7 +156,10 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   `.github/workflows/v-release.yml` builds both for Linux and macOS on a
   pull request that changes `ts/`, publishing only on a `v*` tag.
 - Locally, run the typecheck and the test files that cover your change
-  (`bun test <file>` from `ts/`). The full suites run on Linux in CI on the
+  (`bun test <file>` from `ts/`), each file whole: tests share a process, so
+  one that passes alone with `-t` can fail in its file. A test that writes an
+  `atelier.ts` does it through `Fixture`, `commitOn` or `ownText`
+  (`ts/packages/core/test/fixture.ts`), which make its text its own. The full suites run on Linux in CI on the
   pull request (`.github/workflows/ci.yml`), and that run gates the merge.
   CI's jobs are `ts` (the tool's typecheck, tests, build, `atelier check`
   on the records, and Pi's extension), `controls` (the delivery and CLI

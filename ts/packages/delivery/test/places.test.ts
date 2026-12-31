@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Git, checkoutFiles, indexFiles, loadProject, treeFiles } from "@atelier/core"
 import type { ProjectDefinition } from "../../core/src/define.ts"
-import { projectText } from "../../core/test/fixture.ts"
+import { ownText, projectText } from "../../core/test/fixture.ts"
 import { type Declares, type Forecast, type Selection, catalogIn, forecast, problemLine, readablePolicy, select, selectedIds } from "../src/index.ts"
 
 const dirs: string[] = []
@@ -27,7 +27,7 @@ function sh(repo: string, ...args: string[]): string {
 
 function put(repo: string, path: string, text: string) {
   mkdirSync(dirname(join(repo, path)), { recursive: true })
-  writeFileSync(join(repo, path), text)
+  writeFileSync(join(repo, path), ownText(repo, path, text))
 }
 
 function commit(repo: string, message: string): string {
