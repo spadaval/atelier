@@ -77,10 +77,10 @@ or pushed.
 
 The order of the sitting is one script, `scripts/cutover/policy_sitting.sh`, and
 going back is a mode of it. The file on this branch is the one that was
-rehearsed, unchanged since `17b3bfa6e`, with the released binary and no stand-in for
+rehearsed, unchanged since `ff2b3ab24`, with the released binary and no stand-in for
 any `atelier` command.
 
-**Since the approval,** the script changed twice. The two deferred findings take
+**Since the approval,** the script changed three times. The two deferred findings take
 no `atelier respond`, so they are answered here.
 
 | Point | What was wrong | Now | Commit |
@@ -93,6 +93,13 @@ no `atelier respond`, so they are answered here.
 | lead, 1 | `install` could pass a clone that neither build accepts, when the remote had moved | It fetches, and runs the new build in each real clone before it replaces anything | `17b3bfa6e` |
 | lead, 2 | `back` had grown into a rollback service, and made and pushed commits | It does three things, and prints the rest | `17b3bfa6e` |
 | lead, 3 | A failed build, a moved vault and a base that never had a `config.toml` gave no next step | Each stops with a sentence, and so does any other command that fails | `17b3bfa6e` |
+| lead, last 1 | The printed commands removed a leftover undo worktree with whatever it held | They remove it without `--force`, and say what to do when Git refuses | `ff2b3ab24` |
+| lead, last 2 | A fetch between `install`'s check and `atelier trust` left a refused clone behind a success | `install` asks the installed build again after the trust, and stops | `ff2b3ab24` |
+| lead, last 4 | A failed fetch gave no next step | It says to mend the remote or the network and run the step again | `ff2b3ab24` |
+
+**When that second check fails, `install` also puts the released executables
+back.** The lead did not ask for it. Without it the next command it names would not
+work: `ready` and `merge` refuse to run once the new build is installed.
 
 **How the declared base and forge are read:** the new build compares them with
 Git's itself, but only at the base's tip; `atelier check --at <branch>` accepts a
@@ -249,7 +256,8 @@ results and scenarios.
 
 **Before it:** no agent in the middle of a command in the seven, `lor`'s lead
 told that its merge comes near the end, the notes vault's branch made, and CI
-passed on this item's pull request. `ready` checks the rest: 3 GB of memory
+passed on this item's pull request. **Nobody pushes any of the seven bases during the
+sitting.** `ready` checks the rest: 3 GB of memory
 available, Node 24.11 or later for `buildbook`'s checks, each base equal to its
 remote, no uncommitted changes where a base or a branch is checked out, each
 approved change named in `notes.md`, each branch converted, each new policy read
@@ -336,7 +344,7 @@ the table is taken out, since the released server does not know it.
 | --- | --- | --- |
 | `ready` | 10 to 19 s, with a build | about a minute, with seven fetches |
 | `merge`, each | 1 s; this repository 7 s | its own checks and a second: `buildbook` 3 min, `worldcrafter` 6 min |
-| `install` | 9 s, with a build | under 20 s |
+| `install` | 7 to 16 s, with a build | under 30 s |
 | `server`, `push`, `check` | 7 s together | under a minute |
 
 So `buildbook` is out for about eight minutes, `worldcrafter` for about two, and
@@ -383,6 +391,12 @@ revert. The merge comes before the push because the released push hook cannot re
 a converted base, and refuses even with `ATELIER_SKIP`; the rehearsal found that.
 Where the base has commits of its own, the merge is an ordinary one and they stay
 unpushed. If something staged is in its way, the commands stop there.
+
+**Known limit:** if the local base and the remote each took the TOML files away in a
+commit of their own, the printed merge keeps the local deletion and the older push
+hook then refuses the push. Reset the local base to the remote's tip first (`git
+reset --keep origin/<base>`, noting the commit it leaves), then run `back <name>`
+again and what it prints.
 
 A clone of its own that had already advanced to a conversion, such as `lor`'s
 second one, must fetch and advance its base again after the revert.
@@ -485,6 +499,8 @@ to its remote with the files it had before, and the vault's unsaved note there.
 | A converted base that names `master` when `install` runs | `install` names it, and nothing is installed |
 | `lor`'s remote moves, after `ready`, to a converted commit whose policy names `master` | `install` names it, and no clone, remote or executable has changed |
 | `lor`'s remote moves to an ordinary commit | The same. Then `back lor`, its two printed commands, `ready`, `merge`, `install`, `server`, `push` and `check` all pass, on the same approval |
+| `lor`'s remote moves and a `git fetch` lands after the executables are replaced: to a commit with no `atelier.ts`, and to one that names `master` | `install` names `lor`, puts the released executables back and exits 1. After the first, `back lor`, its commands, `ready`, `merge`, `install`, `server`, `push` and `check` all pass. The second is the known limit, and its way by hand ends with `back lor` exiting 0 |
+| After `push`, a leftover undo worktree with an edited file and a new one; and a clean one | The printed commands stop at Git's refusal, both files are there, and nothing was committed or pushed. A clean one is removed and the undoing goes through |
 | The build fails in `install`, or a remote cannot be fetched | It says so and what to do next, and the released build is still there |
 | The vault's base with neither file, unpushed, and again pushed | Dropped; and printed. The released build accepts it after each, and the unsaved note is there |
 | `daemon-reload` or `restart` fails in `back`, or the server is stopped and does not start | `back` says what the server answers and exits 1, each time it is run; once `systemctl` works, the released server answers |
@@ -494,9 +510,12 @@ to its remote with the files it had before, and the vault's unsaved note there.
 | The vault with another commit checked out | `merge` and `back` work |
 | `[snapshots]` still in the configuration | `back` stops before it changes anything |
 
-All of this was run on the final file. Two faults were rehearsed in round 2 only,
-in code that has not changed: at a failing merge check `merge` stops, and passes
-when run again; and it goes on to the next after a merge that kept its branch.
+On the final file, `ff2b3ab24`, these were run: the straight run, the two rows on a
+fetch after the replacement and a leftover worktree, `back` after `push` with its
+commands, and the failed fetch. The rest was run on `17b3bfa6e`, which it differs
+from only in those three changes. Two faults were rehearsed in round 2 only, in code
+that has not changed: at a failing merge check `merge` stops, and passes when run
+again; and it goes on to the next after a merge that kept its branch.
 
 **After the install,** in round 2's home: an item in review got its verdict and
 merged, and one being built was committed to, submitted, approved and merged,

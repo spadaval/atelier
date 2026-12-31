@@ -137,7 +137,10 @@ file with the same lines. What it does, and why:
   Before `install` replaces anything, it fetches and asks the same of every
   clone itself, since the build takes the remote's tip as the base where the
   local one lacks it. If a remote moved, `back <name>` undoes that repository
-  alone, and `ready`, `merge` and `install` follow again.
+  alone, and `ready`, `merge` and `install` follow again. It asks once more after
+  `atelier trust`, since a fetch may land in between, and puts the older
+  executables back if a clone is refused. Nobody should push any of the bases
+  during the sitting.
 - **It takes each item over first.** Only an item's holder or its mission's lead
   may merge it, and `atelier start <id>` keeps the approval.
 - **It merges with the older `atelier merge`,** which reads the policy from the
@@ -188,6 +191,12 @@ The revert is made by hand because neither build's `atelier merge` can land it:
 the older one cannot read the base, and this one refuses a change that takes
 `atelier.ts` away. The revert is merged into the local base before the push,
 since the older push hook cannot read a converted base, `ATELIER_SKIP` or not.
+
+**Known limit:** if the local base and the remote each took the TOML files away in a
+commit of their own, the printed merge keeps the local deletion and the older push
+hook then refuses the push. Reset the local base to the remote's tip first (`git
+reset --keep origin/<base>`, noting the commit it leaves), then run `back <name>`
+again and what it prints.
 
 Another clone that had already advanced to a conversion must fetch and advance
 its base again after the revert, or the older build still finds no `config.toml`
