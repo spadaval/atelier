@@ -218,9 +218,9 @@ purpose, and no agent, check or merge depends on the Desk.
 ## What it is built from
 
 A Bun service, `atelier-server` (`ts/packages/server`), links the tracker's core
-and serves the Desk's API, whose types it owns in `ts/packages/server/src/api/`. A web
-app at `desk/` is the interface. One service per host carries both, reached
-over the tailnet.
+and serves the Desk's API, whose types it owns in `ts/packages/server/src/api/`. T3
+Code's Atelier frontend is the interface. One service per host listens on
+loopback.
 
 ## Order of building
 
