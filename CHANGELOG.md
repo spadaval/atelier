@@ -31,6 +31,17 @@ app. The executable, the unit (`atelier-server.service`) and the directories
 `state`, `~/.cache/atelier-server/`) have the new name. The port is
 unchanged.
 
+**A project's settings and root merge checks come from `atelier.ts`, no longer
+from `.atelier/config.toml`** (atelier-uckh). A repository without the file is
+refused, and there is no fallback. Run `atelier trust` once in every clone,
+the server's included: until then every command that needs the project, and
+the pre-commit hook, refuse in one line that says so, and CI needs
+`ATELIER_TRUST_EXTENSIONS=1`. The base is now the default branch of `origin`,
+or of the remote the clone's setting `atelier.forge` names, before
+`atelier.base` is read. `guide` and `brief --json` no longer give
+`base.anchored`. [docs/product.md](docs/product.md#configuration) has the
+file's shape and rules.
+
 **The server no longer changes a record or starts a T3 Code thread**
 (atelier-ey7h). `POST /api/action` and `POST /api/sessions`, which only the
 web app sent, are gone: to stop a mission or

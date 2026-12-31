@@ -60,11 +60,11 @@ weeks later: a repository Scorecard measure, or a number counted from
    scratch clone. Where it takes longer than ten minutes, observe the last
    CI run on the base that ran the tests instead. Shows in: where each
    defect was caught; defects found after merge.
-7. **Every merge runs the checks of lines 5 and 6.** `.atelier/config.toml`
+7. **Every merge runs the checks of lines 5 and 6.** The root `atelier.ts`
    lists each as a merge check, or names a CI workflow that runs it, and
    that workflow's last run on the base that ran them passed inside the 9
    minutes `atelier merge` waits. With no forge configured, only the merge
-   checks count. Test: read `config.toml` and the workflow, and `gh run list
+   checks count. Test: read `atelier.ts` and the workflow, and `gh run list
    --workflow <file> --branch <base> --limit 20`. Shows in: where each
    defect was caught; defects found after merge; time in `approved`.
 8. **A verify skill says how to launch the product and prove a feature

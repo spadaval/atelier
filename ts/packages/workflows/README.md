@@ -6,8 +6,8 @@ persisting work items as durable, Git-friendly YAML and Markdown.
 
 This package implements the workflow core and persistence layer decided in
 `atelier-ghx8` (`atelier-dz9w`). Existing Atelier v3 records
-(`.atelier/items/`, `.atelier/missions/`, `.atelier/config.toml`) and ordinary
-v3 CLI commands are unaffected.
+(`.atelier/items/`, `.atelier/missions/`) and ordinary v3 CLI commands are
+unaffected: of `atelier.ts` those read only the policy its default export holds.
 
 ## Public Contract
 

@@ -153,7 +153,7 @@ not the supported runtime.
 
 ### Tested paths (`bun examples/run.ts` — 9 sections, 63 real CLI checks)
 
-- **CLI trust & exit boundaries**: unanchored base (`exit 1`, `unanchored`),
+- **CLI trust & exit boundaries**: no base named (`exit 1`, `unanchored`),
   untrusted clone (`exit 1`, `untrusted`), conflicting `--actor`/`--thread`
   usage error (`exit 2`), `atelier trust` (`exit 0`), read-only `inspect()`
   leaving `.atelier/work/` absent.

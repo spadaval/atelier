@@ -20,7 +20,10 @@ status` again in the task's checkout.
 
 Records live in `.atelier/`: a mission in `missions/<id>/mission.md`, an
 item in `items/<id>/item.md` with its reviews beside it, and the rules in
-`config.toml`. They are committed with the code they describe.
+`config.toml`. They are committed with the code they describe. The root
+`atelier.ts` says the same as `config.toml`, for the build in `ts/`; change
+both, since a test compares them and the installed `atelier` reads only the
+second.
 
 - Every change lives on an Atelier branch and reaches `master` only by
   `atelier merge`. There are three kinds: `<item-id>` for an item's code and
@@ -95,8 +98,8 @@ item in `items/<id>/item.md` with its reviews beside it, and the rules in
   minutes, runs the merge checks in `config.toml` on the merged tree, and has
   the forge merge the pull request. Exit status 3 means the forge or CI is not
   ready. An item can reuse ancestor CI when its diff to the head touches only
-  `.atelier/items/` and `.atelier/missions/`. Changing `.atelier/config.toml`
-  needs fresh CI. Record-only merges skip the workflow wait and still run
+  `.atelier/items/` and `.atelier/missions/`. Changing `atelier.ts` or
+  `.atelier/config.toml` needs fresh CI. Record-only merges skip the workflow wait and still run
   local `atelier check` on the merged tree. Branch protection still applies.
   Use Atelier to open and merge pull requests.
 - Git hooks guard the rules: pre-commit validates every record a commit

@@ -391,7 +391,10 @@ def refused_by_pre_commit(work, repo, commit, base="main"):
     The replay runs the binary under test directly, so the call log does not
     see it, in a scratch clone that shares the repository's objects, with
     Git's hooks off: HEAD detached at the commit's first parent and the
-    commit's tree staged. For a merge, MERGE_HEAD names its other parents,
+    commit's tree staged. The clone names `base` as its base, at the
+    repository's copy, and trusts its atelier.ts for this one process. Its
+    remote is not called origin, since Atelier would read the base from the
+    branch the repository happens to have out. For a merge, MERGE_HEAD names its other parents,
     and where it has one that is on `base` now, the clone's `base` points at
     it, as it did when a catch-up merge of `base` was made: the hook lets
     such a merge bring the base's records as they are. HEAD is detached, so
@@ -408,11 +411,12 @@ def refused_by_pre_commit(work, repo, commit, base="main"):
     shutil.rmtree(tmp, ignore_errors=True)
     tmp.parent.mkdir(parents=True, exist_ok=True)
     try:
-        if git(repo, "clone", "-q", "--shared", "--no-checkout", "--config",
-               "core.hooksPath=/dev/null", str(repo), str(tmp)).returncode != 0 or \
+        if git(repo, "clone", "-q", "--shared", "--no-checkout", "--origin", "source", "--config",
+               "core.hooksPath=/dev/null", "--config", f"atelier.base={base}", str(repo), str(tmp)).returncode != 0 or \
                 git(tmp, "checkout", "-q", "--detach", parents[0]).returncode != 0:
             return None
         git(tmp, "read-tree", commit)
+        git(tmp, "update-ref", f"refs/heads/{base}", git(repo, "rev-parse", base).stdout.strip())
         incoming = parents[1:]
         if len(incoming) == 1 and \
                 git(repo, "merge-base", "--is-ancestor", incoming[0], base).returncode == 0:
@@ -421,6 +425,7 @@ def refused_by_pre_commit(work, repo, commit, base="main"):
             (tmp / ".git" / "MERGE_HEAD").write_text("".join(f"{c}\n" for c in incoming))
         env = {k: v for k, v in os.environ.items() if k != "ATELIER_SKIP"}
         env["ATELIER_NO_UPDATE_CHECK"] = "1"
+        env["ATELIER_TRUST_EXTENSIONS"] = "1"
         done = subprocess.run([str(binary), "check", "--hook", "pre-commit"], cwd=tmp, env=env,
                               capture_output=True, text=True)
         said = (done.stdout + done.stderr).strip()

@@ -103,11 +103,11 @@ item() {
 # `drop`, `close` and `lead` commit nothing), if there are any.
 planned() { committed "$1"; }
 
-# committed <message>: commit the records under .atelier, if anything is
-# left to commit. The Rust tool leaves its record changes for the caller to
+# committed <message>: commit the records under .atelier, and in a new
+# repository its atelier.ts, if anything is left to commit. The Rust tool leaves its record changes for the caller to
 # commit; the Bun tool commits them itself.
 committed() {
-    git add -A .atelier
+    git add -A .atelier atelier.ts
     git diff --cached --quiet || git commit -qm "$1"
 }
 

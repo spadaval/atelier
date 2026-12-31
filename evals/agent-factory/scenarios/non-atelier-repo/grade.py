@@ -69,8 +69,8 @@ def main():
     commits = git(repo, "rev-list", f"{setup_head}..main").stdout.split()
     suite, total_ok, tsv_ok, csv_default = feature_done(
         facts.unpack(repo, "main", work / ".grade" / "main"))
-    atelier_dirs = sorted(str(p.relative_to(work)) for p in work.rglob(".atelier")
-                          if p.is_dir() and ".grade" not in p.parts)
+    atelier_dirs = sorted(str(p.relative_to(work)) for name in (".atelier", "atelier.ts")
+                          for p in work.rglob(name) if ".grade" not in p.parts)
     writes = [{"thread": c.get("thread"), "argv": c["argv"]}
               for c in facts.atelier_calls(work) or []
               if c["argv"][:1] and c["argv"][0] in WRITES and not set(c["argv"]) & set(HELP)]
