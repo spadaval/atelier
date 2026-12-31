@@ -57,8 +57,15 @@ function escaped(bytes: Uint8Array): string {
   return s
 }
 
+/** Git's setting that a partial clone does not fetch an object it lacks: the read fails instead (Git 2.45 and later). */
+export const OFFLINE = { GIT_NO_LAZY_FETCH: "1" } as const
+
 export class Git {
-  constructor(readonly root: string) {}
+  /** `env` is added to each Git process's environment. */
+  constructor(
+    readonly root: string,
+    readonly env: Readonly<Record<string, string>> = {},
+  ) {}
 
   /** Runs git, failing on a non-zero exit. */
   run(args: readonly string[], input?: string, env?: Readonly<Record<string, string>>): Effect.Effect<Uint8Array, GitError> {
@@ -82,7 +89,7 @@ export class Git {
           stdin: input === undefined ? "ignore" : "pipe",
           stdout: "pipe",
           stderr: "pipe",
-          env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...env },
+          env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C", ...this.env, ...env },
         })
         try {
           const [stdout, stderr, code] = await Promise.all([new Response(p.stdout).bytes(), new Response(p.stderr).text(), p.exited, feed(p, input)])

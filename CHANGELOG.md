@@ -72,6 +72,12 @@ address in `replace`, now stops every command, and cannot be merged.
 `workflows` in the default export alone: write `defineProject({ slug, base,
 workflows })` where a file has `export const workflows`.
 
+**`atelier snapshot` prints one repository's state as a small JSON document**
+(atelier-vkxn), so that a reader on another machine can see what waits on a
+person, where each mission stands and what is next. It holds no record text
+but titles, and paths on a host, tailnet names and thread addresses are taken
+out of those. [ts/README.md](ts/README.md#the-snapshot) has the schema.
+
 **The server no longer changes a record or starts a T3 Code thread**
 (atelier-ey7h). `POST /api/action` and `POST /api/sessions`, which only the
 web app sent, are gone: to stop a mission or

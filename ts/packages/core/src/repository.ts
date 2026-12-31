@@ -5,7 +5,7 @@
 import { Effect } from "effect"
 import { type ItemDir, type MissionDir, type ReviewFile } from "./findings.ts"
 import { type Base, ConfigError } from "./base.ts"
-import { Git, GitError } from "./git.ts"
+import { Git, GitError, OFFLINE } from "./git.ts"
 import { type Project, loadProject, projectAtBase } from "./project.ts"
 import {
   type Config,
@@ -263,14 +263,17 @@ export interface OpenOptions {
   readonly at?: string
   /** Where trust for one process is read from (`TRUST_ENV`); this process's environment when absent. */
   readonly env?: Env | undefined
+  /** Never reach the network: in a partial clone, fail where Git would fetch an object (`OFFLINE`). */
+  readonly offline?: boolean
 }
 
 /** Opens the repository at `dir` and reads every record that counts. */
 export function openRepository(dir: string, options: OpenOptions = {}): Effect.Effect<RepositoryView, GitError | ConfigError> {
   return Effect.gen(function* () {
-    const probe = new Git(dir)
+    const extra = options.offline ? OFFLINE : {}
+    const probe = new Git(dir, extra)
     const root = (yield* probe.text(["rev-parse", "--show-toplevel"])).trim()
-    const git = new Git(root)
+    const git = new Git(root, extra)
     const env = options.env ?? process.env
     if (options.at !== undefined) {
       const commit = yield* git.commit(options.at)
