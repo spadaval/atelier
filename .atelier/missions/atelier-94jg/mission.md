@@ -142,3 +142,4 @@ finished missions.
 - 1-lb60.1: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
 - 1-lb60.2: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
 - 1-lb60.3: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
+- 1-89i5.1: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
