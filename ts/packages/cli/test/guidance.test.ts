@@ -164,7 +164,7 @@ test("the default guidance writes `Ready for review`, and names `Done when` only
 })
 
 test("`status` says that a directory is not tracked in three cases, and says something else of a broken project", async () => {
-  const UNTRACKED = /not a git repository|has no commit|has no \.atelier\/config\.toml/
+  const UNTRACKED = /not a git repository|has no commit|not an Atelier repository/
   const dir = mkdtempSync(join(tmpdir(), "atelier-untracked-"))
   const git = (...args: string[]) => {
     const p = Bun.spawnSync(["git", "-C", dir, "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], { stderr: "pipe" })
@@ -181,9 +181,12 @@ test("`status` says that a directory is not tracked in three cases, and says som
     expect(await status()).toMatch(UNTRACKED)
     git("commit", "-q", "--allow-empty", "-m", "Begin")
     expect(await status()).toMatch(UNTRACKED)
-    await Bun.write(join(dir, ".atelier/config.toml"), 'schema_version = "x"\n')
+    await Bun.write(join(dir, "atelier.ts"), 'throw new Error("broken")\n')
     git("add", "-A")
-    git("commit", "-q", "-m", "Break the configuration")
+    git("commit", "-q", "-m", "Break the project")
+    expect(await status()).not.toMatch(UNTRACKED)
+    git("config", "atelier.base", "master")
+    git("config", "atelier.trust", "true")
     expect(await status()).not.toMatch(UNTRACKED)
   } finally {
     rmSync(dir, { recursive: true, force: true })

@@ -14,9 +14,10 @@
     "skipLibCheck": true,
     "noEmit": true,
     "paths": {
-      "@atelier/workflows": ["./packages/workflows/src/index.ts"]
+      "@atelier/workflows": ["./packages/workflows/src/index.ts"],
+      "atelier": ["./packages/core/src/define.ts"]
     }
   },
-  "include": ["packages/*/src", "packages/*/test", "scripts", "trials", "examples"],
+  "include": ["../atelier.ts", "packages/*/src", "packages/*/test", "scripts", "trials", "examples"],
   "exclude": ["trials/**/examples"]
 }

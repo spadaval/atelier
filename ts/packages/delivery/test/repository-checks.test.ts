@@ -1,4 +1,4 @@
-// This repository's own root merge checks (.atelier/config.toml), run as a
+// This repository's own root merge checks (atelier.ts), run as a
 // merge runs them: on a detached checkout of a commit, with no node_modules.
 // The commit is a scratch repository holding this checkout's ts/, as Git lists it, uncommitted edits included,
 // so the test judges the tree under test. Each Bun check must pass on it and fail on the defect it exists to
@@ -10,10 +10,10 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Git } from "@atelier/core"
-import { type MergeCheck, parseMergeChecks, runChecks, selectChecks } from "../src/checks.ts"
+import { type MergeCheck, policyOf, runChecks, selectChecks } from "../src/checks.ts"
+import { registerSdk } from "../../workflows/src/sdk.ts"
 
 const ROOT = join(import.meta.dir, "../../../..")
-const CONFIG = readFileSync(join(ROOT, ".atelier/config.toml"), "utf8")
 
 const LOCKFILE = "cd ts && test -f bun.lock && bun install --frozen-lockfile"
 const TYPECHECK = "cd ts && bun install --frozen-lockfile && bun run typecheck"
@@ -31,8 +31,8 @@ function sh(cwd: string, args: string[]): string {
 
 const g = (cwd: string, ...args: string[]) => sh(cwd, ["git", "-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args])
 
-/** What the checks read: ts/ alone. Nothing it builds or typechecks comes from outside it. */
-const READ = ["ts"]
+/** What the checks read: ts/, and the atelier.ts its typecheck covers. */
+const READ = ["ts", "atelier.ts"]
 
 /** A repository whose one commit holds this checkout's READ, as Git lists it, with `change` applied. */
 function copyOfTs(change: (dir: string) => void = () => {}): { git: Git; commit: string } {
@@ -56,7 +56,10 @@ function edit(dir: string, path: string, f: (text: string) => string) {
   writeFileSync(join(dir, path), f(readFileSync(join(dir, path), "utf8")))
 }
 
-const checks = parseMergeChecks(CONFIG)
+await registerSdk(false)
+const { default: project } = await import("../../../../atelier.ts")
+const policy = policyOf({ checks: project.checks ?? [], components: false, files: ["atelier.ts"] })
+const { checks } = policy
 const bun = checks.filter((c) => c.run.startsWith("cd ts && "))
 
 async function outcomes(change?: (dir: string) => void): Promise<Record<string, boolean>> {
@@ -69,9 +72,8 @@ describe("this repository's root merge checks", () => {
   test("are the two Bun checks and no Cargo check, each run on every item's merge", () => {
     expect(checks.map((c: MergeCheck) => c.run)).toEqual([LOCKFILE, TYPECHECK])
     expect(checks.filter((c) => /\bcargo\b/.test(c.run))).toEqual([])
-    // The installed atelier 0.10.0 reads only `run`: no name, cwd or paths.
     for (const c of checks) expect({ id: c.id, cwd: c.cwd, paths: c.paths }).toEqual({ id: c.run, cwd: "", paths: [] })
-    const desk = selectChecks(checks, [{ path: "desk/src/App.tsx", utf8: true }])
+    const desk = selectChecks(policy, [{ path: "desk/src/App.tsx", utf8: true }])
     expect(desk.selected.map((c) => c.run)).toEqual(checks.map((c) => c.run))
     expect(desk.skipped).toEqual([])
   })

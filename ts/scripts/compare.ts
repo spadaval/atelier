@@ -21,7 +21,7 @@ const { values, positionals } = parseArgs({
 
 let failed = false
 for (const source of positionals) {
-  const { dir, base, refs } = mirror(source)
+  const { dir, base, refs } = await mirror(source)
   try {
     const report = { repository: basename(source), base, refs, ...(await parity(dir, values.baseline)) }
     console.log(JSON.stringify(report, null, 2))

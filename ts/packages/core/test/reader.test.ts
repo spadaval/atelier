@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { Work, openRepository, identity, checklist, parseConfig, parseItem, parseReview, unfencedLines } from "../src/index.ts"
+import { Work, openRepository, identity, checklist, parseItem, parseReview, unfencedLines } from "../src/index.ts"
 import { Fixture, itemText, missionText } from "./fixture.ts"
 
 const fixtures: Fixture[] = []
@@ -53,27 +53,7 @@ describe("records", () => {
     expect(() => parseItem("x", text("shipped"))).toThrow()
   })
 
-  test("a schema version is the integer 3, as the Rust tool reads it, in the configuration and in front matter", () => {
-    const config = (version: string) => `${version}slug = "t"\nbase_branch = "main"\n`
-    expect(parseConfig("c", config("schema_version = 3\n")).baseBranch).toBe("main")
-    expect(parseConfig("c", config("schema_version = 3 # the format\n")).baseBranch).toBe("main")
-    for (const v of ["3.0", "3e0", "4", '"3"']) expect(() => parseConfig("c", config(`schema_version = ${v}\n`))).toThrow()
-    // A quoted key is the same key.
-    for (const k of ['"schema_version"', "'schema_version'"]) {
-      expect(parseConfig("c", config(`${k} = 3\n`)).baseBranch).toBe("main")
-      for (const v of ["3.0", "3e0"]) expect(() => parseConfig("c", config(`${k} = ${v}\n`))).toThrow("schema version")
-    }
-    // Text inside a multi-line string is no key.
-    expect(parseConfig("c", config(`schema_version = 3\nbranch_prefix = """\nschema_version = 3.0\n"""\n`)).baseBranch).toBe("main")
-    expect(() => parseConfig("c", config(`branch_prefix = '''\nx\n'''\n"schema_version" = 3.0\n`))).toThrow("schema version")
-    // An escaped key is the same key, and quotes in a comment open no string.
-    expect(() => parseConfig("c", config(`"\\u0073chema_version" = 3.0\n`))).toThrow("schema version")
-    expect(() => parseConfig("c", config(`# a """ in a comment\nschema_version = 3.0\n`))).toThrow("schema version")
-    expect(parseConfig("c", config(`# a """ in a comment\nschema_version = 3 # and ''' here\n`)).baseBranch).toBe("main")
-    // An escaped quote does not end a string.
-    expect(() => parseConfig("c", config(`branch_prefix = "a\\"b"\nschema_version = 3.0\n`))).toThrow("schema version")
-    // The Rust tool has no default for it.
-    expect(() => parseConfig("c", config(""))).toThrow()
+  test("a schema version is the integer 3, in front matter", () => {
     const item = (version: string) =>
       `---\nschema: atelier.item\nschema_version: ${version}\nid: t-a\ntitle: A\nstatus: open\nmission: null\nlabels: []\npriority: low\nblocked_by: []\nimplementers: []\ncreated_at: 2026-01-01T00:00:00Z\n---\nbody`
     expect(parseItem("x", item("3")).id).toBe("t-a")

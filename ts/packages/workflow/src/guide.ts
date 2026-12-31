@@ -69,19 +69,15 @@ function problems(policy: Policy): string[] {
 
 /**
  * Every document the workflow and the project supply; with no project
- * (`policy` null), the workflow's alone. `untrusted` says why the policy may
- * add guidance and not take any away, or is null for a base named from
- * outside the branches. Throws a `PolicyError` for a `replace` that is wrong.
+ * (`policy` null), the workflow's alone. Throws a `PolicyError` for a
+ * `replace` that is wrong.
  */
-export function catalog(policy: Policy | null, workflow: WorkflowName, untrusted: string | null): Catalog {
+export function catalog(policy: Policy | null, workflow: WorkflowName): Catalog {
   const wrong = policy ? problems(policy) : []
   if (wrong.length) throw new PolicyError(`${POLICY_FILE}: \`replace\`: ${wrong.join("; ")}`)
   const bundled = documents(workflow)
   const has = new Set(bundled.map((d) => address(d.kind, d.name)))
-  const skipped = (policy?.replace ?? []).flatMap((a): Skipped[] => {
-    const reason = untrusted ?? (has.has(a) ? null : `the selected ${workflow} workflow has no ${a}`)
-    return reason ? [{ address: a, file: projectFile(a), reason }] : []
-  })
+  const skipped = (policy?.replace ?? []).flatMap((a): Skipped[] => (has.has(a) ? [] : [{ address: a, file: projectFile(a), reason: `the selected ${workflow} workflow has no ${a}` }]))
   const left = new Set(skipped.map((s) => s.address))
   const replaced = new Set(policy?.replace.filter((a) => !left.has(a)))
 

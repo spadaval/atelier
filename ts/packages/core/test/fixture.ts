@@ -4,6 +4,7 @@
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import type { ForgeSpec, ProjectDefinition } from "../src/define.ts"
 
 const TIME = "2026-12-01T00:00:00Z"
 
@@ -87,23 +88,32 @@ created_at: ${TIME}
 ${s.body ?? "## Summary\n\nLooked.\n"}`
 }
 
+/** An `atelier.ts` for the project `t` on `master`, with what `over` changes. */
+export const projectText = (over: Partial<ProjectDefinition> = {}): string => `import { defineProject } from "atelier"\n\nexport default defineProject(${JSON.stringify({ slug: "t", base: "master", ...over }, null, 2)})\n`
+
+export const FORGE: ForgeSpec = { provider: "github", remote: "origin", ciWorkflow: "ci.yml" }
+
+/** A repository whose clone names its base and trusts its `atelier.ts`, as one `atelier trust` was run in does. */
 export class Fixture {
   readonly dir: string
-  constructor(readonly config = 'schema_version = 3\nslug = "t"\nbase_branch = "master"\n') {
+  /** The `atelier.ts` its first commit holds. */
+  readonly config: string
+  constructor(project: Partial<ProjectDefinition> | string = {}) {
+    this.config = typeof project === "string" ? project : projectText(project)
     this.dir = mkdtempSync(join(tmpdir(), "atelier-fixture-"))
     this.git("init", "-q", "-b", "master")
     this.git("config", "user.name", "Fixture")
     this.git("config", "user.email", "fixture@atelier.invalid")
     this.git("config", "commit.gpgsign", "false")
-    this.write(".atelier/config.toml", config)
+    this.git("config", "atelier.base", "master")
+    this.git("config", "atelier.trust", "true")
+    this.write("atelier.ts", this.config)
     this.commit("Set up Atelier")
   }
 
   /** A fixture whose forge remote `origin` is a bare repository beside it. */
   static withOrigin(): Fixture {
-    const f = new Fixture(
-      'schema_version = 3\nslug = "t"\nbase_branch = "master"\n\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n',
-    )
+    const f = new Fixture({ forge: FORGE })
     const bare = f.dir + "-origin.git"
     Bun.spawnSync(["git", "init", "-q", "--bare", bare])
     f.git("remote", "add", "origin", bare)

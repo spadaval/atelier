@@ -68,7 +68,10 @@ jobs:
         working-directory: ts
       - run: bun run build
         working-directory: ts
+      # Reading the project runs its atelier.ts, which this checkout has not trusted.
       - run: ts/dist/atelier check --repo . --at HEAD
+        env:
+          ATELIER_TRUST_EXTENSIONS: "1"
       # Pi's extension reads `status --json`, which this job builds and tests.
       # Its tests run on Node against a stand-in for Pi and need tmux.
       - uses: actions/setup-node@v6

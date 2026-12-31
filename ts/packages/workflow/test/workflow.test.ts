@@ -7,7 +7,7 @@ import { Effect } from "effect"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Fixture } from "../../core/test/fixture.ts"
+import { FORGE, Fixture, projectText } from "../../core/test/fixture.ts"
 import { run } from "../../cli/src/main.ts"
 
 const fixtures: Fixture[] = []
@@ -46,10 +46,11 @@ interface Repo {
  * `t-a1` in review on its branch: the change touches `src/cli.ts`, and the
  * round-1 review's summary is `summary`.
  */
-function repo(opts: { policy?: string | null; ext?: string; summary?: string; env?: Record<string, string>; anchor?: "clone" | "forge" | "none" } = {}): Repo {
+function repo(opts: { policy?: string | null; ext?: string; summary?: string; env?: Record<string, string>; anchor?: "clone" | "forge" | "none"; trust?: boolean } = {}): Repo {
   const f = opts.anchor === "forge" ? Fixture.withOrigin() : new Fixture()
   // What names the base from outside the branches: the clone's config here, the forge's default branch with "forge".
-  if ((opts.anchor ?? "clone") === "clone") f.git("config", "--local", "atelier.base", "master")
+  if ((opts.anchor ?? "clone") !== "clone") f.git("config", "--local", "--unset", "atelier.base")
+  if (opts.trust === false) f.git("config", "--local", "--unset", "atelier.trust")
   fixtures.push(f)
   const dir = mkdtempSync(join(tmpdir(), "atelier-marker-"))
   temp.push(dir)
@@ -77,34 +78,24 @@ function repo(opts: { policy?: string | null; ext?: string; summary?: string; en
 }
 
 describe("an untrusted clone runs no project code", () => {
-  test("no command imports the extension, guide says so, and validation is refused rather than passed", async () => {
-    const r = repo()
-    for (const args of [["status"], ["show", "t-a1"], ["list"], ["check"], ["guide"], ["guide", "role/reviewer"], ["brief", "t-a1"]]) {
+  test("every command that reads the project refuses in one line, and guide prints the bundled guidance alone", async () => {
+    const r = repo({ trust: false })
+    for (const args of [["status"], ["show", "t-a1"], ["list"], ["check"], ["brief", "t-a1"], ["validate", "t-a1", "--verdict", "approve"]]) {
       const out = await r.sh(REV, ...args)
-      expect(out.code).toBe(0)
-      expect(existsSync(r.marker)).toBe(false)
+      expect(out.code).not.toBe(0)
+      expect(out.out).toMatch(/^this clone has not trusted atelier\.ts, .*`atelier trust`$/)
     }
-    const listed = await r.sh(REV, "guide")
-    expect(listed.out).toContain("The project extension .atelier/extension.ts")
-    expect(listed.out).toContain("is not loaded: this clone has not trusted it")
-    expect(listed.out).toContain("atelier trust")
-    const brief = await r.sh(REV, "brief", "t-a1")
-    expect(brief.out).not.toContain("Project: run the printed command")
-    expect(brief.out).toContain("is not loaded")
-
-    const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")
-    expect(v.code).toBe(1)
-    const j = JSON.parse(v.out)
-    expect(j.passed).toBe(false)
-    expect(j.refused).toBe("untrusted")
-    expect(j.problems[0].message).toContain("atelier trust")
+    const guide = await r.sh(REV, "guide")
+    expect(guide.code).toBe(0)
+    expect(guide.out).toContain("Bundled guidance alone: the project's own was not read, since this clone has not trusted atelier.ts")
     expect(existsSync(r.marker)).toBe(false)
   })
 
   test("trusting the clone makes brief and validate run the extension", async () => {
-    const r = repo()
+    const r = repo({ trust: false })
     expect((await r.sh(REV, "trust")).code).toBe(0)
-    expect(r.f.git("config", "--local", "--get", "atelier.trust")).toBe("t")
+    expect(existsSync(r.marker)).toBe(false)
+    expect(r.f.git("config", "--local", "--get", "atelier.trust")).toBe("true")
     expect(r.f.git("status", "--porcelain")).toBe("")
 
     const brief = await r.sh(REV, "brief", "t-a1")
@@ -119,24 +110,17 @@ describe("an untrusted clone runs no project code", () => {
     expect((await r.sh(REV, "validate", "t-a1", "--verdict", "changes")).code).toBe(0)
 
     expect((await r.sh(REV, "trust", "--revoke")).code).toBe(0)
-    expect((await r.sh(REV, "validate", "t-a1", "--verdict", "changes", "--json")).out).toContain('"refused": "untrusted"')
+    expect((await r.sh(REV, "validate", "t-a1", "--verdict", "changes")).out).toContain("atelier trust")
   })
 
   test("a review that meets the rule passes, and the environment opts in only with 1", async () => {
-    const ok = repo({ summary: "Transcript: `atelier status` printed the next command.", env: { ATELIER_TRUST_EXTENSIONS: "1" } })
+    const ok = repo({ trust: false, summary: "Transcript: `atelier status` printed the next command.", env: { ATELIER_TRUST_EXTENSIONS: "1" } })
     const v = await ok.sh(REV, "validate", "t-a1", "--verdict", "approve")
     expect(v.out).toContain("validation passed (project extension .atelier/extension.ts at")
     expect(v.code).toBe(0)
-    const other = repo({ env: { ATELIER_TRUST_EXTENSIONS: "yes" } })
-    expect((await other.sh(REV, "validate", "t-a1", "--verdict", "changes")).code).toBe(1)
+    const other = repo({ trust: false, env: { ATELIER_TRUST_EXTENSIONS: "yes" } })
+    expect((await other.sh(REV, "validate", "t-a1", "--verdict", "changes")).code).not.toBe(0)
     expect(existsSync(other.marker)).toBe(false)
-  })
-
-  test("trust names this repository: another slug in the clone's config trusts nothing", async () => {
-    const r = repo()
-    r.f.git("config", "--local", "atelier.trust", "someone-else")
-    expect((await r.sh(REV, "validate", "t-a1", "--verdict", "changes", "--json")).out).toContain('"refused": "untrusted"')
-    expect(existsSync(r.marker)).toBe(false)
   })
 })
 
@@ -185,7 +169,7 @@ describe("the base is named from outside the branches", () => {
   /** The item's branch names itself as the base and drops the policy, with the checkout on it. */
   const pretend = (r: Repo) => {
     r.f.git("checkout", "-q", "t-a1")
-    r.f.write(".atelier/config.toml", 'schema_version = 3\nslug = "t"\nbase_branch = "t-a1"\n' + (r.f.git("show", "master:.atelier/config.toml").includes("[forge]") ? '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n' : ""))
+    r.f.write("atelier.ts", projectText({ base: "t-a1", ...(r.f.git("remote") ? { forge: FORGE } : {}) }))
     r.f.remove(".atelier/workflow.toml")
     r.f.commit("Name this branch the base")
   }
@@ -212,7 +196,7 @@ describe("the base is named from outside the branches", () => {
     const policy = await Effect.runPromise(readPolicy(git, r.f.git("rev-parse", "t-a1")))
     expect(policy.extension).toBeNull()
     const task = { kind: "validate" as const, id: "t-a1", verdict: "approve" as const, reviewer: REV, round: 1, review: "", paths: ["src/cli.ts"] }
-    const v = await Effect.runPromise(validate(git, s.view.config, policy, { ATELIER_TRUST_EXTENSIONS: "1" }, task))
+    const v = await Effect.runPromise(validate(git, policy, { ATELIER_TRUST_EXTENSIONS: "1" }, task))
     expect(v.passed).toBe(false)
     expect(v.refused).toBe("base")
   })
@@ -226,23 +210,24 @@ describe("the base is named from outside the branches", () => {
     const git = new Git(s.view.root)
     const task = await Effect.runPromise(validateTask(s, "t-a1", "approve"))
     const env = { ATELIER_TRUST_EXTENSIONS: "1" }
-    const atBranch = await Effect.runPromise(validate(git, s.view.config, await Effect.runPromise(readPolicy(git, tip)), env, task))
+    const atBranch = await Effect.runPromise(validate(git, await Effect.runPromise(readPolicy(git, tip)), env, task))
     expect(atBranch.refused).toBe("base")
     expect(atBranch.problems[0]!.message).toContain("which is not the tip of master")
-    const atBase = await Effect.runPromise(validate(git, s.view.config, await Effect.runPromise(readPolicy(git, s.view.baseTip)), env, task))
+    const atBase = await Effect.runPromise(validate(git, await Effect.runPromise(readPolicy(git, s.view.baseTip)), env, task))
     expect(atBase.problems[0]!.message).toContain("A CLI approval needs a transcript")
   })
 
-  test("with nothing naming the base, validate is refused and no extension loads; trust records the base", async () => {
+  test("with nothing naming the base, no command reads the project; trust records the base", async () => {
     const r = repo({ anchor: "none", env: { ATELIER_TRUST_EXTENSIONS: "1" } })
-    const v = await r.sh(REV, "validate", "t-a1", "--verdict", "changes", "--json")
-    expect(v.code).toBe(1)
-    expect(JSON.parse(v.out).refused).toBe("base")
-    const b = await r.sh(REV, "brief", "t-a1")
-    expect(b.code).toBe(0)
-    expect(b.out).toContain("is not loaded: nothing outside the branches names this clone's base")
+    for (const args of [["validate", "t-a1", "--verdict", "changes"], ["brief", "t-a1"], ["status"]]) {
+      const out = await r.sh(REV, ...args)
+      expect(out.code).not.toBe(0)
+      expect(out.out).toContain("nothing outside the branches names this clone's base")
+    }
     expect(existsSync(r.marker)).toBe(false)
-    expect((await r.sh(REV, "trust")).code).toBe(0)
+    const trust = await r.sh(REV, "trust")
+    expect(trust.code).toBe(0)
+    expect(trust.out).toContain("Recorded master, the branch checked out here, as this clone's base")
     expect(r.f.git("config", "--local", "--get", "atelier.base")).toBe("master")
     expect((await r.sh(REV, "validate", "t-a1", "--verdict", "changes")).code).toBe(0)
     expect(existsSync(r.marker)).toBe(true)
@@ -313,7 +298,6 @@ describe("broken policy and extensions are refused with what is wrong", () => {
 describe("round 1 review of atelier-svrd", () => {
   const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
   const RULE = 'extension = ".atelier/extension.ts"\n'
-  const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
 
   /** A clone whose forge base gained the transcript rule after its local base, and the policy read before the fetch. */
   function advanced() {
@@ -321,7 +305,7 @@ describe("round 1 review of atelier-svrd", () => {
     const bare = r.f.dir + "-origin.git"
     Bun.spawnSync(["git", "init", "-q", "--bare", bare])
     r.f.git("remote", "add", "origin", bare)
-    r.f.write(".atelier/config.toml", r.f.git("show", "master:.atelier/config.toml") + FORGE)
+    r.f.write("atelier.ts", projectText({ forge: FORGE }))
     const local = r.f.commit("Adopt the forge")
     r.f.write(".atelier/workflow.toml", RULE)
     r.f.commit("Require transcripts")
@@ -340,7 +324,7 @@ describe("round 1 review of atelier-svrd", () => {
     const stale = await Effect.runPromise(readPolicy(git, r.f.git("rev-parse", "master")))
     expect(stale.extension).toBeNull()
     const task = { kind: "validate" as const, id: "t-a1", verdict: "approve" as const, reviewer: REV, round: 1, review: "", paths: ["src/cli.ts"] }
-    const v = await Effect.runPromise(validate(git, s.view.config, stale, TRUST, task))
+    const v = await Effect.runPromise(validate(git, stale, TRUST, task))
     expect(v.passed).toBe(false)
     expect(v.refused).toBe("base")
     // From the base and from the item's older branch, whose config names no forge, the fetched rule applies.
@@ -436,9 +420,8 @@ describe("round 1 review of atelier-svrd", () => {
   })
 
   test("8: bare validate finds the item on a prefixed branch", async () => {
-    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    const f = new Fixture({ branchPrefix: "x/" })
     fixtures.push(f)
-    f.git("config", "--local", "atelier.base", "master")
     f.write(".atelier/workflow.toml", RULE)
     f.write(".atelier/extension.ts", extension(join(f.dir, ".git", "marker")))
     f.item("t-a1")
@@ -459,7 +442,6 @@ describe("round 1 review of atelier-svrd", () => {
 
 describe("round 2 review of atelier-svrd", () => {
   const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
-  const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
   const BODY = (s: string) => `## Goal\n\nChange the CLI.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\n${s}\n`
 
   /** A bare forge `origin` beside the fixture, with `origin/HEAD` naming master. */
@@ -473,7 +455,7 @@ describe("round 2 review of atelier-svrd", () => {
     r.f.git("remote", "set-head", "origin", "master")
   }
   const adoptForge = (r: Repo) => {
-    r.f.write(".atelier/config.toml", r.f.git("show", "master:.atelier/config.toml") + FORGE)
+    r.f.write("atelier.ts", projectText({ forge: FORGE }))
     return r.f.commit("Adopt the forge")
   }
 
@@ -488,7 +470,7 @@ describe("round 2 review of atelier-svrd", () => {
     r.f.git("reset", "-q", "--hard", before)
     fetch(r)
     // Local master names no forge; only the fetched copy does.
-    expect(r.f.git("show", "master:.atelier/config.toml")).not.toContain("[forge]")
+    expect(r.f.git("show", "master:atelier.ts")).not.toContain("forge")
     const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")
     expect(v.code).toBe(1)
     expect(v.out).not.toContain('"passed": true')
@@ -508,7 +490,7 @@ describe("round 2 review of atelier-svrd", () => {
     fetch(r)
     r.f.git("checkout", "-q", "t-a1")
     expect((await r.sh(REV, "validate", "t-a1", "--verdict", "approve")).code).toBe(1)
-    const blob = r.f.git("rev-parse", "master:.atelier/config.toml")
+    const blob = r.f.git("rev-parse", "master:atelier.ts")
     rmSync(join(r.f.dir, ".git/objects", blob.slice(0, 2), blob.slice(2)))
     // The session itself is refused: core cannot read the base's configuration.
     const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")
@@ -545,40 +527,21 @@ describe("round 2 review of atelier-svrd", () => {
     expect(fromItem.out).not.toContain('"passed": true')
   })
 
-  test("11: trust neither replaces the clone's base nor picks one when the lookup fails", async () => {
-    const r = repo({ anchor: "none" })
+  test("11: trust runs nothing, so it works on a base whose atelier.ts does not load, and never replaces the clone's base", async () => {
+    const r = repo({ anchor: "none", trust: false })
     r.f.git("config", "--local", "atelier.base", "release")
     r.f.git("branch", "release", "master")
     r.f.git("checkout", "-q", "release")
-    r.f.write(".atelier/config.toml", "not toml = = \n")
-    r.f.git("add", "-A")
-    r.f.git("commit", "-q", "--no-verify", "-m", "Break the release config")
+    r.f.write("atelier.ts", "export default {\n").commit("Break the release's atelier.ts")
     r.f.git("checkout", "-q", "master")
-    const t = await r.sh(REV, "trust")
-    expect(t.code).not.toBe(0)
+    expect((await r.sh(REV, "trust")).code).toBe(0)
     expect(r.f.git("config", "--local", "--get", "atelier.base")).toBe("release")
-    expect(Bun.spawnSync(["git", "config", "--local", "--get", "atelier.trust"], { cwd: r.f.dir }).exitCode).toBe(1)
-
-    const two = repo({ anchor: "none" })
-    for (const [name, head] of [["one", "master"], ["two", "t-a1"]] as const) {
-      const bare = `${two.f.dir}-${name}.git`
-      temp.push(bare)
-      Bun.spawnSync(["git", "init", "-q", "--bare", bare])
-      two.f.git("remote", "add", name, bare)
-      two.f.git("push", "-q", name, "master", "t-a1")
-      two.f.git("fetch", "-q", name)
-      two.f.git("remote", "set-head", name, head)
-    }
-    const t2 = await two.sh(REV, "trust")
-    expect(t2.code).not.toBe(0)
-    expect(t2.out).toContain("name different default branches")
-    expect(Bun.spawnSync(["git", "config", "--local", "--get", "atelier.base"], { cwd: two.f.dir }).exitCode).toBe(1)
+    expect((await r.sh(REV, "status")).out).toContain(`atelier.ts at ${r.f.git("rev-parse", "release").slice(0, 12)} does not load: syntax error`)
   })
 })
 
 describe("round 3 review of atelier-svrd", () => {
   const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
-  const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
   const RULE = 'extension = ".atelier/extension.ts"\n'
   const lose = (r: Repo, sha: string) => rmSync(join(r.f.dir, ".git/objects", sha.slice(0, 2), sha.slice(2)))
 
@@ -588,7 +551,7 @@ describe("round 3 review of atelier-svrd", () => {
     const path = r.f.dir + "-origin.git"
     Bun.spawnSync(["git", "init", "-q", "--bare", path])
     const local = r.f.git("rev-parse", "master")
-    r.f.write(".atelier/config.toml", r.f.git("show", "master:.atelier/config.toml") + FORGE)
+    r.f.write("atelier.ts", projectText({ forge: FORGE }))
     r.f.write(".atelier/workflow.toml", RULE)
     const tip = r.f.commit("Adopt the forge and the rule")
     Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: r.f.dir })
@@ -625,7 +588,7 @@ describe("round 3 review of atelier-svrd", () => {
     // The item changes the slug; the forge's copy is ahead of the local one only by src/cli.ts.
     r.f.git("checkout", "-q", "t-a1")
     r.f.git("rm", "-q", "src/cli.ts")
-    r.f.write(".atelier/config.toml", r.f.git("show", "master:.atelier/config.toml").replace('slug = "t"', 'slug = "new"'))
+    r.f.write("atelier.ts", projectText({ slug: "new", forge: FORGE }))
     const behind = r.f.commit("Change the slug, drop the change")
     r.f.write("src/cli.ts", "export {}\n")
     r.f.commit("Make the change again")
@@ -646,12 +609,12 @@ describe("round 3 review of atelier-svrd", () => {
     r.f.git("config", "--local", "atelier.base", "release")
     r.f.git("branch", "release", "master")
     r.f.git("checkout", "-q", "release")
-    r.f.write(".atelier/config.toml", "not toml = = \n")
+    r.f.write("atelier.ts", "export default {\n")
     r.f.git("add", "-A")
-    r.f.git("commit", "-q", "--no-verify", "-m", "Break the release config")
+    r.f.git("commit", "-q", "--no-verify", "-m", "Break the release's atelier.ts")
     // The item names itself the base, selects latest and adds a standard of its own.
     r.f.git("checkout", "-q", "t-a1")
-    r.f.write(".atelier/config.toml", 'schema_version = 3\nslug = "t"\nbase_branch = "t-a1"\n')
+    r.f.write("atelier.ts", projectText({ base: "t-a1" }))
     r.f.write(".atelier/workflow.toml", 'workflow = "latest"\n')
     r.f.write(".atelier/guidance/standards/example.md", "Branch's own standard.\n")
     r.f.commit("Guide myself")
@@ -662,21 +625,20 @@ describe("round 3 review of atelier-svrd", () => {
     }
   })
 
-  test("7: first-time trust refuses a base whose own configuration does not parse, and writes nothing", async () => {
-    const r = repo({ anchor: "none" })
-    r.f.git("checkout", "-q", "master")
-    r.f.write(".atelier/config.toml", "not = [valid\n")
-    r.f.commit("Break the base's configuration")
+  test("7: first-time trust with a branch out that holds no atelier.ts writes nothing", async () => {
+    const r = repo({ anchor: "none", trust: false })
     r.f.git("checkout", "-q", "t-a1")
-    expect((await r.sh(REV, "trust")).code).not.toBe(0)
+    r.f.remove("atelier.ts").commit("Lose it")
+    expect((await r.sh(REV, "trust")).out).toContain("holds no atelier.ts")
+    r.f.git("checkout", "-q", "--detach", "master")
+    expect((await r.sh(REV, "trust")).out).toContain("has no branch out")
     for (const key of ["atelier.base", "atelier.trust"]) expect(Bun.spawnSync(["git", "config", "--local", "--get", key], { cwd: r.f.dir }).exitCode).toBe(1)
   })
 
-  test("6: when only the checkout names the base, guide says its guidance is not trusted policy", async () => {
-    const r = repo({ anchor: "none" })
-    const g = await r.sh(REV, "guide")
+  test("6: when nothing names the base, guide prints the bundled guidance alone and says why", async () => {
+    const g = await repo({ anchor: "none" }).sh(REV, "guide")
     expect(g.code).toBe(0)
-    expect(g.out).toContain("Only this checkout named the base master, so its guidance is not trusted policy")
+    expect(g.out).toContain("the project's own was not read, since nothing outside the branches names this clone's base")
   })
 })
 
@@ -728,20 +690,6 @@ describe("precedence and provenance", () => {
     expect(all.ignored).toEqual([".atelier/guidance/notes.txt"])
     expect((await r.sh(REV, "guide", "role/nobody")).code).toBe(2)
   })
-
-  test("the Rust tracker reads a repository with a policy, guidance and an extension", async () => {
-    const baseline = process.env.ATELIER_BASELINE
-    if (!baseline) return
-    const r = repo()
-    r.f.write(".atelier/guidance/roles/reviewer.md", "x\n")
-    r.f.commit("Guidance")
-    const p = Bun.spawnSync([baseline, "check"], { cwd: r.f.dir, stdout: "pipe", stderr: "pipe" })
-    const said = p.stderr.toString() + p.stdout.toString()
-    expect(said).not.toContain("workflow.toml")
-    expect(said).not.toContain("guidance")
-    expect(said).not.toContain("extension.ts")
-    expect(p.exitCode).toBe(0)
-  })
 })
 
 describe("the distributed build", () => {
@@ -749,15 +697,15 @@ describe("the distributed build", () => {
     const out = mkdtempSync(join(tmpdir(), "atelier-build-"))
     temp.push(out)
     const exe = join(out, "atelier")
-    const build = Bun.spawnSync(["bun", "build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig", join(import.meta.dir, "../../cli/src/main.ts"), "--outfile", exe], { stdout: "pipe", stderr: "pipe" })
+    const build = Bun.spawnSync(["bun", "build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig", join(import.meta.dir, "../../cli/src/entry.ts"), "--outfile", exe], { stdout: "pipe", stderr: "pipe" })
     expect(build.exitCode).toBe(0)
-    const r = repo()
+    const r = repo({ trust: false })
     const sh = (...args: string[]) => {
       const p = Bun.spawnSync([exe, ...args], { cwd: out, stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH ?? "", HOME: out, T3CODE_THREAD_ID: REV } })
       return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() }
     }
     expect(sh("guide", "role/lead", "--repo", r.f.dir).out).toContain("ts/packages/workflow/guidance/default/roles/lead.md")
-    expect(sh("validate", "t-a1", "--verdict", "approve", "--repo", r.f.dir).code).toBe(1)
+    expect(sh("validate", "t-a1", "--verdict", "approve", "--repo", r.f.dir).out).toContain("`atelier trust`")
     expect(existsSync(r.marker)).toBe(false)
     expect(sh("trust", "--repo", r.f.dir).code).toBe(0)
     const v = sh("validate", "t-a1", "--verdict", "approve", "--repo", r.f.dir)

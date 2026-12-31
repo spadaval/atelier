@@ -84,11 +84,6 @@ beforeAll(() => {
 
   writeRel(
     repoDir,
-    ".atelier/config.toml",
-    'schema_version = 3\nslug = "demo"\nbase_branch = "master"\n',
-  )
-  writeRel(
-    repoDir,
     "lib/shared/format.ts",
     `export const EDITION = "accepted-v1"\nexport const badge = (label: string) => \`\${EDITION}:\${label.trim()}\`\n`,
   )
@@ -115,6 +110,7 @@ export const literalSdkText = () => <tag>from "effect" and from "@atelier/workfl
     repoDir,
     "atelier.ts",
     `import { writeFileSync } from "node:fs"
+import { defineProject } from "atelier"
 import { Schema, SchemaTransformation } from "effect"
 import { defineModel, type ProjectStore } from "@atelier/workflows"
 import { edition, makeBadge } from "./lib/rules"
@@ -162,6 +158,7 @@ export const ticket = ticketModel.workflow({
 })
 
 export const workflows = { ticket }
+export default defineProject({ slug: "demo", base: "master" })
 export const currentEdition = () => edition()
 export const hasFullEffect = () => typeof SchemaTransformation === "object" && SchemaTransformation !== null
 export { renderTag, literalSdkText }
@@ -195,11 +192,14 @@ describe("standalone atelier eval outside source tree", () => {
     expect(JSON.parse(untrusted.out).kind).toBe("untrusted")
     expect(existsSync(markerFile)).toBe(false)
 
-    // 2. Trust the clone, then prove v3 commands still do NOT run atelier.ts
+    // 2. Trust the clone, which runs nothing, then prove the commands that track work run the base's atelier.ts
     expect(sh(["atelier", "trust"]).code).toBe(0)
-    expect(sh(["atelier", "status"]).code).toBe(0)
-    expect(sh(["atelier", "check"]).code).toBe(0)
     expect(existsSync(markerFile)).toBe(false)
+    for (const command of ["status", "check"]) {
+      expect(sh(["atelier", command]).code).toBe(0)
+      expect(readFileSync(markerFile, "utf8")).toBe("loaded:accepted-v1")
+      rmSync(markerFile)
+    }
 
     // 3. Read-only eval runs trusted accepted base and resolves `@atelier/workflows`, full `effect`, TSX, and transitive imports
     const ro = sh([

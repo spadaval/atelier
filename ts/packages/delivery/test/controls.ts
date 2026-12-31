@@ -51,14 +51,13 @@ const guards: readonly Guard[] = [
   { name: "a branch checked out meanwhile", file: "src/prune.ts", guarded: ".some((w) => w.branch === branch) || reservedBranches(e.common).has(branch)) kept = \"checked out\"", removed: ".some(() => false)) kept = \"checked out\"", tests: [PRUNE] },
   { name: "a branch moved meanwhile", file: "src/prune.ts", guarded: "`refs/heads/${branch}`, tip])", removed: "`refs/heads/${branch}`])", tests: [PRUNE] },
   // The forge's merge (atelier-00p7) ends with the same cleanup, after its catch-up, first and when run again.
-  { name: "the cleanup after the forge's merge", file: "src/merge.ts", guarded: "return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir))] } satisfies Merged", removed: "return m", tests: [FORGE], filter: "atelier-65c9" },
-  { name: "the cleanup when the forge already merged", file: "src/merge.ts", guarded: "      const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]\n      return {", removed: "      const done = yield* cleanup(g, branch, head, baseRef)\n      return {", tests: [FORGE], filter: "atelier-65c9" },
+  { name: "the cleanup after the forge's merge", file: "src/merge.ts", guarded: "return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir, options.env))] } satisfies Merged", removed: "return m", tests: [FORGE], filter: "atelier-65c9" },
+  { name: "the cleanup when the forge already merged", file: "src/merge.ts", guarded: "      const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir, options.env))]\n      return {", removed: "      const done = yield* cleanup(g, branch, head, baseRef)\n      return {", tests: [FORGE], filter: "atelier-65c9" },
   // A local base the catch-up left behind (atelier-00p7) holds nothing new yet.
   { name: "a branch the local base lacks", file: "src/prune.ts", guarded: "r.merged && (yield* held(r.tip))", removed: "r.merged", tests: [FORGE], filter: "atelier-65c9" },
   { name: "a detached checkout the local base lacks", file: "src/prune.ts", guarded: " || !(yield* e.held(w.head))) return", removed: ") return", tests: [FORGE], filter: "atelier-65c9" },
-  { name: "the cleanup after a merge", file: "src/merge.ts", guarded: "    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]\n    return {", removed: "    const done = yield* cleanup(g, branch, head, baseRef)\n    return {", tests: [INTERRUPTED] },
+  { name: "the cleanup after a merge", file: "src/merge.ts", guarded: "    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir, options.env))]\n    return {", removed: "    const done = yield* cleanup(g, branch, head, baseRef)\n    return {", tests: [INTERRUPTED] },
   // The lock and the base.
-  { name: "an anchored base for --apply", file: "src/prune.ts", guarded: "if (apply && !e.view.base?.anchored)", removed: "if (false)", tests: [PRUNE] },
   { name: "the merge lock for --apply", file: "src/prune.ts", guarded: "return withLock(new Git(dir), inventory(dir, options, true), options.lockWait)", removed: "return inventory(dir, options, true)", tests: [PRUNE] },
   // What a checkout holds.
   { name: "ignored local files", file: "src/worktrees.ts", guarded: "if (!disposable(file)) unsaved.push", removed: "if (false) unsaved.push", tests: [PRUNE] },

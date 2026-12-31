@@ -8,7 +8,7 @@ import { closeSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileS
 import { dirname, join } from "node:path"
 import { Git, GitHubForge } from "@atelier/core"
 import { OWNERSHIP_FILE, PUBLISH_LOCK, type Published, type PublishOptions, finalRead, merge, publish, tryLock } from "../src/index.ts"
-import { Fixture } from "../../core/test/fixture.ts"
+import { FORGE, Fixture } from "../../core/test/fixture.ts"
 import { FakeGitHub } from "./fake-forge.ts"
 
 const fixtures: Fixture[] = []
@@ -18,12 +18,10 @@ afterEach(() => {
 
 const LEAD = "lead-thread"
 const OTHER = "other-thread"
-const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
 
 function forged() {
-  const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${FORGE}`)
+  const f = new Fixture({ forge: FORGE })
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   f.mission("t-m", { lead: LEAD })
   f.item("t-a", { mission: "t-m" })
   f.commit("Agree t-m")
@@ -40,7 +38,6 @@ function forged() {
 function local() {
   const f = new Fixture()
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   f.mission("t-m", { lead: LEAD })
   f.item("t-a", { mission: "t-m" })
   f.commit("Agree t-m")

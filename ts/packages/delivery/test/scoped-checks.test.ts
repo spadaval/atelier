@@ -10,7 +10,8 @@ import { mkdirSync, symlinkSync } from "node:fs"
 import { join } from "node:path"
 import { claim, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { type Merged, merge } from "../src/index.ts"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, projectText } from "../../core/test/fixture.ts"
+import type { ProjectDefinition } from "../../core/src/define.ts"
 import { commitOn, detached, ok, withBody, writeFile } from "../../core/test/harness.ts"
 
 const fixtures: Fixture[] = []
@@ -27,6 +28,9 @@ const body = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## 
 const descriptor = (name: string, more = "") => `schema_version = 3\nname = "${name}"\n${more}`
 const check = (name: string, run: string, more = "") => `\n[[merge_check]]\nname = "${name}"\nrun = ${JSON.stringify(run)}\n${more}`
 
+const policy = (over: Partial<ProjectDefinition> = {}): Partial<ProjectDefinition> => ({ components: true, checks: [ROOT], ...over })
+const ROOT = { name: "root", run: "true" }
+
 /**
  * A base with `components` set as given, the root check `root`, and three
  * components: `api` (a setup that leaves a marker its check reads), `ui`
@@ -34,9 +38,8 @@ const check = (name: string, run: string, more = "") => `\n[[merge_check]]\nname
  * docs/**.md, and fails).
  */
 function fixture(opts: { components?: boolean; base?: (f: Fixture) => void } = {}) {
-  const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${opts.components === false ? "" : "components = true\n"}${check("root", "true")}`)
+  const f = new Fixture(policy({ components: opts.components !== false }))
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   f.mission("t-m", { lead: LEAD })
   f.write("api/atelier-component.toml", descriptor("api", 'setup = ["touch .setup-ran"]\n') + check("tests", "test -f .setup-ran"))
   f.write("api/main.rs", "fn main() {}\n")
@@ -129,7 +132,7 @@ describe("which checks a merge runs", () => {
 
   test("a change to the configuration runs every check, and one to a descriptor every check of its component", async () => {
     const f = fixture()
-    await approved(f, "t-a", { ".atelier/config.toml": f.config + "\n" })
+    await approved(f, "t-a", { "atelier.ts": f.config + "\n" })
     const all = await refused(f, IMPL, "t-a")
     // docs:prose fails, so it ran though no docs file changed.
     expect(all.message).toContain("merge check `docs:prose`")
@@ -152,7 +155,7 @@ describe("which checks a merge runs", () => {
   })
 
   test("with nothing selected no check runs and no checkout is made", async () => {
-    const f = fixture({ base: (f) => f.write(".atelier/config.toml", f.config.replace('run = "true"\n', 'run = "true"\npaths = ["src/**"]\n')) })
+    const f = fixture({ base: (f) => f.write("atelier.ts", projectText(policy({ checks: [{ ...ROOT, paths: ["src/**"] }] }))) })
     await approved(f, "t-a", { "README.md": "hello\n" })
     const m = await landed(f, IMPL, "t-a")
     expect(m.checks).toEqual([])
@@ -241,7 +244,7 @@ describe("the base's descriptors judge the merge", () => {
 
   test("a branch that turns components off in its configuration is still judged by the base's components", async () => {
     const f = fixture({ base: (f) => f.write("ui/atelier-component.toml", descriptor("ui") + check("tests", "false")) })
-    await approved(f, "t-a", { ".atelier/config.toml": f.config.replace("components = true\n", "") })
+    await approved(f, "t-a", { "atelier.ts": projectText(policy({ components: false })) })
     const r = await refused(f, IMPL, "t-a")
     expect(r.message).toContain("merge check `ui:tests` (false) failed")
   })
@@ -261,7 +264,7 @@ describe("the base's descriptors judge the merge", () => {
     expect(r.message).toContain("`tests` names another check too")
     // web's failing check was selected by nothing, and no check ran.
     expect(r.message).not.toContain("failed on the merged tree")
-    const f2 = fixture({ base: (f) => f.write(".atelier/config.toml", f.config + '\n[[merge_check]]\nrun = "api:setup"\n') })
+    const f2 = fixture({ base: (f) => f.write("atelier.ts", projectText(policy({ checks: [ROOT, { run: "api:setup" }] }))) })
     await approved(f2, "t-a", { "api/lib.rs": "x\n" })
     const c = await refused(f2, IMPL, "t-a")
     expect(c.message).toContain("`api:setup` is also a component check's or setup's identity")
@@ -293,7 +296,7 @@ describe("failures by name", () => {
 
   test("a reason naming a check whose identity ends with another's never passes that other one", async () => {
     // The root check `echo ui:tests` passes; ui:tests fails, as ui/ui.txt is missing.
-    const f = fixture({ base: (f) => f.write(".atelier/config.toml", f.config + '\n[[merge_check]]\nrun = "echo ui:tests"\n') })
+    const f = fixture({ base: (f) => f.write("atelier.ts", projectText(policy({ checks: [ROOT, { run: "echo ui:tests" }] }))) })
     await approved(f, "t-a", { "ui/readme.md": "ui\n" })
     expect((await refused(f, LEAD, "t-a", "echo ui:tests: flaky")).reasons).toContain("refused:not a rule:lead")
     await landed(f, LEAD, "t-a", "ui:tests: ui.txt lands in t-b")

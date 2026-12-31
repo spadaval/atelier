@@ -56,11 +56,6 @@ test("a staged record that does not read is refused, whatever the reason given",
       expect(r.out).toContain(".atelier/items/t-b/item.md")
     }
     reset()
-    // A configuration that does not read is refused too.
-    f.write(".atelier/config.toml", 'schema_version = 3.0\nslug = "t"\nbase_branch = "master"\n')
-    f.git("add", "-A")
-    expect((await hook()).out).toContain("schema version 3.0 is not 3")
-    reset()
   } finally {
     f.git("switch", "-q", "master")
   }

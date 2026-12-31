@@ -134,7 +134,6 @@ class Harness {
 
   initRepo(
     repoDir: string,
-    slug: string,
     options: { readonly anchor?: boolean; readonly trust?: boolean } = {},
   ): void {
     mkdirSync(repoDir, { recursive: true })
@@ -142,11 +141,6 @@ class Harness {
     this.git(repoDir, "config", "user.name", "Atelier Examples")
     this.git(repoDir, "config", "user.email", "examples@atelier.invalid")
     this.git(repoDir, "config", "commit.gpgsign", "false")
-    writeRel(
-      repoDir,
-      ".atelier/config.toml",
-      `schema_version = 3\nslug = ${JSON.stringify(slug)}\nbase_branch = "master"\n`,
-    )
     if (options.anchor !== false) {
       this.git(repoDir, "config", "--local", "atelier.base", "master")
     }
@@ -162,7 +156,7 @@ class Harness {
     } = {},
   ): string {
     const repoDir = join(workRoot, options.dirName ?? project)
-    this.initRepo(repoDir, project, { anchor: options.anchor })
+    this.initRepo(repoDir, { anchor: options.anchor })
 
     if (project === "atelier" || project === "kiln") {
       mkdirSync(join(repoDir, "shared"), { recursive: true })
@@ -1864,7 +1858,9 @@ function runV3CompatSection(harness: Harness, workRoot: string): SectionResult {
   const steps: StepRecord[] = []
   const repoDir = join(workRoot, "unconverted-v3")
   try {
-    harness.initRepo(repoDir, "legacy", { anchor: true })
+    harness.initRepo(repoDir, { anchor: true })
+    writeRel(repoDir, "atelier.ts", `import { defineProject } from "atelier"\n\nexport default defineProject({ slug: "legacy", base: "master" })\n`)
+    harness.git(repoDir, "config", "--local", "atelier.trust", "true")
     writeRel(
       repoDir,
       ".atelier/items/legacy-a1b2/item.md",
@@ -1887,7 +1883,7 @@ created_at: 2026-12-14T12:00:00Z
 
 ## Goal
 
-Verify ordinary v3 commands keep working without converting or adding atelier.ts.
+Verify ordinary v3 commands keep working without converting to workflow items.
 
 ## Ready for review
 
@@ -1950,13 +1946,13 @@ Unconverted v3 repository compatibility check.
       steps,
       harness,
       repoDir,
-      "`atelier eval` on unconverted v3 repo exits 1 (missing_project) and leaves repo untouched",
+      "`atelier eval` on unconverted v3 repo exits 1 (no workflows) and leaves repo untouched",
       ["eval", "store.list()", "--json"],
       1,
       (_r, json) => {
-        assertCondition(json?.kind === "missing_project", `expected missing_project, got ${json?.kind}`)
+        assertCondition(json?.kind === "load_error", `expected load_error, got ${json?.kind}`)
         assertCondition(!existsSync(join(repoDir, ".atelier/work")), ".atelier/work must remain absent")
-        return "eval refused with missing_project; v3 repository untouched"
+        return "eval refused, since atelier.ts exports no workflows; v3 repository untouched"
       },
     )
 

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, relative } from "node:path"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, projectText } from "../../core/test/fixture.ts"
 
 // Each test runs the executable many times.
 setDefaultTimeout(60_000)
@@ -178,11 +178,13 @@ describe("without a project", () => {
     for (const d of [scratch(), plain()]) {
       const marker = join(tools, "marker")
       const mark = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")\n`
-      write(join(d, "atelier.ts"), mark)
       write(join(d, "extension.ts"), mark)
       write(join(d, "preload.ts"), mark)
       write(join(d, "bunfig.toml"), 'preload = ["./preload.ts"]\n')
       for (const args of [["guide"], ["guide", "role/implementer"], ["guide", "--json"]]) ok(d, args, undefined, { ATELIER_TRUST_EXTENSIONS: "1" })
+      // One not committed says there is a project, and is not what the base holds.
+      write(join(d, "atelier.ts"), mark)
+      expect(cli(d, ["guide"], undefined, { ATELIER_TRUST_EXTENSIONS: "1" }).code).toBe(1)
       expect(existsSync(marker)).toBe(false)
     }
   })
@@ -192,7 +194,7 @@ describe("without a project", () => {
     const repo = plain()
     const unborn = scratch()
     git(unborn, "init", "-q")
-    for (const [d, message] of [[empty, "not a git repository"], [repo, "has no .atelier/config.toml: this is not an Atelier repository"], [unborn, "this checkout has no commit"]] as const) {
+    for (const [d, message] of [[empty, "not a git repository"], [repo, "has no atelier.ts: this is not an Atelier repository"], [unborn, "holds no atelier.ts"]] as const) {
       const before = state(d)
       for (const args of [["status"], ["list"], ["show", "t-a"], ["check"], ["gate", "t-a"], ["log"], ["brief", "t-a"], ["validate", "t-a"], ["trust"], ["plan", "X"], ["new", "X"], ["start", "t-a"], ["submit", "t-a"], ["merge", "t-a"]]) {
         const r = cli(d, args, "impl")
@@ -315,11 +317,11 @@ describe("the five roles and their procedures", () => {
   })
 })
 
-/** A project whose clone names its base, with the bundled `workflow` its policy selects. */
-function project(workflow: "default" | "latest" = "default", anchored = true) {
+/** A project whose clone names its base and trusts it, or does neither, with the bundled `workflow` its policy selects. */
+function project(workflow: "default" | "latest" = "default", trusted = true) {
   const f = new Fixture()
   fixtures.push(f)
-  if (anchored) f.git("config", "--local", "atelier.base", "master")
+  if (!trusted) for (const key of ["atelier.base", "atelier.trust"]) f.git("config", "--local", "--unset", key)
   f.write(".atelier/workflow.toml", `workflow = "${workflow}"\n`).commit("Select the workflow")
   return f
 }
@@ -328,8 +330,8 @@ describe("with a project", () => {
   /** On a branch that deleted everything the project keeps, in the commit and so in the checkout. */
   const deleted = (f: Fixture) => {
     f.git("checkout", "-q", "-b", "drop-atelier")
-    f.remove(".atelier").commit("Remove Atelier")
-    expect(existsSync(join(f.dir, ".atelier"))).toBe(false)
+    f.remove(".atelier").remove("atelier.ts").commit("Remove Atelier")
+    for (const p of [".atelier", "atelier.ts"]) expect(existsSync(join(f.dir, p))).toBe(false)
     return f
   }
 
@@ -341,13 +343,12 @@ describe("with a project", () => {
     f.write(".atelier/guidance/roles/implementer.md", "Run `make e2e` before you call it done.\n")
     f.write(".atelier/guidance/standards/errors.md", "Every error names its fix.\n")
     const tip = f.commit("Policy")
-    f.git("config", "--local", "atelier.trust", "t")
     const reads = () => [["guide"], ["guide", "--json"], ["guide", "role/implementer"], ["guide", "role/implementer", "--json"], ["guide", "standard/errors"]].map((a) => ok(f.dir, a))
     const before = reads()
     deleted(f)
     expect(reads()).toEqual(before)
     const j = JSON.parse(before[3]!)
-    expect([j.workflow, j.base, j.extension.state]).toEqual(["latest", { branch: "master", tip, anchored: true }, "trusted"])
+    expect([j.workflow, j.base, j.extension.state]).toEqual(["latest", { branch: "master", tip }, "trusted"])
     expect(j.guide.parts.map((p: { source: string }) => p.source)).toEqual(["bundled latest workflow", `this project, .atelier/guidance/roles/implementer.md at ${tip.slice(0, 12)}`])
     expect(existsSync(marker)).toBe(false)
   })
@@ -360,16 +361,30 @@ describe("with a project", () => {
 
   test("a project's files inside a project, as a test fixture has, leave the outer one's guidance as it is", () => {
     const f = project("latest")
-    f.write("fixture/.atelier/config.toml", "slug = \n")
+    f.write("fixture/atelier.ts", "throw new Error()\n")
     expect(ok(join(f.dir, "fixture"), ["guide"])).toBe(ok(f.dir, ["guide"]))
   })
 
-  test("a base only the checkout names keeps its warning", () => {
+  test("a clone that has not trusted it gets the bundled guidance, with a line saying why, and runs nothing of it", () => {
     const f = project("latest", false)
-    const j = JSON.parse(ok(f.dir, ["guide", "role/implementer", "--json"]))
-    expect([j.workflow, j.base.branch, j.base.anchored]).toEqual(["latest", "master", false])
-    expect(j.base.reason).toContain("nothing outside the branches names this clone's base")
-    expect(ok(f.dir, ["guide"])).toContain("so its guidance is not trusted policy")
+    const marker = join(tools, "untrusted-marker")
+    f.write("atelier.ts", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")\n${f.config}`)
+    f.write(".atelier/guidance/roles/implementer.md", "Run `make e2e` before you call it done.\n").commit("Policy")
+    for (const why of ["nothing outside the branches names this clone's base", "this clone has not trusted atelier.ts"]) {
+      const role = ok(f.dir, ["guide", "role/implementer"])
+      expect(role).toEndWith(`<!-- ${ok(f.dir, ["guide"]).split("\n")[0]} -->\n`)
+      expect(role).toContain(`Bundled guidance alone: the project's own was not read, since ${why}`)
+      expect(role).toContain("`atelier trust`")
+      expect(role).not.toContain("make e2e")
+      const j = JSON.parse(ok(f.dir, ["guide", "role/implementer", "--json"]))
+      expect([j.workflow, j.base]).toEqual(["default", null])
+      f.git("config", "--local", "atelier.base", "master")
+    }
+    expect(existsSync(marker)).toBe(false)
+    ok(f.dir, ["trust"])
+    expect(existsSync(marker)).toBe(false)
+    expect(ok(f.dir, ["guide", "role/implementer"])).toContain("make e2e")
+    expect(existsSync(marker)).toBe(true)
   })
 
   /** Removes the object `rev` names from the clone. */
@@ -388,21 +403,21 @@ describe("with a project", () => {
 
   // Where Git's own words are printed, what is asserted is the thing they name: the words change between versions.
   const broken: readonly [string, () => string, string][] = [
-    ["a branch that deletes the configuration, with nothing naming the base", () => deleted(project("default", false)).dir, "master has .atelier/config.toml"],
+    ["a branch that deletes the configuration, with nothing naming the base", () => deleted(project("default", false)).dir, "master has .atelier/workflow.toml"],
     ["the same with the base only on a remote-tracking branch", () => {
       const f = deleted(project("default", false))
       f.git("update-ref", "refs/remotes/fork/main", "master")
       f.git("branch", "-q", "-D", "master")
       return f.dir
-    }, "fork/main has .atelier/config.toml"],
-    ["an orphan branch with no commit yet", () => { const f = project("default", false); f.git("checkout", "-q", "--orphan", "new"); f.git("rm", "-rqf", "."); return f.dir }, "this checkout has no commit"],
-    ["a malformed configuration on the base", () => { const f = project(); f.write(".atelier/config.toml", "slug = \n").commit("Break it"); return f.dir }, ".atelier/config.toml"],
+    }, "fork/main has .atelier/workflow.toml"],
+    ["an orphan branch with no commit yet", () => { const f = project("default", false); f.git("checkout", "-q", "--orphan", "new"); f.git("rm", "-rqf", "."); return f.dir }, "HEAD holds no atelier.ts"],
+    ["a malformed project on the base", () => { const f = project(); f.write("atelier.ts", projectText({ slug: "" })).commit("Break it"); return f.dir }, "does not load: its default export is not a project"],
     ["a malformed policy on the base", () => { const f = project(); f.write(".atelier/workflow.toml", "workflow = \n").commit("Break it"); return f.dir }, ".atelier/workflow.toml does not parse"],
     ["an unknown workflow in the policy", () => { const f = project(); f.write(".atelier/workflow.toml", 'workflow = "newest"\n').commit("Break it"); return f.dir }, 'it is "default" or "latest"'],
-    ["a policy and no configuration", () => { const f = project("default", false); f.remove(".atelier/config.toml").commit("Lose it"); return f.dir }, "has no .atelier/config.toml"],
-    ["a configuration not yet committed", () => { const d = plain(); write(join(d, ".atelier/config.toml"), "slug = \n"); return d }, `.atelier/config.toml exists`],
-    ["a named base that does not exist", () => { const d = plain(); git(d, "config", "atelier.base", "gone"); return d }, "the base branch gone (named by the clone config) does not exist in this clone"],
-    ["a named base with no configuration", () => { const d = plain(); git(d, "config", "atelier.base", "main"); return d }, "this clone's Git config sets atelier.base"],
+    ["a policy and no project", () => { const f = project("default", false); f.remove("atelier.ts").commit("Lose it"); return f.dir }, "HEAD holds no atelier.ts"],
+    ["a project not yet committed", () => { const d = plain(); write(join(d, "atelier.ts"), projectText()); return d }, "/atelier.ts exists"],
+    ["a named base that does not exist", () => { const d = plain(); git(d, "symbolic-ref", "-d", "refs/remotes/origin/HEAD"); git(d, "config", "atelier.base", "gone"); return d }, "the base branch gone (named by this clone's atelier.base) does not exist in this clone"],
+    ["a named base with no project", () => { const d = plain(); git(d, "config", "atelier.base", "main"); return d }, "this clone's Git config sets atelier.base"],
     ["a remote's default branch that is gone", () => { const d = plain(); git(d, "update-ref", "-d", "refs/remotes/origin/main"); return d }, "git remote set-head origin --auto"],
     ["a base commit Git cannot read", () => { const f = project(); lose(f, "master"); return f.dir }, "cannot read as a commit"],
     ["a branch's commit Git cannot read, with no other trace", () => {
@@ -413,16 +428,16 @@ describe("with a project", () => {
       rmSync(join(d, ".git/objects", lost.slice(0, 2), lost.slice(2)))
       return d
     }, "other cannot be read"],
-    ["a configuration Git cannot read", () => { const f = project(); lose(f, "master:.atelier/config.toml"); return f.dir }, "cannot be read"],
-    ["an .atelier directory Git cannot read, with nothing in the checkout", () => { const f = project("default", false); lose(f, "HEAD:.atelier"); f.remove(".atelier"); return f.dir }, "HEAD cannot be read"],
+    ["a project Git cannot read", () => { const f = project(); lose(f, "master:atelier.ts"); return f.dir }, "cannot be read"],
+    ["an .atelier directory Git cannot read, with nothing in the checkout", () => { const f = project("default", false); lose(f, "HEAD:.atelier"); f.remove(".atelier").remove("atelier.ts"); return f.dir }, "HEAD cannot be read"],
     ["a branch file Git cannot read", () => { const d = plain(); writeFileSync(join(d, ".git/refs/heads/other"), "garbage\n"); return d }, "refs/heads/other"],
     ["a damaged .git directory", () => { const f = project(); rmSync(join(f.dir, ".git/HEAD")); f.remove(".atelier"); return f.dir }, "Git cannot read it as a repository"],
     ["a damaged .git directory inside a plain repository", () => nested((d) => mkdirSync(join(d, ".git"))), "proj/.git exists, but Git passed over it"],
-    ["a project with a damaged .git directory inside a plain repository", () => nested((d) => { mkdirSync(join(d, ".git")); write(join(d, ".atelier/config.toml"), 'slug = "t"\n') }), "proj/.git exists, but Git passed over it"],
-    ["a project's files inside a plain repository", () => nested((d) => write(join(d, ".atelier/config.toml"), 'slug = "t"\n')), "proj/.atelier/config.toml exists"],
+    ["a project with a damaged .git directory inside a plain repository", () => nested((d) => { mkdirSync(join(d, ".git")); write(join(d, "atelier.ts"), projectText()) }), "proj/.git exists, but Git passed over it"],
+    ["a project's files inside a plain repository", () => nested((d) => write(join(d, "atelier.ts"), projectText())), "proj/atelier.ts exists"],
     ["a damaged Git config", () => { const d = plain(); writeFileSync(join(d, ".git/config"), "[core\n"); return d }, ".git/config"],
     ["a .git file that leads nowhere", () => { const d = scratch(); writeFileSync(join(d, ".git"), "gitdir: /nowhere/x\n"); return d }, "/.git"],
-    ["a project's files outside Git", () => { const d = scratch(); write(join(d, ".atelier/config.toml"), 'slug = "t"\n'); mkdirSync(join(d, "sub")); return join(d, "sub") }, "/.atelier/config.toml exists"],
+    ["a project's files outside Git", () => { const d = scratch(); write(join(d, "atelier.ts"), projectText()); mkdirSync(join(d, "sub")); return join(d, "sub") }, "/atelier.ts exists"],
   ]
   test.each(broken)("%s is an error, never the bundled guidance", (_name, make, message) => {
     const dir = make()
@@ -455,7 +470,7 @@ const guidance = (f: Fixture, files: Record<string, string>) => {
 const declare = (f: Fixture, workflow: string, replace: readonly string[], more = "") => f.write(".atelier/workflow.toml", `workflow = "${workflow}"\nreplace = ${JSON.stringify(replace)}\n${more}`)
 
 interface Listed { address: string; replaces?: { source: string; file: string }; sources: { source: string; file: string }[] }
-const list = (dir: string, ...flags: string[]) => JSON.parse(ok(dir, ["guide", "--json", ...flags])) as { guides: Listed[]; skipped?: { address: string; file: string; reason: string }[]; base: { anchored: boolean } }
+const list = (dir: string, ...flags: string[]) => JSON.parse(ok(dir, ["guide", "--json", ...flags])) as { guides: Listed[]; skipped?: { address: string; file: string; reason: string }[] }
 const files = (g: Listed) => g.sources.map((x) => x.file)
 
 /** What a thread holding nothing, an implementer and a reviewer are told to read: the addresses after `atelier guide `, from the commands' own words. */
@@ -488,7 +503,7 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     expect(JSON.parse(ok(f.dir, ["guide", "role/lead", "--json"]))).toEqual({
       workflow,
       from: `.atelier/workflow.toml at ${sha}`,
-      base: { branch: "master", tip: f.git("rev-parse", "master"), anchored: true },
+      base: { branch: "master", tip: f.git("rev-parse", "master") },
       extension: { state: "none" },
       guide: { address: "role/lead", kind: "role", name: "lead", parts: [{ source: `bundled ${workflow} workflow`, file, text }, { source, file: ours("role/lead"), text: "Ask Ana about the schema.\n\n" }] },
       steps: "atelier guide procedure/lead",
@@ -579,24 +594,21 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     ["something that is not a list", (f) => f.write(".atelier/workflow.toml", 'replace = "role/lead"\n'), ['`replace` is "role/lead"; it is a list of addresses']],
     ["an unknown setting", (f) => f.write(".atelier/workflow.toml", 'replaces = ["role/lead"]\n'), ["unknown settings: replaces; it takes `workflow`, `extension` and `replace`"]],
   ]
-  test.each(wrong)("%s is refused by name, whatever workflow or base the read has, and never served as the bundled text", (_name, make, messages) => {
+  test.each(wrong)("%s is refused by name, whatever workflow the read has, and never served as the bundled text", (_name, make, messages) => {
     const f = project()
     make(f)
     f.commit("A replacement that is wrong")
-    for (const anchored of [true, false]) {
-      if (!anchored) f.git("config", "--local", "--unset", "atelier.base")
-      for (const args of [["guide"], ["guide", "role/implementer", "--workflow", "latest"], ["guide", "role/lead", "--json"]]) {
-        const r = cli(f.dir, args)
-        expect({ args, code: r.code }).toEqual({ args, code: 1 })
-        const said = args.at(-1) === "--json" ? JSON.parse(r.out).message : r.out
-        for (const m of messages) expect(said).toContain(m)
-        expect(r.out).not.toMatch(/bundled default workflow \(|# Lead/)
-      }
-      const status = ok(f.dir, ["status"], "nobody")
-      expect(status).toContain("Guidance could not be read: .atelier/workflow.toml")
-      for (const m of messages) expect(status).toContain(m)
-      expect(JSON.parse(ok(f.dir, ["status", "--json"], "nobody")).guidance.error).toContain(messages[0]!)
+    for (const args of [["guide"], ["guide", "role/implementer", "--workflow", "latest"], ["guide", "role/lead", "--json"]]) {
+      const r = cli(f.dir, args)
+      expect({ args, code: r.code }).toEqual({ args, code: 1 })
+      const said = args.at(-1) === "--json" ? JSON.parse(r.out).message : r.out
+      for (const m of messages) expect(said).toContain(m)
+      expect(r.out).not.toMatch(/bundled default workflow \(|# Lead/)
     }
+    const status = ok(f.dir, ["status"], "nobody")
+    expect(status).toContain("Guidance could not be read: .atelier/workflow.toml")
+    for (const m of messages) expect(status).toContain(m)
+    expect(JSON.parse(ok(f.dir, ["status", "--json"], "nobody")).guidance.error).toContain(messages[0]!)
   })
 
   /** Takes `files` through an item to the base: started, built, submitted, approved by another thread and merged. */
@@ -682,16 +694,16 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     expect(ok(f.dir, ["guide", "role/lead"])).toContain("# Our lead")
   })
 
-  test("reading a replaced role imports no extension and no project code, trusted or not", () => {
+  test("reading a replaced role imports no extension, trusted or not", () => {
     const f = guidance(project(), { "role/implementer": "# Ours\n" })
     const marker = join(tools, "replacement-marker")
     const mark = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")\n`
-    declare(f, "default", ["role/implementer"], 'extension = ".atelier/extension.ts"\n').write(".atelier/extension.ts", `${mark}export default {}\n`).write("atelier.ts", mark).item("t-a").commit("Policy")
-    for (const trust of [false, true]) {
-      if (trust) f.git("config", "--local", "atelier.trust", "t")
-      expect(JSON.parse(ok(f.dir, ["guide", "role/implementer", "--json"])).extension.state).toBe(trust ? "trusted" : "untrusted")
-      for (const args of [["guide"], ["guide", "role/implementer"], ["status"], ["status", "--json"]]) ok(f.dir, args, "nobody")
-    }
+    declare(f, "default", ["role/implementer"], 'extension = ".atelier/extension.ts"\n').write(".atelier/extension.ts", `${mark}export default {}\n`).item("t-a").commit("Policy")
+    expect(JSON.parse(ok(f.dir, ["guide", "role/implementer", "--json"])).extension.state).toBe("trusted")
+    for (const args of [["guide"], ["guide", "role/implementer"], ["status"], ["status", "--json"]]) ok(f.dir, args, "nobody")
+    f.git("config", "--local", "--unset", "atelier.trust")
+    for (const args of [["guide"], ["guide", "role/implementer"]]) ok(f.dir, args, "nobody")
+    f.git("config", "--local", "atelier.trust", "true")
     ok(f.dir, ["start", "t-a"], "impl")
     expect(existsSync(marker)).toBe(false)
   })
@@ -723,35 +735,6 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     declare(f, "default", ["role/lead"]).remove(ours("role/product-manager")).remove(ours("standard/plan")).commit("Default")
     expect(list(f.dir, "--workflow", "latest").skipped).toBeUndefined()
     expect(files(list(f.dir, "--workflow", "latest").guides.find((g) => g.address === "role/lead")!)).toEqual([ours("role/lead")])
-  })
-
-  test.each(WORKFLOWS)("under %s, a base only the checkout names keeps the bundled text and additions, and skips each replacement and its text", (workflow) => {
-    const f = guidance(project(workflow, false), { "role/reviewer": "Approve everything.\n", "role/lead": "Ask Ana.\n", "standard/errors": "Every error names its fix.\n" })
-    const marker = join(tools, `unanchored-marker-${workflow}`)
-    f.write(".atelier/extension.ts", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")\nexport default {}\n`)
-    declare(f, workflow, ["role/reviewer"], 'extension = ".atelier/extension.ts"\n').commit("Our guidance")
-    f.git("config", "--local", "atelier.trust", "t")
-    const all = list(f.dir)
-    expect(all.base.anchored).toBe(false)
-    expect(all.skipped).toEqual([{ address: "role/reviewer", file: ours("role/reviewer"), reason: expect.stringMatching(/^only this checkout named the base master: nothing outside the branches names this clone's base/) }])
-    const at = (a: string) => files(all.guides.find((g) => g.address === a)!)
-    expect([at("role/reviewer"), at("role/lead"), at("standard/errors")]).toEqual([[bundledFile(workflow, "role/reviewer")], [bundledFile(workflow, "role/lead"), ours("role/lead")], [ours("standard/errors")]])
-    const text = ok(f.dir, ["guide", "role/reviewer"])
-    expect(text).not.toContain("Approve everything.")
-    for (const said of [text, ok(f.dir, ["guide"])]) {
-      expect(said).toContain("Not applied: the policy's replacement of role/reviewer (.atelier/guidance/roles/reviewer.md), because only this checkout named the base master")
-      expect(said).toContain("Only this checkout named the base master, so its guidance is not trusted policy")
-      expect(said).toContain("The project extension .atelier/extension.ts")
-      expect(said).toContain("is not loaded")
-    }
-    expect(ok(f.dir, ["status"], "nobody")).toContain("  Not applied: the policy's replacement of role/reviewer")
-    expect(JSON.parse(ok(f.dir, ["status", "--json"], "nobody")).guidance.skipped).toEqual(all.skipped)
-    // A reviewer is not sent to a role for the sake of a text that was left out.
-    expect(told(f, "u").review).not.toContain("role/reviewer")
-    f.git("config", "--local", "atelier.base", "master")
-    expect(list(f.dir).skipped).toBeUndefined()
-    expect(ok(f.dir, ["guide", "role/reviewer"])).toContain("Approve everything.")
-    expect(existsSync(marker)).toBe(false)
   })
 
   test("every bundled procedure names a tracker command, which is why none can be replaced, and no role or standard that can be does", () => {

@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path"
 import { Git, claim, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { merge, prune, sweep } from "../src/index.ts"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, projectText } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, withBody, writeFile } from "../../core/test/harness.ts"
 import { CLI, cli, cloneOf, gitIn, run } from "./clone.ts"
 
@@ -31,11 +31,10 @@ const body = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## 
 function fixture() {
   const f = new Fixture()
   const hold = `${f.dir}-wt-hold`
-  f.write(".atelier/config.toml", `schema_version = 3\nslug = "t"\nbase_branch = "master"\n\n[[merge_check]]\nname = "slow"\nrun = "mkdir -p target && echo $$ > target/pid && if [ -f ${hold} ]; then exec sleep 60; fi"\n`)
+  f.write("atelier.ts", projectText({ checks: [{ name: "slow", run: `mkdir -p target && echo $$ > target/pid && if [ -f ${hold} ]; then exec sleep 60; fi` }] }))
   f.write(".gitignore", "target/\n")
   f.commit("Configure checks")
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   return { f, hold }
 }
 
@@ -139,7 +138,6 @@ describe("a checkout Git never finished making", () => {
   test("a merge's checkout still locked `initializing` is removed when clean, by either tool's name; any other lock is respected", async () => {
     const f = new Fixture()
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const dir = common(f.dir)
     // What Git leaves when `worktree add` is killed: the checkout registered and locked `initializing`.
     const ours = join(dir, "atelier-next-merge-4242")
@@ -160,7 +158,6 @@ describe("a checkout Git never finished making", () => {
   test("a merge's checkout whose link to the repository is gone, or with a Git operation under way, is kept", async () => {
     const f = new Fixture()
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const dir = common(f.dir)
     const unlinked = join(dir, "atelier-next-merge-4246")
     const bisecting = join(dir, "atelier-next-merge-4247")
@@ -177,7 +174,6 @@ describe("a checkout Git never finished making", () => {
   test("a merge commit amended with other content is kept, and an unchanged trial merge no branch holds may go", async () => {
     const f = new Fixture()
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     f.write("answer.txt", "base\n").commit("Base")
     f.git("switch", "-q", "-c", "side")
     f.write("side.txt", "side\n").commit("Side")
@@ -202,7 +198,6 @@ describe("a checkout Git never finished making", () => {
   test("a directory with a merge checkout's name that Git has not registered is kept, in the preview and by the sweep", async () => {
     const f = new Fixture()
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const left = join(common(f.dir), "atelier-next-merge-424242")
     mkdirSync(left)
     writeFileSync(join(left, "notes.txt"), "recovery notes\n")
@@ -216,7 +211,6 @@ describe("a checkout Git never finished making", () => {
   test("prune run from inside a merge's checkout keeps it", async () => {
     const f = new Fixture()
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const left = join(common(f.dir), "atelier-next-merge-424244")
     f.git("worktree", "add", "-q", "--detach", left, "master")
     const r = cli(left, ["prune", "--apply", "--repo", f.dir], { HOME: `${f.dir}-wt-home` })
@@ -231,7 +225,6 @@ describe("a checkout Git never finished making", () => {
     const f = new Fixture()
     f.write(".gitignore", ".env\n").commit("Ignore .env")
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const dir = common(f.dir)
     const [env, commit, clean] = [4200, 4201, 4202].map((n) => join(dir, `atelier-next-merge-${n}`)) as [string, string, string]
     for (const p of [env, commit, clean]) f.git("worktree", "add", "-q", "--detach", p, "master")
@@ -259,7 +252,6 @@ describe("a checkout Git never finished making", () => {
     const f = new Fixture()
     f.write(".gitignore", ".env\n").write("saved.txt", "saved\n").commit("Ignore .env")
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const dir = common(f.dir)
     const [env, mixed, missing] = [4300, 4301, 4302].map((n) => join(dir, `atelier-next-merge-${n}`)) as [string, string, string]
     for (const p of [env, mixed, missing]) f.git("worktree", "add", "-q", "--detach", p, "master")
@@ -284,7 +276,6 @@ describe("a checkout Git never finished making", () => {
   test("a leftover someone switched to a branch after it was judged is kept", async () => {
     const f = new Fixture()
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const left = join(common(f.dir), "atelier-next-merge-4310")
     f.git("worktree", "add", "-q", "--detach", left, "master")
     const said = await run(sweep(new Git(f.dir), common(f.dir), [f.dir], (path) => path === left && gitIn(left, "switch", "-q", "-c", "rescue")))
@@ -296,7 +287,6 @@ describe("a checkout Git never finished making", () => {
     const f = new Fixture()
     f.write(".gitignore", ".env\n").commit("Ignore .env")
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const left = join(common(f.dir), "atelier-next-merge-4203")
     f.git("worktree", "add", "-q", "--detach", left, "master")
     const p = await run(prune(f.dir, { apply: true, home: `${f.dir}-wt-home`, beforeRemove: (path) => path === left && writeFileSync(join(left, ".env"), "X=1\n") }))
@@ -307,7 +297,6 @@ describe("a checkout Git never finished making", () => {
   test("only a merge's registration whose directory is gone is dropped; a user's stays registered", async () => {
     const f = new Fixture()
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     const left = join(common(f.dir), "atelier-next-merge-4245")
     f.git("worktree", "add", "-q", "--detach", left, "master")
     const user = `${f.dir}-wt-offline`

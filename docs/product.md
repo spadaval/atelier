@@ -147,7 +147,7 @@ Each word has one meaning in the CLI, its help, the docs and the guidance.
 | Checkpoint | An independent assessment of a running mission by a fresh agent, the architect, who forms a view from the intent and the running system before reading the history. The lead answers it. It adds no status and does not change the lead. |
 | Status | A stored field on a mission or item, set only by the command that performs the action. |
 | Done | The recorded result of the work: an item whose branch merged or that was closed with a written result, or a mission closed with its Result. It is not "merged" alone and not "accepted": independent verification of an outcome and continuing fitness are separate claims. A check on real outcomes after release is an ordinary follow-up item. |
-| Record-only change | A branch every one of whose changed paths is under `.atelier/` other than `config.toml`, and which adds no mission and changes no plan. It merges once `atelier check` passes on the merged tree. |
+| Record-only change | A branch every one of whose changed paths is under `.atelier/` and which adds no mission and changes no plan. It merges once `atelier check` passes on the merged tree. |
 | Check | `atelier check`, which the Git hooks and CI also run, or one of a project's configured merge checks. |
 | Skip | Going past a rule on purpose, with `ATELIER_SKIP="<reason>"` set for one command. |
 
@@ -174,7 +174,7 @@ Every change a thread makes, to code or to records, lives on a branch that
 | `<mission-id>` | A new mission's plan, its reviews, its items until the plan merges, and other items filed or updated on it | `start --mission "<title>"` |
 | `backlog/<slug>` | Record changes tied to no started item and no proposed plan: filing by a thread that has no branch, changing an item, dropping one, started or not, leading, closing or stopping an open mission, a lead's notes, and an amendment of an agreed mission's plan with its plan reviews | `start --backlog <slug>` |
 
-`config.toml` may set one branch prefix, such as `x/`, for a host whose
+`atelier.ts` may set one branch prefix, such as `x/`, for a host whose
 forge has a naming rule. It applies to all three kinds: `x/<item-id>`,
 `x/<mission-id>` and `x/backlog/<slug>`. Without one, branches are named as
 above.
@@ -183,7 +183,7 @@ A branch merges on what it holds, whatever its kind:
 
 | A branch that | Needs before it merges |
 | --- | --- |
-| Changes code: any path outside `.atelier/`, or `config.toml` | An independent review that approves the item, with CI passing on its head and the item's Goal, Ready for review and Scope as approved |
+| Changes code: any path outside `.atelier/`, `atelier.ts` among them | An independent review that approves the item, with CI passing on its head and the item's Goal, Ready for review and Scope as approved |
 | Adds a mission | Two completed blind round-1 verdicts from distinct non-planners and an answer to every round-1 fix-now finding |
 | Amends an agreed mission's plan | One completed independent verdict on the amendment and answers to its fix-now findings |
 | Changes only records, and no plan | `atelier check` passing on the merged tree |
@@ -504,8 +504,8 @@ with the harness's own tool, using a line the tool prints:
 ## Records
 
 ```text
+atelier.ts                the project's policy (see Configuration)
 .atelier/
-  config.toml
   missions/<id>/
     mission.md
     design.md             optional
@@ -699,7 +699,7 @@ record is committed on the base.
 
 ## Proof and validation
 
-- **Checks.** A project lists its merge checks in `config.toml`, and, once
+- **Checks.** A project lists its merge checks in `atelier.ts`, and, once
   it opts in, each component lists its own ([Components](#components)). At
   home that includes CI on the pull request. At work it is local commands. `merge` runs
   or reads them. Nobody records a receipt.
@@ -737,7 +737,7 @@ It checks:
    a CI workflow, CI passed on the head, or on an earlier commit of the
    branch from which the head differs only under `.atelier/items/` and
    `.atelier/missions/`, including a newly filed item's record. A change
-   anywhere else, including `.atelier/config.toml`, requires fresh CI.
+   anywhere else, including `atelier.ts`, requires fresh CI.
    Eligibility is checked again under the merge lock. The
    latest finished run among those decides, except that when it failed and
    a newer one is still running, the newer one is waited for.
@@ -861,17 +861,60 @@ included, and leaves no trace, so agents are told to use `ATELIER_SKIP`.
 
 ## Configuration
 
-`.atelier/config.toml` holds the project slug, the base branch, the
-optional branch prefix, the merge checks and the forge. `merge` reads it
-from the base
-branch, so a work branch cannot weaken the checks it lists, and a change to it
-counts as code: it is reviewed and merged like any other. For ordinary v3
-records there is no workflow file and no per-project lifecycle (opt-in project
-workflows live separately in `atelier.ts` and `.atelier/work/` via
-`atelier eval`; see `ts/examples/README.md`). A named option is added when a
-second real project needs one. `components = true` turns on the repository's
-component descriptors, and a root merge check may carry a `name`, a `cwd`
-and `paths` ([Components](#components)).
+`atelier.ts`, at the repository's root, holds the project's policy: its slug,
+its base branch, an optional branch prefix, the forge and the root merge
+checks.
+
+```ts
+import { defineProject } from "atelier"
+
+export default defineProject({
+  slug: "demo",
+  base: "main",
+  branchPrefix: "x/", // optional
+  forge: { provider: "github", remote: "origin", ciWorkflow: "ci.yml" }, // optional
+  checks: [{ name: "tests", run: "pnpm test", cwd: "web", paths: ["web/**"] }], // only `run` is needed
+})
+```
+
+It is code, so three rules decide when it runs.
+
+- **The base's copy decides.** Every command, both Git hooks, `merge` and
+  `atelier-server` read it at the base's tip. A branch's own copy changes
+  nothing until it merges, so a branch cannot weaken the checks it is judged
+  by. A change to `atelier.ts`, or to a file it imports, counts as code: it
+  is reviewed, needs fresh CI, and runs every merge check. It imports nothing
+  under `.atelier/`, whose files merge without a code review: the file is
+  refused if it does.
+- **Git names the base, before anything runs.** The base is the default
+  branch of the forge's remote, `origin` unless the clone's Git setting
+  `atelier.forge` names another. Where that remote names none, it is the
+  clone's setting `atelier.base`, which `atelier trust` records from the
+  branch checked out. A file that then declares another base, or a forge on
+  another remote, is refused.
+- **A clone runs it only once it is trusted.** `atelier trust` says so in the
+  clone's own Git config, and runs nothing itself; `atelier trust --revoke`
+  takes it back. In a clone that has not, every command that needs the
+  project refuses in one line that names `atelier trust`, and `atelier guide`
+  prints the bundled guidance and says the project's own was not read. CI
+  trusts one process with `ATELIER_TRUST_EXTENSIONS=1`.
+
+It may import `atelier`, `@atelier/workflows`, `effect`, Node's and Bun's
+built-in modules, and files of the same commit by relative path, but no
+package and none of the records. It has 10 seconds to load. One that throws,
+hangs, imports anything else or exports another shape is a refusal that names
+the file and the commit, never a project with no checks. `ATELIER_SKIP` passes
+the pre-commit hook then, so that the file can be mended.
+
+An `atelier` built before `atelier.ts` held the policy reads the same settings
+from `.atelier/config.toml`. A repository such a build still merges keeps both
+files, saying the same thing.
+
+Ordinary records have no per-project lifecycle. A project's own record kinds
+are the `workflows` that `atelier eval` serves (`ts/examples/README.md`). A
+named option is added when a second real project needs one. `components: true`
+turns on the repository's component descriptors
+([Components](#components)).
 
 ## Components
 
@@ -917,19 +960,14 @@ holds only what the tool reads.
 
 ### Opting in
 
-Descriptors add no check and no review standards until `.atelier/config.toml`
-sets `components = true`. Before that, `atelier check`, the pre-commit hook and `merge` still
+Descriptors add no check and no review standards until `atelier.ts`
+sets `components: true`. Before that, `atelier check`, the pre-commit hook and `merge` still
 validate every descriptor, so a repository can add its descriptors and prove
-them first. The key is also what makes an older binary refuse: Atelier
-0.10.0 reads the config strictly and stops with "unknown field
-`components`", rather than merging without the checks the descriptors hold.
-Upgrade the binary on every host, and in any CI that pins one, before
-setting it.
+them first.
 
-A root check in `.atelier/config.toml` may take the same `name`, a `cwd`
+A root check in `atelier.ts` may take the same `name`, a `cwd`
 from the repository's root, and `paths`, with or without `components`. A
-root check without `paths` still runs on every merge that runs checks. These
-fields also make 0.10.0 refuse the config.
+root check without `paths` still runs on every merge that runs checks.
 
 ### Which checks a merge runs
 
@@ -939,17 +977,17 @@ A diff that fails refuses the merge; it never runs nothing in its place.
 It selects:
 
 - each root check with no `paths`, or whose `paths` a changed path matches,
-  in the config's order;
-- with `components = true`, each component a changed path touches, by name,
+  in the order listed;
+- with `components: true`, each component a changed path touches, by name,
   and of its checks each one with no `paths`, or whose `paths` match a
   changed path that is in the component. `paths` only narrows: a path it
   matches outside the component does not count, so add that path to
   `watch`;
-- every check, root and component, when `.atelier/config.toml` changed, and
+- every check, root and component, when `atelier.ts` or a file it imports changed, and
   every check of a component when its own descriptor changed.
 
 The base's tip decides which checks a component runs, as it does for
-`config.toml`, except where the branch moves, renames or deletes the
+`atelier.ts`, except where the branch moves, renames or deletes the
 component:
 
 - **Edited in place.** A component the merged tree still holds under the
@@ -1046,7 +1084,7 @@ Whose standards those are:
   the branch's checks from its new directory ([Which checks a merge
   runs](#which-checks-a-merge-runs)).
 - **Edits to the policy are part of the change.** A branch that changes
-  `.atelier/config.toml`, a descriptor, or a document a descriptor names
+  `atelier.ts`, a file it imports, a descriptor, or a document a descriptor names
   gets a line that lists them, says the standards shown for components the
   base already has are still the base's, and asks the reviewer to review the edits, since they change how
   later work is reviewed and checked.

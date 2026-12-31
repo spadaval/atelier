@@ -5,7 +5,7 @@
 // on a command line: a repository is looked up among those served, an ID is
 // checked, a pull request is a number, a document path stays in the
 // repository.
-import { openSession } from "@atelier/core"
+import { Untrusted, openSession } from "@atelier/core"
 import { Effect } from "effect"
 import { join } from "node:path"
 import type * as Api from "./api.ts"
@@ -142,8 +142,8 @@ export class Desk {
     return this.config.hosts.some((h) => h.toLowerCase() === name.toLowerCase())
   }
 
-  served(name: string): string {
-    const dir = repository(this.config, name)
+  async served(name: string): Promise<string> {
+    const dir = await repository(this.config, name)
     if (!dir) throw missing(`No repository ${name} is served.`)
     return dir
   }
@@ -154,7 +154,7 @@ export class Desk {
    * and the list would be short with no word of why.
    */
   async whole(name: string): Promise<string> {
-    const dir = this.served(name)
+    const dir = await this.served(name)
     const unread = await this.read(name, dir, "problems", async (r) => read.problems(r))
     if (unread) throw new Failure(500, unread)
     return dir
@@ -162,8 +162,9 @@ export class Desk {
 
   /**
    * What a response read from `dir` depends on: the checkout and its HEAD,
-   * and the tip of every local and remote-tracking branch, so a commit or a
-   * fetch builds it again with no restart.
+   * the clone's `atelier.*` settings, which hold its trust, and the tip of
+   * every local and remote-tracking branch, so a commit, a fetch or a trust
+   * taken back builds it again with no restart.
    */
   private async commits(dir: string): Promise<string> {
     const git = (args: string[]) => {
@@ -172,31 +173,21 @@ export class Desk {
       return r.stdout.toString()
     }
     const head = Bun.spawnSync(["git", "-C", dir, "rev-parse", "--verify", "--quiet", "HEAD"], { stdout: "pipe" }).stdout.toString().trim()
-    return [dir, head, git(["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes"])].join("\n")
+    const settings = Bun.spawnSync(["git", "-C", dir, "config", "--local", "--get-regexp", "^atelier\\."], { stdout: "pipe" }).stdout.toString()
+    return [dir, head, settings, git(["for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes"])].join("\n")
   }
 
   /** Opens the repository `name` at `dir` for the configured caller, through core. */
   private async open(name: string, dir: string): Promise<read.Repo> {
     const message = (e: unknown) => (e as { message?: string })?.message ?? String(e)
     const s = await Effect.runPromise(openSession(dir, this.config.caller)).catch((e: unknown) => {
+      if (e instanceof Untrusted) this.remotes.delete(name)
       throw new Failure(500, message(e))
     })
     const remote = await remoteOf(dir, s.view.config.forgeRemote)
-    const github = await this.github(dir, s.view.baseTip)
+    const github = s.view.config.forgeProvider === "github"
     this.remotes.set(name, { remote, github })
     return { s, name, remote }
-  }
-
-  /** Whether the base's configuration names a GitHub forge. */
-  private async github(dir: string, tip: string): Promise<boolean> {
-    const r = Bun.spawnSync(["git", "-C", dir, "show", `${tip}:.atelier/config.toml`], { stdout: "pipe", stderr: "ignore" })
-    if (r.exitCode !== 0) return false
-    try {
-      const c = Bun.TOML.parse(r.stdout.toString()) as { forge?: { provider?: string } }
-      return c.forge?.provider === "github"
-    } catch {
-      return false
-    }
   }
 
   /** The response for `route` of `name`, from the cache while its commits are unchanged, else built. */
@@ -222,7 +213,7 @@ export class Desk {
   /** What each identity holds in the records of every repository served. */
   private async holds(): Promise<[string, Api.Hold][]> {
     const out: [string, Api.Hold][] = []
-    for (const { name, dir, error } of repositories(this.config)) if (!error) out.push(...(await this.repoHolds(name, dir)))
+    for (const { name, dir, error } of await repositories(this.config)) if (!error) out.push(...(await this.repoHolds(name, dir)))
     return out
   }
 
@@ -254,9 +245,9 @@ export class Desk {
 
   /** Fetches every repository served once, then looks for news. */
   async fetchAll() {
-    for (const { name, dir, error } of repositories(this.config)) {
+    for (const { name, dir, error } of await repositories(this.config)) {
       if (error) continue
-      if (!this.remotes.has(name)) await this.read(name, dir, "remote", async () => null).catch(() => null)
+      await this.read(name, dir, "remote", async () => null).catch(() => null)
       const { remote, github } = this.remote(name)
       if (this.config.fetchSeconds > 0) await this.fetches.fetch(name, dir, remote, github)
       // A repository with a record that does not read is not looked at: a mission missing from one look would be news when it reads again.
@@ -268,18 +259,18 @@ export class Desk {
   }
 
   /** One response per repository served, each from `build` or with the error that kept it from being read. */
-  async every<T>(route: string, build: (r: read.Repo) => Promise<T>, failed: (name: string, error: string) => T, each?: (name: string, dir: string, one: T) => Promise<void>): Promise<T[]> {
+  async every<T>(route: string, build: (r: read.Repo) => Promise<T>, failed: (name: string, error: string, dir: string) => T, each?: (name: string, dir: string, one: T) => Promise<void>): Promise<T[]> {
     const out: T[] = []
-    for (const { name, dir, error } of repositories(this.config)) {
+    for (const { name, dir, error } of await repositories(this.config)) {
       let one: T
-      if (error) one = failed(name, error)
+      if (error) one = failed(name, error, dir)
       else {
         try {
           await this.whole(name)
           one = await this.read(name, dir, route, build)
           if (each) await each(name, dir, one)
         } catch (e) {
-          one = failed(name, e instanceof Error ? e.message : String(e))
+          one = failed(name, e instanceof Error ? e.message : String(e), dir)
         }
       }
       out.push(one)
@@ -289,7 +280,7 @@ export class Desk {
 
   async indexes(): Promise<read.Index[]> {
     const out: read.Index[] = []
-    for (const { name, dir, error } of repositories(this.config)) {
+    for (const { name, dir, error } of await repositories(this.config)) {
       if (error) continue
       const i = await this.read(name, dir, "index", async (r) => read.index(r)).catch(() => null)
       if (i) out.push(i)
@@ -403,7 +394,7 @@ export class Desk {
     if (url.searchParams.size !== 1 || !name || !integrationRepo(name))
       return json(400, { error: "Expected one repository name." }, headers)
     const source = sources.find((s) => s.name === name)
-    const dir = source?.dir ?? repository(this.config, name)
+    const dir = source?.dir ?? (await repository(this.config, name))
     if (!dir) return json(404, { error: "No such repository." }, headers)
     try {
       return json(200, await programs(name, dir, source, this.config.caller), headers)
@@ -417,7 +408,7 @@ export class Desk {
     const repos = await this.every<Api.RepoSummary>(
       "summary",
       (r) => read.summary(r),
-      (name, error) => ({ name, path: repository(this.config, name) ?? repositories(this.config).find((x) => x.name === name)?.dir ?? "", identity: null, base: null, base_tip: null, in_progress: 0, proposed: 0, waiting: 0, error, fetched: read.NO_FETCH }),
+      (name, error, path) => ({ name, path, identity: null, base: null, base_tip: null, in_progress: 0, proposed: 0, waiting: 0, error, fetched: read.NO_FETCH }),
       async (name, dir, one) => {
         one.fetched = await this.fetched(name, dir)
         one.identity = await originIdentity(dir)
@@ -437,7 +428,7 @@ export class Desk {
 
   private async mission(name: string, id: string): Promise<Api.MissionPage> {
     checkId(id)
-    const dir = this.served(name)
+    const dir = await this.served(name)
     const page = await this.read(name, dir, `mission ${id}`, async (r) => ({
       page: (await read.missionPage(r, id)) ?? null,
       own: r.s.view.config.branchPrefix + id,
@@ -459,7 +450,7 @@ export class Desk {
 
   private async missionHistory(name: string, id: string): Promise<Api.MissionHistoryResponse> {
     checkId(id)
-    const dir = this.served(name)
+    const dir = await this.served(name)
     const page = await this.read(name, dir, `mission-history ${id}`, async (r) => (await read.missionHistory(r, id)) ?? null)
     if (!page) throw missing(`No mission ${id} is on the base or on a branch.`)
     page.fetched = await this.fetched(name, dir)
@@ -470,7 +461,7 @@ export class Desk {
     const path = normalized(rawPath ?? "")
     if (!path) throw bad(`\`${rawPath ?? ""}\` is not a Markdown file's path in the repository`)
     if (at !== null && !/^[0-9a-fA-F]{40}$/.test(at)) throw bad(`\`${at}\` is not a commit's full ID`)
-    const dir = this.served(name)
+    const dir = await this.served(name)
     const found = await this.read(name, dir, `doc ${path} ${at ?? "base"}`, async (r) => (await read.doc(r, path, at)) ?? null)
     if (!found) throw missing(`No file ${path} is in that commit.`)
     return found
@@ -478,7 +469,7 @@ export class Desk {
 
   private async item(name: string, id: string): Promise<Api.ItemPage> {
     checkId(id)
-    const dir = this.served(name)
+    const dir = await this.served(name)
     const found = await this.read(name, dir, `item ${id}`, async (r) => ({
       page: (await read.itemPage(r, id)) ?? null,
       own: r.s.view.config.branchPrefix + id,
@@ -612,7 +603,7 @@ export class Desk {
   }
 
   private async historyRoute(name: string, days: string | null, ids: string | null): Promise<Api.HistoryResponse> {
-    const dir = this.served(name)
+    const dir = await this.served(name)
     let events = await this.history(name, dir)
     if (days !== null) {
       if (!/^\d+$/.test(days)) throw bad(`\`${days}\` is not a number of days`)
@@ -636,7 +627,7 @@ export class Desk {
 
   private async checksRoute(name: string, pr: string): Promise<Api.ChecksResponse> {
     if (!/^\d{1,9}$/.test(pr)) throw bad(`\`${pr}\` is not a pull request's number`)
-    const dir = this.served(name)
+    const dir = await this.served(name)
     const key = `${name}\0${pr}`
     const kept = this.checks.get(key)
     if (kept && Date.now() - kept.at < CHECKS_KEPT) return kept.value

@@ -71,7 +71,7 @@ url = "http://127.0.0.1:3773/mcp"
 | --- | --- | --- |
 | `caller` | required | The name the human acts under; every view is computed for it |
 | `repos` | `[]` | Repositories served, each under its directory name. Of two with the same name the first is served, and the second is listed with an error, as is one that does not read |
-| `roots` | `[]` | Directories: each direct child that is a Git checkout whose `HEAD` holds `.atelier/config.toml` is served too, and any other child is skipped |
+| `roots` | `[]` | Directories: each direct child that is a Git checkout whose base holds an `atelier.ts` is served too, whichever branch it has out, and any other child is skipped |
 | `program_repos` | none | `[[program_repos]]` tables with `path` and an optional `branch`, for the [local program reads](server-api.md#local-program-reads) |
 | `fetch_seconds` | `300` | How often each repository's remote is fetched (the forge's remote, else `origin`). `0` fetches nothing |
 | `state` | `~/.cache/atelier-server` | The server's own directory: it keeps `news.json` there, what it has told of |

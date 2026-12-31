@@ -5,7 +5,7 @@
 //
 // Order, all under the merge lock:
 // 1. Read the session; the base and its configuration come from core's one
-//    base (`resolveBase`), which must be anchored outside the branches.
+//    base and the project at its tip (`projectAtBase`).
 // 2. Describe what the branch changes (`branchChanges`) and gather every
 //    condition: the change rules, the item's approval (`mergeGate`), a
 //    proposed plan's standing (`proposalGate`), an amendment's
@@ -32,7 +32,6 @@
 import { Effect } from "effect"
 import {
   type BranchChanges,
-  CONFIG_PATH,
   type Condition,
   type Overridden,
   Refused,
@@ -55,7 +54,9 @@ import {
   passChecks,
   planGate,
   proposalGate,
+  PROJECT_FILE,
   readAt,
+  resolveBase,
   refusal,
   refuseUnfinished,
   takenFrom,
@@ -63,7 +64,8 @@ import {
 } from "@atelier/core"
 import { Git, GitError, type PullRequest, pathNames } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
-import { type CheckOutcome, ChecksUnreadable, parsePolicy, runSelection, commonDir } from "./checks.ts"
+import { type CheckOutcome, runSelection, commonDir } from "./checks.ts"
+import { readablePolicy } from "./forecast.ts"
 import { type Gone, problemLine, select } from "./components.ts"
 import { afterMerge } from "./prune.ts"
 import { sweep } from "./worktrees.ts"
@@ -78,7 +80,7 @@ export interface MergeOptions extends ForgeOptions {
   readonly branch?: string
   /** `ATELIER_SKIP`'s reason, if any. */
   readonly skip?: string
-  /** The environment the base's validators read (trust in CI). */
+  /** The environment trust for one process is read from, as in CI. */
   readonly env?: Readonly<Record<string, string | undefined>>
   /** For tests: run between the checks and the reread, as a thread acting meanwhile would. */
   readonly afterChecks?: () => void | Promise<void>
@@ -493,14 +495,14 @@ interface BeforeLock {
  */
 function beforeLock(dir: string, caller: string, options: MergeOptions) {
   return Effect.gen(function* () {
-    const first = yield* openSession(dir, caller, { skip: options.skip })
+    const first = yield* openSession(dir, caller, { skip: options.skip, env: options.env })
     const config = first.view.config
-    if (config.forgeRemote === null || !first.view.base?.anchored) return null
+    if (config.forgeRemote === null) return null
     const reach = yield* forgeOf(first.git, config, options.forge)
     const base = config.baseBranch
     const fetched = yield* fetchBranch(first.git, reach.remote, base)
     if (fetched) return yield* no(refusal("forge", "implementer", `${base} could not be fetched from ${reach.remote}, so where the forge's base is cannot be read (${fetched}): run the merge again`))
-    const s = yield* openSession(dir, caller, { skip: options.skip })
+    const s = yield* openSession(dir, caller, { skip: options.skip, env: options.env })
     const g = s.git
     // The forge and its CI policy are the fetched base's, never the configuration read before the fetch.
     if (s.view.config.forgeRemote === null) return null
@@ -519,7 +521,7 @@ function beforeLock(dir: string, caller: string, options: MergeOptions) {
     // An item this branch closes may have started in another clone: its branch is read from the forge before the gate judges the close.
     const failed = yield* fetchOwners(g, f.remote, changes, s.view.config.branchPrefix)
     if (failed) return yield* no(failed)
-    const judgedOn = yield* openSession(dir, caller, { skip: options.skip })
+    const judgedOn = yield* openSession(dir, caller, { skip: options.skip, env: options.env })
     changes = yield* branchChanges(g, judgedOn.view, branch, head)
     const judged = yield* gate(judgedOn, changes)
     const scope = { ...judged.scope, reason: options.skip }
@@ -547,30 +549,25 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
   return Effect.gen(function* () {
     // With a forge, its base is read as the forge has it now: one that merged meanwhile, by this merge killed after the forge's merge included, reads as landed.
     if (pre) {
-      const fetched = yield* fetchBranch(new Git(dir), pre.forged.remote, (yield* openSession(dir, caller, { skip: options.skip })).view.config.baseBranch)
+      const fetched = yield* fetchBranch(new Git(dir), pre.forged.remote, (yield* resolveBase(new Git(dir))).branch)
       if (fetched) return yield* no(refusal("forge", "implementer", `the base could not be fetched from ${pre.forged.remote} (${fetched}): run the merge again`))
     }
-    const s = yield* openSession(dir, caller, { skip: options.skip })
+    const s = yield* openSession(dir, caller, { skip: options.skip, env: options.env })
     const g = s.git
     const config = s.view.config
     const base = config.baseBranch
     const baseRef = `refs/heads/${base}`
     // Under the lock, what a killed merge left is removed or finished first.
     yield* sweep(g, yield* commonDir(g))
-    if (!s.view.base?.anchored)
-      return yield* no(
-        refusal(
-          "branch",
-          "human",
-          `nothing outside the branches names ${base} as the base, so its policy and checks cannot be trusted: set it with git config atelier.base ${base}, or fetch a remote whose default branch names it`,
-        ),
-      )
     if ((config.forgeRemote === null) !== (pre === null) || (pre && config.forgeRemote !== pre.forged.remote))
       return yield* no(refusal("moved", "implementer", `${base}'s configuration changed its forge while the merge waited: nothing was merged; run the merge again`))
     // The forge and its CI policy come from the base just fetched; one that changed since the wait refuses, so a new requirement is never judged by the old.
     const f = pre ? yield* forgeOf(g, config, options.forge) : null
     if (pre && f && !sameForge(pre.forged, f))
       return yield* no(refusal("moved", "implementer", `${base}'s forge configuration changed while the merge waited${pre.forged.workflow !== f.workflow ? ` (its CI workflow is now ${f.workflow ?? "none"}, not ${pre.forged.workflow ?? "none"})` : ""}: nothing was merged; run the merge again`))
+    // With no forge the merge lands on the local base, which must then be the base judged: a remote's copy can be ahead of it.
+    if (!f && (yield* g.ref(baseRef)) !== s.view.baseTip)
+      return yield* no(refusal("moved", "implementer", `this clone's ${base} lacks commits ${s.view.base!.remote}/${base} holds at ${s.view.baseTip.slice(0, 12)}: bring ${base} up to date with it, and merge again`))
     const branch = options.branch ?? s.checkout.branch
     if (!branch || branch === base) return yield* no(refusal("branch", "implementer", `name an Atelier branch to merge; ${branch ?? "a detached HEAD"} is not one`))
     const head = yield* g.ref(`refs/heads/${branch}`)
@@ -586,7 +583,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
         after.push(...(yield* afterLanding(g, f, base, config.branchPrefix, branch, head, kind.kind === "item" ? kind.id : null, options.lockedAnswer ?? LOCKED_ANSWER)))
         after.push(yield* deleteRemoteBranch(g, f.remote, base, branch, head))
       }
-      const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]
+      const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir, options.env))]
       return { action, branch, kind: kind.kind, id: kind.id, commit: null, base, checks: [], skipped: [], gone: [], cleanup: [...after, ...done], said: `${branch} has already merged into ${base}.` } satisfies Merged
     }
     // The forge merges onto its own base, so that is the base judged: a local one ahead of it would be judged with commits the forge's merge lacks.
@@ -622,9 +619,8 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     if (kept.length) return yield* no(...kept)
 
     // The checks are the base's, read at its tip: a branch that edits them changes what judges later work, never itself.
-    const configText = yield* g.file(s.view.baseTip, CONFIG_PATH)
-    if (configText === undefined) return yield* no(refusal("invalid input", "human", `${base} at ${s.view.baseTip.slice(0, 12)} has no ${CONFIG_PATH}`))
-    const mergePolicy = yield* Effect.try({ try: () => parsePolicy(configText), catch: (e) => (e instanceof ChecksUnreadable ? new Refused(action, [refusal("invalid input", "human", `the base's merge checks cannot be read, so none is skipped and nothing merges: ${e.message}`)]) : e) })
+    const mergePolicy = readablePolicy(s.view.project)
+    if ("unreadable" in mergePolicy) return yield* no(refusal("invalid input", "human", `none of the base's checks is skipped and nothing merges: ${mergePolicy.unreadable}`))
     // Every merge validates the merged tree's descriptors, and with components on reads the base tip's: what is not valid refuses, never selects nothing.
     const selection = yield* select(g, mergePolicy, s.view.baseTip, tree, changed)
     if ("invalid" in selection)
@@ -663,7 +659,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
         // a project's validator still refuses it, since it is not a rule.
         if (!(passedRules && policy.extension === null)) return yield* no(refusal("validator", "implementer", task.failure.message))
       } else {
-        const v = yield* validate(g, config, policy, options.env ?? process.env, task.success)
+        const v = yield* validate(g, policy, options.env ?? process.env, task.success)
         if (!v.passed)
           return yield* no(...v.problems.map((p) => refusal("validator", v.refused === "untrusted" || v.refused === "base" ? "human" : "implementer", `${p.source}: ${p.message}`)))
       }
@@ -679,7 +675,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       const owners = yield* fetchOwners(g, f.remote, changes, config.branchPrefix)
       if (owners) return yield* no(owners)
     }
-    const again = yield* openSession(dir, caller, { skip: options.skip })
+    const again = yield* openSession(dir, caller, { skip: options.skip, env: options.env })
     const nowHead = yield* g.ref(`refs/heads/${branch}`)
     const moved: string[] = []
     if (nowHead !== head) moved.push(`${branch} moved to ${nowHead?.slice(0, 12) ?? "nothing"} after it was judged at ${head.slice(0, 12)}`)
@@ -704,7 +700,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
         ? "No merge check watches what changed."
         : mergePolicy.components
           ? "No merge check is configured."
-          : `${CONFIG_PATH} names no merge check.`
+          : `${PROJECT_FILE} names no merge check.`
     const left = gone.map((x) => `\nIt did not run component \`${x.name}\`'s ${x.checks} merge ${x.checks === 1 ? "check" : "checks"}: the merged tree no longer holds component \`${x.name}\` at ${x.descriptor}.`).join("")
     if (f && pre?.pull) {
       // CI must still count for the head as it is now, read once under the lock.
@@ -716,7 +712,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       }
       const m = yield* throughForge(g, base, config.branchPrefix, f, pre.pull, changes, message(changes, judged.title, base, outcomes, skipped, gone, passed), outcomes, skipped, gone, passed, `${ran}${left}`, options)
       // After the catch-up, so the base the landed branches are judged against holds this merge where Git could bring it in.
-      return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir))] } satisfies Merged
+      return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir, options.env))] } satisfies Merged
     }
     const commit = (yield* g.text(["commit-tree", tree, ...parents], message(changes, judged.title, base, outcomes, skipped, gone, passed))).trim()
     // Recorded before the base moves, so a merge that lands is always one the pre-push hook lets a base with no forge publish; one that does not land is taken back.
@@ -726,7 +722,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       yield* forgetLanded(g, commit).pipe(Effect.ignore)
       return yield* Effect.fail(landing.failure)
     }
-    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir))]
+    const done = [...(yield* cleanup(g, branch, head, baseRef)), ...(yield* afterMerge(dir, options.env))]
     return {
       action,
       branch,

@@ -161,7 +161,8 @@ let port = 0
 
 beforeAll(async () => {
   Dated.at = Math.floor(Date.now() / 1000) - 3 * 3600
-  f = new Dated('schema_version = 3\nslug = "t"\nbase_branch = "master"\n\n[forge]\nprovider = "github"\nremote = "forge"\nci_workflow = "ci.yml"\n')
+  f = new Dated({ forge: { provider: "github", remote: "forge", ciWorkflow: "ci.yml" } })
+  f.git("config", "atelier.forge", "forge")
   cleanup.push(() => f.dispose())
   commits = build(f)
   repo = basename(f.dir)

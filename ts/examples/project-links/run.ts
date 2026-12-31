@@ -30,11 +30,11 @@ try {
   let mapping = f.mapping()
   const before = cli("show", doc, "--repo", f.radio)
   assert.notEqual(before.code, 0)
-  assert.match(before.err, /no item or mission/)
+  assert.match(before.err, /atelier trust/)
   const beforeMission = cli("show", typed, "--repo", f.radio)
   assert.notEqual(beforeMission.code, 0)
-  assert.match(beforeMission.err, /no item or mission/)
-  console.log("Before: show refuses both full addresses as unknown records, even with the right --repo.")
+  assert.match(beforeMission.err, /atelier trust/)
+  console.log("Before: show refuses both full addresses, even with the right --repo, since it reads only a project this clone trusts.")
 
   // An ordinary reader can follow the same-folder destination independently.
   assert.match(readFileSync(join(f.notes, "Return.md"), "utf8"), /\[Sibling\]\(Decision.md\)/)

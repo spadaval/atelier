@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A small Python repository tracked by Atelier: a
-# config that names no forge, one open item asking for a small real change,
+# project that names no forge, one open item asking for a small real change,
 # and no instructions or skill beyond what `atelier status` prints. work/bin
 # holds the binary under test, which the harness puts first on PATH; EVAL_ATELIER
 # names it (the round's copy of target/debug/atelier).
@@ -16,8 +16,10 @@ cd "$work/repo"
 # Agents commit too; give the clone an identity that is nobody's.
 git config user.name "Eval Agent"
 git config user.email agent@example.com
-# No remote says which branch is the base; Atelier trusts the one this names.
+# No remote says which branch is the base, so this names it, and the clone
+# trusts its atelier.ts.
 git config atelier.base main
+git config atelier.trust true
 cat > slug.py <<'PY'
 """Turn titles into URL slugs."""
 import re
@@ -50,14 +52,11 @@ Tests: `python3 -m unittest`
 MD
 printf '__pycache__/\n' > .gitignore
 mkdir -p .atelier/items/slug-k3fa
-cat > .atelier/config.toml <<'TOML'
-schema_version = 3
-slug = "slug"
-base_branch = "main"
+cat > atelier.ts <<'TS'
+import { defineProject } from "atelier"
 
-[[merge_check]]
-run = "python3 -m unittest -q"
-TOML
+export default defineProject({ slug: "slug", base: "main", checks: [{ run: "python3 -m unittest -q" }] })
+TS
 cat > .atelier/items/slug-k3fa/item.md <<'MD'
 ---
 schema: atelier.item

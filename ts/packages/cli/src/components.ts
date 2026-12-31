@@ -7,7 +7,7 @@
 // selection `merge` acts on, judged by the base tip's policy. Nothing here
 // runs a check or a setup command.
 import { Effect } from "effect"
-import { type Git, GitError, type Session, deliveryKind, oneLine, recordBranch } from "@atelier/core"
+import { ConfigError, type Env, type Git, GitError, PROJECT_FILE, type Project, type Session, deliveryKind, loadProject, oneLine, recordBranch } from "@atelier/core"
 import {
   Catalog,
   type Forecast,
@@ -16,7 +16,6 @@ import {
   type Problem,
   type Selection,
   type Component,
-  basePolicy,
   catalogAt,
   descriptorPath,
   isDescriptor,
@@ -24,8 +23,7 @@ import {
   catalogInCheckout,
   catalogInIndex,
   forecast,
-  parsePolicy,
-  ChecksUnreadable,
+  readablePolicy,
   problemLine,
   select,
   selectedIds,
@@ -122,7 +120,7 @@ export function heldForecasts(s: Session, held: readonly { readonly id: string; 
       return Effect.gen(function* () {
         const head = yield* s.git.ref(`refs/heads/${branch}`)
         if (!head) return unknown(`this clone has no local branch ${branch}`)
-        const policy = yield* basePolicy(s.git, s.view.baseTip)
+        const policy = readablePolicy(s.view.project)
         if ("unreadable" in policy) return unknown(policy.unreadable, head)
         return { id: e.id, branch, head, forecast: yield* forecast(s.git, policy, s.view.baseTip, head), policy, unknown: null } satisfies ItemForecast
       }).pipe(Effect.catchTag("GitError", (err) => Effect.succeed(unknown(err.message))))
@@ -151,12 +149,12 @@ const short = (c: string) => c.slice(0, 7)
  * into the base, as `status` forecasts it; a branch of record changes
  * alone, or `HEAD` already in the base, has nothing to forecast, which is
  * said rather than refused. With `base` (and `head`, `HEAD` unless given),
- * `select` on those two commits, read by `base`'s configuration and
+ * `select` on those two commits, read by `base`'s `atelier.ts` and
  * components, with components `head` adds. A revision that names no commit,
- * a missing configuration, descriptors that do not validate and a diff that
+ * an `atelier.ts` that does not load, descriptors that do not validate and a diff that
  * fails each refuse, never an empty answer.
  */
-export function affected(s: Session, base?: string, head?: string): Effect.Effect<Affected, GitError> {
+export function affected(s: Session, env: Env, base?: string, head?: string): Effect.Effect<Affected, GitError> {
   return Effect.gen(function* () {
     const refused = (why: string): Affected => ({ refused: "affected", message: `\`atelier affected\` refused: ${why}` })
     const git = s.git
@@ -172,7 +170,7 @@ export function affected(s: Session, base?: string, head?: string): Effect.Effec
         return { nothing: `Nothing to forecast: ${branch} holds record changes alone, which \`atelier merge\` lands with its records checked and no merge check run. \`atelier affected <base> [<head>]\` compares two revisions.` }
       if (yield* git.isAncestor(at, s.view.baseTip))
         return { nothing: `Nothing to forecast: HEAD (${short(at)}) is already in ${baseName}, so merging it changes nothing. \`atelier affected <base> [<head>]\` compares two revisions.` }
-      const policy = yield* basePolicy(git, s.view.baseTip)
+      const policy = readablePolicy(s.view.project)
       if ("unreadable" in policy) return refused(`${policy.unreadable}.`)
       const f = yield* forecast(git, policy, s.view.baseTip, at)
       if ("invalid" in f.selection) return refused(invalidText(baseName, f.selection))
@@ -186,15 +184,10 @@ export function affected(s: Session, base?: string, head?: string): Effect.Effec
       commits.push(new TextDecoder().decode(r.stdout).trim())
     }
     const [from, to] = commits as [string, string]
-    const text = yield* git.file(from, ".atelier/config.toml")
-    if (text === undefined) return refused(`\`${base}\` holds no .atelier/config.toml, so it has no merge checks or components to select from.`)
-    let policy: Policy
-    try {
-      policy = parsePolicy(text)
-    } catch (e) {
-      if (e instanceof ChecksUnreadable) return refused(`${base}'s merge checks cannot be read: ${e.message}`)
-      throw e
-    }
+    const loaded = yield* Effect.result(loadProject(git, from, env))
+    if (loaded._tag === "Failure") return loaded.failure instanceof ConfigError ? refused(`${loaded.failure.message}.`) : yield* Effect.fail(loaded.failure)
+    const policy = readablePolicy(loaded.success)
+    if ("unreadable" in policy) return refused(`${policy.unreadable}.`)
     const selection = yield* select(git, policy, from, to, yield* git.changedPaths(from, to))
     if ("invalid" in selection) return refused(invalidText(base, selection))
     return { compared: { kind: "range", base: [base, from], head: [headRev, to] }, components: policy.components, selection }
@@ -213,11 +206,11 @@ export function affectedText(a: Affected): string {
     if (c.conflicts) out.push(`HEAD does not merge cleanly into ${c.base}, so this forecast is from its changes since it forked.`)
     policy = c.base
   } else {
-    out.push(`Range: ${c.base[0]} (${short(c.base[1])}) to ${c.head[0]} (${short(c.head[1])}), with the config and components of ${c.base[0]}, and components ${c.head[0]} adds.`)
+    out.push(`Range: ${c.base[0]} (${short(c.base[1])}) to ${c.head[0]} (${short(c.head[1])}), with the atelier.ts and components of ${c.base[0]}, and components ${c.head[0]} adds.`)
     policy = c.base[0]
   }
   out.push(`Changed paths: ${s.changed.length}`)
-  out.push(!a.components ? `Components: not enabled, since ${policy}'s .atelier/config.toml does not set components = true` : s.touched.length ? `Components: ${s.touched.join(", ")}` : "Components: none touched")
+  out.push(!a.components ? `Components: not enabled, since ${policy}'s ${PROJECT_FILE} does not set components: true` : s.touched.length ? `Components: ${s.touched.join(", ")}` : "Components: none touched")
   const ran = selectedIds(s)
   for (const id of ran) out.push(`Runs: ${oneLine(id)}`)
   for (const id of s.skipped) out.push(`Skips: ${oneLine(id)}`)
@@ -234,13 +227,14 @@ export function affectedText(a: Affected): string {
  * each one's lifecycle, guidance and documents, the base's copy where the
  * base has it and the branch's where the branch adds it, then the review
  * policy the branch edits and descriptors that do not validate. Nothing
- * where the base does not set `components = true`, or the change touches
+ * where the base does not set `components: true`, or the change touches
  * and edits none. The Rust tool also said when the branch moved a
  * component's directory; this one lists it under the base's.
  */
-export function reviewStandards(git: Git, baseTip: string, head: string): Effect.Effect<string, GitError> {
+export function reviewStandards(git: Git, project: Project, head: string): Effect.Effect<string, GitError> {
   return Effect.gen(function* () {
-    const policy = yield* basePolicy(git, baseTip)
+    const policy = readablePolicy(project)
+    const baseTip = project.commit
     if ("unreadable" in policy || !policy.components) return ""
     const fork = (yield* git.text(["merge-base", baseTip, head])).trim()
     const listed = (args: string[]) => git.text(["diff", "--name-only", "-z", "--no-renames", ...args, `${fork}..${head}`, "--"]).pipe(Effect.map((t) => t.split("\0").filter(Boolean)))

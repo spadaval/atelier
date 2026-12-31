@@ -21,7 +21,7 @@
 //   (atelier-w3cd decides whether that should stay).
 // - A catalog that does not validate is a refusal, never an empty selection.
 import { Effect } from "effect"
-import { CONFIG_PATH, type ChangedPath, type Git, GitError, oneLine, pathNames } from "@atelier/core"
+import { type ChangedPath, type Git, GitError, PROJECT_FILE, oneLine, pathNames } from "@atelier/core"
 import { Globs, resolve } from "./globs.ts"
 import { TomlTokens, isTomlInteger, topLevelSpelling } from "./toml.ts"
 import type { MergeCheck } from "./checks.ts"
@@ -190,7 +190,7 @@ export function checkProblems(checks: readonly CheckSpec[], dir: string | null):
   const problems: [string, string][] = []
   const seen = new Map<string, CheckSpec>()
   checks.forEach((check, index) => {
-    const field = `merge_check ${index + 1}`
+    const field = `${dir === null ? "checks" : "merge_check"} ${index + 1}`
     const problem = (message: string) => problems.push([field, message])
     if (!check.run.trim()) problem("`run` is empty")
     if (check.name !== undefined) {
@@ -253,17 +253,16 @@ export class Catalog {
 
   /**
    * Each component with a check a change of `changed` selects, by name, and
-   * those checks in the descriptor's order. A change to `.atelier/config.toml`
-   * selects every check, and one to a component's descriptor every check of
+   * those checks in the descriptor's order. `all`, for a change to the
+   * project's policy, selects every check, and a change to a component's descriptor every check of
    * that component; otherwise a check runs where a changed path touches the
    * component and, when the check has `paths`, matches them too.
    */
-  selected(changed: readonly string[]): { component: Component; checks: CheckSpec[] }[] {
-    const config = changed.includes(CONFIG_PATH)
+  selected(changed: readonly string[], all = false): { component: Component; checks: CheckSpec[] }[] {
     const out: { component: Component; checks: CheckSpec[] }[] = []
     for (const e of this.entries) {
-      const all = config || changed.includes(descriptorPath(e.component))
-      const checks = e.component.descriptor.checks.filter((check, i) => all || changed.some((p) => inEntry(e, p) && (!check.paths.length || e.checks[i]!.matches(p))))
+      const whole = all || changed.includes(descriptorPath(e.component))
+      const checks = e.component.descriptor.checks.filter((check, i) => whole || changed.some((p) => inEntry(e, p) && (!check.paths.length || e.checks[i]!.matches(p))))
       if (checks.length) out.push({ component: e.component, checks })
     }
     return out
@@ -303,11 +302,11 @@ function validate(components: readonly Component[], exists: (path: string) => bo
     const file = descriptorPath(component)
     const problem = (field: string, message: string) => problems.push({ file, field, message })
     if (dir === "") {
-      problems.push({ file: DESCRIPTOR, field: "", message: "a component's descriptor sits in the component's directory, and the repository's root is none: its checks go in .atelier/config.toml" })
+      problems.push({ file: DESCRIPTOR, field: "", message: "a component's descriptor sits in the component's directory, and the repository's root is none: its checks go in atelier.ts" })
       continue
     }
     if (dir === ".atelier" || dir.startsWith(".atelier/")) {
-      problem("", "a component's descriptor cannot sit under .atelier/: that directory holds the records and config.toml, and no component")
+      problem("", "a component's descriptor cannot sit under .atelier/: that directory holds the records, and no component")
       continue
     }
     if (resolve("", dir) !== dir) {
@@ -500,6 +499,8 @@ export interface Invalid {
 export interface Policy {
   readonly components: boolean
   readonly checks: readonly MergeCheck[]
+  /** The files the policy is written in: a change to one runs every check. */
+  readonly files: readonly string[]
 }
 
 function componentIdentities(c: Component): string[] {
@@ -530,7 +531,7 @@ function clashes(policy: Policy, catalog: Catalog): Problem[] {
   policy.checks.forEach((check, index) => {
     const id = oneLine(check.id)
     if (owner.has(id))
-      problems.push({ file: CONFIG_PATH, field: `merge_check ${index + 1}`, message: `\`${id}\` is also a component check's or setup's identity, so ATELIER_SKIP could not tell them apart; give the root check a \`name\`` })
+      problems.push({ file: PROJECT_FILE, field: `checks ${index + 1}`, message: `\`${id}\` is also a component check's or setup's identity, so ATELIER_SKIP could not tell them apart; give the root check a \`name\`` })
   })
   return problems
 }
@@ -555,7 +556,7 @@ export function select(git: Git, policy: Policy, baseTip: string, merged: string
     const changed = changedPaths.map((p) => p.path)
     const mergedCatalog = yield* catalogAt(git, merged)
     if (!(mergedCatalog instanceof Catalog)) return { invalid: "merged", problems: mergedCatalog } satisfies Invalid
-    const all = changed.includes(CONFIG_PATH)
+    const all = changed.some((p) => policy.files.includes(p))
     const root = policy.checks.filter((c) => rootSelected(c, changed, all))
     const skipped = policy.checks.filter((c) => !root.includes(c)).map((c) => c.id)
     if (!policy.components) return { changed, root, touched: [], components: [], skipped, gone: [], identities: identities(policy, Catalog.empty) } satisfies Selection
@@ -568,7 +569,7 @@ export function select(git: Git, policy: Policy, baseTip: string, merged: string
     if (clashing.length) return { invalid: "merged", problems: clashing } satisfies Invalid
     // The base's components and the merged tree's, by name, so one the branch removes is touched too.
     const touched = [...new Set([...base.touched(changed), ...mergedCatalog.touched(changed)].map((c) => c.descriptor.name))].sort()
-    const chosen = catalog.selected(changed)
+    const chosen = catalog.selected(changed, all)
     for (const c of catalog.components) {
       const picked = chosen.find((x) => x.component.descriptor.name === c.descriptor.name)?.checks ?? []
       for (const check of c.descriptor.checks) if (!picked.includes(check)) skipped.push(checkId(c, check))

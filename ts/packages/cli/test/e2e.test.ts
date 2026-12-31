@@ -14,7 +14,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { GitHubForge } from "@atelier/core"
-import { Fixture } from "../../core/test/fixture.ts"
+import { FORGE, Fixture } from "../../core/test/fixture.ts"
 import { run } from "../src/main.ts"
 import { type FakeState, loadState, restore, saveState } from "./fake-gh.ts"
 
@@ -36,7 +36,7 @@ const fixtures: Fixture[] = []
 beforeAll(() => {
   tools = mkdtempSync(join(tmpdir(), "atelier-e2e-"))
   bin = join(tools, "atelier")
-  const built = Bun.spawnSync(["bun", "build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig", join(import.meta.dir, "../src/main.ts"), "--outfile", bin], { stdout: "pipe", stderr: "pipe" })
+  const built = Bun.spawnSync(["bun", "build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig", join(import.meta.dir, "../src/entry.ts"), "--outfile", bin], { stdout: "pipe", stderr: "pipe" })
   if (!built.success) throw new Error(`the CLI did not build: ${built.stderr.toString()}`)
   gh = join(tools, "gh")
   writeFileSync(gh, `#!/bin/sh\nexec "${process.execPath}" "${join(import.meta.dir, "fake-gh.ts")}" "$@"\n`)
@@ -48,8 +48,6 @@ afterAll(() => {
   rmSync(tools, { recursive: true, force: true })
 })
 
-const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
-const CHECK = '\n[[merge_check]]\nname = "not-broken"\nrun = "test ! -e broken.txt"\n'
 const summary = "## Summary\n\nI read the change and ran its tests.\n"
 const PLAN = `
 ## Why
@@ -82,9 +80,8 @@ interface World {
 
 /** A repository on a controlled forge, with the base named outside the branches; nothing else is set up. */
 function world(): World {
-  const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}${FORGE}`)
+  const f = new Fixture({ checks: [{ name: "not-broken", run: "test ! -e broken.txt" }], forge: FORGE })
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   const bare = `${f.dir}-origin.git`
   Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "master", bare])
   f.git("remote", "add", "origin", "https://github.com/t/t.git")

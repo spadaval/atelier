@@ -26,14 +26,14 @@ export function gitIn(dir: string, ...args: string[]): string {
   return p.stdout.toString().trim()
 }
 
-/** A clone of `f` through a bare remote beside it. */
+/** A clone of `f` through a bare remote beside it, which trusts its project. */
 export function cloneOf(f: Fixture): Clone {
   const bare = f.dir + "-origin.git"
   gitIn(f.dir, "init", "-q", "--bare", bare)
   f.git("push", "-q", bare, "master")
   const dir = `${f.dir}-wt-clone`
   gitIn(f.dir, "clone", "-q", bare, dir)
-  for (const [k, v] of [["user.name", "Clone"], ["user.email", "clone@atelier.invalid"], ["commit.gpgsign", "false"]] as const) gitIn(dir, "config", k, v)
+  for (const [k, v] of [["user.name", "Clone"], ["user.email", "clone@atelier.invalid"], ["commit.gpgsign", "false"], ["atelier.trust", "true"]] as const) gitIn(dir, "config", k, v)
   const write = (at: string, path: string, text: string) => {
     const full = join(at, path)
     mkdirSync(dirname(full), { recursive: true })

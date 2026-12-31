@@ -3,7 +3,7 @@
 // base's policy names and this clone trusts.
 import { Effect } from "effect"
 import { resolve } from "node:path"
-import type { Base, OrientationGuidance, Presence, Session } from "@atelier/core"
+import { type ConfigError, Git, type GitError, type OrientationGuidance, type Session, revokeTrust, trust } from "@atelier/core"
 import {
   type Catalog,
   type Contribution,
@@ -19,8 +19,6 @@ import {
   PolicyError,
   TaskError,
   WORKFLOWS,
-  trusted,
-  unanchored,
   brief,
   catalog,
   extensionState,
@@ -30,7 +28,6 @@ import {
   pointers,
   readPolicy,
   reviewTask,
-  setTrust,
   sources,
   validate,
   validateTask,
@@ -38,15 +35,16 @@ import {
 import { reviewStandards } from "./components.ts"
 
 export { WORKFLOWS }
-export const WORKFLOW_COMMANDS = ["guide", "brief", "validate", "trust"]
+export const WORKFLOW_COMMANDS = ["guide", "brief", "validate"]
 
 export const WORKFLOW_HELP = `Guidance (from the base's policy, .atelier/workflow.toml):
   guide [ADDRESS] [--workflow W] the roles, procedures and standards, or one of them, with where each part comes from;
-                                 where there is no Atelier project, the bundled ones alone
+                                 where there is no Atelier project, or this clone has not trusted it, the bundled ones alone
   brief <ID> [--details] [--workflow W]
                                  the workflow's brief for reviewing an item or a plan
   validate [<ID>] [--verdict V]  run the project's validators on an item's latest review; exit 1 unless it passes
-  trust [--revoke]               let this clone run its project's extension and accepted atelier.ts (local Git config, never committed)`
+  trust [--revoke]               let this clone run the project's atelier.ts and extension from its base, which every command that
+                                 reads the project needs (local Git config, never committed)`
 
 type Out = { out: string; code: number }
 type Print = (json: unknown, text: () => string) => string
@@ -57,7 +55,7 @@ export class WorkflowUsage extends Error {}
 const describe = (x: ExtensionState): string =>
   x.state === "none"
     ? "The base's policy names no project extension."
-    : x.state === "unanchored"
+    : x.state === "stale"
       ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: ${x.reason}.`
       : x.state === "untrusted"
       ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: this clone has not trusted it. Read it, then run \`atelier trust\` to let it run.`
@@ -69,10 +67,9 @@ function selected(policy: Policy | null, flag: string | undefined): Effect.Effec
   return Effect.succeed({ workflow: flag as WorkflowName, from: "--workflow" })
 }
 
-/** The guidance `policy` gives under `workflow`. Where only the checkout named the base, a branch may have, so its policy replaces nothing. */
-function served(policy: Policy, workflow: WorkflowName, base: Base): Effect.Effect<Catalog, PolicyError> {
-  const reason = unanchored(base)
-  return Effect.try({ try: () => catalog(policy, workflow, reason && `only this checkout named the base ${base.branch}: ${reason}`), catch: (e) => e as PolicyError })
+/** The guidance `policy` gives under `workflow`. */
+function served(policy: Policy, workflow: WorkflowName): Effect.Effect<Catalog, PolicyError> {
+  return Effect.try({ try: () => catalog(policy, workflow), catch: (e) => e as PolicyError })
 }
 
 const renderGuide = (g: Guide) =>
@@ -90,7 +87,7 @@ interface GuideSource {
   /** Files under the guidance directory that are no document. */
   readonly ignored: readonly string[]
   readonly catalog: Catalog
-  readonly base: { readonly branch: string; readonly tip: string; readonly anchored: boolean; readonly reason?: string } | null
+  readonly base: { readonly branch: string; readonly tip: string } | null
   readonly from: string
   readonly extension: ExtensionState
   readonly head: string
@@ -119,12 +116,29 @@ function readGuide(args: readonly string[], src: GuideSource, print: Print): Eff
   })
 }
 
-/** `guide` where `findProject` found no project: the bundled documents alone, with no base, policy or extension to name. */
-export function guideAlone(args: readonly string[], values: Values, dir: string, at: Presence & { present: false }, print: Print): Effect.Effect<Out, WorkflowUsage> {
+/** `guide` where the project's own guidance is not read, for the reason `why` gives: the bundled documents alone, with no base, policy or extension to name. */
+export function guideAlone(args: readonly string[], values: Values, why: string, print: Print): Effect.Effect<Out, WorkflowUsage> {
   return Effect.gen(function* () {
     const { workflow, from } = yield* selected(null, values.workflow)
-    const where = at.root === null ? `${resolve(dir)} is not in a Git repository` : `the Git repository ${at.root} has no Atelier project`
-    return yield* readGuide(args, { ignored: [], catalog: catalog(null, workflow, null), base: null, from, extension: { state: "none" }, head: `Workflow: ${workflow} (from ${from}). Bundled guidance alone: ${where}.` }, print)
+    return yield* readGuide(args, { ignored: [], catalog: catalog(null, workflow), base: null, from, extension: { state: "none" }, head: `Workflow: ${workflow} (from ${from}). Bundled guidance alone: ${why}.` }, print)
+  })
+}
+
+/** `trust`: says in this clone's Git config whether its project's code may run. It runs none of it, so it works in a clone where nothing else does. */
+export function runTrust(args: readonly string[], values: Values, dir: string, print: Print): Effect.Effect<Out, WorkflowUsage | ConfigError | GitError> {
+  return Effect.gen(function* () {
+    if (args.length) return yield* Effect.fail(new WorkflowUsage(WORKFLOW_HELP))
+    const git = new Git((yield* new Git(dir).text(["rev-parse", "--show-toplevel"])).trimEnd())
+    if (values.revoke) {
+      yield* revokeTrust(git)
+      return { out: print({ trusted: false }, () => "This clone no longer runs its project's code, so every command that reads the project refuses."), code: 0 }
+    }
+    const { base, recorded } = yield* trust(git)
+    const said = [
+      ...(recorded ? [`Recorded ${base.branch}, the branch checked out here, as this clone's base (atelier.base), since no remote's default branch names one.`] : []),
+      `This clone now runs atelier.ts, and any extension its policy names, from its base ${base.branch} (at ${base.tip.slice(0, 12)}), there and as ${base.branch} moves.`,
+    ]
+    return { out: print({ trusted: true, base: { branch: base.branch, tip: base.tip, recorded } }, () => said.join("\n")), code: 0 }
   })
 }
 
@@ -149,35 +163,21 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
     // Core resolved the base once for the whole session; a base it cannot resolve refused the session already.
     const base = s.view.base
     if (!base) return yield* Effect.fail(new PolicyError("the session read one revision without resolving the base"))
-    if (command === "trust") {
-      yield* usage(0)
-      yield* setTrust(s.git, base, !values.revoke)
-      // Report what the clone's config now says, not what was asked for.
-      const now = yield* trusted(s.git, s.view.config, {})
-      if (now.trusted === !!values.revoke) return yield* Effect.fail(new PolicyError(`the clone's config still ${now.trusted ? "trusts" : "does not trust"} the extension after \`trust${values.revoke ? " --revoke" : ""}\``))
-      const said = values.revoke ? `This clone no longer runs ${s.view.config.slug}'s project extension or accepted atelier.ts.` : `This clone now runs ${s.view.config.slug}'s project extension (for \`brief\` and \`validate\`) and accepted \`atelier.ts\` (for \`eval\`).`
-      return { out: print({ trusted: !values.revoke, slug: s.view.config.slug }, () => said), code: 0 }
-    }
-    // The policy is read at the base's tip. When only the checkout named the
-    // base, its Markdown still reads, marked as such; no extension loads, and
-    // validate is refused.
+    // The policy is read at the base's tip.
     const policy = yield* readPolicy(s.git, base.tip)
-    const notAnchored = unanchored(base)
     const { workflow, from } = yield* selected(policy, values.workflow)
-    const baseNote = notAnchored ? ` Only this checkout named the base ${base.branch}, so its guidance is not trusted policy: ${notAnchored}.` : ""
-    // The same distinction for JSON readers: whether the clone or its remotes named the base, and why not.
-    const baseJson = { branch: base.branch, tip: base.tip, anchored: !notAnchored, ...(notAnchored ? { reason: notAnchored } : {}) }
+    const baseJson = { branch: base.branch, tip: base.tip }
     switch (command) {
       case "guide": {
-        const extension = yield* extensionState(s.git, s.view.config, policy, env)
-        const head = `Workflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`
-        return yield* readGuide(args, { ignored: policy.ignored, catalog: yield* served(policy, workflow, base), base: baseJson, from, extension, head }, print)
+        const extension = yield* extensionState(s.git, policy, env)
+        const head = `Workflow: ${workflow} (from ${from}). ${describe(extension)}`
+        return yield* readGuide(args, { ignored: policy.ignored, catalog: yield* served(policy, workflow), base: baseJson, from, extension, head }, print)
       }
       case "brief": {
         yield* usage(1)
         const id = args[0]!
         const task = s.work.item(id) ? yield* reviewTask(s, id) : yield* planTask(s, id)
-        const { sources: ss, extension } = yield* sources(s.git, s.view.config, policy, workflow, env)
+        const { sources: ss, extension } = yield* sources(s.git, policy, workflow, env)
         const cs = yield* brief(ss, task)
         // The JSON holds back what the text does, so asking for JSON is not a way round the order.
         const shown = values.details
@@ -186,8 +186,8 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         // A reviewer of an item also gets the standards of the components its change touches, each time the brief is shown: at the commit the caller's open review holds, else at the branch's tip.
         const branch = s.work.item(id)?.located.branch
         const open = branch?.record?.reviews.findLast((r) => r.review.verdict === null && r.review.reviewers.includes(s.caller))
-        const standards = branch && !branch.merged ? yield* reviewStandards(s.git, s.view.baseTip, open?.review.commit ?? branch.tip) : ""
-        return { out: print({ workflow, from, base: baseJson, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}${standards ? `\n\n${standards}` : ""}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}${baseNote}`), code: 0 }
+        const standards = branch && !branch.merged ? yield* reviewStandards(s.git, s.view.project, open?.review.commit ?? branch.tip) : ""
+        return { out: print({ workflow, from, base: baseJson, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}${standards ? `\n\n${standards}` : ""}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}`), code: 0 }
       }
       case "validate": {
         yield* usage(0, 1)
@@ -196,12 +196,8 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         if (!id) return yield* Effect.fail(new WorkflowUsage("name the item to validate, or run it on the item's branch"))
         const v = values.verdict
         if (v !== undefined && v !== "approve" && v !== "conditional" && v !== "changes") return yield* Effect.fail(new WorkflowUsage("--verdict is approve, conditional or changes"))
-        if (notAnchored) {
-          const refused: Validation = { passed: false, refused: "base", problems: [{ source: "policy", message: notAnchored }], ran: [] }
-          return { out: print({ id, policy: policy.commit, ...refused }, () => renderValidation(id, refused)), code: 1 }
-        }
         const task = yield* validateTask(s, id, v)
-        const result = yield* validate(s.git, s.view.config, policy, env, task)
+        const result = yield* validate(s.git, policy, env, task)
         return { out: print({ id, policy: policy.commit, ...result }, () => renderValidation(id, result)), code: result.passed ? 0 : 1 }
       }
     }
@@ -236,7 +232,7 @@ export function guidancePointers(s: Session, wanted: readonly Pointer[], flag?: 
     if (!base) return null
     const policy = yield* readPolicy(s.git, base.tip)
     const { workflow, from } = yield* selected(policy, flag)
-    const all = yield* served(policy, workflow, base)
+    const all = yield* served(policy, workflow)
     const chosen = flag === undefined ? "" : ` --workflow ${workflow}`
     const seats = wanted.flatMap((p) => {
       const at = pointers(all, p.seat)

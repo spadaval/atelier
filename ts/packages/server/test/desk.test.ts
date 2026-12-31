@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { cpSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
+import { LOAD_SECONDS } from "@atelier/core"
 import { Fixture } from "../../core/test/fixture.ts"
 import { parseConfig } from "../src/config.ts"
 import type { Forge } from "../src/forge.ts"
@@ -181,12 +182,58 @@ describe("reading", () => {
   test("a repository that does not open is reported in the list, beside one that does", async () => {
     const good = project()
     const broken = fixture()
-    broken.write(".atelier/config.toml", "schema_version = 3\nsurprise = true\n").commit("Break the configuration")
+    broken.write("atelier.ts", 'throw new Error("surprise")\n').commit("Break the project")
     const { status, body } = await get(desk([good.dir, broken.dir]), "/api/repos")
     expect(status).toBe(200)
     expect(body.repos[0].error).toBeNull()
     expect(body.repos[1].name).toBe(basename(broken.dir))
-    expect(body.repos[1].error).toBeTruthy()
+    expect(body.repos[1].error).toContain("surprise")
+  })
+
+  test("a repository whose atelier.ts hangs costs its own answers alone", async () => {
+    const good = project()
+    const hung = fixture()
+    // Its own text, since a process remembers what a file gave by its content, whichever test loaded it.
+    hung.write("atelier.ts", `for (;;) {} // ${crypto.randomUUID()}\n`).commit("Hang")
+    const d = desk([hung.dir, good.dir])
+    let ended = false
+    const waiting = get(d, `/api/repos/${name(hung)}/missions`).finally(() => (ended = true))
+    expect((await get(d, `/api/repos/${name(good)}/items/t-b2`)).status).toBe(200)
+    expect(ended).toBe(false)
+    const refused = await waiting
+    expect(refused.status).toBe(500)
+    expect(refused.body.error).toContain(`did not finish loading within ${LOAD_SECONDS} seconds`)
+    // Remembered, so a list of every repository does not wait for it again.
+    const started = performance.now()
+    const { body } = await get(d, "/api/repos")
+    expect(performance.now() - started).toBeLessThan((LOAD_SECONDS * 1000) / 2)
+    expect(body.repos.map((r: { error: string | null }) => r.error)).toEqual([expect.stringContaining("did not finish loading"), null])
+  }, (LOAD_SECONDS + 15) * 1000)
+
+  test("taking trust back stops the answers read before, and giving it again brings them back", async () => {
+    const f = project()
+    const d = desk([f.dir])
+    const at = `/api/repos/${name(f)}/items/t-b2`
+    expect((await get(d, at)).status).toBe(200)
+    f.git("config", "--unset", "atelier.trust")
+    const refused = await get(d, at)
+    expect([refused.status, refused.body.error]).toEqual([500, expect.stringContaining("run `atelier trust`")])
+    expect((await get(d, "/api/repos")).body.repos[0].error).toContain("run `atelier trust`")
+    f.git("config", "atelier.trust", "true")
+    expect((await get(d, at)).status).toBe(200)
+  })
+
+  test("a checkout whose HEAD names a branch without atelier.ts is still listed, and one whose base has none is not", async () => {
+    const root = mkdtempSync(join(tmpdir(), "desk-roots-"))
+    cleanup.push(() => rmSync(root, { recursive: true, force: true }))
+    const f = project()
+    f.git("checkout", "-q", "-b", "older")
+    f.remove("atelier.ts").commit("Before the project had one")
+    cpSync(f.dir, join(root, "kept"), { recursive: true })
+    f.git("branch", "-f", "master", "older")
+    cpSync(f.dir, join(root, "none"), { recursive: true })
+    const { body } = await get(desk([], { roots: [root] }), "/api/repos")
+    expect(body.repos.map((r: { name: string; error: string | null }) => [r.name, r.error])).toEqual([["kept", null]])
   })
 
   test("a document is read from the base, and a path out of the repository is refused", async () => {
@@ -197,7 +244,7 @@ describe("reading", () => {
     const doc = await get(d, `/api/repos/${name}/doc?path=docs/guide.md`)
     expect(doc.status).toBe(200)
     expect(JSON.stringify(doc.body)).toContain("# Guide")
-    for (const path of ["../outside.md", "docs/../../outside.md", ".atelier/config.toml"]) {
+    for (const path of ["../outside.md", "docs/../../outside.md", "atelier.ts"]) {
       const r = await get(d, `/api/repos/${name}/doc?path=${encodeURIComponent(path)}`)
       expect(r.status).toBe(400)
     }

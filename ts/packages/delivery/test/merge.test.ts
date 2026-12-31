@@ -4,11 +4,12 @@
 // attempt, once the cause is fixed, lands.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
+import type { CheckSpec } from "../../core/src/define.ts"
 import { closeSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { Git, branchChanges, claim, close, drop, file, itemPath, openReview, openSession, plan, respond, submit, verdict } from "@atelier/core"
 import { LOCK_FILE, type Merged, merge, pushBranch, tryLock, withLock } from "../src/index.ts"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, projectText } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody, work } from "../../core/test/harness.ts"
 
 const fixtures: Fixture[] = []
@@ -16,22 +17,15 @@ afterEach(() => {
   for (const f of fixtures.splice(0)) f.dispose()
 })
 
-const CHECKS = `
-[[merge_check]]
-name = "has-ok"
-run = "test -f ok.txt"
-
-[[merge_check]]
-name = "docs"
-run = "false"
-paths = ["docs/**"]
-`
+const CHECKS = [
+  { name: "has-ok", run: "test -f ok.txt" },
+  { name: "docs", run: "false", paths: ["docs/**"] },
+]
 
 /** A repository whose base is named outside the branches, with one agreed mission led by LEAD. */
-function fixture(checks = CHECKS) {
-  const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${checks}`)
+function fixture(checks: readonly CheckSpec[] = CHECKS) {
+  const f = new Fixture({ checks })
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   f.mission("t-m", { lead: LEAD })
   f.commit("Agree t-m")
   return f
@@ -153,14 +147,16 @@ describe("merging an item", () => {
   test("a branch that rewrites the checks or names another base is judged by the base's own", async () => {
     const f = fixture()
     await approved(f, "t-a", { "a.txt": "A\n" })
-    const cfg = f.git("show", "master:.atelier/config.toml") + "\n"
-    commitOn(f, "t-a", { ".atelier/config.toml": cfg.replace('run = "test -f ok.txt"', 'run = "true"').replace('base_branch = "master"', 'base_branch = "t-a"') }, "Relax the checks")
+    const ran = join(f.dir, "ran")
+    commitOn(f, "t-a", { "atelier.ts": `await Bun.write(${JSON.stringify(ran)}, "")\n${projectText({ base: "t-a", checks: [{ name: "has-ok", run: "true" }] })}` }, "Relax the checks")
     const r = await refusedLeaving(f, IMPL, "t-a")
     expect(r.reasons).toContain("refused:check failed")
-    // Every check runs when the configuration changes, the docs check included.
+    // Every check runs when the policy changes, the docs check included.
     expect(r.message).toContain("`docs`")
+    // The branch's own file never ran.
+    expect(existsSync(ran)).toBe(false)
     // An unreadable base policy refuses rather than running nothing.
-    f.write(".atelier/config.toml", cfg + '\n[[merge_check]]\nrun = "true"\nretries = 3\n').commit("Break the checks")
+    f.write("atelier.ts", projectText({ checks: [...CHECKS, { run: "true", retries: 3 } as { run: string }] })).commit("Break the checks")
     expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("retries")
   })
 
@@ -175,8 +171,10 @@ describe("merging an item", () => {
     const r = await refusedLeaving(f, LEAD, "t-a", { env: trusted, skip: "has-ok: fine" })
     expect(r.reasons).toEqual(["refused:validator"])
     expect(r.message).toContain("an approval needs a transcript")
-    // A clone that has not trusted the extension cannot run it, so nothing merges.
-    expect((await refusedLeaving(f, IMPL, "t-a", { env: {} })).message).toContain("not trusted")
+    // A clone that has not trusted its project runs neither its checks nor its extension, so nothing merges.
+    f.git("config", "--unset", "atelier.trust")
+    expect((await refusedLeaving(f, IMPL, "t-a", { env: {} })).message).toContain("run `atelier trust`")
+    f.git("config", "atelier.trust", "true")
     // Fixed where the validator looks, it lands.
     f.write(".atelier/extension.ts", "export default { validate: () => ({}) }\n").commit("Relax the validator on the base")
     await landed(f, IMPL, "t-a", { env: trusted })
@@ -496,6 +494,15 @@ describe("records branches", () => {
     commitOn(f, "backlog/code", { "x.ts": "x\n" })
     expect((await refusedLeaving(f, "human", "backlog/code", { skip: "it is tiny" })).reasons).toContain("refused:not a rule")
 
+    // What atelier.ts imports is code whatever its extension: only an import from .atelier/ would not be, and none loads.
+    f.write("policy/base.ts", 'export const base = "master"\n').write("policy/more.toml", 'slug = "t"\n')
+    f.write("atelier.ts", 'import { base } from "./policy/base"\nimport more from "./policy/more.toml"\nexport default { slug: more.slug, base }\n').commit("Policy in three files")
+    for (const [name, files] of [["module", { "policy/base.ts": 'export const base = "master" // relaxed\n' }], ["data", { "policy/more.toml": 'slug = "t" # relaxed\n' }]] as const) {
+      f.git("branch", `backlog/${name}`)
+      commitOn(f, `backlog/${name}`, files)
+      expect((await refusedLeaving(f, LEAD, `backlog/${name}`)).reasons).toEqual(["refused:code"])
+    }
+
     // An edit of an open copy the base has since finished is stale.
     f.item("t-s", { mission: "t-m" }).commit("File t-s")
     f.git("branch", "backlog/stale")
@@ -547,7 +554,7 @@ describe("records branches", () => {
   })
 
   test("an amendment of an agreed plan lands once planGate passes: one independent verdict, and nobody's sign-off", async () => {
-    const f = fixture("")
+    const f = fixture([])
     const mp = ".atelier/missions/t-m/mission.md"
     const B = "backlog/amend-why"
     f.git("branch", B)
@@ -579,7 +586,7 @@ describe("records branches", () => {
   })
 
   test("a proposed plan merges from its own branch once its reviews are in, with no human step", async () => {
-    const f = fixture("")
+    const f = fixture([])
     const planned = await ok(f.dir, "planner", (s) => plan(s, "Ship X"))
     const M = planned.id
     const first = await refusedLeaving(f, "planner", M)
@@ -598,7 +605,7 @@ describe("records branches", () => {
   })
 
   test("a plan nobody leads yet merges past a missing review on its planner's recorded reason, not the human's", async () => {
-    const f = fixture("")
+    const f = fixture([])
     const M = (await ok(f.dir, "planner", (s) => plan(s, "Ship X"))).id
     const other = await refusedLeaving(f, OTHER, M, { skip: "easy to revert" })
     expect(other.message).toContain("the thread holding this work, planner, answers for it")
@@ -662,13 +669,13 @@ describe("interruptions and the base", () => {
     f.git("branch", "backlog/file")
     await ok(f.dir, LEAD, (s) => file(s, { title: "More", mission: "t-m", branch: "backlog/file" }))
     f.git("config", "--unset", "atelier.base")
-    const unanchored = await refusedLeaving(f, LEAD, "backlog/file")
-    expect(unanchored.reasons).toEqual(["refused:branch"])
-    expect(unanchored.message).toContain("git config atelier.base")
+    const tip = f.git("rev-parse", "master")
+    const unnamed = await Effect.runPromise(Effect.result(merge(f.dir, LEAD, { branch: "backlog/file" })))
+    expect(unnamed._tag === "Failure" && String(unnamed.failure)).toContain("atelier trust")
+    expect(f.git("rev-parse", "master")).toBe(tip)
     f.git("config", "atelier.base", "master")
     await landed(f, LEAD, "backlog/file")
-    const cfg = f.git("show", "master:.atelier/config.toml") + "\n"
-    f.write(".atelier/config.toml", cfg + '\n[forge]\nprovider = "github"\nremote = "origin"\n').commit("Adopt a forge")
+    f.write("atelier.ts", projectText({ checks: CHECKS, forge: { provider: "github", remote: "origin" } })).commit("Adopt a forge")
     expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("forge")
   })
 
@@ -691,15 +698,18 @@ describe("interruptions and the base", () => {
     await approved(f, "t-a", { "ok.txt": "ok\n" })
     f.git("fetch", "-q", "origin")
     const theirs = f.git("rev-parse", "origin/master")
+    // The remote's copy holds a commit the local base lacks, so it is the base judged, and a merge onto the local one would not hold it.
+    expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("bring master up to date with it")
+    f.git("update-ref", "refs/remotes/origin/master", "master")
     const ours = f.git("rev-parse", "master")
     const m = await landed(f, IMPL, "t-a")
     expect(f.git("log", "-1", "--format=%P", m.commit!).split(" ")[0]).toBe(ours)
-    expect(f.git("rev-parse", "origin/master")).toBe(theirs)
     // Pushing never forces: the merged base does not hold the other clone's commit, so the push is refused.
     const stale = await Effect.runPromise(pushBranch(new Git(f.dir), "origin", "master", m.commit!))
     expect(stale.pushed).toBe(false)
     expect(Bun.spawnSync(["git", "rev-parse", "master"], { cwd: bare, stdout: "pipe" }).stdout.toString().trim()).toBe(theirs)
     // Once the base holds both, it goes.
+    f.git("fetch", "-q", "origin")
     f.git("merge", "-q", "--no-edit", "origin/master")
     const pushed = await Effect.runPromise(pushBranch(new Git(f.dir), "origin", "master", f.git("rev-parse", "master")))
     expect(pushed.pushed).toBe(true)

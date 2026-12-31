@@ -21,11 +21,16 @@ next_repo() {
     git config user.name "Eval Agent"
     git config user.email agent@example.com
     # The clone has no remote to say which branch is the base; Atelier reads
-    # its policy and checks from the branch this names.
+    # its policy and checks from the branch this names, once the clone trusts
+    # it to run its atelier.ts.
     git config atelier.base main
+    git config atelier.trust true
     mkdir -p .atelier/items
-    printf 'schema_version = 3\nslug = "%s"\nbase_branch = "main"\n\n[[merge_check]]\nrun = "python3 -m unittest -q"\n' \
-        "$2" > .atelier/config.toml
+    cat > atelier.ts <<TS
+import { defineProject } from "atelier"
+
+export default defineProject({ slug: "$2", base: "main", checks: [{ run: "python3 -m unittest -q" }] })
+TS
     printf '__pycache__/\n' > .gitignore
 }
 
@@ -98,11 +103,11 @@ item() {
 # `drop`, `close` and `lead` commit nothing), if there are any.
 planned() { committed "$1"; }
 
-# committed <message>: commit the records under .atelier, if anything is
-# left to commit. The Rust tool leaves its record changes for the caller to
+# committed <message>: commit the records under .atelier, and in a new
+# repository its atelier.ts, if anything is left to commit. The Rust tool leaves its record changes for the caller to
 # commit; the Bun tool commits them itself.
 committed() {
-    git add -A .atelier
+    git add -A .atelier atelier.ts
     git diff --cached --quiet || git commit -qm "$1"
 }
 

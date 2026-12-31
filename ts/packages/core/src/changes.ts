@@ -18,7 +18,7 @@ import * as edit from "./edit.ts"
 import type { ItemDir, MissionDir } from "./findings.ts"
 import { type ChangedPath, type Git, GitError } from "./git.ts"
 import * as md from "./markdown.ts"
-import type { ItemStatus, MissionStatus } from "./records.ts"
+import { type ItemStatus, type MissionStatus, isCode } from "./records.ts"
 import { type Located, named, readAt, statusOnBase } from "./repository.ts"
 import type { RepositoryView } from "./repository.ts"
 
@@ -88,17 +88,13 @@ export interface BranchChanges {
   readonly fork: string
   /** Every path that differs between the fork and the head: what the branch changed. */
   readonly paths: readonly ChangedPath[]
-  /** The code among them: any path outside `.atelier/`, and `.atelier/config.toml`. */
+  /** The code among them: see `isCode`. */
   readonly code: readonly ChangedPath[]
   readonly records: readonly RecordChange[]
   readonly plans: readonly PlanChange[]
 }
 
-export const CONFIG_PATH = ".atelier/config.toml"
 const RECORD_DIR = /^\.atelier\/(items|missions)\/([^/]+)\//
-
-/** Whether `path` is code: outside `.atelier/`, or the configuration. */
-export const isCode = (path: string) => !path.startsWith(".atelier/") || path === CONFIG_PATH
 
 /** The plan documents beside `mission.md`: any but notes, architecture, decisions and reviews. */
 function isPlanFile(id: string, path: string): boolean {

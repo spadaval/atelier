@@ -21,8 +21,8 @@
 # ts/packages/cli/test/dogfood.test.ts compares with each other, and
 # docs/architecture/server.md, whose restore commands
 # ts/packages/server/test/restore.test.ts runs),
-# .atelier/config.toml, whose merge checks its tests run, the CI workflow or
-# this script.
+# atelier.ts, whose merge checks its tests run, .atelier/config.toml, which a
+# test compares with it, the CI workflow or this script.
 #
 # evals (Agent Factory's eval fixtures and harness tests,
 # evals/agent-factory/test.sh, against the Bun atelier built from ts/ in the
@@ -38,7 +38,7 @@ needs_ts() {
     ts/* | pi-extension/*) return 0 ;;
     atelier-component.toml | */atelier-component.toml | scripts/ci-jobs.test.sh) return 0 ;;
     AGENTS.md | docs/architecture/server.md) return 0 ;;
-    .atelier/config.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
+    atelier.ts | .atelier/config.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
     *) return 1 ;;
   esac
 }

@@ -10,7 +10,8 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { claim, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { merge } from "@atelier/delivery"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, projectText } from "../../core/test/fixture.ts"
+import type { ProjectDefinition } from "../../core/src/define.ts"
 import { commitOn, detached, ok, withBody, writeFile } from "../../core/test/harness.ts"
 import { run } from "../src/main.ts"
 
@@ -26,11 +27,13 @@ const body = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## 
 const descriptor = (name: string, more = "") => `schema_version = 3\nname = "${name}"\n${more}`
 const check = (name: string, run: string, more = "") => `\n[[merge_check]]\nname = "${name}"\nrun = ${JSON.stringify(run)}\n${more}`
 
-/** A base with `components = true` (unless off) and components `api` and `ui`, each with a check `tests`, and shared.txt. */
-function base(opts: { components?: boolean; config?: string } = {}) {
-  const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${opts.components === false ? "" : "components = true\n"}${opts.config ?? ""}`)
+const RUST = { name: "rust", run: "true", paths: ["crates/**"] }
+const DOCS = { name: "docs", run: "true", paths: ["docs/**"] }
+
+/** A base with `components: true` (unless off) and components `api` and `ui`, each with a check `tests`, and shared.txt. */
+function base(opts: Pick<ProjectDefinition, "components" | "checks"> = {}) {
+  const f = new Fixture({ components: true, ...opts })
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   f.mission("t-m", { lead: "lead-thread" })
   if (opts.components !== false) for (const name of ["api", "ui"]) f.write(`${name}/atelier-component.toml`, descriptor(name) + check("tests", "true"))
   f.write("shared.txt", "one\n")
@@ -218,7 +221,7 @@ describe("status forecasts what merge runs for an approved item", () => {
   })
 
   test("root check paths select with components off", async () => {
-    const f = base({ components: false, config: check("rust", "true", 'paths = ["crates/**"]\n') + check("docs", "true", 'cwd = "docs"\npaths = ["docs/**"]\n') })
+    const f = base({ components: false, checks: [RUST, { ...DOCS, cwd: "docs" }] })
     onBase(f, { "docs/index.md": "docs\n" })
     await approved(f, "t-a", { "docs/index.md": "more docs\n" })
     expect(await forecast(f, "t-a")).toEqual(["`atelier merge` runs these merge checks on the tree merging makes:", "  docs", "It skips 1 merge check, since the branch changes no file it watches: `rust`."])
@@ -258,7 +261,7 @@ describe("status forecasts what merge runs for an approved item", () => {
 
   test("the base's policy judges the forecast, so a branch cannot turn its checks off", async () => {
     const f = base()
-    await approved(f, "t-a", { ".atelier/config.toml": 'schema_version = 3\nslug = "t"\nbase_branch = "master"\n', "ui/atelier-component.toml": descriptor("ui") })
+    await approved(f, "t-a", { "atelier.ts": projectText(), "ui/atelier-component.toml": descriptor("ui") })
     // The configuration changed, so every check runs, and ui's is the base's, which the branch dropped.
     expect(await forecast(f, "t-a")).toEqual(["`atelier merge` runs these merge checks on the tree merging makes:", "  api:tests", "  ui:tests"])
     expect(await merged(f, "t-a")).toEqual(["api:tests", "ui:tests"])
@@ -286,7 +289,7 @@ describe("affected", () => {
     // From master, the branch lacks api/file and adds ui/file, so both components are touched.
     const explicit = await cli(f, "affected", "master", "t-a")
     expect(explicit).toEqual({
-      out: [`Range: master (${tip}) to t-a (${head}), with the config and components of master, and components t-a adds.`, "Changed paths: 4", "Components: api, ui", "Runs: api:tests", "Runs: ui:tests", "Merge checks: 2 run, 0 skipped, of 2 configured"].join("\n"),
+      out: [`Range: master (${tip}) to t-a (${head}), with the atelier.ts and components of master, and components t-a adds.`, "Changed paths: 4", "Components: api, ui", "Runs: api:tests", "Runs: ui:tests", "Merge checks: 2 run, 0 skipped, of 2 configured"].join("\n"),
       code: 0,
     })
     // <head> is HEAD unless given.
@@ -348,12 +351,12 @@ describe("affected", () => {
   })
 
   test("affected without components answers for root checks", async () => {
-    const f = base({ components: false, config: check("rust", "true", 'paths = ["crates/**"]\n') + check("docs", "true", 'paths = ["docs/**"]\n') })
+    const f = base({ components: false, checks: [RUST, DOCS] })
     await started(f, "t-a", { "docs/index.md": "docs\n" })
     f.git("switch", "-q", "t-a")
     expect((await cli(f, "affected")).out.split("\n").slice(1)).toEqual([
       "Changed paths: 2",
-      "Components: not enabled, since master's .atelier/config.toml does not set components = true",
+      "Components: not enabled, since master's atelier.ts does not set components: true",
       "Runs: docs",
       "Skips: rust",
       "Merge checks: 1 run, 1 skipped, of 2 configured",

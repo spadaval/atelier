@@ -360,8 +360,7 @@ have no `decisions`.
 
 ## What the rehearsal covered
 
-`ts/scripts/rehearse.ts` runs on every CI run of the `ts` job, except its
-rollback step, which needs a Rust binary CI no longer builds. It installs
+`ts/scripts/rehearse.ts` runs on every CI run of the `ts` job. It installs
 both executables with `scripts/install.ts` into a temporary prefix and,
 under a PATH holding that prefix, a stand-in `gh`, `/usr/bin` and `/bin`
 (no `cargo`, `rustc`, `rustup`, Rust `atelier` or `bun`), runs:
@@ -382,7 +381,8 @@ under a PATH holding that prefix, a stand-in `gh`, `/usr/bin` and `/bin`
   on the human among its items;
 - a full clone of this repository's history read by `check`, `list`, `list
   --done` and `status`, with no ref, file or HEAD changed;
-- with `--rust`, rollback: Rust 0.12.0 passing `check` on everything the
+- rollback, until atelier-uckh moved the policy to `atelier.ts`, which no
+  Rust binary reads, and dropped this step: Rust 0.12.0 passing `check` on everything the
   Bun tool wrote, reading the mission and items as done, and running the
   installed hooks; Rust 0.10.0 refusing only the `## Ready for review`
   items.

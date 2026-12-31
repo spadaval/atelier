@@ -97,7 +97,7 @@ The implementer merges:
 
 ```console
 $ atelier merge
-main's config.toml names no merge check, so none ran.
+atelier.ts names no merge check, so none ran.
 Merged demo-m82p into main with merge commit dcf9f0b; it is done.
 ```
 
@@ -122,8 +122,8 @@ changes. A refusal names the way out.
 ### Records are Markdown in Git, on the branch that does the work
 
 ```text
+atelier.ts                the project's policy
 .atelier/
-  config.toml
   missions/<id>/
     mission.md            Why, Outcome, Scope, Authority, Result
     reviews/1-k3fa.md     plan reviews
@@ -148,7 +148,7 @@ has none. A branch merges on what it holds:
 
 | A branch that | Merges once |
 | --- | --- |
-| Changes code: any path outside `.atelier/`, or `config.toml` | An independent review approves it, CI passes on its head, and its Goal, Ready for review and Scope are as approved. Only an item's branch may change code. |
+| Changes code: any path outside `.atelier/`, `atelier.ts` among them | An independent review approves it, CI passes on its head, and its Goal, Ready for review and Scope are as approved. Only an item's branch may change code. |
 | Adds a mission | Two distinct non-planners finish blind round-1 reviews. The planner answers every round-1 fix-now finding. |
 | Amends an agreed plan | One non-planner reviews the amendment and its fix-now findings have answers. Deleting `mission.md` is refused. |
 | Changes only records, and no plan | `atelier check` passes on the merged tree. It needs no review. |
@@ -213,7 +213,7 @@ approval for a later look. What it does hold is a change to the item's Goal,
 Ready for review or Scope since the approval, an unticked line, and a
 condition of a conditional approval with no later commit that fixes it. It
 runs the project's merge checks from
-`config.toml` on the merged tree. It reads that file from the base, so a
+`atelier.ts` on the merged tree. It reads that file from the base, so a
 branch cannot weaken the checks it lists. A component's checks are read from
 the base too, unless the branch moves, renames or deletes the component, and
 `merge` names any it did not run
@@ -222,13 +222,13 @@ opens the pull request so that CI runs during the review, and `merge` waits
 for CI for up to 9 minutes, then has GitHub merge the pull request. Exit
 status 3 means the merge is still waiting. On an item branch a passing
 ancestor run counts if the diff to the head touches only `.atelier/items/`
-and `.atelier/missions/`. A change to `.atelier/config.toml` needs its own
+and `.atelier/missions/`. A change to `atelier.ts` needs its own
 run. Record-only merges skip the CI workflow wait and still run local
 `atelier check` on the merged tree. GitHub's required checks still apply.
 
 A repository made of several parts can give each its own merge checks and
 review standards, in an `atelier-component.toml` at the part's root, once
-`config.toml` sets `components = true`. `merge` then runs only the checks of
+`atelier.ts` sets `components: true`. `merge` then runs only the checks of
 the parts a change touches and says which it skipped, `atelier review` gives
 the reviewer each touched part's guidance and documents, and `atelier
 affected` shows what a branch touches before it merges. The [product
@@ -419,24 +419,27 @@ supported.
 
 ## Track a repository
 
-Atelier needs one file, `.atelier/config.toml`, on your base branch:
+Atelier needs one file, `atelier.ts`, on your base branch:
 
-```toml
-schema_version = 3
-slug = "demo"            # item and mission IDs begin with it: demo-m82p
-base_branch = "main"
+```ts
+import { defineProject } from "atelier"
 
-# Optional: commands `merge` runs on the merged tree. `paths` limits one to
-# changes that touch them; `components = true` adds each part's own.
-[[merge_check]]
-run = "npm test"
-
-# Optional: have GitHub make the merges. This needs `gh`, signed in.
-[forge]
-provider = "github"
-remote = "origin"
-ci_workflow = "ci.yml"   # optional; without it `merge` waits for no CI
+export default defineProject({
+  slug: "demo", // item and mission IDs begin with it: demo-m82p
+  base: "main",
+  // Optional: commands `merge` runs on the merged tree. `paths` limits one to
+  // changes that touch them; `components: true` adds each part's own.
+  checks: [{ run: "npm test" }],
+  // Optional: have GitHub make the merges. This needs `gh`, signed in.
+  // Without `ciWorkflow`, `merge` waits for no CI.
+  forge: { provider: "github", remote: "origin", ciWorkflow: "ci.yml" },
+})
 ```
+
+It needs no package installed: `atelier` supplies the import. It is code, so
+each clone runs it only once you have said so there, with `atelier trust`.
+The released 0.10.0 reads the same settings from
+[`.atelier/config.toml`](.atelier/config.toml) instead.
 
 Commit it together with your harness's session hooks, and push, before you
 install the Git hooks. Once they are installed, the base takes nothing but
@@ -444,15 +447,16 @@ merges:
 
 ```console
 $ atelier setup claude        # for Codex: atelier setup codex
-$ git add .atelier .claude    # for Codex: git add .atelier .codex
+$ git add atelier.ts .claude  # for Codex: git add atelier.ts .codex
 $ git commit -m "Track with Atelier" && git push
+$ atelier trust               # run atelier.ts here, from main
 $ atelier setup               # the Git hooks, in this clone
 $ atelier status
 You are thread alice, on the base branch main.
 Nothing is open to start.
 ```
 
-Run `atelier setup` once in every other clone. Then give your agents
+Run `atelier trust` and `atelier setup` once in every other clone. Then give your agents
 [the instruction above](#agent-factory-the-guidance) and tell one what you want. For one change asked for directly it runs
 `atelier start --new "<title>"`. For a batch it plans a mission with you,
 with `atelier start --mission "<title>"`.

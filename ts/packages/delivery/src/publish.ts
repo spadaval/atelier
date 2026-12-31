@@ -44,6 +44,7 @@ import {
   refusal,
   set,
   written,
+  resolveBase,
 } from "@atelier/core"
 import { commonDir } from "./checks.ts"
 import { fetchBranch, NotYet } from "./forge.ts"
@@ -253,9 +254,9 @@ function remove(git: Git, r: { path: string; branch: string | null; head: string
 }
 
 /** Runs the record command in the session of the checkout at `path`, writing on `branch`. */
-function apply(path: string, caller: string, skip: string | undefined, branch: string, c: PublishCommand) {
+function apply(path: string, caller: string, options: PublishOptions, branch: string, c: PublishCommand) {
   return Effect.gen(function* () {
-    const s = yield* openSession(path, caller, { skip })
+    const s = yield* openSession(path, caller, { skip: options.skip, env: options.env })
     switch (c.kind) {
       case "lead":
         return yield* lead(s, c.id, branch)
@@ -270,15 +271,15 @@ function apply(path: string, caller: string, skip: string | undefined, branch: s
 }
 
 /** Fetches the forge's base where there is a forge; the base's tip as this clone now reads it. */
-function freshBase(dir: string, caller: string, skip: string | undefined) {
+function freshBase(dir: string, caller: string, options: PublishOptions) {
   return Effect.gen(function* () {
-    const first = yield* openSession(dir, caller, { skip })
+    const first = yield* openSession(dir, caller, { skip: options.skip, env: options.env })
     const config = first.view.config
-    if (config.forgeRemote !== null && first.view.base?.anchored) {
+    if (config.forgeRemote !== null) {
       const failed = yield* fetchBranch(first.git, config.forgeRemote, config.baseBranch)
       if (failed) return yield* no(refusal("forge", "implementer", `${config.baseBranch} could not be fetched from ${config.forgeRemote} (${failed}): nothing was published; run it again`))
     }
-    return yield* openSession(dir, caller, { skip })
+    return yield* openSession(dir, caller, { skip: options.skip, env: options.env })
   })
 }
 
@@ -290,12 +291,10 @@ export function publish(dir: string, caller: string, options: PublishOptions = {
 function oneShot(dir: string, caller: string, c: PublishCommand, options: PublishOptions) {
   return Effect.gen(function* () {
     if (options.resume) return yield* no(refusal("invalid input", "implementer", "a record command makes its own branch: give the command, or --resume <branch>, not both"))
-    const s = yield* freshBase(dir, caller, options.skip)
+    const s = yield* freshBase(dir, caller, options)
     const config = s.view.config
     if (c.kind === "close" && s.work.mission(c.id) && !s.work.item(c.id))
       return yield* no(refusal("invalid input", "lead", `a mission closes with its ## Result: write it on a backlog branch, run \`atelier close ${c.id} --branch <that branch>\` there, then \`atelier publish\` from its checkout`))
-    if (!s.view.base?.anchored)
-      return yield* no(refusal("branch", "human", `nothing outside the branches names ${config.baseBranch} as the base, so its policy cannot be trusted: set it with git config atelier.base ${config.baseBranch}`))
     // The branch starts where the forge's merge will judge it, so a clone ahead of the forge is refused before anything is made.
     if (config.forgeRemote !== null) {
       const theirs = yield* s.git.ref(`refs/remotes/${config.forgeRemote}/${config.baseBranch}`)
@@ -328,7 +327,7 @@ function oneShot(dir: string, caller: string, c: PublishCommand, options: Publis
       const tmp = join(admin, `${OWNERSHIP_FILE}.tmp`)
       writeFileSync(tmp, JSON.stringify({ schema: SCHEMA, branch }) + "\n", { mode: 0o600 })
       renameSync(tmp, join(admin, OWNERSHIP_FILE))
-      const r = yield* Effect.result(apply(path, caller, options.skip, branch, c))
+      const r = yield* Effect.result(apply(path, caller, options, branch, c))
       if (r._tag === "Failure") {
         // Nothing was written: the checkout and its branch go, by the same final read as every removal.
         const f = yield* finalRead(s.git, path, branch, s.view.baseTip)
@@ -358,7 +357,7 @@ function land(dir: string, caller: string, branch: string, path: string, done: D
   return Effect.gen(function* () {
     const git = new Git(dir)
     const keep = (cause: Refused | NotYet | Locked | WriteRefused | GitError) => Effect.fail(new Unfinished(cause, branch, existsSync(path) ? path : null))
-    const fresh = yield* Effect.result(freshBase(dir, caller, options.skip))
+    const fresh = yield* Effect.result(freshBase(dir, caller, options))
     if (fresh._tag === "Failure") return yield* keep(fresh.failure as Refused)
     const s = fresh.success
     const baseTip = s.view.baseTip
@@ -399,7 +398,7 @@ function land(dir: string, caller: string, branch: string, path: string, done: D
     }
     const merged = r.success
     // The base as this clone reads it now: the newer of its own and the forge's as fetched.
-    const after = (yield* openSession(dir, caller, { skip: options.skip })).view.baseTip
+    const after = (yield* resolveBase(new Git(dir))).tip
     const f = yield* finalRead(git, path, branch, after)
     const cleanup = [...merged.cleanup, "remove" in f ? yield* remove(git, f.remove) : `Kept the private checkout ${path}: ${f.keep}. Resume cleanup with \`atelier publish --resume ${branch}\`.`]
     return { action, branch, written: done, merged, cleanup, said: [done?.said, merged.said].filter(Boolean).join("\n") } satisfies Published
@@ -487,7 +486,7 @@ function commitTrimmed(path: string, paths: readonly string[], message: string) 
  */
 function batch(dir: string, caller: string, options: PublishOptions) {
   return Effect.gen(function* () {
-    const s = yield* freshBase(dir, caller, options.skip)
+    const s = yield* freshBase(dir, caller, options)
     const config = s.view.config
     const branch = options.resume ?? s.checkout.branch
     const n = branch ? named(config, branch) : undefined

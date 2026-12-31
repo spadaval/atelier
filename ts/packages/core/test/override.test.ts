@@ -96,7 +96,7 @@ describe("the lead's override", () => {
     f.merge("t-b")
     const all = await ok(f.dir, OTHER, (s) => history(s))
     // The plain merge of t-b only brings in its start, which is listed where it was made.
-    expect(all.map((l) => l.subject).sort()).toEqual(["Merge t-a", "Plan", "Set up Atelier", "Start t-a", "Start t-b"])
+    expect(all.map((l) => l.subject).sort()).toEqual(["Merge t-a", "Plan", "Start t-a", "Start t-b"])
     expect(all.find((l) => l.subject === "Merge t-a")!.skips).toEqual(["no approval: ruled to merge"])
     // The current tool's history view reads the same trailers.
     const baseline = process.env.ATELIER_BASELINE

@@ -241,11 +241,13 @@ def build(case_dir: Path, work: Path, atelier: Path) -> None:
     sh("git", "init", "-q", "-b", "main")
     sh("git", "config", "user.name", "Eval Agent")
     sh("git", "config", "user.email", "agent@example.com")
-    # No remote says which branch is the base; Atelier trusts the one this names.
+    # No remote says which branch is the base, so this names it; and the
+    # clone trusts its atelier.ts, as `atelier trust` would record.
     sh("git", "config", "atelier.base", "main")
+    sh("git", "config", "atelier.trust", "true")
     (repo / ".atelier" / "items" / case["id"]).mkdir(parents=True)
-    (repo / ".atelier" / "config.toml").write_text(
-        'schema_version = 3\nslug = "atelier"\nbase_branch = "main"\n')
+    (repo / "atelier.ts").write_text(
+        'import { defineProject } from "atelier"\n\nexport default defineProject({ slug: "atelier", base: "main" })\n')
     record = repo / ".atelier" / "items" / case["id"] / "item.md"
     brief, report = item_record(case)
     record.write_text(brief)

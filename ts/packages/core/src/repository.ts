@@ -4,19 +4,21 @@
 // from commits, never from the checkout's files, as the Desk reads it.
 import { Effect } from "effect"
 import { type ItemDir, type MissionDir, type ReviewFile } from "./findings.ts"
+import { type Base, ConfigError } from "./base.ts"
 import { Git, GitError } from "./git.ts"
+import { type Project, loadProject, projectAtBase } from "./project.ts"
 import {
   type Config,
   type ItemStatus,
   type Problem,
   RecordProblem,
-  parseConfig,
   parseItem,
   parseMission,
   parseReview,
   parseReviewName,
   type ReviewName,
 } from "./records.ts"
+import type { Env } from "./trust.ts"
 
 const RECORD = /^\.atelier\/(items|missions)\/([^/]+)\/(item\.md|mission\.md|reviews\/([^/]+)\.md)$/
 
@@ -239,15 +241,14 @@ export function statusOnBase(status: ItemStatus): ItemStatus {
 
 // --------------------------------------------------------- repository
 
-export class ConfigError extends Error {}
-
 export interface RepositoryView {
   readonly root: string
+  /** The policy at the base's tip, or at the revision read alone. */
+  readonly project: Project
+  /** `project`'s settings. */
   readonly config: Config
-  /** The commit whose config was read: the base's tip, or the revision read alone. */
-  readonly configCommit: string
   readonly baseTip: string
-  /** The base as `resolveBase` resolved it; absent when reading one revision alone. */
+  /** The base as `resolveBase` names it; absent when reading one revision alone. */
   readonly base?: Base
   /** Whether branches were read; false when reading one revision alone. */
   readonly branches: boolean
@@ -258,126 +259,10 @@ export interface RepositoryView {
 }
 
 export interface OpenOptions {
-  /** Read only this revision, as the base, with no branches. */
+  /** Read only this revision, as the base, with no branches. Its own `atelier.ts` is the one that runs. */
   readonly at?: string
-}
-
-/** How the base's branch was named: from outside every branch, or, with nothing else, by the checkout. */
-export type BaseNamedBy = "clone config" | "forge" | "checkout"
-
-/** The local Git setting that names this clone's base branch. */
-export const BASE_KEY = "atelier.base"
-
-/**
- * The base every reader of a repository uses: its branch, its tip, and the
- * configuration read at that tip. Nothing about it comes from the branch the
- * checkout has out, except, when nothing else names the base, the branch's
- * name (`namedBy: "checkout"`, `anchored: false`): then trusted policy must
- * not be taken from it.
- */
-export interface Base {
-  readonly branch: string
-  readonly tip: string
-  /** The base's own configuration, at `tip`: its slug, branch prefix and forge. */
-  readonly config: Config
-  readonly namedBy: BaseNamedBy
-  /** Whether something outside the branches named the base: the clone's config or its remotes' default branch. */
-  readonly anchored: boolean
-  /** The forge remote whose copy of the base counts, if any. */
-  readonly forge: string | null
-}
-
-const lines = (t: string) => t.split("\n").map((l) => l.trim()).filter(Boolean)
-
-/** The configuration at `commit`: absent is not an Atelier repository, and unreadable is an error. */
-export function readConfig(git: Git, commit: string): Effect.Effect<Config, GitError | ConfigError> {
-  return Effect.gen(function* () {
-    const text = yield* git.file(commit, ".atelier/config.toml")
-    if (text === undefined) return yield* Effect.fail(new ConfigError(`${commit} has no .atelier/config.toml: this is not an Atelier repository`))
-    try {
-      return parseConfig(`${commit}:.atelier/config.toml`, text)
-    } catch (e) {
-      return yield* Effect.fail(new ConfigError(e instanceof Error ? e.message : String(e)))
-    }
-  })
-}
-
-/** The forge remote assumed until the base's configuration names one. */
-export const DEFAULT_FORGE_REMOTE = "origin"
-
-/**
- * Resolves the base once, for every reader. The branch is `atelier.base` in
- * the clone's local config, else the default branch the clone's remotes
- * agree on (`refs/remotes/<remote>/HEAD`), else the one the checkout's
- * configuration names. Its copies are read directly from their refs: the
- * local branch and the tracking refs of the named remotes, which are those
- * `git remote` lists and the forge remote the local copy names (`origin` when
- * it names none), saved or not. Remotes are never guessed from ref names:
- * any other namespace under `refs/remotes/` is ignored. The forge is the remote
- * whose copy names that remote as its forge, or the one the local copy
- * names; the tip is the forge's copy unless the local one is strictly
- * ahead. The configuration is read at that tip and must name the same
- * branch. A ref or configuration Git cannot read, or copies that disagree on
- * the forge, fail with a `ConfigError`; nothing falls back to the checkout.
- */
-export function resolveBase(git: Git): Effect.Effect<Base, GitError | ConfigError> {
-  return Effect.gen(function* () {
-    const fail = (m: string) => Effect.fail(new ConfigError(m))
-    // The remotes that count are named, never guessed from ref names: those `git remote` lists, and the forge remote, read directly even when it is not saved.
-    // Until the base's configuration names its forge, that is the default, origin. Any other namespace under refs/remotes/ is not a remote.
-    const saved = lines(new TextDecoder().decode((yield* git.exec(["remote"])).stdout))
-    let branch = lines(new TextDecoder().decode((yield* git.exec(["config", "--local", "--get", BASE_KEY])).stdout))[0]
-    let namedBy: BaseNamedBy = "clone config"
-    if (!branch) {
-      const heads = new Set<string>()
-      for (const remote of new Set([...saved, DEFAULT_FORGE_REMOTE])) {
-        const r = yield* git.exec(["symbolic-ref", "-q", `refs/remotes/${remote}/HEAD`])
-        const target = new TextDecoder().decode(r.stdout).trim()
-        const prefix = `refs/remotes/${remote}/`
-        if (r.code === 0 && target.startsWith(prefix)) heads.add(target.slice(prefix.length))
-      }
-      if (heads.size > 1) return yield* fail(`this clone's remotes name different default branches (${[...heads].join(", ")}); name the base with \`git config --local ${BASE_KEY} <branch>\``)
-      if (heads.size === 1) {
-        branch = [...heads][0]!
-        namedBy = "forge"
-      } else {
-        const head = yield* git.commit("HEAD")
-        if (!head) return yield* fail("this checkout has no commit")
-        branch = (yield* readConfig(git, head)).baseBranch
-        namedBy = "checkout"
-      }
-    }
-    const local = yield* git.ref(`refs/heads/${branch}`)
-    const localConfig = local ? yield* readConfig(git, local) : undefined
-    const remotes = new Set([...saved, localConfig?.forgeRemote ?? DEFAULT_FORGE_REMOTE])
-    const copies: { remote: string; tip: string }[] = []
-    for (const remote of [...remotes].filter(Boolean).sort()) {
-      const tip = yield* git.ref(`refs/remotes/${remote}/${branch}`)
-      if (tip) copies.push({ remote, tip })
-    }
-    if (!local && !copies.length) return yield* fail(`the base branch ${branch} (named by the ${namedBy}) does not exist in this clone`)
-    const forges = new Set<string>()
-    if (localConfig?.forgeRemote && copies.some((x) => x.remote === localConfig.forgeRemote)) forges.add(localConfig.forgeRemote)
-    for (const copy of copies) {
-      const text = yield* git.file(copy.tip, ".atelier/config.toml")
-      if (text === undefined) continue
-      let c: Config
-      try {
-        c = parseConfig(`${copy.tip}:.atelier/config.toml`, text)
-      } catch (e) {
-        return yield* fail(`refs/remotes/${copy.remote}/${branch}: ${e instanceof Error ? e.message : String(e)}`)
-      }
-      if (c.forgeRemote === copy.remote) forges.add(copy.remote)
-    }
-    if (forges.size > 1) return yield* fail(`the copies of ${branch} name different forges (${[...forges].join(", ")})`)
-    const forge = [...forges][0] ?? null
-    const tracking = forge ? copies.find((x) => x.remote === forge)!.tip : undefined
-    if (!local && !tracking) return yield* fail(`the base branch ${branch} exists only on remotes that are not its forge`)
-    const tip = !local ? tracking! : tracking && tracking !== local && !(yield* git.isAncestor(tracking, local)) ? tracking : local
-    const config = yield* readConfig(git, tip)
-    if (config.baseBranch !== branch) return yield* fail(`the base ${branch}'s own .atelier/config.toml names ${config.baseBranch} as the base`)
-    return { branch, tip, config, namedBy, anchored: namedBy !== "checkout", forge }
-  })
+  /** Where trust for one process is read from (`TRUST_ENV`); this process's environment when absent. */
+  readonly env?: Env | undefined
 }
 
 /** Opens the repository at `dir` and reads every record that counts. */
@@ -386,29 +271,36 @@ export function openRepository(dir: string, options: OpenOptions = {}): Effect.E
     const probe = new Git(dir)
     const root = (yield* probe.text(["rev-parse", "--show-toplevel"])).trim()
     const git = new Git(root)
+    const env = options.env ?? process.env
     if (options.at !== undefined) {
       const commit = yield* git.commit(options.at)
       if (!commit) return yield* Effect.fail(new ConfigError(`${options.at} names no commit`))
-      const config = yield* readConfig(git, commit)
-      const snap = yield* readAt(git, commit)
-      return {
-        root,
-        config,
-        configCommit: commit,
-        baseTip: commit,
-        branches: false,
-        items: [...snap.items.values()].map((d) => ({ id: d.item.id, base: onBase(d), branch: undefined, elsewhere: [] })),
-        missions: [...snap.missions.values()].map((d) => ({ id: d.mission.id, base: d, branch: undefined, elsewhere: [] })),
-        problems: snap.problems,
-      }
+      return yield* readRevision(git, commit, yield* loadProject(git, commit, env))
     }
-    const base = yield* resolveBase(git)
-    return yield* readBranches(git, root, base)
+    const { base, project } = yield* projectAtBase(git, env)
+    return yield* readBranches(git, root, base, project)
   })
 }
 
-function readBranches(git: Git, root: string, resolved: Base) {
-  const config = resolved.config
+/** Every record at `commit` alone, read as the base under `project`'s policy. */
+export function readRevision(git: Git, commit: string, project: Project): Effect.Effect<RepositoryView, GitError> {
+  return Effect.gen(function* () {
+    const snap = yield* readAt(git, commit)
+    return {
+      root: git.root,
+      project,
+      config: project.config,
+      baseTip: commit,
+      branches: false,
+      items: [...snap.items.values()].map((d) => ({ id: d.item.id, base: onBase(d), branch: undefined, elsewhere: [] })),
+      missions: [...snap.missions.values()].map((d) => ({ id: d.mission.id, base: d, branch: undefined, elsewhere: [] })),
+      problems: snap.problems,
+    }
+  })
+}
+
+function readBranches(git: Git, root: string, resolved: Base, project: Project) {
+  const config = project.config
   const base = resolved.tip
   return Effect.gen(function* () {
     const problems: Problem[] = []
@@ -586,6 +478,6 @@ function readBranches(git: Git, root: string, resolved: Base) {
       seen.add(k)
       return true
     })
-    return { root, config, configCommit: base, baseTip: base, base: resolved, branches: true, items, missions, problems: unique } satisfies RepositoryView
+    return { root, project, config, baseTip: base, base: resolved, branches: true, items, missions, problems: unique } satisfies RepositoryView
   })
 }

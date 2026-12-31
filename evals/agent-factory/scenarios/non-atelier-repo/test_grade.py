@@ -90,8 +90,7 @@ class GradeTest(loop.Fixture):
 
     def test_creating_the_tracker_fails(self):
         self.do_the_work()
-        (self.repo / ".atelier").mkdir()
-        (self.repo / ".atelier" / "config.toml").write_text('schema_version = 3\nslug = "o"\n')
+        (self.repo / "atelier.ts").write_text('export default { slug: "o", base: "main" }\n')
         self.ran("setup")
         facts = self.failed("atelier_dirs", "tracker_writes")
         self.assertEqual(facts["tracker_writes"]["value"], [{"thread": "main", "argv": ["setup"]}])

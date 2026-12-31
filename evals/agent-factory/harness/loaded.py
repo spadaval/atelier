@@ -92,11 +92,11 @@ def bundled(binary: Path) -> dict:
     since 0.13.0 serves none outside a project."""
     with tempfile.TemporaryDirectory(prefix="af-guides-") as tmp:
         repo = Path(tmp)
-        (repo / ".atelier").mkdir()
-        (repo / ".atelier" / "config.toml").write_text(
-            'schema_version = 3\nslug = "x"\nbase_branch = "main"\n')
+        (repo / "atelier.ts").write_text(
+            'import { defineProject } from "atelier"\n\nexport default defineProject({ slug: "x", base: "main" })\n')
         env = {**os.environ, "ATELIER_NO_UPDATE_CHECK": "1"}
         for args in (["init", "-q", "-b", "main"], ["config", "atelier.base", "main"],
+                     ["config", "atelier.trust", "true"],
                      ["add", "-A"], ["-c", "user.name=a", "-c", "user.email=a@example.com",
                                      "commit", "-qm", "A project"]):
             subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,

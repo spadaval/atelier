@@ -2,6 +2,8 @@
 // (crates/atelier-desk/src/config.rs), and the repositories it serves. An
 // unknown key is refused, as Rust's `deny_unknown_fields` refuses it, so a
 // typo is never silently ignored, and so is a key that was removed.
+import { Git, PROJECT_FILE, resolveBase } from "@atelier/core"
+import { Effect } from "effect"
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep } from "node:path"
@@ -236,13 +238,19 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
 }
 
 /**
- * Whether `dir` is the root of a Git checkout whose `HEAD` holds an
- * Atelier configuration. The checkout's files are not read.
+ * Whether `dir` is the root of a Git checkout whose base holds an
+ * `atelier.ts`, whichever branch it has out; where nothing names the base,
+ * whether `HEAD` does, so that its page says what to do. Nothing is run.
  */
-export function isRepository(dir: string): boolean {
+export async function isRepository(dir: string): Promise<boolean> {
   if (!existsSync(join(dir, ".git"))) return false
-  const r = Bun.spawnSync(["git", "-C", dir, "cat-file", "-e", "HEAD:.atelier/config.toml"], { stdout: "ignore", stderr: "ignore" })
-  return r.exitCode === 0
+  const git = new Git(dir)
+  const holds = resolveBase(git).pipe(
+    Effect.map((base) => base.tip),
+    Effect.orElseSucceed(() => "HEAD"),
+    Effect.flatMap((at) => git.exec(["cat-file", "-e", `${at}:${PROJECT_FILE}`])),
+  )
+  return (await Effect.runPromise(holds)).code === 0
 }
 
 export interface Served {
@@ -253,7 +261,7 @@ export interface Served {
 }
 
 /** Every repository served: those of `repos` in order, then each root's children by name. */
-export function repositories(config: Config): Served[] {
+export async function repositories(config: Config): Promise<Served[]> {
   const dirs = [...config.repos]
   for (const root of config.roots) {
     let children: string[]
@@ -262,7 +270,8 @@ export function repositories(config: Config): Served[] {
     } catch {
       continue
     }
-    dirs.push(...children.filter((d) => isDirectory(d) && isRepository(d)))
+    const held = await Promise.all(children.map(async (d) => isDirectory(d) && (await isRepository(d))))
+    dirs.push(...children.filter((_, i) => held[i]))
   }
   const found: Served[] = []
   for (const dir of dirs) {
@@ -283,13 +292,13 @@ function isDirectory(path: string) {
 }
 
 /** The directory of the repository served as `name`, if one is. */
-export function repository(config: Config, name: string): string | null {
+export async function repository(config: Config, name: string): Promise<string | null> {
   if (!name || /[/\\]/.test(name) || name === "." || name === "..") return null
   const listed = config.repos.find((d) => basename(d) === name)
   if (listed) return listed
   for (const root of config.roots) {
     const dir = join(root, name)
-    if (isRepository(dir)) return dir
+    if (await isRepository(dir)) return dir
   }
   return null
 }

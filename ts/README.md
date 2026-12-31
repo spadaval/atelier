@@ -342,15 +342,14 @@ controls, the build, `check` on this repository's records, and the cutover
 rehearsal, `scripts/rehearse.ts` (atelier-k2if): both executables installed
 into a temporary prefix and used under a PATH with no Rust and no Bun, from
 `setup` through a mission and standalone items, both workflows and a trusted
-extension, Pi, the server's reads and this repository's history. Its
-rollback step runs only with `--rust <a Rust atelier>`; CI has none.
+extension, Pi, the server's reads and this repository's history.
 [`docs/upgrade.md`](../docs/upgrade.md) gives the host's upgrade and
 rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
 every intended difference from the Rust tool.
 `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/` reads
 from outside it (`AGENTS.md`, whose commands a test runs, `pi-extension/`, every
 `atelier-component.toml` and `scripts/ci-jobs.test.sh`),
-`.atelier/config.toml`, the CI workflow or that script.
+the root `atelier.ts`, `.atelier/config.toml`, the CI workflow or that script.
 `ts/atelier-component.toml` names the same paths in its `watch`.
 
 The Rust `atelier` these comparisons were made against is no longer built
@@ -361,14 +360,15 @@ reads the Rust tool's recorded answers instead.
 [`parity/README.md`](parity/README.md) records what every comparison
 showed, and which tests no longer run against Rust.
 
-This repository's root merge checks (`.atelier/config.toml`) include two for
+This repository's root merge checks (`atelier.ts`, and `.atelier/config.toml` for the installed
+build until the cutover) include two for
 `ts/`: `bun install --frozen-lockfile` with `bun.lock` present, and the same
 install followed by `bun run typecheck`. They run on the merged tree, which has
 no `node_modules`, so each installs from the lockfile itself.
 `packages/delivery/test/repository-checks.test.ts` runs them on a copy of this
 checkout and on a mismatched manifest, a missing lockfile and type errors. The
 Cargo checks that stood beside them failed in a tree without `Cargo.toml`, so
-atelier-nuag dropped them from `config.toml` in a merge of its own while the
+atelier-nuag dropped them from the configuration in a merge of its own while the
 Rust workspace was still there, and atelier-zsqd then removed the workspace
 and CI's Rust job in a later merge, which the base's Bun checks alone
 judged.
@@ -382,24 +382,28 @@ interpret records themselves.
   every item and mission with its base copy, the copy on the branch named for
   it, and copies on other unmerged branches (`Located`), and the problems of
   records that do not read. It reads commits only, never the checkout's files.
-- `resolveBase(git)` is the one base every reader uses (atelier-lg09);
-  `openRepository` and `openSession` build on it and expose it as
-  `view.base`. The branch is `atelier.base` in the clone's local config, else
-  the default branch the clone's remotes agree on (`refs/remotes/<remote>/HEAD`),
-  else the one the checkout's configuration names, which is then
-  `anchored: false` and must not be trusted for policy. Its copies are read
-  directly from their refs: the local branch, and the tracking refs of the
-  remotes that count, which are named, never guessed from ref names: those
-  `git remote` lists and the forge the local copy names (`origin` when it
-  names none), saved or not. Any other name under `refs/remotes/` is
-  ignored. The forge is the remote whose copy names it as
-  the forge, or the one the local copy names, and the tip is the forge's copy
-  unless the local one is strictly ahead. `view.config` is the configuration
-  at that tip (slug, branch prefix, forge), never the checkout's. A ref whose
-  target cannot be read, a configuration Git cannot read, remotes that name
-  different default branches or copies that name different forges fail with
-  an error; nothing falls back to the checkout. `Git.ref` and `Git.file` tell
-  a missing ref or file from an unreadable one.
+- `resolveBase(git)` is the one base every reader uses (atelier-lg09), from
+  Git alone: it loads nothing, so no candidate commit's code can choose which
+  runs (atelier-uckh). The forge remote is the one the clone's local setting
+  `atelier.forge` names, else `origin`, saved or not. Its default branch
+  (`refs/remotes/<remote>/HEAD`) names the base; where it names none, the
+  local setting `atelier.base` does; where neither does, every command
+  refuses and names `atelier trust`. The tip is that remote's copy of the
+  branch unless the local one is strictly ahead. Any other name under
+  `refs/remotes/` is ignored. A ref whose target cannot be read fails with an
+  error; nothing falls back to the checkout. `Git.ref` and `Git.file` tell a
+  missing ref or file from an unreadable one.
+- `loadProject(git, commit, env)` is the one reader of a project, `atelier.ts`
+  at a commit, and `projectAtBase(git, env)` calls it at the base's tip and
+  refuses a file that names another base or forge remote than Git did.
+  `openRepository` and `openSession` build on it and expose `view.base`,
+  `view.project` and `view.config`. `mayRun` (`packages/core/src/trust.ts`) is
+  the one place that says whether a commit's file may run. The file and its
+  relative imports are read from the commit as text, written to a private
+  directory and run in a child process, this executable again when it is
+  compiled, for at most 10 seconds. A process runs the same files once. What
+  the file prints is discarded. The limit confines nothing: the file has the
+  caller's privileges.
 - `new Work(view)` counts each record by the rule in `docs/design.md`: a final
   base copy wins, then the copy on its own unmerged branch, then the base,
   then the first branch that adds it (proposed). A started record on the base
@@ -756,8 +760,8 @@ What a branch changes is one value, `branchChanges(git, view, branch, head)`
 in `@atelier/core`. It holds the kind of branch (`item`, `mission` or
 `backlog`, from its name and the record its head holds), its fork from the
 base, every changed path with whether its name is UTF-8, the code among them
-(any path outside `.atelier/`, and `.atelier/config.toml`), each record it
-adds, changes or removes, and each plan it changes. A record carries:
+(any path outside `.atelier/`, `atelier.ts` among them: `isCode`), each record
+it adds, changes or removes, and each plan it changes. A record carries:
 
 - `raw`: the status the branch writes.
 - `fork` and `base`: the status where it forked and on the base now.
@@ -790,9 +794,10 @@ names one (see "Through the forge" below). All of the judging runs under an excl
 directory, the same lock the installed Rust tool takes. The system releases
 it when a merge ends, killed or not:
 
-1. The base must be anchored outside the branches (`atelier.base` or a
-   remote's default branch), so its policy can be trusted. A base whose
-   configuration names a forge merges through it.
+1. The base and the project at its tip are read (`projectAtBase`), again
+   after each fetch. A base whose project names a forge merges through it.
+   With no forge, a local base that lacks commits its remote's copy holds
+   refuses until it is brought up to date, since the merge would land on it.
 2. The gate collects `changeConditions`, `planGate`, and the kind's own
    gate. For an item that is `mergeGate`: approved, the holder or lead, the
    conditions fixed and the requirements unchanged. For a proposed plan it is
@@ -809,11 +814,11 @@ it when a merge ends, killed or not:
    (atelier-kv6l).
 4. Every merge validates the merged tree's component descriptors, and an
    item's branch runs the merge checks `select` chooses (see [Component
-   checks](#component-checks)): the root `[[merge_check]]`s of the base's
-   own `.atelier/config.toml`, read at the base tip, and with `components =
-   true` there, the checks of each component the change touches. A root
+   checks](#component-checks)): the root `checks` of the base's
+   own `atelier.ts`, read at the base tip, and with `components: true`
+   there, the checks of each component the change touches. A root
    check runs when it has no `paths`, when a changed path matches them, or
-   when the configuration changes. Checks run with `sh -c` from their `cwd`,
+   when `atelier.ts` or a file it imports changes. Checks run with `sh -c` from their `cwd`,
    in a detached checkout of the merge commit inside the Git directory. A
    failure passes only when the override's reason names the check
    (`passChecks`, read against every identity of the merge). The base's
@@ -1105,7 +1110,7 @@ hand), settlement refs across clones
 
 ### Component checks
 
-A repository that sets `components = true` gets the Rust tool's diff-scoped
+A repository that sets `components: true` gets the Rust tool's diff-scoped
 component checks from `merge` (atelier-wee0); docs/product.md's Components
 section is the contract. `select(git, policy, baseTip, merged, changed)` in
 `@atelier/delivery` is the one answer, ported from
@@ -1113,7 +1118,7 @@ section is the contract. `select(git, policy, baseTip, merged, changed)` in
 
 - What judges a merge comes from the base core resolves, never from the
   branch. The `components` setting and the root checks are read from the
-  base tip's `.atelier/config.toml`, so a branch that turns components off
+  base tip's `atelier.ts`, so a branch that turns components off
   is still judged by them. A component the merged tree still holds by the
   same name in the same directory runs the base tip's descriptor, whatever
   the branch did to its copy, so editing a descriptor cannot relax or drop
@@ -1128,7 +1133,7 @@ section is the contract. `select(git, policy, baseTip, merged, changed)` in
   local configuration hides still counts. A component is touched by a path
   in its directory or its positive `watch` globs and in no `!` exclusion, or
   by its own descriptor. A check runs where a touched path also matches its
-  `paths`, when it has them. A change to `.atelier/config.toml` selects every
+  `paths`, when it has them. A change to `atelier.ts` or a file it imports selects every
   check, and one to a descriptor every check of that component.
 - Every merge, records branches and `components` off included, validates
   the merged tree's descriptors, so two branches that each add a component
@@ -1333,8 +1338,7 @@ Four choices differ from the Rust tool on purpose, each the more cautious:
   nothing unsaved, since its commit holds them, so a removal killed part way
   can be finished. Any untracked or modified file still keeps it.
 - A checkout a process on this host is using is kept.
-- `prune --apply` refuses when the base is not anchored, that is, when only
-  the checkout's own configuration names it.
+- `prune` refuses when nothing outside the branches names the base.
 - In a killed merge's checkout, a commit that only HEAD's reflog reaches keeps
   the checkout. In a user's checkout it does not, as in the Rust tool.
 
@@ -1381,24 +1385,29 @@ what applies to its own review.
 
 The base is core's one base (`resolveBase`, see the shared contract): the
 session, the policy, guidance and validators all read it, so a branch that
-rewrites `.atelier/config.toml` to name another base, slug, prefix or forge
+rewrites `atelier.ts` to name another base, slug, prefix or forge
 changes nothing about what judges it. A base core cannot resolve or read
 refuses every command, `guide` and `brief` included. `guide` alone also
-works where there is no project ([below](#guidance-without-a-project)). When only the
-checkout's configuration named the base (`anchored: false`), `guide` and
-`brief` still print the Markdown and say it is not trusted policy, no
-extension loads, and `validate` is refused. `trust` records `atelier.base`
-only then, and never replaces a base the clone or its remotes name.
+works where there is no project or the clone does not trust it
+([below](#guidance-without-a-project)).
 
-An extension runs with the user's full privileges, so a clone runs it only
-once someone has trusted it: `atelier trust` records the repository's
-slug as `atelier.trust` in the clone's local Git config, and `trust
---revoke` removes it. CI opts in with `ATELIER_TRUST_EXTENSIONS=1`. Nothing
+`atelier.ts` and an extension run with the user's full privileges, so a clone
+runs them only once someone has trusted them: `atelier trust` sets
+`atelier.trust` to `true` in the clone's local Git config, and `trust
+--revoke` removes it. Any value but `false` counts, the slug an older
+`atelier trust` wrote included. Neither runs or loads anything of the
+project. Where nothing names the base, `trust` records the branch checked out
+as `atelier.base` and says so; it never replaces a base the clone or its
+remote names. CI opts in with `ATELIER_TRUST_EXTENSIONS=1`. Nothing
 committed trusts anything, so a fresh clone of an unfamiliar repository
-runs none of its code. Trust names the repository, not a commit: the base's
-review rules govern later changes to the extension. `status`, `show`,
-`list`, `check` and `guide` never import it; `brief` and `validate` do,
-when it is trusted.
+runs none of its code. For the variable that rests on the build: without
+`--no-compile-autoload-dotenv` (`scripts/build.ts`) Bun would read the
+clone's `.env` into both executables, and the rehearsal checks that neither
+does. Run from source, Bun does read the `.env` of the directory it starts in,
+so run only the built executables in a clone you do not trust. Trust names the clone, not a commit: the base's
+review rules govern later changes. `status`, `show`,
+`list`, `check` and `guide` run `atelier.ts` and never import the extension;
+`brief` and `validate` do both.
 
 ```ts
 import type { Extension } from "@atelier/workflow/api"
@@ -1460,10 +1469,8 @@ Commands:
 - `brief <ID> [--details] [--workflow W]`: an item's review brief or a
   mission's plan brief, each line under its source. `review` prints it.
 
-`guide` and `brief` with `--json` give `base: { branch, tip, anchored,
-reason? }`: `anchored` is false, with the reason, when only the checkout's
-configuration named the base and its guidance is not trusted policy.
-`guide` gives `base: null` where there is no project.
+`guide` and `brief` with `--json` give `base: { branch, tip }`.
+`guide` gives `base: null` where it prints the bundled documents alone.
 - `validate [<ID>] [--verdict V]`: runs the base's validators on the review
   whose verdict counts and the paths the item's unmerged branch changes, and
   exits 0 only when they ran and found nothing. For an approved item that
@@ -1473,11 +1480,11 @@ configuration named the base and its guidance is not trusted policy.
   proposes. Anything else is refused, as is an item whose branch is merged
   or gone. With no ID it takes the item of the checkout's branch.
 
-For the delivery item, `validate(git, config, policy, env, task)` in
+For the delivery item, `validate(git, policy, env, task)` in
 `@atelier/workflow` returns `{ passed, refused, problems, ran }`, with the
 policy from `readPolicy(git, session.view.base.tip)` and the task from
 `validateTask(session, id, verdict?)`. It fails closed: a policy not read at
-the anchored base's tip (`refused: "base"`), an untrusted extension
+the base's tip (`refused: "base"`), an untrusted extension
 (`refused: "untrusted"`) or one that cannot be imported, throws or answers in
 the wrong shape (`refused: "broken"`) never passes.
 
@@ -1527,11 +1534,12 @@ any `[table]`, and an existing `replace` gets the address added to its list.
 
 Nothing changes until the branch is on the base, for its own review included.
 To see what it will give, commit it and, from the top of the checkout, read it
-in a new repository whose base (`master` here) is the branch:
+in a new repository whose base (`master` here) is the branch, which `trust`
+records:
 
 ```sh
 d="$(mktemp -d)" && git init -q -b master "$d" && git -C "$d" pull -q "$PWD" HEAD &&
-  git -C "$d" config atelier.base master && atelier guide --repo "$d"
+  atelier trust --repo "$d" && atelier guide --repo "$d"
 ```
 
 A clone would not do: it carries the real base along as `origin/master`, and
@@ -1586,17 +1594,19 @@ documents. Git reports a missing project and a broken one alike, so
 failure. It looks for a trace, and there is no project only when it finds
 none:
 
-- outside Git, `.atelier/config.toml`, `workflow.toml`, `guidance/`,
-  `items/` or `missions/` in the directory or a parent;
+- outside Git, `atelier.ts`, or `workflow.toml`, `guidance/`, `items/` or
+  `missions/` under `.atelier/`, in the directory or a parent;
 - in a Git checkout, an `atelier.*` setting in the clone's config, or any of
   those paths in the checkout, at HEAD, at the tip of any local or
   remote-tracking branch, or in a directory between the one named and the
   checkout's top.
 
 With a trace, `guide` reads the base as every command does, and an error
-also names the trace. So on a branch that deleted `.atelier/`, `guide` reads
+also names the trace. A clone that has not trusted the project is no error:
+`guide` prints the bundled documents alone and says the project's own was not
+read. So on a branch that deleted the project, `guide` reads
 the base the clone or its remote names, and where nothing names one, it
-fails and says which branch has the configuration. Anything it cannot read
+fails and says which branch has a trace. Anything it cannot read
 on the way is an error too: a path that does not exist, a damaged `.git`
 (also one inside another repository, which Git passes over), a branch whose commit is missing, or a remote's default branch that is gone.
 
@@ -1749,11 +1759,11 @@ workflows (`@atelier/workflows`) and `.atelier/work/` records.
 
 - Installed v3 commands (`status`, `show`, `list`, `check`, `start`, `submit`,
   `review`, `verdict`, `merge`, `publish`, `guide`, `brief`, `validate`) keep
-  their existing v3 behavior on `.atelier/items/`, `.atelier/missions/`, and
-  `.atelier/config.toml`.
-- Ordinary v3 commands **never** load or execute `atelier.ts` and **never**
-  read or write `.atelier/work/`, even in a trusted clone that has `atelier.ts`.
-- Only `atelier eval` loads `atelier.ts` and opens the live workflow store.
+  their existing v3 behavior on `.atelier/items/` and `.atelier/missions/`.
+- They run the base's `atelier.ts` for the policy its default export holds
+  (`defineProject`), **never** its `workflows`, and **never** read or write
+  `.atelier/work/`.
+- Only `atelier eval` opens the live workflow store.
   `atelier-server` can separately [read published program summaries](../docs/architecture/server-api.md#local-program-reads)
   from committed YAML on an explicit local allowlist. It never runs project code.
 
@@ -1777,29 +1787,35 @@ different values is refused. `--at` and `--workflow` do not apply to `eval`.
 
 A project opts in by committing `atelier.ts` at the repository root on its
 base branch, exporting workflows keyed by item type (`export const workflows =
-{ ... }` or `export default { workflows: { ... } }`) alongside ordinary named
-TypeScript helpers.
+{ ... }`, or `workflows` in the default export) alongside ordinary named
+TypeScript helpers. The same file holds the project's policy, as its default
+export. A file that exports `workflows` alone still serves `eval`, and every
+other command refuses it.
+
+`eval` reads the file as every command does, through `mayRun` and
+`readModules`, and then imports it into its own process, since it runs the
+workflows' functions: the 10-second limit does not apply to it.
 
 `atelier eval` uses the existing clone trust boundary (`resolveBase` +
-`unanchored` + `atelier.trust` / `ATELIER_TRUST_EXTENSIONS=1`):
+`mayRun`: `atelier.trust` / `ATELIER_TRUST_EXTENSIONS=1`):
 
 - **Accepted project code**: `atelier.ts` and all of its **statically
   discoverable** transitive relative local imports (`.ts`, `.tsx`, `.mts`,
   `.js`, `.jsx`, `.mjs`, `.json`, extensionless, `.js`/`.jsx` -> `.ts`/`.tsx`,
   and `/index.*`, scanned with the matching TS, TSX, JS, or JSX parser) are
-  materialized strictly from the anchored accepted base commit into a private
+  materialized strictly from the accepted base commit into a private
   temporary directory. Branch commits and dirty working-tree edits to
   `atelier.ts` or its local helpers do not take effect until accepted on the
   base. Computed runtime dynamic imports (such as `const p = "./lazy.ts";
   await import(p)`) are not statically discoverable, will not be materialized
   from the accepted base, and never fall back to the working tree. Symbolic
-  links, `../` root escapes, absolute paths, and unsupported external packages
-  are refused before any module is imported. In compiled standalone builds and
+  links, files under `.atelier/`, `../` root escapes, absolute paths, and
+  unsupported external packages are refused before any module is imported. In compiled standalone builds and
   out-of-tree projects, native `Bun.plugin` module registrations expose
   `@atelier/workflows` and the full `effect` module without requiring this
   workspace or `node_modules` on disk and without rewriting project or caller
   source files.
-- **Fail closed before execution**: when the base is unanchored or the clone
+- **Fail closed before execution**: when nothing names the base (`unanchored`) or the clone
   has not trusted the repository (`atelier trust`, or
   `ATELIER_TRUST_EXTENSIONS=1` for one process), `atelier eval` refuses before
   materializing or importing any project module.
@@ -1904,7 +1920,7 @@ scope without overwriting host JavaScript globals (`Date`, `Object`, `Symbol`,
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Evaluation succeeded (including scripts that catch a refusal) |
-| `1` | Operational refusal or failure: unanchored base, missing `atelier.ts`, untrusted clone, project load/validation error, unknown/invalid item ID, unreadable `--file`, syntax error, uncaught `WorkflowRefusalError`, or uncaught runtime error |
+| `1` | Operational refusal or failure: no base named, missing `atelier.ts`, untrusted clone, project load/validation error, unknown/invalid item ID, unreadable `--file`, syntax error, uncaught `WorkflowRefusalError`, or uncaught runtime error |
 | `2` | CLI usage error (invalid flags, missing or extra arguments, empty inline code, conflicting `--actor`/`--thread`, `--at`/`--workflow` on `eval`, or `--file`/`--actor` on non-`eval` commands) |
 
 Unit tests live in `packages/cli/test/eval.test.ts`; standalone compiled-binary

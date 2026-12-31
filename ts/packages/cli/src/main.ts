@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 // atelier: the TypeScript replacement's CLI. Each command prints text for
 // a person or agent, or with --json the same account other clients read. The
 // lifecycle commands commit their record change to the right branch;
@@ -6,6 +5,7 @@
 // request, and `merge` lands a branch, through the forge where there is one
 // (`@atelier/delivery`).
 import { Effect } from "effect"
+import { resolve } from "node:path"
 import { parseArgs } from "node:util"
 import {
   type Answer,
@@ -21,6 +21,7 @@ import {
   type RepositoryView,
   type Session,
   ConfigError,
+  Untrusted,
   Git,
   Refused,
   Work,
@@ -58,7 +59,7 @@ import { VERSION, startBacklog } from "@atelier/core"
 import { NotYet, PruneRefused, type PublishCommand, Unfinished, merge, prune, publish, pullRequestText, setupHarness, setupHooks, share } from "@atelier/delivery"
 import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts } from "./components.ts"
 import { render } from "./render.ts"
-import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, guideAlone, pointerLines, renderGuidance, runWorkflow } from "./workflow.ts"
+import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, guideAlone, pointerLines, runTrust, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
 import { isHook, runHook } from "./hooks.ts"
 import { EVAL_COMMANDS, EVAL_DETAIL_HELP, EVAL_HELP, EvalUsageError, runEval } from "./eval.ts"
@@ -166,7 +167,7 @@ const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "
 const READS = ["status", "show", "open", "list", "check", "gate", "log", "patterns", "affected"]
 const DELIVERY = ["merge", "publish", "setup", "prune"]
 /** Every command `atelier` has: guidance that names another is stale. */
-export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, ...DELIVERY, ...EVAL_COMMANDS, "card"]
+export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, "trust", ...DELIVERY, ...EVAL_COMMANDS, "card"]
 
 /** `--fixed` with no commit after it means HEAD. */
 function normalize(argv: readonly string[]): string[] {
@@ -276,13 +277,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     }
     // Before the list of commands, which no longer holds it.
     if (command === "authorize") return yield* Effect.fail(notHere("authorize", "a plan needs nobody's sign-off: it merges with `atelier merge <MISSION>` once two reviews are in and answered, and `atelier gate <MISSION>` says what it still needs"))
-    if (
-      !READS.includes(command) &&
-      !WRITES.includes(command) &&
-      !WORKFLOW_COMMANDS.includes(command) &&
-      !DELIVERY.includes(command) &&
-      !(EVAL_COMMANDS as readonly string[]).includes(command)
-    ) {
+    if (!COMMANDS.includes(command)) {
       return yield* Effect.fail(new UsageError(`\`${command}\` is not an atelier command: \`atelier --help\` lists them`))
     }
     const print = (json: unknown, text: () => string) => (values.json ? JSON.stringify(json, null, 2) : text())
@@ -313,7 +308,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       return yield* Effect.fail(notHere("merge --trivial", 'have the item reviewed (`atelier submit`), or, as its mission\'s lead, or its holder where nobody leads it, pass the rules with `ATELIER_SKIP="<why>" atelier merge`'))
     if (command === "log" && (values.summary || values.since !== undefined || values.until !== undefined))
       return yield* Effect.fail(notHere(`log ${values.summary ? "--summary" : values.since !== undefined ? "--since" : "--until"}`, "`atelier log [<ID>]` prints each record change, `atelier list --done` what finished, and `atelier patterns` the history's patterns"))
-    if (command === "patterns") return yield* runPatterns(args, values, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))
+    if (command === "patterns") return yield* runPatterns(args, values, env, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))
     if (command === "check" && values.staged) {
       // The pre-commit path: every descriptor the index holds, staged or not, since a change to one file can break another's.
       if (values.at !== undefined) return yield* Effect.fail(new UsageError("check --staged reads the index, not a revision: drop --at"))
@@ -322,9 +317,9 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       return { out: print({ descriptors: d }, () => descriptorText(d)), code: d.problems.length ? 1 : 0 }
     }
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
-      const view: RepositoryView = yield* openRepository(values.repo, { at: values.at })
+      const view: RepositoryView = yield* openRepository(values.repo, { at: values.at, env })
       // A revision's descriptors are read from its commit.
-      const descriptors = command === "check" ? yield* checkDescriptors(new Git(values.repo), { kind: "revision", rev: view.configCommit }) : undefined
+      const descriptors = command === "check" ? yield* checkDescriptors(new Git(values.repo), { kind: "revision", rev: view.project.commit }) : undefined
       return yield* read(command, args, new Work(view), caller, listOptions(values), print, usage, descriptors)
     }
     if (command === "setup") {
@@ -336,7 +331,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     }
     if (command === "prune") {
       yield* usage(0)
-      const r = yield* Effect.result(prune(values.repo, { apply: values.apply }))
+      const r = yield* Effect.result(prune(values.repo, { apply: values.apply, env }))
       if (r._tag === "Success") return { out: print(r.success, () => r.success.said), code: 0 }
       const e = r.failure
       if (e instanceof PruneRefused) return { out: print({ refused: "prune", message: e.message }, () => e.message), code: 1 }
@@ -387,15 +382,20 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         return { out: print({ refused: "publish", ...("conditions" in stopped ? { conditions: stopped.conditions } : { message: (stopped as Error).message }), ...resume }, () => text), code: notYet ? 3 : 1 }
       return yield* Effect.fail(e)
     }
+    if (command === "trust") return yield* runTrust(args, values, values.repo, print).pipe(Effect.mapError((e) => (e instanceof WorkflowUsage ? new UsageError(e.message) : e)))
     // An empty path reads as this directory, so a script's unset variable would get some other place's guidance.
     if (command === "guide" && values.repo === "") return yield* Effect.fail(new UsageError("--repo is empty: it takes a directory"))
-    // Reading guidance is the one thing that works without a project. Every other command needs one, and so does `guide` wherever anything says there is one:
-    // then what is wrong with it is an error, with the reason the bundled guidance did not stand in.
+    // Reading guidance is the one thing that works without a project, or in a clone that has not trusted it. Where a trusted one does not load, `guide` says so as every command does.
     const project = command === "guide" ? yield* findProject(values.repo) : undefined
-    if (project && !project.present) return yield* guideAlone(args, values, values.repo, project, print).pipe(Effect.mapError((e) => new UsageError(e.message)))
-    const s: Session = yield* openSession(values.repo, caller, { skip: env[SKIP_VARIABLE] }).pipe(
-      Effect.mapError((e) => (project ? new ConfigError(`${e.message}\n\`guide\` prints the bundled guidance alone only where nothing says there is an Atelier project, and here ${project.evidence}.`) : e)),
-    )
+    const alone = (why: string) => guideAlone(args, values, why, print).pipe(Effect.mapError((e) => new UsageError(e.message)))
+    if (project && !project.present) return yield* alone(project.root === null ? `${resolve(values.repo)} is not in a Git repository` : `the Git repository ${project.root} has no Atelier project`)
+    const opened = yield* Effect.result(openSession(values.repo, caller, { skip: env[SKIP_VARIABLE], env }))
+    if (opened._tag === "Failure") {
+      if (project && opened.failure instanceof Untrusted) return yield* alone(`the project's own was not read, since ${opened.failure.message}`)
+      if (project) return yield* Effect.fail(new ConfigError(`${opened.failure.message}\n\`guide\` prints the bundled guidance alone only where nothing says there is an Atelier project, or this clone has not trusted it, and here ${project.evidence}.`))
+      return yield* Effect.fail(opened.failure)
+    }
+    const s: Session = opened.success
     if (WORKFLOW_COMMANDS.includes(command))
       return yield* runWorkflow(command, args, values, s, env, print).pipe(Effect.mapError((e) => (e instanceof WorkflowUsage ? new UsageError(e.message) : e)))
     if (READS.includes(command)) {
@@ -425,7 +425,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       }
       if (command === "affected") {
         yield* usage(0, 2)
-        const a = yield* affected(s, args[0], args[1])
+        const a = yield* affected(s, env, args[0], args[1])
         return { out: print(a, () => affectedText(a)), code: "refused" in a ? 1 : 0 }
       }
       // Status reads the caller's checkout, and beside each role it names, where its guidance is, and for an item it may merge, what the merge would run.
@@ -731,8 +731,9 @@ function read(
   })
 }
 
-if (import.meta.main) {
-  const result = await Effect.runPromise(Effect.result(run(Bun.argv.slice(2), process.env)))
+/** The command line of this process. */
+export async function main(): Promise<void> {
+  const result = await Effect.runPromise(Effect.result(run(process.argv.slice(2), process.env)))
   if (result._tag === "Success") {
     // A hook that passes says nothing, not even a blank line.
     if (result.success.out) console.log(result.success.out)
@@ -743,3 +744,5 @@ if (import.meta.main) {
     process.exitCode = e instanceof UsageError ? 2 : 1
   }
 }
+
+if (import.meta.main) await main()

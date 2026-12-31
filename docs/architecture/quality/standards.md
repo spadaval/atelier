@@ -25,7 +25,7 @@
 - Derive integration from Git; do not persist a competing merge state.
 - Keep reviews unchanged once they have a verdict, except for settling a
   deferred finding, and keep merge checks governed by the base branch's
-  reviewed `config.toml`.
+  reviewed `atelier.ts`.
 
 ## Documentation and process
 

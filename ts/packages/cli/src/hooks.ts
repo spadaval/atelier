@@ -5,6 +5,9 @@
 // the Rust tool does (crates/atelier-cli/src/check.rs).
 //
 // The rules are the Rust tool's, except where a hook says otherwise:
+// - pre-commit and pre-push need the project at the base's tip, and refuse in
+//   one line where it does not load or this clone has not trusted it.
+//   `ATELIER_SKIP="<reason>"` passes that too.
 // - pre-commit refuses a commit whose staged records do not read, whose
 //   index holds a component descriptor that is not valid, that changes a
 //   record's status as no action of the lifecycle does, or that changes a
@@ -14,7 +17,7 @@
 //   validate; it checks each staged record alone, as an operation and a
 //   merge do, where the Rust tool also read it against the index's others.
 // - pre-push refuses a push that moves the base, which only `merge` moves,
-//   when the configuration names a forge, since the forge makes the merges.
+//   when the project names a forge, since the forge makes the merges.
 //   With no forge, `merge` moves only the local base, so the push that
 //   publishes it passes when each commit it adds to the base's first-parent
 //   line is a merge this clone's `merge` recorded making (landed.ts in
@@ -27,8 +30,8 @@
 // - post-checkout prints nothing and never fails; the Rust tool prints
 //   `status` on a branch switch (dropped: ts/README.md says why).
 import { Effect } from "effect"
-import { type Config, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, feed, itemStatusChanges, missionStatusChanges, openRepository, parseConfig, parseItem, parseMission, readConfig, readForValidation, resolveBase, validate, validateRecord } from "@atelier/core"
-import { existsSync, readFileSync } from "node:fs"
+import { type Base, ConfigError, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, feed, itemStatusChanges, missionStatusChanges, parseItem, parseMission, projectAtBase, readForValidation, validate, validateRecord } from "@atelier/core"
+import { existsSync } from "node:fs"
 import { HOOKS, hooksDir, landedMerges, runs } from "@atelier/delivery"
 import { join } from "node:path"
 import { checkDescriptors, descriptorText } from "./components.ts"
@@ -56,17 +59,17 @@ export function runHook(name: HookName, repo: string, args: readonly string[], e
       if (refused) return { out: refused, code: 1 }
     } else {
       stdin = yield* Effect.promise(input)
-      const config = (yield* openRepository(repo)).config
-      const target = `refs/heads/${config.baseBranch}`
-      const moves = stdin
+      const pushed = stdin
         .split("\n")
         .filter(Boolean)
         .map((line) => line.split(" "))
-        .filter(([, local = "", remoteRef = "", remote = ""]) => remoteRef === target && !ZERO.test(local) && local !== remote)
-        .map(([, local = "", , remote = ""]) => ({ local, remote }))
-      if (moves.length && !env[SKIP_VARIABLE]) {
+        .map(([, local = "", ref = "", remote = ""]) => ({ local, ref, remote }))
+        .filter(({ local, remote }) => !ZERO.test(local) && local !== remote)
+      if (pushed.length && !env[SKIP_VARIABLE]) {
+        const { config } = (yield* projectAtBase(git, env)).project
+        const moves = pushed.filter((p) => p.ref === `refs/heads/${config.baseBranch}`)
         const pass = `Push your own branch instead; to pass this on purpose, put ${SKIP_VARIABLE}="<reason>" in front of the push.`
-        if (config.forgeRemote !== null)
+        if (moves.length && config.forgeRemote !== null)
           return {
             out: `The push is refused by Atelier's pre-push hook: it moves ${config.baseBranch}, which only \`atelier merge\` moves, through the forge. ${pass}`,
             code: 1,
@@ -149,21 +152,28 @@ function kept(git: Git, name: HookName, args: readonly string[], input: string |
 }
 
 const RECORD = /^\.atelier\/(?:items|missions)\/[^/]+\/(?:item\.md|mission\.md|reviews\/[^/]+\.md)$/
-const CONFIG = ".atelier/config.toml"
 const decoder = new TextDecoder()
 
 /** Why pre-commit refuses the commit the index holds, or undefined when it may go ahead. */
 function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>): Effect.Effect<string | undefined, GitError> {
   return Effect.gen(function* () {
+    const reason = env[SKIP_VARIABLE]?.trim()
+    const head = yield* git.commit("HEAD")
+    // Before the first commit there is no base to judge by.
+    const read = head ? yield* Effect.result(projectAtBase(git, env)) : undefined
+    if (read?._tag === "Failure") {
+      if (!(read.failure instanceof ConfigError)) return yield* Effect.fail(read.failure)
+      if (!reason) return `Atelier's pre-commit hook refused this commit: ${read.failure.message}`
+    }
+    const base = read?._tag === "Success" ? read.success.base : undefined
     // Each record the commit adds or changes, as staged.
     const listed = decoder.decode(yield* git.run(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z", "--", ".atelier"])).split("\0").filter(Boolean)
     const staged = new Map<string, string>()
-    for (const path of listed) if (RECORD.test(path) || path === CONFIG) staged.set(path, yield* git.text(["cat-file", "blob", `:${path}`]))
+    for (const path of listed) if (RECORD.test(path)) staged.set(path, yield* git.text(["cat-file", "blob", `:${path}`]))
     const unread: string[] = []
     for (const [path, text] of staged) {
       try {
-        if (path === CONFIG) parseConfig(path, text)
-        else validateRecord(path, text)
+        validateRecord(path, text)
       } catch (e) {
         unread.push(`  ${(e as Error).message.replace(/^the record would not read, so nothing was written: /, "")}`)
       }
@@ -179,13 +189,12 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     }
     const d = yield* checkDescriptors(git, { kind: "index" })
 
-    const head = yield* git.commit("HEAD")
     // Statuses changed as no action changes them. A commit that takes the base in, as a merge of it does, may bring a record as the base has it.
-    const catchUp = head ? yield* caughtUpTo(git) : undefined
+    const catchUp = base ? yield* caughtUpTo(git, base) : undefined
     const actions: string[] = []
     if (head) {
       for (const [path, now] of staged) {
-        if (path === CONFIG || /\/reviews\//.test(path)) continue
+        if (/\/reviews\//.test(path)) continue
         const before = yield* git.file(head, path)
         if (before === undefined) continue
         const change = statusChange(path, before, now)
@@ -196,25 +205,21 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     }
 
     // Only a merge writes the base, so no commit on it changes a record.
-    const base = yield* baseBranch(git, head)
     const branch = (yield* git.exec(["symbolic-ref", "-q", "--short", "HEAD"])).stdout
-    const onBase = base !== undefined && decoder.decode(branch).trim() === base
+    const onBase = base !== undefined && decoder.decode(branch).trim() === base.branch
     const onBaseRecords = onBase ? decoder.decode(yield* git.run(["diff", "--cached", "--name-only", "-z", "--", ".atelier"])).split("\0").filter(Boolean) : []
-    const noBase = base === undefined && head !== undefined
 
-    const skippable = invalid.length > 0 || actions.length > 0 || onBaseRecords.length > 0 || noBase
+    const skippable = invalid.length > 0 || actions.length > 0 || onBaseRecords.length > 0
     if (!unread.length && !d.problems.length && !skippable) return undefined
-    const reason = env[SKIP_VARIABLE]?.trim()
     if (!unread.length && !d.problems.length && reason) return undefined
 
     const out = ["Atelier's pre-commit hook refused this commit; nothing was committed."]
     if (unread.length) out.push("These staged records do not read:", ...unread)
     if (invalid.length) out.push("Rule: a record is valid against the others the index holds. These staged records are not:", ...invalid)
     if (d.problems.length) out.push(descriptorText(d))
-    if (noBase) out.push(`Neither HEAD's ${CONFIG} nor this checkout's reads, so the hook cannot tell whether this commit is on the base, where no record changes. Fix ${CONFIG}, stage it with git add, and commit again.`)
     if (onBaseRecords.length)
       out.push(
-        `Rule: only a merge writes the base branch ${base}, so no record changes in a commit on it. This commit changes:`,
+        `Rule: only a merge writes the base branch ${base!.branch}, so no record changes in a commit on it. This commit changes:`,
         ...onBaseRecords.map((p) => `  ${p}`),
         'Make the branch the change belongs on and commit it there: `atelier start --backlog <slug>` for a record change tied to no item or mission, or `atelier plan "<title>"` for a new mission. `git stash` carries the change across.',
       )
@@ -240,32 +245,13 @@ function statusChange(path: string, before: string, now: string): readonly [stri
 }
 
 /** The base's tip a merge under way takes in, when that is what MERGE_HEAD names: its one incoming parent, at the local base or the forge's copy of it. */
-function caughtUpTo(git: Git): Effect.Effect<string | undefined, GitError> {
+function caughtUpTo(git: Git, base: Base): Effect.Effect<string | undefined, GitError> {
   return Effect.gen(function* () {
     const merging = yield* git.exec(["rev-parse", "-q", "--verify", "MERGE_HEAD"])
     if (merging.code !== 0) return undefined
     const parents = decoder.decode(merging.stdout).trim().split("\n")
     if (parents.length !== 1) return undefined
-    const base = yield* resolveBase(git).pipe(Effect.orElseSucceed(() => undefined))
-    if (!base) return undefined
-    const tips = [base.tip, yield* git.ref(`refs/heads/${base.branch}`), base.forge ? yield* git.ref(`refs/remotes/${base.forge}/${base.branch}`) : undefined]
+    const tips = [base.tip, yield* git.ref(`refs/heads/${base.branch}`), yield* git.ref(`refs/remotes/${base.remote}/${base.branch}`)]
     return tips.includes(parents[0]) ? parents[0] : undefined
-  })
-}
-
-/** The base branch, as the clone's base resolution names it, else as HEAD's configuration, or before the first commit the checkout's, names it. */
-function baseBranch(git: Git, head: string | undefined): Effect.Effect<string | undefined, GitError> {
-  return Effect.gen(function* () {
-    if (head) {
-      const base = yield* resolveBase(git).pipe(Effect.orElseSucceed(() => undefined))
-      if (base) return base.branch
-      const config: Config | undefined = yield* readConfig(git, head).pipe(Effect.orElseSucceed(() => undefined))
-      return config?.baseBranch
-    }
-    try {
-      return parseConfig(CONFIG, readFileSync(`${git.root}/${CONFIG}`, "utf8")).baseBranch
-    } catch {
-      return undefined
-    }
   })
 }

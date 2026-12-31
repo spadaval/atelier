@@ -46,7 +46,6 @@ export class LinkFixture {
     for (const root of [this.notes, this.radio]) {
       mkdirSync(root, { recursive: true })
       this.git(root, "init", "-q", "-b", "main")
-      this.write(root, ".atelier/config.toml", 'schema_version = 3\nslug = "kite"\nbase_branch = "main"\n')
     }
     this.write(this.notes, "Return.md", "[Sibling](Decision.md)\n[Radio](atelier://kite/docs/Power%20plan.md#dusk)\n[Mission](atelier://kite/@mission/kite-q123)\n")
     this.write(this.notes, "Decision.md", "# Return\n\nMeet at the fictional north gate.\n")

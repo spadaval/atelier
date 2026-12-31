@@ -437,6 +437,10 @@ recording.
 
 ### `config.toml`
 
+The build in `ts/` reads these settings from the root `atelier.ts` instead
+([Configuration](product.md#configuration)); an `atelier` installed before
+that reads this file.
+
 ```toml
 schema_version = 3
 slug = "atelier"

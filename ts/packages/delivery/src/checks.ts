@@ -8,11 +8,11 @@
 import { Effect } from "effect"
 import { realpathSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
-import { CONFIG_PATH, type ChangedPath, type Git, GitError } from "@atelier/core"
-import { type CheckSpec, type Policy, type Selection, checkProblems, setupId } from "./components.ts"
+import { type ChangedPath, type Git, GitError, PROJECT_FILE, type Project } from "@atelier/core"
+import { type Policy, type Selection, checkProblems, setupId } from "./components.ts"
 import { Globs, resolve } from "./globs.ts"
 
-/** One root merge check as `config.toml` writes it. */
+/** One root merge check, as a merge runs it. */
 export interface MergeCheck {
   /** What names it: its `name`, else its `run`. */
   readonly id: string
@@ -28,46 +28,17 @@ export class ChecksUnreadable extends Error {
 }
 
 /**
- * The merge policy of the configuration `text`: whether `components` is on,
- * and its root checks in their order. A field the Rust reader does not know,
- * a name that is not a slug, an empty `run`, a `cwd` outside the repository,
- * a pattern that is not a glob, or two checks one identity names refuse
- * (`checkProblems`, as in Rust): what runs must be known before anything
- * runs.
+ * The merge policy of `project`: whether components are on, and its root
+ * checks in their order. A name that is not a slug, an empty `run`, a `cwd`
+ * outside the repository, a pattern that is not a glob, or two checks one
+ * identity names refuse (`checkProblems`): what runs must be known before
+ * anything runs.
  */
-export function parsePolicy(text: string): Policy {
-  let raw: unknown
-  try {
-    raw = Bun.TOML.parse(text)
-  } catch (e) {
-    throw new ChecksUnreadable(`${CONFIG_PATH} does not parse: ${(e as Error).message}`)
-  }
-  const components = (raw as { components?: unknown }).components ?? false
-  if (typeof components !== "boolean") throw new ChecksUnreadable("components is not true or false")
-  const list = (raw as { merge_check?: unknown }).merge_check
-  if (list === undefined) return { components, checks: [] }
-  if (!Array.isArray(list)) throw new ChecksUnreadable("merge_check is not a list of tables")
-  const specs: CheckSpec[] = list.map((entry, n) => {
-    const at = `merge_check ${n + 1}`
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) throw new ChecksUnreadable(`${at} is not a table`)
-    const e = entry as Record<string, unknown>
-    const extra = Object.keys(e).filter((k) => !["name", "run", "cwd", "paths"].includes(k))
-    if (extra.length) throw new ChecksUnreadable(`${at} has fields no merge check has: ${extra.join(", ")}`)
-    if (typeof e.run !== "string") throw new ChecksUnreadable(`${at} has no command to run`)
-    if (e.name !== undefined && typeof e.name !== "string") throw new ChecksUnreadable(`${at}'s name is not text`)
-    if (e.cwd !== undefined && typeof e.cwd !== "string") throw new ChecksUnreadable(`${at}'s cwd is not text`)
-    const paths = e.paths ?? []
-    if (!Array.isArray(paths) || paths.some((p) => typeof p !== "string")) throw new ChecksUnreadable(`${at}'s paths are not a list of globs`)
-    return { ...(e.name !== undefined ? { name: e.name as string } : {}), run: e.run, ...(e.cwd !== undefined ? { cwd: e.cwd as string } : {}), paths: paths as string[] }
-  })
+export function policyOf(project: Pick<Project, "checks" | "components" | "files">): Policy {
+  const specs = project.checks.map((c) => ({ ...c, paths: c.paths ?? [] }))
   const problems = checkProblems(specs, null)
-  if (problems.length) throw new ChecksUnreadable(problems.map(([field, message]) => `${field}: ${message}`).join("; "))
-  return { components, checks: specs.map((c) => ({ id: c.name ?? c.run, run: c.run, cwd: resolve("", c.cwd ?? ".") as string, paths: c.paths })) }
-}
-
-/** The root checks of the configuration `text`, in its order (`parsePolicy`). */
-export function parseMergeChecks(text: string): MergeCheck[] {
-  return [...parsePolicy(text).checks]
+  if (problems.length) throw new ChecksUnreadable(problems.map(([field, message]) => `${PROJECT_FILE}: ${field}: ${message}`).join("; "))
+  return { components: project.components, files: project.files, checks: specs.map((c) => ({ id: c.name ?? c.run, run: c.run, cwd: resolve("", c.cwd ?? ".") as string, paths: c.paths })) }
 }
 
 /** Whether `path` matches one of the inclusions in `patterns` and none of its exclusions. `*` and `?` stay within a segment, `**` crosses them, as globset's do. */
@@ -75,12 +46,12 @@ export function matches(patterns: readonly string[], path: string): boolean {
   return Globs.valid(patterns).matches(path)
 }
 
-/** The checks a merge whose changed paths are `changed` runs: every check when the configuration changes, else each with no paths or a path that matches. */
-export function selectChecks(checks: readonly MergeCheck[], changed: readonly ChangedPath[]): { selected: MergeCheck[]; skipped: MergeCheck[] } {
-  const all = changed.some((p) => p.path === CONFIG_PATH)
+/** The checks of `policy` a merge whose changed paths are `changed` runs: every check when the policy changes, else each with no paths or a path that matches. */
+export function selectChecks(policy: Policy, changed: readonly ChangedPath[]): { selected: MergeCheck[]; skipped: MergeCheck[] } {
+  const all = changed.some((p) => policy.files.includes(p.path))
   const selected: MergeCheck[] = []
   const skipped: MergeCheck[] = []
-  for (const c of checks) (all || !c.paths.length || changed.some((p) => matches(c.paths, p.path)) ? selected : skipped).push(c)
+  for (const c of policy.checks) (all || !c.paths.length || changed.some((p) => matches(c.paths, p.path)) ? selected : skipped).push(c)
   return { selected, skipped }
 }
 

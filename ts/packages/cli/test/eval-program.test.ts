@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, projectText } from "../../core/test/fixture.ts"
 
 const cliEntry = join(import.meta.dir, "../src/main.ts")
 const programExamplePath = join(import.meta.dir, "../../../examples/program/atelier.ts")
@@ -30,7 +30,8 @@ function spawnCli(
 function makeProgramFixture(): Fixture {
   const f = new Fixture()
   fixtures.push(f)
-  writeFileSync(join(f.dir, "atelier.ts"), readFileSync(programExamplePath, "utf8"), "utf8")
+  // The example declares workflows alone; the default export makes the same file the project the other commands read.
+  writeFileSync(join(f.dir, "atelier.ts"), `${projectText()}\n${readFileSync(programExamplePath, "utf8")}`, "utf8")
   f.git("add", "atelier.ts")
   f.git("commit", "-m", "Add opt-in program workflow atelier.ts")
   f.git("update-ref", "refs/remotes/origin/master", "HEAD")
@@ -211,7 +212,7 @@ describe("atelier eval with exported @atelier/workflows program workflow", () =>
     expect(invalid.code).toBe(1)
     expect(JSON.parse(invalid.out).refusal.itemId).toBe("exp-bench")
 
-    // Ordinary v3 commands stay unaffected by `.atelier/work/` and `atelier.ts`.
+    // The commands that track work read the same file, and stay unaffected by `.atelier/work/` and its workflows.
     const statusRes = spawnCli(f.dir, ["status", "--json"])
     expect(statusRes.code).toBe(0)
     const statusJson = JSON.parse(statusRes.out)

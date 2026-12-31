@@ -12,18 +12,20 @@ import {
   Catalog,
   type Component,
   type Invalid,
-  type Policy,
   type Selection,
   catalogAt,
   checkId,
   descriptorPath,
-  parsePolicy,
+  policyOf,
+  selectChecks,
   problemLine,
   scan,
   select,
   selectedIds,
 } from "../src/index.ts"
 import { Globs, resolve } from "../src/globs.ts"
+import type { ProjectDefinition } from "../../core/src/define.ts"
+import { projectText as textOf } from "../../core/test/fixture.ts"
 import { TomlTokens, isTomlInteger, topLevelSpelling } from "../src/toml.ts"
 
 const enc = new TextEncoder()
@@ -199,7 +201,6 @@ run = "same"
   test("an unnamed check whose command is `setup` is refused in a component and allowed at the root", () => {
     const found = problems([], [["ui/atelier-component.toml", 'schema_version = 3\nname = "ui"\n[[merge_check]]\nrun = "setup"\n']])
     expect(found).toEqual(["ui/atelier-component.toml: merge_check 1: run: an unnamed check is known by its command, and `setup` names a component's setup commands; give the check a `name`"])
-    expect(parsePolicy('[[merge_check]]\nname = "setup"\nrun = "x"\n').checks.map((c) => c.id)).toEqual(["setup"])
   })
 
   test("two components of one name are both refused", () => {
@@ -219,7 +220,7 @@ run = "same"
 
   test("a descriptor under the records directory is refused", () => {
     expect(problems([], [[".atelier/items/x/atelier-component.toml", 'schema_version = 3\nname = "x"\n']])).toEqual([
-      ".atelier/items/x/atelier-component.toml: a component's descriptor cannot sit under .atelier/: that directory holds the records and config.toml, and no component",
+      ".atelier/items/x/atelier-component.toml: a component's descriptor cannot sit under .atelier/: that directory holds the records, and no component",
     ])
   })
 
@@ -258,8 +259,8 @@ paths = ["desk/src/**/*.ts", "!desk/src/legacy/**"]
   )
 }
 
-function selectedIn(catalog: Catalog, paths: string[]): string[] {
-  return catalog.selected(paths).flatMap(({ component, checks }) => checks.map((c) => checkId(component, c)))
+function selectedIn(catalog: Catalog, paths: string[], all = false): string[] {
+  return catalog.selected(paths, all).flatMap(({ component, checks }) => checks.map((c) => checkId(component, c)))
 }
 
 describe("catalogs", () => {
@@ -296,9 +297,9 @@ describe("catalogs", () => {
       expect([paths, selectedIn(catalog, paths)]).toEqual([paths, checks])
   })
 
-  test("a change to the config or a descriptor selects every check it governs", () => {
+  test("a change to the policy or a descriptor selects every check it governs", () => {
     const catalog = nested()
-    expect(selectedIn(catalog, [".atelier/config.toml"])).toEqual(["desk:tests", "desk:types", "desk-api:cargo test"])
+    expect(selectedIn(catalog, ["atelier.ts"], true)).toEqual(["desk:tests", "desk:types", "desk-api:cargo test"])
     expect(selectedIn(catalog, ["desk/atelier-component.toml"])).toEqual(["desk:tests", "desk:types"])
     // A descriptor touches its component even where `watch` excludes it.
     const x = valid([], [["x/atelier-component.toml", 'schema_version = 3\nname = "x"\nwatch = ["!x/**"]\n[[merge_check]]\nrun = "t"\npaths = ["x/src/**"]\n']])
@@ -309,37 +310,35 @@ describe("catalogs", () => {
 })
 
 describe("root checks", () => {
-  const config = (checks: string) => `schema_version = 3\nslug = "demo"\nbase_branch = "main"\n${checks}`
-
-  test("a root check with paths runs only when they match or the config changes", () => {
-    const policy = parsePolicy(config('[[merge_check]]\nrun = "always"\n\n[[merge_check]]\nname = "rust"\nrun = "cargo test"\ncwd = "crates"\npaths = ["crates/**", "Cargo.*", "!crates/**/*.md"]\n'))
+  test("a root check with paths runs only when they match or the policy changes", () => {
+    const policy = declared({ checks: [{ run: "always" }, { name: "rust", run: "cargo test", cwd: "crates", paths: ["crates/**", "Cargo.*", "!crates/**/*.md"] }] }, ["atelier.ts", "policy/checks.ts"])
     expect(policy.components).toBe(false)
-    const ids = (paths: string[]) => policy.checks.filter((c) => paths.includes(".atelier/config.toml") || !c.paths.length || paths.some((p) => Globs.valid(c.paths).matches(p))).map((c) => c.id)
-    expect(ids(["desk/a.ts"])).toEqual(["always"])
-    expect(ids(["crates/a/src/lib.rs"])).toEqual(["always", "rust"])
-    expect(ids(["Cargo.lock"])).toEqual(["always", "rust"])
-    expect(ids(["crates/a/README.md"])).toEqual(["always"])
-    expect(ids([".atelier/config.toml"])).toEqual(["always", "rust"])
+    const ids = (path: string) => selectChecks(policy, [{ path, utf8: true }]).selected.map((c) => c.id)
+    expect(ids("desk/a.ts")).toEqual(["always"])
+    expect(ids("crates/a/src/lib.rs")).toEqual(["always", "rust"])
+    expect(ids("Cargo.lock")).toEqual(["always", "rust"])
+    expect(ids("crates/a/README.md")).toEqual(["always"])
+    expect(ids("atelier.ts")).toEqual(["always", "rust"])
+    expect(ids("policy/checks.ts")).toEqual(["always", "rust"])
     expect(policy.checks.map((c) => c.cwd)).toEqual(["", "crates"])
   })
 
-  test("a config with invalid root check fields does not read", () => {
+  test("a project with invalid root check fields has no policy", () => {
     for (const [checks, said] of [
-      ['[[merge_check]]\nname = "Rust Tests"\nrun = "x"\n', "merge_check 1: name: `Rust Tests` is not a slug"],
-      ['[[merge_check]]\nrun = "x"\ncwd = "/srv"\n', "merge_check 1: cwd: `/srv` starts with `/`"],
-      ['[[merge_check]]\nrun = "x"\ncwd = "a/../.."\n', "merge_check 1: cwd: `a/../..` leaves the repository"],
-      ['[[merge_check]]\nrun = "x"\npaths = ["a/["]\n', "merge_check 1: paths: `a/[` is not a glob"],
-      ['[[merge_check]]\nrun = " "\n', "merge_check 1: `run` is empty"],
-      ['[[merge_check]]\nname = "t"\nrun = "x"\n\n[[merge_check]]\nname = "t"\nrun = "y"\n', "merge_check 2: `t` names another check too"],
-      ['[[merge_check]]\nrun = "t"\n\n[[merge_check]]\nname = "t"\nrun = "y"\n', "merge_check 2: `t` names another check too"],
-      ['[[merge_check]]\nrun = "x"\ntimeout = 1\n', "fields no merge check has: timeout"],
-      ['components = "yes"\n', "components is not true or false"],
+      [[{ name: "Rust Tests", run: "x" }], "atelier.ts: checks 1: name: `Rust Tests` is not a slug"],
+      [[{ run: "x", cwd: "/srv" }], "checks 1: cwd: `/srv` starts with `/`"],
+      [[{ run: "x", cwd: "a/../.." }], "checks 1: cwd: `a/../..` leaves the repository"],
+      [[{ run: "x", paths: ["a/["] }], "checks 1: paths: `a/[` is not a glob"],
+      [[{ run: " " }], "checks 1: `run` is empty"],
+      [[{ name: "t", run: "x" }, { name: "t", run: "y" }], "checks 2: `t` names another check too"],
+      [[{ run: "t" }, { name: "t", run: "y" }], "checks 2: `t` names another check too"],
     ] as const)
-      expect(() => parsePolicy(config(checks))).toThrow(said)
+      expect(() => declared({ checks })).toThrow(said)
     // A root check may be named `setup`, and two unnamed checks may run the same command.
-    parsePolicy(config('[[merge_check]]\nname = "setup"\nrun = "x"\n'))
-    expect(parsePolicy(config('components = true\n[[merge_check]]\nrun = "x"\n\n[[merge_check]]\nrun = "x"\n'))).toEqual({
+    expect(declared({ checks: [{ name: "setup", run: "x" }] }).checks.map((c) => c.id)).toEqual(["setup"])
+    expect(declared({ components: true, checks: [{ run: "x" }, { run: "x" }] })).toEqual({
       components: true,
+      files: ["atelier.ts"],
       checks: [
         { id: "x", run: "x", cwd: "", paths: [] },
         { id: "x", run: "x", cwd: "", paths: [] },
@@ -461,27 +460,30 @@ function commit(repo: string, message: string): string {
   return sh(repo, "rev-parse", "HEAD")
 }
 
-const CONFIG = 'schema_version = 3\nslug = "demo"\nbase_branch = "main"\ncomponents = true\n\n[[merge_check]]\nname = "rust"\nrun = "true"\npaths = ["crates/**"]\n'
+type Declared = Pick<ProjectDefinition, "checks" | "components">
+const declared = ({ checks = [], components = false }: Declared, files = ["atelier.ts"]) => policyOf({ checks, components, files })
+const RUST = { name: "rust", run: "true", paths: ["crates/**"] }
+const CONFIG: Declared = { components: true, checks: [RUST] }
 
 /** A repository whose base holds `config` and the components `api` and `ui`, each with a check `tests`. */
 function repository(config = CONFIG): { repo: string; base: string } {
   const repo = mkdtempSync(join(tmpdir(), "atelier-components-"))
   dirs.push(repo)
   sh(repo, "init", "-q", "-b", "main")
-  put(repo, ".atelier/config.toml", config)
+  put(repo, "atelier.ts", textOf({ base: "main", ...config }))
   for (const name of ["api", "ui"]) put(repo, `${name}/atelier-component.toml`, `schema_version = 3\nname = "${name}"\n\n[[merge_check]]\nname = "tests"\nrun = "true"\n`)
   return { repo, base: commit(repo, "base") }
 }
 
-async function selection(repo: string, config: string, base: string, merged: string): Promise<Selection | Invalid> {
+async function selection(repo: string, config: Declared, base: string, merged: string): Promise<Selection | Invalid> {
   const git = new Git(repo)
-  const policy: Policy = parsePolicy(config)
+  const policy = declared(config)
   return Effect.runPromise(Effect.gen(function* () {
     return yield* select(git, policy, base, merged, yield* git.changedPaths(base, merged))
   }))
 }
 
-async function chosen(repo: string, config: string, base: string, merged: string): Promise<Selection> {
+async function chosen(repo: string, config: Declared, base: string, merged: string): Promise<Selection> {
   const s = await selection(repo, config, base, merged)
   if ("invalid" in s) throw new Error(s.problems.map(problemLine).join("\n"))
   return s
@@ -526,19 +528,19 @@ describe("selection in a repository", () => {
   })
 
   test("a root check that shares a component check's identity is refused", async () => {
-    const clashing = 'schema_version = 3\nslug = "demo"\nbase_branch = "main"\ncomponents = true\n\n[[merge_check]]\nrun = "ui:tests"\n'
+    const clashing: Declared = { components: true, checks: [{ run: "ui:tests" }] }
     const { repo, base } = repository(clashing)
     put(repo, "ui/file", "ui\n")
     const head = commit(repo, "ui")
     const s = (await selection(repo, clashing, base, head)) as Invalid
     expect(s.invalid).toBe("merged")
     expect(problemLine(s.problems[0]!)).toBe(
-      ".atelier/config.toml: merge_check 1: `ui:tests` is also a component check's or setup's identity, so ATELIER_SKIP could not tell them apart; give the root check a `name`",
+      "atelier.ts: checks 1: `ui:tests` is also a component check's or setup's identity, so ATELIER_SKIP could not tell them apart; give the root check a `name`",
     )
   })
 
   test("with components off only root checks are selected, but descriptors are still validated", async () => {
-    const off = 'schema_version = 3\nslug = "demo"\nbase_branch = "main"\n\n[[merge_check]]\nname = "rust"\nrun = "true"\npaths = ["crates/**"]\n'
+    const off: Declared = { checks: [RUST] }
     const { repo, base } = repository(off)
     put(repo, "ui/file", "ui\n")
     put(repo, "crates/lib.rs", "lib\n")
@@ -592,63 +594,4 @@ describe("selection in a repository", () => {
     const u = (await Effect.runPromise(catalogAt(new Git(repo), unnamed))) as readonly { file: string; message: string }[]
     expect(u.map((p) => [p.file, p.message])).toEqual([["x\\xff/atelier-component.toml", "the descriptor's path is not UTF-8, so no component can be read from it: rename its directory"]])
   })
-})
-
-// Where CI names a Rust `atelier` built from the same commit, its `affected <base> <head>` is
-// `components::select` on those commits: each glob and selection rule here must agree with it.
-describe.if(!!process.env.ATELIER_BASELINE)("parity with the Rust tool", () => {
-  const WATCH = ["*", "a/?", "**/c", "a/**", "a/**/c", "a**", "**a", "{a,b}/x", "{a,b/**}", "[ab]", "[!ab]", "[a-c]x", "[]]", "[-a]", "[[:digit:]]x", "\\*", "a,b", "café", "caf?", "caf??", "*.rs", "!a/**"]
-  const PATHS = ["a", "b", "q", "x", "a/b", "a/c", "a/b/b/c", "b/x", "b/c/d", "q/x", "ab", "xa", "bx", "]", "-", "7x", "*", "a,b", "café", "cafe", "z.rs", "d/z.rs"]
-
-  function affected(repo: string, base: string, head: string): { runs: string[]; touched: string[] } {
-    const p = Bun.spawnSync([process.env.ATELIER_BASELINE!, "affected", base, head], { cwd: repo, stdout: "pipe", stderr: "pipe", env: { ...process.env, T3CODE_THREAD_ID: "parity" } })
-    const out = p.stdout.toString()
-    if (p.exitCode) throw new Error(`atelier affected ${base} ${head} exited ${p.exitCode}: ${out}${p.stderr.toString()}`)
-    const lines = out.split("\n")
-    const components = lines.find((l) => l.startsWith("Components: "))!.slice("Components: ".length)
-    return { runs: lines.filter((l) => l.startsWith("Runs: ")).map((l) => l.slice(6)), touched: components === "none touched" ? [] : components.split(", ") }
-  }
-
-  test("each glob selects the paths Rust's globset does", async () => {
-    const config = 'schema_version = 3\nslug = "demo"\nbase_branch = "main"\ncomponents = true\n'
-    const repo = mkdtempSync(join(tmpdir(), "atelier-parity-"))
-    dirs.push(repo)
-    sh(repo, "init", "-q", "-b", "main")
-    put(repo, ".atelier/config.toml", config)
-    WATCH.forEach((glob, n) => {
-      const watch = glob.startsWith("!") ? `["**", ${JSON.stringify(glob)}]` : `[${JSON.stringify(glob)}]`
-      put(repo, `w${n}/atelier-component.toml`, `schema_version = 3\nname = "w${n}"\nwatch = ${watch}\n\n[[merge_check]]\nname = "t"\nrun = "true"\npaths = ${watch}\n`)
-    })
-    const base = commit(repo, "base")
-    for (const path of PATHS) {
-      sh(repo, "switch", "-q", "--detach", base)
-      put(repo, path, "x\n")
-      const head = commit(repo, path)
-      const ts = await chosen(repo, config, base, head)
-      const rust = affected(repo, base, head)
-      expect([path, selectedIds(ts), [...ts.touched]]).toEqual([path, rust.runs, rust.touched])
-    }
-    // 22 commits, selections and Rust runs: past bun's 5-second default on CI's runners.
-  }, 120_000)
-
-  test("moves, renames, deletions, setup and the configuration select what Rust selects", async () => {
-    const { repo, base } = repository()
-    const cases: [string, () => void][] = [
-      ["edit api's descriptor", () => put(repo, "api/atelier-component.toml", 'schema_version = 3\nname = "api"\n')],
-      ["move api", () => sh(repo, "mv", "api", "server")],
-      ["delete ui", () => sh(repo, "rm", "-rq", "ui")],
-      ["rename ui in place", () => put(repo, "ui/atelier-component.toml", 'schema_version = 3\nname = "web"\n[[merge_check]]\nrun = "true"\n')],
-      ["change the config", () => put(repo, ".atelier/config.toml", CONFIG + "\n")],
-      ["add a component with setup", () => put(repo, "web/atelier-component.toml", 'schema_version = 3\nname = "web"\nsetup = ["true"]\n[[merge_check]]\nname = "t"\nrun = "true"\n')],
-      ["touch crates", () => put(repo, "crates/a.rs", "a\n")],
-    ]
-    for (const [what, change] of cases) {
-      sh(repo, "switch", "-q", "--detach", base)
-      change()
-      const head = commit(repo, what)
-      const ts = await chosen(repo, CONFIG, base, head)
-      const rust = affected(repo, base, head)
-      expect([what, selectedIds(ts), [...ts.touched]]).toEqual([what, rust.runs, rust.touched])
-    }
-  }, 60_000)
 })

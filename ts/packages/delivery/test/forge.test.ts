@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path"
 import { ForgeError, Git, GitHubForge, claim, close, drop, takeFinding, file, githubRepository, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { type Merged, catchUp, fetchBranches, judgeCi, merge, prune, pullRequestText, share } from "../src/index.ts"
-import { Fixture } from "../../core/test/fixture.ts"
+import { FORGE, Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, writeFile, withBody } from "../../core/test/harness.ts"
 import { FakeGitHub } from "./fake-forge.ts"
 
@@ -24,14 +24,12 @@ const REVIEWER = "reviewer-thread"
 const LEAD = "lead-thread"
 const summary = "## Summary\n\nI read the change and ran its tests.\n"
 const body = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## Scope\n\nThis.\n\n## Report\n\nIt works.\n"
-const FORGE = '\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n'
-const CHECK = '\n[[merge_check]]\nname = "has-ok"\nrun = "test -f ok.txt"\n'
+const checks = [{ name: "has-ok", run: "test -f ok.txt" }]
 
 /** A repository whose forge is a `FakeGitHub` over a bare repository, reached as https://github.com/t/t.git through `insteadOf`. */
 function forged(forge = FORGE) {
-  const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}${forge}`)
+  const f = new Fixture({ checks, forge })
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   f.mission("t-m", { lead: LEAD })
   f.commit("Agree t-m")
   const bare = `${f.dir}-origin.git`
@@ -295,7 +293,7 @@ describe("merging through the forge", () => {
   })
 
   test("a forge that cannot be named or reached refuses before anything is pushed", async () => {
-    const gitlab = forged(FORGE.replace("github", "gitlab"))
+    const gitlab = forged({ ...FORGE, provider: "gitlab" })
     await approved(gitlab.f, "t-a", { "ok.txt": "ok\n" })
     expect((await held(gitlab.f, gitlab.gh, IMPL, "t-a", "Refused")).message).toContain("`gitlab`")
 
@@ -562,9 +560,8 @@ describe("round 1's findings", () => {
   })
 
   test("a merge without a forge never overwrites an ignored file either; moved aside, it lands (1-2jte.1)", async () => {
-    const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}`)
+    const f = new Fixture({ checks })
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     f.mission("t-m", { lead: LEAD }).commit("Agree t-m")
     f.item("t-a", { mission: "t-m" }).commit("File t-a")
     await ok(f.dir, IMPL, (s) => claim(s, "t-a"))
@@ -614,7 +611,7 @@ describe("round 1's findings", () => {
     gh.onRuns = () => {
       if (!once) return
       once = false
-      f.write(".atelier/config.toml", f.config.replace("ci.yml", "strict.yml")).commit("Require strict.yml")
+      f.write("atelier.ts", f.config.replace("ci.yml", "strict.yml")).commit("Require strict.yml")
       f.git("push", "-q", "origin", "master")
     }
     const changed = await attempt(f, gh, IMPL, "t-a")
@@ -626,7 +623,7 @@ describe("round 1's findings", () => {
     // A policy this clone has not fetched yet is read from the forge before any wait, so the merge waits on it rather than being refused late.
     gh.run("t-a", head, "completed", "success", "strict.yml")
     const old = f.git("rev-parse", "master")
-    f.write(".atelier/config.toml", f.config.replace("ci.yml", "stricter.yml")).commit("Require stricter.yml")
+    f.write("atelier.ts", f.config.replace("ci.yml", "stricter.yml")).commit("Require stricter.yml")
     f.git("push", "-q", "origin", "master")
     f.git("reset", "-q", "--hard", old)
     f.git("update-ref", "refs/remotes/origin/master", old)
@@ -685,9 +682,8 @@ describe("round 2's findings", () => {
   }
   const odd = (dir: string) => Buffer.concat([Buffer.from(join(dir, "private-")), Buffer.from([0xff]), Buffer.from(".txt")])
   function local() {
-    const f = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}`)
+    const f = new Fixture({ checks })
     fixtures.push(f)
-    f.git("config", "atelier.base", "master")
     f.mission("t-m", { lead: LEAD }).commit("Agree t-m")
     return f
   }
@@ -780,9 +776,8 @@ describe("round 3's findings", () => {
     await Effect.runPromise(catchUp(new Git(f.dir), "origin", "master"))
     expect([f.git("rev-parse", "master"), readFileSync(join(f.dir, "cache/a.txt"), "utf8")]).toEqual([gh.tip("master")!, "new tracked content\n"])
 
-    const l = new Fixture(`schema_version = 3\nslug = "t"\nbase_branch = "master"\n${CHECK}`)
+    const l = new Fixture({ checks })
     fixtures.push(l)
-    l.git("config", "atelier.base", "master")
     l.mission("t-m", { lead: LEAD }).commit("Agree t-m")
     await approved(l, "t-a", { "ok.txt": "ok\n", "cache/a.txt": "new tracked content\n" })
     nested(l.dir)
@@ -808,7 +803,7 @@ describe("two clones of one forge", () => {
       return p.stdout.toString().trim()
     }
     run(f.dir, "clone", "-q", "--config", `url.${gh.bare}.insteadOf=${gh.url}`, gh.url, dir)
-    for (const [k, v] of [["user.name", "Second"], ["user.email", "second@atelier.invalid"], ["commit.gpgsign", "false"], ["atelier.base", "master"]]) run(dir, "config", k!, v!)
+    for (const [k, v] of [["user.name", "Second"], ["user.email", "second@atelier.invalid"], ["commit.gpgsign", "false"], ["atelier.base", "master"], ["atelier.trust", "true"]]) run(dir, "config", k!, v!)
     return { dir, git: (...args: string[]) => run(dir, ...args) }
   }
 

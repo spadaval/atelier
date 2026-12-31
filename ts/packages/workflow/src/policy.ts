@@ -4,16 +4,12 @@
 // branch being reviewed. A branch that edits the policy changes what applies
 // after it merges, never what applies to its own review.
 import { Effect } from "effect"
-import { BASE_KEY, type Base, type Config, ConfigError, type Git, GitError, resolveBase } from "@atelier/core"
+import { ConfigError, type Git, GitError, resolveBase } from "@atelier/core"
 import { KINDS, type Kind } from "./api.ts"
 import { WORKFLOWS, type WorkflowName } from "./bundled.ts"
 
 export const POLICY_FILE = ".atelier/workflow.toml"
 export const GUIDANCE_DIR = ".atelier/guidance"
-/** The local Git setting that trusts this clone's project extension, by the repository's slug. */
-export const TRUST_KEY = "atelier.trust"
-/** Trusts the project extension for one process, as CI does: `ATELIER_TRUST_EXTENSIONS=1`. */
-export const TRUST_ENV = "ATELIER_TRUST_EXTENSIONS"
 
 export class PolicyError extends Error {
   readonly _tag = "PolicyError"
@@ -111,24 +107,8 @@ export function readPolicy(git: Git, commit: string): Effect.Effect<Policy, GitE
 }
 
 /**
- * Whether this clone runs the project's extension: its local Git config names
- * the repository's slug under `atelier.trust`, or the process says so
- * explicitly. A committed file never trusts anything, so a fresh clone of an
- * unfamiliar repository runs none of its code.
- */
-export function trusted(git: Git, config: Config, env: Readonly<Record<string, string | undefined>>): Effect.Effect<{ trusted: boolean; by: "config" | "environment" | null }, GitError> {
-  return Effect.gen(function* () {
-    if (env[TRUST_ENV] === "1") return { trusted: true, by: "environment" as const }
-    const r = yield* git.exec(["config", "--local", "--get", TRUST_KEY])
-    const value = r.code === 0 ? new TextDecoder().decode(r.stdout).trim() : ""
-    return value === config.slug ? { trusted: true, by: "config" as const } : { trusted: false, by: null }
-  })
-}
-
-/**
  * Why a policy read at `commit` cannot be trusted as the base's, or null when
- * it can: core's one resolution of the base (`resolveBase`) must have been
- * named from outside the branches, and `commit` must be its tip. A base it
+ * it can: `commit` must be the tip of the base `resolveBase` names. A base it
  * cannot resolve is a refusal too.
  */
 export function baseProblem(git: Git, commit: string): Effect.Effect<string | null, GitError> {
@@ -138,33 +118,7 @@ export function baseProblem(git: Git, commit: string): Effect.Effect<string | nu
       if (r.failure instanceof ConfigError) return r.failure.message
       return yield* Effect.fail(r.failure)
     }
-    return unanchored(r.success) ?? (commit !== r.success.tip ? `the policy was read at ${commit.slice(0, 12)}, which is not the tip of ${r.success.branch} (${r.success.tip.slice(0, 12)})` : null)
-  })
-}
-
-/** Why `base` cannot be trusted for policy: only the checkout named it. */
-export function unanchored(base: Base): string | null {
-  return base.anchored
-    ? null
-    : `nothing outside the branches names this clone's base: no remote has a default branch (\`git remote set-head <remote> --auto\`) and the clone's config has no ${BASE_KEY} (\`atelier trust\` records it)`
-}
-
-/**
- * Records, in this clone's local Git config, that it trusts its project's
- * extension, and, when only the checkout named the base, that base; or
- * revokes the trust. A base the clone or its remotes already name is never
- * replaced.
- */
-export function setTrust(git: Git, base: Base, on: boolean): Effect.Effect<void, GitError> {
-  return Effect.gen(function* () {
-    if (!on) {
-      // Exit 5 means the setting was already absent; anything else is a failed write.
-      const r = yield* git.exec(["config", "--local", "--unset-all", TRUST_KEY])
-      if (r.code !== 0 && r.code !== 5) return yield* Effect.fail(new GitError({ args: ["config", "--unset-all", TRUST_KEY], message: r.stderr.trim() || `git config exited ${r.code}` }))
-      return
-    }
-    if (!base.anchored) yield* git.text(["config", "--local", BASE_KEY, base.branch])
-    yield* git.text(["config", "--local", TRUST_KEY, base.config.slug])
+    return commit !== r.success.tip ? `the policy was read at ${commit.slice(0, 12)}, which is not the tip of ${r.success.branch} (${r.success.tip.slice(0, 12)})` : null
   })
 }
 

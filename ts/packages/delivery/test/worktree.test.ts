@@ -9,8 +9,10 @@ import { Effect } from "effect"
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { Git } from "@atelier/core"
-import { Catalog, type Forecast, type Problem, type Selection, basePolicy, catalogInCheckout, catalogInIndex, forecast, parsePolicy, problemLine, select, selectedIds } from "../src/index.ts"
+import { Git, loadProject } from "@atelier/core"
+import type { ProjectDefinition } from "../../core/src/define.ts"
+import { projectText } from "../../core/test/fixture.ts"
+import { Catalog, type Forecast, type Problem, type Selection, catalogInCheckout, catalogInIndex, forecast, policyOf, problemLine, readablePolicy, select, selectedIds } from "../src/index.ts"
 
 const dirs: string[] = []
 afterEach(() => {
@@ -176,24 +178,27 @@ describe("a checkout's and an index's descriptors", () => {
 
 // ------------------------------------------------------------ forecast
 
-const CONFIG = 'schema_version = 3\nslug = "demo"\nbase_branch = "main"\ncomponents = true\n\n[[merge_check]]\nname = "rust"\nrun = "true"\npaths = ["crates/**"]\n'
+const PROJECT = { base: "main", components: true, checks: [{ name: "rust", run: "true", paths: ["crates/**"] }] }
+const POLICY = policyOf({ ...PROJECT, files: ["atelier.ts"] })
 
 /** A repository whose base holds `config` and the components `api` and `ui`, each with a check `tests`. */
-function components(config = CONFIG): { repo: string; base: string } {
+function components(project: Partial<ProjectDefinition> = PROJECT): { repo: string; base: string } {
   const repo = mkdtempSync(join(tmpdir(), "atelier-forecast-"))
   dirs.push(repo)
   sh(repo, "init", "-q", "-b", "main")
-  put(repo, ".atelier/config.toml", config)
+  put(repo, "atelier.ts", projectText(project))
   for (const name of ["api", "ui"]) put(repo, `${name}/atelier-component.toml`, `schema_version = 3\nname = "${name}"\n\n[[merge_check]]\nname = "tests"\nrun = "true"\n`)
   put(repo, "shared.txt", "one\n")
   return { repo, base: commit(repo, "base") }
 }
 
+const TRUSTED = { ATELIER_TRUST_EXTENSIONS: "1" }
+
 async function forecastOf(repo: string, baseTip: string, head: string): Promise<Forecast> {
   const git = new Git(repo)
   return run(
     Effect.gen(function* () {
-      const policy = yield* basePolicy(git, baseTip)
+      const policy = readablePolicy(yield* loadProject(git, baseTip, TRUSTED))
       if ("unreadable" in policy) throw new Error(policy.unreadable)
       return yield* forecast(git, policy, baseTip, head)
     }),
@@ -223,7 +228,7 @@ describe("the forecast of a merge", () => {
     const merged = sh(repo, "commit-tree", tree, "-p", tip, "-p", head, "-m", "merge")
     const git = new Git(repo)
     const selected = await run(Effect.gen(function* () {
-      return yield* select(git, parsePolicy(CONFIG), tip, merged, yield* git.changedPaths(tip, merged))
+      return yield* select(git, POLICY, tip, merged, yield* git.changedPaths(tip, merged))
     }))
     expect(selected).toEqual(f.selection as Selection)
   })
@@ -248,7 +253,7 @@ describe("the forecast of a merge", () => {
     const { repo, base } = components()
     sh(repo, "switch", "-qc", "branch")
     // The branch turns components off and drops ui's check; the base's still run.
-    put(repo, ".atelier/config.toml", CONFIG.replace("components = true\n", ""))
+    put(repo, "atelier.ts", projectText({ ...PROJECT, components: false }))
     put(repo, "ui/atelier-component.toml", 'schema_version = 3\nname = "ui"\n')
     put(repo, "ui/file", "ui\n")
     const head = commit(repo, "loosen")
@@ -262,18 +267,14 @@ describe("the forecast of a merge", () => {
     put(repo, "ui/file", "ui\n")
     const head = commit(repo, "ui")
     sh(repo, "config", "diff.orderFile", "/nonexistent/order")
-    const r = await Effect.runPromise(Effect.result(forecast(new Git(repo), parsePolicy(CONFIG), base, head)))
+    const r = await Effect.runPromise(Effect.result(forecast(new Git(repo), POLICY, base, head)))
     expect(r._tag).toBe("Failure")
     expect(String((r as { failure: { message: string } }).failure.message)).toContain("orderfile")
   })
 
-  test("a base with no configuration, or one whose checks do not read, has no policy to forecast by", async () => {
-    const repo = repository()
-    const tip = sh(repo, "rev-parse", "HEAD")
-    expect(await run(basePolicy(new Git(repo), tip))).toEqual({ unreadable: `the base at ${tip.slice(0, 12)} has no .atelier/config.toml` })
-    put(repo, ".atelier/config.toml", 'schema_version = 3\nslug = "d"\nbase_branch = "main"\n[[merge_check]]\nrun = ""\n')
-    const broken = commit(repo, "broken")
-    const p = await run(basePolicy(new Git(repo), broken))
-    expect("unreadable" in p && p.unreadable.startsWith("the base's merge checks cannot be read:")).toBe(true)
+  test("a project whose checks do not read has no policy to forecast by", async () => {
+    const { repo, base } = components({ ...PROJECT, checks: [{ run: "" }] })
+    const p = readablePolicy(await run(loadProject(new Git(repo), base, TRUSTED)))
+    expect("unreadable" in p && p.unreadable).toStartWith(`the merge checks at ${base.slice(0, 12)} cannot be read: atelier.ts: checks 1:`)
   })
 })

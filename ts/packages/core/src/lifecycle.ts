@@ -40,6 +40,7 @@ import {
   type ReviewName,
   type Verdict,
   findingKey,
+  isCode,
   parseFindingName,
   parseFindings,
   parseItem,
@@ -52,7 +53,9 @@ import {
 import { amendmentVerdict, openAmendmentReview, respondAmendment } from "./amendment.ts"
 import { type PlanStanding, agreedStanding, proposalStanding } from "./standing.ts"
 import { HUMAN, type OverrideScope, type Overridden, RULINGS_HEADING, override, withTrailers } from "./override.ts"
-import { ConfigError, type RepositoryView, countedMission, missionProposed, named, openRepository, recordBranch, statusOnBase, unagreed } from "./repository.ts"
+import type { ConfigError } from "./base.ts"
+import type { Env } from "./trust.ts"
+import { type RepositoryView, countedMission, missionProposed, named, openRepository, recordBranch, statusOnBase, unagreed } from "./repository.ts"
 
 // ------------------------------------------------------------ sessions
 
@@ -112,13 +115,15 @@ export interface SessionOptions {
   readonly now?: () => string
   readonly suffix?: () => string
   readonly skip?: string | undefined
+  /** Where trust for one process is read from; this process's environment when absent. */
+  readonly env?: Env | undefined
 }
 
 /** Reads the repository at `dir` for `caller`, with what each started item's branch head adds to its approval. */
 export function openSession(dir: string, caller: string, options: SessionOptions = {}): Effect.Effect<Session, GitError | ConfigError | Refused> {
   return Effect.gen(function* () {
     if (!readable(caller)) return yield* new Refused("open", [refusal("invalid input", "implementer", `the identity \`${caller}\` cannot be named in a record: one line with no \`: \``)])
-    const view = yield* openRepository(dir)
+    const view = yield* openRepository(dir, { env: options.env })
     const git = new Git(view.root)
     const head = yield* headConditions(git, view)
     const work = new Work(view, head, yield* endings(git, view.config, view.baseTip, view.items))
@@ -519,10 +524,10 @@ function deliveredItems(s: Session, tip: string) {
   })
 }
 
-/** Paths outside `.atelier/` that differ between two commits. */
+/** The code that differs between two commits: see `isCode`. */
 function codeChanged(s: Session, from: string, to: string) {
   return s.git.text(["diff", "--name-only", "-z", "--no-renames", from, to]).pipe(
-    Effect.map((out) => out.split("\0").filter((p) => p && !p.startsWith(".atelier/"))),
+    Effect.map((out) => out.split("\0").filter((p) => p && isCode(p))),
   )
 }
 

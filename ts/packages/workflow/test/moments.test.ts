@@ -32,7 +32,6 @@ const REV = "thread:rev"
 function repo(workflow: "default" | "latest" = "latest") {
   const f = new Fixture()
   fixtures.push(f)
-  f.git("config", "--local", "atelier.base", "master")
   if (workflow === "latest") f.write(".atelier/workflow.toml", 'workflow = "latest"\n')
   f.commit("Select the workflow")
   const sh = async (thread: string, ...args: string[]) => {
@@ -331,13 +330,13 @@ describe("round 1 review of atelier-7wah", () => {
 describe("the guidance is consistent with the tool", () => {
   test("every document a seat points at exists in its workflow", () => {
     for (const w of WORKFLOWS) {
-      const have = new Set(catalog(null, w, null).guides.map((g) => g.address))
+      const have = new Set(catalog(null, w).guides.map((g) => g.address))
       for (const [seat, addresses] of Object.entries(SEATS[w])) for (const a of addresses) expect(`${w} ${seat} ${a} ${have.has(a)}`).toBe(`${w} ${seat} ${a} true`)
     }
   })
 
   test("each role is one text in both workflows, and its procedure is the workflow's own", () => {
-    const at = (w: (typeof WORKFLOWS)[number], address: string) => catalog(null, w, null).guides.find((g) => g.address === address)!.parts.map((p) => p.file)
+    const at = (w: (typeof WORKFLOWS)[number], address: string) => catalog(null, w).guides.find((g) => g.address === address)!.parts.map((p) => p.file)
     expect(Object.keys(PROCEDURES).sort()).toEqual(["role/gardener", "role/implementer", "role/lead", "role/planner", "role/reviewer"])
     for (const w of WORKFLOWS)
       for (const [role, procedure] of Object.entries(PROCEDURES)) {
@@ -355,7 +354,7 @@ describe("the guidance is consistent with the tool", () => {
   })
 
   test("latest's documents name only commands atelier has, and only addresses it serves", () => {
-    const have = new Set(catalog(null, "latest", null).guides.map((g) => g.address))
+    const have = new Set(catalog(null, "latest").guides.map((g) => g.address))
     const own = documents("latest").filter((d) => d.file.startsWith("ts/packages/workflow/guidance/latest/"))
     // Every file under guidance/ is served, at the address its path gives.
     for (const w of WORKFLOWS)
@@ -378,33 +377,5 @@ describe("the guidance is consistent with the tool", () => {
     const asks = /go-ahead|authoriz|standing\s+authority|human\s+(?:approves|must\s+(?:approve|confirm|agree))|approv(?:ed|al)\s+(?:by|from)\s+(?:the|a)\s+human/gi
     for (const w of WORKFLOWS)
       for (const d of documents(w)) expect({ file: d.file, asks: [...d.text.matchAll(asks)].map(([m]) => m) }).toEqual({ file: d.file, asks: [] })
-  })
-})
-
-describe("JSON guidance says whether the base is anchored (atelier-egxc)", () => {
-  test("guide, guide <address> and brief distinguish a base only the checkout named from one the clone names", async () => {
-    const f = new Fixture()
-    fixtures.push(f)
-    f.write(".atelier/guidance/standards/errors.md", "Every error names the command that fixes it.\n")
-    f.item("t-a1")
-    f.commit("Guidance and an item")
-    const sh = async (...args: string[]) => {
-      const r = await Effect.runPromise(Effect.result(run([...args, "--repo", f.dir, "--json"], { T3CODE_THREAD_ID: REV })))
-      if (r._tag !== "Success") throw r.failure
-      expect(r.success.code).toBe(0)
-      return JSON.parse(r.success.out)
-    }
-    const read = async () => [await sh("guide"), await sh("guide", "standard/errors"), await sh("brief", "t-a1")]
-    for (const j of await read()) {
-      expect(j.base.branch).toBe("master")
-      expect(j.base.anchored).toBe(false)
-      expect(j.base.reason).toBeString()
-    }
-    expect((await sh("guide", "standard/errors")).guide.parts[0].text).toContain("Every error names")
-    f.git("config", "--local", "atelier.base", "master")
-    for (const j of await read()) {
-      expect(j.base.anchored).toBe(true)
-      expect(j.base.reason).toBeUndefined()
-    }
   })
 })

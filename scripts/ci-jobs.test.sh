@@ -56,6 +56,7 @@ expect false false item-artifacts .atelier/items/a/artifacts/shot.png .atelier/i
 expect false false mission-markdown .atelier/missions/m/mission.md .atelier/missions/m/reviews/01.md
 expect false false mission-artifacts .atelier/missions/m/artifacts/shot.png .atelier/missions/m/data.toml
 expect false false markdown-and-records CONTEXT.md .atelier/items/a/item.md
+expect false true project atelier.ts
 expect false true config .atelier/config.toml
 expect false true config-and-records .atelier/config.toml .atelier/items/a/item.md
 expect false false workflow-policy .atelier/workflow.yaml
