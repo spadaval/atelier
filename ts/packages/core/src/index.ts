@@ -1,5 +1,6 @@
 // @atelier/core: the one typed account of Atelier work that every client reads.
 export * from "./markdown.ts"
+export * from "./document.ts"
 export * from "./records.ts"
 export * from "./findings.ts"
 export * from "./feed.ts"

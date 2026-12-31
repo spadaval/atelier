@@ -285,7 +285,8 @@ presents what another command already says is dropped, with the reason.
 
 Reading, which writes nothing: `atelier status | show <id> | list [--done]
 | check [--staged] | gate <item>|<branch> | log [<id>] |
-patterns | affected [<base> [<head>]] | snapshot [--send]`, of which only
+patterns | affected [<base> [<head>]] | docs [--links --sources FILE] |
+snapshot [--send]`, of which only
 [`snapshot --send`](#sending-it) reaches the network. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
 harness variables, as the Rust CLI reads it); the first four also take `--at

@@ -119,6 +119,11 @@ command, file or refusal, and what the agent did next.
 
 ## 4. Read the Code and Group by Cause
 
+Where components declare documents, `atelier docs` says which to read first:
+how much each component has changed since its document did, and which paths a
+document names that are gone. Only reading one against the code shows that it
+is wrong.
+
 In the focus area, read the code itself, not only its docs: what each module
 is for, where two parts solve one problem two ways, what has outgrown its
 design, and half-finished work, such as a migration that reached only some
