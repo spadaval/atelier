@@ -946,9 +946,11 @@ mended. The commit that brings a repository's first `atelier.ts` needs no
 reason. In a clone that is not trusted yet the hook does not run that file,
 and says so.
 
-An `atelier` built before `atelier.ts` held the policy reads the same settings
-from `.atelier/config.toml`. A repository such a build still merges keeps both
-files, saying the same thing.
+There is no second policy file. An `atelier` built before `atelier.ts` held
+the policy read `.atelier/config.toml`, `.atelier/workflow.toml` and an
+`atelier-component.toml` in each component's directory. This one reads none of
+them, and a repository that still has them [is converted
+once](upgrade.md#one-atelierts-in-place-of-the-toml-files).
 
 Ordinary records have no per-project lifecycle. A project's own record kinds
 are the `workflows` that `atelier eval` serves (`ts/examples/README.md`). A
@@ -1204,10 +1206,7 @@ Atelier declares two components in its `atelier.ts`, `atelier-ts` in `ts/`
 and `agent-factory-evals` in `evals/agent-factory/`. Neither has checks of
 its own, so they add review standards and no merge check.
 `ts/packages/cli/test/dogfood.test.ts` compares them with every case of
-`scripts/ci-jobs.test.sh`. Each directory still holds an
-`atelier-component.toml` saying the same, for the released 0.10.0, which
-validates it; no command of the Bun build reads one, and atelier-mob2
-deletes them.
+`scripts/ci-jobs.test.sh`.
 
 ## Scorecard
 

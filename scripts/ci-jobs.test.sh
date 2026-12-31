@@ -13,7 +13,7 @@ g() { git -c user.name=ci -c user.email=ci@ci.invalid "$@"; }
 # expect <evals> <ts> <case> <path>...: whether a commit touching the paths
 # needs the evals and ts jobs.
 # ts/packages/cli/test/dogfood.test.ts reads these lines and compares each
-# with the components' descriptors.
+# with the components atelier.ts declares.
 expect() {
   local want="$1 $2" name=$3
   shift 3
@@ -57,11 +57,11 @@ expect false false mission-markdown .atelier/missions/m/mission.md .atelier/miss
 expect false false mission-artifacts .atelier/missions/m/artifacts/shot.png .atelier/missions/m/data.toml
 expect false false markdown-and-records CONTEXT.md .atelier/items/a/item.md
 expect false true project atelier.ts
-expect false true config .atelier/config.toml
-expect false true config-and-records .atelier/config.toml .atelier/items/a/item.md
+expect false true project-and-records atelier.ts .atelier/items/a/item.md
+expect false true policy-converter scripts/cutover/convert_policy.ts
 expect false false workflow-policy .atelier/workflow.yaml
 expect true true github-workflow .github/workflows/ci.yml
-expect false false script scripts/x.sh
+expect false false script scripts/x.sh scripts/cutover/policy_sitting.sh
 expect true true markdown-and-code README.md ts/packages/cli/src/main.ts
 expect true true server-api-types ts/packages/server/src/api/MissionPage.ts
 expect true true ts-server-api-index ts/packages/server/src/api.ts
@@ -82,8 +82,6 @@ expect true true ts-readme ts/README.md
 expect true true ts-guidance ts/packages/workflow/guidance/default/roles/gardener.md ts/packages/workflow/guidance/latest/procedures/review.md
 expect true true ts-parity-record ts/parity/fixture-baseline.json
 expect false true pi-extension pi-extension/test.mjs
-expect true true ts-descriptor ts/atelier-component.toml
-expect true true evals-descriptor evals/agent-factory/atelier-component.toml
 expect true false eval-scenario evals/agent-factory/scenarios/x/setup.sh evals/agent-factory/README.md
 
 # Moving a file out of ts/ changes ts/.
@@ -96,19 +94,6 @@ g -C "$repo" commit -qm base
 g -C "$repo" mv ts/a/f.md docs/f.md
 g -C "$repo" commit -qm move
 check "true true" rename-out-of-ts "$repo" HEAD^
-
-# A descriptor added anywhere, at the root included, runs ts, whose tests read every one.
-repo="$scratch/new-descriptor"
-g init -q "$repo"
-echo base > "$repo/README.md"
-g -C "$repo" add -A
-g -C "$repo" commit -qm base
-echo 'schema_version = 3' > "$repo/atelier-component.toml"
-mkdir -p "$repo/tools/x"
-echo 'schema_version = 3' > "$repo/tools/x/atelier-component.toml"
-g -C "$repo" add -A
-g -C "$repo" commit -qm descriptors
-check "false true" new-descriptors "$repo" HEAD^
 
 check "true true" empty-base "$repo" ""
 check "true true" zero-base "$repo" 0000000000000000000000000000000000000000

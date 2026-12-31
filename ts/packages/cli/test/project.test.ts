@@ -3,16 +3,14 @@
 // often. The loader's own rules are in core/test/project.test.ts and the
 // base's in core/test/base.test.ts.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test"
-import { Effect } from "effect"
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { Git, LOAD_SECONDS, projectAtBase } from "@atelier/core"
+import { LOAD_SECONDS } from "@atelier/core"
 import type { ProjectDefinition } from "../../core/src/define.ts"
 import { FORGE, Fixture, projectText } from "../../core/test/fixture.ts"
 
 const CLI = join(import.meta.dir, "../src/main.ts")
-const ROOT = join(import.meta.dir, "../../../..")
 const scratch = mkdtempSync(join(tmpdir(), "atelier-commands-"))
 const log = join(scratch, "ran")
 const fixtures: Fixture[] = []
@@ -41,19 +39,6 @@ function cli(dir: string, args: readonly string[], env: Record<string, string> =
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() }
 }
 const HOOK = ["check", "--hook", "pre-commit"]
-
-// The cutover (atelier-mob2) deletes this test with .atelier/config.toml,
-// which the released binary reads until then.
-test("this repository's atelier.ts says what its .atelier/config.toml says", async () => {
-  const toml = Bun.TOML.parse(readFileSync(join(ROOT, ".atelier/config.toml"), "utf8")) as Record<string, any>
-  const f = fixture(readFileSync(join(ROOT, "atelier.ts"), "utf8"))
-  const { project } = await Effect.runPromise(projectAtBase(new Git(f.dir), {}))
-  const { schema_version, slug, base_branch, forge, merge_check, ...others } = toml
-  expect(others).toEqual({})
-  expect(schema_version).toBe(3)
-  expect(project.config).toEqual({ slug, baseBranch: base_branch, branchPrefix: "", forgeRemote: forge.remote, forgeProvider: forge.provider, ciWorkflow: forge.ci_workflow })
-  expect(project.checks).toEqual(merge_check)
-})
 
 describe("a clone that has not run `atelier trust`", () => {
   for (const named of [true, false])

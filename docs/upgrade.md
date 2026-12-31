@@ -47,7 +47,9 @@ What was rehearsed, and what was not, is at the end of this page.
    `atelier --version` prints `atelier 0.13.0`. Leave the Rust binary where it
    is; it is the rollback.
 
-3. Nothing in a clone needs changing:
+3. In each clone, run `atelier trust`, once its repository has an
+   [`atelier.ts`](#one-atelierts-in-place-of-the-toml-files). Nothing else in a
+   clone needs changing:
    - The Git hooks `atelier setup` installed run `exec atelier check --hook
      <name>`, found on PATH. Both tools write them byte for byte the same,
      and each tool's `setup` recognises the other's. After step 2 they run
@@ -73,6 +75,136 @@ What was rehearsed, and what was not, is at the end of this page.
    it may have, run only in a clone where someone ran `atelier trust`.
    That is a per-clone opt-in, never committed, and every command that needs
    the project refuses without it. CI sets `ATELIER_TRUST_EXTENSIONS=1`.
+
+## One atelier.ts in place of the TOML files
+
+A repository's policy is the root [`atelier.ts`](product.md#configuration).
+Builds before atelier-mob2 read `.atelier/config.toml`,
+`.atelier/workflow.toml` and an `atelier-component.toml` for each component.
+No build reads both forms, and `atelier --version` prints 0.13.0 for builds on
+either side, so tell them apart by what they say: where the base has only the
+TOML files, this build says it "has no atelier.ts", and where it has only
+`atelier.ts`, an older one says it "has no .atelier/config.toml".
+
+One installed `atelier` serves every repository on a host, so convert them all,
+and install, in one sitting. Until then a repository left on the TOML files
+cannot be used with this build: its commits and pushes are refused too,
+wherever `atelier setup` ran.
+
+### Prepare each repository
+
+Do this with the older build still installed, on an item's branch, from an
+atelier checkout of `master` with this build in `ts/dist/` (`bun run build` in
+`ts/`):
+
+```sh
+bun <atelier>/scripts/cutover/convert_policy.ts .
+git rm .atelier/config.toml          # and each atelier-component.toml it names
+git add atelier.ts && git commit
+ATELIER_TRUST_EXTENSIONS=1 <atelier>/ts/dist/atelier check --at HEAD
+```
+
+The converter prints the `git rm` to run, and the old files' lines with a `#`,
+since it carries no comment over. It refuses what it cannot carry, and a base
+or forge remote other than the one Git names. `check` needs `--at HEAD`, since
+the base has no `atelier.ts` yet.
+
+- **An `atelier.ts` that is there already**, for `atelier eval`, is refused.
+  Write it by hand: keep its exports, and add
+  `export default defineProject({ slug, base, workflows: { ... } })` with the
+  kinds it exported as `workflows` ([an example](../ts/examples/program/atelier.ts)).
+- **A repository whose own typecheck or formatter covers `.ts` files at its
+  root** fails on the new file, with `Cannot find module 'atelier'` from the
+  typecheck. Format the file with the repository's formatter, and exclude it in
+  its `tsconfig.json`.
+- **A CI job that installs a pinned `atelier`** must move its pin in the same
+  change, to a build that reads `atelier.ts`, and set
+  `ATELIER_TRUST_EXTENSIONS=1`.
+
+### The sitting
+
+[`scripts/cutover/policy_sitting.sh`](../scripts/cutover/policy_sitting.sh) is
+the order: `ready`, `merge` once for each repository, `install`, `server`,
+`push`, `check`, and `back` from any point. Its first lines say how to give it
+the repositories. `ready` also looks for each approved change in the notes of
+the mission that moved the first host; on another host, point `notes` in it at a
+file with the same lines. What it does, and why:
+
+- **It reads each new policy with the new build first,** made from the item's
+  branch in the script's own directory and not installed, and stops if one does
+  not load or names another base or forge remote than Git does. `atelier check
+  --at` does not compare those, and `atelier trust` does not load the file.
+  Before `install` replaces anything, it fetches and asks the same of every
+  clone itself, since the build takes the remote's tip as the base where the
+  local one lacks it. If a remote moved, `back <name>` undoes that repository
+  alone, and `ready`, `merge` and `install` follow again. It asks once more after
+  `atelier trust`, since a fetch may land in between, and puts the older
+  executables back if a clone is refused. Nobody should push any of the bases
+  during the sitting.
+- **It takes each item over first.** Only an item's holder or its mission's lead
+  may merge it, and `atelier start <id>` keeps the approval.
+- **It merges with the older `atelier merge`,** which reads the policy from the
+  base, so the old checks judge the change that removes them. That build then
+  says "Could not finish the local cleanup", which is expected: it merged. From
+  there until `atelier trust`, every command, every commit on the base and every
+  push from that clone is refused. A branch without the change still commits.
+- **A repository with no items,** which the script calls `vault`, has its change
+  as one commit on a branch, and `merge` fast-forwards the base to it. If the
+  base moves first, rebase that branch and run `ready` again.
+- **It installs only when every base is converted,** because one left behind
+  could not be used at all.
+- **It pushes after the install,** since the older hook refuses every push of a
+  converted base. The hook passes it only from the clone that merged.
+
+Another clone of a repository needs `git fetch` and then `atelier trust`. All
+the worktrees of a clone share that one trust, and the Git hooks `atelier setup`
+installed need no change. A branch that forked before the conversion can be
+committed to, reviewed and merged as it is. Merge the base into it before
+`atelier check` passes in its checkout, or if it changed one of the deleted
+files, since that is a conflict.
+
+### Going back to the TOML files
+
+**Before `push`, going back is one command and touches no remote,** except that a
+repository merged by a forge has its conversion on the remote already. **After
+`push`, it is commands that `back` prints,** for someone who can see what else is
+on each base to run: a push may deploy a live site.
+
+`policy_sitting.sh back` never commits and never pushes. It does three things:
+
+- It puts the saved executables and server back, and restarts the server until
+  the older build answers. First take a `[snapshots]` table out of the server's
+  configuration, which an older server refuses; it stops if there is one.
+- It drops a conversion that was never pushed, has nothing on top and sits on the
+  remote's tip, and restores its item branch. That repository can go through
+  another sitting unchanged. A conversion is whatever took `config.toml` off the
+  base, so a half-made one is dropped too.
+- For any other it changes nothing, lists what else is on the base, on its remote
+  and staged, and prints the commands. They revert the conversion in a worktree of
+  its own and push that commit alone. The delivery records stay, so the item stays
+  done, and converting that repository again takes a new item.
+
+It ends with the older `atelier check` in every repository, and fails naming each
+one that is not undone. After running what it printed, run it again.
+
+The revert is made by hand because neither build's `atelier merge` can land it:
+the older one cannot read the base, and this one refuses a change that takes
+`atelier.ts` away. The revert is merged into the local base before the push,
+since the older push hook cannot read a converted base, `ATELIER_SKIP` or not.
+
+**Known limit:** if the local base and the remote each took the TOML files away in a
+commit of their own, the printed merge keeps the local deletion and the older push
+hook then refuses the push. Reset the local base to the remote's tip first (`git
+reset --keep origin/<base>`, noting the commit it leaves), then run `back <name>`
+again and what it prints.
+
+Another clone that had already advanced to a conversion must fetch and advance
+its base again after the revert, or the older build still finds no `config.toml`
+there.
+
+Where `atelier eval` is used, the older build needs `atelier trust` again, since
+it does not count the trust this one writes. `back` prints that for the notes
+vault.
 
 ## From atelier-desk to atelier-server
 
@@ -314,6 +446,8 @@ have no `decisions`.
      build`, then `python3 install.py`, which keeps the installed
      `config.json` (its `t3-extension/README.md`, "Install"). Then reload T3
      Code's scripts, or restart its injector (`stop`, then `launch`).
+   Where a repository is on `atelier.ts`, no Rust build reads it: [go back to
+   the TOML files](#going-back-to-the-toml-files) there first.
 2. Take `<prefix>/bin` off PATH, or remove `<prefix>/bin/atelier` and
    `atelier-server`, in the same step as putting Rust 0.12.0 back first on
    PATH. Hooks need one of the two at every moment (above).

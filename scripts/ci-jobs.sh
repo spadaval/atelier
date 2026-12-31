@@ -16,13 +16,13 @@
 # its tests, its build, `atelier check` on the records, and Pi's extension's
 # tests) runs when a change touches ts/, whose packages/workflow/guidance/ the
 # build embeds, what ts/ reads from outside it (AGENTS.md, whose commands
-# ts/packages/cli/test/guidance.test.ts runs, pi-extension/, every
-# atelier-component.toml and scripts/ci-jobs.test.sh, which
-# ts/packages/cli/test/dogfood.test.ts compares with each other, and
+# ts/packages/cli/test/guidance.test.ts runs, pi-extension/,
+# scripts/ci-jobs.test.sh, which ts/packages/cli/test/dogfood.test.ts compares
+# with atelier.ts, scripts/cutover/convert_policy.ts, which
+# ts/packages/cli/test/convert-policy.test.ts runs, and
 # docs/architecture/server.md, whose restore commands
 # ts/packages/server/test/restore.test.ts runs),
-# atelier.ts, whose merge checks its tests run, .atelier/config.toml, which a
-# test compares with it, the CI workflow or this script.
+# atelier.ts, whose merge checks its tests run, the CI workflow or this script.
 #
 # evals (Agent Factory's eval fixtures and harness tests,
 # evals/agent-factory/test.sh, against the Bun atelier built from ts/ in the
@@ -36,9 +36,9 @@ head=${2:-HEAD}
 needs_ts() {
   case $1 in
     ts/* | pi-extension/*) return 0 ;;
-    atelier-component.toml | */atelier-component.toml | scripts/ci-jobs.test.sh) return 0 ;;
+    scripts/ci-jobs.test.sh | scripts/cutover/convert_policy.ts) return 0 ;;
     AGENTS.md | docs/architecture/server.md) return 0 ;;
-    atelier.ts | .atelier/config.toml | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
+    atelier.ts | .github/workflows/ci.yml | scripts/ci-jobs.sh) return 0 ;;
     *) return 1 ;;
   esac
 }

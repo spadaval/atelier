@@ -72,6 +72,14 @@ address in `replace`, now stops every command, and cannot be merged.
 `workflows` in the default export alone: write `defineProject({ slug, base,
 workflows })` where a file has `export const workflows`.
 
+**Convert a repository once, with `scripts/cutover/convert_policy.ts`**
+(atelier-mob2). It writes `atelier.ts` from `.atelier/config.toml` and the
+`atelier-component.toml` files. Every repository on a host moves in one sitting
+with the install, since no build reads both forms:
+`scripts/cutover/policy_sitting.sh` does that and goes back, and
+[docs/upgrade.md](docs/upgrade.md#one-atelierts-in-place-of-the-toml-files) says
+how to prepare for it.
+
 **`atelier snapshot` prints one repository's state as a small JSON document**
 (atelier-vkxn), so that a reader on another machine can see what waits on a
 person, where each mission stands and what is next. It holds no record text

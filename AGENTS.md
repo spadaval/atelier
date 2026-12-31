@@ -19,11 +19,11 @@ status` again in the task's checkout.
 ## Work
 
 Records live in `.atelier/`: a mission in `missions/<id>/mission.md`, an
-item in `items/<id>/item.md` with its reviews beside it, and the rules in
-`config.toml`. They are committed with the code they describe. The root
-`atelier.ts` says the same as `config.toml`, for the build in `ts/`; change
-both, since a test compares them and the installed `atelier` reads only the
-second.
+item in `items/<id>/item.md` with its reviews beside it. They are committed
+with the code they describe. The repository's policy, its base, forge, merge
+checks and components, is the root `atelier.ts`, which is code: it changes on
+an item's branch. A new clone runs `atelier trust` once, or every command
+that needs the policy refuses.
 
 - Every change lives on an Atelier branch and reaches `master` only by
   `atelier merge`. There are three kinds: `<item-id>` for an item's code and
@@ -95,11 +95,11 @@ second.
 - `atelier submit` pushes an item's branch and opens its pull request, so CI
   runs during the review. For any other branch `merge` or `publish` does both.
   `atelier merge` waits for CI on the branch's latest code for up to 9
-  minutes, runs the merge checks in `config.toml` on the merged tree, and has
+  minutes, runs the merge checks in `atelier.ts` on the merged tree, and has
   the forge merge the pull request. Exit status 3 means the forge or CI is not
   ready. An item can reuse ancestor CI when its diff to the head touches only
-  `.atelier/items/` and `.atelier/missions/`. Changing `atelier.ts` or
-  `.atelier/config.toml` needs fresh CI. Record-only merges skip the workflow wait and still run
+  `.atelier/items/` and `.atelier/missions/`. Changing `atelier.ts`
+  needs fresh CI. Record-only merges skip the workflow wait and still run
   local `atelier check` on the merged tree. Branch protection still applies.
   Use Atelier to open and merge pull requests.
 - Git hooks guard the rules: pre-commit validates every record a commit
@@ -172,16 +172,18 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   (`ts/packages/cli/test/public-files.test.ts`). The parity test
   against the retired Rust tool reads its recorded answers
   (`ts/parity/README.md`).
-- The root merge checks in `.atelier/config.toml` run `bun` on the merged
+- The root merge checks in `atelier.ts` run `bun` on the merged
   tree of every item's merge, so the host that merges needs Bun.
 - Each subsystem is a component in `atelier.ts`: what its tests read beyond
   its directory (`watch`), and how a reviewer should weigh a change to it. When
   you change what a subsystem's tests read, or `scripts/ci-jobs.sh`, change
   its component in the same item: `ts/packages/cli/test/dogfood.test.ts`
-  fails when the two disagree in a way it does not list. Its
-  `atelier-component.toml` says the same for the installed `atelier`, and that
-  test compares them, so change both until atelier-mob2 deletes the files.
+  fails when the two disagree in a way it does not list.
 - The cutover kit, `scripts/cutover/`, stays until the work host has
   adopted the new tool (`scripts/cutover/README.md`). It builds and installs
   the Rust tool from the checkout it runs in, so run it from a checkout of
-  694df136d or another commit that still holds `crates/`.
+  694df136d or another commit that still holds `crates/`. Only two of its
+  files run from this tree: `convert_policy.ts` writes a repository's
+  `atelier.ts` from the TOML files older builds of `atelier` read, and
+  `policy_sitting.sh` moves a host's repositories to it in one sitting
+  (`docs/upgrade.md`).

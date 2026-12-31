@@ -349,10 +349,11 @@ extension, Pi, the server's reads and this repository's history.
 rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
 every intended difference from the Rust tool.
 `scripts/ci-jobs.sh` runs it when a change touches `ts/`, what `ts/` reads
-from outside it (`AGENTS.md`, whose commands a test runs, `pi-extension/`, every
-`atelier-component.toml` and `scripts/ci-jobs.test.sh`),
-the root `atelier.ts`, `.atelier/config.toml`, the CI workflow or that script.
-`ts/atelier-component.toml` names the same paths in its `watch`.
+from outside it (`AGENTS.md`, whose commands a test runs, `pi-extension/`,
+`scripts/ci-jobs.test.sh`, `scripts/cutover/convert_policy.ts` and
+`docs/architecture/server.md`), the root `atelier.ts`, the CI workflow or that
+script. The `atelier-ts` component in `atelier.ts` names the same paths in its
+`watch`.
 
 The Rust `atelier` these comparisons were made against is no longer built
 here (atelier-zsqd). `compare.ts` and the tests that read `ATELIER_BASELINE`
@@ -362,8 +363,7 @@ reads the Rust tool's recorded answers instead.
 [`parity/README.md`](parity/README.md) records what every comparison
 showed, and which tests no longer run against Rust.
 
-This repository's root merge checks (`atelier.ts`, and `.atelier/config.toml` for the installed
-build until the cutover) include two for
+This repository's root merge checks (`atelier.ts`) include two for
 `ts/`: `bun install --frozen-lockfile` with `bun.lock` present, and the same
 install followed by `bun run typecheck`. They run on the merged tree, which has
 no `node_modules`, so each installs from the lockfile itself.

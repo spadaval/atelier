@@ -435,44 +435,42 @@ the base's or one the checkout holds, committed or not.
 left the tree at the cutover, and then its ID or the commit is still worth
 recording.
 
-### `config.toml`
+### `atelier.ts`
 
-The build in `ts/` reads these settings from the root `atelier.ts` instead
-([Configuration](product.md#configuration)); an `atelier` installed before
-that reads this file.
+A repository's policy is one file at its root, outside `.atelier/`, and it is
+code. [Configuration](product.md#configuration) gives its fields and what each
+does, and `ts/packages/core/src/define.ts` their types. The rules a later
+change keeps:
 
-```toml
-schema_version = 3
-slug = "atelier"
-base_branch = "master"
-branch_prefix = "x/"     # optional; every kind of branch carries it
+- **One reader.** `projectAtBase` in `ts/packages/core/src/project.ts` gives
+  every command, both hooks, `merge` and `atelier-server` the project at the
+  base's tip. No source reads a second policy file, and nothing falls back to
+  one.
+- **Git names the commit before anything runs** (`resolveBase` in
+  `core/src/base.ts`): the default branch of `origin`, or of the remote the
+  clone's setting `atelier.forge` names, else the clone's `atelier.base`. The
+  base and forge remote the file then declares must agree with that, or every
+  command refuses and names both.
+- **A clone runs it only once it is trusted** (`core/src/trust.ts`), and in a
+  child process with ten seconds to answer. The child confines nothing.
+- **It is valid or there is no project.** A file that throws, hangs, imports a
+  package or exports another shape is a refusal that names the file and the
+  commit. An unknown field is refused by name.
+- **It imports nothing from `.atelier/`**, whose files merge without a code
+  review.
 
-[[merge_check]]
-run = "cargo fmt -- --check"
-name = "fmt"             # optional; the check's identity, a slug
-cwd = "."                # optional; from the repository's root
-paths = ["**/*.rs"]      # optional; without it the check runs on every merge
+`branchPrefix`, when set, is put before every branch the convention names:
+with `x/`, `x/<item-id>`, `x/<mission-id>` and `x/backlog/<slug>`. `slug` is
+lowercase letters, digits and single inner hyphens. `merge` always makes a
+merge commit, so there is no merge strategy to set. `provider` has one value,
+`github`.
 
-[forge]
-provider = "github"
-remote = "origin"
-ci_workflow = "ci.yml"   # optional; without it nothing waits for CI
-```
-
-`merge` reads this file from the base branch's tip. `branch_prefix`, when
-set, is put before every branch the convention names: `x/<item-id>`,
-`x/<mission-id>` and `x/backlog/<slug>`. It is a valid Git ref component
-ending in `/`, and one function in `atelier-core` turns a branch name back
-into the record it names, given the prefix, so that the reader and `start`
-agree. `slug` is lowercase
-letters, digits and single inner hyphens. `merge` always makes a merge
-commit, so there is no merge strategy to set. `provider` has one value,
-`github`. `merge_check` and `forge` may be left out. An unknown key is refused with its name.
-A config that leaves the three check fields out reads and renders as it did
-in 0.10.0, and one that uses any of them is refused by 0.10.0 by that rule. `parse_config`
-validates the root checks: a slug `name`, a `cwd` inside the repository,
-globs that compile and can match, a `run` that is not empty, and unique
-identities, but for two unnamed checks with the same `run`.
+Until atelier-mob2 the policy was in `.atelier/config.toml`,
+`.atelier/workflow.toml` and an `atelier-component.toml` for each component,
+and the decisions below that are dated before 2026-12-30 name those files.
+`scripts/cutover/convert_policy.ts` writes an `atelier.ts` from the first and
+the last of them, for a repository that has not moved
+([how](upgrade.md#one-atelierts-in-place-of-the-toml-files)).
 
 ### IDs
 
@@ -632,7 +630,7 @@ Two facts are checked live and never stored:
   Scope at the committed head match those at the commit the approving round
   reviewed, and every Ready for review line is ticked; a skip at `submit` does not
   carry to `merge`. The merged tree must also meet the approved requirements.
-  A trivial merge checks the boxes there too. Code, `config.toml`, the item's Report and Responses,
+  A trivial merge checks the boxes there too. Code, `atelier.ts`, the item's Report and Responses,
   another item's record and a merge of the base may all change after the
   approval without a new review, since CI and the merge checks judge the
   head and `merge` and `show` list what changed (below). Where the approval
@@ -654,8 +652,8 @@ Two facts are checked live and never stored:
   merged tree, and CI where the forge names a workflow. A CI run counts when it ran on
   the head, or on an earlier commit of the branch from which the head
   differs only under `.atelier/items/` and `.atelier/missions/`. Filing
-  another item after the run counts too. Changing `.atelier/config.toml`
-  or code requires fresh CI. The latest finished run that
+  another item after the run counts too. Changing `atelier.ts`
+  or other code requires fresh CI. The latest finished run that
   counts decides; a cancelled run has not finished. `merge` runs or reads
   them; `status` lists the ones `merge` will run, chosen as `merge` chooses
   them (`Catalog::merging`), and runs none and looks up no CI.
@@ -816,9 +814,9 @@ There is no local state file. A command works out who is calling by looking
 for the caller's identity in the records it can see: the item of the current
 branch, an open review of that item, and missions as the reader below finds
 them, on the base and on their branches. A thread may
-hold several things, and `status` lists each. In a Git checkout with no
-`.atelier/`, every command but `check`, which reports the missing
-`config.toml`, says this is not an Atelier repository. On a branch named
+hold several things, and `status` lists each. Where the
+base has no `atelier.ts`, every command that needs the project says this is not
+an Atelier repository there. On a branch named
 for an item, `status` speaks to the item's holder as its implementer, to a
 thread that reviewed an earlier round as done with it, and to anyone else as
 a visitor, naming the holder. On a mission's branch it speaks to a planner
@@ -1274,7 +1272,7 @@ In order:
    inside the item's directory, so a CI run on the earlier commit still
    counts for it.
 2. Read everything, without a lock: first the head, which every later step
-   is checked against, then the branch's records, and `config.toml` from the
+   is checked against, then the branch's records, and `atelier.ts` from the
    base's tip. Check the action's conditions, as in step 5. Where a forge is
    configured, also refuse a branch that conflicts with the base, since CI
    does not run on a pull request that conflicts.
@@ -1300,8 +1298,8 @@ In order:
    is refused, so `merge` merges only the branch it waited for.
 5. Check the action's conditions from the table, and every gate the branch's
    contents need, whatever its kind. The contents are judged against the
-   merge base: code is any changed path outside `.atelier/`, and
-   `.atelier/config.toml`; a plan change is a mission added, or a change to
+   merge base: code is any changed path outside `.atelier/`,
+   `atelier.ts` and what it imports among them; a plan change is a mission added, or a change to
    a mission's plan, compared by section of `mission.md`, by file for its
    other documents but `notes.md`, `architecture.md`, `decisions.md` and its
    reviews, and by item while the
@@ -1357,7 +1355,7 @@ In order:
    where it differs, its command, its exit status and the last 20 lines of
    its output. When none failed, the output says, before the line that
    reports the merge, how many checks ran and that each passed, or that
-   `config.toml` names none; a policy that scopes its checks also lists the
+   `atelier.ts` names none; a policy that scopes its checks also lists the
    ones that passed and the ones skipped.
    `ATELIER_SKIP` passes a failing check only when its reason names the
    check's identity. What a reason names is read once per merge, against
@@ -1839,7 +1837,7 @@ The cutover's rollback restores a clone's hooks directory from a copy, so
 
 | Hook | Rule |
 | --- | --- |
-| pre-commit | Every staged record parses and validates: a `mission.md`, an `item.md`, a review file or `config.toml`. Other files under `.atelier/`, such as a mission's documents and an item's artifacts, are not examined. Where a record's status differs from the one in `HEAD`, the action table lists that change. A commit made on the base branch that adds, changes or deletes any file under `.atelier/` is refused, naming `start --backlog <slug>` and `start --mission`. The conditions of an action are the command's to check, not the hook's. |
+| pre-commit | Every staged record parses and validates: a `mission.md`, an `item.md` or a review file. An `atelier.ts` in the index that differs from the base's loads and validates. Other files under `.atelier/`, such as a mission's documents and an item's artifacts, are not examined. Where a record's status differs from the one in `HEAD`, the action table lists that change. A commit made on the base branch that adds, changes or deletes any file under `.atelier/` is refused, naming `start --backlog <slug>` and `start --mission`. The conditions of an action are the command's to check, not the hook's. |
 | pre-push | The base receives only merges. With a forge configured, any push that moves the base is refused, naming `atelier merge`, since the forge makes every merge. Without one, each new commit on the base's first-parent line must be an Atelier merge: two parents, and the `Atelier-Merge:` trailer that `merge` writes in its message's last paragraph. What a merge brings in on its second parent is not examined. |
 | post-checkout | None. On a branch switch it prints what `status` prints. |
 
@@ -1870,12 +1868,10 @@ who can rewrite that clone's refs.
 ignored or not, as the commands do, one file at a time
 (`records::load`), so one that does not parse leaves the rest
 read and validated. It prints each problem with its file and field, exits 1
-when it found one, and lists the record changes not committed yet, those
-`status` lists and `config.toml`, whatever it found. A review
+when it found one. A review
 whose item or mission is missing or does not parse is a problem of the
-review's own. It needs no readable config
-and no base branch, so it reports a broken `config.toml` rather than
-stopping at it.
+review's own. It needs the base's `atelier.ts` to load, in a clone that trusts
+it, and reports what is wrong with the checkout's own copy.
 
 - **pre-commit** reads the index Git gives it, through the commit reader's
   `staged`, and validates every record there against the others. The
@@ -1883,11 +1879,11 @@ stopping at it.
   from `HEAD`; a record deleted, or a commit's other records, are not
   judged. A record renamed is judged at its new path. With no `HEAD` yet,
   no status is compared. The commit is on the base when the checkout's
-  `HEAD` is the branch `config.toml` names as the base; a commit in a
+  `HEAD` is the branch Git names as the base; a commit in a
   detached checkout is not, since it reaches the base only through a
   branch.
-- **pre-push** reads the base's name and the forge from the checkout's
-  `config.toml` and judges each pushed line whose remote ref is the base,
+- **pre-push** reads the base's name and the forge from `atelier.ts` at the
+  base's tip and judges each pushed line whose remote ref is the base,
   whatever the local ref; a deletion adds nothing, and a push of the commit
   the remote has moves nothing. The new commits are those on the local
   commit's first-parent line not in the history of the remote's old commit.
@@ -1919,9 +1915,9 @@ A refusal is printed on stderr with exit 1, inside the Git command's own
 output. It names each rule broken, each file or commit (its short ID and
 subject) that breaks it, and the way out. A record that does not parse is
 listed apart, as no rule. The pre-push hook reads no record of the commits
-it judges, only their parents and trailers; a push from a checkout whose
-`config.toml` does not read is refused that way, since the config names
-the base and whether a forge is configured.
+it judges, only their parents and trailers; a push from a clone
+whose base's `atelier.ts` does not load, or is not trusted, is refused that
+way, since the file names the base and whether a forge is configured.
 
 `ATELIER_SKIP`, set to a reason, lets every rule one command or hook meets
 pass. A rule is a refusal that depends on the state of the work or on who
@@ -2338,10 +2334,10 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | A new rule or record kind names the kind of defect it would have caught in real agent sessions, and a rule that only patches another rule's edge case is a reason to remove the first rule (ADR 0028, 2026-11-07) | When qualities conflict, fewer concepts win over finer guarantees; a rule added for another rule's edge case is how the old machinery grew |
 | One installed binary serves every repository on a host, so a later change to the record format keeps reading the old form until every repository on the host has moved. The redesign's change of layout was the one exception, made by converting every repository at once (ADR 0028) | A format change that one repository has not taken stops the binary there |
 | Only a merge writes the base (2026-11-13, atelier-to83) | A protected branch refuses anything else, and most repositories protect theirs; requiring the opposite would be backwards. Content (the plan, findings, the Report) is written, reviewed and tied to code at a commit; coordination state (who holds what, what is in flight) is derived from the base and the named branches, not committed to the base, which is what made `.atelier/` behave like a database |
-| Branch names are `<item-id>`, `<mission-id>` and `backlog/<slug>`, with one optional prefix in `config.toml` that applies to all three (2026-11-13) | The names are the index where there is no forge, the claim, and the line between published work and scratch. One prefix covers a host's own naming rule; a free pattern could not be read back into an ID |
+| Branch names are `<item-id>`, `<mission-id>` and `backlog/<slug>`, with one optional prefix in the policy that applies to all three (2026-11-13) | The names are the index where there is no forge, the claim, and the line between published work and scratch. One prefix covers a host's own naming rule; a free pattern could not be read back into an ID |
 | Four workflow commands act on Git (2026-12-03, revising “Three commands act on Git” of 2026-11-13) | Publishing a routine `lead`, `set`, `drop` or `close` took 7–8 commands. Explicit `publish` commits records on a backlog branch and uses the same protected-base merge path. Ordinary record writers still stop at the file. Of 45 merged local branches in the audit, 33 belonged to T3. Cleanup requires positive Atelier landing evidence. [Mission decisions](../.atelier/missions/atelier-wrwr/decisions.md) |
 | Item updates land with any merging Atelier branch. New checklists use `## Ready for review` (2026-12-10, mission atelier-kdnh) | A separate backlog branch interrupted item updates during implementation. The earlier `## Done when` heading led authors to require review and merge before they could submit. The checklist now names the point when its conditions must hold. Existing records keep their heading. [Mission decisions](../.atelier/missions/atelier-kdnh/decisions.md) |
-| A branch merges on what it contains (2026-11-13) | Code needs an independent review; a proposal needs two verdicts and answered findings, an amendment one verdict and its answers; records alone need `atelier check`. A records branch may change only paths under `.atelier/` other than `.atelier/config.toml`. A plan is compared by section of `mission.md`, not by file, and until it has merged its items are part of it |
+| A branch merges on what it contains (2026-11-13) | Code needs an independent review; a proposal needs two verdicts and answered findings, an amendment one verdict and its answers; records alone need `atelier check`. A records branch may change only paths under `.atelier/`. A plan is compared by section of `mission.md`, not by file, and until it has merged its items are part of it |
 | The trunk, not an integration branch (2026-11-13) | Each item merges to the base on its own and leaves it working, so a mission half done on the base is an accurate picture |
 | A mission's stored status is `open`, `done` or `dropped` (2026-11-13) | Proposed is never stored: it is `open` read from a branch that has not merged. A mission dropped on its branch is dropped, and `merge` refuses it. An open mission on the base is agreed and may be led and closed. An old record's `ready` reads as `open`, and an old `draft` reads as proposed until the rollout moves it to a branch or its plan merges |
 | A mission records its planners (2026-11-13) | `start --mission` binds the calling thread, as `start` binds an implementer, and a later thread takes the plan over by `submit`. It is how `merge` knows a plan review is independent |
