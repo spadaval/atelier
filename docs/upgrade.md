@@ -69,11 +69,10 @@ What was rehearsed, and what was not, is at the end of this page.
    `atelier` for `status --json`. Update the server and the command before
    their clients.
 
-6. A trusted project extension (`.atelier/workflow.toml` naming
-   `extension`) runs only in a clone where someone ran `atelier trust`.
-   That is a per-clone opt-in, never committed. A repository that adopts
-   one needs `atelier trust` in each clone that reviews or merges; CI sets
-   `ATELIER_TRUST_EXTENSIONS=1`.
+6. A project's `atelier.ts`, and the `review`, `plan` and `validate` handlers
+   it may have, run only in a clone where someone ran `atelier trust`.
+   That is a per-clone opt-in, never committed, and every command that needs
+   the project refuses without it. CI sets `ATELIER_TRUST_EXTENSIONS=1`.
 
 ## From atelier-desk to atelier-server
 

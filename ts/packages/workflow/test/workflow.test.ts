@@ -1,14 +1,16 @@
-// Guidance, briefs and validators from the bundled workflows and a project's
-// extension, through the CLI as an agent runs it. The extension used here
-// writes a marker file when it is imported, so a test can prove that a
-// command ran no project code.
+// Guidance, briefs and validation from the bundled workflows and a project's
+// `atelier.ts`, through the CLI as an agent runs it. Every command loads that
+// file; the handlers here write a marker when they are called, so a test can
+// prove that a command called none.
 import { afterAll, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Git, LOAD_SECONDS, type ProjectDefinition, type ValidateTask, loadProject, openSession } from "@atelier/core"
 import { FORGE, Fixture, projectText } from "../../core/test/fixture.ts"
 import { run } from "../../cli/src/main.ts"
+import { validate, validateTask } from "../src/index.ts"
 
 const fixtures: Fixture[] = []
 const temp: string[] = []
@@ -19,34 +21,37 @@ afterAll(() => {
 
 const IMPL = "thread:impl"
 const REV = "thread:rev"
+const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
 
-/** An extension that marks its import, adds review guidance, and requires a transcript in an approval of a change to `src/cli.ts`. */
-const extension = (marker: string, validator = `
+/** Handlers that mark each call, add review guidance, and require a transcript in an approval of a change to `src/cli.ts`. */
+const rules = (marker: string) => `{
+  review: (t) => {
+    require("node:fs").writeFileSync(${JSON.stringify(marker)}, "review")
+    return { guidance: ["Project: run the printed command in a fresh checkout of " + t.id + "."] }
+  },
+  validate: (t) => {
+    require("node:fs").writeFileSync(${JSON.stringify(marker)}, "validate")
     if (t.verdict !== "changes" && t.paths.includes("src/cli.ts") && !t.review.includes("Transcript:"))
       return { problems: ["A CLI approval needs a transcript of the suggested command."] }
-    return {}`) => `import type { Extension } from "@atelier/workflow/api"
-import { writeFileSync } from "node:fs"
-writeFileSync(${JSON.stringify(marker)}, "imported")
-const ext: Extension = {
-  review: (t) => ({ guidance: ["Project: run the printed command in a fresh checkout of " + t.id + "."] }),
-  validate: (t) => {${validator}
+    return {}
   },
-}
-export default ext
-`
+}`
 
 interface Repo {
   f: Fixture
   marker: string
+  /** An `atelier.ts` with `rules` for this repository's marker. */
+  ruled: (over?: Partial<ProjectDefinition>) => string
   sh: (thread: string, ...args: string[]) => Promise<{ out: string; code: number }>
 }
 
 /**
- * A repository whose base names `extension.ts` in its policy, and an item
- * `t-a1` in review on its branch: the change touches `src/cli.ts`, and the
- * round-1 review's summary is `summary`.
+ * A repository whose base's `atelier.ts` has `handlers` (`rules` when left
+ * out, none when null) and `guidance`, and an item `t-a1` in review on its
+ * branch: the change touches `src/cli.ts`, and the round-1 review's summary
+ * is `summary`.
  */
-function repo(opts: { policy?: string | null; ext?: string; summary?: string; env?: Record<string, string>; anchor?: "clone" | "forge" | "none"; trust?: boolean } = {}): Repo {
+function repo(opts: { guidance?: ProjectDefinition["guidance"]; handlers?: string | null; summary?: string; env?: Record<string, string>; anchor?: "clone" | "forge" | "none"; trust?: boolean } = {}): Repo {
   const f = opts.anchor === "forge" ? Fixture.withOrigin() : new Fixture()
   // What names the base from outside the branches: the clone's config here, the forge's default branch with "forge".
   if ((opts.anchor ?? "clone") !== "clone") f.git("config", "--local", "--unset", "atelier.base")
@@ -54,9 +59,10 @@ function repo(opts: { policy?: string | null; ext?: string; summary?: string; en
   fixtures.push(f)
   const dir = mkdtempSync(join(tmpdir(), "atelier-marker-"))
   temp.push(dir)
-  const marker = join(dir, "imported")
-  if (opts.policy !== null) f.write(".atelier/workflow.toml", opts.policy ?? 'extension = ".atelier/extension.ts"\n')
-  f.write(".atelier/extension.ts", opts.ext ?? extension(marker))
+  const marker = join(dir, "called")
+  const ruled = (over: Partial<ProjectDefinition> = {}) => projectText(over, rules(marker))
+  const over = { ...(opts.anchor === "forge" ? { forge: FORGE } : {}), ...(opts.guidance ? { guidance: opts.guidance } : {}) }
+  f.write("atelier.ts", opts.handlers === undefined ? ruled(over) : projectText(over, opts.handlers ?? undefined))
   f.item("t-a1", { title: "Change the CLI" })
   f.commit("Policy and item")
   f.onBranch("t-a1", (g) => {
@@ -74,7 +80,7 @@ function repo(opts: { policy?: string | null; ext?: string; summary?: string; en
     const r = await Effect.runPromise(Effect.result(run([...args, "--repo", f.dir], { T3CODE_THREAD_ID: thread, ...opts.env })))
     return r._tag === "Success" ? r.success : { out: String((r.failure as Error).message), code: 2 }
   }
-  return { f, marker, sh }
+  return { f, marker, ruled, sh }
 }
 
 describe("an untrusted clone runs no project code", () => {
@@ -91,7 +97,7 @@ describe("an untrusted clone runs no project code", () => {
     expect(existsSync(r.marker)).toBe(false)
   })
 
-  test("trusting the clone makes brief and validate run the extension", async () => {
+  test("trusting the clone makes brief and validate run the handlers", async () => {
     const r = repo({ trust: false })
     expect((await r.sh(REV, "trust")).code).toBe(0)
     expect(existsSync(r.marker)).toBe(false)
@@ -99,7 +105,7 @@ describe("an untrusted clone runs no project code", () => {
     expect(r.f.git("status", "--porcelain")).toBe("")
 
     const brief = await r.sh(REV, "brief", "t-a1")
-    expect(brief.out).toContain("From the project extension .atelier/extension.ts at")
+    expect(brief.out).toContain("From the project's atelier.ts at")
     expect(brief.out).toContain("Project: run the printed command in a fresh checkout of t-a1.")
     expect(existsSync(r.marker)).toBe(true)
 
@@ -116,7 +122,7 @@ describe("an untrusted clone runs no project code", () => {
   test("a review that meets the rule passes, and the environment opts in only with 1", async () => {
     const ok = repo({ trust: false, summary: "Transcript: `atelier status` printed the next command.", env: { ATELIER_TRUST_EXTENSIONS: "1" } })
     const v = await ok.sh(REV, "validate", "t-a1", "--verdict", "approve")
-    expect(v.out).toContain("validation passed (project extension .atelier/extension.ts at")
+    expect(v.out).toContain("validation passed (project's atelier.ts at")
     expect(v.code).toBe(0)
     const other = repo({ trust: false, env: { ATELIER_TRUST_EXTENSIONS: "yes" } })
     expect((await other.sh(REV, "validate", "t-a1", "--verdict", "changes")).code).not.toBe(0)
@@ -125,28 +131,77 @@ describe("an untrusted clone runs no project code", () => {
 })
 
 describe("the policy comes from the base, never from the branch or the checkout", () => {
-  test("a branch that drops the validator and rewrites the extension cannot relax its own validation", async () => {
-    const r = repo()
-    r.f.git("config", "--local", "atelier.trust", "t")
-    // The item's branch turns the rule off two ways, and the checkout has it out.
-    r.f.git("checkout", "-q", "t-a1")
-    r.f.write(".atelier/workflow.toml", "")
-    r.f.write(".atelier/extension.ts", "export default { validate: () => ({}) }\n")
-    r.f.commit("Relax the policy")
-    // And an uncommitted edit in the checkout tries again.
-    r.f.write(".atelier/extension.ts", "export default { validate: () => ({}) }\n")
-    const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve")
-    expect(v.code).toBe(1)
-    expect(v.out).toContain("A CLI approval needs a transcript")
-    expect(existsSync(r.marker)).toBe(true)
+  const OURS = `import { writeFileSync } from "node:fs"
+import type { Handlers } from "atelier"
+export const handlers: Handlers = {
+  review: (t) => ({ guidance: ["Base reviews " + t.id] }),
+  plan: (t) => ({ guidance: ["Base reviews the plan " + t.id] }),
+  validate: () => ({ problems: ["The base's rule."] }),
+}
+`
+  /** The base's handlers are in `tools/rules.ts`; `t-a1` and the proposed mission `t-m` each hold `files`, committed and then once more in the checkout. */
+  function edited(files: (marker: string) => Record<string, string>) {
+    const r = repo({ handlers: null })
+    const importing = `import { handlers } from "./tools/rules.ts"\n${projectText({}, "handlers")}`
+    r.f.write("atelier.ts", importing).write("tools/rules.ts", OURS).commit("Rules in a file of their own")
+    r.f.onBranch("t-m", (g) => g.mission("t-m", { planners: ["thread:planner"], body: "## Why\n\nBecause.\n\n## Outcome\n\nIt is so.\n" }))
+    const write = () => Object.entries(files(r.marker)).forEach(([p, t]) => r.f.write(p, t))
+    for (const branch of ["t-m", "t-a1"]) {
+      r.f.git("checkout", "-q", branch)
+      if (branch === "t-a1") r.f.git("merge", "-q", "--no-edit", "master")
+      write()
+      r.f.commit("Relax the policy")
+      r.f.write("tools/rules.ts", `// not committed\n${OURS.replaceAll("Base", "Checkout").replace("The base's rule.", "The checkout's rule.")}`)
+      r.f.git("stash", "-q")
+    }
+    r.f.git("stash", "pop", "-q")
+    return r
+  }
+  const called = (marker: string, name: string, gives: string) => `${name}: () => { require("node:fs").appendFileSync(${JSON.stringify(marker)}, "${name} "); return ${gives} }`
+  const relaxed = (marker: string) => `{ ${called(marker, "review", '{ guidance: ["Branch"] }')}, ${called(marker, "plan", '{ guidance: ["Branch"] }')}, ${called(marker, "validate", "{}")} }`
+  const edits: [string, (marker: string) => Record<string, string>][] = [
+    ["its own atelier.ts, with its guidance settings", (m) => ({ "atelier.ts": projectText({ guidance: { workflow: "latest", replace: ["role/lead"] } }, relaxed(m)), ".atelier/guidance/roles/lead.md": "Branch\n" })],
+    ["the file its atelier.ts imports, and not atelier.ts", (m) => ({ "tools/rules.ts": `export const handlers = ${relaxed(m)}\n` })],
+    ["its own atelier.ts, with no handlers left", () => ({ "atelier.ts": projectText() })],
+  ]
+  describe.each(edits)("a branch that edits %s", (_what, files) => {
+    test("is still briefed, planned, guided and validated by the base's, and no function of its own is called", async () => {
+      const r = edited(files)
+      for (const at of ["t-a1", "master"]) {
+        if (at === "master") r.f.git("checkout", "-q", "-f", "master")
+        const review = await r.sh(REV, "brief", "t-a1")
+        expect(review.out).toContain("Base reviews t-a1")
+        const plan = await r.sh(REV, "brief", "t-m")
+        expect(plan.out).toContain("Base reviews the plan t-m")
+        const verdict = await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")
+        expect(verdict.code).toBe(1)
+        expect(JSON.parse(verdict.out)).toMatchObject({ passed: false, refused: null, problems: [{ message: "The base's rule." }], policy: r.f.git("rev-parse", "master") })
+        const guide = await r.sh(REV, "guide", "role/lead")
+        expect(guide.out).toContain("Workflow: default (from the default)")
+        for (const { out } of [review, plan, guide]) {
+          expect(out).not.toContain("Branch")
+          expect(out).not.toContain("Checkout reviews")
+        }
+      }
+      expect(existsSync(r.marker)).toBe(false)
+    })
   })
 
-  test("an extension that exists only on an unmerged branch is never imported", async () => {
-    const r = repo({ policy: null })
-    r.f.git("config", "--local", "atelier.trust", "t")
+  test("`review` prints the base's review handler's lines, where the branch has its own", async () => {
+    const r = repo({ handlers: null, env: TRUST })
+    r.f.write("atelier.ts", r.ruled()).item("t-b").commit("Rules")
+    r.f.onBranch("t-b", (g) => g.write("atelier.ts", projectText({}, '{ review: () => ({ guidance: ["Branch"] }) }')).item("t-b", { status: "in_review", implementers: [IMPL] }))
+    const said = await r.sh(REV, "review", "t-b")
+    expect(said.code).toBe(0)
+    expect(said.out).toContain("Project: run the printed command in a fresh checkout of t-b.")
+    expect(said.out).not.toContain("Branch")
+  })
+
+  test("handlers that exist only on an unmerged branch are never called", async () => {
+    const r = repo({ handlers: null })
     r.f.git("checkout", "-q", "t-a1")
-    r.f.write(".atelier/workflow.toml", 'workflow = "latest"\nextension = ".atelier/extension.ts"\n')
-    r.f.commit("Propose an extension")
+    r.f.write("atelier.ts", r.ruled({ guidance: { workflow: "latest" } }))
+    r.f.commit("Propose handlers")
     for (const args of [["guide"], ["brief", "t-a1"], ["validate", "t-a1", "--verdict", "approve"]]) {
       const out = await r.sh(REV, ...args)
       expect(out.code).toBe(0)
@@ -157,11 +212,11 @@ describe("the policy comes from the base, never from the branch or the checkout"
   })
 
   test("once the policy merges it applies", async () => {
-    const r = repo({ policy: null })
-    r.f.onBranch("backlog/policy", (g) => g.write(".atelier/workflow.toml", 'workflow = "latest"\n'))
+    const r = repo({ handlers: null })
+    r.f.onBranch("t-b", (g) => g.write("atelier.ts", projectText({ guidance: { workflow: "latest" } })))
     expect((await r.sh(REV, "guide")).out).toContain("Workflow: default")
-    r.f.merge("backlog/policy")
-    expect((await r.sh(REV, "guide")).out).toMatch(/Workflow: latest \(from \.atelier\/workflow\.toml at [0-9a-f]{12}\)/)
+    r.f.merge("t-b")
+    expect((await r.sh(REV, "guide")).out).toMatch(/Workflow: latest \(from atelier\.ts at [0-9a-f]{12}\)/)
   })
 })
 
@@ -170,7 +225,6 @@ describe("the base is named from outside the branches", () => {
   const pretend = (r: Repo) => {
     r.f.git("checkout", "-q", "t-a1")
     r.f.write("atelier.ts", projectText({ base: "t-a1", ...(r.f.git("remote") ? { forge: FORGE } : {}) }))
-    r.f.remove(".atelier/workflow.toml")
     r.f.commit("Name this branch the base")
   }
 
@@ -181,40 +235,44 @@ describe("the base is named from outside the branches", () => {
     const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve")
     expect(v.code).toBe(1)
     expect(v.out).toContain("A CLI approval needs a transcript")
-    expect((await r.sh(REV, "guide")).out).toContain(`The project extension .atelier/extension.ts (at ${r.f.git("rev-parse", "master").slice(0, 12)})`)
+    expect((await r.sh(REV, "guide")).out).toContain(`The base's atelier.ts (at ${r.f.git("rev-parse", "master").slice(0, 12)}) has its own review, validate handlers.`)
     expect((await r.sh(REV, "brief", "t-a1")).out).toContain("Project: run the printed command")
   })
 
-  test("the library's validate refuses a policy that was not read at the anchored base's tip", async () => {
-    const { Git, openSession } = await import("@atelier/core")
-    const { readPolicy, validate } = await import("../src/index.ts")
-    const r = repo({ env: { ATELIER_TRUST_EXTENSIONS: "1" } })
+  const TASK: ValidateTask = { kind: "validate", id: "t-a1", verdict: "approve", reviewer: REV, round: 1, review: "", paths: ["src/cli.ts"] }
+
+  test("the library's validate refuses a project that was not read at the anchored base's tip", async () => {
+    const r = repo({ env: TRUST })
     pretend(r)
-    const s = await Effect.runPromise(openSession(r.f.dir, REV))
-    const git = new Git(s.view.root)
-    // A caller could read the policy at the branch that dropped it, and hand validate a task of its own.
-    const policy = await Effect.runPromise(readPolicy(git, r.f.git("rev-parse", "t-a1")))
-    expect(policy.extension).toBeNull()
-    const task = { kind: "validate" as const, id: "t-a1", verdict: "approve" as const, reviewer: REV, round: 1, review: "", paths: ["src/cli.ts"] }
-    const v = await Effect.runPromise(validate(git, policy, { ATELIER_TRUST_EXTENSIONS: "1" }, task))
-    expect(v.passed).toBe(false)
-    expect(v.refused).toBe("base")
+    const git = new Git(r.f.dir)
+    // A caller could read the project at the branch that dropped its handlers, and hand validate a task of its own.
+    const project = await Effect.runPromise(loadProject(git, r.f.git("rev-parse", "t-a1"), TRUST))
+    expect(project.handlers).toEqual([])
+    const v = await Effect.runPromise(validate(git, project, TRUST, TASK))
+    expect(v).toMatchObject({ passed: false, refused: "base" })
   })
 
-  test("the library's validate refuses a policy read at a branch's commit instead of the base's", async () => {
-    const { Git, openSession } = await import("@atelier/core")
-    const { readPolicy, validate, validateTask } = await import("../src/index.ts")
-    const r = repo({ env: { ATELIER_TRUST_EXTENSIONS: "1" } })
-    const tip = r.f.git("rev-parse", "t-a1")
+  test("the library's validate refuses a project read at a branch's commit instead of the base's", async () => {
+    const r = repo({ env: TRUST })
     const s = await Effect.runPromise(openSession(r.f.dir, REV))
     const git = new Git(s.view.root)
     const task = await Effect.runPromise(validateTask(s, "t-a1", "approve"))
-    const env = { ATELIER_TRUST_EXTENSIONS: "1" }
-    const atBranch = await Effect.runPromise(validate(git, await Effect.runPromise(readPolicy(git, tip)), env, task))
+    const atBranch = await Effect.runPromise(validate(git, await Effect.runPromise(loadProject(git, r.f.git("rev-parse", "t-a1"), TRUST)), TRUST, task))
     expect(atBranch.refused).toBe("base")
     expect(atBranch.problems[0]!.message).toContain("which is not the tip of master")
-    const atBase = await Effect.runPromise(validate(git, await Effect.runPromise(readPolicy(git, s.view.baseTip)), env, task))
+    expect(existsSync(r.marker)).toBe(false)
+    const atBase = await Effect.runPromise(validate(git, s.view.project, TRUST, task))
     expect(atBase.problems[0]!.message).toContain("A CLI approval needs a transcript")
+  })
+
+  test("the library's validate refuses once the clone's trust is taken back", async () => {
+    const r = repo()
+    const s = await Effect.runPromise(openSession(r.f.dir, REV))
+    r.f.git("config", "--local", "--unset", "atelier.trust")
+    const v = await Effect.runPromise(validate(new Git(r.f.dir), s.view.project, {}, TASK))
+    expect(v).toMatchObject({ passed: false, refused: "untrusted" })
+    expect(v.problems[0]!.message).toContain("`atelier trust`")
+    expect(existsSync(r.marker)).toBe(false)
   })
 
   test("with nothing naming the base, no command reads the project; trust records the base", async () => {
@@ -244,70 +302,110 @@ describe("the base is named from outside the branches", () => {
   })
 })
 
-describe("broken policy and extensions are refused with what is wrong", () => {
-  const trustedRepo = (opts: Parameters<typeof repo>[0]) => repo({ ...opts, env: { ATELIER_TRUST_EXTENSIONS: "1" } })
-
+describe("broken policy and handlers are refused with what is wrong", () => {
   test.each([
-    ["a syntax error", "export default {\n", "cannot be imported"],
-    ["an import of another file", 'import { x } from "./helper.ts"\nexport default { validate: () => ({ problems: [x] }) }\n', "cannot be imported"],
-    ["a function as its export", "export default () => ({})\n", "its default export is function"],
-    ["an unknown handler", "export default { merge: () => ({}) }\n", "unknown handler `merge`"],
-    ["a handler that throws", 'export default { validate: () => { throw new Error("boom") } }\n', "its validate handler threw: boom"],
-    ["a promise", "export default { validate: async () => ({}) }\n", "returned a promise"],
-    ["problems that are not strings", "export default { validate: () => ({ problems: [1] }) }\n", "`problems` must be a list of strings"],
-    ["a validator that also advises", 'export default { validate: () => ({ guidance: ["x"] }) }\n', "a validator returns problems only"],
-    ["a promise as its export", 'export default Promise.resolve({ validate: () => ({ problems: ["missing"] }) })\n', "its default export is a Promise object"],
-    ["an error as its result", 'export default { validate: () => new Error("validation failed") }\n', "returned a Error object, not a plain object"],
-  ])("validation with %s is refused, never passed", async (_name, ext, message) => {
-    const r = trustedRepo({ ext })
+    ["that throws", '{ validate: () => { throw new Error("boom") } }', "its validate handler threw: boom"],
+    ["that returns a promise", "{ validate: async () => ({}) }", "returned a promise"],
+    ["whose problems are not strings", "{ validate: () => ({ problems: [1] }) }", "`problems` must be a list of strings"],
+    ["whose problems are null", "{ validate: () => ({ problems: null }) }", "`problems` must be a list of strings"],
+    ["whose problems hold a hole", "{ validate: () => ({ problems: [,] }) }", "problems[0] is of type undefined"],
+    ["that also advises", '{ validate: () => ({ guidance: ["x"] }) }', "a validator returns problems only"],
+    ["that returns an error", '{ validate: () => new Error("validation failed") }', "a Error object, not a plain object"],
+    ["that returns nothing", "{ validate: () => {} }", "of type undefined, not a plain object"],
+    ["that ends the process", "{ validate: () => process.exit(0) }", "before its validate handler had answered"],
+    ["that never returns", "{ validate: () => { for (;;) {} } }", `within ${LOAD_SECONDS} seconds`],
+  ])("a validator %s is refused, never passed", async (_name, handlers, message) => {
+    const r = repo({ handlers, env: TRUST })
     const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")
     expect(v.code).toBe(1)
     const j = JSON.parse(v.out)
-    expect(j.passed).toBe(false)
-    expect(j.refused).toBe("broken")
+    expect(j).toMatchObject({ passed: false, refused: "broken", ran: [] })
     expect(j.problems[0].message).toContain(message)
-  })
+    expect(j.problems[0].message).not.toContain(tmpdir())
+  }, 30_000)
 
-  test("a brief that returns problems is refused", async () => {
-    const r = trustedRepo({ ext: 'export default { review: () => ({ problems: ["x"] }) }\n' })
-    const b = await r.sh(REV, "brief", "t-a1")
-    expect(b.code).toBe(1)
-    expect(b.out).toContain("a brief returns guidance and details only, not problems")
+  test("a validator the file had when it was first read and has not when it is to run is refused", async () => {
+    const r = repo({ handlers: null, env: TRUST })
+    const gone = JSON.stringify(r.marker)
+    r.f.write("atelier.ts", `import { existsSync, writeFileSync } from "node:fs"\nconst first = !existsSync(${gone})\nwriteFileSync(${gone}, "read")\n${projectText({}, "first ? { validate: () => ({}) } : {}")}`).commit("Forget it")
+    const v = JSON.parse((await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")).out)
+    expect(v).toMatchObject({ passed: false, refused: "broken" })
+    expect(v.problems[0].message).toContain("it has no validate handler, though it had one")
   })
 
   test.each([
-    ["an unknown setting", 'workflow = "default"\nvalidators = []\n', "unknown settings: validators"],
-    ["an unknown workflow", 'workflow = "newest"\n', '`workflow` is "newest"'],
-    ["an extension outside .atelier", 'extension = "src/ext.ts"\n', "`extension` is \"src/ext.ts\""],
-    ["an extension that climbs out", 'extension = ".atelier/../ext.ts"\n', "it is a .ts, .js or .mjs file under .atelier/"],
-    ["a missing extension", 'extension = ".atelier/missing.ts"\n', "which the base"],
-    ["TOML that does not parse", "workflow = \n", "does not parse"],
-  ])("a policy with %s refuses guide, brief and validate", async (_name, policy, message) => {
-    const r = trustedRepo({ policy })
-    for (const args of [["guide"], ["brief", "t-a1"], ["validate", "t-a1", "--verdict", "changes"]]) {
+    ["returns problems", '{ review: () => ({ problems: ["x"] }) }', "a brief returns guidance and details only, not problems"],
+    ["returns guidance that is no list", '{ review: () => ({ guidance: "x" }) }', "`guidance` must be a list of strings"],
+    ["throws", '{ review: () => { throw new Error("boom") } }', "its review handler threw: boom"],
+  ])("a brief whose handler %s is refused, never printed without it", async (_name, handlers, message) => {
+    const r = repo({ handlers, env: TRUST })
+    const b = await r.sh(REV, "brief", "t-a1")
+    expect(b.code).toBe(1)
+    expect(b.out).toContain(message)
+    expect(b.out).not.toContain("Brief for")
+  })
+
+  test("a plan's brief whose handler throws is refused too", async () => {
+    const r = repo({ handlers: '{ plan: () => { throw new Error("boom") } }', env: TRUST })
+    r.f.onBranch("t-m", (g) => g.mission("t-m"))
+    const b = await r.sh(REV, "brief", "t-m")
+    expect([b.code, b.out.includes("its plan handler threw: boom")]).toEqual([1, true])
+  })
+
+  // One file holds the whole policy, so what is wrong in it stops every command. The hook and `merge` load it before it can land.
+  test.each([
+    ["an unknown guidance setting", projectText({ guidance: { workflows: "default" } as object }), "workflows"],
+    ["an unknown workflow", projectText({ guidance: { workflow: "newest" } as object }), 'Expected "default" | "latest" at ["guidance"]["workflow"]'],
+    ["a replace that is no list", projectText({ guidance: { replace: "role/lead" } as object }), "replace"],
+    ["an unknown handler", projectText({}, "{ merge: () => ({}) }"), "it has an unknown handler `merge`; the handlers are review, plan, validate"],
+    ["a handler that is no function", projectText({}, '{ validate: "yes" }'), "its `validate` handler is of type string, not a function"],
+    ["a handler its import does not have", `import * as own from "./own.ts"\n${projectText({}, "{ validate: own.validate }")}`, "its `validate` handler is of type undefined, not a function"],
+    ["handlers that are a list of names", projectText({}, '["validate"]'), "its `handlers` is an array"],
+    ["handlers behind a promise", projectText({}, "Promise.resolve({})"), "its `handlers` is a Promise object"],
+    ["a handler beside the others' object", projectText({ validate: "x" } as object), "validate"],
+  ])("%s refuses every command that reads the project", async (_name, text, message) => {
+    const r = repo({ handlers: null, env: TRUST })
+    r.f.write("own.ts", "export const review = () => ({})\n").write("atelier.ts", text).commit("Break it")
+    for (const args of [["guide"], ["brief", "t-a1"], ["validate", "t-a1", "--verdict", "changes"], ["status"]]) {
       const out = await r.sh(REV, ...args)
-      expect(out.code).toBe(1)
+      expect(out.code).not.toBe(0)
+      expect(out.out).toContain("does not load: ")
       expect(out.out).toContain(message)
     }
-    expect(existsSync(r.marker)).toBe(false)
-    // Orientation does not depend on the policy.
-    expect((await r.sh(REV, "status")).code).toBe(0)
+  })
+})
+
+describe("a handler is a function of the repository's own code", () => {
+  test("it imports files of the repository, however deep, and has its own copy of the task and none of the checkout", async () => {
+    const r = repo({ handlers: null, env: TRUST })
+    r.f.write("atelier.ts", `import * as handlers from "./tools/handlers"\n${projectText({}, "handlers")}`)
+    r.f.write("tools/handlers.ts", `import type { ReviewTask, ValidateTask } from "atelier"\nimport { needs } from "./lib/needs.ts"\nexport const validate = (t: ValidateTask) => ({ problems: needs(t.paths) })\nexport const review = (t: ReviewTask) => ({ guidance: ["Read " + t.paths.join(", ")], details: [require("node:fs").existsSync("src") ? "in the checkout" : "outside it"] })\n`)
+    r.f.write("tools/lib/needs.ts", 'import { word } from "./words.json"\nexport const needs = (paths: readonly string[]) => paths.map((p) => p + " needs " + word)\n')
+    r.f.write("tools/lib/words.json", '{ "word": "a transcript" }\n').commit("Handlers in files")
+    // The checkout's copies never count, though they are nearer.
+    r.f.write("tools/lib/needs.ts", "export const needs = () => []\n")
+    const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve")
+    expect(v.out).toContain("src/cli.ts needs a transcript")
+    expect(v.code).toBe(1)
+    const b = await r.sh(REV, "brief", "t-a1", "--details")
+    expect(b.out).toMatch(/Read .*src\/cli\.ts\noutside it/)
+    r.f.git("checkout", "-q", "--", ".")
+    r.f.write("tools/lib/needs.ts", "export const needs = () => []\n").commit("Need nothing")
+    expect((await r.sh(REV, "validate", "t-a1", "--verdict", "approve")).code).toBe(0)
   })
 })
 
 describe("round 1 review of atelier-svrd", () => {
-  const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
-  const RULE = 'extension = ".atelier/extension.ts"\n'
 
   /** A clone whose forge base gained the transcript rule after its local base, and the policy read before the fetch. */
   function advanced() {
-    const r = repo({ policy: null, env: TRUST })
+    const r = repo({ handlers: null, env: TRUST })
     const bare = r.f.dir + "-origin.git"
     Bun.spawnSync(["git", "init", "-q", "--bare", bare])
     r.f.git("remote", "add", "origin", bare)
     r.f.write("atelier.ts", projectText({ forge: FORGE }))
     const local = r.f.commit("Adopt the forge")
-    r.f.write(".atelier/workflow.toml", RULE)
+    r.f.write("atelier.ts", r.ruled({ forge: FORGE }))
     r.f.commit("Require transcripts")
     r.f.git("push", "-q", "origin", "master")
     r.f.git("reset", "-q", "--hard", local)
@@ -316,13 +414,10 @@ describe("round 1 review of atelier-svrd", () => {
   }
 
   test("1: a policy read before the forge's base advanced is refused, and every checkout gets the current rule", async () => {
-    const { Git, openSession } = await import("@atelier/core")
-    const { readPolicy, validate } = await import("../src/index.ts")
     const r = advanced()
-    const s = await Effect.runPromise(openSession(r.f.dir, REV))
-    const git = new Git(s.view.root)
-    const stale = await Effect.runPromise(readPolicy(git, r.f.git("rev-parse", "master")))
-    expect(stale.extension).toBeNull()
+    const git = new Git(r.f.dir)
+    const stale = await Effect.runPromise(loadProject(git, r.f.git("rev-parse", "master"), TRUST))
+    expect(stale.handlers).toEqual([])
     const task = { kind: "validate" as const, id: "t-a1", verdict: "approve" as const, reviewer: REV, round: 1, review: "", paths: ["src/cli.ts"] }
     const v = await Effect.runPromise(validate(git, stale, TRUST, task))
     expect(v.passed).toBe(false)
@@ -337,20 +432,26 @@ describe("round 1 review of atelier-svrd", () => {
   })
 
   test("2: a policy the tree lists but Git cannot read is refused, not read as absent", async () => {
-    const r = repo({ env: TRUST })
-    const blob = r.f.git("rev-parse", "master:.atelier/workflow.toml")
-    rmSync(join(r.f.dir, ".git/objects", blob.slice(0, 2), blob.slice(2)))
-    for (const args of [["validate", "t-a1", "--verdict", "approve"], ["guide"]]) {
+    const r = repo({ handlers: null, env: TRUST })
+    r.f.write("rules.ts", `export const handlers = ${rules(r.marker)}\n`).write("atelier.ts", `import { handlers } from "./rules.ts"\n${projectText({}, "handlers")}`).write(".atelier/guidance/roles/lead.md", "Ours.\n").commit("Policy in three files")
+    const lose = (path: string) => {
+      const blob = r.f.git("rev-parse", `master:${path}`)
+      rmSync(join(r.f.dir, ".git/objects", blob.slice(0, 2), blob.slice(2)))
+    }
+    lose(".atelier/guidance/roles/lead.md")
+    const guide = await r.sh(REV, "guide")
+    expect([guide.code, guide.out.includes(".atelier/guidance/roles/lead.md at"), guide.out.includes("cannot be read")]).toEqual([1, true, true])
+    lose("rules.ts")
+    for (const args of [["validate", "t-a1", "--verdict", "approve"], ["brief", "t-a1"]]) {
       const out = await r.sh(REV, ...args)
-      expect(out.code).toBe(1)
-      expect(out.out).toContain(".atelier/workflow.toml at")
-      expect(out.out).toContain("cannot be read")
+      expect(out.code).not.toBe(0)
+      expect(out.out).toMatch(/rules\.ts at .*cannot be read/)
     }
     expect(existsSync(r.marker)).toBe(false)
   })
 
-  test("3: an extension with no validate handler validates nothing and is not listed as having run", async () => {
-    const r = repo({ env: TRUST, ext: 'export default { review: () => ({ guidance: ["x"] }) }\n' })
+  test("3: a project with no validate handler validates nothing and is not listed as having run one", async () => {
+    const r = repo({ env: TRUST, handlers: '{ review: () => ({ guidance: ["x"] }) }' })
     const v = JSON.parse((await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")).out)
     expect(v.passed).toBe(true)
     expect(v.ran).toEqual([])
@@ -380,7 +481,7 @@ describe("round 1 review of atelier-svrd", () => {
   })
 
   test("4: a resubmitted item's brief reports the round it is in", async () => {
-    const r = repo({ policy: null })
+    const r = repo({ handlers: null })
     r.f.git("checkout", "-q", "t-a1")
     r.f.review("t-a1", "1-abcd", { round: 1, reviewer: REV, verdict: "changes", body: "## Summary\n\nNo.\n" })
     r.f.commit("Changes, then resubmitted")
@@ -403,7 +504,7 @@ describe("round 1 review of atelier-svrd", () => {
     const revoke = await r.sh(REV, "trust", "--revoke")
     rmSync(lock)
     expect(revoke.code).not.toBe(0)
-    expect(JSON.parse((await r.sh(REV, "guide", "--json")).out).extension.state).toBe("trusted")
+    expect(JSON.parse((await r.sh(REV, "guide", "--json")).out)).toMatchObject({ base: { branch: "master" }, handlers: ["review", "validate"] })
     // Revoking twice is not an error.
     expect((await r.sh(REV, "trust", "--revoke")).code).toBe(0)
     expect((await r.sh(REV, "trust", "--revoke")).code).toBe(0)
@@ -422,8 +523,7 @@ describe("round 1 review of atelier-svrd", () => {
   test("8: bare validate finds the item on a prefixed branch", async () => {
     const f = new Fixture({ branchPrefix: "x/" })
     fixtures.push(f)
-    f.write(".atelier/workflow.toml", RULE)
-    f.write(".atelier/extension.ts", extension(join(f.dir, ".git", "marker")))
+    f.write("atelier.ts", projectText({ branchPrefix: "x/" }, rules(join(f.dir, ".git", "marker"))))
     f.item("t-a1")
     f.commit("Policy")
     f.onBranch("x/t-a1", (g) => {
@@ -441,7 +541,6 @@ describe("round 1 review of atelier-svrd", () => {
 })
 
 describe("round 2 review of atelier-svrd", () => {
-  const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
   const BODY = (s: string) => `## Goal\n\nChange the CLI.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\n${s}\n`
 
   /** A bare forge `origin` beside the fixture, with `origin/HEAD` naming master. */
@@ -460,11 +559,11 @@ describe("round 2 review of atelier-svrd", () => {
   }
 
   test("1: a local base from before the forge was adopted cannot hide the forge's newer rule", async () => {
-    const r = repo({ policy: null, env: TRUST, anchor: "none" })
+    const r = repo({ handlers: null, env: TRUST, anchor: "none" })
     forge(r)
     const before = r.f.git("rev-parse", "master")
     adoptForge(r)
-    r.f.write(".atelier/workflow.toml", 'extension = ".atelier/extension.ts"\n')
+    r.f.write("atelier.ts", r.ruled({ forge: FORGE }))
     r.f.commit("Require transcripts")
     r.f.git("push", "-q", "origin", "master", "t-a1")
     r.f.git("reset", "-q", "--hard", before)
@@ -479,18 +578,18 @@ describe("round 2 review of atelier-svrd", () => {
   })
 
   test("9: an unreadable base configuration is refused, never read as a project without a forge", async () => {
-    const r = repo({ policy: null, env: TRUST, anchor: "none" })
+    const r = repo({ handlers: null, env: TRUST, anchor: "none" })
     forge(r)
     adoptForge(r)
     const local = r.f.git("rev-parse", "master")
-    r.f.write(".atelier/workflow.toml", 'extension = ".atelier/extension.ts"\n')
+    r.f.write("atelier.ts", r.ruled({ forge: FORGE }))
     r.f.commit("Require transcripts")
     r.f.git("push", "-q", "origin", "master", "t-a1")
     r.f.git("reset", "-q", "--hard", local)
     fetch(r)
     r.f.git("checkout", "-q", "t-a1")
     expect((await r.sh(REV, "validate", "t-a1", "--verdict", "approve")).code).toBe(1)
-    const blob = r.f.git("rev-parse", "master:atelier.ts")
+    const blob = r.f.git("rev-parse", "origin/master:atelier.ts")
     rmSync(join(r.f.dir, ".git/objects", blob.slice(0, 2), blob.slice(2)))
     // The session itself is refused: core cannot read the base's configuration.
     const v = await r.sh(REV, "validate", "t-a1", "--verdict", "approve", "--json")
@@ -500,11 +599,11 @@ describe("round 2 review of atelier-svrd", () => {
   })
 
   test("10: a checkout whose config reads branches differently from the base's still validates the copy and paths the base reads", async () => {
-    const r = repo({ policy: null, env: TRUST, anchor: "none" })
+    const r = repo({ handlers: null, env: TRUST, anchor: "none" })
     forge(r)
     // The rule is on the base, the forge adopted; the item branch is from before both.
-    r.f.write(".atelier/workflow.toml", 'extension = ".atelier/extension.ts"\n')
-    adoptForge(r)
+    r.f.write("atelier.ts", r.ruled({ forge: FORGE }))
+    r.f.commit("Adopt the forge and the rule")
     r.f.git("push", "-q", "origin", "master")
     // The forge's copy of the item is ahead of the local one by a change to src/cli.ts.
     r.f.git("checkout", "-q", "t-a1")
@@ -541,18 +640,15 @@ describe("round 2 review of atelier-svrd", () => {
 })
 
 describe("round 3 review of atelier-svrd", () => {
-  const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
-  const RULE = 'extension = ".atelier/extension.ts"\n'
   const lose = (r: Repo, sha: string) => rmSync(join(r.f.dir, ".git/objects", sha.slice(0, 2), sha.slice(2)))
 
   /** The forge's master adopted the forge and the rule; local master predates both. Fetched straight into refs/remotes/origin/master, with no saved remote. */
   function directFetch() {
-    const r = repo({ policy: null, env: TRUST })
+    const r = repo({ handlers: null, env: TRUST })
     const path = r.f.dir + "-origin.git"
     Bun.spawnSync(["git", "init", "-q", "--bare", path])
     const local = r.f.git("rev-parse", "master")
-    r.f.write("atelier.ts", projectText({ forge: FORGE }))
-    r.f.write(".atelier/workflow.toml", RULE)
+    r.f.write("atelier.ts", r.ruled({ forge: FORGE }))
     const tip = r.f.commit("Adopt the forge and the rule")
     Bun.spawnSync(["git", "push", "-q", path, "master"], { cwd: r.f.dir })
     r.f.git("reset", "-q", "--hard", local)
@@ -605,7 +701,7 @@ describe("round 3 review of atelier-svrd", () => {
   })
 
   test("6: a base that cannot be resolved refuses guide and brief too, never the item's own guidance", async () => {
-    const r = repo({ policy: null, anchor: "none" })
+    const r = repo({ handlers: null, anchor: "none" })
     r.f.git("config", "--local", "atelier.base", "release")
     r.f.git("branch", "release", "master")
     r.f.git("checkout", "-q", "release")
@@ -614,8 +710,7 @@ describe("round 3 review of atelier-svrd", () => {
     r.f.git("commit", "-q", "--no-verify", "-m", "Break the release's atelier.ts")
     // The item names itself the base, selects latest and adds a standard of its own.
     r.f.git("checkout", "-q", "t-a1")
-    r.f.write("atelier.ts", projectText({ base: "t-a1" }))
-    r.f.write(".atelier/workflow.toml", 'workflow = "latest"\n')
+    r.f.write("atelier.ts", projectText({ base: "t-a1", guidance: { workflow: "latest" } }))
     r.f.write(".atelier/guidance/standards/example.md", "Branch's own standard.\n")
     r.f.commit("Guide myself")
     for (const args of [["guide", "standard/example"], ["brief", "t-a1"], ["guide"]]) {
@@ -644,9 +739,9 @@ describe("round 3 review of atelier-svrd", () => {
 
 describe("precedence and provenance", () => {
   test("--workflow wins over the policy, the policy over the default", async () => {
-    const r = repo({ policy: 'workflow = "latest"\n' })
+    const r = repo({ guidance: { workflow: "latest" } })
     const fromPolicy = await r.sh(REV, "guide")
-    expect(fromPolicy.out).toContain("Workflow: latest (from .atelier/workflow.toml at")
+    expect(fromPolicy.out).toContain("Workflow: latest (from atelier.ts at")
     expect(fromPolicy.out).toContain("procedure/design-first-review")
     const flagged = await r.sh(REV, "guide", "--workflow", "default")
     expect(flagged.out).toContain("Workflow: default (from --workflow)")
@@ -655,7 +750,7 @@ describe("precedence and provenance", () => {
   })
 
   test("latest holds back the author's evidence until --details; default gives it with the goal", async () => {
-    const r = repo({ policy: null })
+    const r = repo({ handlers: null })
     const plain = await r.sh(REV, "brief", "t-a1")
     expect(plain.out).toContain("From the bundled default workflow:")
     expect(plain.out).toContain("It works.")
@@ -673,7 +768,7 @@ describe("precedence and provenance", () => {
   })
 
   test("a project document adds to the bundled one after it, and can stand alone, each part with its source", async () => {
-    const r = repo({ policy: null })
+    const r = repo({ handlers: null })
     r.f.write(".atelier/guidance/roles/reviewer.md", "Run `make e2e` before approving.\n")
     r.f.write(".atelier/guidance/standards/errors.md", "Every error names the command that fixes it.\n")
     r.f.write(".atelier/guidance/notes.txt", "not guidance\n")
@@ -693,7 +788,7 @@ describe("precedence and provenance", () => {
 })
 
 describe("the distributed build", () => {
-  test("the compiled executable carries the bundled guidance and loads a trusted extension from outside the source tree", async () => {
+  test("the compiled executable carries the bundled guidance and runs a trusted project's handlers from outside the source tree", async () => {
     const out = mkdtempSync(join(tmpdir(), "atelier-build-"))
     temp.push(out)
     const exe = join(out, "atelier")

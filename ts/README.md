@@ -30,8 +30,8 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   rulings (`override.ts`), and `rule` and the history view (`rulings.ts`).
   Its entry point is `src/index.ts`.
 - `packages/workflow` (`@atelier/workflow`): guidance, briefs and validators
-  from the bundled workflows and a project's trusted extension (atelier-svrd).
-  See [Guidance and extensions](#guidance-and-extensions).
+  from the bundled workflows and a project's own handlers (atelier-svrd).
+  See [Guidance and handlers](#guidance-and-handlers).
 - `packages/workflows` (`@atelier/workflows`): opt-in public TypeScript API
   for typed per-item-type workflows, runtime graph and eligibility inspection,
   and durable Git-friendly YAML/Markdown persistence under `.atelier/work/`
@@ -147,7 +147,7 @@ to revoke it. Unknown and ungranted keys have the same text and JSON
 denial, with no target metadata, path, content or raw error. A duplicate
 binding blocks that key, leaving unrelated keys usable. The link cannot
 supply another mapping or choose a ref. No binding file is discovered,
-and an origin, extension execution trust or a program summary the server
+and an origin, a clone's trust in its `atelier.ts` or a program summary the server
 may publish gives no document permission. This command changes no grant of
 the server's.
 
@@ -821,10 +821,10 @@ it when a merge ends, killed or not:
    in a detached checkout of the merge commit inside the Git directory. A
    failure passes only when the override's reason names the check
    (`passChecks`, read against every identity of the merge). The base's
-   validators then judge the approval (`validate`), and an untrusted or
-   unreadable extension refuses. An item merged past review with
-   `ATELIER_SKIP` has no verdict to judge: with no project extension it
-   skips this step, and with one the extension's refusal stands. Mission and backlog branches run no checks:
+   `validate` handler then judges the approval (`validate`), and one that
+   cannot run refuses. An item merged past review with
+   `ATELIER_SKIP` has no verdict to judge: in a project with no `validate` handler it
+   skips this step, and in one with it the refusal stands. Mission and backlog branches run no checks:
    their records are what is judged.
 5. Everything is read again on fresh refs. The branch, the base and the
    base's checkout must be as judged, and `changeConditions` must still hold,
@@ -1105,7 +1105,7 @@ implementers and two item reviewers. It shows:
 
 Not covered there: `setup` (atelier-65c9; the test sets `atelier.base` by
 hand), settlement refs across clones
-(atelier-kv6l), and a project extension (atelier-svrd's tests).
+(atelier-kv6l), and a project's own handlers (atelier-svrd's tests).
 
 ### Component checks
 
@@ -1327,11 +1327,11 @@ The sweep of killed merges' checkouts also no longer runs a repository-wide
 `git worktree prune` or forces a removal by default, and `prune` keeps the
 private checkouts other commands make in the Git directory.
 
-## Guidance and extensions
+## Guidance and handlers
 
 A project gets guidance from three places, read in this order:
 
-1. The bundled workflow the base's policy selects: `default`, or `latest`
+1. The bundled workflow the base's `atelier.ts` selects: `default`, or `latest`
    for what is being tried. `--workflow` overrides it for one command.
    Both are embedded in the executable from `packages/workflow/guidance/`,
    where a document's path is its address: `default/roles/lead.md` is
@@ -1341,39 +1341,89 @@ A project gets guidance from three places, read in this order:
    it: `planning`, `lead`, `implementation`, `review` or `garden`.
 2. The project's Markdown, `.atelier/guidance/{roles,procedures,standards}/<name>.md`.
    A file at the address of a bundled document is printed after it, or
-   [in its place](#replacing-a-bundled-role-or-standard) if the policy says
+   [in its place](#replacing-a-bundled-role-or-standard) if `atelier.ts` says
    so; any other is a document of its own. Markdown is data and runs nothing.
    [Steps a project added to a role](#moving-a-projects-steps-out-of-a-role)
    belong with the procedure now.
-3. The project's extension, one TypeScript or JavaScript module the policy
-   names, which adds to briefs and validates verdicts.
+3. The project's own handlers, `review`, `plan` and `validate`, which add to
+   briefs and validate verdicts.
 
-The policy is `.atelier/workflow.toml`, every setting optional:
+The settings and the handlers are fields of the base's `atelier.ts`, every one
+optional:
 
-```toml
-workflow = "latest"                 # default: "default"
-extension = ".atelier/extension.ts" # a .ts, .js or .mjs file under .atelier/
-replace = ["role/lead"]             # bundled roles and standards the project's own stand in for
+```ts
+import { defineProject } from "atelier"
+import * as handlers from "./tools/handlers.ts"
+
+export default defineProject({
+  slug: "shop",
+  base: "main",
+  guidance: {
+    workflow: "latest",     // "default" when left out
+    replace: ["role/lead"], // bundled roles and standards the project's own stand in for
+  },
+  handlers, // or written here: { review: (t) => …, plan: (t) => …, validate: (t) => … }
+})
 ```
 
-A setting it does not know is an error, so a build older than a setting
-refuses the policy instead of passing over it.
+`tools/handlers.ts` is a file of the repository, anywhere outside `.atelier/`:
 
-Every part of the policy is read from the base tip: never the checkout's
-files, the branch it has out, or a branch under review. A branch that edits
-the policy or the extension changes what applies after it merges, never
-what applies to its own review.
+```ts
+import type { ReviewTask, ValidateTask } from "atelier"
+
+export const review = (t: ReviewTask) => ({ guidance: [`Run the printed command in a fresh checkout of ${t.id}.`] })
+export const validate = (t: ValidateTask) =>
+  t.verdict !== "changes" && t.paths.includes("src/cli.ts") && !t.review.includes("Transcript:")
+    ? { problems: ["A CLI approval needs a transcript of the suggested command."] }
+    : {}
+```
+
+`review` and `plan` each return `{ guidance?, details? }`: `details` are held
+back until the reader asks with `--details`. `validate` returns
+`{ problems? }`, and none is a pass. `packages/core/src/define.ts` has the
+tasks they are given.
+
+A setting or a handler `atelier.ts` does not know, a workflow that does not
+exist, and a handler that is no function are refused as any other mistake in
+that file is: every command that needs the project stops, and the hook and
+`merge` load a branch's file first, so one cannot land. An address in
+`replace` that is wrong stops only the guides
+([below](#replacing-a-bundled-role-or-standard)).
+
+**What judges a branch is the base's.** The settings, the Markdown and the
+handlers are read at the base's tip: never from the checkout's files, the
+branch it has out, or a branch under review. A branch that edits any of them,
+or a file they import, changes what applies after it merges, never what applies
+to its own review. The commands that run a branch's own `atelier.ts` to learn
+what it declares ([docs/product.md](../docs/product.md#configuration)) learn
+the names of its handlers and call none.
+
+**A handler runs in a process of its own**, the one that loads `atelier.ts`
+(`runHandler` in `packages/core/src/project.ts`), and only for `brief`,
+`review`, `validate` and `merge`. `guide`, `status` and the others call none,
+and `atelier-server` calls none. The task goes in as JSON and the answer comes
+back as JSON, so:
+
+- it has its own copy of the task, and is synchronous;
+- loading the file and answering share the 10 seconds a file has to load;
+- it starts in a private directory that holds only the modules `atelier.ts`
+  imports, so it finds no checkout around it and what it prints is discarded;
+- it has your full privileges. The process confines nothing.
+
+A validator that throws, hangs, ends its process, is gone when it is to run or
+answers in another shape refuses the verdict, and a `review` or `plan` handler
+that does refuses the brief.
 
 The base is core's one base (`resolveBase`, see the shared contract): the
-session, the policy, guidance and validators all read it, so a branch that
+session, the policy, guidance and handlers all read it, so a branch that
 rewrites `atelier.ts` to name another base, slug, prefix or forge
 changes nothing about what judges it. A base core cannot resolve or read
 refuses every command, `guide` and `brief` included. `guide` alone also
 works where there is no project or the clone does not trust it
 ([below](#guidance-without-a-project)).
 
-`atelier.ts` and an extension run with the user's full privileges, so a clone
-runs them only once someone has trusted them: `atelier trust` sets
+`atelier.ts` runs with the user's full privileges, so a clone
+runs it only once someone has trusted it: `atelier trust` sets
 `atelier.trust` to `true` in the clone's local Git config, and `trust
 --revoke` removes it. Any value but `false` counts, the slug an older
 `atelier trust` wrote included. Neither runs or loads anything of the
@@ -1386,29 +1436,7 @@ runs none of its code. For the variable that rests on the build: without
 clone's `.env` into both executables, and the rehearsal checks that neither
 does. Run from source, Bun does read the `.env` of the directory it starts in,
 so run only the built executables in a clone you do not trust. Trust names the clone, not a commit: the base's
-review rules govern later changes. `status`, `show`,
-`list`, `check` and `guide` run `atelier.ts` and never import the extension;
-`brief` and `validate` do both.
-
-```ts
-import type { Extension } from "@atelier/workflow/api"
-const ext: Extension = {
-  review: (t) => ({ guidance: [`Run the printed command in a fresh checkout of ${t.id}.`] }),
-  validate: (t) =>
-    t.verdict !== "changes" && t.paths.includes("src/cli.ts") && !t.review.includes("Transcript:")
-      ? { problems: ["A CLI approval needs a transcript of the suggested command."] }
-      : {},
-}
-export default ext
-```
-
-The default export is an object with any of `review`, `plan` (each returns
-`{ guidance?, details? }`: `details` are held back until the reader asks
-with `--details`) and `validate` (returns `{ problems? }`). Handlers are
-synchronous and get their own copy of the task (`packages/workflow/src/api.ts`).
-The module is copied out of the base commit into a private directory and
-imported from there, so it is one file: `import type` is erased and Node's
-and Bun's built-ins resolve, but a relative or package import does not.
+review rules govern later changes.
 
 What `latest` has of its own: the role `product-manager`; the procedures
 `implementation`, `lead`, `review`, `planning` (problem map, competing designs
@@ -1437,37 +1465,37 @@ what to run, so under `latest` the checklist and Report wait for
 `--details`. A plan's brief tells each round-1 reviewer that the other's
 review is on the same branch, names it once it exists, and asks each to say
 whether it read it before its verdict. These pointers read the policy's
-Markdown only and never import an extension; a policy that cannot be read
+Markdown only and call no handler; a policy that cannot be read
 is said in their place, and the command still succeeds. `status --json` has
 them under `guidance`.
 
 Commands:
 
 - `guide [ADDRESS] [--workflow W]`: the documents and where each part comes
-  from, or one document with its parts' sources. It says whether the
-  project has an extension and whether this clone runs it, or that there is
+  from, or one document with its parts' sources. It names the
+  handlers the project has, as `handlers` in `--json`, or says that there is
   no project and it prints the bundled documents alone.
 - `brief <ID> [--details] [--workflow W]`: an item's review brief or a
   mission's plan brief, each line under its source. `review` prints it.
 
 `guide` and `brief` with `--json` give `base: { branch, tip }`.
 `guide` gives `base: null` where it prints the bundled documents alone.
-- `validate [<ID>] [--verdict V]`: runs the base's validators on the review
+- `validate [<ID>] [--verdict V]`: runs the base's `validate` handler on the review
   whose verdict counts and the paths the item's unmerged branch changes, and
-  exits 0 only when they ran and found nothing. For an approved item that
+  exits 0 only when it ran and found nothing, or there is none. For an approved item that
   is the approval the merge gate reads, with its recorded verdict (a
   different `--verdict` is refused). For an item in review it is the round's
   pending review, the caller's if it holds one, with the verdict `--verdict`
   proposes. Anything else is refused, as is an item whose branch is merged
   or gone. With no ID it takes the item of the checkout's branch.
 
-For the delivery item, `validate(git, policy, env, task)` in
+For the delivery item, `validate(git, project, env, task)` in
 `@atelier/workflow` returns `{ passed, refused, problems, ran }`, with the
-policy from `readPolicy(git, session.view.base.tip)` and the task from
-`validateTask(session, id, verdict?)`. It fails closed: a policy not read at
-the base's tip (`refused: "base"`), an untrusted extension
-(`refused: "untrusted"`) or one that cannot be imported, throws or answers in
-the wrong shape (`refused: "broken"`) never passes.
+project from `session.view.project` and the task from
+`validateTask(session, id, verdict?)`. It fails closed: a project not read at
+the base's tip (`refused: "base"`), a clone whose trust was taken back
+(`refused: "untrusted"`) and a handler that cannot run or answers in
+the wrong shape (`refused: "broken"`) never pass.
 
 ### Moving a project's steps out of a role
 
@@ -1500,18 +1528,17 @@ atelier guide | grep '; this project'
 ### Replacing a bundled role or standard
 
 Adding is the default, and needs no setting. To have a project's text read
-instead of the bundled one, write it and name its address in the policy, on a
-branch:
+instead of the bundled one, write it on a branch and name its address in
+`atelier.ts`:
 
 ```sh
 mkdir -p .atelier/guidance/roles
 $EDITOR .atelier/guidance/roles/lead.md    # the whole role, not an addition to it
-echo 'replace = ["role/lead"]' >> .atelier/workflow.toml
+$EDITOR atelier.ts    # guidance: { replace: ["role/lead"] }, beside `slug`
 ```
 
 If the project already adds to that role, the file is there, and the
-declaration alone drops the bundled text before it. The line must come before
-any `[table]`, and an existing `replace` gets the address added to its list.
+declaration alone drops the bundled text before it.
 
 Nothing changes until the branch is on the base, for its own review included.
 To see what it will give, commit it and, from the top of the checkout, read it
@@ -1554,14 +1581,6 @@ the bundled one, so remove the file too unless it still reads well there.
   applied:`, and their JSON has `skipped: [{ address, file, reason }]`, in
   `status --json` under `guidance`.
 
-**Before a project opts in, update every host that reads it.** `replace` needs
-0.13.0 as released. A build made before atelier-xusp merged also calls itself
-0.13.0 and does not have it: in any project, `atelier status --json` must give
-`version` 7 or more. An older build refuses every `guide`, `brief` and
-item `merge` in the project, with `.atelier/workflow.toml has unknown settings:
-replace`. `status`, `start` and `review` still work there and print that line in
-place of the guides. A project that declares nothing needs no change.
-
 ### Guidance without a project
 
 `atelier guide` and `atelier guide <address>` work in any directory, such as
@@ -1575,7 +1594,7 @@ documents. Git reports a missing project and a broken one alike, so
 failure. It looks for a trace, and there is no project only when it finds
 none:
 
-- outside Git, `atelier.ts`, or `workflow.toml`, `guidance/`, `items/` or
+- outside Git, `atelier.ts`, or `guidance/`, `items/` or
   `missions/` under `.atelier/`, in the directory or a parent;
 - in a Git checkout, an `atelier.*` setting in the clone's config, or any of
   those paths in the checkout, at HEAD, at the tip of any local or
@@ -1766,15 +1785,14 @@ different values is refused. `--at` and `--workflow` do not apply to `eval`.
 
 ### Project module (`atelier.ts`), trust boundary, and privileges
 
-A project opts in by committing `atelier.ts` at the repository root on its
-base branch, exporting workflows keyed by item type (`export const workflows =
-{ ... }`, or `workflows` in the default export) alongside ordinary named
-TypeScript helpers. The same file holds the project's policy, as its default
-export. A file that exports `workflows` alone still serves `eval`, and every
-other command refuses it.
+A project opts in with `workflows`, a map of its record kinds by item type, in
+the default export of the `atelier.ts` that holds its policy
+(`export default defineProject({ slug, base, workflows: { … } })`), alongside
+ordinary named TypeScript helpers. A `workflows` exported by name is not read.
 
 `eval` reads the file as every command does, through `mayRun` and
-`readModules`, and then imports it into its own process, since it runs the
+`readModules`, refuses a default export any other command would refuse, and
+imports it into its own process, since it runs the
 workflows' functions: the 10-second limit does not apply to it.
 
 `atelier eval` uses the existing clone trust boundary (`resolveBase` +
@@ -1817,11 +1835,11 @@ Every evaluation receives these built-in bindings:
 | Binding | Meaning |
 | --- | --- |
 | `store` | Live `ProjectStore` from `openProject({ root, workflows, actor, env })` on `.atelier/work/` |
-| `workflows` | Workflows map exported by `atelier.ts` |
+| `workflows` | The `workflows` of `atelier.ts`'s default export |
 | `collections` | Frozen map of workflow type key to typed `WorkflowCollection` (`store.collection(type)`) |
 | `actor` | Resolved current actor string |
 | `inspect` | Read-only helper: `inspect()` -> `store.inspect(itemId)` (with `<ID>`) or `inspectProject({ workflows })` (without `<ID>`); `inspect(workflow)` -> `inspectWorkflow(workflow)`; `inspect(id, actor?)` -> `store.inspect(id, actor)` |
-| `project` | Frozen object holding every export of `atelier.ts` |
+| `project` | Frozen object holding every export of `atelier.ts`, and its record kinds as `workflows` |
 | `api` | The `@atelier/workflows` public module namespace (`Schema`, `WorkflowRefusalError`, `isWorkflowRefusalError`, `inspectWorkflow`, `inspectProject`, ...) |
 | `item` | Live `WorkItem` handle for `<ID>` when given and valid; `undefined` otherwise. Exposes direct `item.update(patch, options?)` and `item.transition(toState, patch?, options?)` delegating to the same observed `store`. Property reads (`item.id`, `item.status`, `item.data`, ...) stay current after writes through `item`, `store`, `collections`, or `collection` in the same script, and display/serialize as a clean `WorkItem` snapshot (methods are non-enumerable). Invalid items leave `item` `undefined` while keeping `inspect()` usable. |
 | `itemId` | The `<ID>` string when given; `undefined` otherwise |

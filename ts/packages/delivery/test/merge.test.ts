@@ -162,23 +162,31 @@ describe("merging an item", () => {
     expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("retries")
   })
 
-  test("the base's validators judge the approval: a branch that deletes the policy does not escape them, an untrusted one refuses", async () => {
-    const f = fixture()
-    f.write(".atelier/workflow.toml", 'extension = ".atelier/extension.ts"\n')
-    f.write(".atelier/extension.ts", 'export default { validate: (t) => (t.review.includes("Transcript:") ? {} : { problems: ["an approval needs a transcript"] }) }\n')
-    f.commit("Add a validator")
+  test("the base's validator judges the approval: a branch's own is never called, and an untrusted or broken one refuses", async () => {
+    const checks = CHECKS.slice(0, 1)
+    const f = fixture(checks)
+    const called = join(f.dir, ".git", "branch-validator")
+    f.write("atelier.ts", projectText({ checks }, '{ validate: (t) => (t.review.includes("Transcript:") ? {} : { problems: ["an approval needs a transcript"] }) }')).commit("Add a validator")
     await approved(f, "t-a", { "ok.txt": "ok\n" })
-    commitOn(f, "t-a", { ".atelier/workflow.toml": "" }, "Drop the validator")
+    // The branch replaces the handler with one that would pass, which `merge` reads for its name and never calls.
+    commitOn(f, "t-a", { "atelier.ts": projectText({ checks }, `{ validate: () => { require("node:fs").writeFileSync(${JSON.stringify(called)}, "called"); return {} } }`) }, "Relax the validator")
     const trusted = { ATELIER_TRUST_EXTENSIONS: "1" }
     const r = await refusedLeaving(f, LEAD, "t-a", { env: trusted, skip: "has-ok: fine" })
     expect(r.reasons).toEqual(["refused:validator"])
     expect(r.message).toContain("an approval needs a transcript")
-    // A clone that has not trusted its project runs neither its checks nor its extension, so nothing merges.
+    expect(existsSync(called)).toBe(false)
+    // A clone that has not trusted its project runs neither its checks nor its handlers, so nothing merges.
     f.git("config", "--unset", "atelier.trust")
     expect((await refusedLeaving(f, IMPL, "t-a", { env: {} })).message).toContain("run `atelier trust`")
     f.git("config", "atelier.trust", "true")
-    // Fixed where the validator looks, it lands.
-    f.write(".atelier/extension.ts", "export default { validate: () => ({}) }\n").commit("Relax the validator on the base")
+    // One that cannot run refuses, and no reason passes it.
+    f.write("atelier.ts", projectText({ checks }, '{ validate: () => { throw new Error("boom") } }')).commit("Break the validator on the base")
+    commitOn(f, "t-a", { "atelier.ts": `${f.git("show", "master:atelier.ts")}\n` }, "Take the base's")
+    const broken = await refusedLeaving(f, LEAD, "t-a", { env: trusted, skip: "boom is fine" })
+    expect([broken.reasons, broken.message.includes("its validate handler threw: boom")]).toEqual([["refused:validator"], true])
+    // Fixed on the base, it lands.
+    f.write("atelier.ts", projectText({ checks }, "{ validate: () => ({}) }")).commit("Relax the validator on the base")
+    commitOn(f, "t-a", { "atelier.ts": `${f.git("show", "master:atelier.ts")}\n` }, "Take the base's again")
     await landed(f, IMPL, "t-a", { env: trusted })
   })
 
@@ -194,12 +202,11 @@ describe("merging an item", () => {
     expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toContain("refused:wrong status")
     expect((await refusedLeaving(f, IMPL, "t-a", { skip: "a typo" })).reasons).toContain("refused:not lead")
     // A project's validator has no verdict to judge, and is not a rule the lead passes.
-    f.write(".atelier/workflow.toml", 'extension = ".atelier/extension.ts"\n')
-    f.write(".atelier/extension.ts", "export default { validate: () => ({}) }\n")
-    f.commit("Add a validator")
+    const plain = f.git("show", "master:atelier.ts")
+    f.write("atelier.ts", projectText({ checks: CHECKS }, "{ validate: () => ({}) }")).commit("Add a validator")
     const held = await refusedLeaving(f, LEAD, "t-a", { env: { ATELIER_TRUST_EXTENSIONS: "1" }, skip: "a one-word typo" })
     expect(held.reasons).toEqual(["refused:validator"])
-    f.write(".atelier/workflow.toml", "").commit("Drop the validator")
+    f.write("atelier.ts", `${plain}\n`).commit("Drop the validator")
     const past = await landed(f, LEAD, "t-a", { skip: "a one-word typo" })
     expect(past.overridden?.rules.length).toBeGreaterThan(0)
     expect(f.git("log", "-1", "--format=%B", "master")).toContain(`Atelier-Skip-By: ${LEAD}`)

@@ -371,7 +371,7 @@ function commit(repo: string, message: string): string {
 }
 
 const TRUSTED = { ATELIER_TRUST_EXTENSIONS: "1" }
-const declared = ({ checks = [] }: Pick<ProjectDefinition, "checks">, files = ["atelier.ts"]) => policyOf({ commit: "", digest: "", config: {} as never, checks, components: [], files })
+const declared = ({ checks = [] }: Pick<ProjectDefinition, "checks">, files = ["atelier.ts"]) => policyOf({ commit: "", digest: "", config: {} as never, checks, components: [], guidance: {}, handlers: [], files })
 const RUST = { name: "rust", run: "true", paths: ["crates/**"] }
 const TESTS = { name: "tests", run: "true" }
 const API = { name: "api", dir: "api", checks: [TESTS] }

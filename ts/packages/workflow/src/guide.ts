@@ -2,13 +2,13 @@
 // `standard/<name>`. A document's parts come, in order, from the selected
 // bundled workflow and from the project's own Markdown under
 // `.atelier/guidance/`, which adds to a bundled document of the same address
-// or stands alone. Where the base's policy names the address in `replace`,
-// the project's document is the whole of it. Markdown is data: reading it
-// runs no project code.
-import { KINDS, type Kind } from "./api.ts"
-import { SEATS, type Seat, documents, type WorkflowName } from "./bundled.ts"
+// or stands alone. Where `guidance.replace` in the
+// base's `atelier.ts` names the address, the project's document is the whole
+// of it. Markdown is data: reading it runs no project code.
+import { PROJECT_FILE } from "@atelier/core"
+import { KINDS, type Kind, SEATS, type Seat, documents, type WorkflowName } from "./bundled.ts"
 import { workflowSource } from "./engine.ts"
-import { GUIDANCE_DIR, POLICY_FILE, type Policy, PolicyError } from "./policy.ts"
+import { GUIDANCE_DIR, type Policy, PolicyError } from "./policy.ts"
 
 export interface Part {
   /** Who wrote it: the bundled workflow, or the project's file at the base commit. */
@@ -52,13 +52,14 @@ const projectFile = (addr: string) => `${GUIDANCE_DIR}/${addr.replace("/", "s/")
  * each holds steps and rules of tracked work, and the scales of a review.
  */
 function problems(policy: Policy): string[] {
-  const bundled = documents(policy.workflow).map((d) => address(d.kind, d.name))
+  const { workflow = "default", replace = [] } = policy.guidance
+  const bundled = documents(workflow).map((d) => address(d.kind, d.name))
   const procedure = (a: string) => a.startsWith("procedure/")
   const own = new Map(policy.documents.map((d) => [address(d.kind, d.name), d]))
-  return [...new Set(policy.replace)].flatMap((a) => {
+  return [...new Set(replace)].flatMap((a) => {
     const file = projectFile(a)
-    if (policy.replace.filter((x) => x === a).length > 1) return [`${a} is listed more than once`]
-    if (!bundled.includes(a)) return [`${JSON.stringify(a)} is not a document the ${policy.workflow} workflow bundles; those that can be replaced are ${bundled.filter((x) => !procedure(x)).sort().join(", ")}`]
+    if (replace.filter((x) => x === a).length > 1) return [`${a} is listed more than once`]
+    if (!bundled.includes(a)) return [`${JSON.stringify(a)} is not a document the ${workflow} workflow bundles; those that can be replaced are ${bundled.filter((x) => !procedure(x)).sort().join(", ")}`]
     if (procedure(a)) return [`${a} cannot be replaced: a procedure holds the steps and rules of tracked work. Without the declaration, ${file} is printed after the bundled one`]
     const d = own.get(a)
     if (!d) return [`${a} has no replacement text: the base has no ${file}`]
@@ -74,12 +75,13 @@ function problems(policy: Policy): string[] {
  */
 export function catalog(policy: Policy | null, workflow: WorkflowName): Catalog {
   const wrong = policy ? problems(policy) : []
-  if (wrong.length) throw new PolicyError(`${POLICY_FILE}: \`replace\`: ${wrong.join("; ")}`)
+  if (wrong.length) throw new PolicyError(`${PROJECT_FILE}: \`guidance.replace\`: ${wrong.join("; ")}`)
+  const replace = policy?.guidance.replace ?? []
   const bundled = documents(workflow)
   const has = new Set(bundled.map((d) => address(d.kind, d.name)))
-  const skipped = (policy?.replace ?? []).flatMap((a): Skipped[] => (has.has(a) ? [] : [{ address: a, file: projectFile(a), reason: `the selected ${workflow} workflow has no ${a}` }]))
+  const skipped = replace.flatMap((a): Skipped[] => (has.has(a) ? [] : [{ address: a, file: projectFile(a), reason: `the selected ${workflow} workflow has no ${a}` }]))
   const left = new Set(skipped.map((s) => s.address))
-  const replaced = new Set(policy?.replace.filter((a) => !left.has(a)))
+  const replaced = new Set(replace.filter((a) => !left.has(a)))
 
   const out = new Map<string, Guide & { parts: Part[]; replaces?: Guide["replaces"] }>()
   const at = (kind: Kind, name: string) => {

@@ -88,8 +88,11 @@ created_at: ${TIME}
 ${s.body ?? "## Summary\n\nLooked.\n"}`
 }
 
-/** An `atelier.ts` for the project `t` on `master`, with what `over` changes. */
-export const projectText = (over: Partial<ProjectDefinition> = {}): string => `import { defineProject } from "atelier"\n\nexport default defineProject(${JSON.stringify({ slug: "t", base: "master", ...over }, null, 2)})\n`
+/** An `atelier.ts` for the project `t` on `master`, with what `over` changes and, as its `handlers`, the expression `handlers`. */
+export const projectText = (over: Partial<ProjectDefinition> = {}, handlers?: string): string => {
+  const data = JSON.stringify({ slug: "t", base: "master", ...over }, null, 2)
+  return `import { defineProject } from "atelier"\n\nexport default defineProject(${handlers === undefined ? data : `{ ...${data}, handlers: ${handlers} }`})\n`
+}
 
 export const FORGE: ForgeSpec = { provider: "github", remote: "origin", ciWorkflow: "ci.yml" }
 

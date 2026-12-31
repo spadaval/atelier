@@ -13,8 +13,10 @@ and leave v3 `.atelier/items/` and `.atelier/missions/` untouched.
 Place [`atelier.ts`](atelier.ts) at a repository's root on its accepted base
 branch and run `atelier trust`.
 
-If a repository only needs `program` without linked inquiry records, export
-`export const workflows = { program }` instead of `{ ...programWorkflows }`.
+Its default export is the repository's policy, so set `slug` and `base` to the
+repository's own, or add `workflows` to the `atelier.ts` it already has. If it
+only needs `program` without linked inquiry records, write
+`workflows: { program }` instead of `workflows: { ...programWorkflows }`.
 
 ## Create, Pause, Resume, and Conclude via `atelier eval`
 

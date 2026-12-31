@@ -103,8 +103,8 @@ once.
    names no tracker step, so it reads the same on a throwaway experiment;
    the steps of a tracked assignment are the procedure beside it. A project adds its own under
    `.atelier/guidance/`. It can also put its own role or standard in place of
-   a bundled one, by naming the address in `replace` in
-   `.atelier/workflow.toml`, and take that back by removing the line. It
+   a bundled one, by naming the address in `guidance.replace` in
+   `atelier.ts`, and take that back by removing the line. It
    cannot replace a procedure, which holds the rules of tracked work, and a
    branch cannot replace what its own review reads
    ([how, with an example](../ts/README.md#replacing-a-bundled-role-or-standard)). `atelier guide` also works where there is no
@@ -862,8 +862,9 @@ included, and leaves no trace, so agents are told to use `ATELIER_SKIP`.
 ## Configuration
 
 `atelier.ts`, at the repository's root, holds the project's policy: its slug,
-its base branch, an optional branch prefix, the forge, the root merge checks
-and the [components](#components).
+its base branch, an optional branch prefix, the forge, the root merge checks,
+the [components](#components), which bundled guidance it uses, and its own
+handlers for reviews.
 
 ```ts
 import { defineProject } from "atelier"
@@ -874,8 +875,20 @@ export default defineProject({
   branchPrefix: "x/", // optional
   forge: { provider: "github", remote: "origin", ciWorkflow: "ci.yml" }, // optional
   checks: [{ name: "tests", run: "pnpm test", cwd: "web", paths: ["web/**"] }], // only `run` is needed
+  guidance: { workflow: "default", replace: ["role/lead"] }, // optional
+  handlers: { validate: (t) => (t.review.includes("Transcript:") ? {} : { problems: ["Show a transcript."] }) }, // optional
 })
 ```
+
+`guidance` selects the bundled workflow, `default` or `latest`, and names the
+bundled roles and standards that the project's Markdown under
+`.atelier/guidance/` replaces. That Markdown is content and stays there.
+`handlers` holds any of `review` and `plan`, which add lines to the brief a
+reviewer reads, and `validate`, which can refuse a verdict: an item whose
+approval it finds a problem with does not merge, and a validator that throws,
+hangs or answers in another shape refuses too, so one that cannot run never
+passes. A handler may be written here or imported from a file of the repository
+([how they run, with an example](../ts/README.md#guidance-and-handlers)).
 
 It is code, so three rules decide when it runs.
 
@@ -883,7 +896,9 @@ It is code, so three rules decide when it runs.
   `atelier-server` read it at the base's tip. A branch's own copy is read
   only to learn which components it adds, moves, renames or deletes and
   whether it would load once merged, so a branch cannot weaken the root
-  checks, or those of a component it leaves where it was. A change to
+  checks, or those of a component it leaves where it was. Its guidance
+  settings do not apply to it and none of its handlers is called: the base's
+  brief and validate its review. A change to
   `atelier.ts`, or to a file it imports, counts as code: it is reviewed,
   needs fresh CI, and runs every merge check. It imports nothing
   under `.atelier/`, whose files merge without a code review: the file is

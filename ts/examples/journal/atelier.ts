@@ -1,6 +1,7 @@
 // Journal publishing project: PLOS One-inspired editorial peer review.
 // Referees file advisory reports in-state without changing state; the editor can accept
 // from either the `editor` desk or `review`, or consult referees again on the same revision.
+import { defineProject } from "atelier"
 import {
   defineModel,
   defineRule,
@@ -143,7 +144,7 @@ export const manuscript = manuscriptModel.workflow({
   ],
 })
 
-export const workflows = { manuscript }
+export default defineProject({ slug: "journal", base: "master", workflows: { manuscript } })
 
 function withDecision(
   data: Manuscript,

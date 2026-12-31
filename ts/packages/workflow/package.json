@@ -3,6 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./api": "./src/api.ts" },
+  "exports": { ".": "./src/index.ts" },
   "dependencies": { "@atelier/core": "workspace:*", "effect": "4.2.1" }
 }

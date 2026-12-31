@@ -7,7 +7,7 @@
 // is the procedure beside it. The default procedures for the four seats were
 // the Agent Factory skill's roles until atelier-z3ka retired it; no other copy
 // is kept in step with these.
-import type { Brief, Extension, Kind, PlanTask, ReviewTask } from "./api.ts"
+import type { Brief, GuidanceSpec, Handlers, PlanTask, ReviewTask } from "@atelier/core"
 import defaultPlannerRole from "../guidance/default/roles/planner.md" with { type: "text" }
 import defaultLeadRole from "../guidance/default/roles/lead.md" with { type: "text" }
 import defaultImplementerRole from "../guidance/default/roles/implementer.md" with { type: "text" }
@@ -34,7 +34,11 @@ import latestBacklog from "../guidance/latest/procedures/backlog.md" with { type
 import latestPlanStandard from "../guidance/latest/standards/plan.md" with { type: "text" }
 import latestWritingStandard from "../guidance/latest/standards/writing.md" with { type: "text" }
 
-export type WorkflowName = "default" | "latest"
+/** A role (a responsibility), a procedure (how to approach a problem) or a standard (what good work looks like). */
+export type Kind = "role" | "procedure" | "standard"
+export const KINDS: readonly Kind[] = ["role", "procedure", "standard"]
+
+export type WorkflowName = NonNullable<GuidanceSpec["workflow"]>
 export const WORKFLOWS: readonly WorkflowName[] = ["default", "latest"]
 
 export interface Document {
@@ -127,7 +131,10 @@ export function documents(workflow: WorkflowName): readonly Document[] {
 
 const nonEmpty = (xs: readonly string[]) => xs.filter((x) => x.trim() !== "")
 
-const basic: Extension = {
+/** Neither workflow validates a verdict: that is a project's own to add. */
+type Briefs = Required<Pick<Handlers, "review" | "plan">>
+
+const basic: Briefs = {
   review: (t: ReviewTask): Brief => ({
     guidance: nonEmpty([t.outcome, t.goal, t.scope, "Check the change against the goal. Reproduce a claim that could fail.", t.checklist, t.report]),
   }),
@@ -147,7 +154,7 @@ function peers(t: PlanTask): string[] {
   return [`${where} Write your own assessment before you open it, and say in your Summary whether you read it before your verdict.`]
 }
 
-const latest: Extension = {
+const latest: Briefs = {
   review: (t: ReviewTask): Brief => ({
     guidance: nonEmpty([
       t.outcome,
@@ -169,4 +176,4 @@ const latest: Extension = {
   }),
 }
 
-export const BUNDLED: Readonly<Record<WorkflowName, Extension>> = { default: basic, latest }
+export const BUNDLED: Readonly<Record<WorkflowName, Briefs>> = { default: basic, latest }

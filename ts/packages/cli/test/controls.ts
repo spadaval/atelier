@@ -18,6 +18,7 @@ const PRE_PUSH = "test/pre-push.test.ts"
 const CARD = "test/card.test.ts"
 const GUIDE = "test/guide.test.ts"
 const PROJECT = "test/project.test.ts"
+const WORKFLOW = "../workflow/test/workflow.test.ts"
 
 const guards: readonly Guard[] = [
   { name: "the hook's validity rule", file: "src/hooks.ts", guarded: "for (const p of validate(snap.items, snap.missions, snap.unreadReviews))", removed: "for (const p of [] as { file: string; field: string; message: string }[])", tests: [HOOKS] },
@@ -46,6 +47,9 @@ const guards: readonly Guard[] = [
   { name: "guide takes no error looking for a project for its absence", file: "src/main.ts", guarded: "yield* findProject(values.repo)", removed: "yield* findProject(values.repo).pipe(Effect.catch(() => Effect.succeed({ present: false as const, root: null })))", tests: [GUIDE], filter: "is an error" },
   { name: "nothing of an untrusted clone's project runs", file: "../core/src/trust.ts", guarded: "if ((yield* trusted(git, env)).trusted) return\n", removed: "return\n", tests: [PROJECT], filter: "is refused in one line" },
   { name: "a branch's own project runs only in a trusted clone", file: "../core/src/declared.ts", guarded: "    yield* mayRunChange(git, files.where, env)\n", removed: "", tests: ["../core/test/project.test.ts"], filter: "runs only in a trusted clone" },
+  { name: "handlers run from the base's tip alone", file: "../core/src/trust.ts", guarded: "if (commit !== base.tip) return yield*", removed: "if (false) return yield*", tests: [WORKFLOW], filter: "the library's validate refuses a project" },
+  { name: "a handler that is no function is refused, not left out", file: "../workflows/src/evaluate.ts", guarded: "if (typeof v !== \"function\") throw", removed: "if (false) throw", tests: [WORKFLOW], filter: "refuses every command that reads the project" },
+  { name: "a validator that did not answer never passes", file: "../workflow/src/engine.ts", guarded: "return refuse(e instanceof NotTheBase", removed: "return { passed: true, refused: null, problems: [], ran: [] } as Validation\n      return refuse(e instanceof NotTheBase", tests: [WORKFLOW], filter: "is refused, never passed" },
   { name: "a branch whose project is the base's is not run", file: "../core/src/declared.ts", guarded: "if (base && digestOf(modules) === base.digest) return base\n", removed: "", tests: ["../core/test/project.test.ts"], filter: "gets the base's own answer" },
   { name: "guide shows what is wrong with a project instead of the bundled guidance", file: "src/main.ts", guarded: "if (project && opened.failure instanceof Untrusted) return yield* alone(", removed: "if (project) return yield* alone(", tests: [GUIDE], filter: "is an error" },
   { name: "a project on another branch is a project", file: "../core/src/presence.ts", guarded: "if (evidence) return { present: true, evidence }", removed: "", tests: [GUIDE], filter: "nothing naming the base" },
@@ -60,7 +64,6 @@ const guards: readonly Guard[] = [
   { name: "a procedure is not replaced", file: "../workflow/src/guide.ts", guarded: "if (procedure(a)) return [", removed: "if (false) return [", tests: [GUIDE], filter: "a bundled procedure is refused" },
   { name: "a blank replacement is not served", file: "../workflow/src/guide.ts", guarded: "return d.text.trim() === \"\" ? [", removed: "return false ? [", tests: [GUIDE], filter: "blank replacement text is refused" },
   { name: "the text of a replacement that is left out is left out too", file: "../workflow/src/guide.ts", guarded: "if (left.has(a)) continue", removed: "", tests: [GUIDE], filter: "without the target skips" },
-  { name: "a wrong `replace` does not stop the merge that puts it right", file: "../workflow/src/policy.ts", guarded: "    return { commit, declared: text !== undefined,", removed: "    if (parsed.replace.some((a) => !documents.some((d) => `${d.kind}/${d.name}` === a))) return yield* Effect.fail(new PolicyError(\"dangling\"))\n    return { commit, declared: text !== undefined,", tests: [GUIDE], filter: "lost its text still merges" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)

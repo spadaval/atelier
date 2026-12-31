@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { Fixture, projectText } from "../../core/test/fixture.ts"
+import { Fixture } from "../../core/test/fixture.ts"
 
 const cliEntry = join(import.meta.dir, "../src/main.ts")
 const programExamplePath = join(import.meta.dir, "../../../examples/program/atelier.ts")
@@ -30,8 +30,7 @@ function spawnCli(
 function makeProgramFixture(): Fixture {
   const f = new Fixture()
   fixtures.push(f)
-  // The example declares workflows alone; the default export makes the same file the project the other commands read.
-  writeFileSync(join(f.dir, "atelier.ts"), `${projectText()}\n${readFileSync(programExamplePath, "utf8")}`, "utf8")
+  writeFileSync(join(f.dir, "atelier.ts"), readFileSync(programExamplePath, "utf8"), "utf8")
   f.git("add", "atelier.ts")
   f.git("commit", "-m", "Add opt-in program workflow atelier.ts")
   f.git("update-ref", "refs/remotes/origin/master", "HEAD")
@@ -221,12 +220,12 @@ describe("atelier eval with exported @atelier/workflows program workflow", () =>
     expect(checkRes.code).toBe(0)
   })
 
-  test("works with a minimal two-line atelier.ts exporting only { program } via api helpers", () => {
+  test("works with a minimal atelier.ts whose only kind is program, via api helpers", () => {
     const f = new Fixture()
     fixtures.push(f)
     writeFileSync(
       join(f.dir, "atelier.ts"),
-      `import { program } from "@atelier/workflows"\nexport const workflows = { program }\n`,
+      `import { program } from "@atelier/workflows"\nexport default { slug: "t", base: "master", workflows: { program } }\n`,
       "utf8",
     )
     f.git("add", "atelier.ts")

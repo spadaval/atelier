@@ -10,7 +10,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { readdirSync } from "node:fs"
 import { join } from "node:path"
-import { Fixture } from "../../core/test/fixture.ts"
+import { Fixture, projectText } from "../../core/test/fixture.ts"
 import { COMMANDS, run } from "../../cli/src/main.ts"
 import { PROCEDURES, SEATS, WORKFLOWS, catalog, documents } from "../src/index.ts"
 
@@ -32,7 +32,7 @@ const REV = "thread:rev"
 function repo(workflow: "default" | "latest" = "latest") {
   const f = new Fixture()
   fixtures.push(f)
-  if (workflow === "latest") f.write(".atelier/workflow.toml", 'workflow = "latest"\n')
+  if (workflow === "latest") f.write("atelier.ts", projectText({ guidance: { workflow } }))
   f.commit("Select the workflow")
   const sh = async (thread: string, ...args: string[]) => {
     const r = await Effect.runPromise(Effect.result(run([...args, "--repo", f.dir], { T3CODE_THREAD_ID: thread })))
@@ -108,7 +108,7 @@ describe("a planning fork with a spike", () => {
     // With nothing held, status names the roles a thread can ask for.
     const idle = await r.ok(PLANNER, "status")
     expect(idle).toContain("You hold nothing.")
-    expect(idle).toContain("Guidance, from the latest workflow (.atelier/workflow.toml at")
+    expect(idle).toContain("Guidance, from the latest workflow (atelier.ts at")
     const roles = seat(idle, "To take a role with no record yet (atelier guide lists every one)")
     expect(roles).toEqual(["role/planner", "procedure/planning", "role/product-manager", "role/gardener", "procedure/garden"].map((a) => `atelier guide ${a}`))
     await follow(r.sh, PLANNER, roles)

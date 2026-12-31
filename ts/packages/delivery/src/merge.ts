@@ -64,7 +64,7 @@ import {
   validateRecord,
 } from "@atelier/core"
 import { Git, GitError, type PullRequest, pathNames, treeFiles } from "@atelier/core"
-import { readPolicy, validate, validateTask } from "@atelier/workflow"
+import { validate, validateTask } from "@atelier/workflow"
 import { type CheckOutcome, runSelection, commonDir } from "./checks.ts"
 import { readablePolicy } from "./forecast.ts"
 import { type Gone, problemLine, select } from "./components.ts"
@@ -657,16 +657,15 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       if (p.passed) passed = { rules: [...(passed?.rules ?? []), ...p.passed.rules], reason: p.passed.reason, by: p.passed.by }
     }
     if (changes.kind === "item") {
-      const policy = yield* readPolicy(g, s.view.baseTip).pipe(Effect.mapError((e) => (e instanceof GitError ? e : new Refused(action, [refusal("validator", "human", `the base's workflow policy cannot be read: ${e.message}`)]))))
       const task = yield* Effect.result(validateTask(s, changes.id!))
       if (task._tag === "Failure") {
         if (task.failure instanceof GitError) return yield* Effect.fail(task.failure)
         // The lead or the human merged it past review, so no verdict exists for
-        // a validator to judge. With no project extension nothing would run;
-        // a project's validator still refuses it, since it is not a rule.
-        if (!(passedRules && policy.extension === null)) return yield* no(refusal("validator", "implementer", task.failure.message))
+        // a validator to judge. In a project with none nothing would run; a
+        // project's validator still refuses it, since it is not a rule.
+        if (!passedRules || s.view.project.handlers.includes("validate")) return yield* no(refusal("validator", "implementer", task.failure.message))
       } else {
-        const v = yield* validate(g, policy, options.env ?? process.env, task.success)
+        const v = yield* validate(g, s.view.project, options.env ?? process.env, task.success)
         if (!v.passed)
           return yield* no(...v.problems.map((p) => refusal("validator", v.refused === "untrusted" || v.refused === "base" ? "human" : "implementer", `${p.source}: ${p.message}`)))
       }

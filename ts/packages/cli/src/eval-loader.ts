@@ -8,8 +8,9 @@ import { Effect } from "effect"
 import { readFileSync, realpathSync } from "node:fs"
 import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
-import { ConfigError, type Env, type Git, GitError, PROJECT_FILE, Untrusted, mayRun, readModules, repositoryPaths, resolveBase, treeFiles, writeModules } from "@atelier/core"
-import { isWorkflowValue, validateProjectDefinition, type WorkflowsMap } from "@atelier/workflows"
+import { type Base, ConfigError, DoesNotLoad, type Env, type Git, GitError, PROJECT_FILE, Untrusted, decodeProject, disagreements, mayRun, readModules, repositoryPaths, resolveBase, treeFiles, writeModules } from "@atelier/core"
+import { validateProjectDefinition, type WorkflowsMap } from "@atelier/workflows"
+import { projectData } from "@atelier/workflows/evaluate"
 import { registerSdk } from "@atelier/workflows/sdk"
 
 export interface LoadedProjectSource {
@@ -22,9 +23,9 @@ export interface LoadedProjectSource {
 export interface LoadedProject {
   readonly source: LoadedProjectSource
   readonly workflows: WorkflowsMap
-  /** All own exports of `atelier.ts` (including `workflows` and `default`, when present). */
+  /** The exports of `atelier.ts`, and its record kinds as `workflows`. */
   readonly exports: Readonly<Record<string, unknown>>
-  /** Named exports (excluding `default` and `__esModule`) eligible for top-level eval bindings. */
+  /** The named exports eligible for top-level eval bindings: every one but `workflows`. */
   readonly namedExports: Readonly<Record<string, unknown>>
   /** Private temp directory holding materialized base modules (for stack cleanup). */
   readonly tempDir: string
@@ -169,63 +170,15 @@ export async function ensureEvalSdkPlugin(): Promise<void> {
   })
 }
 
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  if (typeof v !== "object" || v === null) return false
-  const proto = Object.getPrototypeOf(v)
-  return proto === Object.prototype || proto === null
-}
-
-function extractProjectExports(mod: Record<string, unknown>): {
-  readonly workflows: WorkflowsMap
-  readonly exports: Readonly<Record<string, unknown>>
-  readonly namedExports: Readonly<Record<string, unknown>>
-} {
-  const hasNamedWorkflows = Object.hasOwn(mod, "workflows") && mod.workflows !== undefined
-  const def = Object.hasOwn(mod, "default") ? mod.default : undefined
-  const hasDefaultWorkflows = isPlainObject(def) && Object.hasOwn(def, "workflows") && def.workflows !== undefined
-
-  if (hasNamedWorkflows && hasDefaultWorkflows && mod.workflows !== def.workflows) {
-    throw new Error(
-      `${PROJECT_FILE} exports two different \`workflows\` objects (named export \`workflows\` and \`default.workflows\`); export one`,
-    )
-  }
-
-  let workflows: unknown
-  if (hasNamedWorkflows) {
-    workflows = mod.workflows
-  } else if (hasDefaultWorkflows) {
-    workflows = def.workflows
-  } else if (isWorkflowValue(def)) {
-    throw new Error(
-      `${PROJECT_FILE} must export a \`workflows\` map keyed by item type (\`export const workflows = { ... }\` or \`export default { workflows: { ... } }\`); got a single workflow as default export`,
-    )
-  } else {
-    throw new Error(
-      `${PROJECT_FILE} must export a \`workflows\` map keyed by item type (\`export const workflows = { ... }\` or \`export default { workflows: { ... } }\`)`,
-    )
-  }
-
-  validateProjectDefinition({ workflows: workflows as WorkflowsMap })
-
-  const allExports: Record<string, unknown> = {}
-  const namedExports: Record<string, unknown> = {}
-  for (const key of Object.keys(mod)) {
-    if (key === "__esModule") continue
-    const value = mod[key]
-    Object.defineProperty(allExports, key, { value, enumerable: true, configurable: false, writable: false })
-    if (key !== "default") {
-      Object.defineProperty(namedExports, key, { value, enumerable: true, configurable: false, writable: false })
-    }
-  }
-  if (!Object.hasOwn(allExports, "workflows")) {
-    Object.defineProperty(allExports, "workflows", { value: workflows, enumerable: true, configurable: false, writable: false })
-  }
-
-  return {
-    workflows: workflows as WorkflowsMap,
-    exports: Object.freeze(allExports),
-    namedExports: Object.freeze(namedExports),
-  }
+/** The record kinds of the project `mod` exports, which must be the project every command reads, and the module's exports. */
+function extractProjectExports(mod: Readonly<Record<string, unknown>>, base: Base): Pick<LoadedProject, "workflows" | "exports" | "namedExports"> {
+  const [d] = disagreements(decodeProject(projectData(mod)).config, base)
+  if (d) throw new Error(`it names ${d.names} as ${d.what}, and ${d.by} is ${d.git}`)
+  const { workflows } = mod.default as { readonly workflows?: WorkflowsMap }
+  if (workflows === undefined) throw new Error("its default export has no `workflows`, the record kinds by item type: write `export default defineProject({ …, workflows: { … } })`")
+  validateProjectDefinition({ workflows })
+  const { default: _, workflows: _named, ...namedExports } = mod
+  return { workflows, exports: Object.freeze({ ...mod, workflows }), namedExports: Object.freeze(namedExports) }
 }
 
 /** Imports `atelier.ts` at the base's tip into this process, once Git alone has chosen that commit and `mayRun` allows it. */
@@ -261,7 +214,12 @@ export function loadTrustedProject(git: Git, env: Env): Effect.Effect<LoadProjec
     const imported = yield* Effect.tryPromise({
       try: async () => {
         await ensureEvalSdkPlugin()
-        return extractProjectExports((await import(pathToFileURL(entry).href)) as Record<string, unknown>)
+        const mod = (await import(pathToFileURL(entry).href)) as Record<string, unknown>
+        try {
+          return extractProjectExports(mod, base)
+        } catch (e) {
+          throw new DoesNotLoad(`at ${base.tip.slice(0, 12)}`, (e as Error).message)
+        }
       },
       catch: (e) => new Error(repositoryPaths(e instanceof Error ? e.message : String(e), tempDir)),
     }).pipe(Effect.result)

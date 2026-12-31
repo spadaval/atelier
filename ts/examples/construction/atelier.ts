@@ -1,6 +1,7 @@
 // Construction coordination project (Autodesk Build RFI-inspired handoffs).
 // Demonstrates a reusable plain TypeScript constructor (`requestForInformation`) parameterized
 // by a specialist roster and required disciplines, with reopen preserving prior official answers.
+import { defineProject } from "atelier"
 import {
   defineModel,
   defineRule,
@@ -234,5 +235,5 @@ const site = requestForInformation({
   requiredReplies: ["structural"],
 })
 
-export const workflows = site.workflows
+export default defineProject({ slug: "construction", base: "master", workflows: site.workflows })
 export const { rfi, disciplineOf, hasDisciplineReply, reply, designate, closeRfi, reopenRfi } = site

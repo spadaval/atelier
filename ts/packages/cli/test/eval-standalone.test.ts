@@ -157,8 +157,7 @@ export const ticket = ticketModel.workflow({
   ],
 })
 
-export const workflows = { ticket }
-export default defineProject({ slug: "demo", base: "master" })
+export default defineProject({ slug: "demo", base: "master", workflows: { ticket } })
 export const currentEdition = () => edition()
 export const hasFullEffect = () => typeof SchemaTransformation === "object" && SchemaTransformation !== null
 export { renderTag, literalSdkText }

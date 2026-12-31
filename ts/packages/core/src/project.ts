@@ -3,17 +3,18 @@
 // its file may run (`trust.ts`), and the file runs in a child process with a
 // time limit, so one that hangs or exits ends as a refusal and the caller's
 // process never holds repository code. The limit confines nothing: the file
-// has the caller's privileges.
+// has the caller's privileges. A handler of the project runs in such a child
+// too (`runHandler`), from the base's tip alone.
 import { Effect, Result, Schema as S } from "effect"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { BASE_KEY, type Base, ConfigError, FORGE_KEY, resolveBase } from "./base.ts"
-import type { CheckSpec, ComponentSpec, DocumentSpec } from "./define.ts"
-import { ANSWER_FILE, type Answer, EVALUATE, KINDS, PROJECT_FILE } from "./evaluation.ts"
+import type { CheckSpec, ComponentSpec, DocumentSpec, GuidanceSpec, Task } from "./define.ts"
+import { ANSWER_FILE, type Answer, EVALUATE, HANDLE, HANDLERS, type HandlerName, KINDS, PROJECT_FILE } from "./evaluation.ts"
 import { Git, GitError } from "./git.ts"
 import { type Modules, digestOf, readModules, repositoryPaths, treeFiles, writeModules } from "./project-files.ts"
 import { type Config, SLUG } from "./records.ts"
-import { type Env, mayRun, noProject } from "./trust.ts"
+import { type Env, mayRun, mayRunHandlers, noProject } from "./trust.ts"
 
 /** A component as declared, with every list it left out empty. */
 export interface Component extends ComponentSpec {
@@ -30,6 +31,10 @@ export interface Declared {
   readonly checks: readonly CheckSpec[]
   /** In the order written. Their fields have their types; whether they name what the tree holds is `catalogOf`'s in @atelier/delivery. */
   readonly components: readonly Component[]
+  /** Which bundled guidance it uses. The addresses in `replace` are as written: `catalog` in @atelier/workflow checks them. */
+  readonly guidance: GuidanceSpec
+  /** The handlers it has, by name alone: `runHandler` runs one. */
+  readonly handlers: readonly HandlerName[]
   /** `atelier.ts` and every file it imports: a change to any of them is a change to the policy. */
   readonly files: readonly string[]
   /** What identifies those files and their text. */
@@ -41,7 +46,7 @@ export interface Project extends Declared {
   readonly commit: string
 }
 
-/** How long an `atelier.ts` may take to load, in seconds. */
+/** How long an `atelier.ts` may take to load, and one of its handlers to answer with it, in seconds. */
 export const LOAD_SECONDS = 10
 /** How long a long-lived process remembers that a file does not load before it tries again. */
 const FAILURE_KEPT = 5 * 60_000
@@ -68,6 +73,8 @@ const Definition = S.Struct({
   forge: S.optionalKey(S.Struct({ provider: text, remote: text, ciWorkflow: S.optionalKey(text) })),
   checks: S.optionalKey(S.Array(Check)),
   components: S.optionalKey(S.Array(ComponentDefinition)),
+  guidance: S.optionalKey(S.Struct({ workflow: S.optionalKey(S.Literals(["default", "latest"])), replace: texts })),
+  handlers: S.Array(S.Literals(HANDLERS)),
 })
 
 /** `spec` with every list it leaves out empty. */
@@ -78,7 +85,8 @@ export function componentOf(spec: ComponentSpec): Component {
 
 type Loaded = Omit<Declared, "files" | "digest">
 
-function decode(raw: unknown): Loaded {
+/** The project `raw` declares, which is what `projectData` in @atelier/workflows made of a default export. */
+export function decodeProject(raw: unknown): Loaded {
   const r = S.decodeUnknownResult(Definition, { onExcessProperty: "error" })(raw)
   if (Result.isFailure(r)) throw new Error(`its default export is not a project: ${r.failure.message.replace(/\s*\n\s*/g, " ")}`)
   const p = r.success
@@ -93,6 +101,8 @@ function decode(raw: unknown): Loaded {
     },
     checks: p.checks ?? [],
     components: (p.components ?? []).map(componentOf),
+    guidance: p.guidance ?? {},
+    handlers: p.handlers,
   }
 }
 
@@ -101,11 +111,12 @@ const evaluator = () => (import.meta.path.startsWith("/$bunfs/") ? [process.exec
 
 const IMPORTS_KINDS = /["'](?:effect|@atelier\/workflows)["']/
 
-async function evaluate(modules: Modules): Promise<Loaded> {
+/** What `modules` gave in a child process: their project's data or, with `task`, what its handler for that returned. */
+async function evaluate(modules: Modules, task?: Task): Promise<unknown> {
   const at = writeModules(modules)
   try {
     // The checkout's .env and bunfig.toml are a branch's, so the child starts outside it.
-    const child = Bun.spawn([...evaluator(), at.dir, ...([...modules.values()].some((t) => IMPORTS_KINDS.test(t)) ? [KINDS] : [])], { cwd: at.dir, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: LOAD_SECONDS * 1000, killSignal: "SIGKILL" })
+    const child = Bun.spawn([...evaluator(), at.dir, ...([...modules.values()].some((t) => IMPORTS_KINDS.test(t)) ? [KINDS] : []), ...(task ? [HANDLE] : [])], { cwd: at.dir, stdin: task ? new Blob([JSON.stringify(task)]) : "ignore", stdout: "ignore", stderr: "ignore", timeout: LOAD_SECONDS * 1000, killSignal: "SIGKILL" })
     const started = performance.now()
     await child.exited
     let answer: Answer
@@ -114,12 +125,12 @@ async function evaluate(modules: Modules): Promise<Loaded> {
     } catch {
       throw new Error(
         child.signalCode === "SIGKILL" && performance.now() - started >= LOAD_SECONDS * 1000 - 100
-          ? `it did not finish loading within ${LOAD_SECONDS} seconds`
-          : `it ended the process that loads it (${child.signalCode ?? `exit ${child.exitCode}`}) before it had loaded`,
+          ? `it did not finish ${task ? `loading and answering its ${task.kind} handler's task` : "loading"} within ${LOAD_SECONDS} seconds`
+          : `it ended the process that loads it (${child.signalCode ?? `exit ${child.exitCode}`}) before ${task ? `its ${task.kind} handler had answered` : "it had loaded"}`,
       )
     }
     if ("error" in answer) throw new Error(repositoryPaths(answer.error, at.dir))
-    return decode(answer.project)
+    return answer.gave
   } finally {
     at.remove()
   }
@@ -131,7 +142,7 @@ const evaluated = new Map<string, Promise<Loaded>>()
 function evaluateOnce(modules: Modules, key: string): Promise<Loaded> {
   const kept = evaluated.get(key)
   if (kept) return kept
-  const run = evaluate(modules)
+  const run = evaluate(modules).then(decodeProject)
   evaluated.set(key, run)
   // A failure may be the host's, such as a limit met under load.
   run.catch(() => setTimeout(() => evaluated.delete(key), FAILURE_KEPT).unref())
@@ -168,6 +179,28 @@ export function loadProject(git: Git, commit: string, env: Env): Effect.Effect<P
     const modules = yield* orDoesNotLoad(readModules(files), files.where)
     if (!modules) return yield* Effect.fail(noProject(commit))
     return { ...(yield* runModules(modules, files.where)), commit }
+  })
+}
+
+/** A handler that gave no answer. */
+export class HandlerFailed extends ConfigError {}
+
+/**
+ * What the handler of `project` for `task` returned, as data: a plain object
+ * whose fields the caller checks. Undefined where the project has none for
+ * it. The handler runs in a child process with the loader's time limit, and
+ * only where `mayRunHandlers` allows `project.commit`, so a project read
+ * anywhere but at the base's tip is refused, one with no handler included.
+ * What a change declares (`declaredIn`) has no commit, and cannot be passed.
+ */
+export function runHandler(git: Git, project: Project, task: Task, env: Env): Effect.Effect<Readonly<Record<string, unknown>> | undefined, GitError | ConfigError> {
+  return Effect.gen(function* () {
+    yield* mayRunHandlers(git, project.commit, env)
+    if (!project.handlers.includes(task.kind)) return undefined
+    const files = treeFiles(git, project.commit)
+    const modules = yield* orDoesNotLoad(readModules(files), files.where)
+    if (!modules) return yield* Effect.fail(noProject(project.commit))
+    return yield* Effect.tryPromise({ try: () => evaluate(modules, task) as Promise<Readonly<Record<string, unknown>>>, catch: (e) => new HandlerFailed((e as Error).message) })
   })
 }
 

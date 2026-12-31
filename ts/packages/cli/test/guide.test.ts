@@ -146,10 +146,10 @@ describe("without a project", () => {
       expect(role).toEndWith(`<!-- ${head} -->\n`)
 
       const all = JSON.parse(ok(p.cwd, ["guide", "--json", ...flag, ...at]))
-      expect(all).toEqual({ workflow, from, base: null, extension: { state: "none" }, ignored: [], guides: expect.any(Array) })
+      expect(all).toEqual({ workflow, from, base: null, handlers: [], ignored: [], guides: expect.any(Array) })
       for (const g of all.guides) expect(g.sources).toEqual([{ source: `bundled ${workflow} workflow`, file: expect.any(String) }])
       const one = JSON.parse(ok(p.cwd, ["guide", "role/implementer", "--json", ...flag, ...at]))
-      expect(one).toEqual({ workflow, from, base: null, extension: { state: "none" }, guide: { address: "role/implementer", kind: "role", name: "implementer", parts: [{ source: `bundled ${workflow} workflow`, file: ROLE_FILE, text: expect.any(String) }] } })
+      expect(one).toEqual({ workflow, from, base: null, handlers: [], guide: { address: "role/implementer", kind: "role", name: "implementer", parts: [{ source: `bundled ${workflow} workflow`, file: ROLE_FILE, text: expect.any(String) }] } })
     }
     // Reading leaves the directory, its Git repository and the home directory as they were.
     expect(state(p.tree)).toEqual(before)
@@ -317,12 +317,12 @@ describe("the five roles and their procedures", () => {
   })
 })
 
-/** A project whose clone names its base and trusts it, or does neither, with the bundled `workflow` its policy selects. */
+/** A project whose clone names its base and trusts it, or does neither, with the bundled `workflow` its `atelier.ts` selects. */
 function project(workflow: "default" | "latest" = "default", trusted = true) {
   const f = new Fixture()
   fixtures.push(f)
   if (!trusted) for (const key of ["atelier.base", "atelier.trust"]) f.git("config", "--local", "--unset", key)
-  f.write(".atelier/workflow.toml", `workflow = "${workflow}"\n`).commit("Select the workflow")
+  declare(f, workflow).commit("Select the workflow")
   return f
 }
 
@@ -335,11 +335,10 @@ describe("with a project", () => {
     return f
   }
 
-  test("a branch that deletes the configuration still reads the base's policy, workflow and additions, and runs no extension", () => {
+  test("a branch that deletes the configuration still reads the base's policy, workflow and additions, and calls no handler", () => {
     const f = project("latest")
-    const marker = join(tools, "extension-marker")
-    f.write(".atelier/workflow.toml", 'workflow = "latest"\nextension = ".atelier/extension.ts"\n')
-    f.write(".atelier/extension.ts", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")\nexport default {}\n`)
+    const marker = join(tools, "handler-marker")
+    declare(f, "latest", undefined, marking(marker))
     f.write(".atelier/guidance/roles/implementer.md", "Run `make e2e` before you call it done.\n")
     f.write(".atelier/guidance/standards/errors.md", "Every error names its fix.\n")
     const tip = f.commit("Policy")
@@ -348,7 +347,7 @@ describe("with a project", () => {
     deleted(f)
     expect(reads()).toEqual(before)
     const j = JSON.parse(before[3]!)
-    expect([j.workflow, j.base, j.extension.state]).toEqual(["latest", { branch: "master", tip }, "trusted"])
+    expect([j.workflow, j.base, j.handlers]).toEqual(["latest", { branch: "master", tip }, ["review", "plan", "validate"]])
     expect(j.guide.parts.map((p: { source: string }) => p.source)).toEqual(["bundled latest workflow", `this project, .atelier/guidance/roles/implementer.md at ${tip.slice(0, 12)}`])
     expect(existsSync(marker)).toBe(false)
   })
@@ -368,7 +367,7 @@ describe("with a project", () => {
   test("a clone that has not trusted it gets the bundled guidance, with a line saying why, and runs nothing of it", () => {
     const f = project("latest", false)
     const marker = join(tools, "untrusted-marker")
-    f.write("atelier.ts", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")\n${f.config}`)
+    f.write("atelier.ts", `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")\n${projectText({ guidance: { workflow: "latest" } })}`)
     f.write(".atelier/guidance/roles/implementer.md", "Run `make e2e` before you call it done.\n").commit("Policy")
     for (const why of ["nothing outside the branches names this clone's base", "this clone has not trusted atelier.ts"]) {
       const role = ok(f.dir, ["guide", "role/implementer"])
@@ -403,18 +402,18 @@ describe("with a project", () => {
 
   // Where Git's own words are printed, what is asserted is the thing they name: the words change between versions.
   const broken: readonly [string, () => string, string][] = [
-    ["a branch that deletes the configuration, with nothing naming the base", () => deleted(project("default", false)).dir, "master has .atelier/workflow.toml"],
+    ["a branch that deletes the configuration, with nothing naming the base", () => deleted(project("default", false)).dir, "master has atelier.ts"],
     ["the same with the base only on a remote-tracking branch", () => {
       const f = deleted(project("default", false))
       f.git("update-ref", "refs/remotes/fork/main", "master")
       f.git("branch", "-q", "-D", "master")
       return f.dir
-    }, "fork/main has .atelier/workflow.toml"],
+    }, "fork/main has atelier.ts"],
     ["an orphan branch with no commit yet", () => { const f = project("default", false); f.git("checkout", "-q", "--orphan", "new"); f.git("rm", "-rqf", "."); return f.dir }, "HEAD holds no atelier.ts"],
     ["a malformed project on the base", () => { const f = project(); f.write("atelier.ts", projectText({ slug: "" })).commit("Break it"); return f.dir }, "does not load: its default export is not a project"],
-    ["a malformed policy on the base", () => { const f = project(); f.write(".atelier/workflow.toml", "workflow = \n").commit("Break it"); return f.dir }, ".atelier/workflow.toml does not parse"],
-    ["an unknown workflow in the policy", () => { const f = project(); f.write(".atelier/workflow.toml", 'workflow = "newest"\n').commit("Break it"); return f.dir }, 'it is "default" or "latest"'],
-    ["a policy and no project", () => { const f = project("default", false); f.remove("atelier.ts").commit("Lose it"); return f.dir }, "HEAD holds no atelier.ts"],
+    ["a malformed policy on the base", () => { const f = project(); f.write("atelier.ts", projectText({ guidance: { extension: "x.ts" } as object })).commit("Break it"); return f.dir }, 'Expected no excess property at ["guidance"]["extension"]'],
+    ["an unknown workflow in the policy", () => { const f = project(); declare(f, "newest" as "latest").commit("Break it"); return f.dir }, 'Expected "default" | "latest" at ["guidance"]["workflow"]'],
+    ["guidance and no project", () => { const f = guidance(project("default", false), { "role/lead": "Ours\n" }); f.remove("atelier.ts").commit("Lose it"); return f.dir }, "HEAD holds no atelier.ts"],
     ["a project not yet committed", () => { const d = plain(); write(join(d, "atelier.ts"), projectText()); return d }, "/atelier.ts exists"],
     ["a named base that does not exist", () => { const d = plain(); git(d, "symbolic-ref", "-d", "refs/remotes/origin/HEAD"); git(d, "config", "atelier.base", "gone"); return d }, "the base branch gone (named by this clone's atelier.base) does not exist in this clone"],
     ["a named base with no project", () => { const d = plain(); git(d, "config", "atelier.base", "main"); return d }, "this clone's Git config sets atelier.base"],
@@ -429,7 +428,7 @@ describe("with a project", () => {
       return d
     }, "other cannot be read"],
     ["a project Git cannot read", () => { const f = project(); lose(f, "master:atelier.ts"); return f.dir }, "cannot be read"],
-    ["an .atelier directory Git cannot read, with nothing in the checkout", () => { const f = project("default", false); lose(f, "HEAD:.atelier"); f.remove(".atelier").remove("atelier.ts"); return f.dir }, "HEAD cannot be read"],
+    ["an .atelier directory Git cannot read, with nothing in the checkout", () => { const f = project("default", false); f.item("t-a").commit("File it"); lose(f, "HEAD:.atelier"); f.remove(".atelier").remove("atelier.ts"); return f.dir }, "HEAD cannot be read"],
     ["a branch file Git cannot read", () => { const d = plain(); writeFileSync(join(d, ".git/refs/heads/other"), "garbage\n"); return d }, "refs/heads/other"],
     ["a damaged .git directory", () => { const f = project(); rmSync(join(f.dir, ".git/HEAD")); f.remove(".atelier"); return f.dir }, "Git cannot read it as a repository"],
     ["a damaged .git directory inside a plain repository", () => nested((d) => mkdirSync(join(d, ".git"))), "proj/.git exists, but Git passed over it"],
@@ -467,7 +466,10 @@ const guidance = (f: Fixture, files: Record<string, string>) => {
   for (const [a, text] of Object.entries(files)) f.write(`.atelier/guidance/${a.replace("/", "s/")}.md`, text)
   return f
 }
-const declare = (f: Fixture, workflow: string, replace: readonly string[], more = "") => f.write(".atelier/workflow.toml", `workflow = "${workflow}"\nreplace = ${JSON.stringify(replace)}\n${more}`)
+/** Writes an `atelier.ts` that selects `workflow` and, where given, replaces those documents and has those `handlers`. */
+const declare = (f: Fixture, workflow: "default" | "latest", replace?: readonly string[], handlers?: string) => f.write("atelier.ts", projectText({ guidance: { workflow, ...(replace ? { replace } : {}) } }, handlers))
+/** Handlers that each write `marker` when called. */
+const marking = (marker: string) => `Object.fromEntries(["review", "plan", "validate"].map((k) => [k, () => { require("node:fs").writeFileSync(${JSON.stringify(marker)}, k); return {} }]))`
 
 interface Listed { address: string; replaces?: { source: string; file: string }; sources: { source: string; file: string }[] }
 const list = (dir: string, ...flags: string[]) => JSON.parse(ok(dir, ["guide", "--json", ...flags])) as { guides: Listed[]; skipped?: { address: string; file: string; reason: string }[] }
@@ -494,7 +496,7 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     const sha = f.commit("Add to the lead").slice(0, 12)
     const file = "ts/packages/workflow/guidance/default/roles/lead.md"
     const text = readFileSync(join(import.meta.dir, "../../../..", file), "utf8")
-    const head = `Workflow: ${workflow} (from .atelier/workflow.toml at ${sha}). The base's policy names no project extension.`
+    const head = `Workflow: ${workflow} (from atelier.ts at ${sha}). The base's atelier.ts has no handlers of its own.`
     const source = `this project, ${ours("role/lead")} at ${sha}`
     // Written out as the build at 6940654c1 printed it.
     expect(ok(f.dir, ["guide", "role/lead"])).toBe(
@@ -502,9 +504,9 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     )
     expect(JSON.parse(ok(f.dir, ["guide", "role/lead", "--json"]))).toEqual({
       workflow,
-      from: `.atelier/workflow.toml at ${sha}`,
+      from: `atelier.ts at ${sha}`,
       base: { branch: "master", tip: f.git("rev-parse", "master") },
-      extension: { state: "none" },
+      handlers: [],
       guide: { address: "role/lead", kind: "role", name: "lead", parts: [{ source: `bundled ${workflow} workflow`, file, text }, { source, file: ours("role/lead"), text: "Ask Ana about the schema.\n\n" }] },
       steps: "atelier guide procedure/lead",
     })
@@ -571,7 +573,7 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     expect(changed(before, replaced)).toEqual(["role/lead"])
     expect(replaced["role/lead"]![0]).toStartWith("<!-- role/lead: from this project, .atelier/guidance/roles/lead.md at SHA, in place of the bundled ")
     expect(replaced["role/lead"]![0]).toContain("The steps for tracked work in this project: atelier guide procedure/lead")
-    f.write(".atelier/workflow.toml", `workflow = "${workflow}"\n`).commit("Stop replacing the lead")
+    declare(f, workflow).commit("Stop replacing the lead")
     const added = JSON.parse(ok(f.dir, ["guide", "role/lead", "--json"])).guide
     expect([added.replaces, added.parts.map((p: { file: string }) => p.file)]).toEqual([undefined, [bundledFile(workflow, "role/lead"), ours("role/lead")]])
     f.remove(ours("role/lead")).commit("Drop our lead")
@@ -591,8 +593,6 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     ["a procedure only another workflow has", (f) => declare(guidance(f, { "procedure/design-first-review": "Ours\n" }), "default", ["procedure/design-first-review"]), ['"procedure/design-first-review" is not a document the default workflow bundles; those that can be replaced are role/gardener']],
     ["a procedure nothing has", (f) => declare(f, "default", ["procedure/nonexistent"]), ['"procedure/nonexistent" is not a document the default workflow bundles']],
     ["two mistakes", (f) => declare(f, "default", ["role/leed", "role/lead"]), ['"role/leed" is not', "role/lead has no replacement text"]],
-    ["something that is not a list", (f) => f.write(".atelier/workflow.toml", 'replace = "role/lead"\n'), ['`replace` is "role/lead"; it is a list of addresses']],
-    ["an unknown setting", (f) => f.write(".atelier/workflow.toml", 'replaces = ["role/lead"]\n'), ["unknown settings: replaces; it takes `workflow`, `extension` and `replace`"]],
   ]
   test.each(wrong)("%s is refused by name, whatever workflow the read has, and never served as the bundled text", (_name, make, messages) => {
     const f = project()
@@ -606,7 +606,7 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
       expect(r.out).not.toMatch(/bundled default workflow \(|# Lead/)
     }
     const status = ok(f.dir, ["status"], "nobody")
-    expect(status).toContain("Guidance could not be read: .atelier/workflow.toml")
+    expect(status).toContain("Guidance could not be read: atelier.ts: `guidance.replace`: ")
     for (const m of messages) expect(status).toContain(m)
     expect(JSON.parse(ok(f.dir, ["status", "--json"], "nobody")).guidance.error).toContain(messages[0]!)
   })
@@ -680,7 +680,7 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     expect([good.code, good.err]).toEqual([0, ""])
     expect(good.out).toMatch(/^role\/lead +this project, \.atelier\/guidance\/roles\/lead\.md at [0-9a-f]{12}; replaces the bundled default workflow's$/m)
     expect(good.out).not.toContain("Not applied")
-    write(join(wt, ".atelier/workflow.toml"), 'replace = ["role/leed"]\n')
+    write(join(wt, "atelier.ts"), projectText({ guidance: { replace: ["role/leed"] } }))
     git(wt, "commit", "-q", "-am", "Misspell it")
     const bad = preview()
     expect([bad.code, bad.out]).toEqual([1, expect.stringContaining('"role/leed" is not a document')])
@@ -694,12 +694,11 @@ describe("a project's own guides beside or in place of the bundled ones (atelier
     expect(ok(f.dir, ["guide", "role/lead"])).toContain("# Our lead")
   })
 
-  test("reading a replaced role imports no extension, trusted or not", () => {
+  test("reading a replaced role calls no handler, trusted or not", () => {
     const f = guidance(project(), { "role/implementer": "# Ours\n" })
     const marker = join(tools, "replacement-marker")
-    const mark = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran")\n`
-    declare(f, "default", ["role/implementer"], 'extension = ".atelier/extension.ts"\n').write(".atelier/extension.ts", `${mark}export default {}\n`).item("t-a").commit("Policy")
-    expect(JSON.parse(ok(f.dir, ["guide", "role/implementer", "--json"])).extension.state).toBe("trusted")
+    declare(f, "default", ["role/implementer"], marking(marker)).item("t-a").commit("Policy")
+    expect(JSON.parse(ok(f.dir, ["guide", "role/implementer", "--json"])).handlers).toEqual(["review", "plan", "validate"])
     for (const args of [["guide"], ["guide", "role/implementer"], ["status"], ["status", "--json"]]) ok(f.dir, args, "nobody")
     f.git("config", "--local", "--unset", "atelier.trust")
     for (const args of [["guide"], ["guide", "role/implementer"]]) ok(f.dir, args, "nobody")

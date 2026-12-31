@@ -1,5 +1,6 @@
 // Kiln / Drydock project: shared deliveries, extended engineering code items,
 // ship revisions, and linked design questions (in ./ship.ts).
+import { defineProject } from "atelier"
 import {
   defineModel,
   extendWorkflow,
@@ -136,7 +137,7 @@ export function recordProgress(store: ProjectStore<any>, id: string, outcome: st
   return store.transition(id, open, { outcome })
 }
 
-export const workflows = { code, delivery, ship, designQuestion }
+export default defineProject({ slug: "kiln", base: "master", workflows: { code, delivery, ship, designQuestion } })
 
 export {
   acceptShipRevision,

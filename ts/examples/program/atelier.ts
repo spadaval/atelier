@@ -1,6 +1,7 @@
 // Minimal consumer opt-in for `@atelier/workflows`'s reusable `program`
 // workflow and linked `question`, `experiment`, and `decision` workflows.
 // Copy or import this in a repository's root `atelier.ts` and run via `atelier eval`.
+import { defineProject } from "atelier"
 import {
   abandonProgramExperiment,
   addProgramMission,
@@ -28,7 +29,7 @@ import {
   updateProgramFocus,
 } from "@atelier/workflows"
 
-export const workflows = { ...programWorkflows }
+export default defineProject({ slug: "program", base: "master", workflows: { ...programWorkflows } })
 
 export {
   abandonProgramExperiment,
