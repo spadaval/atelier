@@ -182,15 +182,48 @@ by hand.
   `**/atelier-component.toml` and `.atelier/config.toml` from `watch`.
 - `atelier-sabl`: read what a branch declares through `declaredIn`. A second
   route would run a branch's file where nobody looks for it.
-- Not closed: `merge` accepts a branch whose `atelier.ts` loads but names
-  another base branch or forge remote than Git does, and every command then
-  refuses until it is mended or the clone's settings follow. Refusing it
-  would also stop a deliberate rename.
+- `status` and `affected` do not forecast the `renames base` refusal below;
+  only `merge` gives it.
+- A component the base deleted after the branch forked is still shown in the
+  brief as one the branch adds, because the branch's file still declares it. I
+  read this in `reviewStandards` and did not reproduce or change it.
+
+### After review round 1
+
+Commit 87795d264 fixes finding 1, and 27a84bca8 fixes the rest.
+
+- **Finding 1.** Two tests in `core/test/project.test.ts` wrote the same
+  `atelier.ts`, and a process remembers what a file gave by its text. The one
+  mechanism is now `ownText` in `ts/packages/core/test/fixture.ts`: it ends a
+  repository's `atelier.ts` with that repository's temporary directory name.
+  `Fixture`, `commitOn` and the hand-built repositories of the delivery and
+  eval tests write through it, so core, cli, delivery, server and workflow
+  tests get it without choosing any text. Tests that start `atelier` as its
+  own process need none. `AGENTS.md` says so, and says to run files whole.
+- **Renaming the base.** `merge` refuses a branch whose `atelier.ts` names
+  another base branch or forge remote than Git does. It is a rule,
+  `renames base`, that an `ATELIER_SKIP` reason passes, and the refusal names
+  both values and the Git command each clone then needs. The hook does not
+  check it. Test: `scoped-checks.test.ts`, "a branch whose atelier.ts names
+  another base or forge remote than Git merges only with a reason...".
+- **A component the base moved.** The brief now collects the touched names
+  through both trees and shows the base's declaration of each. Test:
+  `cli/test/components.test.ts`, "a component the base moved from under the
+  branch still gives its standards...".
+- **1-y1no.2.** The brief says when the base's root checks are not valid: "a
+  base whose own root check is not valid is said in the brief".
+- **1-y1no.3.** `check` and `check --staged` say `atelier.ts` is missing and
+  fail. The hook refuses it too, except on a branch that forked before the
+  base had one, which must be able to commit the merge that brings it. Tests:
+  "a branch that took atelier.ts away in an earlier commit fails..." and "a
+  branch older than the project's atelier.ts is told it has none...".
+- **1-y1no.4.** `merging` no longer looks for shared names and returns a
+  `Catalog`. No test: the check could not fire.
 
 ### Validation
 
 The typecheck is clean and the test files covering the change pass locally,
-run one process at a time. The full suites, the guard controls and the evals
+each run whole and one process at a time. The full suites, the guard controls and the evals
 are left to CI. While checking guard texts I started the server's controls by
 mistake, which edit source as they run. I stopped them and restored the one
 file they had changed, `ts/packages/server/src/server.ts`; this change
