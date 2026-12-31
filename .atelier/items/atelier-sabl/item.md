@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-sabl
 title: Move the guidance policy and the review, plan and validate handlers into atelier.ts
-status: open
+status: building
 mission: atelier-a7yt
 labels: []
 priority: medium
 blocked_by:
 - atelier-uckh
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A9138079b-2207-4bfd-9393-3b567d7820a8%3Adelegate-task%3A590b93f7-1298-4ba0-bb4f-d6e6c98a65ed
 ready: null
 trivial: null
 caused_by: null
