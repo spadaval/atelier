@@ -238,7 +238,7 @@ On a mission's page, in the inbox, the roadmap and `/api/motion`'s `ready`:
 | `branch {merged, name}` | The branch the record was read from, else the one named for it; `null` when there is none |
 | `report_written`, `dropped` | Whether it has a Report, and why it was dropped |
 | `approved_at` | When the approving verdict was committed, for an approved item |
-| `ended` | How a done item ended, as the base's history shows it: `merged`, `closed`, `carried` by another branch's merge, or `unknown` |
+| `ended {how, commit, branch}` | How a done item ended, as the base's history shows it, else `null`. `how` is `merged`, `closed`, `carried` by another branch's merge, or `unknown`. `closed` has no `branch`, and `unknown` neither `commit` nor `branch` |
 
 ### A review
 

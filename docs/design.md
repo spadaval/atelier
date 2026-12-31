@@ -2276,7 +2276,7 @@ The redesign also removed these from the old tool, as it stood at 0.4.0:
 | `bundle`, `migrate`, `doctor`, `prune` | Unused by the skill, one-off, or not yet needed at cutover. Revised 2026-12-03: 6 clean landed branch checkouts and 18 clean detached checkouts accumulated among 88 worktrees, alongside 52 T3 checkouts. Explicit `prune` now previews eligible local resources and removes them only with `--apply` |
 | `land` | A check an agent had to remember to run, and whose refusal a pipe once hid; a pre-push hook runs without being remembered and fails the push itself |
 | `merge`'s `--push`, `--wait`, `--timeout`, `--sync`, `--check` and `--json` | Pushing follows from the config; the wait for CI has a fixed bound and needs no flag; catching up is `git merge`; what merge would check is in `status` |
-| `brief` and `debrief` commands | A mission is read with `atelier show <mission>`, or on its page in T3 Code's Atelier frontend |
+| `brief` and `debrief` commands | The Desk shows them; until it has its mission page, a mission is read with `atelier show <mission>` |
 | `serve` and the site crate | The human's pages are a product of their own: the Desk at first, now T3 Code's Atelier frontend (see [Site](#site)) |
 | The nine `work` views and nine `review` subcommands | `status`, `list`, `review` and `verdict` replace them |
 | Strategy files in `docs/strategies/` | A mission's documents live in its directory |

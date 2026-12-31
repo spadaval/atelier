@@ -131,6 +131,11 @@ Run from `ts/` with Bun 1.5.0, the host's; the pinned 1.4.5 runs in CI:
   project that copies it. Finished records under `.atelier/` hold older dead
   links and were left.
 
+CI failed on the first submit, in `evals (2)`: `removed-debrief` holds the
+`brief` and `debrief` row of "Tried and removed" word for word, and this item
+had reworded it. The row is the reason given at the time, so it reads as it did
+again. The five `removed-*` evals, which read those rows, pass.
+
 The full test suite was not run here; CI runs it. The installer was not run on
 a real host.
 
