@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kvsh
 title: Bring the documents, the server's log lines and refusals, and the open items to a tree with no web app
-status: open
+status: building
 mission: atelier-w6hj
 labels: []
 priority: high
 blocked_by:
 - atelier-v01w
 - atelier-wyy7
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab83e0089-3df2-414c-821f-5b60cac7e5f9%3Adelegate-task%3Ab0303d0e-d405-4f46-a141-b5f6f397a3cd
 ready: null
 trivial: null
 caused_by: null
