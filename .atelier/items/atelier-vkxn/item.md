@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-vkxn
 title: Print one repository's state as a compact snapshot with atelier snapshot
-status: building
+status: in_review
 mission: atelier-94jg
 labels: []
 priority: high
