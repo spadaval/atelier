@@ -13,7 +13,7 @@ import { afterEach, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { readFileSync } from "node:fs"
 import { join, normalize } from "node:path"
-import { claim, componentOf, itemPath, openReview, submit } from "@atelier/core"
+import { claim, itemPath, openReview, submit } from "@atelier/core"
 import { registerSdk } from "../../workflows/src/sdk.ts"
 import type { ComponentSpec } from "../../core/src/define.ts"
 import { Fixture } from "../../core/test/fixture.ts"
@@ -43,8 +43,8 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["mission-artifacts", []],
   ["markdown-and-records", []],
   ["project", [TS]],
-  ["config", [TS]],
-  ["config-and-records", [TS]],
+  ["project-and-records", [TS]],
+  ["policy-converter", [TS]],
   ["workflow-policy", []],
   ["github-workflow", []],
   ["script", []],
@@ -68,8 +68,6 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["ts-guidance", [EVALS, TS]],
   ["ts-parity-record", [EVALS, TS]],
   ["pi-extension", [TS]],
-  ["ts-descriptor", [EVALS, TS]],
-  ["evals-descriptor", [EVALS, TS]],
   ["eval-scenario", [EVALS]],
 ]
 
@@ -147,18 +145,6 @@ test("this repository declares its two subsystems", () => {
     [TS, "ts"],
     [EVALS, "evals/agent-factory"],
   ])
-})
-
-// The cutover (atelier-mob2) deletes this test with the two descriptor files,
-// which the released binary validates until then. Nothing else reads them.
-test("each component says what its atelier-component.toml says", () => {
-  const files = Bun.spawnSync(["git", "ls-files", "--", ":(glob)**/atelier-component.toml"], { cwd: ROOT }).stdout.toString().trim().split("\n")
-  expect(files).toEqual(components.map((c) => `${c.dir}/atelier-component.toml`).sort())
-  for (const c of components) {
-    const { schema_version, merge_check, ...said } = Bun.TOML.parse(readFileSync(join(ROOT, c.dir, "atelier-component.toml"), "utf8")) as Record<string, unknown>
-    expect([schema_version, merge_check]).toEqual([3, undefined])
-    expect(componentOf({ ...said, dir: c.dir } as unknown as ComponentSpec)).toEqual(componentOf(c))
-  }
 })
 
 test("every ci-jobs case touches what its components say, and CI runs the jobs that test them", async () => {

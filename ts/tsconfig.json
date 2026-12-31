@@ -18,6 +18,6 @@
       "atelier": ["./packages/core/src/define.ts"]
     }
   },
-  "include": ["../atelier.ts", "packages/*/src", "packages/*/test", "scripts", "trials", "examples"],
+  "include": ["../atelier.ts", "../scripts/cutover", "packages/*/src", "packages/*/test", "scripts", "trials", "examples"],
   "exclude": ["trials/**/examples"]
 }

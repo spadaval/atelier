@@ -436,8 +436,8 @@ export default defineProject({
 
 It needs no package installed: `atelier` supplies the import. It is code, so
 each clone runs it only once you have said so there, with `atelier trust`.
-The released 0.10.0 reads the same settings from
-[`.atelier/config.toml`](.atelier/config.toml) instead.
+A repository whose settings are still in `.atelier/config.toml`, which older
+builds read, [is converted once](docs/upgrade.md#one-atelierts-in-place-of-the-toml-files).
 
 Commit it together with your harness's session hooks, and push, before you
 install the Git hooks. Once they are installed, the base takes nothing but

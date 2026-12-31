@@ -16,9 +16,7 @@ export default defineProject({
     { run: "cd ts && test -f bun.lock && bun install --frozen-lockfile" },
     { run: "cd ts && bun install --frozen-lockfile && bun run typecheck" },
   ],
-  // Each says what its atelier-component.toml says, which the released binary
-  // still validates and a test compares with it: change both. When a
-  // component's tests come to read a file outside it, add that file to
+  // When a component's tests come to read a file outside it, add that file to
   // `watch`, and to scripts/ci-jobs.sh, which dogfood.test.ts compares.
   components: [
     component({
@@ -27,14 +25,14 @@ export default defineProject({
       description: "The atelier command and atelier-server (mission atelier-lbf7): the shared model, the CLI, delivery, workflows and the server",
       lifecycle: "production",
       // Its build embeds only what is in ts/. Its tests run the commands
-      // AGENTS.md names, Pi's extension, this file's checks, the restore
+      // AGENTS.md names, Pi's extension, this file's checks, the policy converter, the restore
       // commands of docs/architecture/server.md and the cases of
       // scripts/ci-jobs.test.sh. public-files.test.ts reads every tracked
       // file, and is left out: CI's `changes` job runs it on every change.
       // snapshot.test.ts reads the records at HEAD, which are left out too: a
       // change to records alone runs no job, and what a title may say is
       // tested on scratch records.
-      watch: ["AGENTS.md", "pi-extension/**", "atelier.ts", ".atelier/config.toml", "**/atelier-component.toml", "scripts/ci-jobs.test.sh", "docs/architecture/server.md"],
+      watch: ["AGENTS.md", "pi-extension/**", "atelier.ts", "scripts/cutover/convert_policy.ts", "scripts/ci-jobs.test.sh", "docs/architecture/server.md"],
       // It has no check of its own: the root checks install and typecheck it
       // on every item's merge.
       review: {
