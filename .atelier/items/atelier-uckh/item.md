@@ -160,6 +160,9 @@ in a trial; it is not used.
   extension that `.atelier/workflow.toml` names is still loaded from there,
   and an edit to it is still a record-only change, until atelier-sabl. A
   project that turns its extension into an import must move the file.
+- **A failed `atelier trust` changes nothing** (the review's deferred finding
+  1-liqj.3). It was a small reorder, done in 5be4e13cc. A deferred finding is
+  settled only once its item is done, so after the merge `drop` it as fixed.
 - **What keeps a clone from trusting itself** through a committed `.env` is
   `--no-compile-autoload-dotenv` in `ts/scripts/build.ts`, which builds both
   executables for the install and the release. Built without it, under Bun
