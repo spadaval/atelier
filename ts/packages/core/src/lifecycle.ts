@@ -40,6 +40,7 @@ import {
   type ReviewName,
   type Verdict,
   findingKey,
+  isCode,
   parseFindingName,
   parseFindings,
   parseItem,
@@ -523,10 +524,10 @@ function deliveredItems(s: Session, tip: string) {
   })
 }
 
-/** Paths outside `.atelier/` that differ between two commits. */
+/** The code that differs between two commits: see `isCode`. */
 function codeChanged(s: Session, from: string, to: string) {
   return s.git.text(["diff", "--name-only", "-z", "--no-renames", from, to]).pipe(
-    Effect.map((out) => out.split("\0").filter((p) => p && !p.startsWith(".atelier/"))),
+    Effect.map((out) => out.split("\0").filter((p) => p && isCode(p))),
   )
 }
 
