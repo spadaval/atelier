@@ -24,6 +24,9 @@ const ROOT = join(import.meta.dir, "../../../..")
 
 const EVALS = "agent-factory-evals"
 const TS = "atelier-ts"
+/** Inside TS, and tested by the same job, so it has none in JOBS. */
+const SERVER = "atelier-server"
+const THREATS = "docs/architecture/server-threat-model.md"
 
 /** The component each CI job of scripts/ci-jobs.sh tests, in the column order of scripts/ci-jobs.test.sh. */
 const JOBS: readonly (readonly [string, string])[] = [
@@ -35,7 +38,7 @@ const JOBS: readonly (readonly [string, string])[] = [
 const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["markdown-at-root", []],
   ["markdown-in-docs", []],
-  ["server-document", [TS]],
+  ["server-document", [TS, SERVER]],
   ["agent-instructions", [TS]],
   ["item-markdown", []],
   ["item-artifacts", []],
@@ -49,16 +52,16 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["github-workflow", []],
   ["script", []],
   ["markdown-and-code", [EVALS, TS]],
-  ["server-api-types", [EVALS, TS]],
-  ["ts-server-api-index", [EVALS, TS]],
-  ["ts-service", [EVALS, TS]],
+  ["server-api-types", [EVALS, TS, SERVER]],
+  ["ts-server-api-index", [EVALS, TS, SERVER]],
+  ["ts-service", [EVALS, TS, SERVER]],
   ["ci-jobs-script", []],
   ["ci-jobs-test", [TS]],
   ["other-workflow", []],
   ["ts-package-manifest", [EVALS, TS]],
   ["ts-manifest", [EVALS, TS]],
   ["ts-bun-version", [EVALS, TS]],
-  ["ts-server", [EVALS, TS]],
+  ["ts-server", [EVALS, TS, SERVER]],
   ["ts-core", [EVALS, TS]],
   ["ts-lockfile", [EVALS, TS]],
   ["ts-cli", [EVALS, TS]],
@@ -140,9 +143,10 @@ async function affected(f: Fixture, name: string, paths: string[]) {
   return { touched, runs: lines.filter((l) => l.startsWith("Runs: ")), total: lines.at(-1) }
 }
 
-test("this repository declares its two subsystems", () => {
+test("this repository declares its three subsystems", () => {
   expect(components.map((c) => [c.name, c.dir])).toEqual([
     [TS, "ts"],
+    [SERVER, "ts/packages/server"],
     [EVALS, "evals/agent-factory"],
   ])
 })
@@ -158,6 +162,7 @@ test("every ci-jobs case touches what its components say, and CI runs the jobs t
     if ([...touched].sort().join() !== [...want].sort().join()) wrong.push(`${c.name}: touched ${JSON.stringify(touched)}, not ${JSON.stringify(want)}`)
     // No component here has a merge check, so none runs.
     if (runs.length || total !== "Merge checks: 0 run, 0 skipped, of 0 configured") wrong.push(`${c.name}: ${JSON.stringify(runs)}, ${total}`)
+    if (touched.includes(SERVER) && !c.jobs.has("ts")) wrong.push(`${c.name}: touches ${SERVER}, and CI runs no ts job`)
     for (const [job, component] of JOBS) {
       const ours = touched.includes(component)
       const ci = c.jobs.has(job)
@@ -213,7 +218,7 @@ function listed(text: string): string[] {
 test("the brief gives each touched subsystem's own guidance and documents", async () => {
   const f = dogfood()
   const text = await brief(f, ["ts/packages/server/src/api/MissionPage.ts", "ts/packages/core/src/view.ts"])
-  const names = [EVALS, TS]
+  const names = [EVALS, TS, SERVER]
   expect([...listed(text)].sort()).toEqual([...names].sort())
   const base = f.git("rev-parse", "master").slice(0, 12)
   for (const c of components) {
@@ -226,6 +231,18 @@ test("the brief gives each touched subsystem's own guidance and documents", asyn
       expect(f.git("cat-file", "-t", `${base}:${doc}`)).toBe("blob")
     }
   }
+})
+
+test("the brief of a change to the server names its threat model, and one to the command does not", async () => {
+  const shown = (f: Fixture) => `\n    git show ${f.git("rev-parse", "master").slice(0, 12)}:${THREATS}\n`
+  for (const path of ["ts/packages/server/src/server.ts", "ts/service/install.sh"]) {
+    const f = dogfood()
+    expect(await brief(f, [path])).toContain(shown(f))
+  }
+  const f = dogfood()
+  const text = await brief(f, ["ts/packages/cli/src/main.ts", "ts/packages/core/src/view.ts"])
+  expect(listed(text).sort()).toEqual([EVALS, TS])
+  expect(text).not.toContain(THREATS)
 })
 
 test("the brief calls the evals experimental", async () => {

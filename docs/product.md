@@ -1419,9 +1419,11 @@ between merges.
 
 ### This repository
 
-Atelier declares two components in its `atelier.ts`, `atelier-ts` in `ts/`
-and `agent-factory-evals` in `evals/agent-factory/`. Neither has checks of
-its own, so they add review standards and no merge check.
+Atelier declares three components in its `atelier.ts`: `atelier-ts` in `ts/`,
+`atelier-server` inside it in `ts/packages/server/`, and
+`agent-factory-evals` in `evals/agent-factory/`. Each has a design document,
+and the server a [threat model](architecture/server-threat-model.md). None has
+checks of its own, so they add review standards and no merge check.
 `ts/packages/cli/test/dogfood.test.ts` compares them with every case of
 `scripts/ci-jobs.test.sh`.
 

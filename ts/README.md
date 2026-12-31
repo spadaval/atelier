@@ -3,9 +3,9 @@
 The replacement for the Rust tracker (mission atelier-lbf7) is built here as
 two executables with the names the hooks, the service and the clients
 call, `atelier` and `atelier-server` (atelier-43ls; the second was
-`atelier-desk` until 0.13.0). Hosts keep the installed
-Rust tool until the cutover; install this one into a directory of your own
-choosing (see [Build, install and release](#build-install-and-release)). It reads Atelier's v3 records from Git and
+`atelier-desk` until 0.13.0). The first host has run it since 2026-12-24, and
+the work host keeps the Rust tool until its cutover (atelier-7w9s). Install it
+into a directory of your own choosing (see [Build, install and release](#build-install-and-release)). It reads Atelier's v3 records from Git and
 tells a thread what it holds and what to do next, from one typed model that
 every client reads (atelier-9i5w). Its lifecycle operations plan, lead, claim, submit, review, give verdicts, answer findings and close
 (atelier-8ich), set fields and drop work (atelier-gz5j), record a lead's
@@ -1934,9 +1934,12 @@ file, and a commit is 40 hexadecimal digits. Only values that pass reach a
 command line: Git is given refs after `--end-of-options`, and `gh` runs
 from an argument list with no shell, no prompt and a time limit.
 
-A response is kept while the repository's `HEAD` and the tips of its local
-and remote-tracking branches are unchanged, with the session that read it;
-a commit or a fetch between two requests builds it again, with no restart.
+A response is kept while the repository's `HEAD`, the tips of its local and
+remote-tracking branches and the clone's `atelier.*` settings are unchanged,
+with the session that read it; a commit, a fetch or a change of trust between
+two requests builds it again, with no restart. [The threat
+model](../docs/architecture/server-threat-model.md) says what the server
+defends and what it does not.
 
 The response types are this service's (`ts/packages/server/src/api/`, atelier-dmqp),
 re-exported by `src/api.ts`, and `test/contract.test.ts` fails when a

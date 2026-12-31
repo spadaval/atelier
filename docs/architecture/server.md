@@ -26,11 +26,31 @@ It has no sign-in: any process on the host that asks by a name in `hosts`
 reads every repository it serves. So it listens on loopback only. A
 T3 Code frontend on another machine reaches it through T3 Code's own tunnel,
 which signs people in and arrives here from loopback. It changes no record.
-Only the follow-up card routes ask for more, [a token](#the-token-file).
+Only the follow-up card routes ask for more, [a token](#the-token-file). [The
+threat model](server-threat-model.md) says what that protects, what stands in
+the way and what is not defended.
 
 It sends no snapshot off the host itself. With a `[snapshots]` table it starts
 a command that does, when a repository's refs have changed ([Sending
 snapshots](#sending-snapshots)). Without one it starts none.
+
+## Decisions
+
+What a later change must not undo unknowingly. The [design
+record](../design.md#decisions) holds each in full, and the [threat
+model](server-threat-model.md#decisions) has those about who may reach what.
+
+- **It reads records through `@atelier/core` and never interprets one
+  itself,** so its answers and the command's cannot disagree.
+- **Nothing in the tracker depends on it.** A check that asked a server could
+  disagree with the records, which are the truth.
+- **It stores only what Git never held,** the cards, outside the cache. A
+  database that does not open costs the cards alone, since the frontend reads
+  missions from this server all day.
+- **It backs its database up itself,** so there is no timer to install or
+  forget.
+- **It starts the snapshot's sender on its fetch timer.** Work in review is on
+  branches, so sending from a merge would report it late or never.
 
 ## Running it
 
@@ -108,7 +128,8 @@ command and reads its exit status. The command reads the receiver's address
 and credential from [a file of its
 own](../../ts/README.md#sending-it), which the server never opens. Give the
 program's path from `~/` or the root, since a systemd user unit's `PATH` may
-not hold `atelier`. The clone must have run `atelier trust`, as for every read.
+not hold `atelier`. The clone must have run `atelier trust`, as for every read
+but [the local program reads](server-api.md#local-program-reads).
 
 - **When.** After each fetch, every `fetch_seconds` (300 seconds when that is
   `0`), and so once at start. The server compares the repository's refs

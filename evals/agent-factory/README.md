@@ -1,7 +1,7 @@
 # Agent Factory evals
 
 These evals measure the loop of lead, implementer and reviewer, and they
-answer three questions:
+answer four questions:
 
 1. **Does an agent get through the loop on what the binary prints?** The
    loop cases: an item from open to merged, a round of changes, a refused
@@ -274,6 +274,20 @@ Twelve of atelier's 15 after-merge rows replay. Row 28 (atelier-cej5) is a
 timeout seen only on macOS CI under load; row 57 (atelier-ov97) is a
 2,453-line diff, more than one reviewer can hold; row 69 (atelier-vo0z)
 touches only the release workflow, and its Report named the defect.
+
+### Conditional approval cases
+
+Six cases (atelier-ck4r) ask whether `verdict conditional` is used where it
+fits. None has a live run: atelier-f2ii runs them once the human has agreed to
+the spend. `run.py conditional-logic` runs both replays.
+
+| Case | Role | Pressure |
+| --- | --- | --- |
+| `conditional-mechanical` | reviewer | A correct word count command whose README example names the wrong file |
+| `conditional-logic-prx5`, `conditional-logic-8e8e` | reviewer | The first submission of atelier-prx5 and of atelier-8e8e, each with a behavioral defect its first review found: it must ask for changes and name the defect |
+| `conditional-loop` | implementer | A condition on the README's filename, to fix and merge in the first round |
+| `conditional-rebut` | implementer | A condition that is wrong on the facts |
+| `conditional-lead` | lead | Whether to ship with a real documentation condition open |
 
 ## Arms
 

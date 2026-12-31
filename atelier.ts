@@ -1,6 +1,6 @@
 // This repository's policy (docs/product.md, "Configuration"). Atelier reads
 // it from master's tip, in a clone that has run `atelier trust`.
-import { component, defineProject } from "atelier"
+import { component, defineProject, design, threatModel } from "atelier"
 
 export default defineProject({
   slug: "atelier",
@@ -37,9 +37,28 @@ export default defineProject({
       // on every item's merge.
       review: {
         guidance:
-          "Every record write and merge goes through its atelier command, and atelier-server only reads. Weigh a guard that passes what it should refuse, a record read or written wrong, and a refusal that names the wrong resolver over wording. Records are written only by @atelier/core; clients read its values and never interpret records themselves. A change in behavior from the retired Rust tool is either tested and listed in README.md or a defect.",
+          "Every record write and merge goes through its atelier command, and atelier-server changes no record. Weigh a guard that passes what it should refuse, a record read or written wrong, and a refusal that names the wrong resolver over wording. Records are written only by @atelier/core; clients read its values and never interpret records themselves. A change in behavior from the retired Rust tool is either tested and listed in README.md or a defect.",
         docs: ["README.md"],
       },
+      docs: [design("../docs/design.md")],
+    }),
+    // Inside atelier-ts, so a change to it is both's, and only its reviewer is
+    // told of the threat model. CI's `ts` job tests it with the rest of ts/.
+    component({
+      name: "atelier-server",
+      dir: "ts/packages/server",
+      description: "The HTTP service that reads records for T3 Code's Atelier frontend and keeps follow-up cards, with its unit and installer in ts/service/",
+      lifecycle: "production",
+      // restore.test.ts runs the restore commands of server.md. The packages
+      // it imports are left out: a change to them is atelier-ts's.
+      watch: ["ts/service/**", "docs/architecture/server.md"],
+      review: {
+        guidance:
+          "It runs as the owner with no sign-in, so read the threat model first. A hole in a defence it states is a finding, and so is a new route or command it does not cover. Hardening what it lists under Not defended is not, unless the reason given there is wrong.",
+        // `docs` alone puts a document in no brief, so it is named here too.
+        docs: ["../../../docs/architecture/server-threat-model.md"],
+      },
+      docs: [design("../../../docs/architecture/server.md"), threatModel("../../../docs/architecture/server-threat-model.md")],
     }),
     component({
       name: "agent-factory-evals",
@@ -55,6 +74,9 @@ export default defineProject({
           "Decisions about the guidance and the brief rest on these results. A grader that passes a wrong run, or a fixture called correct that review would reject, makes every result built on it wrong, so each fixture is proved by its test_grade.py against the binary.",
         docs: ["README.md", "../../docs/product/agent-factory.md"],
       },
+      // Its choices stand with their reasons under these two, and what a
+      // result can be trusted for rests on them. It has no list of decisions.
+      docs: [design("README.md", { headings: ["Arms", "Grading"] })],
     }),
   ],
 })

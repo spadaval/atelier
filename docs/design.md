@@ -12,13 +12,14 @@ before any code changed, so that each of the mission's items is built
 against reviewed text. Until an item has merged, the parts of this page it
 covers describe what it will build, not what the binary does.
 
-A second exception stands until the hosts install the Bun build
-(atelier-en75). The tool in this tree is now the Bun build in `ts/`
-(mission atelier-lbf7), and the Rust workspace this record describes was
-removed (see [Workspace and crates](#workspace-and-crates)). Outside that
-section, the commands, merge and log described here are those of the Rust
-0.10.0 tool the hosts run, so some name forms the Bun build refuses, such
-as `merge --trivial` and `log --component`. [`rust-differences.md`](rust-differences.md)
+A second exception stands until this record is rewritten for the Bun build.
+The tool in this tree is that build, in `ts/` (mission atelier-lbf7). The
+first host has run it since 2026-12-24, and only the work host still runs
+Rust 0.10.0 (atelier-7w9s). The Rust workspace was removed (see [Workspace
+and crates](#workspace-and-crates)), but where a section names no file under
+`ts/`, the commands, merge and log it describes are still those of Rust
+0.10.0, so some name forms the Bun build refuses, such as `merge --trivial`
+and `log --component`. [`rust-differences.md`](rust-differences.md)
 lists every difference and is right where the two disagree;
 `ts/README.md` is the Bun build's reference.
 
@@ -1614,8 +1615,9 @@ with a reason.
 from Git history, by finding the commits where a record changed in one of
 the ways below. Each is one line, and each carries the commit it was found
 in. `atelier-core` returns the same history as data (`history`, in
-`crates/atelier-core/src/log.rs`), which is how the server reads it, and the
-command only formats it (`crates/atelier-cli/src/history.rs`).
+`crates/atelier-core/src/log.rs`), and the command only formats it
+(`crates/atelier-cli/src/history.rs`). `atelier-server` does not use it: its
+history is read from commit subjects (`ts/packages/server/src/history.ts`).
 
 `atelier log` prints the 30 newest actions, newest first, so a reader
 with a cut view sees the last hour and not the first day. It ends by saying
@@ -2391,7 +2393,8 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | An `ATELIER_SKIP` reason names a check by one left-to-right read: at the start or after a space, quote or backtick, the longest identity followed by a colon and a space or the end. `true:flaky`, which 0.10.0 read as naming `true`, names nothing (2026-12-08, the lead's ruling, atelier-wtdg) | Judging each identity against the reason on its own could not be made unambiguous once identities nest, as `desk` and `desk:tests` do: two review rounds found a reason that excused two checks, and an identity that could not be named at all |
 | The replacement is built as `atelier` and `atelier-desk`, and `v*` tags release it, for Linux and macOS, from `ts/scripts/build.ts` in place of cargo-dist's Rust archives (2026-12-12, atelier-43ls) | The hooks, the Desk's service and the clients already call those names. One build file serves `bun run build`, the install command and the release, so what is tested is what ships. The install command takes no default prefix, so building and installing never touches a host's Rust tool, which stays until a human installs the new one (atelier-en75). Where the Rust tool's commands differ, the new one accepts the old form when it means the same and otherwise refuses it naming the replacement, so an agent following the 0.10.0 skill is never silently misled |
 | The Rust workspace, its CI job and its build of a baseline for parity tests are removed once the replacement does what it did; the replacement's parity test reads the Rust tool's recorded answers, and the comparisons that need a live Rust tool run only by hand (2026-12-12, atelier-zsqd) | One implementation, as the mission decided. Git history keeps the workspace at 694df136d, and `ts/parity/README.md` records what each comparison showed, so the evidence stays readable without a Rust build. Rollback is by reverting the merge |
-| The Desk's server is `atelier-server`, in its executable, unit and directories, and `atelier-desk` is only the name a host rolls back to (2026-12-26, the human's decision, mission atelier-5t88: atelier-uhu3) | The web app in `desk/` is being retired and its server stays, as the backend T3 Code's frontend reads. The port, the configuration keys, the routes and the `x-atelier-desk` header keep their names, because clients and copied configurations depend on them. The two units conflict instead of one replacing the other, and the installer leaves everything of the old one in place, so going back is two commands and needs no build |
+| The Desk's server is `atelier-server`, in its executable, unit and directories, and `atelier-desk` is only the name a host rolls back to (2026-12-26, the human's decision, mission atelier-5t88: atelier-uhu3) | The web app in `desk/` is being retired and its server stays, as the backend T3 Code's frontend reads. The port, the configuration keys, the routes and the `x-atelier-desk` header keep their names, because clients and copied configurations depend on them. The two units conflict instead of one replacing the other, and the installer leaves everything of the old one in place, so going back is two commands and needs no build. The header went on 2026-12-30 with the routes that asked for it (atelier-ey7h) |
+| `atelier-server` is a component of its own, inside `atelier-ts`, and its threat model is in its `review.docs` as well as its `docs` (2026-12-31, mission atelier-a7yt, atelier-21lk) | A reviewer of the server is told of the threat model, and one of the command is not. The brief lists `review.docs` alone, so a document only in `docs` is checked and reported on and shown to no reviewer. A change to core that the server relies on, such as who trusts a clone, does not name the threat model: watching those files would name it on much of the command's work |
 | `atelier-server` keeps follow-up cards in one SQLite database under its data directory, through `bun:sqlite`, and nothing else of its own that must last (2026-12-26, the human's decision, mission atelier-5t88: atelier-t3ky) | T3 Code's frontend read missions from this server and cards from another one. The cache directory may be cleared, so `data` inside it is refused. Timestamps are stored as the text they arrived as, because the cards moving in are checked against their export character for character, and `Date` would drop their microseconds and offset; so cards are ordered in code, not in SQL. A database that does not open costs only the cards, since the frontend reads missions from this server all day. Backups are taken in-process, so there is no timer to install or forget, and a restore is a copy by hand that a test runs as the document gives it |
 | `atelier-server` starts a command that sends a repository's snapshot when its refs differ from those last sent, and sends nothing itself (2026-12-31, the planners' decision, mission atelier-94jg: atelier-u50w) | Work in review and proposed plans are on branches, so sending from `atelier merge` would report them late or never, and four of the six repositories it was built for have no CI. The server already fetches them on a timer. The receiver's credential opens more than one route, so it stays in the sender, `atelier snapshot --send`, whose file is outside every repository. Comparing with the last successful send covers a failed send, a change during a send and a restart, with no timer or stored state of its own |
 | The follow-up card routes answer only on a loopback listener and only to a bearer token from a `0600` file, which the server makes and never replaces; an unusable file or database costs only those routes (2026-12-26, the human's decision for loopback and the token, mission atelier-5t88: atelier-tho0) | They are the first routes a web page's tunnel can write through, and the tunnel arrives as an ordinary loopback connection, so loopback alone proves nothing about the caller. On another listener they are an unknown route, so nothing there says they exist. Paths, bodies and error codes are Life on Rails's, which T3 Code's frontend was written against, so it changes only a port and a token file |

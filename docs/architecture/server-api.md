@@ -69,11 +69,12 @@ else the one on the record's own unmerged branch, else the base's, else that
 of the first branch that adds it. A mission that the forge's base holds
 dropped is read as dropped.
 
-A response is kept while the checkout's `HEAD` and the tips of its local and
-remote-tracking branches are unchanged. A commit or a fetch builds it again,
-with no restart. T3 Code's threads, pull requests and the time of the last
-fetch are not kept with it: each request joins them, so none is older than the
-last poll or fetch, and no request waits on either.
+A response is kept while the checkout's `HEAD`, the tips of its local and
+remote-tracking branches and the clone's `atelier.*` settings are unchanged. A
+commit, a fetch or a change of trust builds it again, with no restart. T3
+Code's threads, pull requests and the time of the last fetch are not kept with
+it: each request joins them, so none is older than the last poll or fetch, and
+no request waits on either.
 
 A record that does not read is named, since a list without it would be short
 with no word of why:
