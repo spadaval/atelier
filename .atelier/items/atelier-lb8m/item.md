@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lb8m
 title: "On the first host: install the final build, clear its configuration of what was removed, and remove the old atelier-desk install"
-status: open
+status: done
 mission: atelier-w6hj
 labels: []
 priority: high
@@ -83,3 +83,7 @@ The first host's `atelier-server` install and the old `atelier-desk`
 install. Not in: T3 Code, which is never restarted; the frontend's
 checkouts and services; Life on Rails; any other host; anything else on the
 host that this record does not name.
+
+## Report
+
+The first host runs the final build, e36794a426d4, as atelier-server.service on 127.0.0.1:3780 and no other address. Before the install: a card backup and an export of 5 cards; the old configuration directory, both JSON files, each changed configuration file and the old unit copied to the dated 0700 evidence directory, checksums equal; the installed build (bfa7ec09888b) and the final build side by side on two spare loopback ports gave the same status and JSON for all 18 frontend GETs. After it: the 18 GETs answer 200 whole from the live server in the tunnel's framing, a card route answers 401 without the token and atelier card list works with it, the export is byte for byte the one saved before, and the seven removed routes answer 404. The old state directory held five clones and no other repository. Each had one commit on a branch that its remote holds on none, and 65 to 2,524 commits no ref reaches; all five were saved as self-contained bundles that git bundle verify accepts, and a scratch clone of each showed every listed commit. Only then were the old unit, the atelier-desk executable, its three directories, the installed web app and the two JSON files removed: 32,878 files, listed with size and checksum in the evidence directory. The mission's Result has each command.
