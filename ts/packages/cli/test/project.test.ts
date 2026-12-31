@@ -4,7 +4,7 @@
 // base's in core/test/base.test.ts.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Git, LOAD_SECONDS, projectAtBase } from "@atelier/core"
@@ -35,9 +35,9 @@ function fixture(text: string, trusted = true) {
   return f
 }
 
-function cli(dir: string, args: readonly string[], env: Record<string, string> = {}) {
+function cli(dir: string, args: readonly string[], env: Record<string, string> = {}, thread = "impl") {
   const { ATELIER_TRUST_EXTENSIONS: _trust, ATELIER_SKIP: _skip, ...rest } = process.env
-  const p = Bun.spawnSync([process.execPath, CLI, ...args, "--thread", "impl"], { cwd: dir, stdout: "pipe", stderr: "pipe", env: { ...rest, ...env } })
+  const p = Bun.spawnSync([process.execPath, CLI, ...args, "--thread", thread], { cwd: dir, stdout: "pipe", stderr: "pipe", env: { ...rest, ...env } })
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() }
 }
 const HOOK = ["check", "--hook", "pre-commit"]
@@ -53,7 +53,6 @@ test("this repository's atelier.ts says what its .atelier/config.toml says", asy
   expect(schema_version).toBe(3)
   expect(project.config).toEqual({ slug, baseBranch: base_branch, branchPrefix: "", forgeRemote: forge.remote, forgeProvider: forge.provider, ciWorkflow: forge.ci_workflow })
   expect(project.checks).toEqual(merge_check)
-  expect(project.components).toBe(false)
 })
 
 describe("a clone that has not run `atelier trust`", () => {
@@ -96,7 +95,8 @@ test("only the chosen base's atelier.ts runs in trust, status and check, though 
     f.git("symbolic-ref", `refs/remotes/${remote}/HEAD`, `refs/remotes/${remote}/${branch}`)
   }
   f.git("checkout", "-q", "-b", "t-a1", "master")
-  f.write("atelier.ts", logging("HEAD", {}, 'throw new Error("HEAD ran")')).commit("Edit the project")
+  // The checkout's file is the base's, so `check` runs neither twice.
+  f.write("notes.txt", "mine\n").commit("Work on the branch")
   expect(cli(f.dir, ["trust"]).code).toBe(0)
   expect(ran()).toEqual([])
   // Once for each command, however many of its steps read the project.
@@ -104,6 +104,122 @@ test("only the chosen base's atelier.ts runs in trust, status and check, though 
     expect(cli(f.dir, [command])).toMatchObject({ code: 0, err: "" })
     expect(ran()).toEqual(Array(i + 1).fill("base"))
   }
+  // Once it differs, `status` still runs the base's alone, and `check`, which reads the checkout's, says which file is broken.
+  f.write("atelier.ts", logging("HEAD", {}, 'throw new Error("HEAD ran")')).commit("Edit the project")
+  rmSync(log)
+  expect(cli(f.dir, ["status"]).code).toBe(0)
+  expect(ran()).toEqual(["base"])
+  const checked = cli(f.dir, ["check"])
+  expect(checked.code).toBe(1)
+  expect(checked.out).toContain("The atelier.ts of the checkout is not valid:\n  atelier.ts: it does not load: HEAD ran")
+  expect(ran()).toEqual(["base", "base", "HEAD"])
+})
+
+describe("a branch's own atelier.ts runs only where it, or a file it imports, differs from the base's", () => {
+  // The two files log apart, and the component is the imported one's.
+  const PART = { name: "web", dir: "web", checks: [{ name: "tests", run: "true" }] }
+  const part = (name: string, more = "") => `import { appendFileSync } from "node:fs"\nappendFileSync(${JSON.stringify(log)}, ${JSON.stringify(name + "\n")})\n${more}\nexport default ${JSON.stringify(PART)}\n`
+  const importing = `import web from "./web/component"\n${logging("base").replace('"base": "master"', '"base": "master", "components": [web]')}`
+
+  /** A clone with t-a approved on its branch, which holds `files`, and t-b on another in review; HEAD is on t-a. */
+  function delivered(files: Record<string, string>) {
+    const f = fixture(importing)
+    f.write("web/component.ts", part("part")).mission("t-m", { lead: "lead" }).item("t-a", { mission: "t-m" }).commit("Set up")
+    const as = (thread: string, ...args: string[]) => {
+      const r = cli(f.dir, args, {}, thread)
+      expect({ args, code: r.code, said: r.code ? r.out + r.err : "" }).toEqual({ args, code: 0, said: "" })
+      return r.out
+    }
+    as("impl", "start", "t-a")
+    f.git("switch", "-q", "t-a")
+    for (const [p, t] of Object.entries(files)) f.write(p, t)
+    const record = join(f.dir, ".atelier/items/t-a/item.md")
+    writeFileSync(record, `${readFileSync(record, "utf8").replace("- [ ]", "- [x]")}\n## Report\n\nIt works.\n`)
+    f.git("add", "-A")
+    rmSync(log, { force: true })
+    return { f, as }
+  }
+
+  test("status, affected, review and the hook on a branch whose files are the base's load only the base's", () => {
+    const { f, as } = delivered({ "web/page": "changed\n" })
+    const only = () => {
+      expect(ran()).toEqual(["part", "base"])
+      rmSync(log)
+    }
+    expect(cli(f.dir, HOOK)).toEqual({ code: 0, out: "", err: "" })
+    only()
+    f.commit("Build t-a")
+    as("impl", "submit", "t-a")
+    rmSync(log)
+    expect(as("impl", "affected")).toContain("Runs: web:tests")
+    only()
+    expect(as("reviewer", "review", "t-a")).toContain("- web, in web/.")
+    only()
+    const review = f.git("ls-files", "--full-name", ".atelier/items/t-a/reviews/")
+    writeFileSync(join(f.dir, review), readFileSync(join(f.dir, review), "utf8").replace(/\n---\n[\s\S]*$/, "\n---\n\n## Summary\n\nI read the change and ran its tests.\n"))
+    as("reviewer", "verdict", "approve")
+    rmSync(log)
+    expect(as("impl", "status")).toContain("  web:tests")
+    only()
+  }, 30_000)
+
+  test("a branch that edits the imported file has its own run too, and one that throws is refused by name", () => {
+    const { f, as } = delivered({ "web/component.ts": part("branch") })
+    expect(cli(f.dir, HOOK).code).toBe(0)
+    expect(ran()).toEqual(["part", "base", "branch", "base"])
+    f.commit("Build t-a")
+    rmSync(log)
+    as("impl", "affected")
+    expect(ran()).toEqual(["part", "base", "branch", "base"])
+    f.write("web/component.ts", part("branch", 'throw new Error("broken part")')).git("add", "-A")
+    const hook = cli(f.dir, HOOK, { ATELIER_SKIP: "on purpose" })
+    expect(hook.code).toBe(1)
+    expect(hook.out).toContain("The atelier.ts of the index is not valid:\n  atelier.ts: it does not load: broken part")
+    f.commit("Break it")
+    const affected = cli(f.dir, ["affected"])
+    expect(affected.code).toBe(1)
+    expect(affected.out).toContain("merged into master, t-a leaves components or merge checks that are not valid:\n  atelier.ts: it does not load: broken part")
+  }, 30_000)
+})
+
+describe("the commit that brings the first atelier.ts", () => {
+  /** A repository with no project on its base, whose index adds `text`. */
+  function bringing(text: string, trusted: boolean, named = true) {
+    const f = fixture(projectText(), trusted)
+    f.git("checkout", "-q", "--orphan", "bare")
+    f.git("rm", "-rqf", ".")
+    f.write("README.md", "hello\n").commit("Before Atelier")
+    f.git("branch", "-f", "master", "bare")
+    if (named) f.git("switch", "-q", "-c", "convert", "master")
+    else f.git("config", "--unset", "atelier.base")
+    f.write("atelier.ts", text).git("add", "-A")
+    return f
+  }
+
+  for (const named of [true, false])
+    test(`passes the hook with its base ${named ? "named" : "not named"} by Git, checked where the clone is trusted and said not to be where it is not`, () => {
+      expect(cli(bringing(logging("first"), true, named).dir, HOOK)).toEqual({ code: 0, out: "", err: "" })
+      expect(ran()).toEqual(["first"])
+      const broken = cli(bringing('throw new Error("first and broken")\n', true, named).dir, HOOK)
+      expect(broken.code).toBe(1)
+      expect(broken.out).toContain("it does not load: first and broken")
+      rmSync(log)
+      const untrusted = cli(bringing(logging("first"), false, named).dir, HOOK)
+      expect(untrusted).toMatchObject({ code: 0, err: "" })
+      expect(untrusted.out).toContain("so the one in this commit was not run")
+      expect(ran()).toEqual([])
+    })
+
+  test("passes again for the branch's next commit, and is still refused where the index holds none", () => {
+    const f = bringing(logging("first"), true)
+    f.commit("Convert")
+    f.write("more.txt", "x\n").git("add", "-A")
+    expect(cli(f.dir, HOOK).code).toBe(0)
+    f.git("rm", "-qf", "atelier.ts")
+    const none = cli(f.dir, HOOK)
+    expect(none.code).toBe(1)
+    expect(none.out).toContain("this is not an Atelier repository there")
+  })
 })
 
 describe("a base's atelier.ts that does not load", () => {

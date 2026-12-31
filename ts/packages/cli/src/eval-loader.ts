@@ -8,7 +8,7 @@ import { Effect } from "effect"
 import { readFileSync, realpathSync } from "node:fs"
 import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
-import { ConfigError, type Env, type Git, GitError, PROJECT_FILE, Untrusted, mayRun, readModules, repositoryPaths, resolveBase, writeModules } from "@atelier/core"
+import { ConfigError, type Env, type Git, GitError, PROJECT_FILE, Untrusted, mayRun, readModules, repositoryPaths, resolveBase, treeFiles, writeModules } from "@atelier/core"
 import { isWorkflowValue, validateProjectDefinition, type WorkflowsMap } from "@atelier/workflows"
 import { registerSdk } from "@atelier/workflows/sdk"
 
@@ -249,7 +249,7 @@ export function loadTrustedProject(git: Git, env: Env): Effect.Effect<LoadProjec
       return may.failure instanceof ConfigError ? missing : yield* Effect.fail(may.failure)
     }
 
-    const read = yield* Effect.result(readModules(git, base.tip))
+    const read = yield* Effect.result(readModules(treeFiles(git, base.tip)))
     if (read._tag === "Failure") {
       if (read.failure instanceof GitError) return yield* Effect.fail(read.failure)
       return { ok: false, failure: { kind: "load_error", ...at, message: read.failure.message } }

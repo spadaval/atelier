@@ -43,6 +43,19 @@ or of the remote the clone's setting `atelier.forge` names, before
 none under `.atelier/`. [docs/product.md](docs/product.md#configuration) has the
 file's shape and rules.
 
+**Components are declared in `atelier.ts`, and `atelier-component.toml` files
+are no longer read** (atelier-sff0). Move each file's contents into a
+`component({ name, dir, ... })` in `components`, there or in a file it
+imports; `components: true` is refused. To learn what a branch adds, moves or
+removes, `status`, `affected`, `review`, `check`, the pre-commit hook and
+`merge` now run the branch's own `atelier.ts` where it differs from the
+base's, with your rights and unconfined, so `atelier trust` covers a clone's
+branches too. A commit or merge that would leave an `atelier.ts` that does not
+load is refused, and `ATELIER_SKIP` does not pass it. In JSON, `check` gives
+`project` in place of `descriptors`, and `status`' forecasts give `scoped` in
+place of `policy`. [docs/product.md](docs/product.md#components) has the
+rules.
+
 **The server no longer changes a record or starts a T3 Code thread**
 (atelier-ey7h). `POST /api/action` and `POST /api/sessions`, which only the
 web app sent, are gone: to stop a mission or

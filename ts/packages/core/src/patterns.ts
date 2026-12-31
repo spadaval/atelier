@@ -22,7 +22,6 @@ export const PATTERNS_VERSION = 1
 /** Record paths, left out of the changed paths: every item changes its own. */
 export const RECORD_PATHS = [".atelier/items/", ".atelier/missions/"] as const
 
-const DESCRIPTOR = "atelier-component.toml"
 /** The row for changed paths under no component's directory. */
 export const NO_COMPONENT = "(no component)"
 
@@ -41,7 +40,7 @@ export interface Delivery {
   readonly reviews: readonly string[]
   /** Paths the merge changed on the base, records left out. */
   readonly paths: readonly string[]
-  /** Components (by descriptor name, read at the base tip) those paths fall under. */
+  /** Components (by name, as the base tip declares them) those paths fall under. */
   readonly components: readonly string[]
 }
 
@@ -126,7 +125,7 @@ export interface PatternsOptions {
 }
 
 export const ATTRIBUTION_RULE =
-  "An item's changes are what the one merge of its own branch on the base's first-parent history brought in (that merge against its first parent), records left out. A done item with no such merge, with more than one, or whose merge also made another item done or changed an item record that does not read there, is unattributed and counts nowhere. An item record that does not read at the base tip is listed as unread and is in no count. Review rounds are those recorded at that merge. Components are the directories of the `atelier-component.toml` descriptors at the base tip."
+  "An item's changes are what the one merge of its own branch on the base's first-parent history brought in (that merge against its first parent), records left out. A done item with no such merge, with more than one, or whose merge also made another item done or changed an item record that does not read there, is unattributed and counts nowhere. An item record that does not read at the base tip is listed as unread and is in no count. Review rounds are those recorded at that merge. Components are those the base tip's `atelier.ts` declares, each its directory."
 
 interface Merge {
   readonly commit: string
@@ -150,27 +149,6 @@ function mergesByRecord(git: Git, view: RepositoryView): Effect.Effect<Map<strin
       }
       return by
     }),
-  )
-}
-
-/** Each component's directory and name, from the descriptors at `commit`. */
-function componentsAt(git: Git, commit: string): Effect.Effect<{ dir: string; name: string }[], GitError> {
-  return git.blobs(commit, [], (p) => p === DESCRIPTOR || p.endsWith("/" + DESCRIPTOR)).pipe(
-    Effect.map((blobs) =>
-      blobs
-        .map((b) => {
-          const dir = b.path.slice(0, b.path.length - DESCRIPTOR.length)
-          let name: unknown
-          try {
-            name = (Bun.TOML.parse(b.text) as { name?: unknown }).name
-          } catch {
-            name = undefined
-          }
-          return { dir, name: typeof name === "string" && name ? name : dir.replace(/\/$/, "") || "(root)" }
-        })
-        // The deepest directory owns a path.
-        .sort((a, b) => b.dir.length - a.dir.length),
-    ),
   )
 }
 
@@ -318,8 +296,8 @@ export function patterns(git: Git, view: RepositoryView, options: PatternsOption
     const limit = options.top ?? 10
     const done = view.items.filter((l) => l.base && statusOnBase(l.base.item.status) === "done").map((l) => l.base!.item)
     const merges = yield* mergesByRecord(git, view)
-    // One map of components for every merge: the descriptors at the base tip, which name today's owners of old paths too.
-    const components = yield* componentsAt(git, view.baseTip)
+    // One map of components for every merge: the base tip's, which name today's owners of old paths too. The deepest directory owns a path.
+    const components = view.project.components.map((c) => ({ dir: `${c.dir}/`, name: c.name })).sort((a, b) => b.dir.length - a.dir.length)
     const once = yield* Effect.forEach(
       done.filter((item) => merges.get(item.id)?.length === 1),
       (item) => deliver(git, item.id, item.title, merges.get(item.id)![0]!, components),

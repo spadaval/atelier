@@ -5,25 +5,40 @@
 // process never holds repository code. The limit confines nothing: the file
 // has the caller's privileges.
 import { Effect, Result, Schema as S } from "effect"
-import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { BASE_KEY, type Base, ConfigError, FORGE_KEY, resolveBase } from "./base.ts"
-import type { CheckSpec } from "./define.ts"
+import type { CheckSpec, ComponentSpec, DocumentSpec } from "./define.ts"
 import { ANSWER_FILE, type Answer, EVALUATE, KINDS, PROJECT_FILE } from "./evaluation.ts"
 import { Git, GitError } from "./git.ts"
-import { type Modules, readModules, repositoryPaths, writeModules } from "./project-files.ts"
+import { type Modules, digestOf, readModules, repositoryPaths, treeFiles, writeModules } from "./project-files.ts"
 import { type Config, SLUG } from "./records.ts"
 import { type Env, mayRun, noProject } from "./trust.ts"
 
-/** A repository's policy as `atelier.ts` declares it at `commit`. */
-export interface Project {
-  readonly commit: string
+/** A component as declared, with every list it left out empty. */
+export interface Component extends ComponentSpec {
+  readonly watch: readonly string[]
+  readonly setup: readonly string[]
+  readonly checks: readonly (CheckSpec & { readonly paths: readonly string[] })[]
+  readonly review?: { readonly guidance?: string; readonly docs: readonly string[] }
+  readonly docs: readonly DocumentSpec[]
+}
+
+/** What an `atelier.ts` declares. */
+export interface Declared {
   readonly config: Config
   readonly checks: readonly CheckSpec[]
-  readonly components: boolean
+  /** In the order written. Their fields have their types; whether they name what the tree holds is `catalogOf`'s in @atelier/delivery. */
+  readonly components: readonly Component[]
   /** `atelier.ts` and every file it imports: a change to any of them is a change to the policy. */
   readonly files: readonly string[]
+  /** What identifies those files and their text. */
+  readonly digest: string
+}
+
+/** A repository's policy as `atelier.ts` declares it at `commit`. */
+export interface Project extends Declared {
+  readonly commit: string
 }
 
 /** How long an `atelier.ts` may take to load, in seconds. */
@@ -32,16 +47,36 @@ export const LOAD_SECONDS = 10
 const FAILURE_KEPT = 5 * 60_000
 
 const text = S.String.check(S.isMinLength(1))
+const texts = S.optionalKey(S.Array(S.String))
+const Check = S.Struct({ name: S.optionalKey(S.String), run: S.String, cwd: S.optionalKey(S.String), paths: texts })
+const ComponentDefinition = S.Struct({
+  name: S.String,
+  dir: S.String,
+  description: S.optionalKey(S.String),
+  lifecycle: S.optionalKey(S.Literals(["experimental", "production", "deprecated"])),
+  userFacing: S.optionalKey(S.Struct({ run: S.String })),
+  watch: texts,
+  setup: texts,
+  checks: S.optionalKey(S.Array(Check)),
+  review: S.optionalKey(S.Struct({ guidance: S.optionalKey(S.String), docs: texts })),
+  docs: S.optionalKey(S.Array(S.Struct({ kind: S.Literals(["design", "threatModel"]), path: S.String }))),
+})
 const Definition = S.Struct({
   slug: S.String.check(S.isPattern(SLUG)),
   base: text,
   branchPrefix: S.optionalKey(S.String),
   forge: S.optionalKey(S.Struct({ provider: text, remote: text, ciWorkflow: S.optionalKey(text) })),
-  checks: S.optionalKey(S.Array(S.Struct({ name: S.optionalKey(S.String), run: S.String, cwd: S.optionalKey(S.String), paths: S.optionalKey(S.Array(S.String)) }))),
-  components: S.optionalKey(S.Boolean),
+  checks: S.optionalKey(S.Array(Check)),
+  components: S.optionalKey(S.Array(ComponentDefinition)),
 })
 
-type Loaded = Omit<Project, "commit" | "files">
+/** `spec` with every list it leaves out empty. */
+export function componentOf(spec: ComponentSpec): Component {
+  const { watch = [], setup = [], checks = [], review, docs = [], ...rest } = spec
+  return { ...rest, watch, setup, checks: checks.map((c) => ({ ...c, paths: c.paths ?? [] })), ...(review ? { review: { ...review, docs: review.docs ?? [] } } : {}), docs }
+}
+
+type Loaded = Omit<Declared, "files" | "digest">
 
 function decode(raw: unknown): Loaded {
   const r = S.decodeUnknownResult(Definition, { onExcessProperty: "error" })(raw)
@@ -57,7 +92,7 @@ function decode(raw: unknown): Loaded {
       ciWorkflow: p.forge?.ciWorkflow ?? null,
     },
     checks: p.checks ?? [],
-    components: p.components ?? false,
+    components: (p.components ?? []).map(componentOf),
   }
 }
 
@@ -93,8 +128,7 @@ async function evaluate(modules: Modules): Promise<Loaded> {
 /** What each set of modules gave, so a process runs the same files once, whichever commits hold them. */
 const evaluated = new Map<string, Promise<Loaded>>()
 
-function evaluateOnce(modules: Modules): Promise<Loaded> {
-  const key = createHash("sha256").update(JSON.stringify([...modules])).digest("hex")
+function evaluateOnce(modules: Modules, key: string): Promise<Loaded> {
   const kept = evaluated.get(key)
   if (kept) return kept
   const run = evaluate(modules)
@@ -102,6 +136,23 @@ function evaluateOnce(modules: Modules): Promise<Loaded> {
   // A failure may be the host's, such as a limit met under load.
   run.catch(() => setTimeout(() => evaluated.delete(key), FAILURE_KEPT).unref())
   return run
+}
+
+/** An `atelier.ts` that is there and gives no project. */
+export class DoesNotLoad extends ConfigError {
+  constructor(where: string, readonly why: string) {
+    super(`${PROJECT_FILE} ${where} does not load: ${why}`)
+  }
+}
+
+/** `effect`, whose failures but Git's say why the file `where` does not load. */
+export const orDoesNotLoad = <A>(effect: Effect.Effect<A, GitError | Error>, where: string): Effect.Effect<A, GitError | DoesNotLoad> =>
+  effect.pipe(Effect.mapError((e) => (e instanceof GitError ? e : new DoesNotLoad(where, e.message))))
+
+/** What `modules`, read from `where`, declare. It runs them unless this process has: the caller has asked `trust.ts` whether it may. */
+export function runModules(modules: Modules, where: string): Effect.Effect<Declared, GitError | DoesNotLoad> {
+  const digest = digestOf(modules)
+  return orDoesNotLoad(Effect.tryPromise({ try: () => evaluateOnce(modules, digest), catch: (e) => e as Error }), where).pipe(Effect.map((loaded) => ({ ...loaded, files: [...modules.keys()], digest })))
 }
 
 /**
@@ -113,11 +164,10 @@ function evaluateOnce(modules: Modules): Promise<Loaded> {
 export function loadProject(git: Git, commit: string, env: Env): Effect.Effect<Project, GitError | ConfigError> {
   return Effect.gen(function* () {
     yield* mayRun(git, commit, env)
-    const broken = (e: Error) => (e instanceof GitError ? e : new ConfigError(`${PROJECT_FILE} at ${commit.slice(0, 12)} does not load: ${e.message}`))
-    const modules = yield* readModules(git, commit).pipe(Effect.mapError(broken))
+    const files = treeFiles(git, commit)
+    const modules = yield* orDoesNotLoad(readModules(files), files.where)
     if (!modules) return yield* Effect.fail(noProject(commit))
-    const loaded = yield* Effect.tryPromise({ try: () => evaluateOnce(modules), catch: (e) => broken(e as Error) })
-    return { ...loaded, commit, files: [...modules.keys()] }
+    return { ...(yield* runModules(modules, files.where)), commit }
   })
 }
 

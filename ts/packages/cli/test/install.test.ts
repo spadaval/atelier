@@ -74,14 +74,15 @@ test("the installed atelier sets up, reads and checks a disposable repository, a
   sh(["git", "add", "note.txt"])
   const committed = sh(["git", "commit", "-q", "-m", "A note"])
   expect([committed.code, committed.err]).toEqual([0, ""])
-  // A descriptor that does not validate is refused by the pre-commit hook.
-  writeFileSync(join(f.dir, "atelier-component.toml"), "not = [valid\n")
-  sh(["git", "add", "atelier-component.toml"])
-  const broken = sh(["git", "commit", "-q", "-m", "A broken descriptor"])
+  // An atelier.ts that does not load is refused by the pre-commit hook.
+  const project = readFileSync(join(f.dir, "atelier.ts"), "utf8")
+  writeFileSync(join(f.dir, "atelier.ts"), 'throw new Error("broken for the installed hook")\n')
+  sh(["git", "add", "atelier.ts"])
+  const broken = sh(["git", "commit", "-q", "-m", "A broken project"])
   expect(broken.code).not.toBe(0)
-  expect(broken.out + broken.err).toContain("pre-commit hook")
-  sh(["git", "rm", "-q", "--cached", "atelier-component.toml"])
-  rmSync(join(f.dir, "atelier-component.toml"))
+  expect(broken.out + broken.err).toContain("it does not load: broken for the installed hook")
+  writeFileSync(join(f.dir, "atelier.ts"), project)
+  sh(["git", "add", "atelier.ts"])
   // A clone's own hook, kept by setup, runs after Atelier's rule.
   writeFileSync(join(hooks, "pre-commit.local"), "#!/bin/sh\necho kept-hook-ran >&2\nexit 1\n", { mode: 0o755 })
   const local = sh(["git", "commit", "-q", "--allow-empty", "-m", "Refused by the kept hook"])

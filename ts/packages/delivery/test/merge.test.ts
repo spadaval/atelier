@@ -153,8 +153,8 @@ describe("merging an item", () => {
     expect(r.reasons).toContain("refused:check failed")
     // Every check runs when the policy changes, the docs check included.
     expect(r.message).toContain("`docs`")
-    // The branch's own file never ran.
-    expect(existsSync(ran)).toBe(false)
+    // The branch's own file ran, to say what it declares, and its relaxed check judged nothing.
+    expect(existsSync(ran)).toBe(true)
     // An unreadable base policy refuses rather than running nothing.
     f.write("atelier.ts", projectText({ checks: [...CHECKS, { run: "true", retries: 3 } as { run: string }] })).commit("Break the checks")
     expect((await refusedLeaving(f, IMPL, "t-a")).message).toContain("retries")
@@ -494,10 +494,10 @@ describe("records branches", () => {
     commitOn(f, "backlog/code", { "x.ts": "x\n" })
     expect((await refusedLeaving(f, "human", "backlog/code", { skip: "it is tiny" })).reasons).toContain("refused:not a rule")
 
-    // What atelier.ts imports is code whatever its extension: only an import from .atelier/ would not be, and none loads.
+    // atelier.ts is code, and so is what it imports, whatever its extension: only an import from .atelier/ would not be, and none loads.
     f.write("policy/base.ts", 'export const base = "master"\n').write("policy/more.toml", 'slug = "t"\n')
     f.write("atelier.ts", 'import { base } from "./policy/base"\nimport more from "./policy/more.toml"\nexport default { slug: more.slug, base }\n').commit("Policy in three files")
-    for (const [name, files] of [["module", { "policy/base.ts": 'export const base = "master" // relaxed\n' }], ["data", { "policy/more.toml": 'slug = "t" # relaxed\n' }]] as const) {
+    for (const [name, files] of [["project", { "atelier.ts": 'export default { slug: "t", base: "master" }\n' }], ["module", { "policy/base.ts": 'export const base = "master" // relaxed\n' }], ["data", { "policy/more.toml": 'slug = "t" # relaxed\n' }]] as const) {
       f.git("branch", `backlog/${name}`)
       commitOn(f, `backlog/${name}`, files)
       expect((await refusedLeaving(f, LEAD, `backlog/${name}`)).reasons).toEqual(["refused:code"])

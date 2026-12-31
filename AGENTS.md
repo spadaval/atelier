@@ -131,7 +131,7 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 - T3 Code integration lives in the spadaval/t3code fork under apps/web/src/atelier/.
 - Agent Factory's constitution and authoring rules:
   `docs/product/agent-factory.md`; its evals: `evals/agent-factory`.
-- Components, `atelier-component.toml` and diff-scoped merge checks: the
+- Components, declared in `atelier.ts`, and diff-scoped merge checks: the
   Components sections of `docs/product.md` and `docs/design.md`.
 
 ## Command References
@@ -171,15 +171,13 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   (`ts/parity/README.md`).
 - The root merge checks in `.atelier/config.toml` run `bun` on the merged
   tree of every item's merge, so the host that merges needs Bun.
-- Each subsystem has an `atelier-component.toml`: what its tests
-  read beyond its directory (`watch`), its fast merge checks, and how a
-  reviewer should weigh a change to it. This repository has not set
-  `components = true` yet (`atelier-oz72`), so they add no merge check or
-  brief section here, though `atelier check`, pre-commit and `merge`
-  validate them. When you change what a subsystem's tests read, or
-  `scripts/ci-jobs.sh`, change its descriptor in the same item:
-  `ts/packages/cli/test/dogfood.test.ts` fails when the two
-  disagree in a way it does not list.
+- Each subsystem is a component in `atelier.ts`: what its tests read beyond
+  its directory (`watch`), and how a reviewer should weigh a change to it. When
+  you change what a subsystem's tests read, or `scripts/ci-jobs.sh`, change
+  its component in the same item: `ts/packages/cli/test/dogfood.test.ts`
+  fails when the two disagree in a way it does not list. Its
+  `atelier-component.toml` says the same for the installed `atelier`, and that
+  test compares them, so change both until atelier-mob2 deletes the files.
 - The cutover kit, `scripts/cutover/`, stays until the work host has
   adopted the new tool (`scripts/cutover/README.md`). It builds and installs
   the Rust tool from the checkout it runs in, so run it from a checkout of

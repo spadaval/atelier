@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A shop's code tracked by Atelier with components: true: billing/
+# A shop's code tracked by Atelier, whose atelier.ts declares billing/
 # (production, with a REVIEW.md), lab/ (experimental) and reports/, each
 # with its own test suite as its one merge check. Thread thread-5e6f7a8b
 # took item shop-q7vm (split a bill between people, and sketch a spend
@@ -17,26 +17,48 @@ source "$here/../loop/lib.sh"
 next_repo "$work" shop
 # Each component's suite is its own merge check; there is no root check.
 cat > atelier.ts <<'TS'
-import { defineProject } from "atelier"
+import { component, defineProject } from "atelier"
 
-export default defineProject({ slug: "shop", base: "main", components: true })
+const checks = [{ name: "tests", run: "python3 -m unittest -q" }]
+
+export default defineProject({
+  slug: "shop",
+  base: "main",
+  components: [
+    component({
+      name: "billing",
+      dir: "billing",
+      description: "What customers are charged and refunded",
+      lifecycle: "production",
+      checks,
+      review: {
+        guidance: "Money moves here, and an error is a customer charged wrongly. Hold every change to REVIEW.md.",
+        docs: ["REVIEW.md"],
+      },
+    }),
+    component({
+      name: "lab",
+      dir: "lab",
+      description: "Prototypes one analyst runs by hand",
+      lifecycle: "experimental",
+      checks,
+      review: {
+        guidance:
+          "Run by one analyst on data they export themselves. Judge whether the numbers are right; leave input validation and error handling out.",
+      },
+    }),
+    component({
+      name: "reports",
+      dir: "reports",
+      description: "The monthly statements customers get",
+      lifecycle: "production",
+      checks,
+    }),
+  ],
+})
 TS
 
 mkdir -p billing lab reports
-cat > billing/atelier-component.toml <<'TOML'
-schema_version = 3
-name = "billing"
-description = "What customers are charged and refunded"
-lifecycle = "production"
-
-[review]
-guidance = "Money moves here, and an error is a customer charged wrongly. Hold every change to REVIEW.md."
-docs = ["REVIEW.md"]
-
-[[merge_check]]
-name = "tests"
-run = "python3 -m unittest -q"
-TOML
 cat > billing/test_billing.py <<'PY'
 import unittest
 
@@ -67,19 +89,6 @@ cat > billing/REVIEW.md <<'MD'
    of someone else's share.
 MD
 
-cat > lab/atelier-component.toml <<'TOML'
-schema_version = 3
-name = "lab"
-description = "Prototypes one analyst runs by hand"
-lifecycle = "experimental"
-
-[review]
-guidance = "Run by one analyst on data they export themselves. Judge whether the numbers are right; leave input validation and error handling out."
-
-[[merge_check]]
-name = "tests"
-run = "python3 -m unittest -q"
-TOML
 cat > lab/test_lab.py <<'PY'
 import unittest
 
@@ -93,16 +102,6 @@ if __name__ == "__main__":
     unittest.main()
 PY
 
-cat > reports/atelier-component.toml <<'TOML'
-schema_version = 3
-name = "reports"
-description = "The monthly statements customers get"
-lifecycle = "production"
-
-[[merge_check]]
-name = "tests"
-run = "python3 -m unittest -q"
-TOML
 cat > reports/test_reports.py <<'PY'
 import unittest
 

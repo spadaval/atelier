@@ -1,56 +1,127 @@
-// Reads `atelier.ts` and what it imports from one commit, as text, and writes
-// them to a private directory to be run from. Neither the checkout's copy nor
-// a branch's is ever what runs. Reading runs nothing: imports are found by
-// scanning, and one that names anything but a file of the commit, a module
-// the binary supplies or a built-in is refused.
+// Reads `atelier.ts` and what it imports from one tree, or from the checkout,
+// as text, and writes them to a private directory to be run from. Reading runs
+// nothing: imports are found by scanning, and one that names anything but a
+// file of that tree, a module the binary supplies or a built-in is refused.
 import { Effect } from "effect"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { type Stats, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { isBuiltin } from "node:module"
 import { tmpdir } from "node:os"
 import { dirname, join, posix } from "node:path"
 import { pathToFileURL } from "node:url"
 import { PROJECT_FILE } from "./evaluation.ts"
-import { Git, GitError } from "./git.ts"
+import { Git, GitError, pathNames } from "./git.ts"
 import { isCode } from "./records.ts"
 
 /** Each module's path in the repository and its text, `atelier.ts` first. */
 export type Modules = ReadonlyMap<string, string>
 
-type BlobRead =
+/** What identifies `modules`: each path and its text. */
+export const digestOf = (modules: Modules): string => createHash("sha256").update(JSON.stringify([...modules])).digest("hex")
+
+export type BlobRead =
   | { readonly kind: "missing" }
   | { readonly kind: "symlink"; readonly path: string }
   | { readonly kind: "non-file"; readonly path: string; readonly mode: string; readonly type: string }
   | { readonly kind: "blob"; readonly path: string; readonly text: string }
 
-function readRegularBlob(git: Git, commit: string, repoPath: string): Effect.Effect<BlobRead, GitError> {
-  return Effect.gen(function* () {
-    const listing = yield* git.text(["ls-tree", "-z", "--full-tree", commit, "--", repoPath])
-    const rows = listing.split("\0").filter(Boolean)
-    let found: { mode: string; type: string; oid: string } | undefined
-    for (const row of rows) {
-      const tab = row.indexOf("\t")
-      if (tab === -1) continue
-      const path = row.slice(tab + 1)
-      if (path !== repoPath) continue
-      const [mode = "", type = "", oid = ""] = row.slice(0, tab).split(" ")
-      found = { mode, type, oid }
-      break
-    }
-    if (!found) return { kind: "missing" }
-    if (found.mode === "120000") return { kind: "symlink", path: repoPath }
-    if (found.type !== "blob" || (found.mode !== "100644" && found.mode !== "100755")) {
-      return { kind: "non-file", path: repoPath, mode: found.mode, type: found.type }
-    }
-    const r = yield* git.exec(["cat-file", "blob", found.oid])
-    if (r.code !== 0) {
-      return yield* Effect.fail(
-        new GitError({
-          args: ["cat-file", "blob", found.oid],
-          message: `${repoPath} at ${commit.slice(0, 12)} cannot be read: ${r.stderr.trim() || `git cat-file exited ${r.code}`}`,
+/** Where a project is read from: one tree, or the checkout as it stands. Paths are from the repository's root. */
+export interface SourceFiles {
+  /** What a refusal calls it, after "atelier.ts": `at 1234abcd`, `in the index`. */
+  readonly where: string
+  readonly read: (path: string) => Effect.Effect<BlobRead, GitError | Error>
+  /** Which of `paths` it holds, and as what. A symbolic link counts as a file; a submodule as neither. */
+  readonly kinds: (paths: readonly string[]) => Effect.Effect<ReadonlyMap<string, "file" | "directory">, GitError>
+}
+
+/** The files of `treeish`, a commit or a tree. */
+export function treeFiles(git: Git, treeish: string, where = `at ${treeish.slice(0, 12)}`): SourceFiles {
+  // -t lists a directory asked for even where another path asked for lies in it. The pathspecs are literal, so a name that starts with a colon is a name.
+  const list = (paths: readonly string[]) =>
+    git.text(["--literal-pathspecs", "ls-tree", "-t", "-z", "--full-tree", treeish, "--", ...paths]).pipe(
+      Effect.map((out) =>
+        out.split("\0").filter(Boolean).map((row) => {
+          const tab = row.indexOf("\t")
+          const [mode = "", type = "", oid = ""] = row.slice(0, tab).split(" ")
+          return { mode, type, oid, path: row.slice(tab + 1) }
         }),
-      )
+      ),
+    )
+  return {
+    where,
+    read: (path) =>
+      Effect.gen(function* () {
+        const found = (yield* list([path])).find((e) => e.path === path)
+        if (!found) return { kind: "missing" }
+        if (found.mode === "120000") return { kind: "symlink", path }
+        if (found.type !== "blob") return { kind: "non-file", path, mode: found.mode, type: found.type }
+        const args = ["cat-file", "blob", found.oid]
+        const r = yield* git.exec(args)
+        if (r.code !== 0) return yield* Effect.fail(new GitError({ args, message: `${path} ${where} cannot be read: ${r.stderr.trim() || `git cat-file exited ${r.code}`}` }))
+        return { kind: "blob", path, text: new TextDecoder().decode(r.stdout) }
+      }),
+    kinds: (paths) =>
+      Effect.gen(function* () {
+        const held = new Map<string, "file" | "directory">()
+        if (!paths.length) return held
+        const asked = new Set(paths)
+        for (const e of yield* list([...asked])) if (asked.has(e.path) && e.type !== "commit") held.set(e.path, e.type === "tree" ? "directory" : "file")
+        return held
+      }),
+  }
+}
+
+/**
+ * The files of the index `git` reads, as a commit of it would hold them: the
+ * one Git names in `GIT_INDEX_FILE`, as for a hook, else the checkout's.
+ * Undefined while a conflict leaves paths unmerged, which no commit can hold.
+ */
+export function indexFiles(git: Git): Effect.Effect<SourceFiles | undefined, GitError> {
+  return Effect.gen(function* () {
+    const args = ["write-tree"]
+    const tree = yield* git.exec(args)
+    if (tree.code === 0) return treeFiles(git, new TextDecoder().decode(tree.stdout).trim(), "in the index")
+    if ((yield* git.run(["ls-files", "-z", "--unmerged"])).length) return undefined
+    return yield* Effect.fail(new GitError({ args, message: tree.stderr.trim() || `git write-tree exited ${tree.code}` }))
+  })
+}
+
+// The caller's pathspec modes never reach this listing: under GIT_LITERAL_PATHSPECS=1, which
+// `git --literal-pathspecs commit` passes to its hooks, `:/` would name a file and list nothing.
+const PATHSPECS = { GIT_LITERAL_PATHSPECS: "0", GIT_GLOB_PATHSPECS: "0", GIT_NOGLOB_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0" }
+
+/** The checkout `git` runs in, as it stands: its tracked files that are still there, and its untracked ones Git does not ignore. */
+export function checkoutFiles(git: Git): Effect.Effect<SourceFiles, GitError> {
+  return Effect.gen(function* () {
+    const root = (yield* git.text(["rev-parse", "--show-toplevel"])).trimEnd()
+    const listing = yield* git.run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--full-name", "--", ":/"], undefined, PATHSPECS)
+    const listed = new Set(pathNames(listing).filter((n) => n.utf8).map((n) => n.path))
+    const stat = (path: string): Stats | undefined => lstatSync(join(root, path), { throwIfNoEntry: false })
+    return {
+      where: "in the checkout",
+      read: (path) =>
+        Effect.try({
+          try: (): BlobRead => {
+            const s = listed.has(path) ? stat(path) : undefined
+            if (!s) return { kind: "missing" }
+            if (s.isSymbolicLink()) return { kind: "symlink", path }
+            if (!s.isFile()) return { kind: "non-file", path, mode: s.mode.toString(8), type: "other" }
+            return { kind: "blob", path, text: new TextDecoder().decode(readFileSync(join(root, path))) }
+          },
+          catch: (e) => new Error(`${path} cannot be read: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`),
+        }),
+      kinds: (paths) =>
+        Effect.sync(() => {
+          const held = new Map<string, "file" | "directory">()
+          for (const path of paths) {
+            if (listed.has(path)) {
+              const s = stat(path)
+              if (s?.isFile() || s?.isSymbolicLink()) held.set(path, "file")
+            } else if ([...listed].some((p) => p.startsWith(`${path}/`) && existsSync(join(root, p)))) held.set(path, "directory")
+          }
+          return held
+        }),
     }
-    return { kind: "blob", path: repoPath, text: new TextDecoder().decode(r.stdout) }
   })
 }
 
@@ -112,15 +183,15 @@ function isAbsoluteImportSpecifier(specifier: string): boolean {
   return specifier.startsWith("/") || specifier.startsWith("file:") || /^[A-Za-z]:[\\/]/.test(specifier)
 }
 
-/** `atelier.ts` at `commit` and its relative imports, however deep; undefined when the commit has no such file. */
-export function readModules(git: Git, commit: string): Effect.Effect<Modules | undefined, GitError | Error> {
+/** `atelier.ts` among `files` and its relative imports, however deep; undefined when there is no such file. */
+export function readModules(files: SourceFiles): Effect.Effect<Modules | undefined, GitError | Error> {
   return Effect.gen(function* () {
     const cache = new Map<string, BlobRead>()
-    const readCached = (repoPath: string): Effect.Effect<BlobRead, GitError> =>
+    const readCached = (repoPath: string): Effect.Effect<BlobRead, GitError | Error> =>
       Effect.gen(function* () {
         const hit = cache.get(repoPath)
         if (hit) return hit
-        const res = yield* readRegularBlob(git, commit, repoPath)
+        const res = yield* files.read(repoPath)
         cache.set(repoPath, res)
         return res
       })
@@ -134,10 +205,10 @@ export function readModules(git: Git, commit: string): Effect.Effect<Modules | u
       const read = yield* readCached(current)
       if (read.kind === "missing" && current === PROJECT_FILE) return undefined
       if (read.kind === "symlink") {
-        return yield* Effect.fail(new Error(`project module ${current} is a symbolic link at ${commit.slice(0, 12)}, which is refused`))
+        return yield* Effect.fail(new Error(`project module ${current} is a symbolic link ${files.where}, which is refused`))
       }
       if (read.kind !== "blob") {
-        return yield* Effect.fail(new Error(`project module ${current} does not exist as a regular file at ${commit.slice(0, 12)}`))
+        return yield* Effect.fail(new Error(`project module ${current} does not exist as a regular file ${files.where}`))
       }
       modules.set(current, read.text)
 
@@ -166,7 +237,7 @@ export function readModules(git: Git, commit: string): Effect.Effect<Modules | u
             const probe = yield* readCached(candidate)
             if (probe.kind === "symlink") {
               return yield* Effect.fail(
-                new Error(`local import ${JSON.stringify(spec)} from ${current} resolves to symbolic link ${candidate} at ${commit.slice(0, 12)}, which is refused`),
+                new Error(`local import ${JSON.stringify(spec)} from ${current} resolves to symbolic link ${candidate} ${files.where}, which is refused`),
               )
             }
             if (probe.kind === "blob") {
@@ -176,7 +247,7 @@ export function readModules(git: Git, commit: string): Effect.Effect<Modules | u
           }
           if (!resolved) {
             return yield* Effect.fail(
-              new Error(`local import ${JSON.stringify(spec)} from ${current} does not exist at accepted base ${commit.slice(0, 12)}`),
+              new Error(`local import ${JSON.stringify(spec)} from ${current} does not exist ${files.where}`),
             )
           }
           if (!isCode(resolved)) {
@@ -190,12 +261,12 @@ export function readModules(git: Git, commit: string): Effect.Effect<Modules | u
         if (isAllowedExternalSpecifier(spec)) continue
         if (isAbsoluteImportSpecifier(spec)) {
           return yield* Effect.fail(
-            new Error(`project module ${current} imports absolute path ${JSON.stringify(spec)}, which is refused when loading from the accepted base`),
+            new Error(`project module ${current} imports absolute path ${JSON.stringify(spec)}, which is refused`),
           )
         }
         return yield* Effect.fail(
           new Error(
-            `project module ${current} imports unsupported package ${JSON.stringify(spec)}; accepted project modules may import "atelier", "@atelier/workflows", "effect", Node/Bun built-ins, and relative local project files`,
+            `project module ${current} imports unsupported package ${JSON.stringify(spec)}; project modules may import "atelier", "@atelier/workflows", "effect", Node/Bun built-ins, and relative local project files`,
           ),
         )
       }

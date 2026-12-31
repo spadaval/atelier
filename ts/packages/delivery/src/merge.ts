@@ -62,7 +62,7 @@ import {
   takenFrom,
   validateRecord,
 } from "@atelier/core"
-import { Git, GitError, type PullRequest, pathNames } from "@atelier/core"
+import { Git, GitError, type PullRequest, pathNames, treeFiles } from "@atelier/core"
 import { readPolicy, validate, validateTask } from "@atelier/workflow"
 import { type CheckOutcome, runSelection, commonDir } from "./checks.ts"
 import { readablePolicy } from "./forecast.ts"
@@ -101,7 +101,7 @@ export interface Merged {
   readonly base: string
   readonly checks: readonly CheckOutcome[]
   readonly skipped: readonly string[]
-  /** Base components the merged tree no longer holds by name, whose checks did not run. */
+  /** Base components the merged tree no longer declares by name, whose checks did not run. */
   readonly gone: readonly Gone[]
   readonly overridden?: Overridden
   /** With a forge, the pull request it merged. */
@@ -170,7 +170,7 @@ function message(c: BranchChanges, title: string, base: string, outcomes: readon
   if (failed.length) lines.push("These merge checks failed on this tree, and ATELIER_SKIP passed them (see Atelier-Skip):", ...failed.map((o) => `- ${o.id} (${o.how})`))
   if (notRun.length) lines.push("These merge checks did not run, since their component's setup failed:", ...notRun.map((o) => `- ${o.id} (${o.notRun} failed)`))
   if (skipped.length) lines.push("These merge checks were skipped, since no path they watch changed:", ...skipped.map((id) => `- ${id}`))
-  if (gone.length) lines.push("These components left the merged tree, so their merge checks did not run:", ...gone.map((g) => `- ${g.name} (${g.descriptor})`))
+  if (gone.length) lines.push("These components left the merged tree, so their merge checks did not run:", ...gone.map((g) => `- ${g.name} (${g.dir}/)`))
   const trailers = [`Atelier-Merge: ${c.branch}`]
   if (passed && passed.rules.length) trailers.push(...new Set(passed.rules.map((r) => `${SKIP_TRAILER}: ${oneLine(r)}: ${passed.reason}`)), `${SKIP_BY_TRAILER}: ${passed.by}`)
   return `${lines.join("\n")}\n\n${trailers.join("\n")}\n`
@@ -621,14 +621,14 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     // The checks are the base's, read at its tip: a branch that edits them changes what judges later work, never itself.
     const mergePolicy = readablePolicy(s.view.project)
     if ("unreadable" in mergePolicy) return yield* no(refusal("invalid input", "human", `none of the base's checks is skipped and nothing merges: ${mergePolicy.unreadable}`))
-    // Every merge validates the merged tree's descriptors, and with components on reads the base tip's: what is not valid refuses, never selects nothing.
-    const selection = yield* select(g, mergePolicy, s.view.baseTip, tree, changed)
+    // Every merge validates what the merged tree and the base tip declare: what is not valid refuses, never selects nothing.
+    const selection = yield* select(g, mergePolicy, treeFiles(g, tree, `on ${branch} merged into ${base}`), changed, options.env ?? process.env)
     if ("invalid" in selection)
       return yield* no(
         ...selection.problems.map((p) =>
           selection.invalid === "merged"
-            ? refusal("invalid input", "implementer", `merged into ${base}, ${branch} leaves component descriptors or merge checks that are not valid: ${problemLine(p)}`)
-            : refusal("invalid input", "human", `${base}'s component descriptors are not valid, so which component checks run cannot be told: ${problemLine(p)}`),
+            ? refusal("invalid input", "implementer", `merged into ${base}, ${branch} leaves components or merge checks that are not valid: ${problemLine(p)}`)
+            : refusal("invalid input", "human", `${base}'s components are not valid, so which component checks run cannot be told: ${problemLine(p)}`),
         ),
       )
     // Only an item's branch brings code, so only it runs the checks; a records branch is judged by its records.
@@ -698,10 +698,8 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       ? `${outcomes.filter((x) => x.passed).length} of ${outcomes.length} merge checks passed${failed.length ? `; ${failed.map((f) => f.id).join(", ")} failed and the override passed ${failed.length === 1 ? "it" : "them"}` : ""}${notRun.length ? `; ${notRun.map((x) => x.id).join(", ")} did not run, since a setup failed` : ""}.`
       : selection.skipped.length || selection.gone.length
         ? "No merge check watches what changed."
-        : mergePolicy.components
-          ? "No merge check is configured."
-          : `${PROJECT_FILE} names no merge check.`
-    const left = gone.map((x) => `\nIt did not run component \`${x.name}\`'s ${x.checks} merge ${x.checks === 1 ? "check" : "checks"}: the merged tree no longer holds component \`${x.name}\` at ${x.descriptor}.`).join("")
+        : `${PROJECT_FILE} names no merge check.`
+    const left = gone.map((x) => `\nIt did not run component \`${x.name}\`'s ${x.checks} merge ${x.checks === 1 ? "check" : "checks"}: the merged tree no longer declares component \`${x.name}\`, which ${base} has in ${x.dir}/.`).join("")
     if (f && pre?.pull) {
       // CI must still count for the head as it is now, read once under the lock.
       if (changes.kind === "item" && f.workflow) {

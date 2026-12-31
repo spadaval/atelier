@@ -45,6 +45,7 @@ import {
   openSession,
   plan,
   planGate,
+  projectAtBase,
   proposalGate,
   readable,
   respond,
@@ -57,7 +58,7 @@ import {
 import type { Forge } from "@atelier/core"
 import { VERSION, startBacklog } from "@atelier/core"
 import { NotYet, PruneRefused, type PublishCommand, Unfinished, merge, prune, publish, pullRequestText, setupHarness, setupHooks, share } from "@atelier/delivery"
-import { AFFECTED_HELP, type DescriptorCheck, affected, affectedText, checkDescriptors, descriptorText, forecastLines, heldForecasts } from "./components.ts"
+import { AFFECTED_HELP, type ProjectCheck, affected, affectedText, checkProject, forecastLines, heldForecasts, projectText } from "./components.ts"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, guideAlone, pointerLines, runTrust, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
@@ -77,8 +78,8 @@ Reading (writes nothing):
                                  every open (or finished) item by mission; each flag given narrows it
   list --deferred | --disputed [--mission M]
                                  instead, unsettled deferred findings of done items, or what is disputed
-  check [--staged]               records that do not read, and component descriptors in the checkout
-                                 that do not validate; with --staged, only the index's descriptors,
+  check [--staged]               records that do not read, and what is wrong with the checkout's atelier.ts
+                                 and the components it declares; with --staged, only the index's atelier.ts,
                                  which the pre-commit hook checks with the staged records; exit 1 if any
 ${AFFECTED_HELP}
   gate <ID> | gate <BRANCH>      whether an approved item, a proposed plan, or a branch's plan changes may merge,
@@ -310,17 +311,17 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       return yield* Effect.fail(notHere(`log ${values.summary ? "--summary" : values.since !== undefined ? "--since" : "--until"}`, "`atelier log [<ID>]` prints each record change, `atelier list --done` what finished, and `atelier patterns` the history's patterns"))
     if (command === "patterns") return yield* runPatterns(args, values, env, print).pipe(Effect.mapError((e) => (e instanceof PatternsUsage ? new UsageError(e.message) : e)))
     if (command === "check" && values.staged) {
-      // The pre-commit path: every descriptor the index holds, staged or not, since a change to one file can break another's.
+      // What the pre-commit hook reads: all the index's atelier.ts declares, staged or not, since a change to another file can break it.
       if (values.at !== undefined) return yield* Effect.fail(new UsageError("check --staged reads the index, not a revision: drop --at"))
       yield* usage(0)
-      const d = yield* checkDescriptors(new Git(values.repo), { kind: "index" })
-      return { out: print({ descriptors: d }, () => descriptorText(d)), code: d.problems.length ? 1 : 0 }
+      const git = new Git(values.repo)
+      const p = yield* checkProject(git, (yield* projectAtBase(git, env)).project, "index", env)
+      return { out: print({ project: p }, () => projectText(p)), code: p.problems.length ? 1 : 0 }
     }
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at, env })
-      // A revision's descriptors are read from its commit.
-      const descriptors = command === "check" ? yield* checkDescriptors(new Git(values.repo), { kind: "revision", rev: view.project.commit }) : undefined
-      return yield* read(command, args, new Work(view), caller, listOptions(values), print, usage, descriptors)
+      const project = command === "check" ? yield* checkProject(new Git(values.repo), view.project, { revision: view.project }, env) : undefined
+      return yield* read(command, args, new Work(view), caller, listOptions(values), print, usage, project)
     }
     if (command === "setup") {
       yield* usage(0, 1)
@@ -433,7 +434,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         yield* usage(0)
         const plain = s.work.orient(caller, s.checkout)
         const o: Orientation = { ...plain, guidance: yield* guidancePointers(s, seats(plain), values.workflow) }
-        const forecasts = yield* heldForecasts(s, o.held)
+        const forecasts = yield* heldForecasts(s, env, o.held)
         const base = o.repository.base
         const checks = forecasts.flatMap((f) => {
           const lines = forecastLines(base, f)
@@ -441,8 +442,8 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         })
         return { out: print({ ...o, forecasts }, () => [render.status(o), ...checks, ...renderGuidance(o.guidance)].join("\n")), code: 0 }
       }
-      const descriptors = command === "check" ? yield* checkDescriptors(new Git(s.checkout.root), { kind: "checkout" }) : undefined
-      return yield* read(command, args, s.work, caller, listOptions(values), print, usage, descriptors)
+      const project = command === "check" ? yield* checkProject(new Git(s.checkout.root), s.view.project, "checkout", env) : undefined
+      return yield* read(command, args, s.work, caller, listOptions(values), print, usage, project)
     }
 
     const answer = (): Answer | undefined =>
@@ -677,7 +678,7 @@ function read(
   list: ListOptions,
   print: (json: unknown, text: () => string) => string,
   usage: (n: number, m?: number) => Effect.Effect<void, UsageError>,
-  descriptors?: DescriptorCheck,
+  project?: ProjectCheck,
 ) {
   return Effect.gen(function* () {
     switch (command) {
@@ -719,10 +720,10 @@ function read(
       case "check": {
         yield* usage(0)
         const problems = work.problems
-        const broken = !!descriptors?.problems.length
+        const broken = !!project?.problems.length
         const records = () => (problems.length ? render.problems(problems) : "Every record reads.")
         return {
-          out: print({ problems, ...(descriptors ? { descriptors } : {}) }, () => [records(), ...(descriptors ? [descriptorText(descriptors)] : [])].join("\n")),
+          out: print({ problems, ...(project ? { project } : {}) }, () => [records(), ...(project ? [projectText(project)] : [])].join("\n")),
           code: problems.length || broken ? 1 : 0,
         }
       }

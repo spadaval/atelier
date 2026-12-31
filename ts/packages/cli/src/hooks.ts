@@ -7,9 +7,11 @@
 // The rules are the Rust tool's, except where a hook says otherwise:
 // - pre-commit and pre-push need the project at the base's tip, and refuse in
 //   one line where it does not load or this clone has not trusted it.
-//   `ATELIER_SKIP="<reason>"` passes that too.
+//   `ATELIER_SKIP="<reason>"` passes that too. A base with no project is the
+//   one case that needs no reason: the commit that brings the first
+//   `atelier.ts` passes.
 // - pre-commit refuses a commit whose staged records do not read, whose
-//   index holds a component descriptor that is not valid, that changes a
+//   index holds an `atelier.ts` that does not load or validate, that changes a
 //   record's status as no action of the lifecycle does, or that changes a
 //   record on the base, which only a merge writes. `ATELIER_SKIP="<reason>"`
 //   passes the last two. A record that does not read is refused whatever
@@ -30,11 +32,11 @@
 // - post-checkout prints nothing and never fails; the Rust tool prints
 //   `status` on a branch switch (dropped: ts/README.md says why).
 import { Effect } from "effect"
-import { type Base, ConfigError, Git, GitError, type ItemStatus, type MissionStatus, SKIP_VARIABLE, feed, itemStatusChanges, missionStatusChanges, parseItem, parseMission, projectAtBase, readForValidation, validate, validateRecord } from "@atelier/core"
+import { type Base, ConfigError, Git, GitError, type ItemStatus, type MissionStatus, PROJECT_FILE, SKIP_VARIABLE, baseNamed, feed, itemStatusChanges, missionStatusChanges, namedBase, parseItem, parseMission, projectAtBase, readForValidation, trusted, validate, validateRecord } from "@atelier/core"
 import { existsSync } from "node:fs"
 import { HOOKS, hooksDir, landedMerges, runs } from "@atelier/delivery"
 import { join } from "node:path"
-import { checkDescriptors, descriptorText } from "./components.ts"
+import { checkProject, projectText } from "./components.ts"
 
 export type HookName = (typeof HOOKS)[number]
 
@@ -54,9 +56,11 @@ export function runHook(name: HookName, repo: string, args: readonly string[], e
       return { out: failed ? `The clone's own post-checkout hook failed: ${failed}.` : "", code: 0 }
     }
     let stdin: string | undefined
+    let note = ""
     if (name === "pre-commit") {
-      const refused = yield* preCommit(git, env)
-      if (refused) return { out: refused, code: 1 }
+      const judged = yield* preCommit(git, env)
+      if (judged.refused !== undefined) return { out: judged.refused, code: 1 }
+      note = judged.note ?? ""
     } else {
       stdin = yield* Effect.promise(input)
       const pushed = stdin
@@ -87,7 +91,7 @@ export function runHook(name: HookName, repo: string, args: readonly string[], e
       }
     }
     const failed = yield* kept(git, name, args, stdin)
-    return failed ? { out: `The clone's own ${name} hook, kept as ${name}.local, refused: ${failed}.`, code: 1 } : { out: "", code: 0 }
+    return failed ? { out: `The clone's own ${name} hook, kept as ${name}.local, refused: ${failed}.`, code: 1 } : { out: note, code: 0 }
   })
 }
 
@@ -154,8 +158,20 @@ function kept(git: Git, name: HookName, args: readonly string[], input: string |
 const RECORD = /^\.atelier\/(?:items|missions)\/[^/]+\/(?:item\.md|mission\.md|reviews\/[^/]+\.md)$/
 const decoder = new TextDecoder()
 
-/** Why pre-commit refuses the commit the index holds, or undefined when it may go ahead. */
-function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>): Effect.Effect<string | undefined, GitError> {
+/** Whether the index holds an `atelier.ts` and the base none, so that this branch is what brings the project. */
+function bringsProject(git: Git): Effect.Effect<boolean, GitError> {
+  return Effect.gen(function* () {
+    if ((yield* git.exec(["cat-file", "-e", `:${PROJECT_FILE}`])).code !== 0) return false
+    const named = yield* namedBase(git)
+    // With nothing naming the base, HEAD is where a project would be found.
+    const base = named ? yield* Effect.result(baseNamed(git, named)) : undefined
+    if (base?._tag === "Failure") return base.failure instanceof GitError ? yield* Effect.fail(base.failure) : false
+    return (yield* git.file(base?.success.tip ?? "HEAD", PROJECT_FILE)) === undefined
+  })
+}
+
+/** Why pre-commit refuses the commit the index holds; with no `refused` it may go ahead, and `note` is what to know then. */
+function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>): Effect.Effect<{ readonly refused?: string; readonly note?: string }, GitError> {
   return Effect.gen(function* () {
     const reason = env[SKIP_VARIABLE]?.trim()
     const head = yield* git.commit("HEAD")
@@ -163,9 +179,10 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     const read = head ? yield* Effect.result(projectAtBase(git, env)) : undefined
     if (read?._tag === "Failure") {
       if (!(read.failure instanceof ConfigError)) return yield* Effect.fail(read.failure)
-      if (!reason) return `Atelier's pre-commit hook refused this commit: ${read.failure.message}`
     }
-    const base = read?._tag === "Success" ? read.success.base : undefined
+    const { base, project = null } = read?._tag === "Success" ? read.success : {}
+    const first = !project && (!head || (yield* bringsProject(git)))
+    if (read?._tag === "Failure" && !first && !reason) return { refused: `Atelier's pre-commit hook refused this commit: ${read.failure.message}` }
     // Each record the commit adds or changes, as staged.
     const listed = decoder.decode(yield* git.run(["diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z", "--", ".atelier"])).split("\0").filter(Boolean)
     const staged = new Map<string, string>()
@@ -187,7 +204,11 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
       const snap = yield* readForValidation(git, decoder.decode(tree.stdout).trim())
       for (const p of validate(snap.items, snap.missions, snap.unreadReviews)) if (staged.has(p.file)) invalid.push(`  ${p.file}: ${p.field}: ${p.message}`)
     }
-    const d = yield* checkDescriptors(git, { kind: "index" })
+    // `atelier trust` needs a project on the base, so the commit that brings the first one is made in a clone that may not run it: it passes, with a note.
+    // A base that does not load, passed with a reason, leaves nothing to compare the index's file with, and that is likely the file being mended.
+    const unrun = first && !(yield* trusted(git, env)).trusted
+    const declared = project || (first && !unrun) ? yield* checkProject(git, project, "index", env) : undefined
+    const broken = !!declared?.problems.length
 
     // Statuses changed as no action changes them. A commit that takes the base in, as a merge of it does, may bring a record as the base has it.
     const catchUp = base ? yield* caughtUpTo(git, base) : undefined
@@ -210,13 +231,13 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     const onBaseRecords = onBase ? decoder.decode(yield* git.run(["diff", "--cached", "--name-only", "-z", "--", ".atelier"])).split("\0").filter(Boolean) : []
 
     const skippable = invalid.length > 0 || actions.length > 0 || onBaseRecords.length > 0
-    if (!unread.length && !d.problems.length && !skippable) return undefined
-    if (!unread.length && !d.problems.length && reason) return undefined
+    if (!unread.length && !broken && (!skippable || reason))
+      return unrun && head ? { note: `The base has no ${PROJECT_FILE}, and this clone has not trusted one, so the one in this commit was not run: once it is on the base, run \`atelier trust\` and \`atelier check\`.` } : {}
 
     const out = ["Atelier's pre-commit hook refused this commit; nothing was committed."]
     if (unread.length) out.push("These staged records do not read:", ...unread)
     if (invalid.length) out.push("Rule: a record is valid against the others the index holds. These staged records are not:", ...invalid)
-    if (d.problems.length) out.push(descriptorText(d))
+    if (broken) out.push(projectText(declared!))
     if (onBaseRecords.length)
       out.push(
         `Rule: only a merge writes the base branch ${base!.branch}, so no record changes in a commit on it. This commit changes:`,
@@ -225,8 +246,8 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
       )
     if (actions.length) out.push("Rule: a status changes only as an action of the lifecycle changes it. These change it as no action does:", ...actions)
     out.push("Fix each file named, stage it with git add, and commit again.")
-    if (skippable && !unread.length && !d.problems.length) out.push(`To pass the rules on purpose, put ${SKIP_VARIABLE}="<reason>" in front of the commit.`)
-    return out.join("\n")
+    if (skippable && !unread.length && !broken) out.push(`To pass the rules on purpose, put ${SKIP_VARIABLE}="<reason>" in front of the commit.`)
+    return { refused: out.join("\n") }
   })
 }
 

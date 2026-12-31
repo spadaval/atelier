@@ -100,9 +100,9 @@ of the outcome. Give items that start first checkable `## Ready for review` line
 later items that build on unlanded work their Goal and what they owe the
 Outcome, leaving the detailed checklist for the lead once earlier work lands.
 
-Where the root `atelier.ts` sets `components: true`, the item that creates
-a new part of the code also adds its `atelier-component.toml`, or that part
-merges with no merge checks and no review standards of its own.
+Where the root `atelier.ts` declares components, the item that creates a new
+part of the code also declares it there, or that part merges with no merge
+checks and no review standards of its own.
 
 ## Plan Review Rounds
 

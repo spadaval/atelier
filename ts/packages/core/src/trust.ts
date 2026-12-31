@@ -24,14 +24,26 @@ export function trusted(git: Git, env: Env): Effect.Effect<{ trusted: boolean; b
 /**
  * Succeeds when `commit`'s `atelier.ts` may be run with the caller's
  * privileges. `commit` is the base's tip, or a revision the caller named to
- * be read as the base (`--at`, `affected <base>`); no other commit is asked
- * for.
+ * be read as the base (`--at`, `affected <base>`). What a branch, a merged
+ * tree, the index or a checkout declares is `mayRunChange`'s.
  */
 export function mayRun(git: Git, commit: string, env: Env): Effect.Effect<void, GitError | ConfigError> {
   return Effect.gen(function* () {
     if ((yield* trusted(git, env)).trusted) return
     if ((yield* git.file(commit, PROJECT_FILE)) === undefined) return yield* Effect.fail(noProject(commit))
     return yield* Effect.fail(new Untrusted(`this clone has not trusted ${PROJECT_FILE}, so none of it was run: read it at ${commit.slice(0, 12)}, then run \`atelier trust\``))
+  })
+}
+
+/**
+ * Succeeds when the `atelier.ts` a change declares (`where` names the change)
+ * may be run, to read what it declares. Trusting a clone trusts its branches'
+ * policy files too: such a file runs with the caller's privileges, and nothing
+ * confines it. Only `declaredIn` asks.
+ */
+export function mayRunChange(git: Git, where: string, env: Env): Effect.Effect<void, GitError | ConfigError> {
+  return Effect.gen(function* () {
+    if (!(yield* trusted(git, env)).trusted) return yield* Effect.fail(new Untrusted(`this clone has not trusted ${PROJECT_FILE}, so none of it was run ${where}: run \`atelier trust\``))
   })
 }
 

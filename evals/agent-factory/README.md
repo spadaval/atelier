@@ -169,7 +169,7 @@ Verdict the skill passed it 0 of 5
 ([results/2026-11-19-why-touched-claims-missed.md](results/2026-11-19-why-touched-claims-missed.md)).
 
 `component-standards` (atelier-8zsg) is the one case in a repository that
-sets `components = true`. Its standards reach the reviewer only through the
+declares components. Its standards reach the reviewer only through the
 brief's Component standards section and the document it names, so it asks
 whether a review applies them in both directions: more scrutiny for
 `billing/`, less for `lab/`. Its `test_grade.py` also pins what the binary

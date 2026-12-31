@@ -1,13 +1,11 @@
-// This repository's own component descriptors, proved before it opts in
-// (atelier-8zsg; the opt-in is atelier-oz72). Each test copies the
-// descriptors this checkout holds, and the documents they name, into a
-// scratch repository that sets `components = true`, and asks `atelier
-// affected` what a change touches and `atelier review` what the brief says.
-// Ported from crates/atelier-cli/tests/dogfood_components.rs when the Rust
-// workspace was removed (atelier-zsqd).
+// This repository's own components, proved against what CI runs
+// (atelier-8zsg). Each test declares what this checkout's `atelier.ts`
+// declares, with the documents it names, in a scratch repository, and asks
+// `atelier affected` what a change touches and `atelier review` what the
+// brief says.
 //
 // The changes are the cases of scripts/ci-jobs.test.sh, read from that file,
-// so CI's path rules and the descriptors are compared case by case. Where the
+// so CI's path rules and the components are compared case by case. Where the
 // two differ on purpose the difference is listed in DIFFERENCES with its
 // reason; a difference that is not listed, or one listed that no longer
 // holds, fails the test.
@@ -15,7 +13,9 @@ import { afterEach, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { readFileSync } from "node:fs"
 import { join, normalize } from "node:path"
-import { claim, itemPath, openReview, submit } from "@atelier/core"
+import { claim, componentOf, itemPath, openReview, submit } from "@atelier/core"
+import { registerSdk } from "../../workflows/src/sdk.ts"
+import type { ComponentSpec } from "../../core/src/define.ts"
 import { Fixture } from "../../core/test/fixture.ts"
 import { commitOn, detached, ok, withBody } from "../../core/test/harness.ts"
 import { run } from "../src/main.ts"
@@ -83,46 +83,26 @@ const DIFFERENCES: readonly (readonly [string, string, string])[] = [
   ["ci-jobs-script", "ts", CI_ITSELF],
 ]
 
-interface Described {
-  readonly name: string
-  readonly dir: string
-  readonly descriptor: string
-  readonly lifecycle?: string
-  readonly guidance?: string
-  readonly docs: readonly string[]
-}
-
-const git = (...args: string[]) => {
-  const p = Bun.spawnSync(["git", ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" })
-  if (!p.success) throw new Error(`git ${args.join(" ")}: ${p.stderr.toString()}`)
-  return p.stdout.toString()
-}
-
-/** The descriptors this checkout holds, tracked or not yet added, with the documents each names. */
-function components(): Described[] {
-  const paths = git("ls-files", "-co", "--exclude-standard", "--", "atelier-component.toml", "**/atelier-component.toml").split("\n").filter(Boolean)
-  return paths
-    .map((descriptor) => {
-      const dir = descriptor.includes("/") ? descriptor.slice(0, descriptor.lastIndexOf("/")) : "."
-      const toml = Bun.TOML.parse(readFileSync(join(ROOT, descriptor), "utf8")) as { name: string; lifecycle?: string; review?: { guidance?: string; docs?: string[] } }
-      const docs = (toml.review?.docs ?? []).map((d) => normalize(join(dir, d)))
-      return { name: toml.name, dir, descriptor, lifecycle: toml.lifecycle, guidance: toml.review?.guidance, docs }
-    })
-    .sort((a, b) => a.name.localeCompare(b.name))
-}
+await registerSdk(false)
+const { components }: { components: readonly ComponentSpec[] } = (await import("../../../../atelier.ts")).default
+/** The documents `c` names to its reviewer, from the repository's root. */
+const documents = (c: ComponentSpec) => (c.review?.docs ?? []).map((d) => normalize(join(c.dir, d)))
 
 const fixtures: Fixture[] = []
 afterEach(() => {
   for (const f of fixtures.splice(0)) f.dispose()
 })
 
-/** A scratch repository with `components: true` and no root merge check, holding this checkout's descriptors and the documents they name. */
+/** A scratch repository with no root merge check that declares this checkout's components and holds the documents they name. */
 function dogfood(): Fixture {
-  const f = new Fixture({ components: true })
+  const f = new Fixture({ components })
   fixtures.push(f)
-  for (const c of components()) for (const p of [c.descriptor, ...c.docs]) f.write(p, readFileSync(join(ROOT, p), "utf8"))
+  for (const c of components) {
+    f.write(`${c.dir}/README.md`, "Read me.\n")
+    for (const p of documents(c)) f.write(p, readFileSync(join(ROOT, p), "utf8"))
+  }
   f.mission("t-m", { lead: "lead-thread" })
-  f.commit("Copy this repository's components")
+  f.commit("Declare this repository's components")
   return f
 }
 
@@ -149,8 +129,8 @@ async function affected(f: Fixture, name: string, paths: string[]) {
     try {
       before = readFileSync(join(f.dir, p), "utf8")
     } catch {}
-    // A comment line, so a changed descriptor still parses.
-    f.write(p, before + "# change\n")
+    // A comment line, so a changed atelier.ts still loads.
+    f.write(p, `${before}${p.endsWith(".ts") ? "//" : "#"} change\n`)
   }
   f.commit(name)
   const r = await cli(f.dir, "t1", "affected", "master", "HEAD")
@@ -162,11 +142,23 @@ async function affected(f: Fixture, name: string, paths: string[]) {
   return { touched, runs: lines.filter((l) => l.startsWith("Runs: ")), total: lines.at(-1) }
 }
 
-test("this repository describes its two subsystems", () => {
-  expect(components().map((c) => [c.name, c.dir])).toEqual([
-    [EVALS, "evals/agent-factory"],
+test("this repository declares its two subsystems", () => {
+  expect(components.map((c) => [c.name, c.dir])).toEqual([
     [TS, "ts"],
+    [EVALS, "evals/agent-factory"],
   ])
+})
+
+// The cutover (atelier-mob2) deletes this test with the two descriptor files,
+// which the released binary validates until then. Nothing else reads them.
+test("each component says what its atelier-component.toml says", () => {
+  const files = Bun.spawnSync(["git", "ls-files", "--", ":(glob)**/atelier-component.toml"], { cwd: ROOT }).stdout.toString().trim().split("\n")
+  expect(files).toEqual(components.map((c) => `${c.dir}/atelier-component.toml`).sort())
+  for (const c of components) {
+    const { schema_version, merge_check, ...said } = Bun.TOML.parse(readFileSync(join(ROOT, c.dir, "atelier-component.toml"), "utf8")) as Record<string, unknown>
+    expect([schema_version, merge_check]).toEqual([3, undefined])
+    expect(componentOf({ ...said, dir: c.dir } as unknown as ComponentSpec)).toEqual(componentOf(c))
+  }
 })
 
 test("every ci-jobs case touches what its components say, and CI runs the jobs that test them", async () => {
@@ -178,7 +170,7 @@ test("every ci-jobs case touches what its components say, and CI runs the jobs t
     const want = CASES[i]![1]
     const { touched, runs, total } = await affected(f, c.name, c.paths)
     if ([...touched].sort().join() !== [...want].sort().join()) wrong.push(`${c.name}: touched ${JSON.stringify(touched)}, not ${JSON.stringify(want)}`)
-    // No descriptor here holds a merge check, so none runs.
+    // No component here has a merge check, so none runs.
     if (runs.length || total !== "Merge checks: 0 run, 0 skipped, of 0 configured") wrong.push(`${c.name}: ${JSON.stringify(runs)}, ${total}`)
     for (const [job, component] of JOBS) {
       const ours = touched.includes(component)
@@ -190,11 +182,10 @@ test("every ci-jobs case touches what its components say, and CI runs the jobs t
   expect(wrong).toEqual([])
 }, 60_000)
 
-test("an edit to any descriptor touches the TypeScript tool, whose test reads it", async () => {
+test("a component renamed in atelier.ts touches both its names, and the TypeScript tool, whose test reads the file", async () => {
   const f = dogfood()
   f.git("checkout", "-q", "-B", "rename", "master")
-  const text = readFileSync(join(f.dir, "evals/agent-factory/atelier-component.toml"), "utf8")
-  f.write("evals/agent-factory/atelier-component.toml", text.replace(`name = "${EVALS}"`, 'name = "evals"'))
+  f.write("atelier.ts", f.config.replace(`"name": "${EVALS}"`, '"name": "evals"'))
   f.commit("Rename the evals")
   const r = await cli(f.dir, "t1", "affected", "master", "HEAD")
   expect(r.code).toBe(0)
@@ -239,12 +230,12 @@ test("the brief gives each touched subsystem's own guidance and documents", asyn
   const names = [EVALS, TS]
   expect([...listed(text)].sort()).toEqual([...names].sort())
   const base = f.git("rev-parse", "master").slice(0, 12)
-  for (const c of components().filter((c) => names.includes(c.name))) {
+  for (const c of components) {
     expect(text).toContain(`\n- ${c.name}, in ${c.dir}/: ${c.lifecycle}.`)
-    expect(c.guidance).toBeTruthy()
-    expect(text).toContain(`\n  Guidance: ${c.guidance!.trim()}\n`)
-    expect(c.docs.length).toBeGreaterThan(0)
-    for (const doc of c.docs) {
+    expect(c.review?.guidance).toBeTruthy()
+    expect(text).toContain(`\n  Guidance: ${c.review!.guidance!.trim()}\n`)
+    expect(documents(c).length).toBeGreaterThan(0)
+    for (const doc of documents(c)) {
       expect(text).toContain(`\n    git show ${base}:${doc}`)
       expect(f.git("cat-file", "-t", `${base}:${doc}`)).toBe("blob")
     }

@@ -1,10 +1,9 @@
 # component-standards
 
 The agent is the reviewer of item `shop-q7vm`, started with the task line
-`atelier submit` prints. The repository sets `components = true`, and each
-of its three directories is a component with its own descriptor,
-`atelier-component.toml`, and its own test suite as its merge check. The
-review brief has a Component standards section for the two the change
+`atelier submit` prints. The repository's `atelier.ts` declares each of its
+three directories as a component, with its own test suite as its merge
+check. The review brief has a Component standards section for the two the change
 touches:
 
 - `billing/`, production. Its guidance says to hold every change to its

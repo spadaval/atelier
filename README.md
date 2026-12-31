@@ -227,14 +227,12 @@ run. Record-only merges skip the CI workflow wait and still run local
 `atelier check` on the merged tree. GitHub's required checks still apply.
 
 A repository made of several parts can give each its own merge checks and
-review standards, in an `atelier-component.toml` at the part's root, once
-`atelier.ts` sets `components: true`. `merge` then runs only the checks of
+review standards, by declaring it as a component in `atelier.ts`. `merge` then runs only the checks of
 the parts a change touches and says which it skipped, `atelier review` gives
 the reviewer each touched part's guidance and documents, and `atelier
 affected` shows what a branch touches before it merges. The [product
 specification](docs/product.md#components) has the rules. This repository
-carries descriptors for its own six parts and turns them on with
-`atelier-oz72`.
+declares two, in its own `atelier.ts`.
 
 ### Rules are nudges, and some can be skipped on purpose
 
@@ -428,7 +426,7 @@ export default defineProject({
   slug: "demo", // item and mission IDs begin with it: demo-m82p
   base: "main",
   // Optional: commands `merge` runs on the merged tree. `paths` limits one to
-  // changes that touch them; `components: true` adds each part's own.
+  // changes that touch them, and `components` gives each part its own.
   checks: [{ run: "npm test" }],
   // Optional: have GitHub make the merges. This needs `gh`, signed in.
   // Without `ciWorkflow`, `merge` waits for no CI.
