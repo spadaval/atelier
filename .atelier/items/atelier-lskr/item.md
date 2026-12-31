@@ -212,6 +212,11 @@ held, guards what the old code already did.
 - **A component's directory that moves** is not followed. `docs/product.md`
   says so where it describes the count.
 
+Review 1-22a2's three deferred findings are fixed in 5e5ccaa7e: links counted
+twice (1), footnotes read as links (2) and empty front matter (3). `atelier
+respond` takes only fix-now findings and refused all three, so that is recorded
+here alone, and they will still be listed as unsettled once the item is done.
+
 **The report above changed in two commits only.** The same four paths show, on
 the same lines. `crates/` now names 4c777431c and `skills/agent-factory` names
 bfa7ec098, the merges that landed the deletions, in place of a commit on each
