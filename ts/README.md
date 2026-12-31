@@ -3,9 +3,9 @@
 The replacement for the Rust tracker (mission atelier-lbf7) is built here as
 two executables with the names the hooks, the service and the clients
 call, `atelier` and `atelier-server` (atelier-43ls; the second was
-`atelier-desk` until 0.13.0). Hosts keep the installed
-Rust tool until the cutover; install this one into a directory of your own
-choosing (see [Build, install and release](#build-install-and-release)). It reads Atelier's v3 records from Git and
+`atelier-desk` until 0.13.0). The first host has run it since 2026-12-24, and
+the work host keeps the Rust tool until its cutover (atelier-7w9s). Install it
+into a directory of your own choosing (see [Build, install and release](#build-install-and-release)). It reads Atelier's v3 records from Git and
 tells a thread what it holds and what to do next, from one typed model that
 every client reads (atelier-9i5w). Its lifecycle operations plan, lead, claim, submit, review, give verdicts, answer findings and close
 (atelier-8ich), set fields and drop work (atelier-gz5j), record a lead's
@@ -274,7 +274,7 @@ presents what another command already says is dropped, with the reason.
 | The pre-commit hook's record rules: staged records read and are valid against the index's other records, a status changes only as an action of the lifecycle changes it, no commit on the base changes a record, a commit taking the base in may bring its records | Ported (`packages/cli/src/hooks.ts`, `packages/cli/test/hooks.test.ts`) | They guard records committed by hand, which no operation sees. Validity is Rust's `validate.rs` (`packages/core/src/validate.ts`): required sections, a `blocked_by` or `mission` naming a record, responses and decisions naming findings, review rounds. The whole index is read, a review that does not read dropping only itself, and only the staged records' problems refuse; `ATELIER_SKIP` passes them, as in Rust. `bun test/controls.ts` in `packages/cli` removes each of these guards in turn, and CI's `controls` job runs it. A record that does not read is refused whatever `ATELIER_SKIP` says. |
 | pre-push lets a base with no forge receive its own merge commits | Ported, narrower (`packages/cli/src/hooks.ts`, `packages/delivery/src/landed.ts`, `packages/cli/test/pre-push.test.ts`; atelier-09av) | With no forge, `merge` moves only the local base, and a plain `git push` of the base publishes it. Each merge commit `merge` makes is written to `atelier-merged` in the clone's common Git directory before the base moves, and taken back if it does not land. The hook passes a push of the base when every commit it adds to the base's first-parent line is named there and it drops none of the remote's commits. History is read as stored, ignoring replacement refs, as `git push` sends it. A shallow clone, a remote tip the clone does not hold, or an `info/grafts` file is refused, since each hides part of what the push changes. The Rust tool passed any two-parent commit with an `Atelier-Merge:` trailer, which a merge made by hand can carry; here that is refused. A merge made in another clone and not yet pushed from it is refused here too. With a forge named, every push that moves the base is still refused. `ATELIER_SKIP` passes it, as in Rust. |
 | post-checkout prints `status` on a branch switch | Dropped | Presentation: the session hooks and `atelier status` print the same, and a hook that prints on every checkout is noise in scripts. |
-| The review brief's component standards | Ported (`reviewStandards` in `packages/cli/src/components.ts`) | They are a reviewer's guidance on how to weigh a change. A component the branch moves is listed under the base's directory, without the Rust brief's line saying it moved. |
+| The review brief's component standards | Ported (`reviewStandards` in `packages/cli/src/components.ts`) | They are a reviewer's guidance on how to weigh a change. A component the branch moves is listed under the base's directory, without the Rust brief's line saying it moved. A document a component declares in `docs`, which Rust had no form for, is listed with its kind. |
 | The post-approval notice in `show` and `merge` (paths changed since the approving review, and components they enter) | Dropped | It never held a merge. `gate` and `merge` refuse an approval whose Goal, checklist or Scope changed; the review file records the commit it approved, so `git diff <that commit> <branch>` shows the rest. |
 | `show`'s component line and `log --component` | Dropped | Presentation: `atelier affected [<base> [<head>]]` names the components a change touches, and `log <id>` lists an item's record commits. |
 | `log --summary`, `--since`, `--until` | Dropped (refused, naming the replacement) | Presentation of history `log [<id>]`, `list --done` and `patterns` give. |
@@ -1934,9 +1934,12 @@ file, and a commit is 40 hexadecimal digits. Only values that pass reach a
 command line: Git is given refs after `--end-of-options`, and `gh` runs
 from an argument list with no shell, no prompt and a time limit.
 
-A response is kept while the repository's `HEAD` and the tips of its local
-and remote-tracking branches are unchanged, with the session that read it;
-a commit or a fetch between two requests builds it again, with no restart.
+A response is kept while the repository's `HEAD`, the tips of its local and
+remote-tracking branches and the clone's `atelier.*` settings are unchanged,
+with the session that read it; a commit, a fetch or a change of trust between
+two requests builds it again, with no restart. [The threat
+model](../docs/architecture/server-threat-model.md) says what the server
+defends and what it does not.
 
 The response types are this service's (`ts/packages/server/src/api/`, atelier-dmqp),
 re-exported by `src/api.ts`, and `test/contract.test.ts` fails when a

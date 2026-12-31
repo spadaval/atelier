@@ -125,7 +125,8 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   was tried and removed, and the decisions that govern it: `docs/design.md`,
   the one design record.
 - The server behind T3 Code's Atelier frontend, `atelier-server`:
-  `docs/architecture/server.md`. Its routes and responses:
+  `docs/architecture/server.md`. What it defends and does not:
+  `docs/architecture/server-threat-model.md`. Its routes and responses:
   `docs/architecture/server-api.md`. It has no web app: `docs/design.md`,
   "Tried and removed", says why the Desk went.
 - T3 Code integration lives in the spadaval/t3code fork under apps/web/src/atelier/.

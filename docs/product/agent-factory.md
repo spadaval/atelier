@@ -300,8 +300,8 @@ remove a cost that keeps coming back and the second for today's change.
 
 The roles' prose is new and no comparison has tested it (atelier-0tvd). The
 procedures are the earlier role texts, moved. So a tracked reviewer is sent to
-`procedure/review` alone, and `role/reviewer` and `standard/engineering` wait
-on demand. A tracked planner, lead and implementer get a role of under 350
+`procedure/review`, under `latest` with `procedure/design-first-review`, and
+`role/reviewer` and `standard/engineering` wait on demand. A tracked planner, lead and implementer get a role of under 350
 words with the procedure. Drop it from `SEATS` in
 `ts/packages/workflow/src/bundled.ts` if a comparison shows no gain.
 
