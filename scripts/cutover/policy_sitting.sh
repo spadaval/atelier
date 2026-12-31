@@ -13,9 +13,10 @@
 # Run it as a copy outside every checkout, since a merge moves or deletes the
 # file it came from. It reads ~/.cache/atelier-ts-sitting/repos, which the
 # runner writes: one line per repository, in the order they merge, with its
-# name, its clone, and the approved item branch in that clone. `-` for a branch
-# is the notes vault, whose change is one commit made by hand. `atelier` comes
-# last: the install builds from it, and only it merges through a forge.
+# name, its clone, and the approved item branch in that clone. `vault` is the
+# notes vault: it has no items, so its branch is one commit on top of its base,
+# and merging it is a fast-forward. `atelier` comes last: the install builds
+# from it, and only it merges through a forge.
 #
 # Every step stops at the first thing that is wrong and can be run again.
 set -euo pipefail
@@ -26,6 +27,7 @@ service=~/.local/share/atelier-server
 unit=~/.config/systemd/user/atelier-server.service
 config=~/.config/atelier-server/config.toml
 notes=.atelier/missions/atelier-a7yt/notes.md
+undo="Go back to the TOML policy files"
 toml='^\.atelier/(config|workflow)\.toml$|(^|/)atelier-component\.toml$'
 
 stop() { echo "STOPPED: $*" >&2; exit 1; }
@@ -46,13 +48,32 @@ converted() {
   files=$(git -C "${dir[$1]}" ls-tree -r --name-only "$2")
   grep -qx 'atelier\.ts' <<< "$files" && ! grep -qE "$toml" <<< "$files"
 }
+# Whether the released build cannot read <ref> of <name>, whatever else it holds.
+lost() { ! git -C "${dir[$1]}" cat-file -e "$2:.atelier/config.toml" 2>/dev/null; }
 # The commit that took config.toml off the base of <name>.
 conversion() { git -C "${dir[$1]}" log --first-parent -1 --format=%H --diff-filter=D "${base[$1]}" -- .atelier/config.toml; }
-# The checkout that has the base of <name> out, if one has.
-checkout() { git -C "${dir[$1]}" worktree list --porcelain | awk -v b="branch refs/heads/${base[$1]}" '/^worktree /{w=substr($0,10)} $0==b{print w}'; }
+# The checkout that has <branch> of <name> out, if one has.
+checkout() { git -C "${dir[$1]}" worktree list --porcelain | awk -v b="branch refs/heads/$2" '/^worktree /{w=substr($0,10)} $0==b{print w}'; }
+# Builds the atelier in <checkout> into the state directory, which installs nothing.
+build() { (cd "$1/ts" && bun scripts/install.ts --prefix "$state/new"); }
+# Whether that build can use <ref> of <name> as the base. It compares the base and the forge's remote that atelier.ts
+# declares with Git's only at the base's tip, which `check --at` does not, so it is given a clone where <ref> is that.
+loads() (
+  b=${base[$1]} look=$state/look
+  c=$(git -C "${dir[$1]}" rev-parse "$2^{commit}") || exit
+  rm -rf "$look"
+  git clone -q --shared --no-checkout --single-branch "${dir[$1]}" "$look" && cd "$look" || exit
+  ! f=$(git -C "${dir[$1]}" config --local --get atelier.forge) || git config atelier.forge "$f" || exit
+  git update-ref "refs/heads/$b" "$c" && git update-ref "refs/remotes/origin/$b" "$c" || exit
+  git symbolic-ref refs/remotes/origin/HEAD "refs/remotes/origin/$b" || exit
+  export ATELIER_TRUST_EXTENSIONS=1
+  said=$("$state/new/bin/atelier" status 2>&1 && "$state/new/bin/atelier" check --at "$b" 2>&1) || { echo "$said"; exit 1; }
+)
 address() { python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb")).get("listen", ["127.0.0.1:3780"])[0])' "$config"; }
 ask() { curl -fsS --max-time 20 -H "Host: localhost" "http://$(address)/api/$1"; }
 listing() { ask repos | jq -r '.repos[] | [.name, .slug, .error] | @tsv'; ask programs | jq -r '(.repos // [])[] | "programme source " + .'; }
+# The commit the running server says it was built from; nothing where none answers.
+running() { ask repos 2>/dev/null | jq -r .built_from 2>/dev/null || true; }
 same() { cmp -s ~/.local/bin/atelier "$keep/atelier" && cmp -s ~/.local/bin/atelier-server "$keep/atelier-server"; }
 
 case ${1:-} in
@@ -74,25 +95,43 @@ ready)
     echo "$r: ${branch[$r]} into $b"
     todo+=("$r")
     [ "$(git -C "${dir[$r]}" rev-parse "$b")" = "$(git -C "${dir[$r]}" rev-parse "origin/$b")" ] || no "$b and origin/$b differ"
-    if [ "$i" = - ]; then
-      grep -q '^- notes vault: a plain commit' <<< "$named" || no "notes.md has no line for the notes vault"
-      continue
+    if [ "$r" = vault ]; then grep -q '^- notes vault: a plain commit' <<< "$named" || no "notes.md has no line for the notes vault"
+    else [ "$r" = atelier ] || grep -qF -- "- \`$r\`: \`$i\`, approved in review " <<< "$named" || no "notes.md does not name $i as approved"; fi
+    git -C "${dir[$r]}" show-ref -q --verify "refs/heads/${branch[$r]}" || { no "there is no branch ${branch[$r]}"; continue; }
+    converted "$r" "${branch[$r]}" || no "${branch[$r]} still has a TOML policy file, or no atelier.ts"
+    only=()
+    if [ "$r" = vault ]; then
+      [ "$(git -C "${dir[$r]}" rev-parse "${branch[$r]}^")" = "$(git -C "${dir[$r]}" rev-parse "$b")" ] || no "${branch[$r]} is not one commit on top of $b"
+      # Notes are always being written there. Only an edit to what the commit changes is in its way.
+      mapfile -t only < <(git -C "${dir[$r]}" diff --name-only "$b" "${branch[$r]}")
     fi
-    [ "$r" = atelier ] || grep -qF -- "- \`$r\`: \`$i\`, approved in review " <<< "$named" || no "notes.md does not name $i as approved"
-    git -C "${dir[$r]}" show-ref -q --verify "refs/heads/${branch[$r]}" || no "there is no branch ${branch[$r]}"
-    w=$(checkout "$r")
-    [ -z "$w" ] || [ -z "$(git -C "$w" status --porcelain --untracked-files=no)" ] || no "the checkout of $b, $w, has uncommitted changes"
+    for x in "$b" "${branch[$r]}"; do
+      w=$(checkout "$r" "$x")
+      [ -z "$w" ] || [ -z "$(git -C "$w" status --porcelain --untracked-files=no -- ${only[@]+"${only[@]}"})" ] || no "the checkout of $x, $w, has uncommitted changes"
+    done
   done
   [ $wrong = 0 ] || stop "nothing was changed"
+  echo "Building the new atelier, to read each policy with."
+  c=${branch[atelier]}; ! converted atelier "${base[atelier]}" || c=${base[atelier]}
+  c=$(git -C "${dir[atelier]}" rev-parse "$c")
+  rm -rf "$state/build"
+  git clone -q --shared --no-checkout "${dir[atelier]}" "$state/build"
+  git -C "$state/build" checkout -q --detach "$c"
+  build "$state/build"
+  for r in "${names[@]}"; do
+    c=${branch[$r]}; ! converted "$r" "${base[$r]}" || c=${base[$r]}
+    if loads "$r" "$c"; then echo "$r: the new build can use $c as ${base[$r]}"; else no "$r: the new build cannot use $c as ${base[$r]}"; fi
+  done
+  [ $wrong = 0 ] || stop "nothing was taken over or merged"
   # Only an item's holder or its mission's lead may merge it. Its approval stays, and CI counts across a record's change.
   for r in ${todo[@]+"${todo[@]}"}; do
-    [ "${branch[$r]}" != - ] || continue
+    [ "$r" != vault ] || continue
     if said=$(cd "${dir[$r]}" && atelier start "${branch[$r]##*/}" 2>&1); then sed -n 1p <<< "$said"
     elif [[ $said == *"you already hold"* ]]; then echo "${branch[$r]##*/} is held by this thread already."
     else stop "$r: $said"; fi
   done
   for r in ${todo[@]+"${todo[@]}"}; do
-    [ "${branch[$r]}" = - ] || (cd "${dir[$r]}" && atelier gate "${branch[$r]##*/}") || wrong=1
+    [ "$r" = vault ] || (cd "${dir[$r]}" && atelier gate "${branch[$r]##*/}") || wrong=1
   done
   [ $wrong = 0 ] || stop "an item may not merge yet; nothing was merged"
   [ ${#todo[@]} -lt ${#names[@]} ] || listing | tee "$state/listing-before"
@@ -101,6 +140,7 @@ ready)
     cp ~/.local/bin/atelier ~/.local/bin/atelier-server "$keep.new/"
     (cd "$service" && cp atelier-server t3 notify-mail "$keep.new/service/")
     cp "$unit" "$keep.new/unit"
+    ask repos | jq -er .built_from > "$keep.new/built_from"
     mv "$keep.new" "$keep"
   fi
   touch "$state/ready"
@@ -113,10 +153,14 @@ merge)
   for r in "${names[@]}"; do
     b=${base[$r]}
     if converted "$r" "$b"; then echo "$r: done"; continue; fi
-    [ "${branch[$r]}" != - ] || stop "$r is next: its one commit is made on $b by hand, then run merge again"
     echo "$r: merging ${branch[$r]}"
     code=0
-    (cd "${dir[$r]}" && atelier merge "${branch[$r]}") || code=$?
+    if [ "$r" != vault ]; then (cd "${dir[$r]}" && atelier merge "${branch[$r]}") || code=$?
+    else
+      w=$(checkout "$r" "$b")
+      if [ -n "$w" ]; then git -C "$w" merge --ff-only "${branch[$r]}" || code=$?
+      else git -C "${dir[$r]}" fetch . "refs/heads/${branch[$r]}:refs/heads/$b" || code=$?; fi
+    fi
     converted "$r" "$b" || { echo "STOPPED at $r (exit $code): its base is not converted. Mend it and run merge again, or run back." >&2; exit $((code ? code : 1)); }
     left=$(for n in "${names[@]}"; do converted "$n" "${base[$n]}" || echo "$n"; done)
     echo "$r: converted. Next: ${left:-install}" | tr '\n' ' '; echo
@@ -134,8 +178,11 @@ install)
   git merge -q --ff-only "origin/${base[atelier]}"
   [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/${base[atelier]}")" ] || stop "${base[atelier]} is ahead of its remote"
   [ -z "$(git status --porcelain --untracked-files=no)" ] || stop "${dir[atelier]} has uncommitted changes"
-  (cd ts && bun scripts/install.ts --prefix ~/.local)
   wrong=
+  build "${dir[atelier]}"
+  for r in "${names[@]}"; do loads "$r" "${base[$r]}" || wrong="$wrong $r"; done
+  [ -z "$wrong" ] || stop "the new build cannot use the base of:$wrong. Nothing was installed; run back"
+  (cd ts && bun scripts/install.ts --prefix ~/.local)
   for r in "${names[@]}"; do echo "== $r"; (cd "${dir[$r]}" && atelier trust) || wrong="$wrong $r"; done
   [ -z "$wrong" ] || stop "not trusted:$wrong"
   ;;
@@ -173,7 +220,7 @@ check)
     records=$(git -C "${dir[$r]}" diff --name-only "$m^1" "$m" -- .atelier | grep -vE "$toml" || true)
     echo "records in ${m:0:12}: $(echo $records)"
     ! grep -vE "^\.atelier/items/$i/|^$" <<< "$records" || wrong="$wrong $r (records of other items)"
-    [ "$i" != - ] || (cd "${dir[$r]}" && atelier eval 'Object.keys(inspect().workflows)') || wrong="$wrong $r (eval)"
+    [ "$r" != vault ] || (cd "${dir[$r]}" && atelier eval 'Object.keys(inspect().workflows)') || wrong="$wrong $r (eval)"
   done
   [ -z "$wrong" ] || stop "wrong:$wrong"
   echo "Every repository is on atelier.ts, here and on its remote."
@@ -183,18 +230,22 @@ back)
   if [ $# = 1 ]; then
     ! grep -q '^\[snapshots\]' "$config" || stop "take [snapshots] out of $config first: the released server refuses it"
     rm -f "$state/ready"
-    if [ -e "$keep" ] && ! same; then
+    wrong=
+    if [ -e "$keep" ]; then
       for f in atelier atelier-server; do cp "$keep/$f" ~/.local/bin/$f.new; mv -f ~/.local/bin/$f.new ~/.local/bin/$f; done
-      echo "The released build is installed again."
-    fi
-    if [ -e "$keep" ] && ! cmp -s "$service/atelier-server" "$keep/service/atelier-server"; then
       for f in atelier-server t3 notify-mail; do cp "$keep/service/$f" "$service/$f.new"; mv -f "$service/$f.new" "$service/$f"; done
       cp "$keep/unit" "$unit"
-      systemctl --user daemon-reload
-      systemctl --user restart atelier-server.service
-      echo "The released server is started again."
+      echo "The released build is installed."
+      # By what answers, not by the files, which are back before a restart that fails.
+      old=$(cat "$keep/built_from")
+      systemctl --user daemon-reload || wrong=" the server's unit"
+      if [ "$(running)" != "$old" ] && systemctl --user restart atelier-server.service; then
+        for _ in $(seq 30); do [ "$(running)" != "$old" ] || break; sleep 1; done
+      fi
+      now=$(running)
+      if [ "$now" = "$old" ]; then echo "The released server answers, built from ${old:0:12}."
+      else wrong="$wrong the server (it answers ${now:-nothing}, not $old; see journalctl --user -u atelier-server)"; fi
     fi
-    wrong=
     # Each in a process of its own, so that one that fails stops alone.
     for r in "${names[@]}"; do echo "== $r"; bash "$0" back "$r" || wrong="$wrong $r"; done
     [ -z "$wrong" ] || stop "not undone:$wrong. Mend each and run back again."
@@ -205,36 +256,52 @@ back)
   r=$2 b=${base[$2]}
   export ATELIER_SKIP="going back to the TOML policy files"
   git -C "${dir[$r]}" fetch -q origin
-  if ! converted "$r" "$b" && ! converted "$r" "origin/$b"; then echo "Nothing to undo."; exit; fi
-  w=$(checkout "$r")
+  if ! lost "$r" "$b" && ! lost "$r" "origin/$b"; then echo "Nothing to undo."; exit; fi
+  w=$(checkout "$r" "$b")
   if [ -z "$w" ]; then
     w=$state/$r
     git -C "${dir[$r]}" worktree add -q "$w" "$b"
     trap 'cd / && git -C "${dir[$r]}" worktree remove "$w"' EXIT
   fi
   cd "$w"
-  ! git merge-base --is-ancestor HEAD "origin/$b" || git merge -q --ff-only "origin/$b"
-  if converted "$r" "$b"; then
+  if lost "$r" "$b"; then
     m=$(conversion "$r")
-    merged=$(git rev-parse -q --verify "$m^2" || true)
-    if [ "$(git rev-parse HEAD)" = "$m" ] && ! converted "$r" "origin/$b"; then
-      # Never pushed, and nothing on top: drop it, and give the item its branch back.
+    if [ "$(git rev-parse HEAD)" = "$m" ] && ! git merge-base --is-ancestor "$m" "origin/$b"; then
+      # Never pushed, and nothing on top: drop it alone, and give the item its branch back.
       # Refreshed, or a file whose time alone changed counts as an edit --keep will not lose.
+      merged=$(git rev-parse -q --verify "$m^2" || true)
       git update-index -q --refresh || true
-      git reset -q --keep "origin/$b"
-      echo "Dropped ${m:0:12}, which was not pushed; $b is at origin/$b."
+      git reset -q --keep "$m^1"
+      echo "Dropped ${m:0:12}, which was not pushed; $b is at $(git rev-parse --short=12 HEAD) again."
       if [ -n "$merged" ] && ! git show-ref -q --verify "refs/heads/${branch[$r]}"; then git branch -q "${branch[$r]}" "$merged"; echo "${branch[$r]} is back at ${merged:0:12}."; fi
-    else
+    fi
+  fi
+  if lost "$r" "$b" || lost "$r" "origin/$b"; then
+    # What is left to undo was pushed, or has something on top. Undoing it pushes the base, so nothing else may be on it.
+    ! git merge-base --is-ancestor HEAD "origin/$b" || git merge -q --ff-only "origin/$b"
+    m=$(conversion "$r")
+    others=$(git log --first-parent --format='%H %h %s' "origin/$b..HEAD" | awk -v m="$m" -v s="$undo" '$1 != m && substr($0, length($1 $2) + 3) != s' | cut -d' ' -f2-)
+    if [ -n "$others" ]; then
+      echo "$others"
+      to=$m; ! git merge-base --is-ancestor "$m" "origin/$b" || to=origin/$b
+      stop "$b of $r has the commits above, which are not pushed and are not the conversion's; undoing it would push them. Keep them on a branch (git branch <name> $b), take them off $b (git reset --keep ${to:0:40}, where $b is checked out), and run back again"
+    fi
+    git merge-base --is-ancestor "origin/$b" HEAD || stop "$b of $r and origin/$b have parted, and $b has only an undoing that was not pushed. Put $b at origin/$b (git reset --keep origin/$b, where $b is checked out), and run back again"
+    if lost "$r" "$b"; then
+      merged=$(git rev-parse -q --verify "$m^2" || true)
       git revert --no-commit ${merged:+-m 1} "$m"
       # The delivery records stay as they are.
       [ -z "$(git ls-tree HEAD .atelier/items)" ] || git checkout -q HEAD -- .atelier/items
-      git commit -q -m "Go back to the TOML policy files" -m "Reverts $m, but not its records."
+      git commit -q -m "$undo" -m "Reverts $m, but not its records."
       echo "Reverted ${m:0:12}."
     fi
+    git push origin "$b"
+  elif [ "$(git rev-parse HEAD)" != "$(git rev-parse "origin/$b")" ]; then
+    echo "$b and origin/$b differ by other commits, which were left as they are:"
+    git log --oneline "origin/$b...HEAD"
   fi
-  [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$b")" ] || git push origin "$b"
   # The released eval does not count the trust the new build wrote.
-  [ "${branch[$r]}" != - ] || atelier trust
+  [ "$r" != vault ] || atelier trust
   atelier check
   ;;
 
