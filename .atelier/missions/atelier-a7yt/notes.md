@@ -88,8 +88,58 @@ To go back, `~/.cache/atelier-ts-sitting` and the saved build in
 `~/.local/share/atelier/before-atelier-ts` are still there. Since the bases
 are pushed, `back` changes no repository and prints the commands for each.
 
+## Where the mission stands after its last item
+
+The second lead's account, on 31 December 2026, after atelier-21lk merged at
+`a580ed004`. All eight items are done and the base's CI passed on each
+merge. Three things keep the mission from being closed, and none is an item:
+
+- **The installed `atelier` and `atelier-server` on the first host are still
+  the build of `203c079f7`.** That build has no `atelier docs`, checks no
+  declared document in `check`, the hook or `merge`, prints no `userFacing`
+  line, and names no kinded document in a brief. Everything the last four
+  items built was run from source or in CI. Installing a build of
+  `a580ed004` or later is what makes it true on the host. The second lead's
+  brief stopped at merged, so it was not installed.
+- **The notes server's pull request is not merged.** Its declared documents
+  pass `atelier check`, run from this repository's source, at the commit
+  atelier-21lk's Report names. Its lead merges it.
+- **`## Result` is not written,** and no thread has checked every success
+  criterion at the base's tip in one pass, as the lead's procedure asks
+  before a close. What the second lead ran from source at `a580ed004`:
+  `atelier check` (3 components, 6 documents hold) and `atelier docs` (no
+  declared document behind). The **adopted** criterion's brief line is held
+  by a test in `ts/packages/cli/test/dogfood.test.ts`.
+
+What the owner's taste would still settle, with what the items showed:
+
+- **Whether drift by count is worth having** (`decisions.md`, 6). A document
+  nearly every item edits always shows zero, an adopting edit resets the
+  count, and committing a `verified_at` stamp is itself an edit that resets
+  it. On this repository the dead paths were the more useful half: 12 in
+  `docs/design.md`, all left from the Rust workspace.
+- **The required headings** (`decisions.md`, 5). The threat model had
+  something true under each of its three. `Decisions` for a design cost one
+  partly repeated section here (`docs/architecture/server.md`), and two
+  documents out of four took their own headings instead.
+- **Whether a line is enough for `userFacing`** (`decisions.md`, 7). No
+  tracked repository marks a component yet, so the queue is empty
+  everywhere. Marking a long-lived component lists its whole past.
+
 ## Rulings
 
+- **The review brief names a component's kinded documents, added to
+  atelier-21lk's Scope by the second lead before its review** (31 December
+  2026): the brief named `review.docs` alone, so the mission's main promise,
+  a threat model named to the reviewer, held only for a repository that
+  listed it twice. The lead had the cause fixed in the item that found it
+  and did not keep the double listing for the installed build's sake.
+- **atelier-21lk's Report keeps the notes server's commit and what its
+  contract cost** (31 December 2026): a second reader held them private. The
+  mission's criterion asks for the commit, and the cost is evidence about
+  this tool. One sentence on that repository's documents was made less
+  particular. `public-files.test.ts` does not read `.atelier/`, so nothing
+  guards a record against such a sentence but its readers.
 - **The base's declaration decides whether a component is `userFacing`,
   for a moved one too** (atelier-ekqo, 31 December 2026, the second lead):
   the lead's brief had called a moved component the branch's, and the
