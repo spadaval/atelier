@@ -5,8 +5,7 @@ id: atelier-mob2
 title: Move every tracked repository on the first host to atelier.ts in one pass, and delete the TOML files
 status: open
 mission: atelier-a7yt
-labels:
-- needs-human
+labels: []
 priority: medium
 blocked_by:
 - atelier-sff0
