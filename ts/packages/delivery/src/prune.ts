@@ -15,12 +15,14 @@
 // After a merge only branches go: a landed Atelier branch no checkout has out
 // is deleted, and no user's checkout is touched.
 import { Effect } from "effect"
-import { ConfigError, Git, GitError, type RepositoryView, named, openRepository, statusOnBase } from "@atelier/core"
+import { ConfigError, type Env, Git, GitError, type RepositoryView, named, openRepository, statusOnBase } from "@atelier/core"
 import { commonDir } from "./checks.ts"
 import { Locked, withLock } from "./lock.ts"
 import { type Checkout, type Final, checkouts, dirt, isDir, isMergeCheckout, leftovers, operationUnderWay, processesIn, real, removeCheckout, reservedBranches, sweep, within } from "./worktrees.ts"
 
 export interface PruneOptions {
+  /** The environment trust for one process is read from. */
+  readonly env?: Env | undefined
   /** Remove what the preview lists; otherwise change nothing. */
   readonly apply?: boolean
   /** The directory the command was run from, which is never removed (default: the process's). */
@@ -104,9 +106,9 @@ interface Evidence {
   readonly using: Map<string, number[]> | undefined
 }
 
-function readEvidence(dir: string, cwd: string, home: string | undefined, paths: (git: Git) => Effect.Effect<string[], GitError>) {
+function readEvidence(dir: string, env: Env | undefined, cwd: string, home: string | undefined, paths: (git: Git) => Effect.Effect<string[], GitError>) {
   return Effect.gen(function* () {
-    const view = yield* openRepository(dir)
+    const view = yield* openRepository(dir, { env })
     const git = new Git(dir)
     const common = yield* commonDir(git)
     const parents = yield* mergeParents(git, view.baseTip)
@@ -201,13 +203,7 @@ function inventory(dir: string, options: PruneOptions, apply: boolean) {
   return Effect.gen(function* () {
     const cwd = options.cwd ?? process.cwd()
     const home = "home" in options ? options.home : process.env.HOME
-    const e = yield* readEvidence(dir, cwd, home, (git) => checkouts(git).pipe(Effect.map((ws) => ws.map((w) => w.path))))
-    if (apply && !e.view.base?.anchored)
-      return yield* Effect.fail(
-        new PruneRefused(
-          `\`prune --apply\` refused; nothing changed.\nNothing outside the branches names ${e.view.config.baseBranch} as the base, so whether a branch landed cannot be trusted: set it with git config atelier.base ${e.view.config.baseBranch}, or fetch a remote whose default branch names it.`,
-        ),
-      )
+    const e = yield* readEvidence(dir, options.env, cwd, home, (git) => checkouts(git).pipe(Effect.map((ws) => ws.map((w) => w.path))))
     const lines: string[] = []
     const worktrees: PrunedCheckout[] = []
     const held = reservedBranches(e.common)
@@ -294,9 +290,9 @@ export function prune(dir: string, options: PruneOptions = {}): Effect.Effect<Pr
  * Atelier branch that no checkout has out, and says so. No checkout is
  * removed. It never fails the merge it follows: what it cannot do is said.
  */
-export function afterMerge(dir: string): Effect.Effect<string[]> {
+export function afterMerge(dir: string, env: Env | undefined): Effect.Effect<string[]> {
   return Effect.gen(function* () {
-    const e = yield* readEvidence(dir, process.cwd(), undefined, () => Effect.succeed([]))
+    const e = yield* readEvidence(dir, env, process.cwd(), undefined, () => Effect.succeed([]))
     // A branch a checkout has out, or a rebase or bisect holds, is found when each is deleted.
     const deleted = yield* deleteLanded(e, new Set(), true, false)
     return deleted.map((b) => `Deleted landed local branch ${b.branch}.`)

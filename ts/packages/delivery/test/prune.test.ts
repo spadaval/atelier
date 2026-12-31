@@ -203,7 +203,7 @@ describe("prune", () => {
   })
 
   test("the base is never deleted, even when its name is a done item's and no checkout has it out", async () => {
-    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "t-done"\n')
+    const f = new Fixture({ base: "t-done" })
     fixtures.push(f)
     f.item("t-done", { status: "done" })
     f.commit("Records")
@@ -213,12 +213,12 @@ describe("prune", () => {
     const home = `${f.dir}-wt-home`
     expect(branchKept(await run(prune(f.dir, { cwd: f.dir, home })), "t-done")).toBe("no evidence of a landed Atelier branch")
     await run(prune(f.dir, { cwd: f.dir, home, apply: true }))
-    expect(await run(afterMerge(f.dir))).toEqual([])
+    expect(await run(afterMerge(f.dir, undefined))).toEqual([])
     expect(f.git("branch", "--list", "t-done")).not.toBe("")
   })
 
   test("the harness's t3/ branches are never deleted, even where the prefix makes them Atelier's", async () => {
-    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "t3/"\n')
+    const f = new Fixture({ branchPrefix: "t3/" })
     fixtures.push(f)
     f.item("t-done", { status: "done" })
     f.commit("Records")
@@ -286,12 +286,11 @@ describe("prune", () => {
     f.item("t-done", { status: "done" })
     f.commit("Records")
     f.git("branch", "t-done")
+    f.git("config", "--unset", "atelier.base")
     const r = cli(f.dir, ["prune", "--apply"])
     expect(r.code).toBe(1)
-    expect(r.out).toContain("git config atelier.base master")
+    expect(r.err).toContain("atelier trust")
     expect(f.git("branch", "--list", "t-done")).not.toBe("")
-    // The preview still works.
-    expect(cli(f.dir, ["prune"]).out).toContain("Would delete landed local branch t-done.")
   })
 
   test("--apply waits for a merge's lock, and gives up with exit 3, removing nothing", async () => {
@@ -333,7 +332,7 @@ describe("after a merge", () => {
     for (const b of ["t-done", "t-drop", "t-open", "backlog/active", "t3/task"]) c.git("branch", b, "master")
     const reviewing = c.worktree("reviewing", "t-drop")
     const review = c.worktree("review")
-    const said = await run(afterMerge(c.dir))
+    const said = await run(afterMerge(c.dir, undefined))
     expect(said).toContain("Deleted landed local branch t-done.")
     expect(said).toContain("Deleted landed local branch backlog/landed.")
     expect(c.git("branch", "--list", "t-done")).toBe("")
@@ -346,7 +345,7 @@ describe("after a merge", () => {
     mkdirSync(dir, { recursive: true })
     writeFileSync(join(dir, "x"), "")
     try {
-      const said = await run(afterMerge(dir))
+      const said = await run(afterMerge(dir, undefined))
       expect(said[0]).toStartWith("Could not finish the local cleanup:")
     } finally {
       rmSync(dir, { recursive: true, force: true })

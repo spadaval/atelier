@@ -442,13 +442,14 @@ test("the Bun atelier's status --json is an orientation the extension reads", { 
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t.invalid", ...args], { cwd: dir, stdio: "ignore" });
   git("init", "-q", "-b", "main");
   mkdirSync(join(dir, ".atelier/items/demo-1"), { recursive: true });
-  writeFileSync(join(dir, ".atelier/config.toml"), 'schema_version = 3\nslug = "demo"\nbase_branch = "main"\n');
+  writeFileSync(join(dir, "atelier.ts"), 'import { defineProject } from "atelier"\nexport default defineProject({ slug: "demo", base: "main" })\n');
   writeFileSync(
     join(dir, ".atelier/items/demo-1/item.md"),
     "---\nschema: atelier.item\nschema_version: 3\nid: demo-1\ntitle: Print the merge line\nstatus: open\nmission: null\nlabels: []\npriority: medium\nblocked_by: []\nimplementers: []\ncreated_at: 2026-12-12T00:00:00Z\n---\n\n## Goal\n\nShow it.\n",
   );
   git("add", "-A");
   git("commit", "-q", "-m", "records");
+  execFileSync(BUILT, ["trust"], { cwd: dir, stdio: "ignore" });
   git("switch", "-q", "-c", "demo-1");
   const out = execFileSync(BUILT, ["status", "--json"], { cwd: dir, encoding: "utf8", env: { ...process.env, T3CODE_THREAD_ID: "t-pi" } });
   assert.deepEqual(standingFromOrientation(out), { caller: "t-pi", role: null, item: "demo-1", mission: null, ledMission: null });

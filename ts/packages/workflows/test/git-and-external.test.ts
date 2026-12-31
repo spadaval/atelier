@@ -14,6 +14,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { openRepository } from "@atelier/core"
+import { projectText } from "../../core/test/fixture.ts"
 import {
   defineModel,
   isWorkflowRefusalError,
@@ -625,12 +626,11 @@ describe("coexistence with unconverted v3 records", () => {
   test("opt-in .atelier/work storage leaves v3 records untouched and readable by @atelier/core", async () => {
     const repo = initGitRepo("atelier-wf-v3-")
 
-    // Write valid Atelier v3 config, mission, and item.
-    const configPath = join(repo, ".atelier/config.toml")
+    // Write valid Atelier v3 project, mission, and item.
+    const projectPath = join(repo, "atelier.ts")
     const missionPath = join(repo, ".atelier/missions/t-m1/mission.md")
     const itemPath = join(repo, ".atelier/items/t-i1/item.md")
 
-    const configText = 'schema_version = 3\nslug = "t"\nbase_branch = "master"\n'
     const missionText = `---
 schema: atelier.mission
 schema_version: 3
@@ -701,15 +701,15 @@ v3 only.
       const dir = p.slice(0, p.lastIndexOf("/"))
       Bun.spawnSync(["mkdir", "-p", dir])
     }
-    mkdirp(configPath)
     mkdirp(missionPath)
     mkdirp(itemPath)
-    writeFileSync(configPath, configText)
+    writeFileSync(projectPath, projectText())
     writeFileSync(missionPath, missionText)
     writeFileSync(itemPath, itemText)
-    git(repo, "add", ".atelier")
+    git(repo, "add", "atelier.ts", ".atelier")
     git(repo, "commit", "-m", "Add unconverted v3 records")
     git(repo, "config", "atelier.base", "master")
+    git(repo, "config", "atelier.trust", "true")
 
     // Exercise opt-in @atelier/workflows store in the same repo.
     const wf = makeWorkflowV1()
@@ -731,7 +731,7 @@ v3 only.
     git(repo, "commit", "-m", "Add opt-in typed workflow record")
 
     // Verify v3 files are byte-for-byte untouched.
-    expect(readFileSync(configPath, "utf8")).toBe(configText)
+    expect(readFileSync(projectPath, "utf8")).toBe(projectText())
     expect(readFileSync(missionPath, "utf8")).toBe(missionText)
     expect(readFileSync(itemPath, "utf8")).toBe(itemText)
     expect(existsSync(join(repo, ".atelier/work/w-1/item.yaml"))).toBe(true)

@@ -4,8 +4,8 @@
 // answer `merge` acts on, judged by the base's policy read at the base tip,
 // never the branch's. Nothing here runs a check.
 import { Effect } from "effect"
-import { CONFIG_PATH, type Git, GitError } from "@atelier/core"
-import { ChecksUnreadable, parsePolicy } from "./checks.ts"
+import type { Git, GitError, Project } from "@atelier/core"
+import { ChecksUnreadable, policyOf } from "./checks.ts"
 import { type Invalid, type Policy, type Selection, select } from "./components.ts"
 import { mergeTree } from "./merge.ts"
 
@@ -19,21 +19,14 @@ export interface Forecast {
   readonly conflicts: boolean
 }
 
-/**
- * The merge policy at the base tip `baseTip`, as `merge` reads it: the
- * policy, or why it cannot be read, which `merge` refuses on.
- */
-export function basePolicy(git: Git, baseTip: string): Effect.Effect<Policy | { readonly unreadable: string }, GitError> {
-  return Effect.gen(function* () {
-    const text = yield* git.file(baseTip, CONFIG_PATH)
-    if (text === undefined) return { unreadable: `the base at ${baseTip.slice(0, 12)} has no ${CONFIG_PATH}` }
-    try {
-      return parsePolicy(text)
-    } catch (e) {
-      if (e instanceof ChecksUnreadable) return { unreadable: `the base's merge checks cannot be read: ${e.message}` }
-      throw e
-    }
-  })
+/** The merge policy of `project` as `merge` reads it, or why it cannot be read, which `merge` refuses on. */
+export function readablePolicy(project: Project): Policy | { readonly unreadable: string } {
+  try {
+    return policyOf(project)
+  } catch (e) {
+    if (e instanceof ChecksUnreadable) return { unreadable: `the merge checks at ${project.commit.slice(0, 12)} cannot be read: ${e.message}` }
+    throw e
+  }
 }
 
 /**

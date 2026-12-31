@@ -5,8 +5,9 @@
 //
 //   1. a clean install, and nothing Rust or Bun on the PATH it runs under;
 //   2. a new project: `setup` (Git hooks, Claude's and Codex's session hooks),
-//      the session hooks run as the harness runs them, the pre-commit hook
-//      refusing a broken record;
+//      `status` refusing to run its `atelier.ts` until `trust`, the session
+//      hooks run as the harness runs them, the pre-commit hook refusing a
+//      broken record;
 //   3. a mission from plan to close under the default workflow: two plan
 //      reviews (one asks for a change), the plan's
 //      merge, the lead, an item sent back and approved in round 2 and merged,
@@ -14,18 +15,13 @@
 //   4. a standalone item that switches the project to the bundled `latest`
 //      workflow with a project extension; a second, approved without what
 //      the extension asks for, whose validation is refused while the clone
-//      has not trusted it and whose merge is refused once it has; a third,
-//      approved with it, merged; Pi's extension reading `status --json`
+//      does not trust its project and whose merge is refused while it does;
+//      a third, approved with it, merged; Pi's extension reading `status --json`
 //      meanwhile;
 //   5. the server serving the project, a question that waits on the human
 //      among its items;
 //   6. a copy of a real repository's history (this one by default) read by
-//      `check`, `list` and `status` without a ref or file changing;
-//   7. rollback, for each Rust `atelier` named with --rust: the install
-//      removed; 0.12.0 or later reads every record the Bun tool wrote, its
-//      `check` passes and the Git hooks `setup` installed run it; an older
-//      one must refuse only the items' `## Ready for review` checklists,
-//      which it cannot read, and the step says so.
+//      `check`, `list` and `status` without a ref or file changing.
 //
 // Every repository is under one temporary directory, removed at the end
 // unless --keep. The forge is the end-to-end test's `gh` over a local bare
@@ -34,18 +30,20 @@
 // extension runs on the first `node` on the caller's PATH, which must run
 // TypeScript (22.18 or later, built with it).
 //
-//   bun scripts/rehearse.ts [--installed <prefix>] [--rust <atelier>]... [--history <repo>] [--keep]
+//   bun scripts/rehearse.ts [--installed <prefix>] [--history <repo>] [--keep]
 //
 // From ts/. Exits 0 when every step passed; each step prints `ok - ...`.
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
+import { Effect } from "effect"
+import { Git, loadProject } from "../packages/core/src/index.ts"
 import { loadState, restore, saveState } from "../packages/cli/test/fake-gh.ts"
 
 const { values: opts } = parseArgs({
   args: Bun.argv.slice(2),
-  options: { installed: { type: "string" }, rust: { type: "string", multiple: true }, history: { type: "string" }, keep: { type: "boolean" } },
+  options: { installed: { type: "string" }, history: { type: "string" }, keep: { type: "boolean" } },
 })
 
 const TS = join(import.meta.dir, "..")
@@ -228,10 +226,17 @@ const steps = [
     git(repo, "init", "-q", "-b", "master")
     writeFileSync(join(repo, "README.md"), "Demo\n")
     mkdirSync(join(repo, ".atelier"))
-    // The merge check has only `run`, which every Rust release reads: 0.10.0 refuses `name`, `cwd` and `paths`.
     writeFileSync(
-      join(repo, ".atelier/config.toml"),
-      `schema_version = 3\nslug = "demo"\nbase_branch = "master"\n\n[[merge_check]]\nrun = "test ! -e broken.txt"\n\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n`,
+      join(repo, "atelier.ts"),
+      `import { defineProject } from "atelier"
+
+export default defineProject({
+  slug: "demo",
+  base: "master",
+  forge: { provider: "github", remote: "origin", ciWorkflow: "ci.yml" },
+  checks: [{ run: "test ! -e broken.txt" }],
+})
+`,
     )
     atOk(repo, "rehearsal", "setup", "claude")
     atOk(repo, "rehearsal", "setup", "codex")
@@ -247,6 +252,9 @@ const steps = [
     const hooks = atOk(repo, "rehearsal", "setup")
     const gitDir = git(repo, "rev-parse", "--absolute-git-dir")
     for (const h of ["pre-commit", "pre-push"]) expect(readFileSync(join(gitDir, "hooks", h), "utf8").includes("atelier"), `${h} runs atelier`)
+    const untrusted = at(repo, "rehearsal", "status")
+    expect(untrusted.code === 1 && untrusted.out === "" && untrusted.err.trim().split("\n").length === 1 && untrusted.err.includes("run `atelier trust`"), "an untrusted clone's status refuses in one line that names `atelier trust`", untrusted.out + untrusted.err)
+    atOk(repo, "rehearsal", "trust")
     // Session hooks, run as the harness runs them: each command through sh, in the checkout.
     const claude = json(readFileSync(join(repo, ".claude/settings.json"), "utf8"))
     const codex = json(readFileSync(join(repo, ".codex/hooks.json"), "utf8"))
@@ -383,15 +391,16 @@ const steps = [
     expect(piOut.code === 0 && piOut.standing?.role === "implementer" && piOut.standing?.item === S2, "Pi reads the implementer's standing from the installed atelier", piOut)
     evidence.pi = piOut
 
-    // The reviewer's checkout is a worktree of the same clone, so trusting there trusts the clone that merges.
+    // The reviewer's checkout is a worktree of the same clone, so what trust is taken back and given there holds for the clone that merges.
     const review = reviewAs(REVIEWER, "items", S2, S2, 1, summary)
-    const brief = atOk(review.wt, REVIEWER, "brief", S2)
-    expect(brief.includes("From the bundled latest workflow") && brief.includes("is not loaded: this clone has not trusted it"), "the brief comes from latest and says the extension is not loaded", brief)
-    const untrusted = at(review.wt, REVIEWER, "validate", S2, "--verdict", "approve", "--json")
-    expect(untrusted.code === 1 && untrusted.out.includes("untrusted"), "an untrusted extension refuses validation", untrusted.out + untrusted.err)
+    atOk(review.wt, REVIEWER, "trust", "--revoke")
+    for (const args of [["brief", S2], ["validate", S2, "--verdict", "approve"]]) {
+      const untrusted = at(review.wt, REVIEWER, ...args)
+      expect(untrusted.code === 1 && untrusted.err.includes("run `atelier trust`"), `${args[0]} refuses in a clone that does not trust its project`, untrusted.out + untrusted.err)
+    }
     atOk(review.wt, REVIEWER, "trust")
     const trustedBrief = atOk(review.wt, REVIEWER, "brief", S2)
-    expect(trustedBrief.includes(`Run src/cli.txt in a fresh checkout of ${S2}.`), "the trusted extension adds its guidance to the brief", trustedBrief)
+    expect(trustedBrief.includes("From the bundled latest workflow") && trustedBrief.includes(`Run src/cli.txt in a fresh checkout of ${S2}.`), "the trusted extension adds its guidance to the brief", trustedBrief)
     // Validation reads the review as committed, never a draft: the pending review has no transcript.
     const found = at(review.wt, REVIEWER, "validate", S2, "--verdict", "approve")
     expect(found.code === 1 && found.out.includes("transcript"), "the trusted extension finds the missing transcript", found.out + found.err)
@@ -468,18 +477,19 @@ const steps = [
     }
   }),
 
-  step("a real repository's history reads without rewriting", () => {
+  step("a real repository's history reads without rewriting", async () => {
     const source = resolve(opts.history ?? REPO_ROOT)
     const copy = join(root, "history")
-    // The copy holds the base's whole history, as the source has it locally or as fetched (a CI
-    // checkout has only origin's), and its remote default branch names the base, as a clone of the
-    // forge's does.
-    const baseBranch = /^base_branch\s*=\s*"([^"]+)"/m.exec(readFileSync(join(source, ".atelier/config.toml"), "utf8"))?.[1] ?? "master"
-    const local = sh(source, ["git", "rev-parse", "-q", "--verify", `refs/heads/${baseBranch}`]).code === 0
+    // The copy's base is what the source has checked out, history and all: on a pull request, the
+    // merged tree whose `atelier.ts` CI judges. Its remote default branch names it, as a clone of
+    // the forge's does.
+    const head = git(source, "rev-parse", "HEAD")
+    const { baseBranch } = (await Effect.runPromise(loadProject(new Git(source), head, { ATELIER_TRUST_EXTENSIONS: "1" }))).config
     git(root, "clone", "-q", "--no-local", "--no-checkout", source, copy)
-    git(copy, "fetch", "-q", source, `+${local ? "refs/heads" : "refs/remotes/origin"}/${baseBranch}:refs/remotes/origin/${baseBranch}`)
+    git(copy, "update-ref", `refs/remotes/origin/${baseBranch}`, head)
     git(copy, "checkout", "-q", "-B", baseBranch, `origin/${baseBranch}`)
     git(copy, "remote", "set-head", "origin", baseBranch)
+    atOk(copy, "history-reader", "trust")
     const snapshot = () => ({ refs: git(copy, "for-each-ref", "--format=%(refname) %(objectname)"), status: git(copy, "status", "--porcelain", "--ignored"), head: git(copy, "rev-parse", "HEAD") })
     const before = snapshot()
     const check = at(copy, "history-reader", "check")
@@ -494,60 +504,6 @@ const steps = [
     ok("a real repository's history reads without rewriting", `at ${before.head.slice(0, 9)}, ${before.refs.split("\n").length} refs unchanged`)
   }),
 
-  step("rollback to the Rust tool", () => {
-    const rusts = (opts.rust ?? []).map((r) => resolve(r))
-    if (!rusts.length) {
-      evidence.rollback = "not run: no --rust given"
-      console.log("skip - rollback to the Rust tool: give --rust <a Rust atelier> to run it")
-      return
-    }
-    if (!opts.installed) rmSync(prefix, { recursive: true, force: true })
-    expect(opts.installed || !existsSync(join(prefix, "bin/atelier")), "the install is gone")
-    const { mission } = evidence as { mission: { id: string; item: string } }
-    const ids = [mission.item, ...(evidence.extension as { standalone: string[] }).standalone]
-    const results: Record<string, unknown> = {}
-    for (const [k, rust] of rusts.entries()) {
-      const rustBin = join(root, `rust-bin-${k}`)
-      mkdirSync(rustBin)
-      Bun.spawnSync(["ln", "-s", rust, join(rustBin, "atelier")])
-      const rpath = `${rustBin}:${stubs}:${SYSTEM_PATH}`
-      const r = (cwd: string, ...args: string[]) => sh(cwd, ["atelier", ...args], env(LEAD, rpath))
-      const version = r(repo, "--version").out.trim()
-      const [, minor] = /atelier 0\.(\d+)\./.exec(version) ?? []
-      const check = r(repo, "check")
-      if (Number(minor) < 12) {
-        // 0.10.0 and 0.11.0 read only `## Done when`; the Bun tool writes the checklist under `## Ready for review`, which 0.12.0 introduced (CHANGELOG.md).
-        const problems = (check.out + check.err).split("\n").filter((l) => /^ {2}\.atelier\//.test(l))
-        const other = problems.filter((l) => !l.includes("the item has no `## Done when` section"))
-        expect(check.code !== 0 && problems.length > 0 && other.length === 0, `${version} refuses only the Ready for review checklists`, check.out + check.err)
-        results[version] = { check: "refused", refusedRecords: problems.length, why: "no `## Done when` section: the Bun tool writes `## Ready for review`, which 0.12.0 and later read" }
-        console.log(`note - ${version} refuses ${problems.length} records the Bun tool wrote, each for its Ready for review checklist; roll back to 0.12.0`)
-        continue
-      }
-      expect(check.code === 0, `${version} check passes on the records the Bun tool wrote`, check.out + check.err)
-      const shown = r(repo, "show", mission.id)
-      expect(shown.code === 0 && /\bdone\b/.test(shown.out), `${version} reads the mission as done`, shown.out + shown.err)
-      const done = r(repo, "list", "--done")
-      for (const id of ids) expect(done.out.includes(id), `${version} lists ${id} as done`, done.out)
-      // The hooks the Bun `setup` installed now run the Rust tool.
-      const wt = join(root, `wt-rollback-${k}`)
-      // Under the Rust tool's PATH: the hooks `setup` installed run `atelier` from PATH on every checkout and commit.
-      const added = sh(repo, ["git", "worktree", "add", "-q", "-b", `backlog/rollback-${k}`, wt, "origin/master"], env(LEAD, rpath))
-      expect(added.code === 0, `the post-checkout hook runs ${version}`, added.out + added.err)
-      mkdirSync(join(wt, ".atelier/items/demo-bad"), { recursive: true })
-      writeFileSync(join(wt, ".atelier/items/demo-bad/item.md"), "---\nschema: atelier.item\nid: demo-bad\n---\nnot a record\n")
-      sh(wt, ["git", "add", "-A"], env(LEAD, rpath))
-      const refused = sh(wt, ["git", "commit", "-qm", "A broken record"], env(LEAD, rpath))
-      expect(refused.code !== 0, `the pre-commit hook runs ${version} and refuses a broken record`, refused.out + refused.err)
-      sh(wt, ["git", "reset", "-q", "--hard"], env(LEAD, rpath))
-      rmSync(join(wt, ".atelier/items/demo-bad"), { recursive: true, force: true })
-      const fine = sh(wt, ["git", "commit", "-q", "--allow-empty", "-m", "Nothing"], env(LEAD, rpath))
-      expect(fine.code === 0, `the pre-commit hook passes a clean commit under ${version}`, fine.out + fine.err)
-      results[version] = { check: "passed", missionDone: mission.id, listedDone: ids, hooks: "pre-commit refuses a broken record and passes a clean commit" }
-      ok("rollback to the Rust tool", `${version}: check passes, ${mission.id} done, ${ids.join(", ")} listed done, the installed hooks run it`)
-    }
-    evidence.rollback = results
-  }),
 ]
 
 try {

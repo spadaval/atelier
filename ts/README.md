@@ -1527,11 +1527,12 @@ any `[table]`, and an existing `replace` gets the address added to its list.
 
 Nothing changes until the branch is on the base, for its own review included.
 To see what it will give, commit it and, from the top of the checkout, read it
-in a new repository whose base (`master` here) is the branch:
+in a new repository whose base (`master` here) is the branch, which `trust`
+records:
 
 ```sh
 d="$(mktemp -d)" && git init -q -b master "$d" && git -C "$d" pull -q "$PWD" HEAD &&
-  git -C "$d" config atelier.base master && atelier guide --repo "$d"
+  atelier trust --repo "$d" && atelier guide --repo "$d"
 ```
 
 A clone would not do: it carries the real base along as `origin/master`, and

@@ -29,7 +29,7 @@ import {
   judgeVerdict,
   parseReview,
   readAt,
-  readConfig,
+  resolveBase,
   verdictCommit,
 } from "../packages/core/src/index.ts"
 
@@ -85,9 +85,7 @@ const bump = (m: Record<string, number>, k: string) => (m[k] = (m[k] ?? 0) + 1)
 export function replay(repo: string, name = basename(repo)): Effect.Effect<ReplayReport, unknown> {
   return Effect.gen(function* () {
     const git = new Git(repo)
-    const head = (yield* git.commit("HEAD"))!
-    const config = yield* readConfig(git, head)
-    const tip = (yield* git.commit(`refs/heads/${config.baseBranch}`)) ?? head
+    const { branch: base, tip } = yield* resolveBase(git)
     const snapshot = yield* readAt(git, tip)
     const accepted: Record<string, number> = {}
     const refused: Record<string, number> = {}
@@ -158,7 +156,7 @@ export function replay(repo: string, name = basename(repo)): Effect.Effect<Repla
         }
       }
     }
-    return { repository: name, base: config.baseBranch, tip, verdicts, accepted, refused, skipped, controls, examples }
+    return { repository: name, base, tip, verdicts, accepted, refused, skipped, controls, examples }
   })
 }
 
@@ -167,7 +165,7 @@ if (import.meta.main) {
   let failed = false
   for (const repo of positionals) {
     // Read from a temporary copy, never the source checkout.
-    const copy = mirror(repo)
+    const copy = await mirror(repo)
     const report = await Effect.runPromise(replay(copy.dir, basename(repo))).finally(() => rmSync(copy.dir, { recursive: true, force: true }))
     console.log(JSON.stringify(report, null, values.json ? 0 : 2))
     for (const c of Object.values(report.controls)) if (c.refusedAsIntended !== c.run) failed = true

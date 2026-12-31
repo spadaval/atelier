@@ -213,7 +213,7 @@ describe("how a done item ended", () => {
   })
 
   test("a branch prefix is honoured: x/t-a is t-a's own branch", async () => {
-    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    const f = new Fixture({ branchPrefix: "x/" })
     fixtures.push(f)
     f.item("t-a").commit()
     f.onBranch("x/t-a", (x) => x.item("t-a", { status: "approved", implementers: [IMPL] }))
@@ -224,7 +224,7 @@ describe("how a done item ended", () => {
   })
 
   test("with a branch prefix, Atelier's own item merge message, which names the ID, is the item's own merge, and what it carried names its branch (review 1-msxj.1)", async () => {
-    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    const f = new Fixture({ branchPrefix: "x/" })
     fixtures.push(f)
     f.item("t-a").item("t-c").commit()
     f.onBranch("x/t-a", (x) => x.item("t-a", { status: "approved", implementers: [IMPL] }).item("t-c", { status: "building", implementers: [IMPL] }))
@@ -236,7 +236,7 @@ describe("how a done item ended", () => {
   })
 
   test("with a branch prefix, the history analysis attributes an item merge that names the ID to the item (review 1-msxj.1's sibling)", async () => {
-    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    const f = new Fixture({ branchPrefix: "x/" })
     fixtures.push(f)
     f.item("t-a").commit()
     f.onBranch("x/t-a", (x) => x.item("t-a", { status: "approved", implementers: [IMPL] }).write("src/a.ts", "export {}\n"))
@@ -321,7 +321,7 @@ describe("the exported predicates", () => {
   })
 
   test("a checkout's branch names its record through the branch prefix", async () => {
-    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    const f = new Fixture({ branchPrefix: "x/" })
     fixtures.push(f)
     f.mission("t-m", { body: PLAN }).item("t-a").commit()
     const w = new Work(await Effect.runPromise(openRepository(f.dir)))

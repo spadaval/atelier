@@ -88,17 +88,19 @@ export interface BranchChanges {
   readonly fork: string
   /** Every path that differs between the fork and the head: what the branch changed. */
   readonly paths: readonly ChangedPath[]
-  /** The code among them: any path outside `.atelier/`, and `.atelier/config.toml`. */
+  /** The code among them: see `isCode`. */
   readonly code: readonly ChangedPath[]
   readonly records: readonly RecordChange[]
   readonly plans: readonly PlanChange[]
 }
 
-export const CONFIG_PATH = ".atelier/config.toml"
 const RECORD_DIR = /^\.atelier\/(items|missions)\/([^/]+)\//
 
-/** Whether `path` is code: outside `.atelier/`, or the configuration. */
-export const isCode = (path: string) => !path.startsWith(".atelier/") || path === CONFIG_PATH
+/** A path `atelier.ts` can import from under `.atelier/`, which `readModules` allows outside the records alone. */
+const MODULE = /^\.atelier\/(?!(?:items|missions|work)\/).*\.(?:[cm]?[jt]sx?|json)$/
+
+/** Whether `path` is code: outside `.atelier/`, or a module there, which may be part of the policy. */
+export const isCode = (path: string) => !path.startsWith(".atelier/") || MODULE.test(path)
 
 /** The plan documents beside `mission.md`: any but notes, architecture, decisions and reviews. */
 function isPlanFile(id: string, path: string): boolean {

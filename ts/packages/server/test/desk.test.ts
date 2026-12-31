@@ -181,12 +181,12 @@ describe("reading", () => {
   test("a repository that does not open is reported in the list, beside one that does", async () => {
     const good = project()
     const broken = fixture()
-    broken.write(".atelier/config.toml", "schema_version = 3\nsurprise = true\n").commit("Break the configuration")
+    broken.write("atelier.ts", 'throw new Error("surprise")\n').commit("Break the project")
     const { status, body } = await get(desk([good.dir, broken.dir]), "/api/repos")
     expect(status).toBe(200)
     expect(body.repos[0].error).toBeNull()
     expect(body.repos[1].name).toBe(basename(broken.dir))
-    expect(body.repos[1].error).toBeTruthy()
+    expect(body.repos[1].error).toContain("surprise")
   })
 
   test("a document is read from the base, and a path out of the repository is refused", async () => {
@@ -197,7 +197,7 @@ describe("reading", () => {
     const doc = await get(d, `/api/repos/${name}/doc?path=docs/guide.md`)
     expect(doc.status).toBe(200)
     expect(JSON.stringify(doc.body)).toContain("# Guide")
-    for (const path of ["../outside.md", "docs/../../outside.md", ".atelier/config.toml"]) {
+    for (const path of ["../outside.md", "docs/../../outside.md", "atelier.ts"]) {
       const r = await get(d, `/api/repos/${name}/doc?path=${encodeURIComponent(path)}`)
       expect(r.status).toBe(400)
     }

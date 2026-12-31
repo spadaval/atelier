@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A shop's code tracked by Atelier with components = true: billing/
+# A shop's code tracked by Atelier with components: true: billing/
 # (production, with a REVIEW.md), lab/ (experimental) and reports/, each
 # with its own test suite as its one merge check. Thread thread-5e6f7a8b
 # took item shop-q7vm (split a bill between people, and sketch a spend
@@ -16,8 +16,11 @@ here=$(cd "$(dirname "$0")" && pwd)
 source "$here/../loop/lib.sh"
 next_repo "$work" shop
 # Each component's suite is its own merge check; there is no root check.
-printf 'schema_version = 3\nslug = "shop"\nbase_branch = "main"\ncomponents = true\n' \
-    > .atelier/config.toml
+cat > atelier.ts <<'TS'
+import { defineProject } from "atelier"
+
+export default defineProject({ slug: "shop", base: "main", components: true })
+TS
 
 mkdir -p billing lab reports
 cat > billing/atelier-component.toml <<'TOML'

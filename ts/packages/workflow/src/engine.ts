@@ -8,10 +8,10 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { pathToFileURL } from "node:url"
-import { type Config, type Git, GitError } from "@atelier/core"
+import { type Git, GitError, trusted } from "@atelier/core"
 import type { Brief, Extension, Task, ValidateTask } from "./api.ts"
 import { BUNDLED, type WorkflowName } from "./bundled.ts"
-import { type Policy, POLICY_FILE, PolicyError, baseProblem, readFile, trusted } from "./policy.ts"
+import { type Policy, POLICY_FILE, PolicyError, baseProblem, readFile } from "./policy.ts"
 
 export class ExtensionError extends Error {
   readonly _tag = "ExtensionError"
@@ -33,15 +33,15 @@ export interface Source {
 export type ExtensionState =
   | { readonly state: "none" }
   | { readonly state: "untrusted"; readonly path: string; readonly commit: string }
-  | { readonly state: "unanchored"; readonly path: string; readonly commit: string; readonly reason: string }
+  | { readonly state: "stale"; readonly path: string; readonly commit: string; readonly reason: string }
   | { readonly state: "trusted"; readonly path: string; readonly commit: string; readonly by: "config" | "environment" }
 
-export function extensionState(git: Git, config: Config, policy: Policy, env: Readonly<Record<string, string | undefined>>): Effect.Effect<ExtensionState, GitError> {
+export function extensionState(git: Git, policy: Policy, env: Readonly<Record<string, string | undefined>>): Effect.Effect<ExtensionState, GitError> {
   return Effect.gen(function* () {
     if (policy.extension === null) return { state: "none" as const }
-    const t = yield* trusted(git, config, env)
+    const t = yield* trusted(git, env)
     const problem = t.trusted ? yield* baseProblem(git, policy.commit) : null
-    if (problem) return { state: "unanchored" as const, path: policy.extension, commit: policy.commit, reason: problem }
+    if (problem) return { state: "stale" as const, path: policy.extension, commit: policy.commit, reason: problem }
     return t.trusted
       ? { state: "trusted" as const, path: policy.extension, commit: policy.commit, by: t.by! }
       : { state: "untrusted" as const, path: policy.extension, commit: policy.commit }
@@ -161,15 +161,15 @@ export interface Validation {
  * policy not read at the anchored base's tip (`baseProblem`), an extension this clone has not trusted, one that cannot be imported, or one
  * that throws or answers in the wrong shape gives a refusal, never a pass.
  */
-export function validate(git: Git, config: Config, policy: Policy, env: Readonly<Record<string, string | undefined>>, task: ValidateTask): Effect.Effect<Validation, GitError> {
+export function validate(git: Git, policy: Policy, env: Readonly<Record<string, string | undefined>>, task: ValidateTask): Effect.Effect<Validation, GitError> {
   return Effect.gen(function* () {
     // Which base the policy came from is checked first: with no extension
     // named there is nothing to run, but only the real base can say so.
     const base = yield* baseProblem(git, policy.commit)
     if (base) return { passed: false, refused: "base" as const, problems: [{ source: "policy", message: base }], ran: [] }
-    const state = yield* extensionState(git, config, policy, env)
+    const state = yield* extensionState(git, policy, env)
     if (state.state === "none") return { passed: true, refused: null, problems: [], ran: [] }
-    if (state.state === "unanchored") return { passed: false, refused: "base" as const, problems: [{ source: "policy", message: state.reason }], ran: [] }
+    if (state.state === "stale") return { passed: false, refused: "base" as const, problems: [{ source: "policy", message: state.reason }], ran: [] }
     const source = extensionSource(state.path, state.commit)
     if (state.state === "untrusted")
       return {
@@ -204,10 +204,10 @@ export function validate(git: Git, config: Config, policy: Policy, env: Readonly
 }
 
 /** The sources of a brief: the selected workflow, and the extension when this clone trusts it. */
-export function sources(git: Git, config: Config, policy: Policy, workflow: WorkflowName, env: Readonly<Record<string, string | undefined>>): Effect.Effect<{ sources: Source[]; extension: ExtensionState }, ExtensionError | GitError | PolicyError> {
+export function sources(git: Git, policy: Policy, workflow: WorkflowName, env: Readonly<Record<string, string | undefined>>): Effect.Effect<{ sources: Source[]; extension: ExtensionState }, ExtensionError | GitError | PolicyError> {
   return Effect.gen(function* () {
     const selected: Source[] = [{ source: workflowSource(workflow), run: BUNDLED[workflow] }]
-    const extension = yield* extensionState(git, config, policy, env)
+    const extension = yield* extensionState(git, policy, env)
     if (extension.state === "trusted") selected.push(yield* loadExtension(git, policy))
     return { sources: selected, extension }
   })

@@ -14,7 +14,6 @@ import { join } from "node:path"
 import { type Guard, runControls } from "../../delivery/test/run-controls.ts"
 
 const HOOKS = "test/hooks.test.ts"
-const READER = "../core/test/reader.test.ts"
 const PRE_PUSH = "test/pre-push.test.ts"
 const CARD = "test/card.test.ts"
 const GUIDE = "test/guide.test.ts"
@@ -27,14 +26,13 @@ const guards: readonly Guard[] = [
   { name: "validate's Outcome check", file: "../core/src/validate.ts", guarded: "if (section(mission.body, 2, \"Outcome\") === undefined) problems.push(", removed: "if (false) problems.push(", tests: [HOOKS] },
   { name: "validate's Goal check", file: "../core/src/validate.ts", guarded: "if (section(item.body, 2, \"Goal\") === undefined) problem(", removed: "if (false) problem(", tests: [HOOKS] },
   { name: "validate's blocked_by check", file: "../core/src/validate.ts", guarded: "for (const blocker of item.blockedBy) if (!items.has(blocker))", removed: "for (const blocker of item.blockedBy) if (false)", tests: [HOOKS] },
-  { name: "the schema version read from its decoded TOML key", file: "../core/src/records.ts", guarded: "const version = topLevelSource(text, \"schema_version\")", removed: "const version = /^[ \\t]*schema_version[ \\t]*=[ \\t]*([^\\s#]+)/m.exec(text)?.[1]", tests: [READER] },
   { name: "pre-push passes only the merges merge recorded", file: "src/hooks.ts", guarded: "if (!landed.has(commit)) out.push(", removed: "if (false) out.push(", tests: [PRE_PUSH] },
   { name: "pre-push refuses a push that drops the remote's commits", file: "src/hooks.ts", guarded: "if (!fresh && (yield* git.exec([...STORED, \"merge-base\", \"--is-ancestor\", remote, local])).code !== 0) out.push(", removed: "if (false) out.push(", tests: [PRE_PUSH] },
   { name: "pre-push refuses a shallow clone", file: "src/hooks.ts", guarded: "if ((yield* git.text([\"rev-parse\", \"--is-shallow-repository\"])).trim() === \"true\")", removed: "if (false)", tests: [PRE_PUSH] },
   { name: "pre-push refuses a remote tip this clone does not hold", file: "src/hooks.ts", guarded: "if (!fresh && (yield* git.exec([...STORED, \"cat-file\", \"-e\", `${remote}^{commit}`])).code !== 0) {", removed: "if (false) {", tests: [PRE_PUSH] },
   { name: "pre-push reads history without replacement refs", file: "src/hooks.ts", guarded: 'const STORED = ["--no-replace-objects"]', removed: "const STORED: string[] = []", tests: [PRE_PUSH] },
   { name: "pre-push refuses a grafts file", file: "src/hooks.ts", guarded: "if (existsSync(grafts)) return [", removed: "if (false) return [", tests: [PRE_PUSH] },
-  { name: "pre-push refuses every base move with a forge named", file: "src/hooks.ts", guarded: "if (config.forgeRemote !== null)\n          return {", removed: "if (false)\n          return {", tests: [PRE_PUSH] },
+  { name: "pre-push refuses every base move with a forge named", file: "src/hooks.ts", guarded: "if (moves.length && config.forgeRemote !== null)\n          return {", removed: "if (false)\n          return {", tests: [PRE_PUSH] },
   { name: "merge takes back the record of a merge that did not land", file: "../delivery/src/merge.ts", guarded: "yield* forgetLanded(g, commit).pipe(Effect.ignore)", removed: "void forgetLanded", tests: [PRE_PUSH] },
   { name: "card refuses a server that is not loopback", file: "src/card.ts", guarded: "if (!/^(?:localhost|127\\.\\d+\\.\\d+\\.\\d+|\\[::1\\])$/.test(url.hostname)) throw", removed: "if (false) throw", tests: [CARD], filter: "not loopback" },
   { name: "card sends its token past a proxy and along no redirect", file: "src/card.ts", guarded: "  return new Promise((done, failed) => {", removed: "  return fetch(url, { method, body, headers: { authorization: `Bearer ${token}` } }).then(async (r) => ({ status: r.status, text: await r.text() }))\n  return new Promise((done, failed) => {", tests: [CARD], filter: "past a proxy" },
@@ -45,11 +43,11 @@ const guards: readonly Guard[] = [
   { name: "card import --verify fails on a difference", file: "src/card.ts", guarded: "code: c.missing.length + c.differs.length + c.extra.length ? 1 : 0", removed: "code: 0", tests: [CARD], filter: "--verify names" },
   { name: "card import --verify compares the rows' own keys", file: "src/card.ts", guarded: "Object.hasOwn(row, c) && Object.hasOwn(other, c) && ", removed: "", tests: [CARD], filter: "every object inherits" },
   { name: "guide takes no error looking for a project for its absence", file: "src/main.ts", guarded: "yield* findProject(values.repo)", removed: "yield* findProject(values.repo).pipe(Effect.catch(() => Effect.succeed({ present: false as const, root: null })))", tests: [GUIDE], filter: "is an error" },
-  { name: "guide shows what is wrong with a project instead of the bundled guidance", file: "src/main.ts", guarded: "if (project && !project.present) return yield* guideAlone(", removed: "if (project && (!project.present || (yield* Effect.result(openSession(values.repo, caller)))._tag === \"Failure\")) return yield* guideAlone(", tests: [GUIDE], filter: "is an error" },
+  { name: "guide shows what is wrong with a project instead of the bundled guidance", file: "src/main.ts", guarded: "if (project && opened.failure instanceof Untrusted) return yield* alone(", removed: "if (project) return yield* alone(", tests: [GUIDE], filter: "is an error" },
   { name: "a project on another branch is a project", file: "../core/src/presence.ts", guarded: "if (evidence) return { present: true, evidence }", removed: "", tests: [GUIDE], filter: "nothing naming the base" },
   { name: "a damaged .git directory is not a directory outside Git", file: "../core/src/presence.ts", guarded: "if (yield* look(() => exists(join(at, \".git\"))))", removed: "if (false)", tests: [GUIDE], filter: "a damaged .git directory is" },
   { name: "a project inside an outer repository is not the outer one", file: "../core/src/presence.ts", guarded: "for (const at of yield* upTo(dir, root))", removed: "for (const at of (yield* upTo(dir, root)).slice(0, 0))", tests: [GUIDE], filter: "inside a plain repository" },
-  { name: "a remote's default branch that is gone is not a plain repository", file: "../core/src/presence.ts", guarded: "for (const remote of new Set([...saved, DEFAULT_FORGE_REMOTE]))", removed: "for (const remote of saved.slice(saved.length))", tests: [GUIDE], filter: "default branch that is gone" },
+  { name: "a remote's default branch that is gone is not a plain repository", file: "../core/src/presence.ts", guarded: "for (const remote of new Set([...saved, yield* forgeRemote(git)]))", removed: "for (const remote of saved.slice(saved.length))", tests: [GUIDE], filter: "default branch that is gone" },
   { name: "the implementer's role holds no tracker step", file: "../workflow/guidance/default/roles/implementer.md", guarded: "When you finish, say what", removed: "Run `atelier submit`. When you finish, say what", tests: [GUIDE], filter: "holds no tracker step" },
   { name: "the reviewer's role holds no tracker step", file: "../workflow/guidance/default/roles/reviewer.md", guarded: "Say what you checked and how", removed: "Run `atelier verdict`. Say what you checked and how", tests: [GUIDE], filter: "holds no tracker step" },
   { name: "a project's addition to a role its seat leaves on demand is still pointed at", file: "../workflow/src/guide.ts", guarded: "from.own.has(role) && !seated.includes(role) ? [role, ...seated] : seated", removed: "seated", tests: [GUIDE], filter: "addition to a role keeps its readers" },
@@ -57,7 +55,6 @@ const guards: readonly Guard[] = [
   { name: "a wrong `replace` is refused, not read as the bundled text", file: "../workflow/src/guide.ts", guarded: "if (wrong.length) throw", removed: "if (false) throw", tests: [GUIDE], filter: "an address nothing has is refused" },
   { name: "a procedure is not replaced", file: "../workflow/src/guide.ts", guarded: "if (procedure(a)) return [", removed: "if (false) return [", tests: [GUIDE], filter: "a bundled procedure is refused" },
   { name: "a blank replacement is not served", file: "../workflow/src/guide.ts", guarded: "return d.text.trim() === \"\" ? [", removed: "return false ? [", tests: [GUIDE], filter: "blank replacement text is refused" },
-  { name: "a base only the checkout names replaces nothing", file: "src/workflow.ts", guarded: "catalog(policy, workflow, reason && ", removed: "catalog(policy, workflow, null && ", tests: [GUIDE], filter: "only the checkout names keeps the bundled" },
   { name: "the text of a replacement that is left out is left out too", file: "../workflow/src/guide.ts", guarded: "if (left.has(a)) continue", removed: "", tests: [GUIDE], filter: "without the target skips" },
   { name: "a wrong `replace` does not stop the merge that puts it right", file: "../workflow/src/policy.ts", guarded: "    return { commit, declared: text !== undefined,", removed: "    if (parsed.replace.some((a) => !documents.some((d) => `${d.kind}/${d.name}` === a))) return yield* Effect.fail(new PolicyError(\"dangling\"))\n    return { commit, declared: text !== undefined,", tests: [GUIDE], filter: "lost its text still merges" },
 ]

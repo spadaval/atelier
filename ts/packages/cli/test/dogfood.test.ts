@@ -42,6 +42,7 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["mission-markdown", []],
   ["mission-artifacts", []],
   ["markdown-and-records", []],
+  ["project", [TS]],
   ["config", [TS]],
   ["config-and-records", [TS]],
   ["workflow-policy", []],
@@ -115,11 +116,10 @@ afterEach(() => {
   for (const f of fixtures.splice(0)) f.dispose()
 })
 
-/** A scratch repository with `components = true` and no root merge check, holding this checkout's descriptors and the documents they name. */
+/** A scratch repository with `components: true` and no root merge check, holding this checkout's descriptors and the documents they name. */
 function dogfood(): Fixture {
-  const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\ncomponents = true\n')
+  const f = new Fixture({ components: true })
   fixtures.push(f)
-  f.git("config", "atelier.base", "master")
   for (const c of components()) for (const p of [c.descriptor, ...c.docs]) f.write(p, readFileSync(join(ROOT, p), "utf8"))
   f.mission("t-m", { lead: "lead-thread" })
   f.commit("Copy this repository's components")
@@ -149,7 +149,7 @@ async function affected(f: Fixture, name: string, paths: string[]) {
     try {
       before = readFileSync(join(f.dir, p), "utf8")
     } catch {}
-    // A comment line, so a changed .atelier/config.toml or descriptor still parses.
+    // A comment line, so a changed descriptor still parses.
     f.write(p, before + "# change\n")
   }
   f.commit(name)

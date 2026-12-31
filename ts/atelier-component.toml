@@ -5,7 +5,8 @@ lifecycle = "production"
 # Its build embeds the guidance in packages/workflow/guidance/ and nothing from
 # outside ts/. Its CI job runs Pi's extension's tests against the `status
 # --json` it builds.
-# A test runs the merge checks of .atelier/config.toml, and
+# A test runs the merge checks of atelier.ts, another compares it with
+# .atelier/config.toml, and
 # packages/cli/test/dogfood.test.ts reads every component's descriptor and
 # the cases of scripts/ci-jobs.test.sh. scripts/ci-jobs.sh routes the ts job
 # by the same paths.
@@ -13,7 +14,7 @@ lifecycle = "production"
 # packages/server/test/restore.test.ts runs the restore commands of
 # docs/architecture/server.md.
 #
-# No merge check of its own: the root checks of .atelier/config.toml install
+# No merge check of its own: the root checks of atelier.ts install
 # ts/ from its lockfile and typecheck it on every item's merge, and while the
 # installed atelier reads only `run` there they cannot be scoped to ts/.
 #
@@ -22,6 +23,7 @@ lifecycle = "production"
 watch = [
     "AGENTS.md",
     "pi-extension/**",
+    "atelier.ts",
     ".atelier/config.toml",
     "**/atelier-component.toml",
     "scripts/ci-jobs.test.sh",

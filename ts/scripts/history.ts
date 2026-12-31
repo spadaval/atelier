@@ -2,13 +2,14 @@
 // read-only, and reports what did not read. It shows the reader takes
 // historical records as they were written: legacy `Done when` checklists,
 // `draft` and `ready` statuses, decisions sections and started records that
-// landed through their merge.
+// landed through their merge. Each is read under the policy of the base's tip,
+// since most of the history is older than `atelier.ts`.
 //
 //   bun scripts/history.ts [--since REV] <repo>...
 import { Effect } from "effect"
 import { basename } from "node:path"
 import { parseArgs } from "node:util"
-import { Git, Work, openRepository, readConfig } from "../packages/core/src/index.ts"
+import { Git, Work, projectAtBase, readRevision } from "../packages/core/src/index.ts"
 
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
@@ -21,9 +22,8 @@ for (const repo of positionals) {
   const git = new Git(repo)
   const report = await Effect.runPromise(
     Effect.gen(function* () {
-      const head = (yield* git.commit("HEAD"))!
-      const config = yield* readConfig(git, head)
-      const range = values.since ? `${values.since}..${config.baseBranch}` : config.baseBranch
+      const { base, project } = yield* projectAtBase(git, process.env)
+      const range = values.since ? `${values.since}..${base.tip}` : base.tip
       const commits = (yield* git.text(["rev-list", "--first-parent", range, "--", ".atelier"])).split("\n").filter(Boolean)
       let read = 0
       let records = 0
@@ -33,9 +33,9 @@ for (const repo of positionals) {
       let oldest: string | undefined
       const failures: { commit: string; problems: string[] }[] = []
       for (const commit of commits) {
-        const version = yield* git.show(commit, ".atelier/config.toml")
-        if (!version || !/schema_version\s*=\s*3/.test(version)) continue
-        const view = yield* openRepository(repo, { at: commit })
+        // Records older than schema 3 are not in these directories.
+        if (!(yield* git.text(["ls-tree", "--name-only", commit, "--", ".atelier/items", ".atelier/missions"]))) continue
+        const view = yield* readRevision(git, commit, project)
         const work = new Work(view)
         read++
         oldest = commit
@@ -49,7 +49,7 @@ for (const repo of positionals) {
       }
       return {
         repository: basename(repo),
-        base: config.baseBranch,
+        base: base.branch,
         tip: commits[0],
         oldestV3: oldest,
         revisionsRead: read,

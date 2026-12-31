@@ -87,7 +87,7 @@ test("only program_repos opts in, and only committed standard summaries leave th
 
 test("standalone workflow checkouts need no v3 config and stay off other routes", async () => {
   const f = fixture()
-  f.git("rm", "-q", ".atelier/config.toml")
+  f.git("rm", "-q", "atelier.ts")
   const commit = f.commit()
   const d = desk([{ path: f.dir, branch: "master" }])
   const repo = basename(f.dir)

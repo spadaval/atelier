@@ -148,7 +148,7 @@ describe("Pi's extension", () => {
   })
 
   test("finds the item of a prefixed branch, and a reviewer in its checkout reads as its reviewer though it implements another", async () => {
-    const f = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+    const f = new Fixture({ branchPrefix: "x/" })
     fixtures.push(f)
     f.item("t-a").item("t-r").commit()
     f.onBranch("x/t-a", (x) => x.item("t-a", { status: "building", implementers: ["both"] }))

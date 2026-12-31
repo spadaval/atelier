@@ -125,7 +125,8 @@ function makeProjectRepo(opts: ProjectRepoOptions = {}): Fixture {
   writeRel(
     f.dir,
     "atelier.ts",
-    `${markerSnippet}import { defineModel, defineRule, Schema } from "@atelier/workflows"
+    `${markerSnippet}import { defineProject } from "atelier"
+import { defineModel, defineRule, Schema } from "@atelier/workflows"
 import { claimAndTag, helperVersion, minReviewers } from "./lib/helpers.js"
 
 const TaskSchema = Schema.Struct({
@@ -176,6 +177,7 @@ ${triageTransitions}
 })
 
 export const workflows = { task }
+export default defineProject({ slug: "t", base: "master" })
 export { claimAndTag, helperVersion }
 export const policySummary = () => ({ version: helperVersion(), minReviewers })
 ${collisionExports}`,
@@ -189,8 +191,8 @@ ${collisionExports}`,
   )
 
   f.commit("Add atelier.ts workflow and helpers")
-  if (opts.anchor ?? true) f.git("config", "--local", "atelier.base", "master")
-  if (opts.trust ?? true) f.git("config", "--local", "atelier.trust", "t")
+  if (!(opts.anchor ?? true)) f.git("config", "--local", "--unset", "atelier.base")
+  if (!(opts.trust ?? true)) f.git("config", "--local", "--unset", "atelier.trust")
   return f
 }
 
@@ -325,7 +327,7 @@ describe("atelier eval", () => {
 
     // Verify no automatic Git staging or committing happened
     expect(f.git("diff", "--cached", "--name-only")).toBe("")
-    expect(f.git("status", "--porcelain")).toContain(".atelier/work/")
+    expect(f.git("status", "--porcelain", "-uall")).toContain(".atelier/work/")
   })
 
   test("--file supports both plain scripts and ES modules importing @atelier/workflows across multiple items", async () => {
@@ -438,12 +440,10 @@ export default summary
     expect(existsSync(untrustedMarker)).toBe(true)
     rmSync(untrustedMarker)
 
-    // Existing v3 commands MUST NOT execute atelier.ts even while trusted!
+    // The commands that track work run the same file at the same commit, for its default export
     expect((await cli(f.dir, ["status"])).code).toBe(0)
-    expect((await cli(f.dir, ["list"])).code).toBe(0)
-    expect((await cli(f.dir, ["check"])).code).toBe(0)
-    expect((await cli(f.dir, ["guide"])).code).toBe(0)
-    expect(existsSync(untrustedMarker)).toBe(false)
+    expect(readFileSync(untrustedMarker, "utf8")).toBe("ran:base-v1")
+    rmSync(untrustedMarker)
 
     // Branch edits AND dirty working-tree edits to atelier.ts and transitive helpers MUST NOT override accepted base
     f.git("checkout", "-q", "-b", "feat/diverge-helpers")
@@ -633,16 +633,17 @@ export default summary
     await expect(cli(f.dir, ["status", "--actor", "dev:a"])).rejects.toBeInstanceOf(UsageError)
     await expect(cli(f.dir, ["status", "--file", "x.ts"])).rejects.toBeInstanceOf(UsageError)
 
-    // Unconverted v3 repository without atelier.ts still works normally for v3 commands and refuses eval cleanly
+    // A project that declares no workflows has nothing for eval to bind, and a base without the file has no project
     const plainV3 = new Fixture()
     fixtures.push(plainV3)
     plainV3.item("t-v3").commit()
-    plainV3.git("config", "--local", "atelier.base", "master")
     expect((await cli(plainV3.dir, ["status"])).code).toBe(0)
     expect((await cli(plainV3.dir, ["list"])).out).toContain("t-v3")
     const noProj = await cli(plainV3.dir, ["eval", "1", "--json"])
     expect(noProj.code).toBe(1)
-    expect(JSON.parse(noProj.out).kind).toBe("missing_project")
+    expect(JSON.parse(noProj.out).kind).toBe("load_error")
+    plainV3.remove("atelier.ts").commit()
+    expect(JSON.parse((await cli(plainV3.dir, ["eval", "1", "--json"])).out).kind).toBe("missing_project")
 
     // Loader refuses symlinked local import and unsupported external package
     const symRepo = makeProjectRepo()

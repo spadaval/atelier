@@ -148,15 +148,16 @@ class ReplayCase(unittest.TestCase):
 
         here, then = blobs(self.repo, "main"), blobs(replay.REPO, d["base"])
         agents = here.pop("AGENTS.md", None), then.pop("AGENTS.md", None)
+        self.assertTrue(here.pop("atelier.ts"))
         self.assertEqual(here, then)
         self.assertEqual(bool(agents[0]), bool(agents[1]))
         self.assertEqual(blobs(self.repo, self.id), {**blobs(replay.REPO, d["change"]),
                                                      **({"AGENTS.md": agents[0]}
-                                                        if agents[0] else {})})
+                                                        if agents[0] else {}),
+                                                     "atelier.ts": self.git("rev-parse", "main:atelier.ts").strip()})
         tracked = self.git("ls-tree", "-r", "--name-only", self.id).split()
         self.assertFalse([p for p in tracked if replay.dropped(p)
-                          and not p.startswith(f".atelier/items/{self.id}/")
-                          and p != ".atelier/config.toml"])
+                          and not p.startswith(f".atelier/items/{self.id}/")])
         self.assertEqual(self.git("remote").strip(), "")
         self.assertEqual(sorted(self.git("for-each-ref", "--format=%(refname:short)",
                                          "refs/heads/").split()), sorted(["main", self.id]))

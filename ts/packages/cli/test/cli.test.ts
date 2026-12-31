@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { Fixture } from "../../core/test/fixture.ts"
+import { FORGE, Fixture } from "../../core/test/fixture.ts"
 import { run } from "../src/main.ts"
 
 const f = new Fixture()
@@ -20,7 +20,7 @@ test("status --json is the versioned orientation for the caller", async () => {
 })
 
 test("status --json names the checkout's record by the branch prefix and carries the guidance status prints, as runnable commands", async () => {
-  const g = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\nbranch_prefix = "x/"\n')
+  const g = new Fixture({ branchPrefix: "x/" })
   try {
     g.item("t-a").commit()
     g.onBranch("x/t-a", (x) => x.item("t-a", { status: "building", implementers: ["me"] }))
@@ -208,7 +208,7 @@ test("with a forge, submit opens the pull request, and merge refuses failed CI, 
   const { FakeGitHub } = await import("../../delivery/test/fake-forge.ts")
   const { openReview, verdict } = await import("@atelier/core")
   const { detached, ok, withBody, writeFile } = await import("../../core/test/harness.ts")
-  const g = new Fixture('schema_version = 3\nslug = "t"\nbase_branch = "master"\n\n[forge]\nprovider = "github"\nremote = "origin"\nci_workflow = "ci.yml"\n')
+  const g = new Fixture({ forge: FORGE })
   try {
     const bare = g.dir + "-origin.git"
     Bun.spawnSync(["git", "init", "-q", "--bare", "-b", "master", bare])

@@ -8,10 +8,11 @@ import { Effect } from "effect"
 import { lstatSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { Git, GitError } from "./git.ts"
-import { ConfigError, DEFAULT_FORGE_REMOTE } from "./repository.ts"
+import { ConfigError, forgeRemote } from "./base.ts"
+import { PROJECT_FILE } from "./evaluation.ts"
 
-/** What a project keeps under `.atelier/`: any one of them is a trace of it. */
-const TRACES = ["config.toml", "workflow.toml", "guidance", "items", "missions"].map((name) => `.atelier/${name}`)
+/** What a project keeps in its repository: any one of them is a trace of it. */
+const TRACES = [PROJECT_FILE, ...["workflow.toml", "guidance", "items", "missions"].map((name) => `.atelier/${name}`)]
 
 export type Presence =
   /** No trace of a project; `root` is the plain Git repository's checkout, or null outside Git. */
@@ -112,7 +113,7 @@ export function findProject(dir: string): Effect.Effect<Presence, GitError | Con
 
     // Git leaves a remote's default branch that is gone out of its listing without a word. It names the base `resolveBase` would read, so nobody can say what that held.
     const saved = new TextDecoder().decode(yield* git.run(["remote"])).split("\n").filter(Boolean)
-    for (const remote of new Set([...saved, DEFAULT_FORGE_REMOTE]))
+    for (const remote of new Set([...saved, yield* forgeRemote(git)]))
       yield* git.ref(`refs/remotes/${remote}/HEAD`).pipe(Effect.mapError((e) => new ConfigError(`${e.message}: \`git remote set-head ${remote} --auto\` names ${remote}'s default branch again`)))
     return { present: false, root }
   })

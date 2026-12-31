@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import vm from "node:vm"
-import { ConfigError, Git, GitError, identity, readable } from "@atelier/core"
+import { ConfigError, Git, GitError, identity, readable, repositoryPaths } from "@atelier/core"
 import * as workflowsApi from "@atelier/workflows"
 import {
   DEFAULT_WORK_DIR,
@@ -35,7 +35,6 @@ import {
 import { collectTopLevelDeclaredNames } from "./eval-js.ts"
 import {
   EVAL_VIRTUAL_NAMESPACE,
-  cleanTempPaths,
   ensureEvalSdkPlugin,
   loadTrustedProject,
   registerEvalFileOverride,
@@ -866,9 +865,9 @@ function formatRuntimeError(
 ): Out {
   const name = safeReadErrorProp(err, "name") ?? "Error"
   const rawMessage = safeReadErrorProp(err, "message") ?? safeStringifyThrown(err)
-  const message = cleanTempPaths(rawMessage, tempDir)
+  const message = repositoryPaths(rawMessage, tempDir)
   const rawStackProp = safeReadErrorProp(err, "stack")
-  const rawStack = rawStackProp ? cleanTempPaths(rawStackProp, tempDir) : undefined
+  const rawStack = rawStackProp ? repositoryPaths(rawStackProp, tempDir) : undefined
   const stackLines = rawStack
     ? rawStack
         .split("\n")

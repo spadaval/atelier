@@ -1,27 +1,16 @@
-// Trusted project loader for `atelier eval`.
-// - Uses core's `resolveBase` and workflow's `unanchored`/`trusted` boundary so
-//   untrusted or unanchored clones fail closed before reading or executing any
-//   project module.
-// - Materializes `atelier.ts` and all transitive relative imports verbatim from
-//   the accepted base commit into a private temporary directory, refusing
-//   symlinks, path escapes, absolute paths, and unsupported external packages.
-// - Registers native `Bun.plugin` modules for `@atelier/workflows` and the
-//   genuine full `effect` namespace, plus private `atelier-eval` context
-//   modules and per-file `onLoad` overrides so accepted project files and
-//   caller `--file` modules load at their real paths without source rewriting.
-import * as effectSdk from "effect"
+// The project for `atelier eval`: the same `atelier.ts`, at the same commit
+// and behind the same trust as every command reads it (@atelier/core), but
+// imported into this process, since `eval` calls the functions its kinds
+// hold. Beside it, private `atelier-eval` context modules and per-file
+// `onLoad` overrides, so accepted project files and caller `--file` modules
+// load at their real paths without source rewriting.
 import { Effect } from "effect"
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
-import { createRequire, isBuiltin } from "node:module"
-import { tmpdir } from "node:os"
-import { dirname, join, posix } from "node:path"
+import { readFileSync, realpathSync } from "node:fs"
+import { createRequire } from "node:module"
 import { pathToFileURL } from "node:url"
-import { type Base, ConfigError, Git, GitError, resolveBase } from "@atelier/core"
-import { TRUST_ENV, trusted, unanchored } from "@atelier/workflow"
-import * as workflowsSdk from "@atelier/workflows"
+import { ConfigError, type Env, type Git, GitError, PROJECT_FILE, Untrusted, mayRun, readModules, repositoryPaths, resolveBase, writeModules } from "@atelier/core"
 import { isWorkflowValue, validateProjectDefinition, type WorkflowsMap } from "@atelier/workflows"
-
-export const PROJECT_ENTRY = "atelier.ts"
+import { registerSdk } from "@atelier/workflows/sdk"
 
 export interface LoadedProjectSource {
   readonly entry: string
@@ -44,10 +33,9 @@ export interface LoadedProject {
 
 export type EvalLoadFailure =
   | {
+      /** Nothing outside the branches names the base, so no commit's code may run. */
       readonly kind: "unanchored"
       readonly message: string
-      readonly branch: string
-      readonly commit: string
     }
   | {
       readonly kind: "missing_project"
@@ -58,7 +46,6 @@ export type EvalLoadFailure =
   | {
       readonly kind: "untrusted"
       readonly message: string
-      readonly slug: string
       readonly branch: string
       readonly commit: string
     }
@@ -163,22 +150,14 @@ export async function registerEvalFileOverride(absPath: string, mod: EvalVirtual
   }
 }
 
-/**
- * Registers `@atelier/workflows` and the genuine full `effect` namespace via
- * `Bun.plugin`, plus the private `atelier-eval` namespace for per-invocation
- * lexical context modules. Enables standalone binaries and out-of-tree projects
- * or caller helpers to import the SDK natively without rewriting source files.
- */
+/** Registers the modules a project may import (`registerSdk`), and the private `atelier-eval` namespace for per-invocation lexical context modules. */
 export async function ensureEvalSdkPlugin(): Promise<void> {
+  await registerSdk(true)
   if (sdkPluginRegistered) return
   sdkPluginRegistered = true
-  const workflowsExports: Record<string, unknown> = { ...workflowsSdk }
-  const effectExports: Record<string, unknown> = { ...effectSdk }
   await Bun.plugin({
     name: EVAL_VIRTUAL_NAMESPACE,
     setup(build) {
-      build.module("@atelier/workflows", () => ({ exports: workflowsExports, loader: "object" }))
-      build.module("effect", () => ({ exports: effectExports, loader: "object" }))
       build.onLoad({ filter: /.*/, namespace: EVAL_VIRTUAL_NAMESPACE }, (args) => {
         const mod = virtualModules.get(args.path)
         if (!mod) {
@@ -188,203 +167,6 @@ export async function ensureEvalSdkPlugin(): Promise<void> {
       })
     },
   })
-}
-
-type BlobRead =
-  | { readonly kind: "missing" }
-  | { readonly kind: "symlink"; readonly path: string }
-  | { readonly kind: "non-file"; readonly path: string; readonly mode: string; readonly type: string }
-  | { readonly kind: "blob"; readonly path: string; readonly text: string }
-
-function readRegularBlob(git: Git, commit: string, repoPath: string): Effect.Effect<BlobRead, GitError> {
-  return Effect.gen(function* () {
-    const listing = yield* git.text(["ls-tree", "-z", "--full-tree", commit, "--", repoPath])
-    const rows = listing.split("\0").filter(Boolean)
-    let found: { mode: string; type: string; oid: string } | undefined
-    for (const row of rows) {
-      const tab = row.indexOf("\t")
-      if (tab === -1) continue
-      const path = row.slice(tab + 1)
-      if (path !== repoPath) continue
-      const [mode = "", type = "", oid = ""] = row.slice(0, tab).split(" ")
-      found = { mode, type, oid }
-      break
-    }
-    if (!found) return { kind: "missing" }
-    if (found.mode === "120000") return { kind: "symlink", path: repoPath }
-    if (found.type !== "blob" || (found.mode !== "100644" && found.mode !== "100755")) {
-      return { kind: "non-file", path: repoPath, mode: found.mode, type: found.type }
-    }
-    const r = yield* git.exec(["cat-file", "blob", found.oid])
-    if (r.code !== 0) {
-      return yield* Effect.fail(
-        new GitError({
-          args: ["cat-file", "blob", found.oid],
-          message: `${repoPath} at ${commit.slice(0, 12)} cannot be read: ${r.stderr.trim() || `git cat-file exited ${r.code}`}`,
-        }),
-      )
-    }
-    return { kind: "blob", path: repoPath, text: new TextDecoder().decode(r.stdout) }
-  })
-}
-
-const tsTranspiler = new Bun.Transpiler({ loader: "ts" })
-const tsxTranspiler = new Bun.Transpiler({ loader: "tsx" })
-const jsTranspiler = new Bun.Transpiler({ loader: "js" })
-const jsxTranspiler = new Bun.Transpiler({ loader: "jsx" })
-
-function transpilerFor(repoPath: string): Bun.Transpiler | undefined {
-  if (repoPath.endsWith(".json")) return undefined
-  if (repoPath.endsWith(".tsx")) return tsxTranspiler
-  if (repoPath.endsWith(".jsx")) return jsxTranspiler
-  if (repoPath.endsWith(".js") || repoPath.endsWith(".mjs") || repoPath.endsWith(".cjs")) return jsTranspiler
-  return tsTranspiler
-}
-
-function candidateRepoPaths(fromRepoPath: string, specifier: string): string[] {
-  if (specifier.includes("\0") || specifier.includes("\\")) {
-    throw new Error(`local import ${JSON.stringify(specifier)} from ${fromRepoPath} uses an invalid path`)
-  }
-  const fromDir = posix.dirname(fromRepoPath)
-  const joined = posix.normalize(fromDir === "." ? specifier : posix.join(fromDir, specifier))
-  if (joined === "" || joined === "." || joined === ".." || joined.startsWith("../") || posix.isAbsolute(joined)) {
-    throw new Error(`local import ${JSON.stringify(specifier)} from ${fromRepoPath} escapes the repository root`)
-  }
-
-  const out: string[] = [joined]
-  if (joined.endsWith(".js")) {
-    out.push(`${joined.slice(0, -3)}.ts`, `${joined.slice(0, -3)}.tsx`)
-  } else if (joined.endsWith(".jsx")) {
-    out.push(`${joined.slice(0, -4)}.tsx`)
-  } else if (joined.endsWith(".mjs")) {
-    out.push(`${joined.slice(0, -4)}.mts`)
-  } else if (joined.endsWith(".cjs")) {
-    out.push(`${joined.slice(0, -4)}.cts`)
-  }
-  for (const ext of [".ts", ".tsx", ".mts", ".js", ".jsx", ".mjs", ".json"]) {
-    out.push(`${joined}${ext}`)
-  }
-  for (const idx of ["/index.ts", "/index.tsx", "/index.mts", "/index.js", "/index.jsx", "/index.mjs"]) {
-    out.push(`${joined}${idx}`)
-  }
-  return [...new Set(out)]
-}
-
-function isAllowedExternalSpecifier(specifier: string): boolean {
-  return (
-    specifier === "@atelier/workflows" ||
-    specifier === "effect" ||
-    specifier === "bun" ||
-    specifier.startsWith("bun:") ||
-    specifier.startsWith("node:") ||
-    isBuiltin(specifier)
-  )
-}
-
-function isAbsoluteImportSpecifier(specifier: string): boolean {
-  return specifier.startsWith("/") || specifier.startsWith("file:") || /^[A-Za-z]:[\\/]/.test(specifier)
-}
-
-function materializeGraph(
-  git: Git,
-  commit: string,
-  entryPath: string,
-  tempDir: string,
-): Effect.Effect<readonly string[], GitError | Error> {
-  return Effect.gen(function* () {
-    const cache = new Map<string, BlobRead>()
-    const readCached = (repoPath: string): Effect.Effect<BlobRead, GitError> =>
-      Effect.gen(function* () {
-        const hit = cache.get(repoPath)
-        if (hit) return hit
-        const res = yield* readRegularBlob(git, commit, repoPath)
-        cache.set(repoPath, res)
-        return res
-      })
-
-    const visited = new Set<string>()
-    const ordered: string[] = []
-    const queue: string[] = [entryPath]
-
-    while (queue.length > 0) {
-      const current = queue.shift()!
-      if (visited.has(current)) continue
-      const read = yield* readCached(current)
-      if (read.kind === "symlink") {
-        return yield* Effect.fail(new Error(`project module ${current} is a symbolic link at ${commit.slice(0, 12)}, which is refused`))
-      }
-      if (read.kind !== "blob") {
-        return yield* Effect.fail(new Error(`project module ${current} does not exist as a regular file at ${commit.slice(0, 12)}`))
-      }
-      visited.add(current)
-      ordered.push(current)
-
-      const scanner = transpilerFor(current)
-      let scanned: ReturnType<Bun.Transpiler["scan"]> | undefined
-      if (scanner) {
-        try {
-          scanned = scanner.scan(read.text)
-        } catch (e) {
-          return yield* Effect.fail(new Error(`syntax error while scanning ${current}: ${e instanceof Error ? e.message : String(e)}`))
-        }
-      }
-
-      const dest = join(tempDir, current)
-      mkdirSync(dirname(dest), { recursive: true })
-      writeFileSync(dest, read.text, { mode: 0o600 })
-
-      if (!scanned) continue
-      for (const imp of scanned.imports) {
-        const spec = imp.path
-        if (spec.startsWith("./") || spec.startsWith("../")) {
-          let candidates: string[]
-          try {
-            candidates = candidateRepoPaths(current, spec)
-          } catch (e) {
-            return yield* Effect.fail(e instanceof Error ? e : new Error(String(e)))
-          }
-          let resolved: string | undefined
-          for (const candidate of candidates) {
-            const probe = yield* readCached(candidate)
-            if (probe.kind === "symlink") {
-              return yield* Effect.fail(
-                new Error(`local import ${JSON.stringify(spec)} from ${current} resolves to symbolic link ${candidate} at ${commit.slice(0, 12)}, which is refused`),
-              )
-            }
-            if (probe.kind === "blob") {
-              resolved = candidate
-              break
-            }
-          }
-          if (!resolved) {
-            return yield* Effect.fail(
-              new Error(`local import ${JSON.stringify(spec)} from ${current} does not exist at accepted base ${commit.slice(0, 12)}`),
-            )
-          }
-          if (!visited.has(resolved)) queue.push(resolved)
-          continue
-        }
-        if (isAllowedExternalSpecifier(spec)) continue
-        if (isAbsoluteImportSpecifier(spec)) {
-          return yield* Effect.fail(
-            new Error(`project module ${current} imports absolute path ${JSON.stringify(spec)}, which is refused when loading from the accepted base`),
-          )
-        }
-        return yield* Effect.fail(
-          new Error(
-            `project module ${current} imports unsupported package ${JSON.stringify(spec)}; accepted project modules may import "@atelier/workflows", "effect", Node/Bun built-ins, and relative local project files`,
-          ),
-        )
-      }
-    }
-    return ordered
-  })
-}
-
-export function cleanTempPaths(text: string, tempDir: string): string {
-  const fileUrlPrefix = `${pathToFileURL(tempDir).href}/`
-  const dirPrefix = `${tempDir}/`
-  return text.split(fileUrlPrefix).join("").split(dirPrefix).join("")
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -404,7 +186,7 @@ function extractProjectExports(mod: Record<string, unknown>): {
 
   if (hasNamedWorkflows && hasDefaultWorkflows && mod.workflows !== def.workflows) {
     throw new Error(
-      `${PROJECT_ENTRY} exports two different \`workflows\` objects (named export \`workflows\` and \`default.workflows\`); export one`,
+      `${PROJECT_FILE} exports two different \`workflows\` objects (named export \`workflows\` and \`default.workflows\`); export one`,
     )
   }
 
@@ -415,11 +197,11 @@ function extractProjectExports(mod: Record<string, unknown>): {
     workflows = def.workflows
   } else if (isWorkflowValue(def)) {
     throw new Error(
-      `${PROJECT_ENTRY} must export a \`workflows\` map keyed by item type (\`export const workflows = { ... }\` or \`export default { workflows: { ... } }\`); got a single workflow as default export`,
+      `${PROJECT_FILE} must export a \`workflows\` map keyed by item type (\`export const workflows = { ... }\` or \`export default { workflows: { ... } }\`); got a single workflow as default export`,
     )
   } else {
     throw new Error(
-      `${PROJECT_ENTRY} must export a \`workflows\` map keyed by item type (\`export const workflows = { ... }\` or \`export default { workflows: { ... } }\`)`,
+      `${PROJECT_FILE} must export a \`workflows\` map keyed by item type (\`export const workflows = { ... }\` or \`export default { workflows: { ... } }\`)`,
     )
   }
 
@@ -446,150 +228,47 @@ function extractProjectExports(mod: Record<string, unknown>): {
   }
 }
 
-/**
- * Loads `atelier.ts` and its transitive local imports strictly from the
- * repository's anchored accepted base commit, gated by the existing clone
- * trust boundary (`atelier.trust` / `ATELIER_TRUST_EXTENSIONS=1`).
- */
-export function loadTrustedProject(
-  git: Git,
-  env: Readonly<Record<string, string | undefined>>,
-): Effect.Effect<LoadProjectResult, GitError | ConfigError> {
+/** Imports `atelier.ts` at the base's tip into this process, once Git alone has chosen that commit and `mayRun` allows it. */
+export function loadTrustedProject(git: Git, env: Env): Effect.Effect<LoadProjectResult, GitError | ConfigError> {
   return Effect.gen(function* () {
-    const base: Base = yield* resolveBase(git)
-    const shortCommit = base.tip.slice(0, 12)
-
-    const anchorProblem = unanchored(base)
-    if (anchorProblem) {
-      return {
-        ok: false,
-        failure: {
-          kind: "unanchored",
-          branch: base.branch,
-          commit: base.tip,
-          message: `base \`${base.branch}\` is not trusted policy: ${anchorProblem}`,
-        },
-      }
+    const resolved = yield* Effect.result(resolveBase(git))
+    if (resolved._tag === "Failure") {
+      if (resolved.failure instanceof Untrusted) return { ok: false, failure: { kind: "unanchored", message: resolved.failure.message } }
+      return yield* Effect.fail(resolved.failure)
+    }
+    const base = resolved.success
+    const at = { branch: base.branch, commit: base.tip }
+    const missing: LoadProjectResult = {
+      ok: false,
+      failure: { kind: "missing_project", ...at, message: `\`${PROJECT_FILE}\` does not exist at accepted base \`${base.branch}\` (${base.tip.slice(0, 12)}). Commit \`${PROJECT_FILE}\` on \`${base.branch}\` to opt in to \`atelier eval\`.` },
     }
 
-    // Pure Git tree check: never executes any project code.
-    const entryProbe = yield* readRegularBlob(git, base.tip, PROJECT_ENTRY)
-    if (entryProbe.kind === "missing") {
-      return {
-        ok: false,
-        failure: {
-          kind: "missing_project",
-          branch: base.branch,
-          commit: base.tip,
-          message: `\`${PROJECT_ENTRY}\` does not exist at accepted base \`${base.branch}\` (${shortCommit}). Commit \`${PROJECT_ENTRY}\` on \`${base.branch}\` to opt in to \`atelier eval\`.`,
-        },
-      }
-    }
-    if (entryProbe.kind === "symlink") {
-      return {
-        ok: false,
-        failure: {
-          kind: "load_error",
-          branch: base.branch,
-          commit: base.tip,
-          message: `\`${PROJECT_ENTRY}\` at accepted base \`${base.branch}\` (${shortCommit}) is a symbolic link, which is refused`,
-        },
-      }
-    }
-    if (entryProbe.kind !== "blob") {
-      return {
-        ok: false,
-        failure: {
-          kind: "load_error",
-          branch: base.branch,
-          commit: base.tip,
-          message: `\`${PROJECT_ENTRY}\` at accepted base \`${base.branch}\` (${shortCommit}) is not a regular file`,
-        },
-      }
+    const may = yield* Effect.result(mayRun(git, base.tip, env))
+    if (may._tag === "Failure") {
+      if (may.failure instanceof Untrusted) return { ok: false, failure: { kind: "untrusted", ...at, message: may.failure.message } }
+      return may.failure instanceof ConfigError ? missing : yield* Effect.fail(may.failure)
     }
 
-    // Fail closed on trust BEFORE registering plugins, creating temp files, or importing anything.
-    const trust = yield* trusted(git, base.config, env)
-    if (!trust.trusted) {
-      return {
-        ok: false,
-        failure: {
-          kind: "untrusted",
-          slug: base.config.slug,
-          branch: base.branch,
-          commit: base.tip,
-          message: `this clone has not trusted \`${base.config.slug}\`'s project code (\`${PROJECT_ENTRY}\` at ${shortCommit}). Review \`${PROJECT_ENTRY}\` on \`${base.branch}\`, then run \`atelier trust\` (or set \`${TRUST_ENV}=1\` in CI).`,
-        },
-      }
+    const read = yield* Effect.result(readModules(git, base.tip))
+    if (read._tag === "Failure") {
+      if (read.failure instanceof GitError) return yield* Effect.fail(read.failure)
+      return { ok: false, failure: { kind: "load_error", ...at, message: read.failure.message } }
     }
-
-    const tempDir = mkdtempSync(join(tmpdir(), "atelier-eval-"))
-    let cleaned = false
-    const cleanup = () => {
-      if (cleaned) return
-      cleaned = true
-      rmSync(tempDir, { recursive: true, force: true })
-    }
-
-    let files: readonly string[] = []
-    const mat = yield* Effect.result(materializeGraph(git, base.tip, PROJECT_ENTRY, tempDir))
-    if (mat._tag === "Failure") {
-      cleanup()
-      if (mat.failure instanceof GitError) return yield* Effect.fail(mat.failure)
-      return {
-        ok: false,
-        failure: {
-          kind: "load_error",
-          branch: base.branch,
-          commit: base.tip,
-          message: cleanTempPaths(mat.failure.message, tempDir),
-        },
-      }
-    }
-    files = mat.success
+    if (!read.success) return missing
+    const files = [...read.success.keys()]
+    const { dir: tempDir, entry, remove: cleanup } = writeModules(read.success)
 
     const imported = yield* Effect.tryPromise({
       try: async () => {
         await ensureEvalSdkPlugin()
-        const entryUrl = pathToFileURL(join(tempDir, PROJECT_ENTRY)).href
-        const mod = (await import(entryUrl)) as Record<string, unknown>
-        return extractProjectExports(mod)
+        return extractProjectExports((await import(pathToFileURL(entry).href)) as Record<string, unknown>)
       },
-      catch: (e) => {
-        const raw = e instanceof Error ? e.message : String(e)
-        return new Error(cleanTempPaths(raw, tempDir))
-      },
+      catch: (e) => new Error(repositoryPaths(e instanceof Error ? e.message : String(e), tempDir)),
     }).pipe(Effect.result)
-
     if (imported._tag === "Failure") {
       cleanup()
-      return {
-        ok: false,
-        failure: {
-          kind: "load_error",
-          branch: base.branch,
-          commit: base.tip,
-          files,
-          message: imported.failure.message,
-        },
-      }
+      return { ok: false, failure: { kind: "load_error", ...at, files, message: imported.failure.message } }
     }
-
-    return {
-      ok: true,
-      project: {
-        source: {
-          entry: PROJECT_ENTRY,
-          branch: base.branch,
-          commit: base.tip,
-          files,
-        },
-        workflows: imported.success.workflows,
-        exports: imported.success.exports,
-        namedExports: imported.success.namedExports,
-        tempDir,
-        cleanup,
-      },
-    }
+    return { ok: true, project: { source: { entry: PROJECT_FILE, ...at, files }, ...imported.success, tempDir, cleanup } }
   })
 }

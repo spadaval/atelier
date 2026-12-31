@@ -1,7 +1,7 @@
 // `atelier patterns`: the gardener's history and change analysis
 // (atelier-kw1a). The core decides; this only words it.
 import { Effect } from "effect"
-import { Git, NO_COMPONENT, type Patterns, type Row, openRepository, patterns } from "@atelier/core"
+import { type Env, Git, NO_COMPONENT, type Patterns, type Row, openRepository, patterns } from "@atelier/core"
 
 export const PATTERNS_HELP = `  patterns [--top N] [--at REV]  which paths and components merged items changed most often, how many of
                                  those items needed more than one review round, and an item to inspect and one
@@ -58,13 +58,14 @@ export function renderPatterns(p: Patterns): string {
 export function runPatterns(
   args: readonly string[],
   values: { repo: string; at?: string; top?: string },
+  env: Env,
   print: (json: unknown, text: () => string) => string,
 ) {
   return Effect.gen(function* () {
     if (args.length) return yield* Effect.fail(new PatternsUsage("patterns takes no arguments"))
     const top = values.top === undefined ? undefined : Number(values.top)
     if (top !== undefined && !(Number.isInteger(top) && top > 0)) return yield* Effect.fail(new PatternsUsage(`--top takes a positive whole number, not \`${values.top}\``))
-    const view = yield* openRepository(values.repo, values.at === undefined ? {} : { at: values.at })
+    const view = yield* openRepository(values.repo, { env, ...(values.at === undefined ? {} : { at: values.at }) })
     const p = yield* patterns(new Git(view.root), view, top === undefined ? {} : { top })
     return { out: print(p, () => renderPatterns(p)), code: 0 }
   })
