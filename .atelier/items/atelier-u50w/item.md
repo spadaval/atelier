@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-u50w
 title: Have atelier-server send each repository's snapshot when its state changes
-status: open
+status: building
 mission: atelier-94jg
 labels: []
 priority: medium
 blocked_by:
 - atelier-vkxn
 - atelier-fhxb
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A4c660756-7c53-4737-a6f6-3a388126e820%3Adelegate-task%3A004f4000-4d6b-4a4c-8cad-ceadf9d891bf
 ready: null
 trivial: null
 caused_by: null
