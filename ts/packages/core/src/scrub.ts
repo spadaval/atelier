@@ -31,8 +31,8 @@ const TAILNET_V6 = new RegExp(String.raw`fd7a:115c:a1e0(?=:)(?:(?!${NEXT})[0-9a-
 /** The user in front of a tailnet's name or address, once that is replaced. An IPv6 one has brackets of its own in a URL. */
 const USER_AT = /(?<![^\s/])[^\s/]*@(?=\[?\[(?:host|address)\])/g
 
-/** Punctuation that ends the sentence or the bracket around a match, not the match. */
-const CLOSERS = String.raw`.,;:!?…)\]}"'\`>“”‘’»`
+/** Punctuation that ends the sentence or the bracket around a match, not the match. `\x60` is a backtick, which PATH's `u` flag lets nobody escape. */
+const CLOSERS = String.raw`.,;:!?…)\]}"'\x60>“”‘’»`
 const CLOSING = new RegExp(`(?<![${CLOSERS}])[${CLOSERS}]*$`)
 const closing = (match: string) => CLOSING.exec(match)![0]
 
@@ -47,8 +47,8 @@ const NAME = String.raw`(?=[^\s/])(?![${CLOSERS}]+(?:\s|$))`
 const START = [
   String.raw`\bfile:(?=[\\/~.]|[a-z]:)`,
   String.raw`(?:(?<=\\[nrt])|(?<![\w.~}-]))/(?:${ROOTS})/+${NAME}`,
-  // `~3/4` is a number, and no system takes a user's name that is one. The longest name has 255 bytes.
-  String.raw`(?<![\w~])~(?!\d+(?:\.\d+)?[\\/])[^\s\\/]{0,255}[\\/]`,
+  // A user's name starts with a letter of any script or `_`: `~10ms/request` and `~-3/4` are amounts. The longest name has 255 bytes.
+  String.raw`(?<![\w~])~(?:[\p{L}_][^\s\\/]{0,254})?[\\/]`,
   String.raw`\$(?:HOME\b|\{HOME\})[\\/]`,
   String.raw`\b[a-z]:[\\/]`,
   String.raw`(?<!\\)\\{2,}[^\s\\]+\\`,
@@ -57,19 +57,19 @@ const START = [
 /** A path to its closing quote where a quote opens it, typographic ones too; else to the next space. */
 const PATH = new RegExp(
   [
-    String.raw`(?<=(["'\`]))(?:${START})(?:(?!\1).)*(?=\1)`,
+    String.raw`(?<=(["'\x60]))(?:${START})(?:(?!\1).)*(?=\1)`,
     String.raw`(?<=[“”„])(?:${START})[^“”„]*(?=[“”])`,
     String.raw`(?<=[‘’‚])(?:${START})[^‘’‚]*(?=[‘’])`,
     String.raw`(?<=[«»])(?:${START})[^«»]*(?=[«»])`,
     String.raw`(?:${START})\S*`,
   ].join("|"),
-  "gi",
+  "giu",
 )
 
 export function scrub(text: string): string {
   // What stands in for one match can end the word that hid another, so go
-  // on until nothing changes. Each match holds one of `:/\~@.-` or more, and
-  // what replaces it holds fewer, so that comes.
+  // on until nothing changes. No proof here says that this always comes: the
+  // tests run it on hostile and on long inputs, and it ends on each.
   for (;;) {
     const next = once(text)
     if (next === text) return text

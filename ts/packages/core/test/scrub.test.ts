@@ -28,7 +28,7 @@ const REMOVED: readonly (readonly [string, string])[] = [
   // Other paths on a host.
   ["Clean ~/projects/x up", "Clean [path] up"],
   ["Clean ~carol/x and $HOME/y up", "Clean [path] and [path] up"],
-  ["Clean ~élan/x, ~-carol/x and ~9carol/x up", "Clean [path], [path] and [path] up"],
+  ["Clean ~élan/x, ~_carol/x and ~жук/x up", "Clean [path], [path] and [path] up"],
   [`Open file://${HOME} now`, "Open [path] now"],
   ["Stop writing /tmp/carol/x, /var/home/carol and /mnt/c/Users/carol", "Stop writing [path], [path] and [path]"],
   [`Read ${windows("Users", "carol", "x")} once`, "Read [path] once"],
@@ -36,6 +36,7 @@ const REMOVED: readonly (readonly [string, string])[] = [
   ["Read d:/work/x once", "Read [path] once"],
   ["Mount \\\\nas\\share\\x here", "Mount [path] here"],
   ["Mount //nas/share here", "Mount [path] here"],
+  ["Mount //nas/élan here", "Mount [path] here"],
   // A tailnet.
   [`Serve http://${HOST}:3780/api/history`, "Serve http://[host]:3780/api/history"],
   [`Ask carol@${HOST} or ${HOST.toUpperCase()}`, "Ask [host] or [host]"],
@@ -92,6 +93,7 @@ test("ordinary text is left whole", () => {
     "Leave nothing behind in /tmp",
     `Say "/home/", (/tmp/), “/home/” and /home/…`,
     "Take ~3/4 of the time, or ~0.5/1",
+    "Serve ~10ms/request in ~3 days, ~-3/4 of it cached",
     "Read ts/packages/core/src/x.ts:12 and/or docs/design.md",
     "Refuse https://example.com/home and http://127.0.0.1:3780/",
     `Skip ${[100, 63, 0, 1].join(".")}, version 1.100.64.0.1 and a.ts.network`,

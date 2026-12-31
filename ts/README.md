@@ -1773,8 +1773,9 @@ cleaned, titles above all. `scrub` puts `[path]`, `[host]`, `[address]` or
 - paths in a home directory, under `/root`, `/tmp`, `/var`, `/mnt`, `/media`,
   `/srv`, `/opt`, `/Volumes` and `/private`, and those that start with `~/`,
   `~name/`, `$HOME/`, `file:`, a drive letter, `\\server\` or
-  `//server/share`. A path right after an opening quote runs to the closing
-  one; any other ends at the first space;
+  `//server/share`. A path right after one of the quotation marks `"`, `'`,
+  `` ` ``, `“`, `”`, `„`, `‘`, `’`, `‚`, `«` and `»` runs to the next mark of
+  its kind; any other ends at the first space;
 - tailnet DNS names and addresses, with the user in front of one;
 - thread addresses, and bare session IDs.
 
@@ -1789,7 +1790,19 @@ does not catch:
 - an encoded or escaped spelling of a listed form, but for a thread address
   with `%3A` for its colons;
 - what follows the first space of an unquoted path: `~/My Notes/x` leaves
-  `Notes/x`.
+  `Notes/x`. Inside any quotation mark but those listed above, such as `‹›` or
+  `「」`, a path counts as unquoted;
+- what follows a mark of the same kind inside a quoted path, as the apostrophe
+  in `'~/Carol's notes/x'`;
+- a path whose first directory after the root starts with a space, as in
+  `"/home/ name/x"`;
+- `~name/` where the name starts with anything but a letter or `_`:
+  `~10ms/request` reads as an amount, and so does `~9name/x`;
+- `//server/share` where the server's name holds anything but ASCII letters,
+  digits and `.-_[]`;
+- a tailnet IPv4 address directly after a digit and a dot, as after `node7.`,
+  or with another number joined to it: it reads as part of a longer run of
+  numbers, such as a version.
 
 A private repository's titles are in its snapshot, so its snapshot is as
 private as its titles.
