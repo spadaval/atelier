@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-uckh
 title: Read slug, base, forge and root merge checks from atelier.ts at the base's tip, in every command
-status: open
+status: building
 mission: atelier-a7yt
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A327da20f-2e5e-42d4-8452-5b5cbb87ed56%3Adelegate-task%3A49e6eb9a-4afc-4756-89a8-50e2e8645ded
 ready: null
 trivial: null
 caused_by: null
