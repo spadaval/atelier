@@ -1410,9 +1410,10 @@ back as JSON, so:
   imports, so it finds no checkout around it and what it prints is discarded;
 - it has your full privileges. The process confines nothing.
 
-A validator that throws, hangs, ends its process, is gone when it is to run or
-answers in another shape refuses the verdict, and a `review` or `plan` handler
-that does refuses the brief.
+An answer counts only when the process then ends cleanly, exit listeners
+included. A validator that throws, hangs, ends its process, fails as it exits,
+is gone when it is to run or answers in another shape refuses the verdict, and
+a `review` or `plan` handler that does refuses the brief.
 
 The base is core's one base (`resolveBase`, see the shared contract): the
 session, the policy, guidance and handlers all read it, so a branch that
@@ -1574,12 +1575,15 @@ the bundled one, so remove the file too unless it still reads well there.
   `validate` and `merge` do not read these documents and go on working, so the
   fix can merge.
 - **What is left out, and said:** a replacement the workflow given with
-  `--workflow` has no document for, and every replacement where only the
-  checkout named the base, since a branch could have. The bundled text and the
-  project's additions are still served, the replacement's text is not, and the
-  command exits 0. `guide` and `status` print a line that starts `Not
+  `--workflow` has no document for. The bundled text and the project's
+  additions are still served, the replacement's text is not, and the command
+  exits 0. `guide` and `status` print a line that starts `Not
   applied:`, and their JSON has `skipped: [{ address, file, reason }]`, in
   `status --json` under `guidance`.
+- **Where nothing outside the branches names the base,** or the clone does not
+  trust the project, `guide` prints the bundled documents alone, with neither
+  replacements nor additions, says why and exits 0. Every other command that
+  needs the project refuses.
 
 ### Guidance without a project
 

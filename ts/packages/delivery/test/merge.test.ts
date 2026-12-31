@@ -184,6 +184,11 @@ describe("merging an item", () => {
     commitOn(f, "t-a", { "atelier.ts": `${f.git("show", "master:atelier.ts")}\n` }, "Take the base's")
     const broken = await refusedLeaving(f, LEAD, "t-a", { env: trusted, skip: "boom is fine" })
     expect([broken.reasons, broken.message.includes("its validate handler threw: boom")]).toEqual([["refused:validator"], true])
+    // Nor does one whose process fails after it has answered.
+    f.write("atelier.ts", projectText({ checks }, '{ validate: () => { process.on("exit", () => { throw new Error("late") }); return {} } }')).commit("Fail as the validator exits")
+    commitOn(f, "t-a", { "atelier.ts": `${f.git("show", "master:atelier.ts")}\n` }, "Take the base's once more")
+    const late = await refusedLeaving(f, LEAD, "t-a", { env: trusted, skip: "late is fine" })
+    expect([late.reasons, late.message.includes("the process that runs its validate handler failed (exit ")]).toEqual([["refused:validator"], true])
     // Fixed on the base, it lands.
     f.write("atelier.ts", projectText({ checks }, "{ validate: () => ({}) }")).commit("Relax the validator on the base")
     commitOn(f, "t-a", { "atelier.ts": `${f.git("show", "master:atelier.ts")}\n` }, "Take the base's again")

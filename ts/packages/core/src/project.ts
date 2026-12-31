@@ -5,7 +5,7 @@
 // process never holds repository code. The limit confines nothing: the file
 // has the caller's privileges. A handler of the project runs in such a child
 // too (`runHandler`), from the base's tip alone.
-import { Effect, Result, Schema as S } from "effect"
+import { Effect, Option, Result, Schema as S } from "effect"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { BASE_KEY, type Base, ConfigError, FORGE_KEY, resolveBase } from "./base.ts"
@@ -111,23 +111,35 @@ const evaluator = () => (import.meta.path.startsWith("/$bunfs/") ? [process.exec
 
 const IMPORTS_KINDS = /["'](?:effect|@atelier\/workflows)["']/
 
-/** What `modules` gave in a child process: their project's data or, with `task`, what its handler for that returned. */
-async function evaluate(modules: Modules, task?: Task): Promise<unknown> {
+const decodeAnswer = S.decodeUnknownOption(S.Union([S.Struct({ gave: S.Record(S.String, S.Unknown) }), S.Struct({ error: S.String })]), { onExcessProperty: "error" })
+
+/** The answer the child left in `dir`, or undefined where there is none or it is not one. */
+function answerIn(dir: string): Answer | undefined {
+  try {
+    return Option.getOrUndefined(decodeAnswer(JSON.parse(readFileSync(join(dir, ANSWER_FILE), "utf8"))))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * What `modules` gave in a child process: their project's data or, with
+ * `task`, what its handler for that returned, whose fields the caller checks.
+ * Anything but an answer from a process that ended cleanly is an error.
+ */
+async function evaluate(modules: Modules, task?: Task): Promise<Readonly<Record<string, unknown>>> {
   const at = writeModules(modules)
   try {
     // The checkout's .env and bunfig.toml are a branch's, so the child starts outside it.
     const child = Bun.spawn([...evaluator(), at.dir, ...([...modules.values()].some((t) => IMPORTS_KINDS.test(t)) ? [KINDS] : []), ...(task ? [HANDLE] : [])], { cwd: at.dir, stdin: task ? new Blob([JSON.stringify(task)]) : "ignore", stdout: "ignore", stderr: "ignore", timeout: LOAD_SECONDS * 1000, killSignal: "SIGKILL" })
     const started = performance.now()
     await child.exited
-    let answer: Answer
-    try {
-      answer = JSON.parse(readFileSync(join(at.dir, ANSWER_FILE), "utf8")) as Answer
-    } catch {
-      throw new Error(
-        child.signalCode === "SIGKILL" && performance.now() - started >= LOAD_SECONDS * 1000 - 100
-          ? `it did not finish ${task ? `loading and answering its ${task.kind} handler's task` : "loading"} within ${LOAD_SECONDS} seconds`
-          : `it ended the process that loads it (${child.signalCode ?? `exit ${child.exitCode}`}) before ${task ? `its ${task.kind} handler had answered` : "it had loaded"}`,
-      )
+    // The file's code runs until the process is gone, its exit listeners included, and shares a directory with the answer: what it left counts only from a clean exit, in the shape asked for.
+    const answer = child.exitCode === 0 ? answerIn(at.dir) : undefined
+    if (!answer) {
+      if (child.signalCode === "SIGKILL" && performance.now() - started >= LOAD_SECONDS * 1000 - 100)
+        throw new Error(`it did not finish ${task ? `loading and answering its ${task.kind} handler's task` : "loading"} within ${LOAD_SECONDS} seconds`)
+      throw new Error(`the process that ${task ? `runs its ${task.kind} handler` : "loads it"} failed (${child.signalCode ?? `exit ${child.exitCode}`}${child.exitCode === 0 ? ", with no valid answer" : ""})`)
     }
     if ("error" in answer) throw new Error(repositoryPaths(answer.error, at.dir))
     return answer.gave
@@ -187,11 +199,12 @@ export class HandlerFailed extends ConfigError {}
 
 /**
  * What the handler of `project` for `task` returned, as data: a plain object
- * whose fields the caller checks. Undefined where the project has none for
- * it. The handler runs in a child process with the loader's time limit, and
+ * whose fields the caller checks. Undefined only where the project declares
+ * none for it: one it declares that gives no answer is a `HandlerFailed`. The handler runs in a child process with the loader's time limit, and
  * only where `mayRunHandlers` allows `project.commit`, so a project read
  * anywhere but at the base's tip is refused, one with no handler included.
- * What a change declares (`declaredIn`) has no commit, and cannot be passed.
+ * What a change declares (`declaredIn`) has no commit and cannot be passed,
+ * except where its files are the base's: that is the base's own project.
  */
 export function runHandler(git: Git, project: Project, task: Task, env: Env): Effect.Effect<Readonly<Record<string, unknown>> | undefined, GitError | ConfigError> {
   return Effect.gen(function* () {
@@ -200,7 +213,7 @@ export function runHandler(git: Git, project: Project, task: Task, env: Env): Ef
     const files = treeFiles(git, project.commit)
     const modules = yield* orDoesNotLoad(readModules(files), files.where)
     if (!modules) return yield* Effect.fail(noProject(project.commit))
-    return yield* Effect.tryPromise({ try: () => evaluate(modules, task) as Promise<Readonly<Record<string, unknown>>>, catch: (e) => new HandlerFailed((e as Error).message) })
+    return yield* Effect.tryPromise({ try: () => evaluate(modules, task), catch: (e) => new HandlerFailed((e as Error).message) })
   })
 }
 

@@ -23,6 +23,9 @@ const IMPL = "thread:impl"
 const REV = "thread:rev"
 const TRUST = { ATELIER_TRUST_EXTENSIONS: "1" }
 
+/** A handler named `kind` that answers and then fails as its process ends. */
+const failsAtExit = (kind: string) => `{ ${kind}: () => { process.on("exit", () => { throw new Error("late") }); return {} } }`
+
 /** Handlers that mark each call, add review guidance, and require a transcript in an approval of a change to `src/cli.ts`. */
 const rules = (marker: string) => `{
   review: (t) => {
@@ -312,7 +315,10 @@ describe("broken policy and handlers are refused with what is wrong", () => {
     ["that also advises", '{ validate: () => ({ guidance: ["x"] }) }', "a validator returns problems only"],
     ["that returns an error", '{ validate: () => new Error("validation failed") }', "a Error object, not a plain object"],
     ["that returns nothing", "{ validate: () => {} }", "of type undefined, not a plain object"],
-    ["that ends the process", "{ validate: () => process.exit(0) }", "before its validate handler had answered"],
+    ["that ends the process", "{ validate: () => process.exit(0) }", "the process that runs its validate handler failed (exit 0, with no valid answer)"],
+    ["that answers and then fails as it exits", failsAtExit("validate"), "the process that runs its validate handler failed (exit "],
+    ["that answers and then hangs as it exits", '{ validate: () => { process.on("exit", () => { for (;;) {} }); return {} } }', `within ${LOAD_SECONDS} seconds`],
+    ["that leaves an empty answer of its own", '{ validate: () => { require("node:fs").writeFileSync(".answer.json", "{}"); process.exit(0) } }', "the process that runs its validate handler failed (exit 0, with no valid answer)"],
     ["that never returns", "{ validate: () => { for (;;) {} } }", `within ${LOAD_SECONDS} seconds`],
   ])("a validator %s is refused, never passed", async (_name, handlers, message) => {
     const r = repo({ handlers, env: TRUST })
@@ -337,6 +343,8 @@ describe("broken policy and handlers are refused with what is wrong", () => {
     ["returns problems", '{ review: () => ({ problems: ["x"] }) }', "a brief returns guidance and details only, not problems"],
     ["returns guidance that is no list", '{ review: () => ({ guidance: "x" }) }', "`guidance` must be a list of strings"],
     ["throws", '{ review: () => { throw new Error("boom") } }', "its review handler threw: boom"],
+    ["answers and then fails as it exits", failsAtExit("review"), "the process that runs its review handler failed (exit "],
+    ["leaves an empty answer of its own", '{ review: () => { require("node:fs").writeFileSync(".answer.json", "{}"); process.exit(0) } }', "the process that runs its review handler failed (exit 0, with no valid answer)"],
   ])("a brief whose handler %s is refused, never printed without it", async (_name, handlers, message) => {
     const r = repo({ handlers, env: TRUST })
     const b = await r.sh(REV, "brief", "t-a1")
@@ -807,5 +815,8 @@ describe("the distributed build", () => {
     expect(v.out).toContain("A CLI approval needs a transcript")
     expect(v.code).toBe(1)
     expect(existsSync(r.marker)).toBe(true)
+    r.f.write("atelier.ts", projectText({}, failsAtExit("validate"))).commit("Fail as it exits")
+    const late = sh("validate", "t-a1", "--verdict", "approve", "--repo", r.f.dir)
+    expect([late.code, late.out.includes("the process that runs its validate handler failed (exit ")]).toEqual([1, true])
   }, 60_000)
 })

@@ -928,7 +928,7 @@ It is code, so three rules decide when it runs.
 It may import `atelier`, `@atelier/workflows`, `effect`, Node's and Bun's
 built-in modules, and files of the same commit by relative path, but no
 package and none of the records. It has 10 seconds to load. One that throws,
-hangs, imports anything else or exports another shape is a refusal that names
+hangs, fails as its process exits, imports anything else or exports another shape is a refusal that names
 the file and the commit or the branch, never a project with no checks.
 
 A change whose own `atelier.ts` does not load or is not valid is stopped

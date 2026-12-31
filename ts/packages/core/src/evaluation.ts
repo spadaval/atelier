@@ -15,4 +15,4 @@ export type HandlerName = (typeof HANDLERS)[number]
 /** Where the child leaves its answer, beside the modules. */
 export const ANSWER_FILE = ".answer.json"
 /** The project's data with its handlers' names in place of their functions, or what a handler returned, or why there is neither. */
-export type Answer = { readonly gave: unknown } | { readonly error: string }
+export type Answer = { readonly gave: Readonly<Record<string, unknown>> } | { readonly error: string }

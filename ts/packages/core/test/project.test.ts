@@ -146,7 +146,9 @@ describe("a file that does not load is a refusal naming it and the base commit, 
     ["has a bare userFacing flag", projectText({ components: [{ name: "a", dir: "a", userFacing: true } as unknown as ComponentSpec] }), "userFacing"],
     ["still turns components on with a key", projectText({ components: true } as object), "components"],
     ["holds a function where data belongs", 'export default { slug: "t", base: "master", checks: [{ run: () => "x" }] }\n', "its default export.checks[0].run is of type function"],
-    ["ends the process", "process.exit(0)\n", "it ended the process that loads it (exit 0) before it had loaded"],
+    ["ends the process", "process.exit(0)\n", "the process that loads it failed (exit 0, with no valid answer)"],
+    ["loads and then fails as it exits", `process.on("exit", () => { throw new Error("late") })\n${projectText()}`, "the process that loads it failed (exit "],
+    ["leaves an empty answer of its own", 'require("node:fs").writeFileSync(".answer.json", "{}")\nprocess.exit(0)\n', "the process that loads it failed (exit 0, with no valid answer)"],
   ]
   test.each(cases)("one that %s", async (_what, text, says) => {
     const f = fixture()
@@ -175,7 +177,7 @@ describe("a file that does not load is a refusal naming it and the base commit, 
   // Bun 1.5 ends a process whose top level can never finish, and 1.4 keeps it running until the limit.
   test("one that waits for what never comes", async () => {
     const f = fixture("await new Promise(() => {})\nexport default {}\n")
-    expect((await refusal(f)).message).toMatch(new RegExp(`does not load: it (?:did not finish loading within ${LOAD_SECONDS} seconds|ended the process that loads it \\(exit 13\\) before it had loaded)$`))
+    expect((await refusal(f)).message).toMatch(new RegExp(`does not load: (?:it did not finish loading within ${LOAD_SECONDS} seconds|the process that loads it failed \\(exit 13\\))$`))
   }, 30_000)
 
   test("one that never returns is stopped at the limit, and leaves nothing behind", async () => {

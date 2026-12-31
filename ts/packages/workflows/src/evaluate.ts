@@ -36,7 +36,7 @@ function handlerNames(handlers: unknown): HandlerName[] {
 }
 
 /** What the module `mod` declares as its project, as data. The record kinds are left out: `atelier eval` alone reads them, and their values are code. */
-export function projectData(mod: { readonly default?: unknown }): unknown {
+export function projectData(mod: { readonly default?: unknown }): Record<string, unknown> {
   const def = mod.default
   if (def === undefined) throw new Error("it has no default export: write `export default defineProject({ … })`")
   if (!isPlain(def)) throw new Error("its default export is not a project: write `export default defineProject({ … })`")
@@ -45,7 +45,7 @@ export function projectData(mod: { readonly default?: unknown }): unknown {
 }
 
 /** What the module's handler for `task` returns. */
-function handled(mod: { readonly default?: unknown }, task: Task): unknown {
+function handled(mod: { readonly default?: unknown }, task: Task): Record<string, unknown> {
   const { handlers } = projectData(mod) as { handlers: HandlerName[] }
   if (!handlers.includes(task.kind)) throw new Error(`it has no ${task.kind} handler, though it had one when it was first read`)
   const handler = (mod.default as { handlers: Record<HandlerName, (task: Task) => unknown> }).handlers[task.kind]
@@ -57,7 +57,7 @@ function handled(mod: { readonly default?: unknown }, task: Task): unknown {
   }
   if (out instanceof Promise) throw new Error(`its ${task.kind} handler returned a promise; handlers are synchronous`)
   if (!isPlain(out)) throw new Error(`its ${task.kind} handler returned a value that is ${describe(out)}, not a plain object`)
-  return data(out, `what its ${task.kind} handler returned`)
+  return data(out, `what its ${task.kind} handler returned`) as Record<string, unknown>
 }
 
 /** Evaluates the project in `dir`. `flags` holds `KINDS` when it imports the workflow SDK, and `HANDLE` when a handler is to be called. */

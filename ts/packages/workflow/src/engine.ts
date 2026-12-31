@@ -46,7 +46,7 @@ export function brief(git: Git, project: Project, workflow: WorkflowName, env: E
     const source = projectSource(project)
     const failed = (e: unknown) => (e instanceof GitError ? e : new HandlerError(source, (e as Error).message))
     const answer = yield* runHandler(git, project, task, env).pipe(Effect.mapError(failed))
-    if (answer) out.push({ source, ...(yield* Effect.try({ try: () => lines(answer, "a brief", ["guidance", "details"]), catch: (e) => new HandlerError(source, (e as Error).message) })) })
+    if (answer !== undefined) out.push({ source, ...(yield* Effect.try({ try: () => lines(answer, "a brief", ["guidance", "details"]), catch: (e) => new HandlerError(source, (e as Error).message) })) })
     return out
   })
 }
@@ -83,7 +83,7 @@ export function validate(git: Git, project: Project, env: Env, task: ValidateTas
       return refuse(e instanceof NotTheBase ? "base" : e instanceof Untrusted ? "untrusted" : "broken", e.message)
     }
     // A project with no validator is not listed as having run one.
-    if (!r.success) return { passed: true, refused: null, problems: [], ran: [] }
+    if (r.success === undefined) return { passed: true, refused: null, problems: [], ran: [] }
     try {
       const problems = lines(r.success, "a validator", ["problems"]).problems.map((message) => ({ source, message }))
       return { passed: problems.length === 0, refused: null, problems, ran: [source] }
