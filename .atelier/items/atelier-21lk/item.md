@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-21lk
 title: Give this repository's components and one application repository's their design and threat-model contracts
-status: open
+status: building
 mission: atelier-a7yt
 labels: []
 priority: medium
 blocked_by:
 - atelier-4xxn
 - atelier-ekqo
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A2937d292-5107-4b5b-b20b-02d919dbc48a%3Adelegate-task%3Acfe2adab-c8b5-45f2-81a8-0150216c9656
 ready: null
 trivial: null
 caused_by: null
