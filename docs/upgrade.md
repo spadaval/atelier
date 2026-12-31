@@ -134,7 +134,10 @@ file with the same lines. What it does, and why:
   branch in the script's own directory and not installed, and stops if one does
   not load or names another base or forge remote than Git does. `atelier check
   --at` does not compare those, and `atelier trust` does not load the file.
-  `install` does the same with every base before it replaces anything.
+  Before `install` replaces anything, it fetches and asks the same of every
+  clone itself, since the build takes the remote's tip as the base where the
+  local one lacks it. If a remote moved, `back <name>` undoes that repository
+  alone, and `ready`, `merge` and `install` follow again.
 - **It takes each item over first.** Only an item's holder or its mission's lead
   may merge it, and `atelier start <id>` keeps the approval.
 - **It merges with the older `atelier merge`,** which reads the policy from the
@@ -159,31 +162,40 @@ files, since that is a conflict.
 
 ### Going back to the TOML files
 
-`policy_sitting.sh back` puts the saved executables and server back, then undoes
-each conversion that happened, which is any base that has lost its
-`config.toml`, whatever else it holds. First take a `[snapshots]` table out of
-the server's configuration, which an older server refuses; it stops if there is
-one. It restarts the server until the older build answers, and says so if it
-does not. Run it again after mending what it names.
+**Before `push`, going back is one command and touches no remote,** except that a
+repository merged by a forge has its conversion on the remote already. **After
+`push`, it is commands that `back` prints,** for someone who can see what else is
+on each base to run: a push may deploy a live site.
 
-A conversion that was not pushed is dropped, and its item branch restored, so
-that repository can go through another sitting unchanged. One that was pushed is
-reverted by hand, because neither build's `atelier merge` can land the revert:
+`policy_sitting.sh back` never commits and never pushes. It does three things:
+
+- It puts the saved executables and server back, and restarts the server until
+  the older build answers. First take a `[snapshots]` table out of the server's
+  configuration, which an older server refuses; it stops if there is one.
+- It drops a conversion that was never pushed, has nothing on top and sits on the
+  remote's tip, and restores its item branch. That repository can go through
+  another sitting unchanged. A conversion is whatever took `config.toml` off the
+  base, so a half-made one is dropped too.
+- For any other it changes nothing, lists what else is on the base, on its remote
+  and staged, and prints the commands. They revert the conversion in a worktree of
+  its own and push that commit alone. The delivery records stay, so the item stays
+  done, and converting that repository again takes a new item.
+
+It ends with the older `atelier check` in every repository, and fails naming each
+one that is not undone. After running what it printed, run it again.
+
+The revert is made by hand because neither build's `atelier merge` can land it:
 the older one cannot read the base, and this one refuses a change that takes
-`atelier.ts` away. The delivery records stay, so the item stays done, and
-converting that repository again takes a new item.
-
-It neither discards nor pushes any other commit. One made before the conversion
-stays on the base, unpushed. Where one is on top of it, `back` stops for that
-repository, names the commit and says how to move it aside.
+`atelier.ts` away. The revert is merged into the local base before the push,
+since the older push hook cannot read a converted base, `ATELIER_SKIP` or not.
 
 Another clone that had already advanced to a conversion must fetch and advance
-its base again after `back`, or the older build still finds no `config.toml`
+its base again after the revert, or the older build still finds no `config.toml`
 there.
 
 Where `atelier eval` is used, the older build needs `atelier trust` again, since
-it does not count the trust this one writes. `back` does that for the notes vault
-only.
+it does not count the trust this one writes. `back` prints that for the notes
+vault.
 
 ## From atelier-desk to atelier-server
 

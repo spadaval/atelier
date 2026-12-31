@@ -77,27 +77,31 @@ or pushed.
 
 The order of the sitting is one script, `scripts/cutover/policy_sitting.sh`, and
 going back is a mode of it. The file on this branch is the one that was
-rehearsed, unchanged since `9b40de325`, with the released binary and no stand-in for
+rehearsed, unchanged since `17b3bfa6e`, with the released binary and no stand-in for
 any `atelier` command.
 
-**Since the approval,** `9b40de325` fixed five ways the script could fail, and made the
-notes vault's change a prepared branch. The two deferred findings take no
-`atelier respond`, so they are answered here.
+**Since the approval,** the script changed twice. The two deferred findings take
+no `atelier respond`, so they are answered here.
 
-| Found by | What was wrong | Now |
-| --- | --- | --- |
-| second reader, 1 | `back` said "Nothing to undo" for a base with neither file | It undoes any base that has lost its `config.toml` |
-| second reader, 2 | A policy that names the wrong base was found only after the install and the pushes | The new build reads every policy before anything is taken over, and every base again before the install |
-| second reader, 3 | A failed server restart was skipped by the next `back` | `back` goes by the commit the server answers with, and restarts it until that is the released one |
-| `2-vf41.3` | `back` could discard, or push, a commit that was not the conversion | It drops the conversion alone, and stops where another commit is on top |
-| `2-vf41.4` | `ready` did not look for uncommitted changes in the branches' worktrees | It looks in both |
+| Point | What was wrong | Now | Commit |
+| --- | --- | --- | --- |
+| `2-vf41.3` | `back` could discard, or push, a commit that was not the conversion | It drops only an unpushed conversion with nothing on top, and never commits or pushes | `9b40de325`, then `17b3bfa6e` |
+| `2-vf41.4` | `ready` did not look for uncommitted changes in the branches' worktrees | It looks in both | `9b40de325` |
+| second reader | `back` said "Nothing to undo" for a base with neither file | It goes by the missing `config.toml` | `9b40de325` |
+| second reader | A policy with a wrong base was found only after the install | The new build reads every policy in `ready` | `9b40de325` |
+| second reader | A failed server restart was skipped by the next `back` | `back` goes by what the server answers | `9b40de325` |
+| lead, 1 | `install` could pass a clone that neither build accepts, when the remote had moved | It fetches, and runs the new build in each real clone before it replaces anything | `17b3bfa6e` |
+| lead, 2 | `back` had grown into a rollback service, and made and pushed commits | It does three things, and prints the rest | `17b3bfa6e` |
+| lead, 3 | A failed build, a moved vault and a base that never had a `config.toml` gave no next step | Each stops with a sentence, and so does any other command that fails | `17b3bfa6e` |
 
 **How the declared base and forge are read:** the new build compares them with
 Git's itself, but only at the base's tip; `atelier check --at <branch>` accepts a
-wrong one. So the script makes a throwaway shared clone in its own directory,
-where the prepared commit is the base's tip, and runs that build's `atelier
-status` and `atelier check` there. The build compares the forge's remote, not its
-provider, and cannot tell that a forge was left out.
+wrong one. In `ready` the prepared commit is not the base's tip yet, so the script
+runs that build's `status` and `check` in a throwaway shared clone where it is. In
+`install` it runs them in the real clones, with `ATELIER_TRUST_EXTENSIONS=1`. The
+build compares the forge's remote, not its provider, and cannot tell that a forge
+was left out. The throwaway clone has no remote but `origin`, so `ready` refuses a
+forge on another one.
 
 **CI's `ts` job failed on `5e5bdfb01`** in `e2e.test.ts:228`, two concurrent
 `atelier start`s. This item cannot have caused it: it changes no file under
@@ -120,11 +124,11 @@ provider, and cannot tell that a forge was left out.
    `merge` accept a code commit made on a branch after its approving review; I
    checked that in the scratch home. Nobody should touch the seven branches
    until they merge. (`atelier-3tqy`, open, is about reviewing such a change.)
-4. **Going back after the pushes costs a new item for each repository** that is
-   to convert again, since its conversion's item is done. Before the pushes it
-   costs nothing for the five: their merges are dropped and their branches
-   restored, and the notes vault's branch is still there. This repository merges on
-   GitHub, so its merge is always reverted.
+4. **Before `push`, going back is one command and touches no remote,** except for
+   this repository, which GitHub merges. **After `push`, it is commands that `back`
+   prints** and someone runs, looking at what else is on each base: two of those
+   pushes deploy live sites. Each repository undone that way needs a new item to
+   convert again.
 5. **`atelier --version` cannot tell the builds apart.** Both print 0.13.0. The
    script compares the files.
 6. **Turning on `[snapshots]` sends every repository the server serves,**
@@ -332,7 +336,7 @@ the table is taken out, since the released server does not know it.
 | --- | --- | --- |
 | `ready` | 10 to 19 s, with a build | about a minute, with seven fetches |
 | `merge`, each | 1 s; this repository 7 s | its own checks and a second: `buildbook` 3 min, `worldcrafter` 6 min |
-| `install` | 7 s, with two builds | under 20 s |
+| `install` | 9 s, with a build | under 20 s |
 | `server`, `push`, `check` | 7 s together | under a minute |
 
 So `buildbook` is out for about eight minutes, `worldcrafter` for about two, and
@@ -340,18 +344,48 @@ So `buildbook` is out for about eight minutes, `worldcrafter` for about two, and
 
 ### Going back
 
-`bash ~/.cache/atelier-ts-sitting/sitting.sh back`, from any point. It puts the
-released files back, then for each repository does nothing, or drops a merge that
-was not pushed, or reverts one that was. `docs/upgrade.md` has the reasons.
+`bash ~/.cache/atelier-ts-sitting/sitting.sh back`, from any point. It never
+commits and never pushes. It does three things:
 
-It undoes each repository on its own, so one that fails does not hold up the
-others, and a second run finishes it. A commit that is neither the conversion nor
-its undoing is never discarded or pushed: one from before the conversion stays on
-the base, and one on top stops `back` for that repository, with the two commands
-that move it aside.
+1. It puts the released build and server back, and goes by the commit the server
+   answers with.
+2. It drops a conversion that was never pushed, has nothing on top and sits on the
+   remote's tip, and restores its item branch.
+3. For every other one it changes nothing, lists what is only on the base, only on
+   the remote, and staged, prints the commands, and exits with a failure that names
+   what remains.
+
+Then it runs the released `atelier check` in every repository, and counts a refusal
+as not undone. After running what it printed, run it again: it exits 0 when the
+released build accepts all seven. `back <name>` does one repository alone, which is
+the way on when a remote moves between `ready` and `install`.
+
+This repository is always the printed kind. For a conversion that was pushed the
+commands are, here for `lor`:
+
+```bash
+(
+set -e; export ATELIER_SKIP='going back to the TOML policy files'
+git -C '~/projects/life-on-rails' worktree add --detach '~/.cache/atelier-ts-sitting/undo-lor' origin/main
+git -C '~/.cache/atelier-ts-sitting/undo-lor' revert --no-commit -m 1 <the conversion>
+git -C '~/.cache/atelier-ts-sitting/undo-lor' checkout HEAD -- .atelier/items   # the delivery records stay
+git -C '~/.cache/atelier-ts-sitting/undo-lor' commit -m 'Go back to the TOML policy files' -m 'Reverts <the conversion>, but not its records.'
+undone=$(git -C '~/.cache/atelier-ts-sitting/undo-lor' rev-parse HEAD)
+git -C '~/projects/life-on-rails' merge --ff-only $undone
+# This push deploys the live site.
+git -C '~/projects/life-on-rails' push origin $undone:refs/heads/main
+git -C '~/projects/life-on-rails' worktree remove '~/.cache/atelier-ts-sitting/undo-lor'
+)
+```
+
+They work in a worktree of their own, so nothing staged or on top goes out with the
+revert. The merge comes before the push because the released push hook cannot read
+a converted base, and refuses even with `ATELIER_SKIP`; the rehearsal found that.
+Where the base has commits of its own, the merge is an ordinary one and they stay
+unpushed. If something staged is in its way, the commands stop there.
 
 A clone of its own that had already advanced to a conversion, such as `lor`'s
-second one, must fetch and advance its base again after `back`.
+second one, must fetch and advance its base again after the revert.
 
 ### Rehearsal
 
@@ -405,6 +439,13 @@ The server is the new build, and lists what it listed before.
 $ sitting.sh push
 $ sitting.sh check
 Every repository is on atelier.ts, here and on its remote.
+$ sitting.sh back
+The released server answers, built from e36794a426d4.
+== buildbook
+Nothing was changed here. The conversion is 1b3957be8407, on origin/main.
+To undo it, look at those first, then run:
+...
+STOPPED: not undone: buildbook worldcrafter astromech cosplay-studio vault lor atelier. Run what is printed above for each, or mend it, and run back again.
 ```
 
 **Stopped after each merge,** with `ready` run again before the next: each
@@ -412,23 +453,24 @@ Every repository is on atelier.ts, here and on its remote.
 
 **Back from every point,** each from a copy of the home at that stop:
 
-| Stopped after | Dropped | Reverted and pushed | Nothing to undo |
-| --- | --- | --- | --- |
-| nothing, or `ready` | 0 | 0 | 7 |
-| `buildbook` | 1 | 0 | 6 |
-| `worldcrafter` | 2 | 0 | 5 |
-| `astromech` | 3 | 0 | 4 |
-| `cosplay-studio` | 4 | 0 | 3 |
-| the notes vault | 5 | 0 | 2 |
-| `lor` | 6 | 0 | 1 |
-| this repository, `install`, `server` | 6 | 1 | 0 |
-| `push` | 0 | 7 | 0 |
+| Stopped after | Dropped | Printed | Nothing to undo | `back` exits |
+| --- | --- | --- | --- | --- |
+| nothing, or `ready` | 0 | 0 | 7 | 0 |
+| `buildbook` | 1 | 0 | 6 | 0 |
+| `worldcrafter` | 2 | 0 | 5 | 0 |
+| `astromech` | 3 | 0 | 4 | 0 |
+| `cosplay-studio` | 4 | 0 | 3 | 0 |
+| the notes vault | 5 | 0 | 2 | 0 |
+| `lor` | 6 | 0 | 1 | 0 |
+| this repository, `install`, `server` | 6 | 1 | 0 | 1 |
+| `push` | 0 | 7 | 0 | 1 |
 
-Each exited 0, in at most 11 s. Afterwards each base equalled its remote and held
-the files it had before; nothing unpushed was published; each dropped item had
-its branch again; the vault's unsaved note was there; the released `status` and
-`eval` worked; the installed files were the released ones; the server listed all
-five without an error; and a second `back` found nothing to undo.
+`back` took at most 7 s and changed no remote. The released `check` and `status`
+then passed in every repository but those printed. After `push`, every ref, index,
+worktree, setting and uncommitted change of the seven clones, and every remote, was
+the same after `back` as before it. The printed commands, run as they are, then
+ended with `back` exiting 0, the released build accepting all seven, each base equal
+to its remote with the files it had before, and the vault's unsaved note there.
 
 **What goes wrong, on purpose:**
 
@@ -438,24 +480,23 @@ five without an error; and a second `back` found nothing to undo.
 | An uncommitted change in `astromech`'s branch worktree | `ready` names that worktree, and nothing is taken over |
 | The vault's policy names `master`, and `buildbook`'s the forge remote `upstream` | `ready` names both, with what Git says; nothing is taken over or installed |
 | An item that is not approved | `ready` stops at its gate, and `merge` refuses to start |
-| The vault's base moves after `ready` | `merge` stops there: "Not possible to fast-forward" |
+| The vault's base moves after `ready` | `merge` stops, and says to rebase the vault's branch and run `ready` again |
 | A base not converted when `install` runs | "nothing was installed" |
-| A converted base that names `master` when `install` runs | "the new build cannot use the base of: lor. Nothing was installed; run back" |
-| The vault's base with neither file, unpushed, and again pushed | `back` drops it, and reverts it; the released `status` works, and the unsaved note is there |
-| `daemon-reload` or `restart` fails in `back`, or the server is stopped and does not start | `back` undoes the repositories, says what the server answers and exits 1, each time it is run; once `systemctl` works, the released server answers and it exits 0 |
-| A local commit in `lor` between `ready` and `merge`, then `back` | Only the conversion is dropped. The commit is the base's tip again, and is not pushed |
-| A local commit on `lor`'s conversion, unpushed and again pushed, then `back` | It stops for `lor`, names the commit and pushes nothing. After the two commands it gives, `back` exits 0, and the commit is on its branch only |
-| Gone back after three merges, then the whole sitting again | Every step passes, on the same approvals |
-| A push refused during `back` | The other six are undone, and a second `back` pushes it |
+| A converted base that names `master` when `install` runs | `install` names it, and nothing is installed |
+| `lor`'s remote moves, after `ready`, to a converted commit whose policy names `master` | `install` names it, and no clone, remote or executable has changed |
+| `lor`'s remote moves to an ordinary commit | The same. Then `back lor`, its two printed commands, `ready`, `merge`, `install`, `server`, `push` and `check` all pass, on the same approval |
+| The build fails in `install`, or a remote cannot be fetched | It says so and what to do next, and the released build is still there |
+| The vault's base with neither file, unpushed, and again pushed | Dropped; and printed. The released build accepts it after each, and the unsaved note is there |
+| `daemon-reload` or `restart` fails in `back`, or the server is stopped and does not start | `back` says what the server answers and exits 1, each time it is run; once `systemctl` works, the released server answers |
+| Before `push`: files staged in the vault, a commit on top of `lor`'s conversion titled like the undo, one below `buildbook`'s, `astromech`'s remote ahead | `back` changes none of the four and prints commands. After them it exits 0: nothing was published, the vault's staged and unsaved text is as it was, and both commits are on their bases |
+| After `push`: the same staged files and commit, and `buildbook`'s local base behind | `back` changes nothing. After the commands it exits 0, and neither the vault's text nor the commit is on a remote |
+| A `config.toml` the released build cannot parse, and a base where no commit ever had one | `back` names both as not undone, and exits 1 |
 | The vault with another commit checked out | `merge` and `back` work |
 | `[snapshots]` still in the configuration | `back` stops before it changes anything |
 
 All of this was run on the final file. Two faults were rehearsed in round 2 only,
 in code that has not changed: at a failing merge check `merge` stops, and passes
 when run again; and it goes on to the next after a merge that kept its branch.
-
-Round 2's rehearsal found one fault in the script: `git reset --keep` refused where
-only a file's time had changed, which stopped `back`. It now refreshes first.
 
 **After the install,** in round 2's home: an item in review got its verdict and
 merged, and one being built was committed to, submitted, approved and merged,
