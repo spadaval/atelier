@@ -154,9 +154,23 @@ in a trial; it is not used.
   and need trust too.
 - **`components`** is a boolean in `defineProject` until atelier-sff0 replaces
   it. That item also takes over the component descriptors, still TOML.
-- **A module under `.atelier/` counts as code** outside the records, since
-  `atelier.ts` can import it. `.atelier/extension.ts` was a record-only change
-  before. The loader refuses imports from the records.
+- **Nothing under `.atelier/` is policy code.** The loader refuses an import
+  that resolves there, so `isCode` is one rule, "outside `.atelier/`", and the
+  loader, `branchChanges` and `codeChanged` all ask it. The one-module
+  extension that `.atelier/workflow.toml` names is still loaded from there,
+  and an edit to it is still a record-only change, until atelier-sabl. A
+  project that turns its extension into an import must move the file.
+- **What keeps a clone from trusting itself** through a committed `.env` is
+  `--no-compile-autoload-dotenv` in `ts/scripts/build.ts`, which builds both
+  executables for the install and the release. Built without it, under Bun
+  1.4.5 and 1.5.0 alike, `atelier` and `atelier-server` each ran the
+  `atelier.ts` of an untrusted clone whose `.env` sets
+  `ATELIER_TRUST_EXTENSIONS=1`; built with it, neither did. No test held the
+  flag there, so the rehearsal now has the step "a clone cannot trust itself".
+  Run from source, Bun still reads the `.env` where it starts.
+- **A file that waits for what never comes** is refused at once under Bun
+  1.5.0, which exits with code 13. Under 1.4.5, which CI and the releases use,
+  the process spins until the 10-second limit. Both are refusals.
 - **What `atelier.ts` prints is discarded**, and a package it names is never
   fetched.
 - **A process keeps what a file gave**, by content, and a failure for five
