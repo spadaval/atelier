@@ -17,6 +17,27 @@ created_at: 2026-12-31T07:50:15.563Z
 
 ## Goal
 
+`atelier snapshot` prints one repository's state as a small JSON document
+that answers, without the repository: what is going on, what waits on a
+person, and what is next. It reads as `status` reads, with the branches,
+so a plan in review and an item in review are in it. `decisions.md`, 3, is
+the list of what it holds and what it never holds.
+
+It is the walking skeleton of the mission and is useful alone: anyone with
+a checkout can run it.
+
 ## Ready for review
 
+- [ ] The **shape** test passes, and `ts/README.md` gives the schema with an example taken from this repository.
+- [ ] The **nothing-private** test passes: no path on a host, no tailnet name and no thread address survives from a title or a lead, and this repository's snapshot is under 20 KB.
+- [ ] `atelier snapshot --at <revision>` gives the base-only view for a caller with no branches, and the snapshot says which view it is.
+- [ ] The command changes no record and needs no network.
+
 ## Scope
+
+In: the command, its projection in `@atelier/core`, its tests, the schema
+in `ts/README.md`.
+
+Out: sending (atelier-u50w), components (atelier-19yo), and the records
+under `.atelier/work/`.
+\n

@@ -5,7 +5,8 @@ id: atelier-fhxb
 title: Say that the notes vault's server accepts and serves a repository's snapshot
 status: open
 mission: atelier-94jg
-labels: []
+labels:
+- needs-human
 priority: medium
 blocked_by: []
 implementers: []
@@ -17,6 +18,31 @@ created_at: 2026-12-31T07:50:17.107Z
 
 ## Goal
 
+Record one fact that happens outside this repository: the server of the
+owner's notes vault accepts a repository's snapshot, keeps it outside the
+notes, and serves it to an agent in bash and to the viewer.
+`decisions.md`, 4, says what the sender needs of it. That server is in a
+private repository with its own rules, so nothing here is built, and no
+thread working in this repository can see the fact.
+
+It is labelled `needs-human` for that reason alone. Only the lead of the
+wider programme closes it, once that repository's change is merged and
+live:
+
+```sh
+atelier publish close atelier-fhxb "<one line: what was verified, and the commit that is live>"
+```
+
 ## Ready for review
 
+Nothing here is reviewed. The closing line says:
+
+- A snapshot sent with the agents' token is stored and acknowledged with its slug, revision and time received.
+- One whose slug does not match its address, or that is over the size cap, is refused and the one before is kept.
+- Bash reads it under `/live/atelier/`, and the viewer has one read that lists every repository's.
+- That repository's documents describe the route and its threat model names it.
+
 ## Scope
+
+In: the closing line. Out: any file of this repository.
+\n

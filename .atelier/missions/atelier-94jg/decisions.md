@@ -1,88 +1,127 @@
 # Decisions: repository snapshots
 
-Status: Explore. Each fork lists the options the planner found and the one
-it leans to. Contributors add options, costs and risks under
-"Contributions". The planner then collapses each to one decision.
+Decided by the planner on 31 December 2026, after two contributors from
+other labs read the code and the receiver's documents. The forks the
+owner's taste would settle are marked **Put to the owner**.
 
 ## What exists
 
 - `atelier status --json` and `atelier-server`'s API give one repository's
   work to a program on the same host. Nothing gives it to a reader on
   another machine.
-- The owner's notes vault is served from a Cloudflare Worker in a private
-  repository of its own. That Worker's bash has computed files under
-  `/live/`, and its viewer already lists the vault's program records. It
-  accepts nothing published from outside, and its GitHub token reads one
-  repository, the vault's.
-- Of the six tracked repositories on the planner's host, two have CI
-  (this one, and one in another organisation). Four have none, and no
-  forge configured. Their merges are made by `atelier merge` on a host.
-- That host goes offline for a move in early January 2027. The Worker and
-  GitHub stay up.
+- The owner's notes vault is served by a Cloudflare Worker in a private
+  repository of its own. Its bash has computed files under `/live/`, and
+  its viewer lists the vault's program records. It accepts nothing
+  published from outside. Every token it knows opens the whole vault.
+- Of the six tracked repositories on the first host, two have CI. Four
+  have none and no forge configured.
+- That host goes offline for a move in early January 2027. The Worker
+  stays up.
 
-## Fork 1: how a snapshot reaches the reader
+## 1. The host sends it, with the token it already holds. **Put to the owner**
 
-- **A. The host that merges sends it.** `atelier snapshot` prints one
-  repository's JSON. A publisher on the host sends it to the Worker with a
-  token the host already holds for its agents. No new credential, and it
-  covers the four repositories with no CI.
-- **B. CI sends it.** Covers two repositories of six, and needs a token in
-  CI's secrets. Every token the Worker has today opens the whole vault, so a
-  token for CI first needs the Worker to limit one token to one route.
-- **C. The snapshot is committed to the vault.** Every merge in any
-  repository becomes a commit in the notes' history, and whatever commits it
-  can write notes.
-- **D. The Worker fetches it.** The snapshot would have to be a committed
-  file in each repository, changed by every merge, or the Worker would have
-  to read and understand six repositories' records.
+`atelier snapshot --send` posts one repository's snapshot to a receiver
+named in a file on the host, outside every repository. The host's agents
+already hold a token for the vault, and the sender uses it.
 
-Planner leans to A now, and B later for the repositories with CI once a
-route-limited token exists.
+- CI cannot do this for four of six repositories, and a token in CI's
+  secrets, one of them in another organisation, would open the whole vault.
+- Committing snapshots to the vault would add a commit to the notes'
+  history for every change in any repository.
+- The Worker fetching them would need each repository to commit a file
+  that every merge changes, or the Worker to understand six repositories'
+  records.
 
-### Contributions
+The cost of this choice: snapshots stop while the host is offline, and each
+then shows the last state it was sent, with its time. And the sender holds
+more authority than writing a summary needs. The architecture contributor
+would give it a token limited to the one route. On this host that changes
+little, since the same user can already read the wider token's file, and
+it becomes necessary the day CI sends snapshots.
 
-## Fork 2: what sends it, on the host
+The fork for the owner: reuse the agents' token now, or first create a
+token the Worker limits to the snapshot route, which also lets the two
+repositories with CI publish while the host is away. The mission proceeds
+on reuse. Moving to a limited token later changes one line of a host file.
 
-- **A. `atelier merge`, after the merge lands**, when a file on the host,
-  outside every repository, says where to publish. Best effort: it prints
-  what happened and never fails a merge.
-- **B. `atelier-server`**, which already reads every repository on the host
-  and already talks to the forge. It sends when a base's tip changes. It
-  covers merges made by any means, but gives a server that today changes
-  nothing a first outgoing write.
-- **C. Whoever remembers to run it.** The design record's `land` shows how
-  that goes.
+The sender is careful whatever the token: it sends the credential only to
+the exact destination in the host's file, follows no redirect, since a
+failed request to the receiver can redirect to a sign-in page, and counts a
+send as delivered only on an acknowledgement that names the slug and
+revision it sent.
 
-The repository itself carries no address and no token: where to publish is
-the reader's business, kept on the host, as `atelier open`'s bindings are.
+## 2. `atelier-server` starts the sender when a repository's state changes
 
-Planner leans to A.
+The contributors disagreed, and both had a point.
 
-### Contributions
+- The architecture contributor showed that sending after `atelier merge`
+  misses most of what a reader wants. Work in review, started items and
+  proposed plans live on branches, not on the base: at `34d408d2b`,
+  `atelier status --json` showed two proposed missions that `status --at
+  master` did not. A sender that fires on a merge reports them late or
+  never, and a CI checkout cannot see them at all.
+- The product contributor wanted the server left alone: missions
+  `atelier-5t88` and `atelier-w6hj` had just reduced it to a reader on
+  loopback, and a sender inside it would be its first outgoing write.
 
-## Fork 3: what a snapshot holds
+Decision: the server already fetches every repository it serves on a timer
+(`keepFetching`) and already starts a host command on news
+(`notify.command`). When a repository's refs change it starts `atelier
+snapshot --send` for that repository, as a child process. The server makes
+no request itself and holds no token. It needs no new timer, covers a
+change made by any means, and repairs a missed send at the next change.
 
-It must be small, safe to show, and enough to answer "what is going on in
-this repository, and what is next" without the repository.
+Declined: sending from `atelier merge` (above); a separate timer, which is
+one more thing to install and forget; and whoever remembers, which is how
+`land` failed.
 
-Planner's starting point: schema version, slug, base branch, revision,
-generated time; each open mission with its title, lead and its items counted
-by status; items that wait on a person; items in review; the count of open
-items in no mission; and, once mission `atelier-a7yt` lands, each component
-with its lifecycle, `userFacing`, and its documents' health. Titles only: no
-record bodies, no paths outside the repository, no thread addresses.
+One sender per repository, so the receiver keeps the last snapshot it was
+sent. The contributor's versioned replace, which orders two senders, waits
+until there are two.
 
-Open: whether records of other kinds (`.atelier/work/`) appear, and how a
-reader turns an item's ID into a link.
+## 3. What a snapshot holds
 
-### Contributions
+Enough to answer, without the repository: what is going on, what waits on
+a person, and what is next. Read as `status` reads, with the branches.
 
-## Fork 4: where the Worker keeps it
+- `schema_version`, `slug`, `base_branch`, `revision`, `generated_at`, and
+  `last_commit_at`, so a quiet repository does not look current.
+- `forge_url` when the repository has a public or private forge page, so a
+  reader can link an ID. None per item.
+- What waits on a person: open `needs-human` items and proposed missions.
+- Open missions: ID, title, whether it is proposed, open or in progress,
+  whether it has a lead, its items counted by status, its last activity.
+- The newest three finished or dropped missions.
+- Items in review with their round, the first five startable items, and
+  counts of open items in no mission, blocked items and unsettled deferred
+  findings.
+- Later, with atelier-19yo: each component's name, lifecycle, `userFacing`
+  and document health as counts.
 
-- **A. In its own table, outside the vault's files.** It is not a note, it
-  is not pushed to the vault's GitHub repository, and it is served as data.
-- **B. As a file in the vault.** See Fork 1, option C.
+Kept out by construction: record bodies, Reports, review text, skip
+reasons, thread addresses and titles (`has_lead` in place of the lead),
+checkout paths, and full history. Every string passes the scrub
+`ts/packages/server/src/programs.ts` already applies to paths. A snapshot
+stays under about 20 KB by capping its lists and giving totals.
 
-Planner leans to A.
+Declined for now: the records under `.atelier/work/`. The only repository
+that has them is the vault, whose viewer reads them from its own files.
 
-### Contributions
+`docs/design.md` records that output is Markdown for every reader, with no
+JSON mode for agents. This is JSON for a program on another machine, as
+`status --json` is for a harness extension.
+
+## 4. The receiver keeps snapshots outside the vault's files
+
+In its own storage, never as a note: not indexed, not searched, not pushed
+to the vault's repository, and served as data. It accepts a body under a
+size cap whose `slug` matches the address it was sent to, and a malformed
+or oversized one leaves the previous snapshot in place. It answers with the
+slug, the revision and the time it received them. Bash reads
+`/live/atelier/<slug>.json`, and the viewer has one read that lists them
+all. The receiver's own repository documents the route and adds it to its
+threat model, in the same change.
+
+A change to this storage does not move the signal the viewer listens to
+for file changes, so the viewer asks again when it is opened or focused.
+That is the viewer's work, in another track.
