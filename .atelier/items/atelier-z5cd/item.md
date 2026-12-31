@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-z5cd
 title: Delete the web app in desk/, its CI job and its half of the installer, and stop the server serving it
-status: open
+status: building
 mission: atelier-w6hj
 labels: []
 priority: high
 blocked_by:
 - atelier-v01w
 - atelier-kt87
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab83e0089-3df2-414c-821f-5b60cac7e5f9%3Adelegate-task%3Ab0303d0e-d405-4f46-a141-b5f6f397a3cd
 ready: null
 trivial: null
 caused_by: null
