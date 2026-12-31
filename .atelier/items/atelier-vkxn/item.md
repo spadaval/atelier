@@ -105,6 +105,77 @@ default, and it is there to say so.
 **Not tested:** the compiled executable, the whole `bun test` and the
 controls, which are CI's; another repository than this one and the fixtures.
 
-**Known limits.** A bare host name is not found. An unquoted path with several
-spaces in one name leaves its end behind (`~/My Old Notes/x` leaves
-`Old Notes/x`).
+**Known limits.** `ts/README.md`, "The snapshot", names what the scrub does
+not catch.
+
+### Fix handoff after the approval
+
+The mission's lead assigned a second thread this handoff, which took the item
+over. An advisory second reader had found holes in the scrub, and the lead
+ruled on each. The code is commit f98f5f8e2.
+
+1. `scrub` goes on until a pass changes nothing. A thread address, a session
+   ID and a tailnet IPv6 address may now follow a word directly, and a name or
+   an IPv6 address ends where a drive letter or `file:` starts. The test joins
+   every two and three of 18 forms with nothing between them.
+2. A directory's name after a root or after `~` may start with any character,
+   a digit after `~` too. Only a number, as in `~3/4`, is kept. A placeholder
+   such as `<name>` under a home root now goes as well.
+3. The zone of an IPv6 address goes whole, to the next space, bracket or
+   quote, and the user in front of a bracketed address goes.
+4. An unquoted path ends at the first space, and typographic quotes count as
+   quotes. No title in this repository needed the continuation.
+5. `finishes()` reads only finished missions' older texts. The partial-clone
+   test covers it.
+6. `ts/README.md`, `docs/product.md` and the header comments of `scrub.ts` and
+   `snapshot.ts` separate what is absent by construction from the forms the
+   scrub removes, and the README names what it does not catch.
+
+Found beyond the list, inside the named forms, and fixed: a doubled slash
+after a root; a user name that itself holds an `@`; a tailnet IPv4 address
+after a dot that ends a word, or run together with another; and a server path
+(`//server/share`) whose share starts with a character outside ASCII.
+
+**The review's deferred findings.** Both are fixed in f98f5f8e2: 1-1pue.1 (the
+user before a bracketed IPv6 address) and 1-1pue.2 (blobs of unfinished
+missions). `atelier respond --fixed` takes only an open fix-now finding, and
+refused both, so once the item is done they need `atelier drop`.
+
+**Size and titles after the change.** This repository's snapshot is 5,123
+bytes with the branches and 5,104 with `--at master`. Of the 488 item and
+mission titles on this branch, the scrub changes one, the one it changed
+before.
+
+**What was run,** from `ts/`, one at a time: `bun run typecheck`, clean, and
+`bun test` on each file whole, with no failure at the end: `core/test/scrub`
+(8), `cli/test/snapshot` (10), `cli/test/public-files` (3),
+`cli/test/dogfood` (7) and `cli/test/guidance` (6). `public-files` failed once,
+on the text of the IPv6 pattern itself, which is now written so that it does
+not match. `dogfood` and `guidance` ran before that last edit. With the old
+`scrub.ts` and `snapshot.ts` in place, 4 of the 8 scrub tests and the
+partial-clone test failed. The entries for `snapshot.ts` in `controls.ts` still
+match its text once each, by a search; `controls.ts` was not run.
+
+### For the second read
+
+The lead ruled these out. Please do not reopen them without a new fact.
+
+- **Paths under other roots** (`/data`, `/etc`, `/workspace`, a dot-directory
+  at the root) **and a path glued to a compiler flag:** text alone does not
+  tell them from a route or an option, and `decisions.md`, 3, chose to keep
+  routes whole.
+- **Percent-encoded, backslash-escaped, `\u`-escaped and double-encoded
+  spellings, a full-width dot in a host name, and an IPv4-mapped IPv6 form of a
+  tailnet address:** nobody writes a title that way by accident, and chasing
+  encodings has no end.
+- **A bare or custom host name:** syntax cannot find it. The README says so.
+- **Escaped quotes inside a quoted path:** ruled out with no separate reason
+  given.
+- **What the command prints to standard error when it fails:** it stays on the
+  host that ran the command and is never part of a snapshot. The sender
+  (atelier-u50w) must keep it that way: it sends the document alone, never the
+  command's error text.
+- **The extra roots** (`/tmp`, `/var`, `/root`, `/mnt`, `/media`, `/srv`,
+  `/opt`, `/Volumes`, `/private`) **stay.** They cost a route such as
+  `/media/history`, and the second reader measured no ordinary title here
+  changed by them.
