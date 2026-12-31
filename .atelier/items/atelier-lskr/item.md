@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lskr
 title: Report each declared document's drift, dead paths and dead cross-repository links with atelier docs
-status: in_review
+status: approved
 mission: atelier-a7yt
 labels: []
 priority: medium
