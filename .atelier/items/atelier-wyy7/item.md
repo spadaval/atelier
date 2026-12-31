@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-wyy7
 title: Refuse a listen address that is not loopback, in the configuration and the installer
-status: open
+status: done
 mission: atelier-w6hj
 labels: []
 priority: high
@@ -70,3 +70,7 @@ route.
 Delivered on atelier-z5cd's branch, in commits of its own, and reviewed there
 with it (atelier-w6hj's `decisions.md`, "Pace, 30 December 2026"). It has no
 branch, and the lead closes it with that merge as its result.
+
+## Report
+
+Delivered on atelier-z5cd's branch in commits of its own and reviewed there with it, one round, approved with no findings. Merged to master at 519995437197 (pull request 522). atelier-z5cd's Report answers each Ready for review line of this item under a heading of its own.
