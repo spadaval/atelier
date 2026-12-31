@@ -73,6 +73,41 @@ return an ordinary commit pays nothing measurable, and a problem already in
 The mission's lead ruled this scope after the first implementer measured
 180 ms on every commit. A second implementer made the change, before round 1.
 
+### Fixed after the approval
+
+The mission's lead ruled that these are fixed before the merge. They are in
+commit `407481547`, each with a test that failed before it.
+
+- **Headings are read from the CommonMark tree,** by their plain text, for
+  what a kind requires and for a `#heading` link alike. The check used
+  `headingsOf`, the line reader of `atelier open`, which refused fine
+  documents: `# _Decisions_`, `# [Decisions](other.md)`, a heading after a
+  fence in a list item, and one after a `---` break that opens the document.
+  The checklist's line on fragments names that reader's rules. What stays of
+  them is how two headings compare (`headingKey`). `headingsOf` and `atelier
+  open` are as they were.
+- **Front matter is told from a thematic break** by its first line that is no
+  comment, which must give a key. Otherwise a document that opens with `---`
+  and has another `---` further down lost every heading between them.
+  `atelier docs` shares this reader.
+- **`atelier docs` lists a document declared below a regular file** as
+  missing. It died with `ENOTDIR`. It also did where a file had taken the
+  place of a tracked directory, and `atelier check` did on a link into one.
+- **Finding 1 of review `1-nx10`:** a document path that leads to the
+  repository's root is a declaration that is not valid.
+- **Finding 2 of review `1-nx10`:** a directory named in `review.docs` is
+  missing, in the review brief too.
+- **A link that ends in `/` needs a directory.** `other.md/` is refused.
+- **A submodule whose directory is gone from the checkout** is still one, so
+  a link into it passes `atelier check` as it does `--staged` and `--at`.
+
+On the 1,306 Markdown files here, the old and the new reader give the same
+headings but for two titles in reviews, which hold `__` in a word. The price
+is that a file a `#heading` link leads to is parsed too: `atelier check` on
+this repository takes 1,838 ms, up from 1,667 (medians of nine alternating
+runs from source). The hook pays it only for a commit that changes a document
+with such links, or `atelier.ts`.
+
 ### The first run on this repository
 
 Run from this branch's source, on the documents declared today:
@@ -104,15 +139,15 @@ document, its existing `## Decisions` satisfies the kind.
 - **How a heading matches.** At any level, and by the key a link's
   `#heading` has, so letter case and punctuation do not count. The documents
   here that have the heading write `## Decisions`. A mission's file has it as
-  its title. Fragments and required headings share `headingsOf` in
-  `project-links.ts`, which `atelier open` uses.
+  its title. Fragments and required headings share the CommonMark tree's
+  headings and `headingKey` in `project-links.ts`.
 - **"Missing" moved out of the declaration.** A document that is not a file
   used to make `atelier.ts` invalid, which no reason passed and which stopped
   `merge` and `affected`. It is now a document problem: a reason passes it in
   the hook and in `merge`, `atelier docs` lists it and exits 0, and the review
   brief says the document is missing in place of a `git show` that would fail.
-  A path that is absolute or leaves the repository is still a declaration
-  that is not valid, since no tree could satisfy it.
+  A path that is absolute, leaves the repository or leads to its root is a
+  declaration that is not valid, since no tree could satisfy it.
 - **A missing document's line** is where a policy file quotes the component's
   name and then the path. The data an `atelier.ts` gives has no lines. Where
   the path is computed, the problem names `atelier.ts` and no line. A missing
@@ -144,8 +179,9 @@ document. Medians of five alternating runs after one to warm up:
 
 `strace` shows no file of the parser opened for that commit now. A commit that
 changes a declared document still pays for reading that one, and one that
-changes `atelier.ts` for all three: about 180 ms here, about 120 of it parsing
-`ts/README.md`, which is 130 KB.
+changes `atelier.ts` for all three: about 180 ms here when measured, about 120
+of it parsing `ts/README.md`, which is 130 KB. The files those documents link
+to by `#heading` have been parsed too since.
 
 ### Deleted
 
@@ -195,7 +231,9 @@ documents that repository declares.
   controls, which I left to CI.
 - `merge` through a forge with a document problem. The rule is judged after
   the wait for CI, as the other rules on the merged tree are.
-- Links that a renderer accepts and `atelier open` does not: `#top`, an
-  anchor written in HTML, a heading underlined with `---`, and the second of
-  two equal headings by its number. Each is refused by the ruled heading
-  rules. None occurs in this repository.
+- A renderer's own reading of a link. `#top`, an anchor written in HTML and
+  a repeated heading by its number work on a forge's page and are refused by
+  the ruled heading rules, with a test. None occurs in this repository.
+- For the fixes after the approval: `merge` with a document path that leads
+  to the root. It validates by the same `catalogIn` as `check --at`, which is
+  tested.
