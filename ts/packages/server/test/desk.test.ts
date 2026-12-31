@@ -378,6 +378,18 @@ describe("a path that is no route", () => {
         expect([path, r.status, r.body]).toEqual([path, 404, { error: "No such route." }])
       }
   })
+
+  test("on a loopback listener the removed private-notes and library routes answer as any unknown route does, after the Host check", async () => {
+    const d = desk([project().dir], { read_origins: ["t3code://app"] })
+    const sent = { "/api/private-notes": { op: "search", root: "/r", key: "k", query: "amber" }, "/api/library": { operation: "search", query: "amber" } }
+    for (const [path, body] of Object.entries(sent))
+      for (const method of ["POST", "GET", "OPTIONS"]) {
+        const ask = (host: string) => d.handle(new Request(`http://localhost${path}`, { method, headers: { host, "content-type": "application/json" }, body: method === "POST" ? JSON.stringify(body) : undefined }), "127.0.0.1")
+        const r = await ask("localhost:3780")
+        expect([path, method, r.status, await r.json()]).toEqual([path, method, 404, { error: "No such route." }])
+        expect([path, method, (await ask("evil.example")).status]).toEqual([path, method, 403])
+      }
+  })
 })
 
 // The fields this service adds from core's model, which T3 Code's Atelier

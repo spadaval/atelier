@@ -15,8 +15,6 @@ import { Fetches, originIdentity, remoteOf } from "./fetch.ts"
 import { checksState, type Forge } from "./forge.ts"
 import { readHistory, secondsSince, within } from "./history.ts"
 import { News } from "./news.ts"
-import { library } from "./library.ts"
-import { privateNotes } from "./private-notes.ts"
 import { programs } from "./programs.ts"
 import * as read from "./read.ts"
 import { Threads } from "./threads.ts"
@@ -319,10 +317,7 @@ export class Desk {
 
   async handle(request: Request, boundHost?: string): Promise<Response> {
     const url = URL.parse(request.url)
-    if (url?.pathname === "/api/private-notes" || /^https?:\/\/[^/]+\/api\/private-notes(?:[?#]|$)/.test(request.url)) return privateNotes(request, this.config, boundHost)
-    // Bun includes Host in request.url, even an invalid port. Let Library's
-    // Host gate refuse it with the same sanitized, no-store response.
-    if (url?.pathname === "/api/library" || /^https?:\/\/[^/]+\/api\/library(?:[?#]|$)/.test(request.url)) return library(request, this.config, boundHost)
+    // Bun includes Host in request.url, even an invalid port.
     if (!url) return json(400, { error: "Invalid request URL." })
     const host = request.headers.get("host")
     if (host === null || !this.answersTo(hostName(host))) return json(403, { error: "This Desk does not answer to that host name." })

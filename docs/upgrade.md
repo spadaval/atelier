@@ -80,11 +80,12 @@ What was rehearsed, and what was not, is at the end of this page.
 This is for any host that runs `atelier-desk.service`, the Rust one or an
 earlier Bun one. The server's executable, unit and directories are renamed in
 0.13.0, and its port is not. The web app it served is gone, with `/embed`,
-`GET /api/embed`, `POST /api/action`, `POST /api/sessions` and the
-configuration keys `app`, `embed_origins`, `url` and `[t3]`
-`session_message`: the server does not start on a file that still holds one
-of them. The service is
-down for a few seconds.
+`GET /api/embed`, `POST /api/action`, `POST /api/sessions`,
+`POST /api/private-notes`, `POST /api/library` and the configuration keys
+`app`, `embed_origins`, `url`, `[t3]` `session_message`,
+`private_notes_file`, `library_sources` and `library_origins`: the server
+does not start on a file that still holds one of them. The service is down
+for a few seconds.
 
 1. Copy the configuration, point the paths into the old installed directory
    at the new one, and delete the removed keys:
@@ -93,7 +94,7 @@ down for a few seconds.
    mkdir -p ~/.config/atelier-server
    cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
    sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
-   sed -i -E -e '1,/^\[/{/^(app|embed_origins|url) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
+   sed -i -E -e '1,/^\[/{/^(app|embed_origins|url|private_notes_file|library_sources|library_origins) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
    ```
 
    That changes `[t3]` `command` and `[notify]` `command`, and deletes a

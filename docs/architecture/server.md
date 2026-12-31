@@ -80,13 +80,11 @@ url = "http://127.0.0.1:3773/mcp"
 | `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `<IP address>:<port>` |
 | `hosts` | `["localhost", "127.0.0.1", "[::1]"]` | The names a request's `Host` header may give, without the port. Any other is refused with 403 |
 | `read_origins` | `[]` | Origins that may read the API from a page ([Cross-origin reads](desk.md#cross-origin-reads)) |
-| `library_sources`, `library_origins` | none | [Local Library reads](desk.md#local-library-reads) |
-| `private_notes_file` | none | An absolute path: the grants of [`POST /api/private-notes`](private-notes.md) |
 | `[t3]` `command`, `url` | none | How to reach T3 Code: the `t3` program that matches the running T3 Code, and its MCP server's address. Without the table every response reports its threads as unavailable |
 | `[notify]` `command` | none | A program and its first arguments, run when a plan is proposed or merges with a title and a line of text added ([Being told](desk.md#being-told)) |
 
-It needs something to serve: at least one of `repos`, `roots`,
-`program_repos`, `library_sources` and `private_notes_file`.
+It needs something to serve: at least one of `repos`, `roots` and
+`program_repos`.
 
 ### Removed keys
 
@@ -99,6 +97,8 @@ its line.
 | `embed_origins` | The web app's page for another page to frame |
 | `url`, above the tables | The links to the web app's pages. The `url` under `[t3]` stays |
 | `[t3]` `session_message` | The planning sessions the web app started |
+| `private_notes_file` | `POST /api/private-notes` |
+| `library_sources`, `library_origins` | `POST /api/library` |
 
 ## Data
 
@@ -514,7 +514,7 @@ after an update comes from the new version. `~/.local/share/atelier-server/t3
    mkdir -p ~/.config/atelier-server
    cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
    sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
-   sed -i -E -e '1,/^\[/{/^(app|embed_origins|url) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
+   sed -i -E -e '1,/^\[/{/^(app|embed_origins|url|private_notes_file|library_sources|library_origins) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
    ```
 
    The first `sed` changes `[t3]` `command` and, where it is turned on,

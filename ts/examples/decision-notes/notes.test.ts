@@ -19,7 +19,7 @@ test("missing evidence and next action point to the heading or missing section",
   expect(checkDecision("## Evidence\n[Empty]()\n## Next check\n### Someday\n").map((p) => p.line)).toEqual([1, 3])
 })
 
-test("Library citations count inline, full, collapsed and shortcut references at use lines", () => {
+test("citations count inline, full, collapsed and shortcut references at use lines", () => {
   for (const citation of ["[Inline](log.md)", "[Full][source]", "[Source][]", "[Source]"]) {
     const note = `## Evidence\n${citation}\n\n## Next check\nRepeat the test.\n\n[source]: atelier://kite/docs/Radio.md#window\n`
     expect(checkDecision(note)).toEqual([])

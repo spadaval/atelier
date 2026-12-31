@@ -40,11 +40,6 @@ export interface Config {
   readonly hosts: readonly string[]
   /** Exact origins allowed to read the integration subset of the API. */
   readonly readOrigins: readonly string[]
-  /** Operator-owned grants, independent of public and program repositories. */
-  readonly librarySources: string | null
-  readonly libraryOrigins: readonly string[]
-  /** External owner-only grants. Never used for repository discovery. */
-  readonly privateNotesFile: string | null
   /** How to reach T3 Code; without it the Desk makes no call to T3 Code. */
   readonly t3: T3Config | null
   /** How the human is told of news; without it the inbox lists the news and nothing is sent. */
@@ -53,7 +48,7 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "gh", "listen", "hosts", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "gh", "listen", "hosts", "read_origins", "t3", "notify"])
 const T3_KEYS = new Set(["command", "url"])
 const NOTIFY_KEYS = new Set(["command"])
 /** The keys earlier builds read, by table, each with what was removed. A file that still holds one is refused in words of its own, so its owner learns that the key does nothing now. */
@@ -62,6 +57,9 @@ const REMOVED: Record<string, Record<string, string>> = {
     app: "the web app was removed",
     embed_origins: "the web app was removed, and its embedded page with it",
     url: "the links to the web app's pages were removed (the url under [t3] stays)",
+    private_notes_file: "the private-notes route was removed",
+    library_sources: "the library route was removed",
+    library_origins: "the library route was removed",
   },
   "[t3]": {
     session_message: "the planning sessions it opened from the web app were removed",
@@ -190,17 +188,10 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
   const repos = strings(raw.repos ?? [], "repos", file).map((p) => resolve(here, p))
   const roots = strings(raw.roots ?? [], "roots", file).map((p) => resolve(here, p))
   const programRepos = programSources(raw.program_repos, here, file)
-  const libraryPath = raw.library_sources === undefined ? null : text(raw.library_sources, "library_sources", file)
-  if (libraryPath !== null && !libraryPath.trim()) throw new ConfigProblem(`${file}: library_sources needs a binding file path`)
-  const librarySources = libraryPath === null ? null : resolve(here, libraryPath)
-  const privateNotesFile = raw.private_notes_file === undefined ? null : text(raw.private_notes_file, "private_notes_file", file)
-  if (privateNotesFile !== null && (!isAbsolute(privateNotesFile) || !privateNotesFile.trim()))
-    throw new ConfigProblem(`${file}: private_notes_file needs an absolute binding file path`)
-  if (!repos.length && !roots.length && !programRepos.length && librarySources === null && privateNotesFile === null) throw new ConfigProblem(`${file} names no repository and no root`)
+  if (!repos.length && !roots.length && !programRepos.length) throw new ConfigProblem(`${file} names no repository and no root`)
   const fetchSeconds = raw.fetch_seconds === undefined ? FETCH_SECONDS : raw.fetch_seconds
   if (typeof fetchSeconds !== "number" || !Number.isInteger(fetchSeconds) || fetchSeconds < 0) throw new ConfigProblem(`${file}: fetch_seconds is not a whole number of seconds`)
   const readOrigins = exactOrigins(raw.read_origins, "read_origins", file)
-  const libraryOrigins = exactOrigins(raw.library_origins, "library_origins", file)
   let t3: T3Config | null = null
   if (raw.t3 !== undefined) {
     const table = raw.t3 as Record<string, unknown>
@@ -234,9 +225,6 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     listen: raw.listen === undefined ? [{ hostname: "127.0.0.1", port: DEFAULT_PORT }] : strings(raw.listen, "listen", file).map((s) => socket(s, file)),
     hosts: raw.hosts === undefined ? ["localhost", "127.0.0.1", "[::1]"] : strings(raw.hosts, "hosts", file),
     readOrigins,
-    librarySources,
-    libraryOrigins,
-    privateNotesFile,
     t3,
     notify,
   }

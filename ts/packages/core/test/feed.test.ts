@@ -8,7 +8,6 @@ import { Effect } from "effect"
 import { readdirSync } from "node:fs"
 import { type Fed, feed } from "../src/feed.ts"
 import { Git } from "../src/git.ts"
-import { git as boundedGit } from "../src/project-source.ts"
 import { Fixture } from "./fixture.ts"
 
 const fixtures: Fixture[] = []
@@ -22,38 +21,33 @@ function fixture() {
   return f
 }
 
-const runners = (dir: string) => ({
-  "Git.text": (args: string[], input: string) => Effect.runPromise(new Git(dir).text(args, input)),
-  "the bounded read": async (args: string[], input: string) => new TextDecoder().decode(await boundedGit(dir, args, 64 * 1024 * 1024, input)),
+const runner = (dir: string) => (args: string[], input: string) => Effect.runPromise(new Git(dir).text(args, input))
+
+test.skipIf(process.platform !== "linux")("Git.text leaves no descriptor open once Git has exited", async () => {
+  const run = runner(fixture().dir)
+  const open = () => readdirSync("/proc/self/fd").length
+  await run(["cat-file", "--batch-check"], "HEAD\n")
+  const before = open()
+  for (let i = 0; i < 10; i++) await run(["cat-file", "--batch-check"], "HEAD\n")
+  // No more: what an earlier test left may close meanwhile.
+  expect(open()).toBeLessThanOrEqual(before)
 })
 
-for (const name of ["Git.text", "the bounded read"] as const) {
-  test.skipIf(process.platform !== "linux")(`${name} leaves no descriptor open once Git has exited`, async () => {
-    const run = runners(fixture().dir)[name]
-    const open = () => readdirSync("/proc/self/fd").length
-    await run(["cat-file", "--batch-check"], "HEAD\n")
-    const before = open()
-    for (let i = 0; i < 10; i++) await run(["cat-file", "--batch-check"], "HEAD\n")
-    // No more: what an earlier test left may close meanwhile.
-    expect(open()).toBeLessThanOrEqual(before)
-  })
+test("Git.text takes more input than a pipe holds while Git answers it, and none", async () => {
+  const run = runner(fixture().dir)
+  const lines = 10_000
+  const answers = (await run(["cat-file", "--batch-check"], "HEAD:a.txt\n".repeat(lines))).split("\n")
+  expect(answers).toHaveLength(lines + 1)
+  expect(new Set(answers.slice(0, -1)).size).toBe(1)
+  expect(await run(["cat-file", "--batch-check"], "")).toBe("")
+})
 
-  test(`${name} takes more input than a pipe holds while Git answers it, and none`, async () => {
-    const run = runners(fixture().dir)[name]
-    const lines = 10_000
-    const answers = (await run(["cat-file", "--batch-check"], "HEAD:a.txt\n".repeat(lines))).split("\n")
-    expect(answers).toHaveLength(lines + 1)
-    expect(new Set(answers.slice(0, -1)).size).toBe(1)
-    expect(await run(["cat-file", "--batch-check"], "")).toBe("")
-  })
-
-  test(`${name} judges Git by its status when it exits without reading its input`, async () => {
-    const run = runners(fixture().dir)[name]
-    const long = "x\n".repeat(1024 * 1024)
-    expect(await run(["rev-parse", "--is-inside-work-tree"], long)).toBe("true\n")
-    await expect(run(["no-such-command"], long)).rejects.toThrow()
-  })
-}
+test("Git.text judges Git by its status when it exits without reading its input", async () => {
+  const run = runner(fixture().dir)
+  const long = "x\n".repeat(1024 * 1024)
+  expect(await run(["rev-parse", "--is-inside-work-tree"], long)).toBe("true\n")
+  await expect(run(["no-such-command"], long)).rejects.toThrow()
+})
 
 const failure = (code: string) => Object.assign(new Error(`the write failed with ${code}`), { code })
 
@@ -110,13 +104,13 @@ async function withStdin(change: Change, run: () => unknown): Promise<Bun.Subpro
 const failing: Change = () => ({ write: throwing(failure("EIO")) })
 
 test("Git.text fails with a write that failed, and leaves no Git running", async () => {
-  const run = runners(fixture().dir)["Git.text"]
+  const run = runner(fixture().dir)
   const child = await withStdin(failing, () => expect(run(["cat-file", "--batch-check"], "HEAD\n")).rejects.toThrow("the write failed with EIO"))
   expect(child.signalCode).toBe("SIGTERM")
 })
 
 test("Git.text leaves no Git running when its output cannot be read", async () => {
-  const run = runners(fixture().dir)["Git.text"]
+  const run = runner(fixture().dir)
   const broken: Change = (_, child) => {
     Object.defineProperty(child, "stdout", { value: new ReadableStream({ start: (c) => c.error(new Error("the read failed")) }) })
     // Git waits for input that never ends, so only a kill ends it.
@@ -142,38 +136,6 @@ test("a list of refs that is cut short moves none of them", async () => {
       return 0
     },
   })
-  await withStdin(cut, () => expect(runners(f.dir)["Git.text"](["update-ref", "--stdin"], one! + two!)).rejects.toThrow("the write failed with EIO"))
+  await withStdin(cut, () => expect(runner(f.dir)(["update-ref", "--stdin"], one! + two!)).rejects.toThrow("the write failed with EIO"))
   expect(f.git("for-each-ref", "--format=%(refname)", "refs/heads")).toBe("refs/heads/master")
-})
-
-test("the bounded read ends at once when its input cannot be written, with no rejection left unhandled", async () => {
-  const unhandled: unknown[] = []
-  const note = (e: unknown) => void unhandled.push(e)
-  process.on("unhandledRejection", note)
-  try {
-    const run = runners(fixture().dir)["the bounded read"]
-    const started = performance.now()
-    const child = await withStdin(failing, () => expect(run(["cat-file", "--batch-check"], "HEAD\n")).rejects.toThrow("Git read failed"))
-    expect(performance.now() - started).toBeLessThan(5000)
-    expect(child.signalCode).toBe("SIGTERM")
-    await Bun.sleep(1)
-    expect(unhandled).toEqual([])
-  } finally {
-    process.off("unhandledRejection", note)
-  }
-})
-
-test("the bounded read keeps its own error over that of its input, and throws the input's where it has none", async () => {
-  const { dir } = fixture()
-  // Fails only once Git has exited, so whatever Git did comes first.
-  const late: Change = (_, child) => ({
-    write: async () => {
-      await child.exited
-      throw failure("EIO")
-    },
-  })
-  const read = (args: string[], cap: number) => () => boundedGit(dir, args, cap, "x")
-  await withStdin(late, () => expect(read(["show", "HEAD:a.txt"], 1)()).rejects.toThrow("Git output limit"))
-  await withStdin(late, () => expect(read(["no-such-command"], 100)()).rejects.toThrow("Git read failed"))
-  await withStdin(late, () => expect(read(["show", "HEAD:a.txt"], 100)()).rejects.toThrow("the write failed with EIO"))
 })
