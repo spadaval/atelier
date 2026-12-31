@@ -112,8 +112,8 @@ export default defineProject({
   policy files of its branches, which is wider than today, when only the
   base's code runs.
 - **Policy files are code.** `atelier.ts` and whatever it imports are code
-  for `isCode`, wherever they sit, and a change to any of them runs every
-  check.
+  for `isCode`, and a change to any of them runs every check. They sit
+  anywhere outside `.atelier/` ("What atelier-uckh built" says why).
 - **The base's tip decides.** `merge`, `status`' forecast, the briefs and
   the hooks take checks, standards and policy from the base, as
   `docs/product.md` says today. The component rules for a moved, renamed or
@@ -130,22 +130,95 @@ export default defineProject({
   verified by the first item's server tests.
 - **No reader of both forms.**
 
-## Item 1 is the walking skeleton
+## What atelier-uckh built
 
-atelier-uckh carries the whole of `config.toml` through the loader for
-every caller, in this repository, and measures it. It changes no behaviour
-anyone sees except in an untrusted clone.
+Merged at `f3867e828`. Every command, both hooks, `merge` and the server
+take slug, base, prefix, forge and root checks from `atelier.ts` at the
+base's tip. Later items build on these, and each is one place:
+
+- **The base's ref:** `resolveBase` in `ts/packages/core/src/base.ts`. It
+  reads refs and the clone's local Git config and loads nothing.
+- **What may be run:** `mayRun` in `ts/packages/core/src/trust.ts`. Trust is
+  the clone's, not a commit's: in a trusted clone it allows the base's tip
+  and any revision the caller names with `--at` or `affected <base>`. The
+  server names none. atelier-sff0 adds the branch case here and nowhere
+  else, so that a different answer from the owner changes this module.
+- **The project:** `loadProject` and `projectAtBase` in `core/src/project.ts`.
+  `readModules` in `core/src/project-files.ts` reads `atelier.ts` and its
+  relative imports from the commit as text; the child process that runs
+  them starts through `cli/src/entry.ts` or `server/src/entry.ts`.
+- **What is code:** `isCode` in `core/src/records.ts`, "outside `.atelier/`".
+  The loader, `branchChanges` and `codeChanged` all ask it.
+
+What it settled that this plan had left open or had wrong:
+
+- **Nothing under `.atelier/` is policy code.** The loader refuses an import
+  that resolves there. Round 1 showed the alternative fails: with imports
+  allowed there, a backlog branch weakened a root check through
+  `.atelier/policy.toml` and merged with no review and no checks, because
+  the loader and `isCode` each had their own idea of a module. This narrows
+  "wherever they sit" in Contracts to "anywhere outside `.atelier/`".
+  atelier-sabl therefore keeps handler files outside `.atelier/`, and a
+  repository that has an `.atelier/extension.ts` moves it.
+- **The built executables must not read a clone's `.env` or `bunfig.toml`.**
+  Built without `--no-compile-autoload-dotenv`, `atelier` and
+  `atelier-server` ran the `atelier.ts` of an untrusted clone whose `.env`
+  set `ATELIER_TRUST_EXTENSIONS=1`. `ts/scripts/build.ts` passes the flag
+  and the rehearsal's step "a clone cannot trust itself" fails without it.
+  Run from source, Bun still reads the `.env` where it starts.
+- **`atelier trust` writes `true`**, and any value an older one wrote
+  counts. The released binary's extension check compares the slug, so a
+  clone both binaries use is trusted with the old one. That is this
+  repository alone, until the cutover.
+- **The remote's default branch wins over `atelier.base`**, and only
+  `origin` or the remote `atelier.forge` names is asked. Every tracked
+  clone on the first host has an `origin` with a default branch.
+- **A project with no forge but an `origin`** has its base read at origin's
+  copy when that is ahead, so `merge` refuses until the local base catches
+  up, where it used to merge and have the push refused. Most of the tracked
+  repositories declare no forge.
+- **A process remembers what a file gave**, by content, and a failure for
+  five minutes. Trust is asked before the memory on every read. Two tests
+  in one process that use the same file text share one result.
+- **A file may take 10 seconds to load** (`LOAD_SECONDS`). One that waits
+  for what never comes is refused at once under Bun 1.5.0 and at the limit
+  under 1.4.5, which CI and the releases use.
+- **`eval` and the project share the file.** The policy is the default
+  export; `workflows` may be in it or a named export until atelier-sabl.
+  `eval` imports the file into its own process, so the time limit does not
+  cover it.
+- **`components`** is a boolean in `defineProject` until atelier-sff0
+  replaces it.
+
+Measured, build against build, ten alternating runs in a clone of this
+repository: `atelier status` 1,231 ms before and 1,325 ms after, and
+`atelier check --hook pre-commit` 411 ms and 500 ms. Both are under the 150
+ms line of the **cost** criterion, so nothing is kept between commands. The
+reviewer repeated it and found 94 ms and 82 ms.
 
 ### If the cost is too high
 
-The mission's **cost** criterion draws the line at 150 ms added to the
-median of `status` and of the hook. Over it, the lead stops before
-atelier-sff0 and rules between two repairs, in this order: keep the
-evaluated data in the Git directory keyed by the blobs it was built from,
-so only a changed `atelier.ts` is run; or, if a cold run alone is still too
-slow for the hook, bring the question back to the planner, since the
-alternative is a data file for what guards read, which is the split the
-owner asked to end.
+It was not. The repair this section held for a result over the line,
+keeping the evaluated data in the Git directory keyed by the blobs it was
+built from, was not built and is not wanted unless a later item crosses
+the same line.
+
+What it leaves for later items:
+
+- **atelier-sff0:** until a branch's own file is evaluated, the hook and
+  `merge` read only the base's copy, so a branch can land an `atelier.ts`
+  that does not load, and only CI's `check --at HEAD` sees it. Once on the
+  base it refuses every command but `trust`. The hook also refuses the
+  commit that first adds `atelier.ts` where the base has none. atelier-sff0
+  closes both when it evaluates the index's and the branch's file.
+- **atelier-mob2:** each clone runs `atelier trust` once in the sitting
+  that installs the new build, since only the notes vault is trusted today
+  and an untrusted clone refuses every command, the session-start `status`
+  included. The conversion commits are made while the released binary is
+  still installed, as `decisions.md`, 4, orders, since the new hook refuses
+  them. `docs/design.md` still describes `config.toml` throughout and joins
+  that item's documents. This host's scratch space is small: an agent that
+  builds the tool more than once there removes the builds it is done with.
 
 ## Hotspots
 
@@ -153,8 +226,8 @@ owner asked to end.
   rewrites its discovery and keeps its selection. atelier-lskr,
   atelier-4xxn and atelier-ekqo all read the component type; they are
   ordered after it.
-- `ts/packages/cli/src/eval-loader.ts` (595 lines): the materializer moves
-  out from under `eval` in atelier-uckh and gains callers in every item.
+- `ts/packages/core/src/project-files.ts` and `project.ts`: the materializer
+  and loader that were `eval`'s, with callers in every item.
 - `docs/product.md`, "Configuration" and "Components": three items edit
   them. `atelier patterns` shows it is one of the four most-changed paths.
 - `ts/packages/cli/test/dogfood.test.ts`: compares descriptors with

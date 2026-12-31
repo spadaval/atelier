@@ -56,5 +56,6 @@ Use `isCode` (and `s.view.project.files`) in `codeChanged` so `lifecycle.ts` and
 ## Finding 3: Useful: `trust` writes `atelier.base` before confirming the resolved base tip holds `atelier.ts`
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c: Fixed before the merge, in 5be4e13cc: a failed atelier trust now leaves the clone's config untouched, and a test checks it.
 
 In `ts/packages/core/src/trust.ts` (lines 43-56), when `namedBase(git)` is undefined, `trust` checks `git.file(tip, PROJECT_FILE)` on the checked-out local branch and immediately writes `atelier.base` to `.git/config` before calling `resolveBase(git)` and checking `git.file(base.tip, PROJECT_FILE)`. If `refs/remotes/origin/<branch>` is ahead of the local branch and lacks `atelier.ts`, `resolveBase` picks the tracking tip and `trust` fails with `noProject`, leaving `atelier.base` written in local Git config. Checking `resolveBase`'s chosen tip before writing `atelier.base` (or unsetting it on failure) would keep failed `trust` calls side-effect-free.
