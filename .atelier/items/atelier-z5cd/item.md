@@ -33,42 +33,42 @@ contract.
 
 ## Ready for review
 
-- [ ] `git ls-files desk` prints nothing.
-- [ ] `.github/workflows/ci.yml` has no `desk` job and its `changes` job no
+- [x] `git ls-files desk` prints nothing.
+- [x] `.github/workflows/ci.yml` has no `desk` job and its `changes` job no
   `desk` output. `scripts/ci-jobs.sh` prints `evals` and `ts` lines only,
   and no longer routes anything by `desk/` or by
   `ts/packages/server/src/api/` alone. `scripts/ci-jobs.test.sh`,
   `ts/atelier-component.toml` and `ts/packages/cli/test/dogfood.test.ts`
   agree with it and pass. The comment in `.atelier/config.toml` that says
   `desk/` reads the response types is corrected.
-- [ ] A path outside `/api/` answers 404 with the unknown route's body,
+- [x] A path outside `/api/` answers 404 with the unknown route's body,
   after the Host check, whatever the configuration. `GET /api/embed`
   answers 404. `appFile` and `EmbedResponse` are gone. Tests hold `GET /`,
   `GET /embed`, `GET /assets/x.js` and `GET /api/embed`.
-- [ ] A configuration that holds `app` or `embed_origins` is refused with a
+- [x] A configuration that holds `app` or `embed_origins` is refused with a
   line that names the key, says the web app was removed, and says to delete
   the line. It is not the sentence for an unknown key. A test holds each.
-- [ ] `ts/service/install.sh` builds and installs nothing from `desk/`,
+- [x] `ts/service/install.sh` builds and installs nothing from `desk/`,
   calls no `pnpm`, and writes a new configuration with no `app` and no
   `embed_origins`. Its test, `ts/packages/cli/test/service-install.test.ts`,
   covers a fresh home directory and one that holds an `atelier-desk`
   installation, follows "Rules for tests and checks", and has no case with
   a built web app.
-- [ ] `ts/packages/server/test/no-desk-dependency.test.ts` is deleted, and
+- [x] `ts/packages/server/test/no-desk-dependency.test.ts` is deleted, and
   the item's Report says so: the directory it guarded is gone.
-- [ ] `ts/scripts/rehearse.ts` and every other script under `ts/` and
+- [x] `ts/scripts/rehearse.ts` and every other script under `ts/` and
   `scripts/` that named a path in `desk/` no longer does, or the Report
   says why a mention stays.
 - [ ] atelier-kt87's test passes with no assertion changed.
-- [ ] The guard controls in `ts/packages/server/test/controls.ts` pass:
+- [x] The guard controls in `ts/packages/server/test/controls.ts` pass:
   none is removed by this item unless its guard is.
-- [ ] `AGENTS.md`, `README.md`, `docs/index.md`, `ts/README.md` and
+- [x] `AGENTS.md`, `README.md`, `docs/index.md`, `ts/README.md` and
   `docs/architecture/server.md` link to no file under `desk/` and give no
   command that runs there. `docs/product/desk.md` and
   `docs/architecture/desk.md` stay for atelier-kvsh, with no broken link.
-- [ ] `CHANGELOG.md`'s `0.13.0 - Unreleased` entry says the web app, `/embed`
+- [x] `CHANGELOG.md`'s `0.13.0 - Unreleased` entry says the web app, `/embed`
   and the two keys are gone.
-- [ ] The Report lists every tracked file outside `.atelier/` that still
+- [x] The Report lists every tracked file outside `.atelier/` that still
   says `desk/`, with why.
 - [ ] Every Ready for review line of atelier-ey7h, atelier-zhj8 and
   atelier-wyy7 holds on this branch, and the Report answers each of the
