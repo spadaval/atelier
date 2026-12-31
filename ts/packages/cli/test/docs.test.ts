@@ -157,6 +157,46 @@ describe("a verified_at date", () => {
   })
 })
 
+describe("front matter", () => {
+  const now = new Date("2026-12-31T12:00:00Z")
+  const read = async (text: string) => {
+    const { headings, frontMatter } = await readDocumentText(text)
+    return { headings: headings.map((h) => `${h.line}: ${h.text}`), verified: verifiedAt(frontMatter, now) }
+  }
+  const DAY = "verified_at: 2026-12-30"
+  const FORMS: [string, string][] = [
+    ["a plain key", `title: x\n${DAY}`],
+    ["a quoted key with a space", `"my title": x\n${DAY}`],
+    ["a plain key with a space", `my title: x\n${DAY}`],
+    ["a key that starts with a dot", `.title: x\n${DAY}`],
+    ["a key that starts with a dash", `-title: x\n${DAY}`],
+    ["an indented mapping", `  title: x\n  ${DAY}`],
+    ["a flow mapping", `{title: x, ${DAY}}`],
+    ["a blank first line", `\ntitle: x\n${DAY}`],
+    ["leading comments", `# One\n# Two\ntitle: x\n${DAY}`],
+    ["a block that holds a heading", `title: |\n  # Hidden\n${DAY}`],
+  ]
+  test.each(FORMS)("is a YAML mapping: %s", async (_, yaml) => {
+    const body = yaml.split("\n").length + 3
+    for (const end of ["---", "..."]) {
+      const text = `---\n${yaml}\n${end}\n# Body\n`
+      for (const as of [text, text.replaceAll("\n", "\r\n"), `\uFEFF${text}`]) expect(await read(as)).toEqual({ headings: [`${body}: Body`], verified: { on: "2026-12-30" } })
+    }
+  })
+
+  test("is nothing else between two `---` lines, which are then thematic breaks", async () => {
+    for (const [text, headings] of [
+      ["---\n# Decisions\n---\n# Body\n", ["2: Decisions", "4: Body"]],
+      ["---\n# Decisions\n\nProse.\n\n---\n# Body\n", ["2: Decisions", "7: Body"]],
+      ["---\n- # Decisions\n\n---\n# Body\n", ["2: Decisions", "5: Body"]],
+      ["---\n---\n# Body\n", ["3: Body"]],
+      ["---\n# Decisions\n\n[a: b\n\n---\n# Body\n", ["2: Decisions", "7: Body"]],
+      ["---\ntitle: x\n\n# Body\n", ["4: Body"]],
+    ] as const)
+      expect(await read(text)).toEqual({ headings: [...headings], verified: undefined })
+  })
+})
+
 describe("paths that are gone", () => {
   const dead = async (f: Fixture) => (await only(f)).dead.map((d) => [d.path, d.lines, d.deleted?.subject ?? null] as const)
 
@@ -257,7 +297,7 @@ describe("what a document names is read as CommonMark", () => {
 
   test("empty front matter ends at its own closing line, and line numbers are the file's", async () => {
     expect(await read("---\n---\n# Title\n\nSee `api/old.ts` and [gone](gone.md).\n\n---\n\nAfter.\n")).toEqual({ spans: ["5: api/old.ts"], links: ["5: gone.md"] })
-    expect(await read("\uFEFF---\r\na: `x/y`\r\n---\r\n`api/old.ts`\r\n")).toEqual({ spans: ["4: api/old.ts"], links: [] })
+    expect(await read("\uFEFF---\r\na: '`x/y`'\r\n---\r\n`api/old.ts`\r\n")).toEqual({ spans: ["4: api/old.ts"], links: [] })
   })
 })
 

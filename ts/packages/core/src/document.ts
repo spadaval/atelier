@@ -18,8 +18,12 @@ export interface Document {
   readonly spans: readonly Mention[]
   /** The destination of each link, image, reference definition and autolink, as CommonMark reads it. */
   readonly links: readonly Mention[]
-  /** The YAML between the `---` lines it starts with, or undefined. */
-  readonly frontMatter: string | undefined
+  /**
+   * The block between the `---` lines it opens with, where that is a YAML
+   * mapping: only then is it front matter, and not read as Markdown. One that
+   * is not valid YAML is kept as it is written, to say so of a `verified_at`.
+   */
+  readonly frontMatter: { readonly fields: Readonly<Record<string, unknown>> } | { readonly invalid: string } | undefined
 }
 
 /** The words by which a heading says that what is under it is no longer so. */
@@ -34,16 +38,28 @@ const prose = (node: Node): string => (node.type === "text" ? node.value : "chil
 /** A heading as a reader sees it: without its markup, its images or its HTML. */
 const plain = (node: Node): string => ("children" in node ? node.children.map(plain).join("") : node.type === "text" || node.type === "inlineCode" ? node.value : node.type === "break" ? " " : "")
 
-/** What stands between two `---` lines at the start, where its first line that is no comment gives a key. Otherwise the first `---` is a thematic break, and what follows it is the document's own. */
-const FRONT_MATTER = /^---[ \t]*\n((?:[ \t]*(?:#.*)?\n)*["']?[\p{L}\p{N}_][\p{L}\p{N}_.-]*["']?[ \t]*:(?=\s)[\s\S]*?)(?<=\n)(?:---|\.\.\.)[ \t]*(?:\n|$)/u
+/** The block from a first line `---` to the next line that is `---` or `...`. */
+const BLOCK = /^---[ \t]*\n([\s\S]*?)(?<=\n)(?:---|\.\.\.)[ \t]*(?:\n|$)/
+
+/** What the block a document opens with says as YAML: a mapping's fields, or that it is not valid. Undefined for any other value. */
+function frontMatterOf(yaml: string): Document["frontMatter"] {
+  try {
+    // At this level a warning, as for an unknown tag, is not printed, and an error still throws.
+    const fields: unknown = parse(yaml, { logLevel: "error" })
+    return fields && typeof fields === "object" && !Array.isArray(fields) ? { fields: fields as Record<string, unknown> } : undefined
+  } catch {
+    return { invalid: yaml }
+  }
+}
 
 /** Reads `raw` as CommonMark. The parser loads here, so that only a command that reads a document pays for it. */
 export async function readDocumentText(raw: string): Promise<Document> {
   const { fromMarkdown } = await import("mdast-util-from-markdown")
   const text = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n")
-  const front = FRONT_MATTER.exec(text)
+  const block = BLOCK.exec(text)
+  const frontMatter = block ? frontMatterOf(block[1]!) : undefined
   // Its lines stay, empty, so a line's number is the file's.
-  const body = front ? front[0].replace(/[^\n]/g, "") + text.slice(front[0].length) : text
+  const body = block && frontMatter && "fields" in frontMatter ? block[0].replace(/[^\n]/g, "") + text.slice(block[0].length) : text
   const headings: Mention[] = []
   const spans: Mention[] = []
   const links: Mention[] = []
@@ -68,7 +84,7 @@ export async function readDocumentText(raw: string): Promise<Document> {
   // CommonMark has no footnotes and reads `[^1]: See` as a definition that leads to `See`. Without its colon it is prose.
   // Only where a line starts with it: the same characters inside a link's destination are part of a file's name.
   visit(fromMarkdown(body.replace(/^([ >]*\[\^[^\]\n]+\]):/gm, "$1 ")), false)
-  return { headings, spans, links, frontMatter: front?.[1] }
+  return { headings, spans, links, frontMatter }
 }
 
 /** The day a document says it was verified, or why what it says counts for nothing. */
@@ -79,16 +95,11 @@ export type Verified = { readonly on: string } | { readonly ignored: string }
  * later than `now`'s. Any other value is ignored, with the reason, since a
  * mistyped date must not make a document look verified.
  */
-export function verifiedAt(frontMatter: string | undefined, now: Date): Verified | undefined {
-  if (!frontMatter || !/verified_at/.test(frontMatter)) return undefined
-  let fields: unknown
-  try {
-    fields = parse(frontMatter)
-  } catch {
-    return { ignored: "its front matter is not valid YAML, so `verified_at` is ignored" }
-  }
-  if (!fields || typeof fields !== "object" || !("verified_at" in fields)) return undefined
-  const value = fields.verified_at
+export function verifiedAt(frontMatter: Document["frontMatter"], now: Date): Verified | undefined {
+  if (!frontMatter) return undefined
+  if ("invalid" in frontMatter) return /verified_at/.test(frontMatter.invalid) ? { ignored: "its front matter is not valid YAML, so `verified_at` is ignored" } : undefined
+  if (!("verified_at" in frontMatter.fields)) return undefined
+  const value = frontMatter.fields.verified_at
   const time = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : undefined
   // A day no month has is an invalid date, or another day.
   if (typeof value !== "string" || !time || Number.isNaN(time.getTime()) || time.toISOString().slice(0, 10) !== value)

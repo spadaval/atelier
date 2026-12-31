@@ -1170,8 +1170,7 @@ alone. Each problem is given with its file and line:
   symbolic link counts as no file: declare what it leads to;
 - a heading the document must have and lacks, at its first line;
 - a relative link or image that leads to nothing in the tree, that ends in
-  `/` and leads to a file, or whose `#heading` is none of the target's, or is
-  two of them;
+  `/` and leads to a file, or whose `#heading` is none of the target's;
 - an `atelier://` link that is no address `atelier open` takes, or that names
   a repository `links` does not list: `links: ["api"]` in `atelier.ts`.
 
@@ -1194,21 +1193,25 @@ code block or raw HTML is not checked. A heading, one a kind requires or one a
 `#heading` names, is any CommonMark reads, in a quote or a list item too, by
 its plain text: `# _Decisions_`, `# [Decisions](log.md)` and `Decisions`
 underlined with `---` (Setext) are each `Decisions`. Front matter is not
-read: what stands between two `---` lines at the start, where its first line
-that is no comment gives a key such as `title:`. Equal headings have none of
-a renderer's numbers. A URL, a path that starts with `/`, and
+read: the block from a first line `---` to the next line that is `---` or
+`...`, where it is a YAML mapping. Any other block there, one that is not
+valid YAML included, is read as Markdown. A URL, a path that starts with `/`, and
 the fragment of a file that is not Markdown or of a link with a `?` are left
 alone, and so is a path inside a submodule or past a symbolic link, which the
 tree does not hold. A document in `review.docs` that is not Markdown is only
 asked to be there. Whether a target in another repository exists is for
 `atelier docs --links`: this reads no other checkout and no network.
 
-Some links that work on a forge's rendered page are refused all the same:
-`#top`, an anchor written in HTML (`<a id="x">`), and a repeated heading by
-its number (`#setup-1`). Link to a heading whose text no other heading in the
-file has. `atelier open` has a stricter reader of its own, which finds only a
-line that starts with `#` and takes its markup as part of its text, so an
-`atelier://` link to a heading written another way does not open.
+A `#heading` that a forge's page finds is accepted: `#a--b` for `## A & B`,
+`#setup` and `#setup-1` for the first and second of two `## Setup`, and `#top`.
+A run of hyphens or spaces counts as one, and none counts at either end, so
+`#a-b` passes for `## A & B` too: the check is for a link to a heading that is
+gone, not for a forge's exact spelling. An anchor written in HTML
+(`<a id="x">`) works on such a page and is refused all the same, since raw HTML
+is not read. `atelier open` has a stricter reader of its own. It finds only a
+line that starts with `#`, takes its markup as part of its text, and opens no
+heading that appears twice or by its number, so an `atelier://` link may need
+another spelling.
 
 **What the hook leaves to `check` and `merge`.** The hook reads only the
 declared documents the commit changes, and every one when the commit changes

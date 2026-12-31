@@ -144,8 +144,8 @@ export function documentProblems(files: SourceFiles, declares: Extract<Declares,
 }
 
 type Found = { readonly text: string } | { readonly why: string; readonly kind: "missing" | "symlink" | "submodule" | "directory" | "unreadable" }
-/** A document's links, and the lines of its headings under what a fragment calls each; or why it cannot be read. */
-type Parsed = { readonly links: Document["links"]; readonly headings: ReadonlyMap<string, readonly number[]> } | { readonly why: string }
+/** A document's links, its headings by their `headingKey`, and how many of them each `fragmentKey` names; or why it cannot be read. */
+type Parsed = { readonly links: Document["links"]; readonly headings: ReadonlySet<string>; readonly fragments: ReadonlyMap<string, number> } | { readonly why: string }
 interface Reading {
   readonly where: string
   readonly read: (path: string) => Effect.Effect<Found, GitError>
@@ -180,13 +180,35 @@ function reading(files: SourceFiles): Reading {
         const known = parsed.get(path)
         if (known) return known
         const document = yield* Effect.tryPromise({ try: () => readDocumentText(text), catch: (e) => (e as Error).message }).pipe(
-          Effect.map(({ links, headings }): Parsed => ({ links, headings: new Map([...Map.groupBy(headings, (h) => headingKey(h.text))].map(([key, hs]) => [key, hs.map((h) => h.line)])) })),
+          Effect.map(({ links, headings }): Parsed => {
+            const keys = headings.map((h) => headingKey(h.text))
+            const fragments = new Map<string, number>()
+            for (const key of keys.map(fragmentKey)) fragments.set(key, (fragments.get(key) ?? 0) + 1)
+            return { links, headings: new Set(keys), fragments }
+          }),
           Effect.catch((why) => Effect.succeed<Parsed>({ why: `it cannot be read as Markdown: ${why}` })),
         )
         parsed.set(path, document)
         return document
       }),
   }
+}
+
+/**
+ * A fragment, or a heading's `headingKey`, as the two are compared. A forge
+ * writes a hyphen for each space around what it drops, so `## A & B` is
+ * `#a--b` there and `## 🚀 Launch` is `#-launch`, and it keeps the
+ * marks `headingKey` drops. This is looser than any forge: it is to find a
+ * link to a heading that is gone, not one spelled another way.
+ */
+const fragmentKey = (text: string) => text.replace(/\p{M}/gu, "").replace(/[\s-]+/gu, "-").replace(/^-|-$/g, "")
+
+/** Whether a forge's page has a place for `fragment`, given how many headings each key names: its top, a heading, the first of several, or a later one by its number. */
+function findsHeading(fragments: ReadonlyMap<string, number>, fragment: string): boolean {
+  const key = fragmentKey(fragment)
+  if (fragment === "top" || fragments.has(key)) return true
+  const [, text, n] = /^(.*)-([1-9]\d*)$/s.exec(key) ?? []
+  return text !== undefined && (fragments.get(text) ?? 0) > Number(n)
 }
 
 /** Why a relative link that leads `to` a place leads nowhere in `tree`, whose paths asked for are `held`; undefined where it leads somewhere, or where this tree cannot tell. */
@@ -212,9 +234,7 @@ function leadsNowhere(tree: Reading, held: ReadonlyMap<string, "file" | "directo
     const document = yield* tree.markdown(path, target.text)
     // One that cannot be read says nothing of its headings.
     if (heading === undefined || "why" in document) return undefined
-    const lines = document.headings.get(heading) ?? []
-    if (lines.length === 1) return undefined
-    return lines.length ? `${path} has that heading on lines ${lines.join(" and ")}, so which it means cannot be told` : `${path} has no heading \`#${oneLine(heading)}\``
+    return findsHeading(document.fragments, heading) ? undefined : `${path} has no heading \`#${oneLine(heading)}\``
   })
 }
 

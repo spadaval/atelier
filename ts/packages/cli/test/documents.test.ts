@@ -99,19 +99,27 @@ describe("what check refuses, each with its file and line", () => {
     ])
   })
 
-  test("a fragment that is no heading, or two, of the document or another Markdown file", async () => {
+  test("a fragment that is no heading of the document or another Markdown file", async () => {
     const other = "---\ntitle: x\n---\n# Other\n\n## Twice\n\n## Twice\n\n```\n# Fenced\n```\n"
-    const f = designed(["[a](#decisions) [b](../docs/x.md#other) [c](main.ts#L1) [d](../docs/x.md?plain=1#L4) [e](#)", "[f](#gone)", "[g](../docs/x.md#fenced)", "[h](../docs/x.md#twice)"].join("\n"), { "docs/x.md": other })
+    const f = designed(["[a](#decisions) [b](../docs/x.md#other) [c](main.ts#L1) [d](../docs/x.md?plain=1#L4) [e](#)", "[f](#gone)", "[g](../docs/x.md#fenced)", "[h](../docs/x.md#twice)", "[i](../docs/x.md#twice-2) [j](#decisions-1) [k](#decisions-0)"].join("\n"), { "docs/x.md": other })
     expect(await found(f)).toEqual([
       "api/DESIGN.md:4: it links to `#gone`, and api/DESIGN.md has no heading `#gone`",
       "api/DESIGN.md:5: it links to `../docs/x.md#fenced`, and docs/x.md has no heading `#fenced`",
-      "api/DESIGN.md:6: it links to `../docs/x.md#twice`, and docs/x.md has that heading on lines 6 and 8, so which it means cannot be told",
+      "api/DESIGN.md:7: it links to `../docs/x.md#twice-2`, and docs/x.md has no heading `#twice-2`",
+      "api/DESIGN.md:7: it links to `#decisions-1`, and api/DESIGN.md has no heading `#decisions-1`",
+      "api/DESIGN.md:7: it links to `#decisions-0`, and api/DESIGN.md has no heading `#decisions-0`",
     ])
   })
 
-  test("a fragment only a rendered page has: `#top`, an HTML anchor, and a repeated heading by its number", async () => {
-    const f = designed(["[a](#top)", "[b](#here)", "[c](#twice-1)", "", '<a id="here"></a>', "", "## Twice", "", "## Twice"].join("\n"))
-    expect(await found(f)).toEqual(["top", "here", "twice-1"].map((key, i) => `api/DESIGN.md:${3 + i}: it links to \`#${key}\`, and api/DESIGN.md has no heading \`#${key}\``))
+  test("a fragment that is an anchor written in HTML", async () => {
+    const f = designed('[a](#here) [b](#there)\n\n<a name="here"></a>\n\n<p id="there">x</p>')
+    expect(await found(f)).toEqual(["here", "there"].map((key) => `api/DESIGN.md:3: it links to \`#${key}\`, and api/DESIGN.md has no heading \`#${key}\``))
+  })
+
+  test("a document whose only such heading is in its front matter, however its first key is written", async () => {
+    const f = base([DESIGN], { "api/DESIGN.md": '---\n"my title": |\n  # Decisions\nverified_at: 2026-01-01\n---\n\nOnly prose.\n' })
+    expect(await found(f)).toEqual(['api/DESIGN.md:1: it has no heading "Decisions", which component `api` declares it with (design)'])
+    expect(JSON.parse((await cli(f, ["docs", "--json"])).out).documents[0].verified).toEqual({ on: "2026-01-01" })
   })
 
   test("a link with a slash at its end that leads to a file", async () => {
@@ -154,6 +162,36 @@ describe("what check leaves alone", () => {
   ]
   test.each(HEADED)("a heading written with %s, as one a kind requires and as a link's target", async (_, text) => {
     const f = base([DESIGN, { ...THREAT_MODEL, headings: [] }], { "api/DESIGN.md": `${text}\n[own](#decisions)\n`, "api/THREATS.md": "[a](DESIGN.md#decisions) [b](../docs/x.md#decisions)\n", "docs/x.md": text })
+    expect(await found(f)).toEqual([])
+  })
+
+  const FRAGMENTS: [string, string][] = [
+    ["## A & B", "a--b"],
+    ["## A & B", "a-b"],
+    ["## Hello  world", "hello--world"],
+    ["## Hello ![](main.ts) world", "hello--world"],
+    ["## Build - and test", "build---and-test"],
+    ["## \u{1F680} Launch", "-launch"],
+    ["## \u26A0\uFE0F Limits", "%EF%B8%8F-limits"],
+    ["## Setup\n\n## Setup", "setup"],
+    ["## Setup\n\n## Setup", "setup-1"],
+    ["## A & B\n\n## A & B\n\n## A & B", "a--b-2"],
+    ["Prose.", "top"],
+    ["## What's new?", "whats-new"],
+    ["## C++ and C#", "c-and-c"],
+    ["## 1.2 Scope", "12-scope"],
+    ["## \u00DCber uns", "\u00FCber-uns"],
+    ["## foo_bar", "foo_bar"],
+    ["## a -- b", "a----b"],
+    ["## _Hello_ world", "hello-world"],
+  ]
+  test.each(FRAGMENTS)("%j as the target of #%s, which a forge's page finds", async (text, fragment) => {
+    const f = designed(`[own](#${fragment}) [other](../docs/x.md#${fragment})\n\n${text}`, { "docs/x.md": `${text}\n` })
+    expect(await found(f)).toEqual([])
+  })
+
+  test("a link in front matter, however its first key is written", async () => {
+    const f = base([DESIGN], { "api/DESIGN.md": '---\n"my title": |\n  [x](gone.md)\nverified_at: 2026-01-01\n---\n\n# Decisions\n' })
     expect(await found(f)).toEqual([])
   })
 
