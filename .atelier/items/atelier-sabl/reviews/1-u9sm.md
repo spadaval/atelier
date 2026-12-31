@@ -39,5 +39,6 @@ All five Ready for review lines hold and match the tests cited in the Report. No
 ## Finding 1: Useful: ts/README.md still describes unanchored replacements as skipped instead of untrusted
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c: Fixed before the merge, in 631cf943e, with the same claim in docs/design.md.
 
 In `ts/README.md` under "Replacing a bundled role or standard" (around line 1575), the "What is left out, and said" bullet still says that `guide` leaves out "every replacement where only the checkout named the base, since a branch could have" while serving the bundled text and the project's additions with exit 0. Since `atelier-uckh` moved base resolution into `resolveBase`, a clone with nothing naming the base fails with `Untrusted`, so `guide` serves bundled guidance alone without project additions and `catalog()` in `ts/packages/workflow/src/guide.ts` only puts `--workflow` mismatches in `skipped`. This was pre-existing before `atelier-sabl`, adjacent to the warning deleted here.
