@@ -6,7 +6,7 @@ title: Make the end-to-end test of two threads starting one item not depend on t
 status: open
 mission: null
 labels: []
-priority: medium
+priority: high
 blocked_by: []
 implementers: []
 ready: null
