@@ -3,7 +3,7 @@
 // ../../delivery/test/scoped-checks.test.ts.
 import { afterEach, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { ComponentSpec, DocumentSpec, ProjectDefinition } from "../../core/src/define.ts"
 import { Fixture, projectText } from "../../core/test/fixture.ts"
@@ -160,14 +160,14 @@ test("a link resolves among what Git holds: the index for --staged, what is trac
   f.commit("Add it")
   f.git("rm", "-q", "api/new.md")
   writeFileSync(join(f.dir, "api/new.md"), "# Untracked again\n")
-  expect((await hook(f)).out).toContain("api/DESIGN.md:3: it links to `new.md`, and api/new.md is no file or directory in the index")
+  expect((await cli(f, ["check", "--staged"])).out).toContain("api/DESIGN.md:3: it links to `new.md`, and api/new.md is no file or directory in the index")
   // At a revision, that commit's own.
   expect(await found(f, "--at", "master")).toEqual([])
 })
 
 test("the hook refuses under one rule a reason passes, and no reason passes a declaration that is not valid", async () => {
-  const f = designed("[x](gone.md)")
-  f.write("api/main.ts", "1\n").git("add", "-A")
+  const f = designed("Prose.")
+  f.write("api/DESIGN.md", "# Decisions\n\n[x](gone.md)\n").git("add", "-A")
   const r = await hook(f)
   expect(r.code).toBe(1)
   expect(r.out).toContain("Rule: a document atelier.ts declares is there, has its headings, and its links lead somewhere. In the index these do not hold:\n  api/DESIGN.md:3: it links to `gone.md`")
@@ -180,6 +180,46 @@ test("the hook refuses under one rule a reason passes, and no reason passes a de
   const bad = await hook(f, skip)
   expect(bad.code).toBe(1)
   expect(bad.out).toContain("docs: `../../out.md` leaves the repository")
+})
+
+test("the hook reads the documents a commit changes, and no other", async () => {
+  const f = designed("[x](new.md)", { "api/new.md": "# New\n", "api/THREATS.md": "[x](gone.md)\n" }, { components: [api(DESIGN, THREAT_MODEL)] })
+  // THREATS.md is broken in HEAD already. Its object is spoilt for a moment, so reading it would fail.
+  f.write("api/main.ts", "1\n").git("add", "-A")
+  const blob = f.git("rev-parse", ":api/THREATS.md")
+  const object = join(f.dir, ".git/objects", blob.slice(0, 2), blob.slice(2))
+  renameSync(object, `${object}.whole`)
+  writeFileSync(object, "spoilt")
+  expect(await hook(f)).toEqual({ out: "", code: 0 })
+  await expect(cli(f, ["check", "--staged"])).rejects.toThrow("cannot be read")
+  renameSync(`${object}.whole`, object)
+  // Nor is it this commit's to answer for when another document changes.
+  f.write("api/DESIGN.md", "# Decisions\n\n[x](new.md) [y](gone.md)\n").git("add", "-A")
+  const r = await hook(f)
+  expect(r.code).toBe(1)
+  expect(r.out).toContain("api/DESIGN.md:3: it links to `gone.md`")
+  expect(r.out).not.toContain("THREATS.md")
+})
+
+test("the hook reads every document when the commit changes atelier.ts or a file it imports", async () => {
+  const f = base([], { "api/DESIGN.md": "# Design\n" })
+  f.write("atelier.ts", projectText({ components: [api(DESIGN)] })).git("add", "-A")
+  const added = await hook(f)
+  expect(added.code).toBe(1)
+  expect(added.out).toContain('api/DESIGN.md:1: it has no heading "Decisions"')
+  const component = (docs: string) => `import { component, design } from "atelier"\nexport default component({ name: "api", dir: "api", docs: [${docs}] })\n`
+  f.write("atelier.ts", 'import { defineProject } from "atelier"\nimport api from "./api/component"\nexport default defineProject({ slug: "t", base: "master", components: [api] })\n')
+  f.write("api/component.ts", component("")).commit("Import it")
+  f.write("api/component.ts", component('design("DESIGN.md")')).git("add", "-A")
+  expect((await hook(f)).out).toContain('api/DESIGN.md:1: it has no heading "Decisions"')
+})
+
+test("a commit that deletes what an untouched document links to passes the hook, and check refuses the tree", async () => {
+  const f = designed("[x](new.md)", { "api/new.md": "# New\n" })
+  f.git("rm", "-q", "api/new.md")
+  expect(await hook(f)).toEqual({ out: "", code: 0 })
+  f.commit("Delete it")
+  expect(await found(f)).toEqual([expect.stringContaining("api/DESIGN.md:3: it links to `new.md`")])
 })
 
 test("a commit that takes a document and its declaration away is held to neither", async () => {

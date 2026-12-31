@@ -63,9 +63,15 @@ that leads nowhere, with the file and line. One function finds all of it,
 `documentProblems` in `ts/packages/delivery/src/documents.ts`, and those three
 are its only callers. `docs/product.md`, "Checked documents", is the contract.
 
-The cost to weigh first: the hook takes 180 ms longer in this repository, and
-two thirds of the time spent on documents is parsing `ts/README.md`, which is
-130 KB. See "The hook's timing".
+What the hook leaves out: it reads only the declared documents a commit
+changes, and all of them when the commit changes `atelier.ts` or a file it
+imports. So it accepts a commit that deletes or renames what an unchanged
+document links to, which `atelier check` (CI runs it) and `merge` refuse. In
+return an ordinary commit pays nothing measurable, and a problem already in
+`HEAD` does not stop commits that have nothing to do with it.
+
+The mission's lead ruled this scope after the first implementer measured
+180 ms on every commit. A second implementer made the change, before round 1.
 
 ### The first run on this repository
 
@@ -127,21 +133,19 @@ document, its existing `## Decisions` satisfies the kind.
 ### The hook's timing
 
 `atelier check --hook pre-commit` from source, in a clone of this repository
-with one file staged, five alternating runs after one to warm up:
+at `master` (3 documents declared) with one file staged that is no declared
+document. Medians of five alternating runs after one to warm up:
 
-| Documents declared | `master` | This branch |
+| Build | First measurement | Measured again for this handoff |
 | --- | --- | --- |
-| 3, as today | 525 ms | 705 ms |
-| none | 542 ms | 533 ms |
+| `master` | 525 ms | 482 ms |
+| This branch, the hook reading every document | 705 ms | 660 ms |
+| This branch now | | 480 ms |
 
-`strace` shows no file of the parser opened when none is declared, and 24
-opened with three. Reading the three files takes about 7 ms, loading the
-parser 20 ms, and parsing 121, 26 and 12 ms. A document with no link in it is
-not parsed. The mission's 150 ms line was for the first item alone, and this
-is over it, so it is the lead's to weigh. Declaring `ts/README.md` in no
-component, or splitting it, would take back about 120 ms. The other way is for
-the hook to skip documents that the staged change cannot affect. That would
-let a problem already in `HEAD` through, so it changes the rule and I left it.
+`strace` shows no file of the parser opened for that commit now. A commit that
+changes a declared document still pays for reading that one, and one that
+changes `atelier.ts` for all three: about 180 ms here, about 120 of it parsing
+`ts/README.md`, which is 130 KB.
 
 ### Deleted
 
@@ -155,7 +159,7 @@ two false alarms, for links in code of `ts/README.md`, which this check does not
 
 ### Checked
 
-15 tests in `ts/packages/cli/test/documents.test.ts`, one for `merge` in
+18 tests in `ts/packages/cli/test/documents.test.ts`, one for `merge` in
 `scoped-checks.test.ts`, and one for the review brief. Two guard controls are
 added, for the hook's rule and `merge`'s. I removed each guard by hand and its
 test failed. The typecheck passes, and so do these whole files: `docs`,
@@ -163,6 +167,18 @@ test failed. The typecheck passes, and so do these whole files: `docs`,
 `project-links`, `forms`, `open`, `guidance`, `dogfood`, `public-files`,
 `places`, `scoped-checks`, `repository-checks`, `merge`, `types` and
 `workflow`.
+
+Three of the 18 came with the hook's new scope. Two fail on the code before it:
+a commit that changes no declared document passes while a broken one is in the
+index, whose object is spoilt so that reading it would fail; and a commit that
+deletes a link's target passes the hook while `atelier check` refuses the tree.
+`merge` refusing such a deletion was already tested in `scoped-checks.test.ts`.
+The third, a commit that changes `atelier.ts` or a file it imports, passes on
+the older code too, which read everything. It fails with either half of the
+new rule removed. The test of the refusal and its reason now stages the broken
+document, and fails without the guard its control removes. After this change I
+ran the typecheck and the whole files `documents`, `hooks`, `components`
+(CLI), `docs`, `dogfood`, `public-files` and `scoped-checks`.
 
 CI's first run failed one test, `convert-policy.test.ts`. It copied this
 repository's three declared documents into a scratch repository without the

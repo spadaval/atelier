@@ -825,7 +825,7 @@ check` and says what it found in the output of the Git command it guards.
 
 | Hook | Guards | Rule |
 | --- | --- | --- |
-| pre-commit | `git commit` | Every staged record is valid, the `atelier.ts` the commit would hold loads and is valid, a changed status is one the lifecycle allows from the status before, no commit on the base changes a record, and the documents the index declares hold ([Checked documents](#checked-documents)) |
+| pre-commit | `git commit` | Every staged record is valid, the `atelier.ts` the commit would hold loads and is valid, a changed status is one the lifecycle allows from the status before, no commit on the base changes a record, and the declared documents the commit changes hold ([Checked documents](#checked-documents)) |
 | pre-push | `git push` of the base | The base receives only merges. With a forge, every push that moves the base is refused, since the forge makes its merges. Without one, each new commit on the base's own line must be an Atelier merge; the commits a merge brought in are not looked at. |
 | post-checkout | `git switch` | Nothing; it prints `status` for the branch just switched to |
 
@@ -1197,6 +1197,19 @@ alone, and so is a path inside a submodule or past a symbolic link, which the
 tree does not hold. A document in `review.docs` that is not Markdown is only
 asked to be there. Whether a target in another repository exists is for
 `atelier docs --links`: this reads no other checkout and no network.
+
+Some links that work on a forge's rendered page are therefore refused, because
+`atelier open` refuses them: `#top`, an anchor written in HTML
+(`<a id="x">`), a heading underlined with `===` or `---` (Setext), and a
+repeated heading by its number (`#setup-1`). Link to a heading written with
+`#` whose text no other heading in the file has.
+
+**What the hook leaves to `check` and `merge`.** The hook reads only the
+declared documents the commit changes, and every one when the commit changes
+`atelier.ts` or a file it imports, so another commit costs no reading and is
+not refused for a problem already there. It therefore accepts a commit that
+deletes or renames what an unchanged document links to. `atelier check` and
+`merge` read every declared document and refuse that.
 
 **Which tree, and whose declaration.** A document is judged by what the same
 tree declares, and a link by what that tree holds: the index for the hook and

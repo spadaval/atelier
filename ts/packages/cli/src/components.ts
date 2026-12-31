@@ -32,10 +32,11 @@ export const fails = (p: ProjectCheck) => p.problems.length > 0 || p.documents.p
 /**
  * What the `atelier.ts` of `where` declares, validated as a merge validates
  * it; `base` is the base's project, null where the base has none. A place
- * that holds no `atelier.ts` is a problem. Its documents are read only where
- * `documents` says so and it declares some.
+ * that holds no `atelier.ts` is a problem. It reads every document declared,
+ * or, given the paths a commit `changed`, those among them alone, unless one
+ * is `atelier.ts` or a file it imports, which may ask something new of any.
  */
-export function checkProject(git: Git, base: Project | null, where: Where, env: Env, documents = true): Effect.Effect<ProjectCheck, GitError> {
+export function checkProject(git: Git, base: Project | null, where: Where, env: Env, changed?: ReadonlySet<string>): Effect.Effect<ProjectCheck, GitError> {
   return Effect.gen(function* () {
     const read = where === "checkout" ? "the checkout" : where === "index" ? "the index" : where.revision.commit
     const found = (problems: readonly Problem[]): ProjectCheck => ({ read, components: 0, problems, documents: { declared: 0, problems: [] } })
@@ -53,10 +54,12 @@ export function checkProject(git: Git, base: Project | null, where: Where, env: 
       return { ...found([{ file: PROJECT_FILE, field: "", message: "it is missing: this branch forked before the base had one, so merge the base into it" }]), missing: "never had" as const }
     }
     if ("problems" in declares) return found(declares.problems)
-    const declared = documents ? declaredDocuments(declares.catalog).size : 0
+    const every = !changed || declares.files.some((p) => changed.has(p))
+    const documents = [...declaredDocuments(declares.catalog)].filter(([path]) => every || changed.has(path))
+    const declared = documents.length
     // A link to a file nobody has added yet works here alone, so the checkout's documents are judged among what Git tracks.
     const among = declared && where === "checkout" ? yield* checkoutFiles(git, true) : files
-    return { read, components: declares.catalog.components.length, problems: [], documents: { declared, problems: declared ? yield* documentProblems(among, declares, files) : [] } }
+    return { read, components: declares.catalog.components.length, problems: [], documents: { declared, problems: declared ? yield* documentProblems(among, declares, documents, files) : [] } }
   })
 }
 

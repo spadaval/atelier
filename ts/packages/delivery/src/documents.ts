@@ -77,15 +77,15 @@ export const documentLine = (p: DocumentProblem) => `${p.file}${p.line === undef
 const MARKDOWN = /\.(md|markdown)$/i
 
 /**
- * Everything wrong with the documents `declares` declares, in the tree
- * `files` holds: one that is not a file there, one without a heading it must
+ * Everything wrong with `documents`, all that `declares` declares unless the
+ * caller picks among them, in the tree `files` holds: one that is not a file there, one without a heading it must
  * have, and a link that leads nowhere in that tree or names no repository
- * `declares.links` lists. With no document declared it reads nothing.
+ * `declares.links` lists. With no document it reads nothing.
  * `policy` holds the `atelier.ts` they are declared in.
  */
-export function documentProblems(files: SourceFiles, declares: Extract<Declares, { catalog: Catalog }>, policy = files): Effect.Effect<DocumentProblem[], GitError> {
+export function documentProblems(files: SourceFiles, declares: Extract<Declares, { catalog: Catalog }>, documents: Iterable<readonly [string, Declaration[]]> = declaredDocuments(declares.catalog), policy = files): Effect.Effect<DocumentProblem[], GitError> {
   return Effect.gen(function* () {
-    const declared = [...declaredDocuments(declares.catalog)]
+    const declared = [...documents]
     if (!declared.length) return []
     const tree = reading(files)
     const read = yield* Effect.forEach(declared, ([path, by]) => tree.read(path).pipe(Effect.flatMap((found) => judged(path, by, found))), { concurrency: 8 })
