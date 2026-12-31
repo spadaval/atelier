@@ -135,6 +135,30 @@ which components a change touches. `usabilityQueue` in
   queue held 113 items and `docs` took 1.9 s, against 1.1 s. `status` took
   1.37 s at the median of five runs before and after.
 
+### After the approval
+
+A second, advisory reader tried to miss, forge or silence the line at
+4df13bea6 and reproduced four things. The lead changed no code for them and
+made two sentences of `docs/product.md` true, on this branch, without taking
+the item over:
+
+- A `run` with a line break in it is shown on one line, which changes what a
+  command written over two lines means. `docs/product.md` now says `run` is a
+  sentence or one command.
+- `status` gives no notice for a held branch that only the remote has when the
+  base declares no `userFacing` component, so a first one such a branch adds
+  is not seen until it is fetched; the brief shows it. `docs/product.md` said
+  the notice was always given and now says when.
+- The queue reads a Report as every command reads a record's sections, so
+  `## Report ##` or an indented heading is not one. Records are written with
+  `## Report`, and the lead left it.
+- A path that holds the byte the log is split on is lost to the queue and to
+  the count of changes. The lead left it.
+
+The same reader found that a policy file that throws gives a notice, that one
+that hangs costs its holder ten seconds and another thread nothing, and that
+24 runs of `gate`, `merge`, `check` and the hook answered as `master` does.
+
 ### Not checked
 
 - `guide.test.ts` and the other suites, which CI runs.

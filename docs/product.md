@@ -1146,7 +1146,9 @@ Whose standards those are:
 ### Components people use
 
 `userFacing: { run: "<what to run>" }` marks a component whose work people
-see, and says what to run before a change to it lands. When an item's change
+see, and says what to run before a change to it lands. `run` is a sentence or
+one command: it is shown on one line, with any line break in it made a space.
+When an item's change
 touches one, its implementer's `status` says so from the first commit until
 the merge, and so does the review brief, under that component's standards:
 
@@ -1171,8 +1173,11 @@ nothing anyone sees, as many builds, tests and refactors do.
   flag to such a component gets none yet. For a name only the branch has, a
   renamed component's new one included, it is the branch's.
 - **What cannot be told is said.** Where the branch's `atelier.ts` or the
-  base's is not valid, or this clone has only the remote's copy of the branch,
-  `status` says so in place of the line. `status` reads what is committed.
+  base's is not valid, `status` says so in place of the line. It says so too
+  where this clone has only the remote's copy of the branch and the base
+  declares a `userFacing` component; where the base declares none, a
+  component such a branch adds is seen once the branch is fetched, and by
+  the brief meanwhile. `status` reads what is committed.
 
 `atelier docs` then lists [the merged items whose Report has no word on
 usability](#merged-items-with-no-word-on-usability).
