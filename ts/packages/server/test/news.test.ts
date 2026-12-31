@@ -1,12 +1,12 @@
-// News of a proposed or merged plan: kept in `<state>/news.json` in the Rust
-// service's format, sent through `[notify]`, never told on a first look and
+// News of a proposed or merged plan: kept in `<state>/news.json`, sent through `[notify]`, never told on a first look and
 // never told twice across a restart. Ported from the Rust `news.rs` test,
 // and run through the Desk over real Git repositories.
 import { afterEach, describe, expect, test } from "bun:test"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, join } from "node:path"
+import { join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
+import type * as Api from "../src/api.ts"
 import { parseConfig } from "../src/config.ts"
 import type { Forge } from "../src/forge.ts"
 import { News, type Seen } from "../src/news.ts"
@@ -23,8 +23,8 @@ function temp(prefix: string): string {
   return dir
 }
 
-/** A `[notify] command` that appends its three arguments to `sent`, one line each. */
-const notifier = (sent: string) => ["sh", "-c", `printf '%s|%s|%s\\n' "$1" "$2" "$3" >> '${sent}'`, "notify"]
+/** A `[notify] command` that appends how many arguments it got, and those, to `sent`, one line each time. */
+const notifier = (sent: string) => ["sh", "-c", `printf '%s|%s|%s\\n' "$#" "$1" "$2" >> '${sent}'`, "notify"]
 const lines = (sent: string) => {
   try {
     return readFileSync(sent, "utf8").trim().split("\n").filter(Boolean)
@@ -39,13 +39,13 @@ describe("news", () => {
     const dir = temp("news-")
     const path = join(dir, "news.json")
     const sent = join(dir, "sent")
-    let news = new News(path, "http://desk:3780/", notifier(sent))
+    let news = new News(path, notifier(sent))
     // The first look remembers and tells nothing.
     expect(await news.observe("demo", [seen("demo-old1", true, false)])).toEqual([])
     const proposed = await news.observe("demo", [seen("demo-old1", true, false), seen("demo-new1", true, false)])
-    expect(proposed.map((e) => [e.mission, e.kind, e.link])).toEqual([["demo-new1", "proposed", "http://desk:3780/r/demo/mission/demo-new1"]])
+    expect(proposed).toEqual([{ repo: "demo", mission: "demo-new1", title: "Mission demo-new1", kind: "proposed", at: expect.any(String) }])
     // A restart reads what was seen.
-    news = new News(path, null, notifier(sent))
+    news = new News(path, notifier(sent))
     expect(await news.observe("demo", [seen("demo-old1", true, false), seen("demo-new1", true, false)])).toEqual([])
     const merged = await news.observe("demo", [seen("demo-old1", true, false), seen("demo-new1", false, true)])
     expect(merged.map((e) => [e.mission, e.kind])).toEqual([["demo-new1", "merged"]])
@@ -59,13 +59,13 @@ describe("news", () => {
       ["demo-new1", "merged"],
       ["demo-new1", "proposed"],
     ])
-    const told = lines(sent)
-    expect(told).toHaveLength(3)
-    expect(told[0]).toStartWith("Plan proposed: Mission demo-new1|Mission demo-new1 in demo is proposed")
-    expect(told[0]).toEndWith("|http://desk:3780/r/demo/mission/demo-new1")
-    expect(told[1]).toStartWith("Plan merged: Mission demo-new1|")
-    expect(told[1]).toEndWith("|/r/demo/mission/demo-new1")
-    // The file is the Rust service's: each repository's proposed and agreed IDs, sorted, and the events newest first.
+    // The command gets a title and a line of text, and no third argument.
+    expect(lines(sent)).toEqual([
+      "2|Plan proposed: Mission demo-new1|Mission demo-new1 in demo is proposed and under plan review. It merges once two reviewers have given a verdict and its planner has answered their findings.",
+      "2|Plan merged: Mission demo-new1|Mission demo-new1 in demo has merged: its plan is agreed and its items can start.",
+      "2|Plan merged: Mission demo-new2|Mission demo-new2 in demo has merged: its plan is agreed and its items can start.",
+    ])
+    // The file holds each repository's proposed and agreed IDs, sorted, and the events newest first.
     const kept = JSON.parse(readFileSync(path, "utf8"))
     expect(kept.seen).toEqual({ demo: { proposed: [], agreed: ["demo-new1", "demo-new2"] } })
     expect(kept.events.map((e: { mission: string }) => e.mission)).toEqual(["demo-new2", "demo-new1", "demo-new1"])
@@ -75,10 +75,10 @@ describe("news", () => {
     for (const repo of ["constructor", "toString", "__proto__"]) {
       const dir = temp("news-")
       const path = join(dir, "news.json")
-      let news = new News(path, null, null)
+      let news = new News(path, null)
       expect(await news.observe(repo, [seen("t-m1", true, false)])).toEqual([])
       expect((await news.observe(repo, [seen("t-m1", true, false), seen("t-m2", true, false)])).map((e) => [e.mission, e.kind])).toEqual([["t-m2", "proposed"]])
-      news = new News(path, null, null)
+      news = new News(path, null)
       expect(await news.observe(repo, [seen("t-m1", true, false), seen("t-m2", true, false)])).toEqual([])
       expect((await news.observe(repo, [seen("t-m1", true, false), seen("t-m2", false, true)])).map((e) => [e.mission, e.kind])).toEqual([["t-m2", "merged"]])
       const kept = JSON.parse(readFileSync(path, "utf8"))
@@ -87,12 +87,24 @@ describe("news", () => {
     }
   })
 
-  test("a link escapes every byte of the repository and the ID that is not unreserved", () => {
-    expect(new News(null, null, null).link("my repo!", "a-b1")).toBe("/r/my%20repo%21/mission/a-b1")
+  test("a news.json from an earlier build, with a link in each event, is read, told of nothing twice, and written back without them", async () => {
+    const dir = temp("news-")
+    const path = join(dir, "news.json")
+    const sent = join(dir, "sent")
+    const old = { repo: "demo", mission: "demo-p1", title: "Mission demo-p1", kind: "proposed", at: "2026-12-26T09:00:00.000Z" }
+    writeFileSync(path, JSON.stringify({ seen: { demo: { proposed: ["demo-p1"], agreed: [] } }, events: [{ ...old, link: "http://desk:3780/r/demo/mission/demo-p1" }] }))
+    const news = new News(path, notifier(sent))
+    expect(news.recent()).toEqual([old as Api.NewsEvent])
+    expect(await news.observe("demo", [seen("demo-p1", true, false)])).toEqual([])
+    expect(lines(sent)).toEqual([])
+    await news.observe("demo", [seen("demo-p1", false, true)])
+    expect(lines(sent)).toHaveLength(1)
+    const written = JSON.parse(readFileSync(path, "utf8")).events
+    expect(written).toEqual([{ ...old, kind: "merged", at: expect.any(String) }, old])
   })
 
   test("a notify command that fails is logged, and the news stays", async () => {
-    const news = new News(null, null, ["sh", "-c", "echo mail is down >&2; exit 3"])
+    const news = new News(null, ["sh", "-c", "echo mail is down >&2; exit 3"])
     const logged: string[] = []
     const error = console.error
     console.error = (...a: unknown[]) => void logged.push(a.join(" "))
@@ -118,11 +130,11 @@ describe("the Desk's news", () => {
   }
 
   function desk(f: Fixture, state: string, sent: string): Desk {
-    return new Desk(parseConfig({ caller: "human", repos: [f.dir], fetch_seconds: 0, state, url: "http://desk.test", notify: { command: notifier(sent) } }, "/nowhere/desk.toml"), { forge, builtFrom: "test" })
+    return new Desk(parseConfig({ caller: "human", repos: [f.dir], fetch_seconds: 0, state, notify: { command: notifier(sent) } }, "/nowhere/desk.toml"), { forge, builtFrom: "test" })
   }
 
   async function news(d: Desk) {
-    const inbox = (await (await d.handle(new Request("http://localhost/api/inbox", { headers: { host: "localhost" } }))).json()) as { news: { mission: string; kind: string; link: string }[] }
+    const inbox = (await (await d.handle(new Request("http://localhost/api/inbox", { headers: { host: "localhost" } }))).json()) as { news: { mission: string; kind: string }[] }
     return inbox.news.map((e) => [e.mission, e.kind])
   }
 
@@ -140,7 +152,6 @@ describe("the Desk's news", () => {
     await d.fetchAll()
     expect(await news(d)).toEqual([["t-p9", "proposed"]])
     expect(lines(sent)).toHaveLength(1)
-    expect(lines(sent)[0]).toEndWith(`|http://desk.test/r/${basename(f.dir)}/mission/t-p9`)
 
     d = desk(f, state, sent)
     await d.fetchAll()

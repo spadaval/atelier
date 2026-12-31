@@ -45,7 +45,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@atelier/core": "workspace:*",
-        "@atelier/delivery": "workspace:*",
         "@atelier/workflows": "workspace:*",
         "effect": "4.2.1",
       },

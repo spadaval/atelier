@@ -612,7 +612,7 @@ controls, the build, `check` on this repository's records, and the cutover
 rehearsal, `scripts/rehearse.ts` (atelier-k2if): both executables installed
 into a temporary prefix and used under a PATH with no Rust and no Bun, from
 `setup` through a mission and standalone items, both workflows and a trusted
-extension, Pi, the Desk's answer action and this repository's history. Its
+extension, Pi, the server's reads and this repository's history. Its
 rollback step runs only with `--rust <a Rust atelier>`; CI has none.
 [`docs/upgrade.md`](../docs/upgrade.md) gives the host's upgrade and
 rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
@@ -1924,9 +1924,7 @@ round, and for each path or component an item to inspect and one to compare.
 `atelier-desk`. It serves every `GET` route of
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
 `ts/packages/server/src/api/`, which its code type-checks against, with T3 Code's threads
-joined to them, and starts planning sessions (`POST /api/sessions`).
-`POST /api/action` stops a mission and records an answer (below), and
-publishes both to the forge.
+joined to them. It changes no record and starts no thread.
 
 [atelier-server](../docs/architecture/server.md) says how to configure it, run
 it as a service, and move a host from `atelier-desk`. To build and run it by
@@ -1944,9 +1942,7 @@ address, `state` and `data`. It serves until SIGINT or SIGTERM.
 
 It reads the keys the Rust service reads, as it does, and refuses by name
 those that were removed (`REMOVED` in `src/config.ts`). Of `state` it uses
-`news.json`, which it shares the Rust service's format for, and
-`work-next/`, its clones for the human's actions, apart from the Rust
-service's `work/`. A key neither service knows is refused.
+`news.json`, in the Rust service's format less each event's `link`. A key neither service knows is refused.
 
 `data`, which the Rust service does not know, is the directory of its SQLite
 database of follow-up cards (atelier-t3ky): `src/database.ts` holds the
@@ -1960,12 +1956,10 @@ describes the files and how to restore one, and [The cards
 API](../docs/architecture/server.md#the-cards-api) the routes.
 
 T3 Code (`[t3]`) is read as the Rust service reads it
-(`docs/architecture/desk.md`, `GET /api/threads` and `POST /api/sessions`):
+(`docs/architecture/desk.md`, `GET /api/threads`):
 `src/t3.ts` is the MCP client, `src/threads.ts` polls the live threads
-every 10 seconds and joins them to the records' identities, whole, and
-`src/sessions.ts` starts a planning thread. The token that only reads polls
-and finds the project; a token that may operate is issued for one launch,
-after the project is found, and revoked whether or not it worked. A token
+every 10 seconds and joins them to the records' identities, whole. The only
+token it asks for is one that reads. A token
 lives in a private field that printing and JSON leave out, and no error,
 log line or response quotes what the `t3` command printed. Stopping the
 service revokes the token it holds. `src/news.ts` keeps the news of plans
@@ -1974,7 +1968,8 @@ each piece, after each round of fetches; a repository with a record that
 does not read is not looked at in that round, so the record reading again
 is not news.
 
-It acts as the configured `caller`, never as a value from a request, and
+It computes every view for the configured `caller`, never for a value from a
+request, and
 has no sign-in, as the Rust service has none: anyone who reaches its
 address and passes the Host check reads every repository it serves, so
 keep it on loopback. A request names a repository only among those served,
@@ -1983,48 +1978,7 @@ and a name with a slash, `.` or `..` is none. An ID must read
 document's path is resolved inside the repository and must name a `.md`
 file, and a commit is 40 hexadecimal digits. Only values that pass reach a
 command line: Git is given refs after `--end-of-options`, and `gh` runs
-from an argument list with no shell, no prompt and a time limit. `POST`
-routes answer only the Desk's own app (the `x-atelier-desk: 1` header, and
-an Origin, when there is one, that the Desk answers to). Each `POST` is
-tracked from its arrival until it answers: stopping the service refuses new
-ones with 503 and waits for those, so a stop never cuts off an action
-between its commit and its push.
-
-### The human's actions
-
-`POST /api/action` (`src/act.ts`, atelier-c63p and atelier-r56m) takes a
-stop and an answer. [On the TypeScript
-service](../docs/architecture/desk.md#on-the-typescript-service) gives the
-requests, the answers and what each writes. In short:
-
-- `stop` drops a mission with core's `drop`: a proposed plan on its own
-  branch, an agreed mission on `backlog/drop-<id>`, whose landing is
-  delivery's.
-- `answer` records the human's answer to an item labelled `needs-human`
-  with core's `answerQuestion` (The answer record, above): a started
-  item's on its own branch, as the forge has it, any other on
-  `backlog/answer-<id>`, whose landing is delivery's. An item's page
-  carries `can_answer` where the item waits on the human and the service
-  can publish.
-- Each runs in the Desk's own clone, fetched from the forge first, never in
-  a served checkout, and is published through `ForgeWrites`, which
-  delivery implements on its forge adapter (`forgeWrites`,
-  `packages/delivery/src/writes.ts`, atelier-femt): a push leased on the tip
-  the clone read, which never forces, and for a stopped plan its open pull
-  request closed through core's `GitHubForge` with the caller and reason. A
-  stop that pushed and could not close names the `gh pr close` command that
-  finishes it; sent again, it reads the forge and closes the pull request
-  of a drop the forge holds. Nothing records what an action meant to do.
-- The Desk's sessions run as core's `human`; an answer names
-  the configured `caller` as whose it is, with no relay. No identity
-  is read from a request.
-- Actions run one at a time. A refusal changes nothing.
-
-On a single-user host, any local process that can reach the Desk on
-loopback, or run the CLI with `--thread human`, can record an answer or a
-stop. The header and Origin checks keep out browsers and other sites, not
-local agents. That is accepted (atelier-kmb9): both are commits a revert
-undoes.
+from an argument list with no shell, no prompt and a time limit.
 
 A response is kept while the repository's `HEAD` and the tips of its local
 and remote-tracking branches are unchanged, with the session that read it;
@@ -2047,22 +2001,10 @@ gives the reason for each difference a client can see:
   core decides (atelier-vl73), so the launch and motion pages do not offer
   it as ready. A condition's and a need's wording is core's.
 - Times end in `Z`, not `+00:00`.
-- A news event's `at` ends in `Z` too, and a planning thread's
-  `clientRequestId` uses a high-resolution clock rather than nanoseconds
-  since the epoch.
-- `can_stop` is true for an agreed mission as well as a proposed plan,
-  where the service can publish (atelier-c63p), and the Desk pushes the
-  agreed mission's backlog branch; `stop_commands` still say how to stop a
-  mission by hand.
-- Its pushes are leased on the tip the clone read, so a branch that moved
-  back or appeared on the forge refuses them too, where the Rust service's
-  plain push lets a fast-forward through. It closes a pull request by number
-  on the repository the remote's URL names, and a stop sent again finishes
-  a stop whose pull request is still open, where the Rust service refuses a
-  plan dropped already.
-- A refused action's answer also carries core's `conditions`, an
-  item's page `can_answer`, and a plan change's standing its `head`; the Rust service
-  gives none of these.
+- A news event's `at` ends in `Z` too, and it has no `link`.
+- The Rust service's `POST /api/action` and `POST /api/sessions` are gone, with `can_stop` (atelier-ey7h).
+- A plan change's standing has its `head`, which the Rust service does not
+  give.
 - An item review's post-approval comparison (`changed_since`,
   `comparison_conflicts`, `comparison_error`) is not made: atelier-b5ms
   dropped the post-approval notice it served. An item's

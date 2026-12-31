@@ -8,11 +8,9 @@
 
 /** The scope that reads threads and can change nothing. */
 export const READ = "orchestration:read"
-/** The scope that may start a thread, asked for only to start one. */
-export const OPERATE = "orchestration:operate"
 /** The statuses of a thread that is still at work. */
 export const LIVE = ["preparing", "queued", "starting", "running", "waiting"] as const
-/** How long a token lasts unless the client is made with another. */
+/** How long a token lasts. */
 const TTL = "1h"
 /** A token this many seconds from its expiry is replaced before use. */
 const MARGIN = 120
@@ -56,20 +54,6 @@ export interface T3PullRequest {
   readonly number: number
   readonly url: string
   readonly state: string | null
-}
-
-/** One project as `t3_project_list` gives it. */
-export interface T3Project {
-  readonly id: string
-  readonly workspaceRoot: string
-  readonly deletedAt: string | null
-}
-
-/** What `t3_thread_launch` gives for the thread it started. */
-export interface Launched {
-  readonly threadId: string
-  readonly link: string | null
-  readonly projectId: string
 }
 
 /** What one request got: the server's result and the MCP session it named, or a refusal after which a new token or session may be tried. */
@@ -130,24 +114,6 @@ function page<T>(v: unknown, key: string, each: (x: unknown) => T): { items: T[]
   return { items: (v[key] as unknown[]).map(each), next: cursorOf(v.nextCursor) }
 }
 
-function project(v: unknown): T3Project {
-  if (!isObject(v)) throw new Shape()
-  return need(isText(v.id) && isText(v.workspaceRoot) && textOrNull(v.deletedAt), {
-    id: v.id as string,
-    workspaceRoot: v.workspaceRoot as string,
-    deletedAt: (v.deletedAt as string | null | undefined) ?? null,
-  })
-}
-
-function launched(v: unknown): Launched {
-  if (!isObject(v)) throw new Shape()
-  return need(isText(v.threadId) && textOrNull(v.link) && isText(v.projectId), {
-    threadId: v.threadId as string,
-    link: (v.link as string | null | undefined) ?? null,
-    projectId: v.projectId as string,
-  })
-}
-
 /** `read(value)`, or an error that names `tool` and not the value. */
 function shaped<T>(tool: string, value: unknown, read: (v: unknown) => T): T {
   try {
@@ -182,36 +148,17 @@ export class Client {
   /** The calls run one at a time, as the Rust client's mutex runs them, so two never issue tokens at once. */
   private queue: Promise<unknown> = Promise.resolve()
 
-  /** A client that runs `command` for tokens of `scope` lasting `ttl` and calls the MCP server at `url`. Nothing runs until the first call. */
+  /** A client that runs `command` for tokens of `scope` and calls the MCP server at `url`. Nothing runs until the first call. */
   constructor(
     readonly command: string,
     readonly url: string,
     readonly scope: string,
-    readonly ttl: string = TTL,
   ) {}
 
   private exclusive<T>(f: () => Promise<T>): Promise<T> {
     const turn = this.queue.then(f, f)
     this.queue = turn.catch(() => undefined)
     return turn
-  }
-
-  /** Every project T3 Code has that is not deleted. */
-  async projects(): Promise<T3Project[]> {
-    const projects: T3Project[] = []
-    let cursor = 0
-    for (;;) {
-      const got = shaped("t3_project_list", await this.call("t3_project_list", { cursor, limit: 100 }), (v) => page(v, "projects", project))
-      projects.push(...got.items.filter((p) => p.deletedAt === null))
-      if (got.next === null || !got.items.length) return projects
-      cursor = got.next
-    }
-  }
-
-  /** Starts a thread titled `title` in project `projectId` with `message` as its first message. `request` names this launch, so a retry of it starts no second thread. */
-  async launch(projectId: string, title: string, message: string, request: string): Promise<Launched> {
-    const answer = await this.call("t3_thread_launch", { projectId, title, message, clientRequestId: request })
-    return shaped("t3_thread_launch", answer, launched)
   }
 
   /** T3 Code's live threads that have not been settled, in every project and with subagents, newest first. */
@@ -348,7 +295,7 @@ export class Client {
   }
 
   private async issue(): Promise<Token> {
-    const argv = [this.command, "auth", "session", "issue", "--subject", "mcp-client", "--scope", this.scope, "--ttl", this.ttl, "--label", "atelier-server", "--json"]
+    const argv = [this.command, "auth", "session", "issue", "--subject", "mcp-client", "--scope", this.scope, "--ttl", TTL, "--label", "atelier-server", "--json"]
     let ran: Awaited<ReturnType<typeof run>>
     try {
       ran = await run(argv)

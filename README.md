@@ -328,7 +328,7 @@ work pushed from another machine shows up too.
 
 - **Repositories** and **a mission's page**: each mission's why, outcome,
   documents, items and plan reviews, read from its branch while it is still
-  proposed, with a button that stops a proposed plan.
+  proposed.
 - **Proposed**: every plan waiting on its reviews, and every other branch
   that changes records.
 - **In motion**: every started item with the thread that holds it, and

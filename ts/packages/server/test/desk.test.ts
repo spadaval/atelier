@@ -8,7 +8,7 @@ import { basename, join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
 import { parseConfig } from "../src/config.ts"
 import type { Forge } from "../src/forge.ts"
-import { APP_HEADER, Desk } from "../src/server.ts"
+import { Desk } from "../src/server.ts"
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -68,7 +68,7 @@ describe("reading", () => {
     expect(repo).toMatchObject({ name: basename(f.dir), slug: "t", base: "master", base_tip: f.git("rev-parse", "master"), error: null, waiting: 1 })
   })
 
-  test("a mission page lists its items, sections and stop commands, and acts for no one", async () => {
+  test("a mission page lists its items, sections and stop commands", async () => {
     const f = project()
     const { status, body } = await get(desk([f.dir]), `/api/repos/${basename(f.dir)}/missions/t-m1`)
     expect(status).toBe(200)
@@ -76,7 +76,6 @@ describe("reading", () => {
     // The mission's own sections in the Rust order; others, such as Plan, are not shown.
     expect(body.sections.map((s: { heading: string }) => s.heading)).toEqual(["Why", "Outcome"])
     expect(body.items.map((i: { id: string }) => i.id).sort()).toEqual(["t-a1", "t-b2"])
-    expect(body.can_stop).toBe(false)
     expect(body.stop_commands.length).toBeGreaterThan(0)
   })
 
@@ -301,11 +300,6 @@ describe("integration reads", () => {
       "checks?repo=a&pr=oops", "roadmap", "thread?id=a&full=0", "thread?id=a&id=b", "ties?thread=", "ties?thread=" + "x".repeat(1025),
     ]) expect(await read("/api/" + path), path).toBeNull()
     for (const method of ["HEAD", "OPTIONS", "POST"]) expect(await read("/api/repos", method)).toBeNull()
-    for (const path of ["/api/action", "/api/sessions"]) {
-      const r = await get(d, path, { method: "POST", headers: { origin, [APP_HEADER]: "1" }, body: "{}" })
-      expect(r.status).toBe(403)
-      expect(r.headers.has(allow)).toBe(false)
-    }
   })
 })
 
@@ -316,22 +310,6 @@ describe("refusals", () => {
     expect((await get(d, "/api/repos", { host: "evil.example:3780" })).status).toBe(403)
     expect((await get(d, "/", { host: "evil.example" })).status).toBe(403)
     expect((await get(d, "/api/repos", { host: "127.0.0.1:3780" })).status).toBe(200)
-  })
-
-  test("an action or a session is refused without the app's header or with a foreign Origin, and a session is refused as not done with them", async () => {
-    const f = project()
-    const d = desk([f.dir])
-    const post = (path: string, headers: Record<string, string>) => get(d, path, { method: "POST", headers, body: "{}" })
-    expect((await post("/api/action", {})).status).toBe(403)
-    expect((await post("/api/sessions", {})).status).toBe(403)
-    expect((await post("/api/action", { [APP_HEADER]: "1", origin: "https://evil.example" })).status).toBe(403)
-    expect((await post("/api/action", { [APP_HEADER]: "1", origin: "null" })).status).toBe(403)
-    // With them, an action reaches its checks (act.test.ts).
-    const action = await post("/api/action", { [APP_HEADER]: "1", origin: "http://localhost:5173", "content-type": "application/json" })
-    expect(action.status).toBe(422)
-    // A session with the header reaches the route, which needs a body naming the mission (t3.test.ts covers the rest).
-    expect((await post("/api/sessions", { [APP_HEADER]: "1" })).status).toBe(422)
-    expect((await get(d, "/api/action", { headers: { [APP_HEADER]: "1" } })).status).toBe(405)
   })
 
   test("a request value that is not an ID, a number or a served repository is refused before anything runs", async () => {
@@ -388,6 +366,17 @@ describe("a path that is no route", () => {
       expect([path, r.status, r.body]).toEqual([path, 404, { error: "No such route." }])
       expect([path, (await get(d, path, { host: "evil.example" })).status]).toEqual([path, 403])
     }
+  })
+
+  test("the removed action and session routes answer as any unknown route does, with and without the header the web app sent", async () => {
+    const f = project()
+    const d = desk([f.dir], { read_origins: ["t3code://app"] })
+    const sent = { "/api/action": { action: "stop", repo: name(f), id: "t-m1", reason: "Not now." }, "/api/sessions": { repo: name(f), mission: "t-m1" } }
+    for (const [path, body] of Object.entries(sent))
+      for (const header of [{}, { "x-atelier-desk": "1" }] as Record<string, string>[]) {
+        const r = await get(d, path, { method: "POST", headers: { "content-type": "application/json", ...header }, body: JSON.stringify(body) })
+        expect([path, r.status, r.body]).toEqual([path, 404, { error: "No such route." }])
+      }
   })
 })
 

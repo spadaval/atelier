@@ -11,20 +11,18 @@ source is `ts/packages/server`; its unit, installer and helpers are in
 
 Until 0.13.0 it was named `atelier-desk`, and served the Desk's web app too.
 Its port stayed the same; its executable, unit and directories were renamed,
-and the app is gone, with the keys and the route it needed. [Moving from atelier-desk](#moving-from-atelier-desk) says how a
+and the app is gone, with the keys and the routes it needed. [Moving from atelier-desk](#moving-from-atelier-desk) says how a
 host changes over, and how it goes back.
 
 [The Desk's API](desk.md#routes) gives every route and response but those
-for follow-up cards, which are [below](#the-cards-api). Two names in that
-contract still say `atelier-desk` or Desk, because clients send or match
-them: the header `x-atelier-desk: 1`, which `POST /api/action` and `POST
-/api/sessions` require, and the wording of some errors.
+for follow-up cards, which are [below](#the-cards-api). Some of its errors
+still say Desk, because clients match their wording.
 
 It keeps one thing of its own that must last, [follow-up
 cards](#data), in a SQLite database outside the cache.
 
 It has no sign-in. Anyone who reaches an address it listens on, by a name in
-`hosts`, reads every repository it serves and can act as its `caller`. It
+`hosts`, reads every repository it serves. It changes no record. It
 therefore listens on loopback unless told otherwise. Only the follow-up
 card routes ask for more: [a token](#the-token-file), and a listener on
 loopback.
@@ -75,10 +73,9 @@ url = "http://127.0.0.1:3773/mcp"
 | `roots` | `[]` | Directories: each direct child that is a Git checkout whose `HEAD` holds `.atelier/config.toml` is served too, and any other child is skipped |
 | `program_repos` | none | `[[program_repos]]` tables with `path` and an optional `branch`, for the [local program reads](desk.md#local-program-reads) |
 | `fetch_seconds` | `300` | How often each repository's remote is fetched (the forge's remote, else `origin`). `0` fetches nothing |
-| `state` | `~/.cache/atelier-server` | The server's own directory: `news.json`, what it has told of, and `work-next/`, the clones it writes the human's actions in |
+| `state` | `~/.cache/atelier-server` | The server's own directory: it keeps `news.json` there, what it has told of |
 | `data` | `~/.local/share/atelier-server/data` | The directory of [the database and its backups](#data). One inside the user's cache directory (`$XDG_CACHE_HOME`, else `~/.cache`) is refused, since a clean-up would delete it |
 | `cards_token_file` | `cards-token`, beside this file | The file of [the token](#the-token-file) that opens the [card routes](#the-cards-api) |
-| `url` | none | The address the human opens it at, for the links it sends. Without it a link is a path |
 | `gh` | `gh` | The `gh` command, for pull requests on a GitHub forge |
 | `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `<IP address>:<port>` |
 | `hosts` | `["localhost", "127.0.0.1", "[::1]"]` | The names a request's `Host` header may give, without the port. Any other is refused with 403 |
@@ -86,8 +83,7 @@ url = "http://127.0.0.1:3773/mcp"
 | `library_sources`, `library_origins` | none | [Local Library reads](desk.md#local-library-reads) |
 | `private_notes_file` | none | An absolute path: the grants of [`POST /api/private-notes`](private-notes.md) |
 | `[t3]` `command`, `url` | none | How to reach T3 Code: the `t3` program that matches the running T3 Code, and its MCP server's address. Without the table every response reports its threads as unavailable |
-| `[t3]` `session_message` | see [`POST /api/sessions`](desk.md#post-apisessions) | The first message of a planning session's thread, with `{mission}` and `{repo}` filled in |
-| `[notify]` `command` | none | A program and its first arguments, run when a plan is proposed or merges with a title, a line of text and a link added ([Being told](desk.md#being-told)) |
+| `[notify]` `command` | none | A program and its first arguments, run when a plan is proposed or merges with a title and a line of text added ([Being told](desk.md#being-told)) |
 
 It needs something to serve: at least one of `repos`, `roots`,
 `program_repos`, `library_sources` and `private_notes_file`.
@@ -101,6 +97,8 @@ its line.
 | --- | --- |
 | `app` | The web app |
 | `embed_origins` | The web app's page for another page to frame |
+| `url`, above the tables | The links to the web app's pages. The `url` under `[t3]` stays |
+| `[t3]` `session_message` | The planning sessions the web app started |
 
 ## Data
 
@@ -516,14 +514,15 @@ after an update comes from the new version. `~/.local/share/atelier-server/t3
    mkdir -p ~/.config/atelier-server
    cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
    sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
-   sed -i -E '/^(app|embed_origins) *=/d' ~/.config/atelier-server/config.toml
+   sed -i -E -e '1,/^\[/{/^(app|embed_origins|url) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
    ```
 
    The first `sed` changes `[t3]` `command` and, where it is turned on,
    `[notify]` `command`. Left as they were, they would keep running the old
    installation's files. The second deletes a removed key written on one
-   line, as the installer wrote them. Every other key stays, `listen`, `hosts` and
-   `url` among them, so the server answers at the same addresses.
+   line, as the installer wrote them; the `url` under `[t3]` stays. Every other
+   key stays, `listen` and `hosts` among them, so the server answers at the
+   same addresses.
 
    Leave `state` as it is for as long as you may go back. The two servers
    never run at once, and sharing the directory means that neither forgets

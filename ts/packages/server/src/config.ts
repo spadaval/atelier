@@ -8,13 +8,10 @@ import { basename, dirname, isAbsolute, join, resolve as resolvePath, sep } from
 
 export const FETCH_SECONDS = 300
 export const DEFAULT_PORT = 3780
-export const SESSION_MESSAGE =
-  "Start a planning session for mission {mission} in this repository ({repo}). Run `atelier guide role/planner` and `atelier guide procedure/planning`, then plan {mission} with me: read the mission and its documents, then work with me on its plan."
 
 export interface T3Config {
   readonly command: string
   readonly url: string
-  readonly sessionMessage: string
 }
 
 export interface ProgramRepo {
@@ -37,7 +34,6 @@ export interface Config {
   readonly data: string
   /** The file of the token that opens the follow-up card routes. */
   readonly cardsTokenFile: string
-  readonly url: string | null
   readonly gh: string
   /** `host:port` pairs to listen on. */
   readonly listen: readonly { readonly hostname: string; readonly port: number }[]
@@ -57,14 +53,18 @@ export interface Config {
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "url", "gh", "listen", "hosts", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
-const T3_KEYS = new Set(["command", "url", "session_message"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "gh", "listen", "hosts", "read_origins", "library_sources", "library_origins", "private_notes_file", "t3", "notify"])
+const T3_KEYS = new Set(["command", "url"])
 const NOTIFY_KEYS = new Set(["command"])
 /** The keys earlier builds read, by table, each with what was removed. A file that still holds one is refused in words of its own, so its owner learns that the key does nothing now. */
 const REMOVED: Record<string, Record<string, string>> = {
   "the configuration": {
     app: "the web app was removed",
     embed_origins: "the web app was removed, and its embedded page with it",
+    url: "the links to the web app's pages were removed (the url under [t3] stays)",
+  },
+  "[t3]": {
+    session_message: "the planning sessions it opened from the web app were removed",
   },
 }
 
@@ -210,7 +210,6 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     t3 = {
       command: resolve(here, text(table.command, "t3.command", file)),
       url: text(table.url, "t3.url", file),
-      sessionMessage: table.session_message === undefined ? SESSION_MESSAGE : text(table.session_message, "t3.session_message", file),
     }
   }
   let notify: Config["notify"] = null
@@ -231,7 +230,6 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     state: resolve(here, raw.state === undefined ? "~/.cache/atelier-server" : text(raw.state, "state", file)),
     data: dataDirectory(resolve(here, raw.data === undefined ? "~/.local/share/atelier-server/data" : text(raw.data, "data", file)), file),
     cardsTokenFile: resolve(here, raw.cards_token_file === undefined ? "cards-token" : text(raw.cards_token_file, "cards_token_file", file)),
-    url: raw.url === undefined ? null : text(raw.url, "url", file),
     gh: raw.gh === undefined ? "gh" : text(raw.gh, "gh", file),
     listen: raw.listen === undefined ? [{ hostname: "127.0.0.1", port: DEFAULT_PORT }] : strings(raw.listen, "listen", file).map((s) => socket(s, file)),
     hosts: raw.hosts === undefined ? ["localhost", "127.0.0.1", "[::1]"] : strings(raw.hosts, "hosts", file),

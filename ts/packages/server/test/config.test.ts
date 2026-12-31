@@ -73,7 +73,6 @@ roots = ["~/clones"]
 program_repos = [{ path = "/r/programs", branch = "main" }]
 fetch_seconds = 60
 state = "~/.cache/atelier-desk"
-url = "http://desk.example:3780"
 gh = "/usr/bin/gh"
 listen = ["127.0.0.1:3780", "192.0.2.10:3780"]
 hosts = ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"]
@@ -88,7 +87,6 @@ command = ["~/.local/share/atelier-desk/notify-mail", "personal"]
 [t3]
 command = "~/.local/share/atelier-desk/t3"
 url = "http://127.0.0.1:3773/mcp"
-session_message = "Plan {mission} in {repo}."
 `
     const dir = mkdtempSync(join(tmpdir(), "atelier-config-"))
     try {
@@ -104,7 +102,6 @@ session_message = "Plan {mission} in {repo}."
         state: home(".cache/atelier-desk"),
         data: home(".local/share/atelier-server/data"),
         cardsTokenFile: join(dir, "cards-token"),
-        url: "http://desk.example:3780",
         gh: "/usr/bin/gh",
         listen: [
           { hostname: "127.0.0.1", port: 3780 },
@@ -116,7 +113,7 @@ session_message = "Plan {mission} in {repo}."
         libraryOrigins: ["t3code://app"],
         privateNotesFile: "/r/private.json",
         notify: { command: [home(".local/share/atelier-desk/notify-mail"), "personal"] },
-        t3: { command: home(".local/share/atelier-desk/t3"), url: "http://127.0.0.1:3773/mcp", sessionMessage: "Plan {mission} in {repo}." },
+        t3: { command: home(".local/share/atelier-desk/t3"), url: "http://127.0.0.1:3773/mcp" },
       })
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -132,6 +129,8 @@ session_message = "Plan {mission} in {repo}."
     const refused: [Record<string, unknown>, string][] = [
       [{ app: "~/app" }, "the configuration still has app, but the web app was removed: delete the line"],
       [{ embed_origins: ["t3code://app"] }, "the configuration still has embed_origins, but the web app was removed, and its embedded page with it: delete the line"],
+      [{ url: "http://desk.example:3780" }, "the configuration still has url, but the links to the web app's pages were removed (the url under [t3] stays): delete the line"],
+      [{ t3: { command: "t3", url: "http://x", session_message: "Plan it." } }, "[t3] still has session_message, but the planning sessions it opened from the web app were removed: delete the line"],
     ]
     for (const [raw, says] of refused) expect(() => parse(raw)).toThrow(new ConfigProblem(`/home/me/.config/atelier-server/config.toml: ${says}`))
     // A file that holds several learns of them all at once.

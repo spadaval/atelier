@@ -146,8 +146,6 @@ $(toml_elements ${roots[@]+"${roots[@]}"})
 # Each repository's remote is fetched this often, in seconds.
 fetch_seconds = 300
 state = "~/.cache/atelier-server"
-# The address the human opens it at, for the links it sends.
-# url = "http://127.0.0.1:3780"
 listen = [
 $(toml_elements "${listen[@]}")
 ]

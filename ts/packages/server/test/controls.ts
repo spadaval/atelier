@@ -29,7 +29,6 @@ import { failedTests } from "./failures.ts"
 const here = join(import.meta.dir, "..")
 
 // The test files a guard can name.
-const ACT = "test/act.test.ts"
 const CARDS = "test/cards.test.ts"
 const CARDS_API = "test/cards-api.test.ts"
 const CARDS_FILE = "test/cards-file.test.ts"
@@ -38,7 +37,6 @@ const DESK = "test/desk.test.ts"
 const FAILURES = "test/failures.test.ts"
 const NEWS = "test/news.test.ts"
 const RESTORE = "test/restore.test.ts"
-const STOP_FORGE = "test/stop-forge.test.ts"
 const STORE = "test/store.test.ts"
 const T3 = "test/t3.test.ts"
 
@@ -48,48 +46,6 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["the integration read routes", "src/server.ts", "&& integrationRead(url)", "", [DESK]],
   ["GET only for integration reads", "src/server.ts", 'request.method === "GET" && this.config.readOrigins.length', "this.config.readOrigins.length", [DESK]],
   ["the Host check", "src/server.ts", "if (host === null || !this.answersTo(hostName(host))) return", "if (false) return", [DESK]],
-  ["the app's header on an action", "src/server.ts", "if (!marked || !originOk)", "if (!originOk)", [DESK]],
-  ["the Origin on an action", "src/server.ts", "if (!marked || !originOk)", "if (!marked)", [DESK]],
-  ["an action sent as JSON", "src/server.ts", "return json(415,", "void json(415,", [ACT]],
-  ["an action's ID", "src/server.ts", "      checkId(a.id)\n", "", [ACT]],
-  ["an action's known fields", "src/act.ts", "for (const k of Object.keys(o)) if (!fields.includes(k)) throw", "for (const k of Object.keys(o)) if (false) throw", [ACT]],
-  ["an action's required fields", "src/act.ts", "for (const k of fields) if (typeof o[k] !== \"string\") throw", "for (const k of fields) if (false) throw", [ACT]],
-  ["a stop's reason on one line", "src/act.ts", "if (!oneLine(reason)) return refused(", "if (false) return refused(", [ACT]],
-  ["a stop of an unknown mission", "src/act.ts", "if (!m || at.session.work.item(id)) return refused(`No mission", "if (false) return refused(`No mission", [ACT]],
-  ["a stop of a stopped mission", "src/act.ts", 'if (m.dir.mission.status === "dropped") return refused(', "if (false) return refused(", [ACT]],
-  ["a stop of a done mission", "src/act.ts", 'if (m.dir.mission.status === "done") return refused(', "if (false) return refused(", [ACT]],
-  ["a stop with no forge remote", "src/act.ts", "  if (!remote)\n    return refused(\n      `This repository names no forge remote, so the Desk cannot publish a stop", "  if (false)\n    return refused(\n      `This repository names no forge remote, so the Desk cannot publish a stop", [ACT]],
-  ["an action with no forge writes", "src/act.ts", "  at.writes\n    ? null\n    : refused(", "  true\n    ? null\n    : refused(", [ACT]],
-  ["a plan's branch on the forge", "src/act.ts", "if (proposed && !(await gitOr(", "if (false && !(await gitOr(", [ACT]],
-  ["a plan merged since the fetch, on a stop", "src/act.ts", "if (unagreed(there) !== proposed)", "if (false)", [ACT]],
-  ["a stop's push leased on the tip read", "../delivery/src/writes.ts", "`--force-with-lease=refs/heads/${branch}:${from ?? \"\"}`, ", "", [STOP_FORGE]],
-  ["a stop's push only of a descendant", "../delivery/src/writes.ts", "if (from && !(yield* git.isAncestor(from, commit)))", "if (false)", [STOP_FORGE]],
-  ["finishing a stop whose pull request is open", "src/act.ts", 'if (m.dir.mission.status === "dropped" && !m.located.base && at.remote && at.writes) return finish(', "if (false) return finish(", [STOP_FORGE]],
-  ["finishing only a drop the forge holds", "src/act.ts", 'if (!there || there.located.base || there.dir.mission.status !== "dropped" || !(await trackForge(clone, remote, own)))', "if (!there)", [STOP_FORGE]],
-  ["no finish without an open pull request", "src/act.ts", "if (number === null) return refused(`Mission ${id} is stopped already", "if (false) return refused(`Mission ${id} is stopped already", [STOP_FORGE]],
-  ["a plan merged before the close", "src/act.ts", "if (number === null && (await merged()))", "if (false)", [STOP_FORGE]],
-  ["a plan merged before the push", "src/act.ts", "    if (await merged())\n", "    if (false)\n", [STOP_FORGE]],
-  ["the forge named by the configured URL", "src/act.ts", '["config", "--get", `remote.${remote}.url`]', '["remote", "get-url", "--end-of-options", remote]', [STOP_FORGE]],
-  ["the served repository's URL rewrites in the clone", "src/act.ts", '    if (nl > 0) await git(clone, ["config", "--local", "--add"', '    if (false) await git(clone, ["config", "--local", "--add"', [STOP_FORGE]],
-  ["the gh failure names the command", "src/act.ts", "The stop is published once it is closed. ${closeCommand(written.branch, close)}", "The stop is published once it is closed.", [STOP_FORGE]],
-  ["a push with no one to answer it", "../delivery/src/writes.ts", "`${commit}:refs/heads/${branch}`], undefined, unattended())", "`${commit}:refs/heads/${branch}`])", [STOP_FORGE]],
-  ["the finishing command's literal comment", "src/act.ts", "`'${text.replaceAll(\"'\", `'\\\\''`)}'`", "JSON.stringify(text)", [STOP_FORGE]],
-  ["an answer's words on one line", "src/act.ts", "if (!oneLine(words)) return refused(", "if (false) return refused(", [ACT]],
-  ["an answer to an unknown item", "src/act.ts", "if (!i) return refused(`No item", "if (false) return refused(`No item", [ACT]],
-  ["an answer only to an item that waits on the human", "src/act.ts", "if (!waitsOnHuman(i.dir.item)) return refused(", "if (false) return refused(", [ACT]],
-  ["an answer with no forge remote", "src/act.ts", "if (!remote) return refused(`This repository names no forge remote, so the Desk cannot publish an answer", "if (false) return refused(`This repository names no forge remote, so the Desk cannot publish an answer", [ACT]],
-  ["an answer under the configured caller", "src/act.ts", "{ from: at.caller, onto: target }", "{ onto: target }", [ACT]],
-  ["an answer on its backlog branch as the forge has it", "src/act.ts", "  await trackForge(clone, remote, target)\n  await at.beforeWrite?.(clone)\n  const opened = await run(openSession(clone, HUMAN))\n  if (!opened.ok) return answerFor(opened.error)\n  // Where the answer belongs", "  await at.beforeWrite?.(clone)\n  const opened = await run(openSession(clone, HUMAN))\n  if (!opened.ok) return answerFor(opened.error)\n  // Where the answer belongs", [ACT]],
-  ["a started item answered on its own branch", "src/act.ts", "return own ? { branch: config.branchPrefix + id, own } :", "return false ? { branch: config.branchPrefix + id, own } :", [ACT]],
-  ["an answer on a started item's branch the forge has", "src/act.ts", "  if (own && !(await gitOr(", "  if (false && !(await gitOr(", [ACT]],
-  ["the answer offered only where the forge has the started item's branch", "src/server.ts", "this.canPublish(dir, found.forge, answerOn)", "this.canPublish(dir, found.forge, null)", [ACT]],
-  ["an answer's branch as the forge has the item now", "src/act.ts", "  if (now !== target)\n", "  if (false)\n", [ACT]],
-  ["the answer offered only for an item that waits on the human", "src/server.ts", "can_answer: p.row.needs_human && !ended && this.canPublish(", "can_answer: this.canPublish(", [ACT]],
-  ["the answer not offered for a finished item", "src/server.ts", "can_answer: p.row.needs_human && !ended && this.canPublish(", "can_answer: p.row.needs_human && this.canPublish(", [ACT]],
-  ["core's refusal passed through", "src/act.ts", "if (error instanceof Refused) return refused(", "if (false) return refused(", [ACT]],
-  ["no stop offered without forge writes", "src/server.ts", "if (!this.options.forge.writes || !forge) return false", "if (!forge) return false", [ACT]],
-  ["no stop offered for a plan the forge lacks", "src/server.ts", "return Bun.spawnSync([\"git\", \"-C\", dir, \"rev-parse\", \"--verify\", \"--quiet\", \"--end-of-options\", `refs/remotes/${forge}/${branch}`]", "return true || Bun.spawnSync([\"git\", \"-C\", dir, \"rev-parse\", \"--verify\", \"--quiet\", \"--end-of-options\", `refs/remotes/${forge}/${branch}`]", [ACT]],
-  ["POST only on an action", "src/server.ts", 'if (request.method !== "POST") return json(405', "if (false) return json(405", [DESK]],
   ["the ID check", "src/server.ts", "  if (!ok) throw bad(", "  if (false) throw bad(", [DESK]],
   ["a document's path", "src/server.ts", "    if (!path) throw bad(", "    if (false) throw bad(", [DESK]],
   ["a document's commit", "src/server.ts", "if (at !== null && !/^[0-9a-fA-F]{40}$/.test(at)) throw bad", "if (false) throw bad", [DESK]],
@@ -105,18 +61,12 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["keeping a response while refs stay", "src/server.ts", "if (kept && kept.key === key) return structuredClone(kept.value) as T", "", [DESK]],
   ["reopening the session when refs move", "src/server.ts", "opened && opened.key === key ? opened.repo", "opened ? opened.repo", [NEWS]],
   ["an unknown configuration key", "src/config.ts", '  unknownKeys(raw, TOP, "the configuration", file)', "", [CONFIG]],
-  ["the read token for polling and projects", "src/threads.ts", "new Client(config.command, config.url, READ)", 'new Client(config.command, config.url, "orchestration:operate")', [T3]],
-  ["an operating token for a launch", "src/sessions.ts", "new Client(t3.command, t3.url, OPERATE, OPERATE_TTL)", 'new Client(t3.command, t3.url, "orchestration:read", OPERATE_TTL)', [T3]],
-  ["revoking the operating token", "src/sessions.ts", "    await client.close()\n", "", [T3]],
-  ["no operating token without the project", "src/sessions.ts", "  if (!project)\n    return refused(", "  if (false)\n    return refused(", [T3]],
+  ["the read token for polling", "src/threads.ts", "new Client(config.command, config.url, READ)", 'new Client(config.command, config.url, "orchestration:operate")', [T3]],
   ["replacing a refused token once", "src/t3.ts", 'if ("refused" in posted) posted = await this.attempt(params)', "", [T3]],
   ["revoking a refused token", "src/t3.ts", "      if (token) await this.revoke(token)\n      return { refused: `T3 Code refused", "      return { refused: `T3 Code refused", [T3]],
   ["reopening a session T3 Code forgot", "src/t3.ts", "if (session !== null && (status === 400 || status === 404))", "if (false)", [T3]],
   ["the token kept out of an issue error", "src/t3.ts", "auth session issue printed no token as JSON`", "auth session issue printed ${ran.stdout}`", [T3]],
   ["revoking the token on stop", "src/main.ts", "  await desk.close().catch(() => undefined)\n", "", [T3]],
-  ["waiting on stop for every accepted request", "src/server.ts", "    while (this.inFlight.size) await Promise.allSettled([...this.inFlight])\n", "", [T3]],
-  ["refusing a request once stopping", "src/server.ts", "    if (this.closing) return json(503,", "    if (false) return json(503,", [T3]],
-  ["tracking an action until it answers", "src/server.ts", "    this.inFlight.add(answered)\n", '    if (path !== "/api/action") this.inFlight.add(answered)\n', [ACT]],
   ["news kept by repository name with no inherited keys", "src/news.ts", "    const was = this.state.seen.get(repo)", "    const was = (Object.fromEntries(this.state.seen) as Record<string, Known>)[repo]", [NEWS]],
   ["a first look tells nothing", "src/news.ts", "const events = was ? this.compare(repo, was, missions) : []", "const events = this.compare(repo, was ?? { proposed: [], agreed: [] }, missions)", [NEWS]],
   ["news kept across a restart", "src/news.ts", "this.state = loaded(path)", "this.state = loaded(null)", [NEWS]],

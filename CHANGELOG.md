@@ -31,6 +31,17 @@ app. The executable, the unit (`atelier-server.service`) and the directories
 `state`, `~/.cache/atelier-server/`) have the new name. The port is
 unchanged.
 
+**The server no longer changes a record or starts a T3 Code thread**
+(atelier-ey7h). `POST /api/action` and `POST /api/sessions`, which only the
+web app sent, are gone: to stop a mission or
+answer a question use `atelier` or ask an agent, and start a planning thread
+in T3 Code. Three fields went with them: `can_stop` on a mission's page,
+`can_answer` on an item's page and `link` on a piece of news in the inbox.
+The keys `url` (above the tables) and `[t3]` `session_message` are gone and
+refused by name like `app`. If `[notify]` `command` is a program of your
+own, it is now run with two arguments added, a title and a line of text; the
+third, a link, is gone.
+
 The Desk's web app is gone (atelier-z5cd): the pages at `/` and `/embed`,
 which T3 Code's Atelier frontend replaces, and `GET /api/embed`. The server
 answers under `/api` alone, and any other path is 404. The configuration keys
@@ -42,7 +53,8 @@ To move a host that runs `atelier-desk.service`:
 1. Copy `~/.config/atelier-desk/config.toml` to `~/.config/atelier-server/`,
    and in the copy change `~/.local/share/atelier-desk/` to
    `~/.local/share/atelier-server/` in `[t3]` `command` and `[notify]`
-   `command`, and delete `app` and `embed_origins`.
+   `command`, and delete `app`, `embed_origins`, `url` above the tables and
+   `session_message` under `[t3]`.
 2. Run `ts/service/install.sh` from a clean checkout. It swaps the two
    units, prints the two commands that go back, and leaves the old unit,
    files and configuration in place.
@@ -119,8 +131,7 @@ weigh. Their steps moved, mostly word for word, to `procedure/planning`,
 commands name them. A lead is no longer pointed at `procedure/checkpoint`
 directly: `procedure/lead` names it. `standard/engineering` is new, on demand.
 The build embeds all of it from `ts/`, so the skill in `skills/agent-factory/`
-is only a copy for a host that has not installed this build. The Desk's default
-`session_message` names the planner's guides in place of the skill. A project
+is only a copy for a host that has not installed this build. A project
 document already at one of those addresses is now printed after the bundled
 one; `ts/README.md`, "Moving a project's steps out of a role", says how to check
 and how to move steps.
