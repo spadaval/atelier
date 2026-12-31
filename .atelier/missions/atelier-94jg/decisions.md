@@ -9,14 +9,13 @@ owner's taste would settle are marked **Put to the owner**.
 - `atelier status --json` and `atelier-server`'s API give one repository's
   work to a program on the same host. Nothing gives it to a reader on
   another machine.
-- The owner's notes vault is served by a Cloudflare Worker in a private
+- The owner's notes vault is served by a small server kept in a private
   repository of its own. Its bash has computed files under `/live/`, and
   its viewer lists the vault's program records. It accepts nothing
   published from outside. Every token it knows opens the whole vault.
 - Of the six tracked repositories on the first host, two have CI. Four
   have none and no forge configured.
-- That host goes offline for a move in early January 2027. The Worker
-  stays up.
+- That host is sometimes offline for days. The vault's server is not.
 
 ## 1. The host sends it, with the token it already holds. **Put to the owner**
 
@@ -28,9 +27,9 @@ already hold a token for the vault, and the sender uses it.
   secrets, one of them in another organisation, would open the whole vault.
 - Committing snapshots to the vault would add a commit to the notes'
   history for every change in any repository.
-- The Worker fetching them would need each repository to commit a file
-  that every merge changes, or the Worker to understand six repositories'
-  records.
+- The receiver fetching them would need each repository to commit a file
+  that every merge changes, or the receiver to understand six
+  repositories' records.
 
 The cost of this choice: snapshots stop while the host is offline, and each
 then shows the last state it was sent, with its time. And the sender holds
@@ -40,7 +39,7 @@ little, since the same user can already read the wider token's file, and
 it becomes necessary the day CI sends snapshots.
 
 The fork for the owner: reuse the agents' token now, or first create a
-token the Worker limits to the snapshot route, which also lets the two
+token the receiver limits to the snapshot route, which also lets the two
 repositories with CI publish while the host is away. The mission proceeds
 on reuse. Moving to a limited token later changes one line of a host file.
 
