@@ -270,3 +270,4 @@ Out of scope:
 - 1-ukau.5: fixed in 88a318ec963f3eec2a294179d8bbc54c469a456f
 - 1-ukau.6: fixed in 88a318ec963f3eec2a294179d8bbc54c469a456f
 - 1-ukau.7: fixed in 88a318ec963f3eec2a294179d8bbc54c469a456f
+- 1-ukau.8: fixed in 88a318ec963f3eec2a294179d8bbc54c469a456f
