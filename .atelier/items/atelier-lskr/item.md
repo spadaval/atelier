@@ -162,6 +162,9 @@ commits its branch had. Two cases a reader might not expect:
   heading is missing or ambiguous, or where the address is malformed. Every
   other failure is listed as not checked, with its reason.
 
+- **Only the `default` workflow's garden procedure names the command,** as the
+  Scope asks for one mention. The `latest` workflow has its own, which does not.
+
 `verified_at` does less than the plan supposes. Committing a stamp edits the
 document, which already starts the count again, so the date matters only
 before that commit. A fixed typo starts the count again just as well.
