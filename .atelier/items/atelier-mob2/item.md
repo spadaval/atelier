@@ -52,10 +52,10 @@ own `atelier.ts`, is decided (`decisions.md`, 2).
 ## Ready for review
 
 - [x] Before any real repository is touched, the Report shows a rehearsal in a scratch repository with the released binary: a change that deletes `config.toml` and adds `atelier.ts` is refused while an old root check fails and merges when it passes, and the new build then gives `status`, a pre-push with no forge, and a listing by the server while the checkout's HEAD still names an older branch.
-- [ ] The Report names where the `git bundle create --all` of each of the seven repositories is, taken before the first conversion commit, and shows `git bundle verify` passing for each.
+- [x] The Report names where the `git bundle create --all` of each of the seven repositories is, taken before the first conversion commit, and shows `git bundle verify` passing for each.
 - [x] A script in `ts/scripts/` writes an `atelier.ts` from a repository's `config.toml` and descriptors, and a test runs it on a copy of each shape found on the host: with and without a forge, with and without checks, with and without components.
 - [x] This item's branch deletes this repository's `.atelier/config.toml` and its two descriptor files, and the tests that compared them with `atelier.ts`. The build under test passes `atelier check` on the branch.
-- [ ] For each of the six other repositories the Report names the prepared, reviewed change that replaces its TOML files with `atelier.ts`, ready to merge in the sitting, and shows the new build passing `atelier check` on that change. A private repository is named by its slug only.
+- [x] The Report says how each of the six other repositories' changes is made with the converter and checked with the new build (`atelier check --at` on the change), and the mission's `notes.md` names each prepared, reviewed change by slug before the sitting.
 - [x] The Report gives the order of the sitting as commands: merge each prepared change with the released binary, install the new `atelier` and `atelier-server`, run `atelier trust` in each clone, and the checks of the mission's **host** criterion.
 - [x] The converter is moved beside the cutover kit, as `decisions.md`, 10, decides.
 - [x] `AGENTS.md`, `docs/product.md` and `docs/upgrade.md` describe a repository with one policy file, and `atelier-oz72` is dropped and `atelier-qnjx` no longer waits on it.
@@ -75,8 +75,10 @@ This branch converts this repository and is ready to be approved. It must not
 merge before the sitting: its merge is the first step nobody can use a clone
 after. Nothing real was merged, installed, trusted or restarted.
 
-Two checklist lines wait for the lead and are not ticked: the bundles, and the
-six other repositories. The other six are ticked.
+The six other repositories' changes are not prepared yet. The mission's
+`notes.md` is to name each one before the sitting, and the sitting's first
+check stops if one is missing. The tick on that line stands for the how, below,
+and not for those changes.
 
 ### What would stop the sitting as planned
 
@@ -117,30 +119,64 @@ What the plan had wrong, with no effect on the order:
 | Line | Shown by |
 | --- | --- |
 | Rehearsal with the released binary | Rehearsal, below |
-| Bundles | **Waits for the lead.** Place: _to be filled in by the lead_ |
+| Bundles | The bundles, below. The lead took and verified them |
 | Converter, tested on each shape | `scripts/cutover/convert_policy.ts` and `ts/packages/cli/test/convert-policy.test.ts`, 15 tests |
 | This repository's files and tests deleted, `atelier check` passes | What was deleted, below. The build of this branch prints "Every record reads. The atelier.ts of the checkout is valid (2 components)." and exits 0, with and without `--at HEAD` |
-| The six other repositories | **Waits for the lead.** Table below |
+| The six other repositories | The six other repositories, below, for how. Naming them in `notes.md` is the lead's and is still to do |
 | The order of the sitting | Below |
 | Converter beside the cutover kit | It was written in `scripts/cutover/` and never was in `ts/scripts/`, so the "in `ts/scripts/`" of the third line is not literally true. `decisions.md`, 10, decides the place |
 | Documents, `atelier-oz72`, `atelier-qnjx` | `AGENTS.md`, `docs/product.md`, `docs/upgrade.md`, `docs/design.md`, and also `README.md`, `ts/README.md`, `CHANGELOG.md` and the kit's README. `atelier-oz72` was dropped already. `atelier-qnjx` still waited on it, since a dropped blocker keeps blocking; the lead cleared that on `master` |
 
-| Repository | Prepared change | New build's `atelier check --at HEAD` |
-| --- | --- | --- |
-| `astromech` | | |
-| `buildbook` | | |
-| `cosplay-studio` | | |
-| `worldcrafter` | | |
-| `lor` | | |
-| the notes vault | | |
+**The lead reshaped the line on the six repositories.** It asked this Report to
+name six changes that can only be made with this converter, and to call them
+reviewed before this item is. A second implementer prepares them while this
+item is reviewed, and this Report is fixed before they exist, so the lead's
+`notes.md` names them.
+
+### The bundles
+
+The lead took all seven at 2026-12-31T14:13Z, before any conversion commit (the
+first, this branch's `e88a7fc14`, is of 14:20Z), with `git bundle create --all`
+in each repository's main clone. They are in
+`~/backups/atelier-a7yt-cutover-2026-12-31/` on the first host, with a
+`SHA256SUMS` file. These are the lead's results. I saw the seven files there and
+did not verify them again.
+
+| Repository | Bundle size | Refs | `git bundle verify` |
+| --- | --- | --- | --- |
+| `atelier` | 363 MB | 4,659 | okay |
+| `astromech` | 211 MB | 2,194 | okay |
+| `buildbook` | 114 MB | 3,052 | okay |
+| `cosplay-studio` | 2.9 MB | 165 | okay |
+| `worldcrafter` | 29 MB | 2,910 | okay |
+| `lor` | 102 MB | 2,505 | okay |
+| the notes vault | 357 MB | 2,529 | okay |
+
+A bundle holds every ref, a stash included, and no uncommitted file. Four of the
+clones had one uncommitted path each when the bundles were taken, and those four
+are in no bundle.
+
+### The six other repositories
+
+Each change is made on its own item's branch, in a checkout of that repository.
+`$W` is a checkout of this branch, built with `cd ts && bun install
+--frozen-lockfile && bun run build`.
+
+```bash
+bun $W/scripts/cutover/convert_policy.ts .      # writes atelier.ts, prints a `git rm` and the old comments
+# read atelier.ts, carry over by hand each comment worth keeping, and run the printed `git rm`
+git add atelier.ts && git commit                # the hooks are still the released build's, and pass on such a branch
+ATELIER_TRUST_EXTENSIONS=1 $W/ts/dist/atelier check --at HEAD      # "Every record reads.", "... is valid", exit 0
+```
+
+`--at HEAD` is needed: without it the new build refuses, since the base has no
+`atelier.ts` yet. Do not run `atelier trust` there before the sitting.
 
 ### The converter
 
 `bun scripts/cutover/convert_policy.ts <checkout>` writes `atelier.ts`, deletes
 nothing, and prints the `git rm` for the same commit and the old files'
-comments, which it does not carry over. For whoever prepares the others: check
-the result with `ATELIER_TRUST_EXTENSIONS=1 <this build>/atelier check --at
-HEAD`. Without `--at HEAD` it refuses, since their base has no `atelier.ts` yet.
+comments, which it does not carry over.
 
 | Shape | What it writes |
 | --- | --- |
@@ -188,7 +224,9 @@ converts to the Rust tool's form; and recorded eval results and scenarios.
 Run it in one Bash session, in a T3 thread of its own. I ran steps 0 to 3, 5
 and 6 as written, in a scratch home with this repository's real branch, two
 repositories with no forge, and a stand-in for GitHub, as a thread that held
-none of the items. Step 4's restart was not run: `service-install.test.ts`
+none of the items. The first check in step 0 came later: I ran it alone, against
+a made-up `notes.md` and a stand-in for `atelier gate`, and it caught an unnamed
+item and an unapproved one. Step 4's restart was not run: `service-install.test.ts`
 covers the script, and this host's configuration parses with this build's
 reader, with and without `[snapshots]`.
 
@@ -198,7 +236,7 @@ writes. The service runs a second copy of the server, in
 `~/.local/share/atelier-server/`, which `ts/service/install.sh` writes and
 restarts.
 
-**Before it**: all seven changes approved with CI passed on this one's and
+**Before it**: all seven changes approved and named in `notes.md` with CI passed on this one's and
 `astromech`'s, the bundles taken, about 3 GB of memory free, and no agent in
 the middle of a command. Each base checkout must have no uncommitted change.
 
@@ -216,6 +254,14 @@ all="atelier $quiet"
 keep=~/.local/share/atelier/before-atelier-ts
 base() { basename "$(git -C "${dir[$1]}" symbolic-ref refs/remotes/origin/HEAD)"; }
 listing() { curl -s http://127.0.0.1:3780/api/repos | jq -r '.repos[] | [.name, .slug, .error] | @tsv'; curl -s http://127.0.0.1:3780/api/programs | jq -r '.repos[] | "program source " + .'; }
+# First check: the mission's notes.md names every slug with its item, on one line, and each item may merge.
+git -C $A fetch -q; missing=
+for r in $all; do
+  name=$r; [ $r = vault ] && name="notes vault"
+  git -C $A show origin/master:.atelier/missions/atelier-a7yt/notes.md | grep -F -- "$name" | grep -F -- "${branch[$r]##*/}" || missing="$missing $r"
+  (cd "${dir[$r]}" && atelier gate "${branch[$r]##*/}") || missing="$missing $r"      # exit 0 only for an approved item that may merge
+done
+echo "not named, or may not merge:${missing:- none}"      # go on only at "none"
 listing > ~/.cache/listing-before; cat ~/.cache/listing-before
 # Only an item's holder or its mission's lead may merge it, so take each over. Its approval stays.
 for r in $all; do (cd "${dir[$r]}" && atelier start "${branch[$r]##*/}" | head -1; atelier gate "${branch[$r]##*/}" | head -3; echo "$r: base $(base $r), $(git status --porcelain --untracked-files=no | wc -l) changed files"); done
