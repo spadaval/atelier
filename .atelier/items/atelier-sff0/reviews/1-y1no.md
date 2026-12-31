@@ -33,6 +33,7 @@ Earlier in the same file, "an untrusted clone is refused..." (line 80) evaluates
 ## Finding 2: Useful: `reviewStandards` silently drops base invalidity when root checks fail validation
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c: Fixed before the merge, in 27a84bca8, as the item's Report says under After review round 1.
 
 `ts/packages/cli/src/components.ts:224` still returns `""` early on `if ("unreadable" in readablePolicy(project)) return ""`, left over from before `components = true` was removed. Because `catalogOf` now validates root checks as well as components, a base `atelier.ts` with an invalid root check (such as an empty `run`) causes `atelier review` and `atelier brief` to omit both component standards and the invalid-project notice that line 264 is meant to print. Reproduced with a fixture having `checks: [{ run: "" }]` and a valid `api` component: the brief contained neither `Component standards` nor `not valid`. Deleting line 224 lets `catalogOf` report base invalidity in one place.
 
