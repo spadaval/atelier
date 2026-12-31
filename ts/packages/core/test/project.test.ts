@@ -105,6 +105,20 @@ describe("trust decides whether any of it runs", () => {
   })
 })
 
+test("a trust that fails leaves the clone's config as it was", async () => {
+  const f = fixture({ forge: FORGE })
+  f.git("config", "--unset", "atelier.trust")
+  f.git("config", "--unset", "atelier.base")
+  f.git("checkout", "-q", "--detach")
+  f.remove("atelier.ts").commit("Drop the project")
+  f.git("update-ref", "refs/remotes/origin/master", "HEAD")
+  f.git("checkout", "-q", "master")
+  const config = readFileSync(join(f.dir, ".git/config"), "utf8")
+  const r = await Effect.runPromise(Effect.result(trust(new Git(f.dir))))
+  expect(r._tag === "Failure" && r.failure.message).toContain("has no atelier.ts")
+  expect(readFileSync(join(f.dir, ".git/config"), "utf8")).toBe(config)
+})
+
 describe("a file that does not load is a refusal naming it and the base commit, never an empty project", () => {
   const cases: [string, string, string][] = [
     ["throws", 'throw new Error("boom")\n', "boom"],

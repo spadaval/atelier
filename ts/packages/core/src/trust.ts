@@ -1,7 +1,7 @@
 // Whether a commit's `atelier.ts` may be run here. Every reader of a project
 // asks `mayRun`, and nothing else decides.
 import { Effect } from "effect"
-import { BASE_KEY, type Base, ConfigError, Untrusted, localSetting, namedBase, resolveBase } from "./base.ts"
+import { BASE_KEY, type Base, ConfigError, Untrusted, baseNamed, forgeRemote, localSetting, namedBase } from "./base.ts"
 import { PROJECT_FILE } from "./evaluation.ts"
 import { Git, GitError } from "./git.ts"
 
@@ -44,19 +44,20 @@ export const noProject = (commit: string) => new ConfigError(`${commit.slice(0, 
  */
 export function trust(git: Git): Effect.Effect<{ base: Base; recorded: boolean }, GitError | ConfigError> {
   return Effect.gen(function* () {
-    let recorded = false
-    if (!(yield* namedBase(git))) {
+    let named = yield* namedBase(git)
+    const recorded = !named
+    if (!named) {
       const on = yield* git.exec(["symbolic-ref", "-q", "--short", "HEAD"])
       if (on.code !== 0) return yield* Effect.fail(new ConfigError("nothing names this clone's base, and this checkout has no branch out: run `atelier trust` with the base branch checked out"))
       const branch = new TextDecoder().decode(on.stdout).trim()
       const tip = yield* git.ref(`refs/heads/${branch}`)
       if (!tip || (yield* git.file(tip, PROJECT_FILE)) === undefined)
         return yield* Effect.fail(new ConfigError(`nothing names this clone's base, and the branch checked out, ${branch}, holds no ${PROJECT_FILE}: run \`atelier trust\` with the base branch checked out`))
-      yield* git.text(["config", "--local", BASE_KEY, branch])
-      recorded = true
+      named = { branch, remote: yield* forgeRemote(git), namedBy: "clone config" }
     }
-    const base = yield* resolveBase(git)
+    const base = yield* baseNamed(git, named)
     if ((yield* git.file(base.tip, PROJECT_FILE)) === undefined) return yield* Effect.fail(noProject(base.tip))
+    if (recorded) yield* git.text(["config", "--local", BASE_KEY, base.branch])
     yield* git.text(["config", "--local", TRUST_KEY, "true"])
     return { base, recorded }
   })

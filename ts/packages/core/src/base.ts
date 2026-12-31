@@ -69,6 +69,13 @@ export function resolveBase(git: Git): Effect.Effect<Base, GitError | ConfigErro
         return yield* Effect.fail(new ConfigError(`this is not an Atelier repository: nothing names its base, and HEAD holds no ${PROJECT_FILE}`))
       return yield* Effect.fail(new Untrusted(`nothing outside the branches names this clone's base: run \`atelier trust\` with the base branch checked out, or \`git remote set-head <remote> --auto\` if its remote has a default branch`))
     }
+    return yield* baseNamed(git, named)
+  })
+}
+
+/** The base `named` gives, at its tip. */
+export function baseNamed(git: Git, named: Pick<Base, "branch" | "remote" | "namedBy">): Effect.Effect<Base, GitError | ConfigError> {
+  return Effect.gen(function* () {
     const { branch, remote } = named
     const local = yield* git.ref(`refs/heads/${branch}`)
     const tracking = yield* git.ref(`refs/remotes/${remote}/${branch}`)
