@@ -84,11 +84,11 @@ commit `407481547`, each with a test that failed before it.
   documents: `# _Decisions_`, `# [Decisions](other.md)`, a heading after a
   fence in a list item, and one after a `---` break that opens the document.
   The checklist's line on fragments names that reader's rules. What stays of
-  them is how two headings compare (`headingKey`). `headingsOf` and `atelier
-  open` are as they were.
-- **Front matter is told from a thematic break** by its first line that is no
-  comment, which must give a key. Otherwise a document that opens with `---`
-  and has another `---` further down lost every heading between them.
+  them is `headingKey`, which the second round below loosens for fragments.
+  `headingsOf` and `atelier open` are as they were.
+- **Front matter is told from a thematic break.** Otherwise a document that
+  opens with `---` and has another `---` further down lost every heading
+  between them. The second round below replaced the test this used.
   `atelier docs` shares this reader.
 - **`atelier docs` lists a document declared below a regular file** as
   missing. It died with `ENOTDIR`. It also did where a file had taken the
@@ -107,6 +107,34 @@ is that a file a `#heading` link leads to is parsed too: `atelier check` on
 this repository takes 1,838 ms, up from 1,667 (medians of nine alternating
 runs from source). The hook pays it only for a commit that changes a document
 with such links, or `atelier.ts`.
+
+### Fixed after the approval, a second round
+
+A second reader of `407481547` found one regression and one mismatch that was
+there before. The lead ruled that both are fixed before the merge, each with
+tests that failed before.
+
+- **Front matter is the block that parses as a YAML mapping.** `407481547`
+  judged it by an expression on its first line, which missed a first key such
+  as `"my title":` or `.title:`, an indented mapping and a flow mapping. Such a
+  block was read as Markdown, so a heading in it satisfied the check, a link
+  in it could be refused, and its `verified_at` was lost. `verified_at` now
+  comes from the same parse. A block that is not valid YAML is read as
+  Markdown, and `atelier docs` still says its `verified_at` is ignored.
+- **A `#heading` that a forge's page finds is accepted.** The lead had ruled
+  that the check keeps the matching of `atelier open`, and changed that for
+  the check alone: it refused `#a--b` for `## A & B`, a repeated heading with
+  or without its number, and `#top`, which generated tables of contents use. A
+  run of hyphens or spaces now counts as one. Two cases beyond the ruling are
+  in the same comparison: a hyphen at either end does not count, since GitHub
+  gives `## 🚀 Launch` the fragment `#-launch`, and neither does a combining
+  mark, such as the emoji selector in `## ⚠️ Limits`. `#setup-0` stays refused,
+  as no forge writes it. An HTML anchor stays refused.
+
+One older test changed with the first point: its front matter was not valid
+YAML, so it is now quoted. The typecheck passes, and so do the whole files
+`documents`, `docs`, `public-files`, `hooks`, `components` (CLI) and
+`scoped-checks`. `atelier check` from source passes on this repository.
 
 ### The first run on this repository
 
@@ -140,7 +168,8 @@ document, its existing `## Decisions` satisfies the kind.
   `#heading` has, so letter case and punctuation do not count. The documents
   here that have the heading write `## Decisions`. A mission's file has it as
   its title. Fragments and required headings share the CommonMark tree's
-  headings and `headingKey` in `project-links.ts`.
+  headings and `headingKey` in `project-links.ts`. A fragment is compared more
+  loosely since the second round above.
 - **"Missing" moved out of the declaration.** A document that is not a file
   used to make `atelier.ts` invalid, which no reason passed and which stopped
   `merge` and `affected`. It is now a document problem: a reason passes it in
@@ -195,7 +224,7 @@ two false alarms, for links in code of `ts/README.md`, which this check does not
 
 ### Checked
 
-18 tests in `ts/packages/cli/test/documents.test.ts`, one for `merge` in
+At the approval: 18 tests in `ts/packages/cli/test/documents.test.ts`, one for `merge` in
 `scoped-checks.test.ts`, and one for the review brief. Two guard controls are
 added, for the hook's rule and `merge`'s. I removed each guard by hand and its
 test failed. The typecheck passes, and so do these whole files: `docs`,
@@ -231,9 +260,8 @@ documents that repository declares.
   controls, which I left to CI.
 - `merge` through a forge with a document problem. The rule is judged after
   the wait for CI, as the other rules on the merged tree are.
-- A renderer's own reading of a link. `#top`, an anchor written in HTML and
-  a repeated heading by its number work on a forge's page and are refused by
-  the ruled heading rules, with a test. None occurs in this repository.
+- A renderer's own reading of a link. An anchor written in HTML works on a
+  forge's page and is refused, with a test. None occurs in this repository.
 - For the fixes after the approval: `merge` with a document path that leads
   to the root. It validates by the same `catalogIn` as `check --at`, which is
   tested.
