@@ -188,3 +188,7 @@ in a trial; it is not used.
   whose graders replay the pre-commit hook in a clone of their own.
 - `docs/design.md` still describes `config.toml` throughout, with a note at
   that section. Atelier-mob2's checklist does not name that page and should.
+
+### Responses
+
+- 1-liqj.1: fixed in 5b9deb561b41778a8266d56f449c748a94048627
