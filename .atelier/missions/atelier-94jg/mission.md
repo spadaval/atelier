@@ -2,7 +2,7 @@
 schema: atelier.mission
 schema_version: 3
 id: atelier-94jg
-title: Publish each repository's state where the Holocron viewer and agents can read it
+title: Publish each repository's state as a snapshot that a reader on another machine can show
 status: open
 labels: []
 lead: null
