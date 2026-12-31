@@ -146,3 +146,4 @@ finished missions.
 - 1-89i5.2: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
 - 1-89i5.3: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
 - 1-89i5.4: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
+- 1-89i5.5: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
