@@ -437,3 +437,7 @@ $ curl -s 127.0.0.1:38123/api/repos | jq ...       # new server
   the pull request. No test runs `policy_sitting.sh`, which is used once. Here I
   ran the test files I touched and those that read what I changed, each whole,
   the type check and `scripts/ci-jobs.test.sh`, and all passed.
+
+### Responses
+
+- 1-w37o.1: fixed in 5c7c0fd534803a7725007092baae849320fa59bc
