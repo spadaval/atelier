@@ -363,6 +363,45 @@ that stamps `verified_at` edits the document, which already resets the
 count, so the stamp does little as designed; and a document nearly every
 item edits, such as `ts/README.md`, almost always shows zero.
 
+## What atelier-4xxn built
+
+Merged at `21990e978`. `atelier check`, the pre-commit hook and `merge`
+refuse a declared document that is missing, lacks a required heading, or
+holds a link that leads nowhere, under one rule that `ATELIER_SKIP` passes
+in the hook and `merge`. `docs/product.md`, "Checked documents", is the
+contract.
+
+- **Where it is decided:** `documentProblems` in
+  `ts/packages/delivery/src/documents.ts`, called by `checkProject` in
+  `ts/packages/cli/src/components.ts` (`check`, `--staged`, `--at`, the
+  hook) and by `merge`. Nothing else calls it, which is why a broken
+  document stops no other command. `REQUIRED_HEADINGS` there holds each
+  kind's list, and `design("X.md", { headings: [...] })` gives a
+  declaration its own.
+- **One reader:** headings, links and front matter all come from
+  `readDocumentText` in `ts/packages/core/src/document.ts`. Front matter is
+  a leading `---` block that parses as a YAML mapping. `headingsOf` in
+  `project-links.ts`, which `atelier open` uses, is not used by the check.
+- **The tree being judged** gives the files a link may lead to: the index,
+  a revision, the merged tree, or the checkout's tracked files. A link into
+  a submodule or past a symbolic link passes, since the tree cannot settle
+  it.
+- **The hook's scope:** the declared documents a commit changes, or all
+  when `atelier.ts` or a file it imports changes. With a reason set it
+  reads none.
+- **`links`** is a new optional list of names in `defineProject`, the keys
+  an `atelier://` link in a declared document may name. The installed
+  build must know a field before any repository's `atelier.ts` uses it:
+  `links` and a declaration's own `headings` are refused by a build older
+  than this merge, and a refused field stops every command in the clone.
+- **Cost:** a repository that declares no document loads no parser. Here,
+  `atelier check` takes about 170 ms more (1,667 ms to 1,838 ms from
+  source), spent parsing the files that links reach by `#heading`; the
+  hook on a commit that touches no declared document takes what it took.
+- **Not deleted:** the readiness procedure's `links()` loop stays, since it
+  reads `AGENTS.md`, backticked paths and the files those link to, which
+  this check does not.
+
 ## Hotspots
 
 - `ts/packages/delivery/src/components.ts` (595 lines): atelier-sff0
