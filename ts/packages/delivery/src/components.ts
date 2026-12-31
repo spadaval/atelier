@@ -113,6 +113,12 @@ export class Catalog {
     return this.components.find((c) => c.name === name)
   }
 
+  /** How `path` touches the component `name`: in its directory, or only by its `watch`. Undefined where it does not. */
+  reach(name: string, path: string): "directory" | "watch" | undefined {
+    const e = this.entries.find((x) => x.component.name === name)
+    return e && reach(e, path)
+  }
+
   /** The names whose declaration `other` does not hold as this does, whichever of the two lacks it. */
   differing(other: Catalog): ReadonlySet<string> {
     const names = new Set([...this.components, ...other.components].map((c) => c.name))
@@ -140,10 +146,13 @@ export class Catalog {
   }
 }
 
-function inEntry(e: Entry, path: string): boolean {
-  const inside = path.startsWith(e.component.dir + "/")
-  return (inside || e.watch.includes(path)) && !e.watch.excludes(path)
+/** How `path` touches the component: as a file of its directory, or as one it only watches. */
+function reach(e: Entry, path: string): "directory" | "watch" | undefined {
+  if (e.watch.excludes(path)) return undefined
+  return path.startsWith(e.component.dir + "/") ? "directory" : e.watch.includes(path) ? "watch" : undefined
 }
+
+const inEntry = (e: Entry, path: string): boolean => reach(e, path) !== undefined
 
 /** Two directories compared segment by segment, so `a` and what is in it come before `a-b`. */
 function pathOrder(a: string, b: string): number {

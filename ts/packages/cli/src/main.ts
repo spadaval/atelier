@@ -63,6 +63,7 @@ import { AFFECTED_HELP, type ProjectCheck, affected, affectedText, checkProject,
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, guideAlone, pointerLines, runTrust, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
+import { DOCS_HELP, DocsUsage, runDocs } from "./docs.ts"
 import { isHook, runHook } from "./hooks.ts"
 import { EVAL_COMMANDS, EVAL_DETAIL_HELP, EVAL_HELP, EvalUsageError, runEval } from "./eval.ts"
 import { OPEN_HELP, openProjectLink } from "./open.ts"
@@ -88,6 +89,7 @@ ${AFFECTED_HELP}
                                  and what holds it
   log [<ID>] [--all]             each commit that changed records, newest first (--all: oldest first), with each override
 ${PATTERNS_HELP}
+${DOCS_HELP}
   snapshot                       the repository's state as one small JSON document for a reader on another machine:
                                  what waits on a human, the missions, what is in review and what can start next
   snapshot --send                send it, in place of printing it, to the receiver that
@@ -171,7 +173,7 @@ item's branch and opens its pull request; merge pushes the branch it merges.`
 export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
-const READS = ["status", "show", "open", "list", "check", "gate", "log", "patterns", "affected", "snapshot"]
+const READS = ["status", "show", "open", "list", "check", "gate", "log", "patterns", "affected", "docs", "snapshot"]
 const DELIVERY = ["merge", "publish", "setup", "prune"]
 /** Every command `atelier` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, "trust", ...DELIVERY, ...EVAL_COMMANDS, "card"]
@@ -268,6 +270,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             file: { type: "string", short: "f" },
             actor: { type: "string" },
             sources: { type: "string" },
+            links: { type: "boolean", default: false },
             send: { type: "boolean", default: false },
           },
         }),
@@ -295,7 +298,9 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       if (args.length !== 1 || tokens.some((t) => t.kind === "option" && !["sources", "json"].includes(t.name))) return yield* Effect.fail(new UsageError(OPEN_HELP))
       return yield* Effect.promise(() => openProjectLink(args[0]!, values.sources, values.json))
     }
-    if (values.sources !== undefined) return yield* Effect.fail(new UsageError("`--sources` applies only to `atelier open`"))
+    if (command === "docs") return yield* runDocs(args, values, env, print).pipe(Effect.mapError((e) => (e instanceof DocsUsage ? new UsageError(e.message) : e)))
+    if (values.sources !== undefined) return yield* Effect.fail(new UsageError("`--sources` applies only to `atelier open` and `atelier docs --links`"))
+    if (values.links) return yield* Effect.fail(new UsageError("`--links` applies only to `atelier docs`"))
     if (values.send && command !== "snapshot") return yield* Effect.fail(new UsageError("`--send` applies only to `atelier snapshot`"))
     if (command === "eval") {
       return yield* runEval(args, values, env, print).pipe(

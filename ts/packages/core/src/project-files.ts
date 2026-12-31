@@ -90,12 +90,19 @@ export function indexFiles(git: Git): Effect.Effect<SourceFiles | undefined, Git
 // `git --literal-pathspecs commit` passes to its hooks, `:/` would name a file and list nothing.
 const PATHSPECS = { GIT_LITERAL_PATHSPECS: "0", GIT_GLOB_PATHSPECS: "0", GIT_NOGLOB_PATHSPECS: "0", GIT_ICASE_PATHSPECS: "0" }
 
-/** The checkout `git` runs in, as it stands: its tracked files that are still there, and its untracked ones Git does not ignore. */
-export function checkoutFiles(git: Git): Effect.Effect<SourceFiles, GitError> {
+/** The root of the checkout `git` runs in, and the paths Git knows there: tracked, whether or not the file is still there, and untracked but not ignored. */
+export function checkoutPaths(git: Git): Effect.Effect<{ readonly root: string; readonly paths: ReadonlySet<string> }, GitError> {
   return Effect.gen(function* () {
     const root = (yield* git.text(["rev-parse", "--show-toplevel"])).trimEnd()
     const listing = yield* git.run(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--full-name", "--", ":/"], undefined, PATHSPECS)
-    const listed = new Set(pathNames(listing).filter((n) => n.utf8).map((n) => n.path))
+    return { root, paths: new Set(pathNames(listing).filter((n) => n.utf8).map((n) => n.path)) }
+  })
+}
+
+/** The checkout `git` runs in, as it stands: its tracked files that are still there, and its untracked ones Git does not ignore. */
+export function checkoutFiles(git: Git): Effect.Effect<SourceFiles, GitError> {
+  return Effect.gen(function* () {
+    const { root, paths: listed } = yield* checkoutPaths(git)
     const stat = (path: string): Stats | undefined => lstatSync(join(root, path), { throwIfNoEntry: false })
     return {
       where: "in the checkout",

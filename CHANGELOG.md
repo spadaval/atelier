@@ -86,6 +86,13 @@ person, where each mission stands and what is next. It holds no record text
 but titles, and paths on a host, tailnet names and thread addresses are taken
 out of those. [ts/README.md](ts/README.md#the-snapshot) has the schema.
 
+**`atelier docs` says which declared document to read first** (atelier-lskr):
+for each one a component names in `atelier.ts`, what has changed in the
+component since the document did, the paths it names that are gone and, with
+`--links --sources <file>`, the `atelier://` links that lead nowhere. It is a
+report, and nothing fails on it
+([docs/product.md](docs/product.md#documents-that-may-have-drifted)).
+
 **`atelier snapshot --send` sends that document to a receiver of yours, and
 `atelier-server` can run it whenever a repository changes** (atelier-u50w).
 Nothing is sent until a host names the receiver in
