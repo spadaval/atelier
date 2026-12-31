@@ -18,7 +18,7 @@ created_at: 2026-12-31T07:46:58.204Z
 
 ## Goal
 
-`atelier check`, and so the pre-commit hook and `merge`, fails when a
+`atelier check`, the pre-commit hook and `merge` each refuse when a
 document a component declares is missing, lacks a heading its kind
 requires, or holds a relative link that does not resolve in the tree; and
 when an `atelier://` link in a declared document is malformed or names a
@@ -42,7 +42,8 @@ none never meets it.
 - [ ] A link inside a code fence or a code span is not checked, `#heading` fragments use the heading rules of `ts/packages/core/src/project-links.ts`, and the Report gives the false alarms found when the check first ran on this repository and what was done about each.
 - [ ] A declaration may give its own required headings in place of its kind's, and a test shows it.
 - [ ] The `links()` shell loop in the readiness procedure is deleted if `atelier check` now covers what it checked, changed under the authoring rules of `docs/product/agent-factory.md`; if it does not, the Report says what it still catches.
-- [ ] `ATELIER_SKIP` passes the rule with a reason, as it does for every other rule of `check`.
+- [ ] The three surfaces behave as `decisions.md`, 11, says: `atelier check` reports every failure and reads no skip; the pre-commit hook and `merge` refuse under one named rule that `ATELIER_SKIP` passes with a reason; a declaration that does not parse is still "invalid input". Tests cover each.
+- [ ] The **no-records-needed** test passes: `atelier check`, `atelier affected` and `atelier docs` each succeed in a repository whose only Atelier file is `atelier.ts`.
 - [ ] `docs/product.md` says what each kind requires and why.
 
 ## Scope

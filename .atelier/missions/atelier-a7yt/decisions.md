@@ -35,6 +35,9 @@ has not run `atelier trust` can do nothing that needs the project.
   candidate to find those would run code from refs that have no say. So a
   remote's default branch or the clone's own setting names the base, and
   the module's own `base` and `forge` are checked against that afterwards.
+  `architecture.md`, Contracts, gives the rule in full: which remote, what
+  `atelier.trust` now means, what `guide` does untrusted, and which
+  readers stop at the Git step.
 - **Cost.** `atelier status` takes a median 1,227 ms here today, and the
   loader adds about 50 to 70 ms. The mission's **cost** criterion stops the
   work if the first item measures more than 150 ms. A command loads once
@@ -50,18 +53,36 @@ anything, and it is the repair if running proves unsafe. It costs a parser
 and a restricted dialect, against the owner's "TypeScript, warts and all".
 Declined: **a data file for what guards read**, which is today's split.
 
-## 2. A branch's own `atelier.ts` is read for data, never obeyed
+## 2. A branch's policy files run when they differ from the base's. **Put to the owner**
 
 `merge`, `forecast`, `check` and `review` must see the components a branch,
 a merged tree or the index declares, to tell an addition from a move from a
-deletion. They evaluate that file in a child process with a time limit and
-take its data. No function from it runs, and nothing it says applies to its
-own merge or review. A file that throws or hangs refuses that branch's
-command only.
+deletion. Where the branch's `atelier.ts` and its imports are the base's
+byte for byte, the base's project answers and nothing of the branch runs,
+which is nearly every branch. Where they differ, that file is evaluated in
+a child process with a time limit and its data taken. No function from it
+runs, and nothing it says applies to its own merge or review.
 
-This runs a branch's code outside a merge check. The planner accepts that
-because merge checks and a reviewer's test run already do, and because the
-rule that matters, that a branch cannot loosen what judges it, still holds.
+The first draft of this plan said such a file was "read for data, never
+obeyed" and could affect only its own branch's command. A reviewer showed
+that is false: importing a module runs its top-level statements with the
+caller's privileges, and a child that writes a file and then hangs leaves
+the write behind when it is killed. So the plan now says what is true.
+Trusting a clone trusts the policy files of its branches. That is wider
+than today, when only the accepted base's code runs. The time limit turns
+a hang into a refusal and confines nothing.
+
+The planner accepts the wider trust for this owner's repositories: the
+agents that write branches there already run builds and tests as him, and
+a reviewer who runs a branch's tests has already run its code. The rule
+that matters, that a branch cannot loosen what judges it, still holds.
+
+The fork for the owner is this trade. The other branch is the contributor's
+option under "Declined" above: policy written as plain literals that the
+tool parses and never runs, which confines everything and costs a parser
+and the freedom of "TypeScript, warts and all". The mission proceeds on
+running, since atelier-uckh does not depend on the answer and atelier-sff0
+is the first item that reads a branch's file.
 
 `atelier.ts` and every file it imports are code wherever they sit, and a
 change to any of them runs every check, as a change to `config.toml` does
@@ -193,13 +214,21 @@ added to without undoing anything.
 `atelier check` verifies relative links and `#heading` fragments in
 declared documents, with the heading rules `resolveProjectLink` already
 has, and the grammar and declared key of each `atelier://` link.
-`atelier docs --links` resolves `atelier://` targets from a checkout the
-reader has granted, then from the forge where the key declares one, and
-says "not checked" where it has neither. A hook never needs the network.
+`atelier docs --links --sources <file>` resolves `atelier://` targets
+through that same function, from checkouts the reader has granted, and
+says "not checked" for a key the reader has not bound. A repository
+declares its keys as a plain list of names.
 
-A key may name a forge repository only when that repository is public. A
-private repository's name stays in the reader's own bindings file, as
-`atelier-7am6` and the public-files test require of this repository.
+Nothing resolves a link from the forge. The direction asked for "remote
+/GitHub resolution", and a reviewer of this plan asked to cut it: it needs
+a second way to read files and headings, a second shape for a key, and a
+rule to keep private repositories' names out of a public `atelier.ts`, all
+for one user whose linked repositories are cloned on the same host. The
+planner agrees and departs from the direction's wording here. A reader
+with no clones, such as a viewer on another machine, turns an address into
+a forge page from the `forge_url` a snapshot carries (`atelier-94jg`),
+which needs none of this. **Put to the owner**, since it is his sentence
+being cut; adding it later undoes nothing.
 
 ## 9. The second repository. **Put to the owner**
 
@@ -228,6 +257,18 @@ with no `config.toml`. Either way that host needs the converter when it is
 moved, so atelier-mob2 moves the converter beside the cutover kit in
 `scripts/cutover/` instead of deleting it, until `atelier-7w9s` closes.
 
+## 11. What `ATELIER_SKIP` passes in the document check
+
+Three surfaces read declared documents, and today they differ: `atelier
+check` reads no `ATELIER_SKIP` and reports everything; the pre-commit hook
+does not let a skip pass a descriptor problem; and `merge` refuses a bad
+descriptor as "invalid input", which no skip passes. For documents:
+`atelier check` reports every failure and skips none; the pre-commit hook
+and `merge` refuse under one named rule that `ATELIER_SKIP` passes with a
+reason, as it passes the other rules, so a broken link never leaves a
+repository unable to merge the change that fixes something else. A
+declaration that does not parse stays "invalid input".
+
 ## What each check catches
 
 | Added | Catches, that slips through today | Evidence |
@@ -249,8 +290,10 @@ moved, so atelier-mob2 moves the converter beside the cutover kit in
   `merge` and `status`.
 - Every `.atelier/config.toml`, `atelier-component.toml` and
   `.atelier/workflow.toml` in the seven repositories.
-- The `links()` shell loop of the readiness procedure, once `atelier check`
-  covers what it checked.
+- Conditional: the `links()` shell loop of the readiness procedure. It
+  checks `AGENTS.md` and what that links to, which `atelier check` reads
+  only where a repository declares them. atelier-4xxn deletes it if the
+  check then covers it, and says what it still catches if not.
 - The tests that compare the two forms, at the cutover.
 - `scripts/ci-jobs.sh` becomes deletable (`atelier-qnjx`); this mission
   does not delete it.

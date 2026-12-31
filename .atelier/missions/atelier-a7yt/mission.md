@@ -72,9 +72,9 @@ is a question of taste that a spike settles first (`atelier-2vny`).
   the commits that touched its component since the document last changed or
   was last stamped as verified; repository paths written in a document that
   do not exist; `atelier://` links whose target is gone, read from a
-  checkout the reader granted or from the forge; and merged items that
-  touched a `userFacing` component and say nothing of a cold-start
-  usability run. The gardener's procedure names it.
+  checkout the reader granted; and merged items that touched a `userFacing`
+  component and say nothing of a cold-start usability run. The gardener's
+  procedure names it.
 - A change that touches a `userFacing` component says so to its implementer
   and its reviewer, with what the repository says to run. It adds no gate,
   and a Report may say a usability run does not apply.
@@ -83,8 +83,9 @@ is a question of taste that a spike settles first (`atelier-2vny`).
   with them. The owner's notes vault runs on the same file. A repository
   whose only Atelier file is `atelier.ts`, with no items and no missions,
   can use the component, document and link checks.
-- The delivery records are untouched: every item, mission and review reads
-  as it did, byte for byte.
+- The conversion rewrites no delivery record and changes no record's form.
+  The only records it adds or changes are those of the items that carry it
+  out, with their reviews.
 
 ## Success criteria
 
@@ -106,16 +107,25 @@ Each line names its check. `architecture.md` holds the contracts.
   Git alone. A test gives HEAD and a remote that loses the choice modules
   that throw when imported, runs `trust`, `status` and `check`, and finds
   that only the chosen base's module ran. `atelier trust --revoke` works
-  when the module is broken. A branch's own `atelier.ts` is read for its
-  data only, in a child process with a time limit, and one that throws or
-  hangs refuses that branch's command and nothing else.
+  when the module is broken.
+- **branches-run-when-they-differ:** a branch whose `atelier.ts` and
+  imported files are the base's, byte for byte, is never run: a test shows
+  `status`, `affected`, `review` and the hook on such a branch load only
+  the base's module. A branch that changes one of those files has it run,
+  with the caller's privileges, to read what it declares; one that throws
+  or outlives the time limit gives a refusal that names the branch. No
+  criterion claims such a file is confined, and `docs/product.md` says
+  that trusting a clone trusts its branches' policy files.
 - **untrusted:** in a clone that has not run `atelier trust`, every command
   that needs the policy refuses with one line that names `atelier trust`,
-  runs no file of the repository, and exits non-zero; `atelier trust`
-  itself, `--help` and `guide` still work. A test covers each.
-- **cost:** the first item's Report gives `atelier status` and the
-  pre-commit hook's time in this repository before and after, measured the
-  same way ten times each. The mission continues on this design only if
+  runs no file of the repository, and exits non-zero. `atelier trust`
+  itself and `--help` still work, and `guide` prints the bundled guidance
+  with a line saying the project's own was not read. A test covers each,
+  the installed hook's `atelier check --hook pre-commit` included.
+- **cost:** the first item's Report gives the time of `atelier status` and
+  of `atelier check --hook pre-commit`, the command the installed hook
+  runs, in this repository before and after, measured the same way ten
+  times each. The mission continues on this design only if
   the median grows by less than 150 ms; otherwise the lead stops and
   rules, as `architecture.md`, "If the cost is too high", sets out.
 - **server:** `atelier-server` serves a repository whose policy is
@@ -123,12 +133,15 @@ Each line names its check. `architecture.md` holds the contracts.
   (the request test of atelier-w6hj still passes), and a repository whose
   `atelier.ts` hangs or throws costs that repository's answers alone.
 - **records-untouched:** before the cutover the lead makes a `git bundle
-  create --all` of each tracked repository on the host and names where they
-  are in the Report. After it, in each repository, `git diff --stat` from
-  the commit before the first conversion commit to the tip shows no change
-  under `.atelier/items/` or `.atelier/missions/` made by the conversion,
-  and `atelier check` passes.
-- **host:** on the first host, with the command that showed each: the
+  create --all` of each tracked repository on the host and says where they
+  are. After it, in each repository, `git diff --stat` across the
+  conversion's merge shows changes under `.atelier/items/` and
+  `.atelier/missions/` only in the records of the item that carried the
+  conversion and its reviews, each named; no other record differs; and
+  `atelier check` passes.
+- **host:** checked by the lead after the cutover and written in this
+  mission's Result, since an item's Report is fixed before it merges. On
+  the first host, with the command that showed each: the
   installed `atelier` and `atelier-server` are built from the cutover
   commit or later; each of the six tracked repositories and the notes vault
   has an `atelier.ts` on its base and no `config.toml`, descriptor or
@@ -148,14 +161,17 @@ Each line names its check. `architecture.md` holds the contracts.
   finds it listed, and another where a `verified_at` stamp clears it. The
   item's Report holds the first real report for this repository.
 - **adopted:** this repository's `atelier.ts` declares its components with
-  a design document each and a threat model for `atelier-server`, and
-  `atelier check` passes on the base. The application repository's lead
-  reports the same there, with the commit.
-- **no-records-needed:** a test runs `atelier check`, `atelier affected`
-  and `atelier docs` in a repository whose only Atelier file is
-  `atelier.ts`, and each succeeds.
+  a design document each and a threat model for `atelier-server`,
+  `atelier check` passes on the base, and the review brief of a change to
+  the server here names that threat model. The application repository's
+  lead reports the commit at which its declared documents pass
+  `atelier check` there.
+- **no-records-needed:** a test in atelier-4xxn runs `atelier check`,
+  `atelier affected` and `atelier docs` in a repository whose only Atelier
+  file is `atelier.ts`, and each succeeds.
 - **deleted:** the list in `decisions.md`, "What is deleted", is gone from
-  the tree, and each item's Report names what it deleted.
+  the tree, except the one entry that list marks as conditional, and each
+  item's Report names what it deleted.
 
 What will still not be true or proven when this closes:
 
@@ -165,6 +181,10 @@ What will still not be true or proven when this closes:
 - No snapshot is published (`atelier-94jg`).
 - Whether the document checks reduce review rounds is not measured here.
   `atelier patterns` can show it after some weeks of merges.
+- `atelier://` links are checked against checkouts on the reader's host
+  only. Nothing resolves one from the forge (`decisions.md`, 8).
+- A repository with no items shows its threat model to nobody through
+  `atelier`: the review brief is the only place the tool prints one.
 - A host other than the first, such as the owner's work host
   (`atelier-7w9s`), is not converted. `decisions.md`, 10, says
   what that host needs.

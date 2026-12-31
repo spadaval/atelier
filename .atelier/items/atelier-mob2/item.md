@@ -34,19 +34,22 @@ installed. Each clone is unusable between its merge and the install, and
 that is fine. How a repository reviews its change is its own lead's
 business, under its own rules.
 
-What this owes the Outcome: the **records-untouched** and **host**
-criteria, and a converter that is deleted once it has run.
+What this owes the Outcome: the **records-untouched** criterion, a
+converter, and everything the cutover needs ready before the sitting.
+This item's own merge is this repository's conversion, so its Report is
+written before the cutover happens. What can only be seen afterwards, the
+**host** criterion, is the lead's to check and write in the mission's
+Result.
 
 ## Ready for review
 
 - [ ] Before any real repository is touched, the Report shows a rehearsal in a scratch repository with the released binary: a change that deletes `config.toml` and adds `atelier.ts` is refused while an old root check fails and merges when it passes, and the new build then gives `status`, a pre-push with no forge, and a listing by the server while the checkout's HEAD still names an older branch.
 - [ ] The Report names where the `git bundle create --all` of each of the seven repositories is, taken before the first conversion commit, and shows `git bundle verify` passing for each.
 - [ ] A script in `ts/scripts/` writes an `atelier.ts` from a repository's `config.toml` and descriptors, and a test runs it on a copy of each shape found on the host: with and without a forge, with and without checks, with and without components.
-- [ ] For each of the seven repositories the Report gives the one commit that replaced its TOML files with `atelier.ts`, and `atelier status` and `atelier check` succeeding on the new build.
-- [ ] The host's installed `atelier` and `atelier-server` are built from this item's commit or later, and `atelier-server.service` is active.
-- [ ] One item merges in this repository with its merge checks chosen from `atelier.ts`, and `atelier eval` answers in the notes vault. The Report quotes both.
-- [ ] `git diff --stat` across each repository's conversion shows nothing under `.atelier/items/` or `.atelier/missions/`.
-- [ ] The tests that compared `atelier.ts` with the TOML files are deleted, and the converter is deleted or moved beside the cutover kit, as `decisions.md`, 10, decides.
+- [ ] This item's branch deletes this repository's `.atelier/config.toml` and its two descriptor files, and the tests that compared them with `atelier.ts`. The build under test passes `atelier check` on the branch.
+- [ ] For each of the six other repositories the Report names the prepared, reviewed change that replaces its TOML files with `atelier.ts`, ready to merge in the sitting, and shows the new build passing `atelier check` on that change. A private repository is named by its slug only.
+- [ ] The Report gives the order of the sitting as commands: merge each prepared change with the released binary, install the new `atelier` and `atelier-server`, run `atelier trust` in each clone, and the checks of the mission's **host** criterion.
+- [ ] The converter is moved beside the cutover kit, as `decisions.md`, 10, decides.
 - [ ] `AGENTS.md`, `docs/product.md` and `docs/upgrade.md` describe a repository with one policy file, and `atelier-oz72` is dropped and `atelier-qnjx` no longer waits on it.
 
 ## Scope

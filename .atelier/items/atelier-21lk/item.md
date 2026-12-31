@@ -39,7 +39,8 @@ account of what the contracts cost to write.
 
 - [ ] `atelier check` passes on this repository's base with every component's documents declared, and `atelier docs` shows no declared document behind its component at the commit this lands.
 - [ ] Each document here was written or corrected from the code, and the Report says how long the contracts took and which required heading, if any, had nothing true to say.
-- [ ] The application repository's lead reports the commit at which its `atelier.ts` declares its components and `atelier check` passes there, and that a reviewer of a later change there was shown the threat model.
+- [ ] The review brief of a change to `atelier-server` in this repository names its threat model, and the Report quotes the line.
+- [ ] The application repository's lead reports the commit at which its `atelier.ts` declares its components and `atelier check` passes there. That repository has no items, so `atelier` shows its threat model to no reviewer; its own review instructions point at the file, as they do today.
 
 ## Scope
 

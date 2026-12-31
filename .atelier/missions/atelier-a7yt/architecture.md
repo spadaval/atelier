@@ -49,7 +49,7 @@ export default defineProject({
   base: "main",
   forge: { provider: "github", remote: "origin", ciWorkflow: "ci.yml" },
   checks: [{ name: "types", run: "bun run typecheck" }],
-  links: { api: "owner/shop-api" },
+  links: ["api"],
   guidance: { workflow: "default", replace: [] },
   components: [
     component({
@@ -73,20 +73,44 @@ export default defineProject({
   calls it. It returns the validated data, and the functions only to the
   callers that run them (`eval`, the handlers). A command loads once for
   each commit it reads.
-- **The commit is chosen before anything runs.** `resolveBase` today reads
-  config from the local base, from remote copies and sometimes from HEAD to
-  name the base and the forge, and `trusted` needs the slug. None of that
-  may import a candidate. The base is named by Git alone: a remote's
-  default branch, or the clone's own setting, as `unanchored` already
-  requires. What the chosen module says of its base and forge is checked
-  against that after it loads, and a disagreement is a refusal.
-- **A branch's own file is read for data, never obeyed.** `merge`,
-  `forecast`, `check` and `review` need the components a branch, a merged
-  tree or the index declares, to see an addition, a move or a rename. They
-  get them by evaluating that file in a child process with a time limit and
-  taking its data. No function from it is called, and no policy from it
-  applies to its own merge or review. This runs a branch's code, as its
-  merge checks and its reviewer's test runs already do.
+- **The commit is chosen before anything runs, by Git alone.** `resolveBase`
+  today reads config from the local base, from remote copies and sometimes
+  from HEAD to name the base and the forge, and `trusted` compares
+  `atelier.trust` with the config's slug. None of that may import a
+  candidate, so resolving the base's ref is split from loading the project:
+  - The forge remote is `origin`, or the one the clone's local Git setting
+    `atelier.forge` names. Its default branch
+    (`refs/remotes/<remote>/HEAD`) names the base. A clone with no such
+    ref uses its local setting `atelier.base`, which `atelier trust`
+    records from the branch it is run on, saying so.
+  - `atelier.trust` means "this clone trusts its base's `atelier.ts`" and
+    nothing more. It no longer holds the slug, which cannot be known
+    before the file runs; any value an older `atelier trust` wrote counts.
+  - After the module loads, the base and forge it declares are checked
+    against what Git named, and a disagreement is a refusal that names
+    both. A module that declares no forge agrees with any remote.
+  - Readers that must never run repository code use the first step alone:
+    `programs` in `server/src/programs.ts`, `findProject` in
+    `core/src/presence.ts`, and `atelier trust --revoke`.
+  - `guide` in an untrusted clone prints the bundled guidance and says the
+    project's own was not read.
+- **Whether a directory is a project is read at the base.** `isRepository`
+  in `server/src/config.ts` asks whether `HEAD` holds the config. A
+  checkout whose `HEAD` names an older branch would vanish from the server
+  at the cutover, so it asks the base.
+- **A branch's own policy files run only when they differ from the base's,
+  and then with the caller's privileges.** `merge`, `forecast`, `check`
+  and `review` need the components a branch, a merged tree or the index
+  declares, to see an addition, a move or a rename. Where those files are
+  the base's byte for byte, the base's project answers and nothing of the
+  branch runs. Where they differ, the branch's `atelier.ts` is evaluated in
+  a child process, its data taken and none of its functions called, and no
+  policy from it applies to its own merge or review. The child process and
+  its time limit are there so a broken file ends as a refusal. They confine
+  nothing: a reviewer of this plan showed a child that writes and then
+  hangs leaves its write behind. Trusting a clone therefore trusts the
+  policy files of its branches, which is wider than today, when only the
+  base's code runs.
 - **Policy files are code.** `atelier.ts` and whatever it imports are code
   for `isCode`, wherever they sit, and a change to any of them runs every
   check.
@@ -135,6 +159,19 @@ owner asked to end.
   them. `atelier patterns` shows it is one of the four most-changed paths.
 - `ts/packages/cli/test/dogfood.test.ts`: compares descriptors with
   `scripts/ci-jobs.sh`; atelier-sff0 changes its input.
+- Callers outside `ts/packages/` that write or read `.atelier/config.toml`
+  and run the built binary in CI, found by a reviewer of this plan:
+  `pi-extension/test.mjs`; `ts/scripts/rehearse.ts`, which also writes a
+  `workflow.toml`, expects `brief` to work untrusted, and whose history
+  step checks `origin/master` with the new build, a base that has no
+  `atelier.ts` until atelier-uckh itself merges;
+  `ts/scripts/mirror.ts` and `history.ts`; the fixtures of
+  `evals/agent-factory/` (`harness/replay.py`, `loaded.py`, `run.py`,
+  `scenarios/loop/`, `component-standards/`, `non-atelier-repo/`);
+  `ts/packages/server/test/frontend-requests.test.ts`, whose fixture is a
+  TOML string with a forge remote that is not `origin`; and
+  `scripts/ci-jobs.sh`, which does not run the `ts` job for a root
+  `atelier.ts`.
 
 ## Rabbit holes
 
