@@ -164,6 +164,13 @@ test failed. The typecheck passes, and so do these whole files: `docs`,
 `places`, `scoped-checks`, `repository-checks`, `merge`, `types` and
 `workflow`.
 
+CI's first run failed one test, `convert-policy.test.ts`. It copied this
+repository's three declared documents into a scratch repository without the
+files they link to, and the new check refused that, rightly. The test is about
+converting the policy, so it now writes stub documents. The rule did not
+change. A host that converts a repository later will meet the check on the
+documents that repository declares.
+
 ### Not tested
 
 - `atelier-server` with a broken document on its base. It calls nothing
