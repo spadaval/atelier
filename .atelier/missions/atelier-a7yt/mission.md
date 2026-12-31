@@ -5,7 +5,7 @@ id: atelier-a7yt
 title: Give each repository one atelier.ts, with components whose documents are checked
 status: open
 labels: []
-lead: thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c
+lead: thread:delegated-task:command%3Amcp%3A9013d065-197d-477a-ac48-6905721a0c73%3Adelegate-task%3Aaae31e2f-f83d-4972-bff2-6d7bd55248a2
 planners:
 - thread:delegated-task:command%3Amcp%3Ab355c215-d54a-4924-9812-7b87e86f30fc%3Adelegate-task%3A04274017-b350-4d78-b36d-da2f716da6c0
 ready: null
