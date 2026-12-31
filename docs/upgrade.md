@@ -47,7 +47,9 @@ What was rehearsed, and what was not, is at the end of this page.
    `atelier --version` prints `atelier 0.13.0`. Leave the Rust binary where it
    is; it is the rollback.
 
-3. Nothing in a clone needs changing:
+3. In each clone, run `atelier trust`, once its repository has an
+   [`atelier.ts`](#one-atelierts-in-place-of-the-toml-files). Nothing else in a
+   clone needs changing:
    - The Git hooks `atelier setup` installed run `exec atelier check --hook
      <name>`, found on PATH. Both tools write them byte for byte the same,
      and each tool's `setup` recognises the other's. After step 2 they run
@@ -73,6 +75,103 @@ What was rehearsed, and what was not, is at the end of this page.
    it may have, run only in a clone where someone ran `atelier trust`.
    That is a per-clone opt-in, never committed, and every command that needs
    the project refuses without it. CI sets `ATELIER_TRUST_EXTENSIONS=1`.
+
+## One atelier.ts in place of the TOML files
+
+A repository's policy is the root [`atelier.ts`](product.md#configuration).
+Builds before atelier-mob2 read `.atelier/config.toml`,
+`.atelier/workflow.toml` and an `atelier-component.toml` for each component.
+No build reads both forms, and `atelier --version` prints 0.13.0 for builds on
+either side, so tell them apart by what they say: where the base has only the
+TOML files, this build says it "has no atelier.ts", and where it has only
+`atelier.ts`, an older one says it "has no .atelier/config.toml".
+
+One installed `atelier` serves every repository on a host, so convert them all,
+and install, in one sitting.
+
+1. **Prepare each repository, with the older build still installed.** On an
+   item's branch, from an atelier checkout of `master` with this build in
+   `ts/dist/` (`bun run build` in `ts/`):
+
+   ```sh
+   bun <atelier>/scripts/cutover/convert_policy.ts .
+   git rm .atelier/config.toml          # and each atelier-component.toml it names
+   git add atelier.ts && git commit
+   ATELIER_TRUST_EXTENSIONS=1 <atelier>/ts/dist/atelier check --at HEAD
+   ```
+
+   The converter prints the `git rm` to run and the comments it does not carry
+   over. It refuses what it cannot carry, and a base or forge remote other than
+   the one Git names. `check` needs `--at HEAD`, since the base has no
+   `atelier.ts` yet. A CI job that installs a pinned `atelier` must move its
+   pin in the same change, to a build that reads `atelier.ts`, and set
+   `ATELIER_TRUST_EXTENSIONS=1`. Submit it, and have it reviewed.
+2. **Save the installed files** as
+   [Going back](#going-back-to-the-toml-files) says.
+3. **Merge each with the older `atelier merge`.** It reads the policy from the
+   base, so the old checks judge the change that removes them. It then says
+   "Could not finish the local cleanup", which is expected: it merged. From
+   here until `atelier trust` every command, every commit on the base and every
+   push from that clone is refused.
+4. **Install** this build and the server ([Update](architecture/server.md#update)).
+5. **`atelier trust` in each clone**, once for all its worktrees. The Git
+   hooks `atelier setup` installed run whichever `atelier` is on PATH and need
+   no change.
+6. **Push the base** of a repository with no forge, `git push origin <base>`.
+   The hook passes it now, and only from the clone that merged.
+
+Another clone of the repository needs `git fetch` and then `atelier trust`.
+A branch that forked before the conversion can commit and merge as it is.
+Merge the base into it before `atelier check` passes in its checkout, or if it
+changed one of the deleted files, since that is a conflict. A repository that
+is not converted cannot be used with this build: its commits and pushes are
+refused too, wherever `atelier setup` ran.
+
+### Going back to the TOML files
+
+Save this before step 3:
+
+```sh
+keep=~/.local/share/atelier/before-atelier-ts
+mkdir -p ~/.local/share/atelier && mkdir $keep   # stops if an earlier copy is there
+cp ~/.local/bin/atelier ~/.local/bin/atelier-server $keep/
+mkdir $keep/service
+(cd ~/.local/share/atelier-server && cp atelier-server t3 notify-mail $keep/service/)
+cp ~/.config/systemd/user/atelier-server.service $keep/unit
+```
+
+To go back, first take a `[snapshots]` table out of the server's configuration,
+which an older server refuses, and put the files back:
+
+```sh
+keep=~/.local/share/atelier/before-atelier-ts
+share=~/.local/share/atelier-server
+for f in atelier atelier-server; do
+  cp $keep/$f ~/.local/bin/$f.new && mv -f ~/.local/bin/$f.new ~/.local/bin/$f
+done
+for f in atelier-server t3 notify-mail; do
+  cp $keep/service/$f $share/$f.new && mv -f $share/$f.new $share/$f
+done
+cp $keep/unit ~/.config/systemd/user/atelier-server.service
+systemctl --user daemon-reload
+systemctl --user restart atelier-server.service
+```
+
+Then, in each repository, with the base checked out and up to date, revert its
+conversion by hand. Neither build's `atelier merge` can land this: the older
+one cannot read the base, and this one refuses a change that takes `atelier.ts`
+away.
+
+```sh
+git revert --no-commit -m 1 <the conversion's merge>
+git checkout HEAD -- .atelier/items        # the delivery records stay as they are
+ATELIER_SKIP="going back to the TOML files" git commit -m "Go back to the TOML policy files"
+ATELIER_SKIP="going back to the TOML files" git push origin <base>
+atelier status && atelier check
+```
+
+Where `atelier eval` is used, run `atelier trust` there again: the older build
+does not count the trust this one writes.
 
 ## From atelier-desk to atelier-server
 
@@ -314,6 +413,8 @@ have no `decisions`.
      build`, then `python3 install.py`, which keeps the installed
      `config.json` (its `t3-extension/README.md`, "Install"). Then reload T3
      Code's scripts, or restart its injector (`stop`, then `launch`).
+   Where a repository is on `atelier.ts`, no Rust build reads it: [go back to
+   the TOML files](#going-back-to-the-toml-files) there first.
 2. Take `<prefix>/bin` off PATH, or remove `<prefix>/bin/atelier` and
    `atelier-server`, in the same step as putting Rust 0.12.0 back first on
    PATH. Hooks need one of the two at every moment (above).

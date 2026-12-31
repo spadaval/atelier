@@ -21,6 +21,7 @@ directory is a path in that checkout.
 | `rollback.sh` | Undoes what the runbook's journal says it started |
 | `common.sh` | The settings both read, with this host's values as defaults |
 | `convert_records.py` | The converter, run by the runbook in each repository |
+| `convert_policy.ts` | Writes a repository's `atelier.ts` from its TOML policy files (atelier-mob2). The runbook does not call it: run it from `master`, as [docs/upgrade.md](../../docs/upgrade.md#one-atelierts-in-place-of-the-toml-files) says. It stays with the kit for the work host |
 | `agents/atelier.md` | atelier's new `AGENTS.md`, whole |
 | `agents/product.md` | The process section each product repository's `AGENTS.md` gets (`@BASE@` is its base branch) |
 | `astromech-atelier.yml` | astromech's new `.github/workflows/atelier.yml` (`@ATELIER_REV@` is atelier's conversion commit) |
@@ -184,6 +185,9 @@ the command the settings give, stops and disables `atelier-serve` where the
 host has it, brings each clone onto the converted base as step 6 does, and
 accepts as step 7 does without the CI check, printing the count of items and
 missions `atelier check` reads. It converts, pushes and closes nothing.
+No build of the Rust tool reads a repository whose base holds `atelier.ts` and
+no `.atelier/config.toml`, which atelier itself is since atelier-mob2. Such a
+clone needs the Bun build and `atelier trust` ([upgrade.md](../../docs/upgrade.md)).
 `~/atelier-adopt/scripts/cutover/rollback.sh` undoes it from its journal and
 pushes nothing: hooks, refs and worktrees back to what was recorded, the
 fallback reinstalled, the skill and the service as they were.

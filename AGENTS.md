@@ -184,5 +184,5 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   the Rust tool from the checkout it runs in, so run it from a checkout of
   694df136d or another commit that still holds `crates/`. Its
   `convert_policy.ts` alone runs from this tree: it writes a repository's
-  `atelier.ts` from the TOML files that `atelier` 0.13.0 of 30 December 2026
-  and earlier read (`docs/upgrade.md`).
+  `atelier.ts` from the TOML files older builds of `atelier` read
+  (`docs/upgrade.md`).

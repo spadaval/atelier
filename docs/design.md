@@ -1868,8 +1868,7 @@ who can rewrite that clone's refs.
 ignored or not, as the commands do, one file at a time
 (`records::load`), so one that does not parse leaves the rest
 read and validated. It prints each problem with its file and field, exits 1
-when it found one, and lists the record changes not committed yet, those
-`status` lists, whatever it found. A review
+when it found one. A review
 whose item or mission is missing or does not parse is a problem of the
 review's own. It needs the base's `atelier.ts` to load, in a clone that trusts
 it, and reports what is wrong with the checkout's own copy.
