@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-vkxn
 title: Print one repository's state as a compact snapshot with atelier snapshot
-status: open
+status: building
 mission: atelier-94jg
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ab99b72df-d954-44ed-b081-84ce72e604b1%3Adelegate-task%3A368abb3f-448b-4f5c-8c6d-c54628b00013
 ready: null
 trivial: null
 caused_by: null
