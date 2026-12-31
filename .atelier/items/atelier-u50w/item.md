@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-u50w
 title: Have atelier-server send each repository's snapshot when its state changes
-status: in_review
+status: approved
 mission: atelier-94jg
 labels: []
 priority: medium
