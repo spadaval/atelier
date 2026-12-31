@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-4xxn
 title: Hold a repository to the documents its components declare, in atelier check
-status: in_review
+status: approved
 mission: atelier-a7yt
 labels: []
 priority: medium
