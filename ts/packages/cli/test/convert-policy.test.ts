@@ -163,35 +163,8 @@ cwd = "."
   expect(text).toStartWith('import { component, defineProject } from "atelier"\n')
 })
 
-test("with an atelier.ts that holds only record kinds, which `atelier eval` then reads from the project", async () => {
-  const f = old({
-    [CONFIG]: SETTINGS,
-    "atelier.ts": `import { defineModel, Schema as S } from "@atelier/workflows"
-
-const model = defineModel({
-  id: "note",
-  description: "Notes.",
-  schema: S.Struct({ title: S.String }),
-  roles: { writer: { description: "Writes it" } },
-  states: { open: { description: "Open" }, done: { description: "Finished", complete: true } },
-})
-export const note = model.workflow({ initial: model.states.open, transitions: [] })
-
-// The one kind.
-export const workflows = { note }
-`,
-  })
-  const text = await same(f)
-  const evaluated = Bun.spawnSync([process.execPath, CLI, "eval", "Object.keys(inspect().workflows)", "--json", "--thread", "t"], { cwd: f.dir, stdout: "pipe", stderr: "pipe" })
-  expect({ code: evaluated.exitCode, err: evaluated.stderr.toString() }).toEqual({ code: 0, err: "" })
-  expect(evaluated.stdout.toString()).toContain('"note"')
-  expect(text).toStartWith('import { defineProject } from "atelier"\nimport { defineModel, Schema as S } from "@atelier/workflows"\n')
-  expect(text).toContain("\nexport const note = model.workflow({ initial: model.states.open, transitions: [] })\n\n// The one kind.\nconst workflows = { note }\n")
-  expect(text).toEndWith('\nexport default defineProject({\n  slug: "shop",\n  base: "master",\n  workflows,\n})\n')
-})
-
-test("this repository's own files, as the release reads them, are the atelier.ts that replaced them", async () => {
-  // The last commit that held both; the two watch entries went with the files they name.
+test("this repository's TOML files at the released commit, whose [forge] is cut off since the fixture has none", async () => {
+  // A real policy as a fixture. This repository's own atelier.ts is not read: it changes on its own.
   const f = old({ [CONFIG]: SETTINGS })
   const files = Bun.spawnSync(["git", "ls-tree", "-r", "--name-only", RELEASED], { cwd: ROOT }).stdout.toString().split("\n")
   const own = files.filter((p) => p === CONFIG || p.endsWith("/atelier-component.toml"))
@@ -203,9 +176,22 @@ test("this repository's own files, as the release reads them, are the atelier.ts
   await same(f)
 })
 
+test("prints every line with a #, and a git rm the shell reads back", async () => {
+  const f = old({
+    [CONFIG]: `# Why this base.\n${SETTINGS.replace('"shop"', '"shop" # the short name')}components = true\n`,
+    "it's an app/README.md": "Read me.\n",
+    "it's an app/atelier-component.toml": 'schema_version = 3\nname = "web" # inline\n',
+  })
+  const r = convert(f)
+  expect(r).toMatchObject({ code: 0, err: "" })
+  expect(r.out).toEndWith(`The lines with a #:\n${CONFIG}:\n# Why this base.\nslug = "shop" # the short name\nit's an app/atelier-component.toml:\nname = "web" # inline\n`)
+  const rm = r.out.split("\n").find((l) => l.startsWith("  git rm "))!
+  expect(Bun.spawnSync(["sh", "-c", rm], { cwd: f.dir }).exitCode).toBe(0)
+  expect(f.git("ls-files", "*.toml")).toBe("")
+})
+
 const refused: readonly (readonly [string, Record<string, string>, string])[] = [
-  ["a project already there", { "atelier.ts": 'import { defineProject } from "atelier"\nexport default defineProject({ slug: "shop", base: "master" })\n' }, "atelier.ts exists"],
-  ["an atelier.ts with no record kinds", { "atelier.ts": "export const helper = 1\n" }, "atelier.ts exists"],
+  ["an atelier.ts already there", { "atelier.ts": 'export { programWorkflows as workflows } from "@atelier/workflows"\n' }, "atelier.ts exists"],
   ["a base Git does not name", { [CONFIG]: SETTINGS.replace("master", "main") }, "names main as the base, and Git names master"],
   ["a forge remote this clone does not use", { [CONFIG]: SETTINGS + FORGE.replace("origin", "upstream") }, "atelier.forge upstream"],
   ["a field it does not know", { [CONFIG]: `${SETTINGS}retries = 2\n` }, "retries"],

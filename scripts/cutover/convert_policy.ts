@@ -4,12 +4,11 @@
 //   bun scripts/cutover/convert_policy.ts <checkout>
 //
 // It reads the checkout, writes that one file and deletes nothing: it prints
-// the `git rm` that belongs in the same commit, and the old files' comments,
-// which it does not carry over. An `atelier.ts` whose record kinds are
-// `export const workflows` keeps them, inside the project it now exports. It
-// refuses one that already has a default export, a field it does not know,
-// and a base or forge remote other than the one Git names in the clone,
-// since such a file would stop every command.
+// the `git rm` that belongs in the same commit, and the old files' lines with a
+// `#`, since it carries no comment over. It refuses a repository that has an
+// `atelier.ts`, a field it does not know, and a base or forge remote other
+// than the one Git names in the clone, since such a file would stop every
+// command.
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
@@ -45,7 +44,7 @@ function renamed(where: string, table: Table, names: Record<string, string>): Ta
 const comments: string[] = []
 function toml(path: string): Table {
   const text = readFileSync(at(path), "utf8")
-  const said = text.split("\n").filter((l) => /^\s*#/.test(l))
+  const said = text.split("\n").filter((l) => l.includes("#"))
   if (said.length) comments.push(`${path}:`, ...said)
   const table = Bun.TOML.parse(text) as Table
   if (table.schema_version !== 3) stop(`${path} is not schema_version 3`)
@@ -56,6 +55,7 @@ const CHECK = { name: "name", run: "run", cwd: "cwd", paths: "paths" }
 const checksOf = (path: string, list: unknown) => ((list ?? []) as Table[]).map((c, i) => renamed(`${path}, merge_check ${i + 1},`, c, CHECK))
 
 if (!existsSync(at(CONFIG))) stop(`${top.out} has no ${CONFIG}`)
+if (existsSync(at("atelier.ts"))) stop('atelier.ts exists: it is converted already, or holds record kinds and is written by hand (docs/upgrade.md, "One atelier.ts in place of the TOML files")')
 if (existsSync(at(".atelier/workflow.toml"))) stop(".atelier/workflow.toml is there, and no repository this was written for had one: move its settings to `guidance` and `handlers` by hand (docs/product.md, \"Configuration\")")
 
 const { components: on, merge_check, forge, ...settings } = toml(CONFIG)
@@ -96,17 +96,11 @@ function source(value: unknown, indent = ""): string {
   return `${open.trim()}\n${entries(`${indent}  `).map((e) => `${indent}  ${e},\n`).join("")}${indent}${close.trim()}`
 }
 
-let kinds = ""
-if (existsSync(at("atelier.ts"))) {
-  const text = readFileSync(at("atelier.ts"), "utf8")
-  if (/^export default\b/m.test(text) || !/^export const workflows\b/m.test(text)) stop("atelier.ts exists, and is not a file whose record kinds are `export const workflows`: it is converted already, or needs a hand")
-  kinds = text.replace(/^export const workflows\b/m, "const workflows").trim()
-}
-
 const fields = Object.entries(project).map(([k, v]) => `  ${k}: ${source(v, "  ")},\n`)
 if (parts.length) fields.push(`  components: [\n${parts.map((p) => `    component(${source(p, "    ")}),\n`).join("")}  ],\n`)
-if (kinds) fields.push("  workflows,\n")
-writeFileSync(at("atelier.ts"), `import { ${parts.length ? "component, " : ""}defineProject } from "atelier"\n${kinds ? `${kinds}\n` : ""}\nexport default defineProject({\n${fields.join("")}})\n`)
+writeFileSync(at("atelier.ts"), `import { ${parts.length ? "component, " : ""}defineProject } from "atelier"\n\nexport default defineProject({\n${fields.join("")}})\n`)
 
-console.log(`Wrote ${at("atelier.ts")}. In the same commit:\n  git rm ${[CONFIG, ...descriptors].join(" ")}`)
-if (comments.length) console.log(`Comments not carried over:\n${comments.join("\n")}`)
+/** `path` as one word of a shell command. */
+const word = (path: string) => (/^[\w./-]+$/.test(path) ? path : `'${path.replaceAll("'", "'\\''")}'`)
+console.log(`Wrote ${at("atelier.ts")}. In the same commit:\n  git rm ${[CONFIG, ...descriptors].map(word).join(" ")}`)
+if (comments.length) console.log(`No comment is carried over. The lines with a #:\n${comments.join("\n")}`)
