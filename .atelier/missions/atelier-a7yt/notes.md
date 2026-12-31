@@ -90,6 +90,25 @@ are pushed, `back` changes no repository and prints the commands for each.
 
 ## Rulings
 
+- **The base's declaration decides whether a component is `userFacing`,
+  for a moved one too** (atelier-ekqo, 31 December 2026, the second lead):
+  the lead's brief had called a moved component the branch's, and the
+  implementer followed `docs/product.md`, where the base's copy holds for
+  any name the base has. The lead accepted it, since otherwise moving a
+  directory would silence the line.
+- **"Says nothing of a usability run" is the absence of the word
+  `usability` in the Report** (atelier-ekqo): crude on purpose, and said
+  so in `docs/product.md`, since the tool does not judge a report and
+  `decisions.md`, 7, adds no gate.
+- **A second reader's four findings on atelier-ekqo changed no code:** two
+  sentences of `docs/product.md` were made true on the branch, and the
+  item's Report names all four.
+- **The notes server adopted `atelier.ts` without the tracker**
+  (atelier-21lk's second repository, `decisions.md`, 9): one file, three
+  components and two documents, no `.atelier/` directory and no hooks,
+  since `atelier setup`'s pre-push hook would refuse that repository's
+  ordinary pushes. Its change is a pull request there that the programme's
+  lead merges.
 - **The pre-commit hook reads only the declared documents a commit changes,
   and all of them when the commit changes `atelier.ts` or a file it
   imports** (atelier-4xxn, 31 December 2026, the second lead). Reading

@@ -240,7 +240,8 @@ reads `atelier-component.toml` or a `components` switch.
 - **Which files each command runs**, as two reviewers traced it. Every
   command runs the base's tip. Beyond that, and only where the policy files
   differ from the base's: `status` runs the local branch of each item its
-  caller holds whose next action is `merge`, never a branch only a remote
+  caller holds (since atelier-ekqo, from its first commit; before, only
+  one whose next action was `merge`), never a branch only a remote
   has; `affected`, `check`, `check --staged` and the hook run the one
   checkout, index or merged tree they are asked about; `review` and `brief`
   run the commit under review and, where the branch edits the policy, the
@@ -391,9 +392,11 @@ contract.
   reads none.
 - **`links`** is a new optional list of names in `defineProject`, the keys
   an `atelier://` link in a declared document may name. The installed
-  build must know a field before any repository's `atelier.ts` uses it:
-  `links` and a declaration's own `headings` are refused by a build older
-  than this merge, and a refused field stops every command in the clone.
+  build must know a field before any repository's `atelier.ts` uses it: a
+  build older than this merge refuses `links` ("Expected no excess
+  property"), and a refused field stops every command in the clone. The
+  lead tried both on the build of `203c079f7`: it loads
+  `design("X.md", { headings: [...] })` and ignores the list.
 - **Cost:** a repository that declares no document loads no parser. Here,
   `atelier check` takes about 170 ms more (1,667 ms to 1,838 ms from
   source), spent parsing the files that links reach by `#heading`; the
@@ -401,6 +404,35 @@ contract.
 - **Not deleted:** the readiness procedure's `links()` loop stays, since it
   reads `AGENTS.md`, backticked paths and the files those link to, which
   this check does not.
+
+## What atelier-ekqo built
+
+Merged at `9560385db`. A change that touches a `userFacing` component says
+so in its holder's `status` and in the review brief, under that component's
+standards, with the component's `run` text; and `atelier docs` lists the
+merged items that changed such a component and whose Report lacks the word
+`usability`. `docs/product.md`, "Components people use", is the contract.
+Nothing under `ts/packages/core` or `ts/packages/delivery` changed, so
+`gate` and `merge` decide as before.
+
+- **One selection:** `touchedBy` in `ts/packages/cli/src/components.ts`,
+  taken out of `reviewStandards`, says which components a change touches
+  for the brief and for `status` alike. For a name the base has, the base's
+  declaration gives the flag and the text, so a branch cannot silence or
+  reword its own line; a component only the branch has is the branch's.
+- **`status` runs a held item's branch file from its first commit** where
+  its policy files differ from the base's, to see a component the branch
+  adds. A file that throws gives a notice, and one that hangs is killed at
+  the load limit and costs its holder ten seconds and no other thread
+  anything; `status` exits 0 either way.
+- **The queue** is `usabilityQueue` in `ts/packages/cli/src/docs.ts`. It
+  goes by what the checkout declares today and by the paths of the merge
+  that landed an item, so marking a long-lived component lists its whole
+  past: 113 items here when `atelier-ts` was marked as a trial. The text
+  prints the count and the newest three, and `--json` all of them.
+- **Stated limits:** `run` is shown on one line; `status` gives no notice
+  for a held branch only the remote has when the base declares no
+  `userFacing` component; only the word `usability` is looked for.
 
 ## Hotspots
 
