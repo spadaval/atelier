@@ -47,5 +47,6 @@ Dropped by thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a476
 ## Finding 4: Useful: `merging` keeps an unreachable duplicate-name check
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c: Fixed before the merge, in 27a84bca8, as the item's Report says under After review round 1.
 
 `ts/packages/delivery/src/components.ts:245-256` runs `sharedNames(kept)` and returns `Catalog | readonly Problem[]`. Because both `base` and `merged` are already validated `Catalog` instances with unique component names, every `(name, dir)` kept from `base` also exists in `merged`, so `merged` cannot supply a second entry with the same `name` at another `dir`. `merging` can return `{ catalog: Catalog; gone: Component[] }` directly and drop the dead error branch in `select`.
