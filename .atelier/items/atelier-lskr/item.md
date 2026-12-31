@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-lskr
 title: Report each declared document's drift, dead paths and dead cross-repository links with atelier docs
-status: open
+status: building
 mission: atelier-a7yt
 labels: []
 priority: medium
 blocked_by:
 - atelier-mob2
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A7bcf67fd-b536-4f07-a7f2-59ec93b744c8%3Adelegate-task%3Aa636af30-d81b-4a8b-bc63-b905c02a95ca
 ready: null
 trivial: null
 caused_by: null
