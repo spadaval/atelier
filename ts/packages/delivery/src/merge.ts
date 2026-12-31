@@ -42,6 +42,7 @@ import {
   branchChanges,
   changeConditions,
   deliveryKind,
+  disagreements,
   isRule,
   itemScope,
   mergeGate,
@@ -631,6 +632,12 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
             : refusal("invalid input", "human", `${base}'s components are not valid, so which component checks run cannot be told: ${problemLine(p)}`),
         ),
       )
+    // An `atelier.ts` Git contradicts would stop every command in every clone, this one's cleanup included. A deliberate rename is a rule to pass, before any check runs.
+    const renames = disagreements(selection.config, s.view.base!).map((d) =>
+      refusal("renames base", "implementer", `merged into ${base}, ${branch} leaves an ${PROJECT_FILE} that names ${d.names} as ${d.what}, and ${d.by} is ${d.git}, so every command would refuse until \`${d.fix}\` is run in each clone; a deliberate rename passes with a reason`),
+    )
+    const renamed = override(scope, renames)
+    if ("refused" in renamed) return yield* no(...renamed.refused)
     // Only an item's branch brings code, so only it runs the checks; a records branch is judged by its records.
     const runs = changes.kind === "item"
     const skipped = runs ? selection.skipped : []
@@ -639,7 +646,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     const trial = (yield* g.text(["commit-tree", tree, ...parents, "-m", `Merge ${branch} (checks)`])).trim()
     const outcomes = runs ? yield* runSelection(g, trial, selection) : []
     const failed = outcomes.filter((x) => !x.passed && !x.notRun)
-    let passed = passedRules
+    let passed = renamed.passed ? { ...renamed.passed, rules: [...(passedRules?.rules ?? []), ...renamed.passed.rules] } : passedRules
     if (failed.length) {
       const p = passChecks(scope, selection.identities, failed.map((f) => f.id))
       if (!p.ok)

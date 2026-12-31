@@ -171,19 +171,37 @@ export function loadProject(git: Git, commit: string, env: Env): Effect.Effect<P
   })
 }
 
+/** One setting of an `atelier.ts` that Git contradicts: the value it `names`, as `what`; Git's value, which `by` holds; and the command that makes Git agree. */
+export interface Disagreement {
+  readonly what: string
+  readonly names: string
+  readonly by: string
+  readonly git: string
+  readonly fix: string
+}
+
+/** Where `config` names another base branch or forge remote than Git does. At the base's tip, one stops every command. */
+export function disagreements(config: Project["config"], base: Base): Disagreement[] {
+  const { baseBranch, forgeRemote } = config
+  const out: Disagreement[] = []
+  if (baseBranch !== base.branch)
+    out.push({
+      what: "the base",
+      names: baseBranch,
+      git: base.branch,
+      ...(base.namedBy === "forge" ? { by: `${base.remote}'s default branch`, fix: `git remote set-head ${base.remote} ${baseBranch}` } : { by: `this clone's ${BASE_KEY}`, fix: `git config ${BASE_KEY} ${baseBranch}` }),
+    })
+  if (forgeRemote !== null && forgeRemote !== base.remote) out.push({ what: "the forge's remote", names: forgeRemote, by: "the remote this clone reads its base from", git: base.remote, fix: `git config ${FORGE_KEY} ${forgeRemote}` })
+  return out
+}
+
 /** The base Git names, and the project at its tip, which must name the same base and forge remote. */
 export function projectAtBase(git: Git, env: Env): Effect.Effect<{ readonly base: Base; readonly project: Project }, GitError | ConfigError> {
   return Effect.gen(function* () {
     const base = yield* resolveBase(git)
     const project = yield* loadProject(git, base.tip, env)
-    const { baseBranch, forgeRemote } = project.config
-    const said = `${PROJECT_FILE} at ${base.tip.slice(0, 12)} names`
-    if (baseBranch !== base.branch) {
-      const [by, fix] = base.namedBy === "forge" ? [`${base.remote}'s default branch`, `git remote set-head ${base.remote} ${baseBranch}`] : [`this clone's ${BASE_KEY}`, `git config ${BASE_KEY} ${baseBranch}`]
-      return yield* Effect.fail(new ConfigError(`${said} ${baseBranch} as the base, and ${by} is ${base.branch}: if the file is right, run \`${fix}\``))
-    }
-    if (forgeRemote !== null && forgeRemote !== base.remote)
-      return yield* Effect.fail(new ConfigError(`${said} the remote ${forgeRemote} as the forge, and this clone reads its base from ${base.remote}: if the file is right, run \`git config ${FORGE_KEY} ${forgeRemote}\``))
+    const [d] = disagreements(project.config, base)
+    if (d) return yield* Effect.fail(new ConfigError(`${PROJECT_FILE} at ${base.tip.slice(0, 12)} names ${d.names} as ${d.what}, and ${d.by} is ${d.git}: if the file is right, run \`${d.fix}\``))
     return { base, project }
   })
 }

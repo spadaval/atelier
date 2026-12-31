@@ -149,7 +149,9 @@ describe("merging an item", () => {
     await approved(f, "t-a", { "a.txt": "A\n" })
     const ran = join(f.dir, "ran")
     commitOn(f, "t-a", { "atelier.ts": `await Bun.write(${JSON.stringify(ran)}, "")\n${projectText({ base: "t-a", checks: [{ name: "has-ok", run: "true" }] })}` }, "Relax the checks")
-    const r = await refusedLeaving(f, IMPL, "t-a")
+    expect((await refusedLeaving(f, IMPL, "t-a")).reasons).toEqual(["refused:renames base"])
+    // With a reason for the rename, the base's own has-ok still fails, which that reason does not pass.
+    const r = await refusedLeaving(f, LEAD, "t-a", { skip: "we rename the base" })
     expect(r.reasons).toContain("refused:check failed")
     // Every check runs when the policy changes, the docs check included.
     expect(r.message).toContain("`docs`")

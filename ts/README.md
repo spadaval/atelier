@@ -1140,6 +1140,9 @@ env)` in `@atelier/delivery` is the one answer:
   command, no check named `setup`, distinct identities) is a refusal no
   override passes: the merged tree's for the implementer, the base's for the
   human. Git failing is an error. Neither is ever read as no components.
+- A merged `atelier.ts` that names another base branch or forge remote than
+  Git does is refused as a rule, `renames base`, which `ATELIER_SKIP` passes.
+  `status` and `affected` do not forecast it.
 - Two identities that read the same on one line, across the root checks,
   component checks and setups, refuse before any check runs.
 - On one checkout of the merge commit, the root checks run in the order
@@ -1183,7 +1186,7 @@ merge check or a setup command.
   `check --staged` validates the index's, the index `GIT_INDEX_FILE` names
   when set, as the pre-commit hook does, and `check --at REV` REV's. Each
   reads from the checkout's root, wherever it is run from, and exits 1 on any
-  problem. One that is gone where `HEAD` has it is a problem, and so are
+  problem. One that is missing is a problem, and so are
   unmerged paths in the index, since what a commit would hold cannot be told.
 - `status` forecasts what `merge` would run for each item the caller holds
   whose next action is to merge it: the item's local branch, as `merge`

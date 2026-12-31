@@ -18,17 +18,18 @@ export type Where = "checkout" | "index" | { readonly revision: Project }
 /** What `check` found of the `atelier.ts` it read: how many components it declares, or every problem. */
 export interface ProjectCheck {
   readonly read: string
+  /** Set where there is none: whether the branch took it away, or forked before the base had one, which a commit on it is not to blame for. */
+  readonly missing?: "removed" | "never had"
   readonly components: number
   readonly problems: readonly Problem[]
 }
 
 /**
  * What the `atelier.ts` of `where` declares, validated as a merge validates
- * it; `base` is the base's project. A place that holds none is a problem
- * where HEAD does, since committing it would take the file away; a branch
- * older than the file has nothing to check.
+ * it; `base` is the base's project, null where the base has none. A place
+ * that holds no `atelier.ts` is a problem.
  */
-export function checkProject(git: Git, base: Declared | null, where: Where, env: Env): Effect.Effect<ProjectCheck, GitError> {
+export function checkProject(git: Git, base: Project | null, where: Where, env: Env): Effect.Effect<ProjectCheck, GitError> {
   return Effect.gen(function* () {
     const read = where === "checkout" ? "the checkout" : where === "index" ? "the index" : where.revision.commit
     const found = (problems: readonly Problem[]): ProjectCheck => ({ read, components: 0, problems })
@@ -38,14 +39,20 @@ export function checkProject(git: Git, base: Declared | null, where: Where, env:
     else files = treeFiles(git, where.revision.commit)
     if (!files) return found([{ file: PROJECT_FILE, field: "", message: "the index holds unmerged paths, so what it declares cannot be told: resolve the conflict and stage it" }])
     const declares = yield* catalogIn(git, base, files, env)
-    if (!declares) return found((yield* git.commit("HEAD")) && (yield* git.file("HEAD", PROJECT_FILE)) !== undefined ? [NO_PROJECT] : [])
+    if (!declares) {
+      // The branch took it away where HEAD, or the commit it forked from, holds it.
+      const fork = base ? yield* git.exec(["merge-base", base.commit, "HEAD"]) : undefined
+      for (const at of ["HEAD", ...(fork?.code === 0 ? [new TextDecoder().decode(fork.stdout).trim()] : [])])
+        if ((yield* git.commit(at)) && (yield* git.file(at, PROJECT_FILE)) !== undefined) return { ...found([NO_PROJECT]), missing: "removed" as const }
+      return { ...found([{ file: PROJECT_FILE, field: "", message: "it is missing: this branch forked before the base had one, so merge the base into it" }]), missing: "never had" as const }
+    }
     return "problems" in declares ? found(declares.problems) : { read, components: declares.catalog.components.length, problems: [] }
   })
 }
 
 export function projectText(d: ProjectCheck): string {
   if (!d.problems.length) return `The ${PROJECT_FILE} of ${d.read} is valid (${d.components} component${d.components === 1 ? "" : "s"}).`
-  return [`The ${PROJECT_FILE} of ${d.read} is not valid:`, ...d.problems.map((p) => `  ${problemLine(p)}`)].join("\n")
+  return [d.missing ? `${d.read[0]!.toUpperCase()}${d.read.slice(1)} has no ${PROJECT_FILE}:` : `The ${PROJECT_FILE} of ${d.read} is not valid:`, ...d.problems.map((p) => `  ${problemLine(p)}`)].join("\n")
 }
 
 // ------------------------------------------------------------ forecast
@@ -221,7 +228,6 @@ export function affectedText(a: Affected): string {
  */
 export function reviewStandards(git: Git, project: Project, branch: string, head: string, env: Env): Effect.Effect<string, GitError> {
   return Effect.gen(function* () {
-    if ("unreadable" in readablePolicy(project)) return ""
     const baseTip = project.commit
     if (!(yield* git.commit(head))) return `\nThis clone does not hold ${head.slice(0, 12)}, the commit under review, so which components the change touches cannot be told.`
     const fork = (yield* git.text(["merge-base", baseTip, head])).trim()
@@ -231,7 +237,7 @@ export function reviewStandards(git: Git, project: Project, branch: string, head
     const base = yield* catalogOf(project, treeFiles(git, baseTip))
     const found: Declares | undefined = yield* catalogIn(git, project, treeFiles(git, head, `on ${branch}`), env)
     // A branch older than the file has none, and has taken none away.
-    const theirs: Declares = found ?? (changed.includes(PROJECT_FILE) ? { problems: [NO_PROJECT] } : { catalog: Catalog.empty, files: [] })
+    const theirs: Declares = found ?? (changed.includes(PROJECT_FILE) ? { problems: [NO_PROJECT] } : { catalog: Catalog.empty, config: project.config, files: [] })
     const own = "catalog" in theirs ? theirs : undefined
     if (base instanceof Catalog && !base.components.length && own && !own.catalog.components.length) return ""
     const policyFiles = new Set([...project.files, ...(own?.files ?? [])])
@@ -244,8 +250,11 @@ export function reviewStandards(git: Git, project: Project, branch: string, head
         const was = fork === baseTip ? undefined : yield* catalogIn(git, project, treeFiles(git, fork), env)
         edited = (was && "catalog" in was ? was.catalog : base).differing(own.catalog)
       }
-      for (const component of base.touched(changed, edited)) touched.push({ component, at: baseTip, added: false })
-      for (const component of own?.catalog.touched(changed, edited) ?? []) if (!base.get(component.name)) touched.push({ component, at: head, added: true })
+      // By name, through either tree: the base may have moved a component from under the branch, whose paths then lie in the branch's directory for it alone.
+      const mine = own?.catalog.touched(changed, edited) ?? []
+      const names = new Set([...base.touched(changed, edited), ...mine].map((c) => c.name))
+      for (const component of base.components) if (names.has(component.name)) touched.push({ component, at: baseTip, added: false })
+      for (const component of mine) if (!base.get(component.name)) touched.push({ component, at: head, added: true })
     }
     if (touched.length) {
       out.push(

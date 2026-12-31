@@ -222,8 +222,8 @@ export function catalogOf(declared: Pick<Declared, "checks" | "components">, fil
 /** The problems of the root checks `checks`. */
 export const rootProblems = (checks: readonly CheckSpec[]): Problem[] => checkProblems(checks, null).map(([field, message]) => declares(field, message))
 
-/** What a change declares: its catalog and the files it is written in, or every problem, a file that does not load being one. Undefined where it holds no `atelier.ts`. */
-export type Declares = { readonly catalog: Catalog; readonly files: readonly string[] } | { readonly problems: readonly Problem[] }
+/** What a change declares: its catalog, its settings and the files it is written in, or every problem, a file that does not load being one. Undefined where it holds no `atelier.ts`. */
+export type Declares = { readonly catalog: Catalog; readonly config: Declared["config"]; readonly files: readonly string[] } | { readonly problems: readonly Problem[] }
 
 /** The catalog `files` declare, whose base declares `base`. The answer is `declaredIn`'s, validated in that tree. */
 export function catalogIn(git: Git, base: Declared | null, files: SourceFiles, env: Env): Effect.Effect<Declares | undefined, GitError> {
@@ -235,7 +235,7 @@ export function catalogIn(git: Git, base: Declared | null, files: SourceFiles, e
     }
     if (!read.success) return undefined
     const catalog = yield* catalogOf(read.success, files)
-    return catalog instanceof Catalog ? { catalog, files: read.success.files } : { problems: catalog }
+    return catalog instanceof Catalog ? { catalog, config: read.success.config, files: read.success.files } : { problems: catalog }
   })
 }
 
@@ -249,17 +249,17 @@ export const NO_PROJECT: Problem = declares("", "it is gone, and every command r
  * so a branch cannot loosen the checks it merges past; and each of the merged
  * tree's that the base does not declare that way, as one added, moved or
  * renamed there. Also the base's components the merged tree no longer
- * declares by name and directory. Two of these with one name are refused.
+ * declares by name and directory. No two of these have one name: what is kept
+ * of the base's is in the merged tree's catalog too, whose names differ.
  */
-export function merging(base: Catalog, merged: Catalog): { catalog: Catalog | readonly Problem[]; gone: Component[] } {
+export function merging(base: Catalog, merged: Catalog): { catalog: Catalog; gone: Component[] } {
   // A component is its name and its directory: one renamed in place is a new component, so its old name is free for another.
   const at = (catalog: Catalog, one: Component) => catalog.components.some((c) => c.dir === one.dir && c.name === one.name)
   const kept: Component[] = []
   const gone: Component[] = []
   for (const c of base.components) (at(merged, c) ? kept : gone).push(c)
   kept.push(...merged.components.filter((c) => !at(base, c)))
-  const shared = byDirectory(sharedNames(kept))
-  return { catalog: shared.length ? shared : Catalog.compile(kept), gone }
+  return { catalog: Catalog.compile(kept), gone }
 }
 
 // ------------------------------------------------------------ selection
@@ -292,6 +292,8 @@ export interface Selection {
   readonly changed: readonly string[]
   /** The root checks selected, in the order declared. */
   readonly root: readonly MergeCheck[]
+  /** The settings the merged tree's `atelier.ts` leaves, which every command reads once it is the base's. */
+  readonly config: Declared["config"]
   /** The names of the components the base tip or the merged tree declares, sorted. */
   readonly declared: readonly string[]
   /** Those the change touches, sorted. */
@@ -353,11 +355,10 @@ export function select(git: Git, policy: Policy, merged: SourceFiles, changedPat
     if (theirs && "problems" in theirs) return invalid("merged", theirs.problems)
     // Only a branch that conflicts with the base, and forked before the base had a project, lacks the file without having taken it away.
     if (!theirs && changed.includes(PROJECT_FILE)) return invalid("merged", [NO_PROJECT])
-    const { catalog: declared, files } = theirs ?? { catalog: Catalog.empty, files: [] }
+    const { catalog: declared, files, config } = theirs ?? { catalog: Catalog.empty, files: [], config: project.config }
     const base = yield* catalogOf(project, treeFiles(git, project.commit))
     if (!(base instanceof Catalog)) return invalid("base", base)
     const { catalog, gone } = merging(base, declared)
-    if (!(catalog instanceof Catalog)) return invalid("merged", catalog)
     // Refused before any check runs: a reason could not tell them apart.
     const clashing = clashes(project.checks, catalog)
     if (clashing.length) return invalid("merged", clashing)
@@ -376,6 +377,7 @@ export function select(git: Git, policy: Policy, merged: SourceFiles, changedPat
     return {
       changed,
       root,
+      config,
       declared: [...new Set([...base.components, ...declared.components].map((c) => c.name))].sort(),
       touched,
       components: chosen.map(({ component, checks }) => ({

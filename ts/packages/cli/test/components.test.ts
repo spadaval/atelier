@@ -138,13 +138,26 @@ describe("check reads the checkout's atelier.ts, check --staged the index's, che
     expect(await said()).toEqual(["it does not load: project module atelier.ts is a symbolic link in the checkout, which is refused"])
   })
 
-  test("a branch older than the project's atelier.ts has none to check", async () => {
+  test("a branch that took atelier.ts away in an earlier commit fails check, check --staged and the hook", async () => {
+    const f = base()
+    f.git("switch", "-q", "-c", "t-a")
+    f.remove("atelier.ts").commit("Take it away")
+    const gone = "has no atelier.ts:\n  atelier.ts: it is gone, and every command reads the project from it"
+    expect(await cli(f, "check")).toEqual({ out: `Every record reads.\nThe checkout ${gone}`, code: 1 })
+    expect(await cli(f, "check", "--staged")).toEqual({ out: `The index ${gone}`, code: 1 })
+    const hook = await cli(f, "check", "--hook", "pre-commit")
+    expect(hook.code).toBe(1)
+    expect(hook.out).toContain(`The index ${gone}`)
+  })
+
+  test("a branch older than the project's atelier.ts is told it has none, and still commits", async () => {
     const f = base()
     f.git("checkout", "-q", "--orphan", "old")
     f.git("rm", "-rqf", ".")
     f.write("notes.txt", "x\n").commit("Before Atelier")
-    expect((await cli(f, "check")).code).toBe(0)
-    expect((await cli(f, "check", "--staged")).code).toBe(0)
+    const none = "has no atelier.ts:\n  atelier.ts: it is missing: this branch forked before the base had one, so merge the base into it"
+    expect(await cli(f, "check")).toEqual({ out: `Every record reads.\nThe checkout ${none}`, code: 1 })
+    expect(await cli(f, "check", "--staged")).toEqual({ out: `The index ${none}`, code: 1 })
     expect(await cli(f, "check", "--hook", "pre-commit")).toEqual({ out: "", code: 0 })
   })
 
@@ -475,6 +488,29 @@ describe("review's brief gives the standards of the components the change touche
     const out = (await Effect.runPromise(run(["review", "t-a", "--repo", wt], { T3CODE_THREAD_ID: REVIEWER }))).out
     expect(out).toContain("Component standards: this change touches a component,")
     expect(out).toContain("- api, in api/.")
+  })
+
+  test("a component the base moved from under the branch still gives its standards, as the base declares them now", async () => {
+    const f = base({ components: [{ ...api, review: { guidance: "Ask for a threat model." } }, UI] })
+    await started(f, "t-a", { "api/main": "changed\n" })
+    f.git("mv", "api", "server")
+    onBase(f, { "atelier.ts": declared({ ...api, dir: "server", review: { guidance: "Ask for a threat model." } }, UI) })
+    await ok(f.dir, IMPL, (s) => submit(s, "t-a"))
+    const wt = detached(f, "t-a")
+    const out = (await Effect.runPromise(run(["review", "t-a", "--repo", wt], { T3CODE_THREAD_ID: REVIEWER }))).out
+    expect(out).toContain("Component standards: this change touches a component,")
+    expect(out).toContain("- api, in server/: experimental.")
+    expect(out).toContain("  Guidance: Ask for a threat model.")
+    expect(out).not.toContain("This branch adds it")
+  })
+
+  test("a base whose own root check is not valid is said in the brief", async () => {
+    const f = base()
+    await started(f, "t-a", { "api/main": "changed\n" })
+    await ok(f.dir, IMPL, (s) => submit(s, "t-a"))
+    onBase(f, { "atelier.ts": declared(API, UI).replace('"components"', '"checks": [{ "run": " " }], "components"') })
+    const out = (await Effect.runPromise(run(["review", "t-a", "--repo", detached(f, "t-a")], { T3CODE_THREAD_ID: REVIEWER }))).out
+    expect(out).toContain("is not valid, so whose standards hold cannot be told and no component is listed here:\n  atelier.ts: checks 1: `run` is empty")
   })
 
   test("a branch whose atelier.ts does not load is named, and the base's components are still listed", async () => {

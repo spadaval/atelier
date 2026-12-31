@@ -51,7 +51,9 @@ removes, `status`, `affected`, `review`, `check`, the pre-commit hook and
 `merge` now run the branch's own `atelier.ts` where it differs from the
 base's, with your rights and unconfined, so `atelier trust` covers a clone's
 branches too. A commit or merge that would leave an `atelier.ts` that does not
-load is refused, and `ATELIER_SKIP` does not pass it. In JSON, `check` gives
+load is refused, and `ATELIER_SKIP` does not pass it. `merge` also refuses one
+that names another base branch or forge remote than Git does, which a reason
+passes. In JSON, `check` gives
 `project` in place of `descriptors`, and `status`' forecasts give `scoped` in
 place of `policy`. [docs/product.md](docs/product.md#components) has the
 rules.

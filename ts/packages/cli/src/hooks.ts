@@ -208,7 +208,8 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     // A base that does not load, passed with a reason, leaves nothing to compare the index's file with, and that is likely the file being mended.
     const unrun = first && !(yield* trusted(git, env)).trusted
     const declared = project || (first && !unrun) ? yield* checkProject(git, project, "index", env) : undefined
-    const broken = !!declared?.problems.length
+    // A branch older than the base's first `atelier.ts` still commits: it brings the file by taking the base in.
+    const broken = !!declared?.problems.length && declared.missing !== "never had"
 
     // Statuses changed as no action changes them. A commit that takes the base in, as a merge of it does, may bring a record as the base has it.
     const catchUp = base ? yield* caughtUpTo(git, base) : undefined

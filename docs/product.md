@@ -919,7 +919,11 @@ the file and the commit or the branch, never a project with no checks.
 A change whose own `atelier.ts` does not load or is not valid is stopped
 before it can lock everyone out: the pre-commit hook refuses the commit and
 `merge` refuses the branch, and `ATELIER_SKIP` passes neither. A change that
-takes the file away is refused the same way. Where the base's copy is
+takes the file away is refused the same way. `merge` also refuses a branch
+whose `atelier.ts` names another base branch, or another forge remote, than
+Git does, since every command in every clone would then refuse. That one is a
+rule: a deliberate rename passes with an `ATELIER_SKIP` reason, and the
+refusal gives the Git command each clone then needs. Where the base's copy is
 the broken one, `ATELIER_SKIP` passes the hook so that the file can be
 mended. The commit that brings a repository's first `atelier.ts` needs no
 reason. In a clone that is not trusted yet the hook does not run that file,
@@ -1140,7 +1144,9 @@ validates the merged tree's. A component has a slug `name` no other
 component has, a directory the tree holds, no unknown field, valid check
 names and unique identities, globs that compile and can match, a `cwd` and
 documents inside the repository, documents that exist as files, and no empty
-command. `ATELIER_SKIP` passes none of this.
+command. `ATELIER_SKIP` passes none of this. A checkout, an index or a
+revision that holds no `atelier.ts` fails `check`. The hook refuses that too,
+except on a branch that forked before the base had one.
 
 What an `atelier.ts` declares is kept in the running process alone, by the
 text of the file and of all it imports, so one command runs a given text

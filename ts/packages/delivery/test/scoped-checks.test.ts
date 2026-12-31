@@ -11,7 +11,7 @@ import { LOAD_SECONDS, claim, itemPath, openReview, submit, verdict } from "@ate
 import { type Merged, merge } from "../src/index.ts"
 import { Fixture, itemText, projectText } from "../../core/test/fixture.ts"
 import type { ComponentSpec, ProjectDefinition } from "../../core/src/define.ts"
-import { commitOn, detached, ok, withBody, writeFile } from "../../core/test/harness.ts"
+import { commitOn, detached, ok, withBody, writeFile, work } from "../../core/test/harness.ts"
 
 const fixtures: Fixture[] = []
 afterEach(() => {
@@ -269,7 +269,7 @@ describe("the base's components judge the merge", () => {
     const f = fixture()
     for (const [id, text, said] of [
       ["t-a", 'throw new Error("broken on t-a")\n', "it does not load: broken on t-a"],
-      ["t-b", `for (;;) {} // ${crypto.randomUUID()}\n`, `it does not load: it did not finish loading within ${LOAD_SECONDS} seconds`],
+      ["t-b", "for (;;) {}\n", `it does not load: it did not finish loading within ${LOAD_SECONDS} seconds`],
       ["t-c", null, "it is gone, and every command reads the project from it"],
     ] as const) {
       await approved(f, id, text === null ? {} : { "atelier.ts": text })
@@ -279,6 +279,31 @@ describe("the base's components judge the merge", () => {
       expect(r.message).toContain(`merged into master, ${id} leaves components or merge checks that are not valid: atelier.ts: ${said}`)
     }
   }, (LOAD_SECONDS + 20) * 1000)
+
+  test("a branch whose atelier.ts names another base or forge remote than Git merges only with a reason, which the merge commit records", async () => {
+    for (const [over, says, fix] of [
+      [{ base: "trunk" }, "names trunk as the base, and this clone's atelier.base is master", "git config atelier.base trunk"],
+      [{ forge: { provider: "github", remote: "up" } }, "names up as the forge's remote, and the remote this clone reads its base from is origin", "git config atelier.forge up"],
+    ] as const) {
+      const f = fixture({ docs: null })
+      await approved(f, "t-a", { "atelier.ts": declared({ docs: null }, over), "ui/ui.txt": "ui\n" })
+      const r = await refused(f, IMPL, "t-a")
+      expect(r.reasons).toEqual(["refused:renames base:implementer"])
+      expect(r.message).toContain(says)
+      expect(r.message).toContain("a deliberate rename passes with a reason")
+      // The mission's lead answers for the rule, as for any other.
+      expect((await refused(f, IMPL, "t-a", "we rename it")).reasons).toContain("refused:not lead:lead")
+      const m = await landed(f, LEAD, "t-a", "we rename it")
+      expect(m.overridden?.rules).toEqual([expect.stringContaining(says)])
+      expect(m.checks.every((c) => c.passed)).toBe(true)
+      expect(lastMessage(f)).toMatch(/^Atelier-Skip: .*: we rename it$/m)
+      // The merge says what every clone must now run, and running it is enough.
+      expect(m.cleanup.join("\n")).toContain(fix)
+      if ("base" in over) f.git("branch", "trunk", "master")
+      f.git(...fix.split(" ").slice(1))
+      await work(f.dir)
+    }
+  })
 
   test("atelier.ts and what it imports are code, so a records branch cannot change one", async () => {
     const f = fixture({}, {}, (f) => f.write("atelier.ts", `import ui from "./ui/component"\n${declared({ ui: null }).replace('"components": [', '"components": [ui, ')}`).write("ui/component.ts", `export default ${JSON.stringify(UI)}\n`))
