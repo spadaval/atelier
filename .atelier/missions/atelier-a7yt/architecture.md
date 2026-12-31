@@ -434,6 +434,29 @@ Nothing under `ts/packages/core` or `ts/packages/delivery` changed, so
   for a held branch only the remote has when the base declares no
   `userFacing` component; only the word `usability` is looked for.
 
+## What atelier-21lk built
+
+Merged at `a580ed004`. This repository declares three components and six
+documents, and `atelier check` passes on the base with them.
+
+- **`atelier-server` is a component inside `atelier-ts`** (`ts/packages/server`,
+  watching `ts/service/**`, `docs/architecture/server.md` and three files of
+  the rest its threat model rests on: `trust.ts`, `base.ts` and
+  `ts/scripts/build.ts`). A change there is both components', and only it
+  names `docs/architecture/server-threat-model.md`, which is new and was
+  checked claim by claim against the code by two readers.
+- **The brief names every document a component declares,** those in `docs`
+  with their kind (`reviewStandards` and `standardLines` in
+  `ts/packages/cli/src/components.ts`). Before this it named `review.docs`
+  alone, so a declared threat model reached no reviewer. A branch's edit to
+  any declared document is now listed as an edit of review policy.
+- **Designs:** `docs/design.md` for `atelier-ts`, `docs/architecture/server.md`
+  for the server, which gained a `Decisions` section, and the evals' README
+  with its own headings, `Arms` and `Grading`.
+- **What the installed build does with it:** the build of `203c079f7` loads
+  this `atelier.ts`, checks no document and names no kinded document in a
+  brief. A build of this merge or later does both.
+
 ## Hotspots
 
 - `ts/packages/delivery/src/components.ts` (595 lines): atelier-sff0
