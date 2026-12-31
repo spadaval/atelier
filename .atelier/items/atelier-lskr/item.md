@@ -239,4 +239,17 @@ with a literal space is now listed as leading nowhere, because `atelier open`
 refuses that address too; before, it was not seen at all. A link inside a raw
 HTML block is no longer read, since CommonMark does not read it as Markdown.
 
+**The lead's change after a second read of the fix.** A second advisory reader
+ran the seven reproductions again at d8c0bcd6f and found each cured, and four
+new misreads. The lead fixed one on this branch without taking the item over,
+since its diff shows it: the rewrite that turns a footnote's `[^1]:` into prose
+applied anywhere in the text, so a link to a file whose name holds those
+characters was read wrongly. It now applies only where a line starts with it,
+and a test shows such a destination kept. The lead left three as they are:
+`docs/product.md` now says a footnote's later, indented paragraphs are read as
+the code blocks CommonMark takes them for; a link whose destination is written
+on a later line than its text is listed at the line its text ends or starts
+on; and a heading whose only word of history is an image's alternative text
+marks nothing.
+
 ### Responses

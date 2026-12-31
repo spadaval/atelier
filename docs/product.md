@@ -1199,8 +1199,10 @@ date, is ignored, and the report says so. No change has to touch it.
 **Paths that are gone.** It reads the document as CommonMark, and lists each
 path in a code span, a relative link or an image that is not in the checkout,
 with its lines and the change that deleted it: the merge, where a merge landed
-the deletion. Front matter and code blocks are left out, and a footnote's text
-is read as prose. A document may name such a path on purpose. It does not list:
+the deletion. Front matter and code blocks are left out. A footnote's first
+paragraph is read as prose, and its later, indented ones as the code blocks
+CommonMark takes them for. A document may name such a path on purpose. It does
+not list:
 
 - a path under a heading that marks history, one that holds the word history,
   historical, changelog, removed, retired, dropped or superseded, or under a

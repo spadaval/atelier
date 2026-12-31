@@ -245,6 +245,8 @@ describe("what a document names is read as CommonMark", () => {
   test("a footnote is prose, whose own spans and links still count", async () => {
     expect(await read("A[^1] b[^2] c[^3].\n\n[^1]: See the design doc.\n[^2]: See\n\n> [^4]: See\n")).toEqual({ spans: [], links: [] })
     expect(await read("[^1]: `api/old.ts`\n\n[^2]: [Old](old.md)\n")).toEqual({ spans: ["1: api/old.ts"], links: ["3: old.md"] })
+    // The same characters inside a destination are a file's name, and stay.
+    expect(await read("[live](<api/[^1]:guide.md>)\n\n[gone](api/[^2]:old.md)\n")).toEqual({ spans: [], links: ["1: api/[^1]:guide.md", "3: api/[^2]:old.md"] })
   })
 
   test("a heading marks history however it is written, down to the next as high in the same quote or list", async () => {

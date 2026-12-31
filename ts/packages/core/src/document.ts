@@ -56,7 +56,8 @@ export async function readDocumentText(raw: string): Promise<Document> {
     }
   }
   // CommonMark has no footnotes and reads `[^1]: See` as a definition that leads to `See`. Without its colon it is prose.
-  visit(fromMarkdown(body.replace(/(\[\^[^\]\n]+\]):/g, "$1 ")), false)
+  // Only where a line starts with it: the same characters inside a link's destination are part of a file's name.
+  visit(fromMarkdown(body.replace(/^([ >]*\[\^[^\]\n]+\]):/gm, "$1 ")), false)
   return { spans, links, frontMatter: front?.[1] }
 }
 
