@@ -1853,9 +1853,10 @@ The contract with the receiver:
 
 It follows no redirect, uses no proxy that the environment names, and checks
 the receiver's certificate whatever `NODE_TLS_REJECT_UNAUTHORIZED` says, so
-the credential and the body reach that address alone. A snapshot over 64 KiB,
-or one whose slug the scrub or the length cap changed, is refused before any
-request.
+the credential and the body reach that address alone. The authorities it
+trusts to sign that certificate include any that `NODE_EXTRA_CA_CERTS` or
+`SSL_CERT_FILE` names in its environment. A snapshot over 64 KiB, or one whose
+slug the scrub or the length cap changed, is refused before any request.
 
 It exits 0 once the receiver acknowledged the snapshot, 1 with a message on
 standard error when it was not delivered, and 2 when the command does not

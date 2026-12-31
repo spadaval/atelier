@@ -132,3 +132,50 @@ tests), `snapshot` (10), `guidance` (6), `service-install` (9),
 - A real receiver, and `https` to anything but a self-signed certificate on
   loopback, refused and then trusted through `NODE_EXTRA_CA_CERTS`.
 - macOS.
+
+### The second read, after approval
+
+An advisory second reader attacked where the credential and the body can go.
+The mission's lead ruled on what it found and assigned the fix handoff to
+another thread, which took the item over for it.
+
+Changed:
+
+- **A base address with port 0 was accepted, and the request then went to port
+  80 or 443 with the credential.** `readReceiver` now refuses it with the other
+  spellings. The test of refused addresses holds four such addresses. It
+  failed before the fix, and it opens no connection.
+- **`NODE_EXTRA_CA_CERTS` and `SSL_CERT_FILE` add authorities the sender
+  trusts,** while `NODE_TLS_REJECT_UNAUTHORIZED=0` is ignored as intended. That
+  is the environment of the owner's own unit, so the code stays, and
+  `ts/README.md`, "Sending it", now says so.
+
+Kept as they are, with the lead's reasons:
+
+- **A trusted project's code can put a header value into the sender's standard
+  error, and so into the server's log,** because a failure while building the
+  snapshot is printed with its own text. Code a clone trusts runs as the owner
+  and can read the receiver file and send it anywhere by itself. Hiding its
+  exception would protect nothing, and would cost the owner the one line that
+  says why a repository's `atelier.ts` did not load. The sender's own messages
+  still quote nothing of the file or the answer.
+- **The file check does not look at the file's owner, at whether another user
+  can replace its directories, or at a symbolic link's own location.** It
+  checks what `cards-token.ts` checks for the server's own token. A file another
+  user owns with mode 600 cannot be read at all, and the directory chain
+  matters only on a host with other users writing under the owner's
+  configuration directory.
+- **An acknowledgement with fields beyond the three is accepted.** The sender
+  requires the three, and that slug and revision match. Refusing an extra field
+  would make every send fail the day the receiver adds one.
+
+The second reader checked these, and they held:
+
+- Ten redirect statuses, with and without a location, produced no connection
+  to a second listener.
+- None of the six proxy variables produced a connection to the proxy, for
+  `http` and `https`.
+- Slugs, and header names or values, that would change the host, port, path or
+  framing were refused before any connection.
+- A self-signed certificate and a wrong host name were refused.
+- A request that got no answer exited 1 after 30 seconds.

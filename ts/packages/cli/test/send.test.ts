@@ -227,6 +227,8 @@ test("an address that is plain http off this host, or not written plainly, is re
     "https://user:made-up-secret@receiver.example/s", "https://user@receiver.example", "https://receiver.example/s?key=made-up-secret", "https://receiver.example/s?", "https://receiver.example/s#a", "https://receiver.example/s#",
     "https://receiver.example/a/../s", "https://receiver.example/%2e%2e/s", "https://receiver.example/s//", "https://receiver.example//s", "https:\\\\receiver.example\\s", "https://receiver.example/\ts", " https://receiver.example",
     "https://Receiver.example", "https://receiver.example:443", "http://127.1:8080", "http://0x7f.0.0.1:8080",
+    // The parser keeps port 0, and the runtime then connects to 443 or 80.
+    "https://receiver.example:0", "https://receiver.example:0/s", "http://127.0.0.1:0", "http://[::1]:0",
   ]
   const none = ["receiver.example/s", "", "file:///s", "ftp://receiver.example"]
   for (const [urls, why] of [[plain, "plain http"], [odd, "written plainly"], [none, "not an https address"]] as const)

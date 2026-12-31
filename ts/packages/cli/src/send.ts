@@ -79,8 +79,9 @@ export function readReceiver(file: string): Receiver {
   const url = typeof given === "string" && URL.canParse(given) ? new URL(given) : null
   if (!url || !["https:", "http:"].includes(url.protocol)) throw wrong("its `url` is not an https address")
   // Compared with what the parser makes of it, so no `..`, backslash, tab or odd spelling of a host is sent anywhere but where it seems to say.
-  if (url.username || url.password || /[?#]/.test(given as string) || url.pathname.includes("//") || (given !== url.href && `${given}/` !== url.href))
-    throw wrong("its `url` must be written plainly, such as https://receiver.example/snapshots, with no user, query, fragment, default port or empty path segment")
+  // Port 0 the parser keeps, and the runtime then connects to 443 or 80 in its place.
+  if (url.username || url.password || url.port === "0" || /[?#]/.test(given as string) || url.pathname.includes("//") || (given !== url.href && `${given}/` !== url.href))
+    throw wrong("its `url` must be written plainly, such as https://receiver.example/snapshots, with no user, query, fragment, default port, port 0 or empty path segment")
   // Addresses alone: a name, `localhost` too, is whatever the host's resolver says.
   if (url.protocol === "http:" && !/^(?:127\.\d+\.\d+\.\d+|\[::1\])$/.test(url.hostname)) throw wrong("its `url` is plain http to a host that is not 127.0.0.0/8 or [::1], which would show the credential to the network")
 
