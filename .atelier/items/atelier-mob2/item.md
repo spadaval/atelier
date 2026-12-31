@@ -441,3 +441,4 @@ $ curl -s 127.0.0.1:38123/api/repos | jq ...       # new server
 ### Responses
 
 - 1-w37o.1: fixed in 5c7c0fd534803a7725007092baae849320fa59bc
+- 1-w37o.2: fixed in 5c7c0fd534803a7725007092baae849320fa59bc
