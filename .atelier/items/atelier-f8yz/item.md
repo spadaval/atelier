@@ -3,12 +3,13 @@ schema: atelier.item
 schema_version: 3
 id: atelier-f8yz
 title: Make the end-to-end test of two threads starting one item not depend on the processes overlapping
-status: open
+status: building
 mission: null
 labels: []
 priority: high
 blocked_by: []
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A0af52810-b0fb-450b-9448-ab0207239899%3Adelegate-task%3A60351ba1-b38b-4d38-9cf8-0a1f7a2a097a
 ready: null
 trivial: null
 caused_by: null
