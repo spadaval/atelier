@@ -11,6 +11,7 @@ blocked_by:
 - atelier-mob2
 implementers:
 - thread:delegated-task:command%3Amcp%3A7bcf67fd-b536-4f07-a7f2-59ec93b744c8%3Adelegate-task%3Aa636af30-d81b-4a8b-bc63-b905c02a95ca
+- thread:delegated-task:command%3Amcp%3A270ebe7a-e71e-4f11-944f-1291c557208b%3Adelegate-task%3A83cdf70d-1102-497d-ac26-47dad2f463e0
 ready: null
 trivial: null
 caused_by: null
