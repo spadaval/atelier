@@ -1200,6 +1200,11 @@ merge check or a setup command.
   says so. A declaration `merge` would refuse is said as a refusal. The text
   prints it under `Merge checks for <id>`; `status --json` adds `forecasts`,
   one per such item, beside the orientation's fields.
+- `status` also names the `userFacing` components that each item the caller
+  holds touches, from its local branch, whatever the item's state. The text
+  prints them under `What <id> touches that people use`; `status --json` adds
+  `userFacing`, one entry per item with something to say: its `components`,
+  each a `name` and what to `run`, and `unknown`, why there may be more.
 - `affected` with no revision forecasts `HEAD` the same way, and says there
   is nothing to forecast on a mission's or backlog branch (by
   `deliveryKind`, `merge`'s own answer) or when `HEAD` is in the base.

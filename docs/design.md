@@ -1558,7 +1558,8 @@ rather than matching globs again:
 | Do the documents it declares hold in that tree? | `documentProblems` (`delivery/src/documents.ts`) | `check`, the pre-commit hook, `merge`, and no other |
 | Which checks does this merge run? | `select` (`delivery/src/components.ts`) | `merge`, `affected <base> <head>` |
 | Which would it run if this branch merged now? | `forecast`: a virtual `git merge-tree`, or the branch's changes since it forked where that conflicts | `status`, `affected` |
-| Which components does a change touch, and whose standards hold? | `Catalog.touched`, `reviewStandards` (`cli/src/components.ts`) | `review` |
+| Which components does a change touch, and whose copy of each holds? | `Catalog.touched`, `touchedBy` (`cli/src/components.ts`) | `reviewStandards` for `review` and `brief`, `heldUserFacing` for `status` |
+| Which merged items changed a `userFacing` component and say nothing of usability? | `usabilityQueue` (`cli/src/docs.ts`), with `endings` for the merge that landed each | `docs` |
 
 - **One function knows that a branch's file is run.** `declaredIn` compares
   the files a change's `atelier.ts` is made of with the base's. Where they

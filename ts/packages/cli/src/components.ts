@@ -1,7 +1,7 @@
 // Components and merge checks in the CLI: what `check` validates (the
 // `atelier.ts` of the checkout, of the index with `--staged`, or of one
-// revision with `--at`), the forecast `status` gives on an approved item, and
-// `affected`. Every answer comes from `@atelier/delivery`: `catalogIn` for
+// revision with `--at`), what `status` says of an item's checks and of the
+// components it touches that people use, `affected` and the review standards. Every answer comes from `@atelier/delivery`: `catalogIn` for
 // what a place declares and `select` for checks, the selection `merge` acts
 // on, judged by the base tip's policy. Nothing here runs a check or a setup
 // command.
@@ -234,36 +234,45 @@ export function affectedText(a: Affected): string {
   return out.join("\n")
 }
 
-// ------------------------------------------------------------ review standards
+// ------------------------------------------------------------ the components a change touches
+
+/** A component a change touches: the base's copy where the base has one of its name, else the branch's, which `added` says. */
+interface Touched {
+  readonly component: Component
+  /** The commit it is read at. */
+  readonly at: string
+  readonly added: boolean
+}
+
+interface TouchedBy {
+  readonly fork: string
+  readonly changed: readonly string[]
+  /** What the base's tip declares, or why it is not valid; then nothing is `touched`. */
+  readonly base: Catalog | readonly Problem[]
+  /** What the branch declares, or why it is not valid; then `touched` holds the base's components its paths touch alone. */
+  readonly theirs: Declares
+  readonly touched: readonly Touched[]
+}
 
 /**
- * The review brief's section on the components an item's change touches: each
- * one's lifecycle, guidance and documents, the base's where the base declares
- * it and the branch's where the branch adds it, then the review policy the
- * branch edits and what it declares that does not validate. `head` is the
- * commit of `branch` under review. Nothing where neither declares a component,
- * or the change touches and edits none.
+ * The components the change from where `branch` forked to its commit `head`
+ * touches, and whose copy of each counts. The review brief's standards and the
+ * `userFacing` line of `status` both come from this answer.
  */
-export function reviewStandards(git: Git, project: Project, branch: string, head: string, env: Env): Effect.Effect<string, GitError> {
+function touchedBy(git: Git, project: Project, branch: string, head: string, env: Env): Effect.Effect<TouchedBy, GitError> {
   return Effect.gen(function* () {
     const baseTip = project.commit
-    if (!(yield* git.commit(head))) return `\nThis clone does not hold ${head.slice(0, 12)}, the commit under review, so which components the change touches cannot be told.`
     const fork = (yield* git.text(["merge-base", baseTip, head])).trim()
-    const listed = (args: string[]) => git.text(["diff", "--name-only", "-z", "--no-renames", ...args, `${fork}..${head}`, "--"]).pipe(Effect.map((t) => t.split("\0").filter(Boolean)))
-    const changed = yield* listed([])
-    const created = new Set(yield* listed(["--diff-filter=A"]))
+    const changed = yield* changedPaths(git, fork, head)
     const base = yield* catalogOf(project, treeFiles(git, baseTip))
     const found: Declares | undefined = yield* catalogIn(git, project, treeFiles(git, head, `on ${branch}`), env)
     // A branch older than the file has none, and has taken none away.
     const theirs: Declares = found ?? (changed.includes(PROJECT_FILE) ? { problems: [NO_PROJECT] } : { catalog: Catalog.empty, links: [], config: project.config, files: [] })
     const own = "catalog" in theirs ? theirs : undefined
-    if (base instanceof Catalog && !base.components.length && own && !own.catalog.components.length) return ""
-    const policyFiles = new Set([...project.files, ...(own?.files ?? [])])
-    const out: string[] = []
-    const touched: { component: Component; at: string; added: boolean }[] = []
+    const touched: Touched[] = []
     if (base instanceof Catalog) {
       let edited: ReadonlySet<string> = new Set()
-      if (own && changed.some((p) => policyFiles.has(p))) {
+      if (own && changed.some((p) => project.files.includes(p) || own.files.includes(p))) {
         // What the branch itself declares anew is told from where it forked, since the base may have moved on.
         const was = fork === baseTip ? undefined : yield* catalogIn(git, project, treeFiles(git, fork), env)
         edited = (was && "catalog" in was ? was.catalog : base).differing(own.catalog)
@@ -274,6 +283,83 @@ export function reviewStandards(git: Git, project: Project, branch: string, head
       for (const component of base.components) if (names.has(component.name)) touched.push({ component, at: baseTip, added: false })
       for (const component of mine) if (!base.get(component.name)) touched.push({ component, at: head, added: true })
     }
+    return { fork, changed, base, theirs, touched }
+  })
+}
+
+const changedPaths = (git: Git, fork: string, head: string, ...args: string[]) =>
+  git.text(["diff", "--name-only", "-z", "--no-renames", ...args, `${fork}..${head}`, "--"]).pipe(Effect.map((t) => t.split("\0").filter(Boolean)))
+
+// ------------------------------------------------------------ user-facing components
+
+/** What an implementer and a reviewer are both told of a component people use. It asks: nothing holds a merge on it. What to run comes last, as declared, so that no punctuation joins a command. */
+const userFacingLine = (name: string, run: string) =>
+  `${name} is user-facing. The Report says what its usability run found, or \`usability: not applicable\`. Before a change to it lands, run: ${oneLine(run)}`
+
+/** The components people use that an item's change touches, or why that cannot be told. */
+export interface ItemUserFacing {
+  readonly id: string
+  readonly branch: string
+  readonly head: string | null
+  readonly components: readonly { readonly name: string; readonly run: string }[]
+  /** Why there may be more than `components` says. */
+  readonly unknown: string | null
+}
+
+/**
+ * For each item the caller holds, the `userFacing` components its local branch
+ * touches, as `reviewStandards` will tell its reviewer. An item is left out
+ * where there is nothing to say. A failure is said, never thrown: `status`
+ * still prints.
+ */
+export function heldUserFacing(s: Session, env: Env, held: readonly { readonly id: string }[]): Effect.Effect<ItemUserFacing[]> {
+  const { project } = s.view
+  const facing = (components: readonly Component[]) => components.flatMap((c) => (c.userFacing ? [{ name: c.name, run: c.userFacing.run }] : []))
+  return Effect.forEach(held, ({ id }) => {
+    const branch = recordBranch(s.view.config, id)
+    const said = (head: string | null, unknown: string | null, components: ItemUserFacing["components"] = []): ItemUserFacing[] =>
+      components.length || unknown !== null ? [{ id, branch, head, components, unknown }] : []
+    return Effect.gen(function* () {
+      const head = yield* s.git.ref(`refs/heads/${branch}`)
+      if (!head) return said(null, facing(project.components).length ? `this clone has no local branch ${branch}` : null)
+      const { base, theirs, touched } = yield* touchedBy(s.git, project, branch, head, env)
+      const own = "catalog" in theirs ? theirs.catalog.components : []
+      const unknown = !(base instanceof Catalog)
+        ? facing([...project.components, ...own]).length || "problems" in theirs
+          ? `the ${PROJECT_FILE} at the base's tip, ${project.commit.slice(0, 12)}, is not valid`
+          : null
+        : "problems" in theirs
+          ? `the ${PROJECT_FILE} of ${branch} is not valid, so only the base's components that its paths touch are known. \`atelier check\` there names the problems`
+          : null
+      return said(head, unknown, facing(touched.map((t) => t.component)))
+    }).pipe(Effect.catchTag("GitError", (err) => Effect.succeed(said(null, err.message))))
+  }).pipe(Effect.map((found) => found.flat()))
+}
+
+export function userFacingLines(f: ItemUserFacing): string[] {
+  return [...f.components.map((c) => userFacingLine(c.name, c.run)), ...(f.unknown === null ? [] : [`Whether it touches ${f.components.length ? "another" : "a"} user-facing component cannot be told: ${f.unknown}.`])]
+}
+
+// ------------------------------------------------------------ review standards
+
+/**
+ * The review brief's section on the components an item's change touches: each
+ * one's lifecycle, guidance, documents and what to run where people use it, the base's where the base declares
+ * it and the branch's where the branch adds it, then the review policy the
+ * branch edits and what it declares that does not validate. `head` is the
+ * commit of `branch` under review. Nothing where neither declares a component,
+ * or the change touches and edits none.
+ */
+export function reviewStandards(git: Git, project: Project, branch: string, head: string, env: Env): Effect.Effect<string, GitError> {
+  return Effect.gen(function* () {
+    const baseTip = project.commit
+    if (!(yield* git.commit(head))) return `\nThis clone does not hold ${head.slice(0, 12)}, the commit under review, so which components the change touches cannot be told.`
+    const { fork, changed, base, theirs, touched } = yield* touchedBy(git, project, branch, head, env)
+    const own = "catalog" in theirs ? theirs : undefined
+    if (base instanceof Catalog && !base.components.length && own && !own.catalog.components.length) return ""
+    const created = new Set(yield* changedPaths(git, fork, head, "--diff-filter=A"))
+    const policyFiles = new Set([...project.files, ...(own?.files ?? [])])
+    const out: string[] = []
     if (touched.length) {
       out.push(
         "",
@@ -312,8 +398,9 @@ const LIFECYCLE: Readonly<Record<string, string>> = {
 const reviewDocuments = (c: Component): string[] => (c.review?.docs ?? []).map((d) => resolvePath(c.dir, d)).filter((d): d is string => typeof d === "string")
 
 function standardLines(component: Component, at: string, added: boolean, held: ReadonlyMap<string, unknown>): string[] {
-  const { name, dir, lifecycle, review } = component
+  const { name, dir, lifecycle, review, userFacing } = component
   const out = [`- ${name}, in ${dir}/${lifecycle ? LIFECYCLE[lifecycle] : "."}`]
+  if (userFacing) out.push(`  ${userFacingLine(name, userFacing.run)}`)
   if (review?.guidance) out.push(`  Guidance: ${review.guidance.trim()}`)
   const docs = reviewDocuments(component)
   if (!docs.length) return out

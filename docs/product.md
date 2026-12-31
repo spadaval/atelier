@@ -364,7 +364,7 @@ for the grammar, revocation and rename repair cost.
 | `list` | With no flags, all open work on the base, grouped by mission and then by label, and apart from it what is proposed: missions on unmerged branches and record changes waiting to merge, each with its branch. Narrowed by `--startable` (open and can start now), `--blocked`, `--needs-human`, `--proposed`, `--mission <id>`, `--label <l>`, `--mine` and `--deferred`; `--done` shows finished missions and items instead. `--disputed` lists instead, across open and done items, each open fix-now finding answered `not built`, which waits on the lead, each finding whose Response is `rebutted` with what the next round made of it (kept, withdrawn, fixed, kept at defer or no action, or not yet reviewed), each split plan-review round, and declined plan findings with their reasons. `--mission <id>` narrows the listing. |
 | `log` | The history of actions, read from Git, one line each (30 newest first by default, or every action oldest first with `--all`): when, the commit, which item or mission, the action, the thread where the record holds one, what changed, and any rule its commit skipped. For everything, one item, or one mission with its plan reviews and its items, narrowed by `--since` and `--until`. With `--summary`, summarizes merged items in the window (medians and worst items by status, rounds, take-overs, disputes, skips), current open/blocked/deferred counts, and prioritized items for thread reading. |
 | `affected [<base> [<head>]]` | Which components and merge checks a change touches, as `merge` selects them, one fact a line: this branch's forecast with no revision, or two revisions compared ([Seeing what a change touches](#seeing-what-a-change-touches)). |
-| `docs [--links --sources <file>]` | For each document a component declares: what has changed in the component since the document did, the paths it names that are gone and, with `--links`, the `atelier://` links that lead nowhere. It reports and never fails ([Documents that may have drifted](#documents-that-may-have-drifted)). |
+| `docs [--links --sources <file>]` | For each document a component declares: what has changed in the component since the document did, the paths it names that are gone and, with `--links`, the `atelier://` links that lead nowhere. Then [the merged items with no word on usability](#merged-items-with-no-word-on-usability). It reports and never fails ([Documents that may have drifted](#documents-that-may-have-drifted)). |
 | `snapshot [--at <rev>]` | The repository's state as one small JSON document, for a reader on another machine: what waits on a person, the missions, what is in review and what can start next, with no record body, review text, lead or checkout path in it. Titles are in it, cleaned only of the path, tailnet and thread forms that `ts/README.md`, "The snapshot", lists beside the schema, so it is as private as the repository's titles. |
 | `snapshot --send` | Sends that document, in place of printing it, to the one receiver that a file on the host names, and succeeds only when the receiver acknowledges that repository at that revision. No repository holds the address or the credential. `ts/README.md`, "Sending it", has the file and the contract; `atelier-server` can run it when a repository changes. |
 | `respond <finding>` | Answer an open fix-now finding. `--fixed [<commit>]` takes a reachable hash and defaults to HEAD. A conditional fix must follow the verdict commit. Items also accept `--rebutted '<fact>'` and `--not-built '<reason>'` in the Report's `### Responses`. Plans accept `--declined '<reason>'` in `## Plan responses` in `mission.md`. On a backlog branch use `--mission <id>` for an ambiguous review name. The command replaces a previous answer to that finding and commits nothing. |
@@ -446,7 +446,9 @@ the branch's changed files select, which `merge` will run on the merged tree,
 the checks it skips, and any base component whose checks will not run
 because the branch deleted or renamed it
 ([Which checks a merge runs](#which-checks-a-merge-runs)). It does not say
-when they last passed, since nothing records that.
+when they last passed, since nothing records that. On any item you hold whose
+change touches [a component people use](#components-people-use), it says what
+to run before the change lands.
 
 Away from an item's branch, a mission's lead reads first what waits on it,
 then its missions one line an item, and the backlog last:
@@ -921,8 +923,8 @@ It is code, so three rules decide when it runs.
   trusts one process with `ATELIER_TRUST_EXTENSIONS=1`.
 - **Trusting a clone trusts its branches' policy files too.** Where a
   branch's `atelier.ts`, or a file it imports, differs from the base's by a
-  byte, the commands that ask what the branch declares run its copy: `status` for an
-  approved item, `affected`, `review`, `check`, the pre-commit hook and
+  byte, the commands that ask what the branch declares run its copy: `status` for
+  the local branch of each item you hold, `affected`, `review`, `check`, the pre-commit hook and
   `merge`. It runs in a process of its own for the time limit's sake, with
   everything you may do on that machine: nothing confines it. So trust a
   clone only where you would run the code of whoever pushes branches to it.
@@ -1015,8 +1017,8 @@ takes the `git mv` and the edit of `dir` in one commit. Prose goes in
 ordinary Markdown files that `review.docs` names, such as a rubric.
 
 The documents `docs` and `review.docs` name are held to [a few
-rules](#checked-documents), and `atelier docs` reports on them. Nothing uses
-`userFacing` yet.
+rules](#checked-documents), and `atelier docs` reports on them. What
+`userFacing` does is [below](#components-people-use).
 
 A root check in `atelier.ts` may take the same `name`, a `cwd` from the
 repository's root, and `paths`. One without `paths` runs on every merge that
@@ -1140,6 +1142,45 @@ Whose standards those are:
 - **A declaration that does not validate stops no review.** Where the
   branch's `atelier.ts` does not load or is not valid, the brief says so and
   gives the standards of the base's components the changed paths touch.
+
+### Components people use
+
+`userFacing: { run: "<what to run>" }` marks a component whose work people
+see, and says what to run before a change to it lands. `run` is a sentence or
+one command: it is shown on one line, with any line break in it made a space.
+When an item's change
+touches one, its implementer's `status` says so from the first commit until
+the merge, and so does the review brief, under that component's standards:
+
+```text
+web is user-facing. The Report says what its usability run found, or `usability: not applicable`. Before a change to it lands, run: the usability check
+```
+
+It adds no gate. `gate` and `merge` decide as they would without it, since a
+flag can neither run a usability check nor tell a real run from a claimed
+one. A Report says `usability: not applicable` where the change alters
+nothing anyone sees, as many builds, tests and refactors do.
+
+- **What touches it** is what gives a reviewer its standards: a path in its
+  directory, one its `watch` matches, or an edit of its declaration. A change
+  that reaches it only through its `watch` therefore gets the line. A watched
+  stylesheet or shared type can change a screen as surely as a file in the
+  directory, and a line that need not have been there costs three words in the
+  Report. A path that never matters is excluded with `!`.
+- **Whose declaration counts** is as for standards. For a name the base has,
+  it is the base's, so a branch that takes the flag away, rewords it, or moves
+  or deletes the component still gets the base's line, and one that adds the
+  flag to such a component gets none yet. For a name only the branch has, a
+  renamed component's new one included, it is the branch's.
+- **What cannot be told is said.** Where the branch's `atelier.ts` or the
+  base's is not valid, `status` says so in place of the line. It says so too
+  where this clone has only the remote's copy of the branch and the base
+  declares a `userFacing` component; where the base declares none, a
+  component such a branch adds is seen once the branch is fetched, and by
+  the brief meanwhile. `status` reads what is committed.
+
+`atelier docs` then lists [the merged items whose Report has no word on
+usability](#merged-items-with-no-word-on-usability).
 
 ### Seeing what a change touches
 
@@ -1304,6 +1345,30 @@ that file grants, and lists each whose target is gone. A link whose key the
 reader has not bound, or whose checkout cannot be read, is listed as not
 checked. Nothing is fetched. Without the flag it says nothing of other
 repositories.
+
+### Merged items with no word on usability
+
+Where a component is [`userFacing`](#components-people-use), `atelier docs`
+ends with the merged items that changed one and whose `## Report` does not
+hold the word `usability`, in any case. It gives how many there are and the
+newest three, and `--json` gives them all. It is a queue for a gardener to
+sample, not a count of defects. The test is crude on purpose: the tool does
+not judge a Report, so one that only mentions the word is not listed, and an
+item someone did try, but did not say so, is.
+
+- An item is judged by the merge that landed it on `HEAD`'s first-parent
+  history, its own or another Atelier branch's that carried it, and counts
+  where that merge changed a path in the component or one it watches. An item
+  closed with no merge does not count. On a branch, items that came in with a
+  merge of the base do not count either, so the base gives the full queue.
+- Each merge is matched against the components the checkout declares now. So
+  marking a component brings in the items merged before it was marked, whose
+  authors were never told. Items merged before a component's directory moved
+  are left out, unless they changed a path it still has or watches.
+- The Report is read as `HEAD` holds it. An item record that does not read is
+  counted apart.
+- A repository with no items, or with no `userFacing` component, prints
+  nothing of this.
 
 ### Validation
 
