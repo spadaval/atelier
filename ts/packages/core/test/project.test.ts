@@ -7,8 +7,8 @@ import { Effect } from "effect"
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { ConfigError, Git, LOAD_SECONDS, Untrusted, findProject, openRepository, projectAtBase, resolveBase, revokeTrust, trust } from "../src/index.ts"
-import type { ProjectDefinition } from "../src/define.ts"
+import { ConfigError, Git, LOAD_SECONDS, Untrusted, declaredIn, findProject, openRepository, projectAtBase, resolveBase, revokeTrust, treeFiles, trust } from "../src/index.ts"
+import type { ComponentSpec, ProjectDefinition } from "../src/define.ts"
 import { FORGE, Fixture, projectText } from "./fixture.ts"
 
 const scratch = mkdtempSync(join(tmpdir(), "atelier-project-test-"))
@@ -133,6 +133,18 @@ describe("a file that does not load is a refusal naming it and the base commit, 
     ["leaves out the slug", 'export default { base: "master" }\n', "slug"],
     ["has a field no project has", projectText({ extra: 1 } as object), "extra"],
     ["has a check field no check has", projectText({ checks: [{ run: "true", retries: 3 } as { run: string }] }), "retries"],
+    ["has a component with no name", projectText({ components: [{ dir: "a" } as ComponentSpec] }), "name"],
+    ["has a component with no directory", projectText({ components: [{ name: "a" } as ComponentSpec] }), "dir"],
+    ["has a component whose name is no text", projectText({ components: [{ name: 3, dir: "a" } as unknown as ComponentSpec] }), "Expected string"],
+    ["has a component field no component has", projectText({ components: [{ name: "a", dir: "a", owner: "ada" } as ComponentSpec] }), "owner"],
+    ["has a lifecycle no component has", projectText({ components: [{ name: "a", dir: "a", lifecycle: "beta" } as unknown as ComponentSpec] }), "lifecycle"],
+    ["has a watch that is no list", projectText({ components: [{ name: "a", dir: "a", watch: "x/**" } as unknown as ComponentSpec] }), "watch"],
+    ["has a review field no review has", projectText({ components: [{ name: "a", dir: "a", review: { rubric: "x" } } as ComponentSpec] }), "rubric"],
+    ["has a component's check with an unknown field", projectText({ components: [{ name: "a", dir: "a", checks: [{ run: "x", timeout: 3 } as { run: string }] }] }), "timeout"],
+    ["has a component's check with no command", projectText({ components: [{ name: "a", dir: "a", checks: [{ name: "t" } as unknown as { run: string }] }] }), "run"],
+    ["has a document of no known kind", projectText({ components: [{ name: "a", dir: "a", docs: [{ kind: "poem", path: "P.md" }] } as unknown as ComponentSpec] }), "kind"],
+    ["has a bare userFacing flag", projectText({ components: [{ name: "a", dir: "a", userFacing: true } as unknown as ComponentSpec] }), "userFacing"],
+    ["still turns components on with a key", projectText({ components: true } as object), "components"],
     ["holds a function where data belongs", 'export default { slug: "t", base: "master", checks: [{ run: () => "x" }] }\n', "its default export.checks[0].run is of type function"],
     ["ends the process", "process.exit(0)\n", "it ended the process that loads it (exit 0) before it had loaded"],
   ]
@@ -167,8 +179,7 @@ describe("a file that does not load is a refusal naming it and the base commit, 
   }, 30_000)
 
   test("one that never returns is stopped at the limit, and leaves nothing behind", async () => {
-    // Its own text, since a process remembers what a file gave by its content, whichever test loaded it.
-    const f = fixture(`for (;;) {} // ${crypto.randomUUID()}\n`)
+    const f = fixture("for (;;) {}\n")
     const before = readdirSync(tmpdir()).filter((n) => n.startsWith("atelier-project-")).length
     const started = performance.now()
     const { message } = await refusal(f)
@@ -201,4 +212,22 @@ test("a process runs one commit's file once however many reads it makes, and aga
   f.write("atelier.ts", logging("second", { slug: "u" })).commit("Rename the project")
   expect((await read(f)).project.config.slug).toBe("u")
   expect(ran()).toEqual(["first", "second"])
+})
+
+test("a change whose files are the base's gets the base's own answer, and one that differs runs only in a trusted clone", async () => {
+  const f = fixture(logging("base"))
+  const { project } = await read(f)
+  f.git("switch", "-q", "-c", "t-a")
+  f.write("notes.txt", "mine\n").commit("Work")
+  const git = new Git(f.dir)
+  const declared = () => Effect.runPromise(Effect.result(declaredIn(git, project, treeFiles(git, "t-a", "on t-a"), NO_ENV)))
+  f.git("config", "--unset", "atelier.trust")
+  // The very value, not an equal one: nothing was read again, which needs no trust.
+  expect(((await declared()) as { success: unknown }).success).toBe(project)
+  f.write("atelier.ts", logging("branch")).commit("Edit the project")
+  expect(((await declared()) as { failure: Error }).failure).toBeInstanceOf(Untrusted)
+  expect(ran()).toEqual(["base"])
+  f.git("config", "atelier.trust", "true")
+  expect(await declared()).toMatchObject({ success: { files: ["atelier.ts"] } })
+  expect(ran()).toEqual(["base", "branch"])
 })

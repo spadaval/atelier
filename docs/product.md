@@ -27,7 +27,8 @@ build refuses are marked here.
 The Bun build also includes an opt-in programmable workflow layer (mission
 atelier-ghx8): `@atelier/workflows` (`.atelier/work/` YAML + Markdown records)
 and `atelier eval` (running caller-specified TypeScript against the accepted
-base's trusted `atelier.ts`). Ordinary v3 commands do not load `atelier.ts` or
+base's trusted `atelier.ts`). Ordinary v3 commands read the project's policy from
+`atelier.ts` ([Configuration](#configuration)) and not its workflows, and do not
 read `.atelier/work/`; see `ts/README.md` ("Project workflows and `atelier eval`")
 and `ts/packages/workflows/README.md`.
 
@@ -359,13 +360,13 @@ for the grammar, revocation and rename repair cost.
 | Command | Behaviour |
 | --- | --- |
 | `status` | Who this thread is, what it holds, what each thing needs, and the next command, with what waits on this thread before anything that does not and the backlog last. Away from an item's branch: where the plan a records branch changes stands in review; what it holds, with the way to the first, in the base's checkout the checkout that has the item's branch or the `git worktree add` that makes one, elsewhere `start <id>`; what the checkout has not committed or pushed, and a detached HEAD's commits that no branch holds. For a mission's lead, next, what waits on it: each finding not built, each item at the round cap, and the handoff for each item that can start now. Then each mission it leads: one line of review pace, with rounds per item, the time a round took and what rounds after the first found, then one line for each item not done, with its status, its blocker or how many, and no holder's thread ID or Ready for review lines, which `show <item>` gives and `status` names. Last, the backlog, without the items of the missions it leads: of the open items `start` would accept now, the 10 most urgent by priority and then ID, or 3 when the thread holds an item or leads a mission, and how many more `list --startable` lists, with none named as the next command, since the thread's task says which to start; one line counting the other open items by what stops them; the items other threads hold; the missions in progress it does not lead; what waits on the human, which is not listed as able to start; and, from 20 eligible branches or 10 eligible worktrees, one line with the counts and the command to inspect them, `atelier prune`. |
-| `show <id>` | An item in full, with a summary of each review: its round, reviewer, model, the commit it reviewed and its verdict, and each finding's name, recommendation, state and title. A finding's text is in its review file. For an approved or merged item it lists the paths changed on the branch since the approving review, leaving out what a clean merge of the base brought, and names those it could not compare. For a mission, the whole mission on one page: whether it is proposed, agreed, done or dropped, its outcome and criteria, its items grouped by status with who holds each and what blocks each, what is disputed in it as `list --disputed` gives it, and its reviews by round. Either says which ref the record was read from, and, for a fetched ref, how long ago the remote was fetched. Where the base sets `components = true`, an item adds the components its change touches. |
+| `show <id>` | An item in full, with a summary of each review: its round, reviewer, model, the commit it reviewed and its verdict, and each finding's name, recommendation, state and title. A finding's text is in its review file. For an approved or merged item it lists the paths changed on the branch since the approving review, leaving out what a clean merge of the base brought, and names those it could not compare. For a mission, the whole mission on one page: whether it is proposed, agreed, done or dropped, its outcome and criteria, its items grouped by status with who holds each and what blocks each, what is disputed in it as `list --disputed` gives it, and its reviews by round. Either says which ref the record was read from, and, for a fetched ref, how long ago the remote was fetched. |
 | `list` | With no flags, all open work on the base, grouped by mission and then by label, and apart from it what is proposed: missions on unmerged branches and record changes waiting to merge, each with its branch. Narrowed by `--startable` (open and can start now), `--blocked`, `--needs-human`, `--proposed`, `--mission <id>`, `--label <l>`, `--mine` and `--deferred`; `--done` shows finished missions and items instead. `--disputed` lists instead, across open and done items, each open fix-now finding answered `not built`, which waits on the lead, each finding whose Response is `rebutted` with what the next round made of it (kept, withdrawn, fixed, kept at defer or no action, or not yet reviewed), each split plan-review round, and declined plan findings with their reasons. `--mission <id>` narrows the listing. |
-| `log` | The history of actions, read from Git, one line each (30 newest first by default, or every action oldest first with `--all`): when, the commit, which item or mission, the action, the thread where the record holds one, what changed, and any rule its commit skipped. For everything, one item, or one mission with its plan reviews and its items, narrowed by `--since` and `--until`. With `--summary`, summarizes merged items in the window (medians and worst items by status, rounds, take-overs, disputes, skips), current open/blocked/deferred counts, and prioritized items for thread reading. `--component <name>` keeps the actions of items whose change touches that component ([Seeing what a change touches](#seeing-what-a-change-touches)). |
+| `log` | The history of actions, read from Git, one line each (30 newest first by default, or every action oldest first with `--all`): when, the commit, which item or mission, the action, the thread where the record holds one, what changed, and any rule its commit skipped. For everything, one item, or one mission with its plan reviews and its items, narrowed by `--since` and `--until`. With `--summary`, summarizes merged items in the window (medians and worst items by status, rounds, take-overs, disputes, skips), current open/blocked/deferred counts, and prioritized items for thread reading. |
 | `affected [<base> [<head>]]` | Which components and merge checks a change touches, as `merge` selects them, one fact a line: this branch's forecast with no revision, or two revisions compared ([Seeing what a change touches](#seeing-what-a-change-touches)). |
 | `respond <finding>` | Answer an open fix-now finding. `--fixed [<commit>]` takes a reachable hash and defaults to HEAD. A conditional fix must follow the verdict commit. Items also accept `--rebutted '<fact>'` and `--not-built '<reason>'` in the Report's `### Responses`. Plans accept `--declined '<reason>'` in `## Plan responses` in `mission.md`. On a backlog branch use `--mission <id>` for an ambiguous review name. The command replaces a previous answer to that finding and commits nothing. |
 | `prune [--apply]` | List eligible landed Atelier branches and clean worktrees with reasons for skips. Apply removes the eligible entries. |
-| `check` | Validates every record and every component descriptor. The Git hooks and CI run it. |
+| `check` | Validates every record, and the checkout's `atelier.ts` with the components it declares. The Git hooks and CI run it. |
 | `new "<title>"` | Writes an open item and prints its path, on any branch `start` made: a started item's, whether the thread implements it, reviews it or neither, a mission's or a backlog branch. The item reaches the base with that branch's merge, is shown as proposed until then, and makes no approval stale. It joins no mission unless `--in <mission>` names one, and nobody holds it. On the branch of an item that is done or dropped, which will not merge, it is refused. A thread with no branch makes one with `start --backlog`. `--from <finding>` makes the item from an unsettled deferred finding of a done item, and marks the finding taken. Both writes reach the base together on any merging Atelier branch. |
 
 A lead or a planner reads where things stand with `show`, `list` and
@@ -615,9 +616,8 @@ record is committed on the base.
   between, that diff names only the paths the branch changes. Where the last
   round's commit is no longer in the branch's history, there is no such
   diff, and the reviewer is asked to review the whole change. Where the
-  base sets `components = true`, the brief also gives the standards of each
-  component the change touches ([What a reviewer is
-  told](#what-a-reviewer-is-told)).
+  project declares components, the brief also gives the standards of each one
+  the change touches ([What a reviewer is told](#what-a-reviewer-is-told)).
 - **Three rounds, then the lead.** When round 3 or later asks for changes,
   the implementer takes it to the mission's lead, or with no mission to the
   thread that started it, before submitting again. The lead merges with
@@ -699,8 +699,8 @@ record is committed on the base.
 
 ## Proof and validation
 
-- **Checks.** A project lists its merge checks in `atelier.ts`, and, once
-  it opts in, each component lists its own ([Components](#components)). At
+- **Checks.** A project lists its merge checks in `atelier.ts`, and each
+  component it declares lists its own ([Components](#components)). At
   home that includes CI on the pull request. At work it is local commands. `merge` runs
   or reads them. Nobody records a receipt.
 - **Manual validation.** The Report's Validation section says what was driven
@@ -781,7 +781,7 @@ how many merge checks ran on the merged tree and that they passed, or that
 none is named. Where the base's policy scopes its checks
 ([Components](#components)), it also names the checks it skipped and why,
 and each base component whose checks did not run because the merged tree
-no longer holds a component of its name. A
+no longer declares a component of its name. A
 failing check refuses the merge, naming the check and how it failed, and
 `ATELIER_SKIP` passes it only when its reason names the check's identity
 (for an unnamed root check, its command) followed by a colon and a space,
@@ -822,7 +822,7 @@ check` and says what it found in the output of the Git command it guards.
 
 | Hook | Guards | Rule |
 | --- | --- | --- |
-| pre-commit | `git commit` | Every staged record is valid, a changed status is one the lifecycle allows from the status before, and no commit on the base changes a record |
+| pre-commit | `git commit` | Every staged record is valid, the `atelier.ts` the commit would hold loads and is valid, a changed status is one the lifecycle allows from the status before, and no commit on the base changes a record |
 | pre-push | `git push` of the base | The base receives only merges. With a forge, every push that moves the base is refused, since the forge makes its merges. Without one, each new commit on the base's own line must be an Atelier merge; the commits a merge brought in are not looked at. |
 | post-checkout | `git switch` | Nothing; it prints `status` for the branch just switched to |
 
@@ -862,8 +862,8 @@ included, and leaves no trace, so agents are told to use `ATELIER_SKIP`.
 ## Configuration
 
 `atelier.ts`, at the repository's root, holds the project's policy: its slug,
-its base branch, an optional branch prefix, the forge and the root merge
-checks.
+its base branch, an optional branch prefix, the forge, the root merge checks
+and the [components](#components).
 
 ```ts
 import { defineProject } from "atelier"
@@ -880,10 +880,12 @@ export default defineProject({
 It is code, so three rules decide when it runs.
 
 - **The base's copy decides.** Every command, both Git hooks, `merge` and
-  `atelier-server` read it at the base's tip. A branch's own copy changes
-  nothing until it merges, so a branch cannot weaken the checks it is judged
-  by. A change to `atelier.ts`, or to a file it imports, counts as code: it
-  is reviewed, needs fresh CI, and runs every merge check. It imports nothing
+  `atelier-server` read it at the base's tip. A branch's own copy is read
+  only to learn which components it adds, moves, renames or deletes and
+  whether it would load once merged, so a branch cannot weaken the root
+  checks, or those of a component it leaves where it was. A change to
+  `atelier.ts`, or to a file it imports, counts as code: it is reviewed,
+  needs fresh CI, and runs every merge check. It imports nothing
   under `.atelier/`, whose files merge without a code review: the file is
   refused if it does.
 - **Git names the base, before anything runs.** The base is the default
@@ -898,13 +900,34 @@ It is code, so three rules decide when it runs.
   project refuses in one line that names `atelier trust`, and `atelier guide`
   prints the bundled guidance and says the project's own was not read. CI
   trusts one process with `ATELIER_TRUST_EXTENSIONS=1`.
+- **Trusting a clone trusts its branches' policy files too.** Where a
+  branch's `atelier.ts`, or a file it imports, differs from the base's by a
+  byte, the commands that ask what the branch declares run its copy: `status` for an
+  approved item, `affected`, `review`, `check`, the pre-commit hook and
+  `merge`. It runs in a process of its own for the time limit's sake, with
+  everything you may do on that machine: nothing confines it. So trust a
+  clone only where you would run the code of whoever pushes branches to it.
+  Where the files are the same, the base's answer stands and the branch's
+  copy is not run.
 
 It may import `atelier`, `@atelier/workflows`, `effect`, Node's and Bun's
 built-in modules, and files of the same commit by relative path, but no
 package and none of the records. It has 10 seconds to load. One that throws,
 hangs, imports anything else or exports another shape is a refusal that names
-the file and the commit, never a project with no checks. `ATELIER_SKIP` passes
-the pre-commit hook then, so that the file can be mended.
+the file and the commit or the branch, never a project with no checks.
+
+A change whose own `atelier.ts` does not load or is not valid is stopped
+before it can lock everyone out: the pre-commit hook refuses the commit and
+`merge` refuses the branch, and `ATELIER_SKIP` passes neither. A change that
+takes the file away is refused the same way. `merge` also refuses a branch
+whose `atelier.ts` names another base branch, or another forge remote, than
+Git does, since every command in every clone would then refuse. That one is a
+rule: a deliberate rename passes with an `ATELIER_SKIP` reason, and the
+refusal gives the Git command each clone then needs. Where the base's copy is
+the broken one, `ATELIER_SKIP` passes the hook so that the file can be
+mended. The commit that brings a repository's first `atelier.ts` needs no
+reason. In a clone that is not trusted yet the hook does not run that file,
+and says so.
 
 An `atelier` built before `atelier.ts` held the policy reads the same settings
 from `.atelier/config.toml`. A repository such a build still merges keeps both
@@ -912,62 +935,71 @@ files, saying the same thing.
 
 Ordinary records have no per-project lifecycle. A project's own record kinds
 are the `workflows` that `atelier eval` serves (`ts/examples/README.md`). A
-named option is added when a second real project needs one. `components: true`
-turns on the repository's component descriptors
-([Components](#components)).
+named option is added when a second real project needs one.
 
 ## Components
 
 A repository with several parts can give each part its own merge checks and
-its own review standards, kept in a file beside its code. A change then runs
+its own review standards, declared in `atelier.ts`. A change then runs
 only the checks of the parts it touches, and its reviewer is told what each
 touched part asks of a review: a threat model to apply to a public API, or
 that a prototype needs no hardening. Nothing else changes: items, missions,
 the review rules and the gates stay as they are, and a component adds no
 gate of its own.
 
-### The descriptor
+### Declaring one
 
-A component is a directory with an `atelier-component.toml` at its root:
+A component is a value in the `components` of `atelier.ts`, written there or
+imported from a file beside its code:
 
-```toml
-schema_version = 3
-name = "web"                     # unique in the repository; a slug
-description = "The shop's web app"           # optional
-lifecycle = "production"         # optional: experimental, production or deprecated
-watch = ["Cargo.lock", "crates/shop-api/**"] # optional: paths outside it that count
-setup = ["pnpm install --frozen-lockfile"]   # optional: run once before its checks
+```ts
+// web/component.ts
+import { component, design, threatModel } from "atelier"
 
-[review]                         # optional
-guidance = "One person uses it: weigh broken flows over hardening."
-docs = ["REVIEW.md", "../docs/shop.md"]      # from this directory, inside the repository
+export default component({
+  name: "web", // unique in the repository; a slug
+  dir: "web", // from the repository's root
+  description: "The shop's web app", // this and all below are optional
+  lifecycle: "production", // or "experimental" or "deprecated"
+  watch: ["pnpm-lock.yaml", "api/types/**", "!web/fixtures/**"], // paths that also count, or with ! do not
+  setup: ["pnpm install --frozen-lockfile"], // run once before its checks
+  checks: [
+    // As a root check, with `cwd` from the component's directory, the default.
+    { name: "tests", run: "pnpm test", paths: ["web/src/**"] },
+  ],
+  review: {
+    guidance: "One person uses it: weigh broken flows over hardening.",
+    docs: ["REVIEW.md", "../docs/shop.md"], // from its directory, inside the repository
+  },
+  userFacing: { run: "the usability check" }, // people use it: what to run before such work lands
+  docs: [design("DESIGN.md"), threatModel("THREATS.md")], // from its directory
+})
+```
 
-[[merge_check]]                  # zero or more
-name = "tests"                   # optional; a slug, never "setup"
-run = "pnpm test"
-cwd = "."                        # optional; from this directory, which is the default
-paths = ["web/src/**"]           # optional: narrows when the check runs
+```ts
+// atelier.ts
+import { defineProject } from "atelier"
+import web from "./web/component"
+
+export default defineProject({ slug: "shop", base: "main", components: [web] })
 ```
 
 A component covers its directory and every path a `watch` glob matches,
 less any path a glob starting with `!` matches. Globs name paths from the
 repository's root and take `*`, `**` and `?`. One that starts with `./` or
 `/`, or ends in `/`, is refused, since Git never names a changed file that
-way. Components may nest and overlap. A descriptor may not sit at the
-repository's root or under `.atelier/`. Prose goes in ordinary Markdown files
-that `review.docs` names, such as a rubric or a threat model, so the TOML
-holds only what the tool reads.
+way. Components may nest and overlap. A component's directory is one the
+tree holds, below the repository's root and not under `.atelier/`. Moving it
+takes the `git mv` and the edit of `dir` in one commit. Prose goes in
+ordinary Markdown files that `review.docs` names, such as a rubric.
 
-### Opting in
+`userFacing` and `docs` are checked for shape, and each document must be a
+file in the repository. Nothing uses them yet.
 
-Descriptors add no check and no review standards until `atelier.ts`
-sets `components: true`. Before that, `atelier check`, the pre-commit hook and `merge` still
-validate every descriptor, so a repository can add its descriptors and prove
-them first.
-
-A root check in `atelier.ts` may take the same `name`, a `cwd`
-from the repository's root, and `paths`, with or without `components`. A
-root check without `paths` still runs on every merge that runs checks.
+A root check in `atelier.ts` may take the same `name`, a `cwd` from the
+repository's root, and `paths`. One without `paths` runs on every merge that
+runs checks. Declaring a component is all it takes: there is no setting that
+turns components on.
 
 ### Which checks a merge runs
 
@@ -978,25 +1010,24 @@ It selects:
 
 - each root check with no `paths`, or whose `paths` a changed path matches,
   in the order listed;
-- with `components: true`, each component a changed path touches, by name,
-  and of its checks each one with no `paths`, or whose `paths` match a
-  changed path that is in the component. `paths` only narrows: a path it
+- each component a changed path touches, by name, and of its checks each one
+  with no `paths`, or whose `paths` match a changed path that is in the
+  component. `paths` only narrows: a path it
   matches outside the component does not count, so add that path to
   `watch`;
-- every check, root and component, when `atelier.ts` or a file it imports changed, and
-  every check of a component when its own descriptor changed.
+- every check, root and component, when `atelier.ts` or a file it imports,
+  on the base or in the merged tree, changed.
 
 The base's tip decides which checks a component runs, as it does for
 `atelier.ts`, except where the branch moves, renames or deletes the
 component:
 
-- **Edited in place.** A component the merged tree still holds under the
+- **Edited in place.** A component the merged tree still declares under the
   same name, in the same directory, runs the base's checks, whatever the
-  branch did to its copy, so editing a descriptor cannot loosen its checks.
-- **Moved, keeping its name.** A component whose descriptor the branch moves
-  to another directory runs the checks of the branch's descriptor, from the
-  new directory. Nothing reports it as not run, since a component of that
-  name still runs.
+  branch did to its declaration, so an edit cannot loosen its checks.
+- **Moved, keeping its name.** A component the branch declares in another
+  directory runs the checks the branch declares, from the new directory.
+  Nothing reports it as not run, since a component of that name still runs.
 - **Deleted, or renamed.** Where no component in the merged tree has a base
   component's name, that component's checks do not run, and `status`,
   `merge` and the merge commit say so by name. A component renamed in place
@@ -1004,10 +1035,7 @@ component:
 
 A component the branch adds runs its own checks. So moving, renaming or
 deleting a component is how a branch can change or drop that component's
-checks for its own merge. The review brief lists the descriptor edit for the
-reviewer. Apart from checks, a move or a rename made after approval also
-gets the post-approval notice ([What a reviewer is
-told](#what-a-reviewer-is-told)), which is about review and stops nothing.
+checks for its own merge. The review brief lists the edit for the reviewer.
 
 When no check is selected, `merge` makes no checkout of the merged tree and
 says `0 merge checks ran (N skipped: no matching files changed)`. Otherwise it
@@ -1016,17 +1044,16 @@ then, for each component by name, its `setup` commands in its directory and
 its checks in their `cwd`. A `setup` that fails stops that component's checks
 and fails as `<component>:setup`. A `cwd` missing from the merged tree, or
 one that leads out of it through a symbolic link, fails that check by name.
-Every merge also validates the merged tree's descriptors, so two branches
-that each add a component named `ui` cannot both land.
+Every merge, one of records alone included, also validates what the merged
+tree declares, so two branches that each add a component named `ui` cannot
+both land.
 
 Each check ends in one of four ways: it passed; it was skipped, since no
 file it watches changed; it failed and `ATELIER_SKIP` passed it; or it did
 not run, since its component's `setup` failed. `merge` prints them, and
 writes them into the merge commit's message, from one list, so a skipped
 check is never reported as passed. `status` on an approved item forecasts
-the same selection. A policy with none of these extensions, no `components`
-and no root check with `name`, `cwd` or `paths`, prints exactly what 0.10.0
-printed.
+the same selection.
 
 ### Check identities and `ATELIER_SKIP`
 
@@ -1060,8 +1087,8 @@ one check it is for.
 
 ### What a reviewer is told
 
-Where the base sets `components = true`, `atelier review` gives each
-component the change touches since it forked from the base a place in a
+Where the project declares components, `atelier review` gives each
+one the change touches since it forked from the base a place in a
 Component standards section before the diff: its directory, its lifecycle,
 its guidance, and a `git show <revision>:<path>` line for each of its
 documents. The section asks the reviewer to weigh them as it sizes the
@@ -1084,20 +1111,13 @@ Whose standards those are:
   the branch's checks from its new directory ([Which checks a merge
   runs](#which-checks-a-merge-runs)).
 - **Edits to the policy are part of the change.** A branch that changes
-  `atelier.ts`, a file it imports, a descriptor, or a document a descriptor names
-  gets a line that lists them, says the standards shown for components the
+  `atelier.ts`, a file it imports, or a document a component's `review.docs`
+  names gets a line that lists them, says the standards shown for components the
   base already has are still the base's, and asks the reviewer to review the edits, since they change how
   later work is reviewed and checked.
-- **After approval.** Where changes since an approval enter a component the
-  approved change did not cover, `merge` and `show` name each such component
-  and its documents, and say to read the changes against them or ask for
-  another review. It never stops a merge. A component counts as covered when
-  one of the same name, in the same directory, was among what the reviewed
-  commit could have been reviewed against: the base's components where the
-  reviewed commit forked from it, and the reviewed commit's own. A move, a
-  rename or a reused name after approval enters a component. Where the base
-  had not opted in when the reviewed commit forked from it, the approval
-  covered no component.
+- **A declaration that does not validate stops no review.** Where the
+  branch's `atelier.ts` does not load or is not valid, the brief says so and
+  gives the standards of the base's components the changed paths touch.
 
 ### Seeing what a change touches
 
@@ -1107,58 +1127,39 @@ Whose standards those are:
   `Not run:` line for each base component whose name no component of the
   merged tree has, and
   `Merge checks:` with the counts. `atelier affected <base> [<head>]`
-  compares two revisions directly, by `<base>`'s config and components and
+  compares two revisions directly, by `<base>`'s `atelier.ts` and components and
   those `<head>` adds, which is what a CI job choosing its work would call.
   A backlog or mission branch has nothing to forecast.
-- **`atelier show <item>`**, where the base sets `components = true`, adds a
-  `Components:` line after the blockers: for
-  a started item, what its branch changed since it forked, among the base
-  tip's components and its branch tip's; for a merged item, what its merge
-  changed, among the base tip's components.
-- **`atelier log --component <name>`** keeps the actions of items whose
-  change touches the base tip's component `<name>`. It reads history against
-  today's components, so changes to a directory before it joined the
-  component count, and changes to a component's old directory before a move
-  do not. It refuses a name that is no component, listing the names, and a
-  base that has not opted in. The Bun build refuses `log --component` and
-  shows no `Components:` line; `atelier affected` and `patterns` say which
-  components a change touches.
+- **`atelier patterns`** counts merged items and review rounds by component,
+  as the base's tip declares them. `show` and `log` say nothing of
+  components.
 
-`show` and `log --component` find no change for an item merged before
-merges carried the `Atelier-Merge:` trailer (2026-11-11), so it shows no
-line and is never listed.
+### Validation
 
-### Validation and the cache
+`atelier check` validates what the checkout's `atelier.ts` declares, with
+`--staged` what the index's does, and with `--at <rev>` a commit's; the
+pre-commit hook validates the index's, whatever the commit stages, since
+deleting a review document breaks the component that names it; and `merge`
+validates the merged tree's. A component has a slug `name` no other
+component has, a directory the tree holds, no unknown field, valid check
+names and unique identities, globs that compile and can match, a `cwd` and
+documents inside the repository, documents that exist as files, and no empty
+command. `ATELIER_SKIP` passes none of this. A checkout, an index or a
+revision that holds no `atelier.ts` fails `check`. The hook refuses that too,
+except on a branch that forked before the base had one.
 
-`atelier check` validates every descriptor in the checkout, tracked or not
-yet added; the pre-commit hook validates every descriptor in the index, not
-only the staged ones, since deleting a review document breaks the descriptor
-that names it; and `merge` validates the merged tree's. A descriptor must be
-TOML with no unknown key, `schema_version = 3`, and a slug `name` no other
-component has, with valid check names and unique identities, globs that
-compile and can match, a `cwd` and documents inside the repository, documents
-that exist as files, and no empty command. `ATELIER_SKIP` passes the rule in
-`check` and in the hook.
-
-Reading the descriptors at a commit is cached in
-`atelier-components-cache.json` in the repository's Git directory, shared by
-its worktrees, keyed by the commit's tree, for up to 16 trees. A cached entry
-is validated again on every read, and a file of another version or one that
-does not parse is rebuilt, so the file is never trusted and is safe to
-delete. It caches only descriptors: nothing a check builds is kept between
-merges.
+What an `atelier.ts` declares is kept in the running process alone, by the
+text of the file and of all it imports, so one command runs a given text
+once. Nothing is written to disk, and nothing a check builds is kept
+between merges.
 
 ### Limits
 
-- A changed path that is not UTF-8 is decoded lossily before globs are
-  matched, so a `?` over such a byte can miss. The component's directory
-  still matches.
-- The Rust tool's `log --component` reads one diff per item, with no cache: 1.7 seconds for
-  this repository's 316 items.
+- A changed path that is not UTF-8 is matched with each bad byte written
+  `\xNN`, so a `?` over such a byte misses. The component's directory still
+  matches.
 - `status` does not list `setup` commands; a failing one names
   `<component>:setup`.
-- `merge` stops with a bare "invalid utf-8 sequence" when the branch holds a
-  file name that is not UTF-8 (atelier-cpfn).
 
 ### What components do not do
 
@@ -1174,7 +1175,7 @@ merges.
 - **No `components:` field on items or missions.** What a change touches
   comes from its diff.
 - **No committed index of components.** It would conflict whenever two
-  branches add one, and drift from the descriptors.
+  branches add one, and drift from what `atelier.ts` declares.
 - **No JSON output.** Output is dense Markdown for every reader (ADR 0022,
   in the design record's Decisions). Nor is there a Backstage
   `catalog-info.yaml`: its envelope buys nothing in one repository.
@@ -1182,13 +1183,14 @@ merges.
 
 ### This repository
 
-Atelier carries descriptors for `ts` and `evals/agent-factory`.
-It has not set `components = true`: item
-`atelier-oz72` sets it once every host and astromech's pinned CI run a
-binary that reads it. Until then `atelier check`, the pre-commit hook and
-`merge` validate the descriptors, which add no check and no standards, and
-`ts/packages/cli/test/dogfood.test.ts` proves them in a scratch
-copy that opts in, against every case of `scripts/ci-jobs.test.sh`.
+Atelier declares two components in its `atelier.ts`, `atelier-ts` in `ts/`
+and `agent-factory-evals` in `evals/agent-factory/`. Neither has checks of
+its own, so they add review standards and no merge check.
+`ts/packages/cli/test/dogfood.test.ts` compares them with every case of
+`scripts/ci-jobs.test.sh`. Each directory still holds an
+`atelier-component.toml` saying the same, for the released 0.10.0, which
+validates it; no command of the Bun build reads one, and atelier-mob2
+deletes them.
 
 ## Scorecard
 

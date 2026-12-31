@@ -45,7 +45,7 @@ export function renderPatterns(p: Patterns): string {
     "",
     ...table("Paths changed by the most items (records left out)", p.paths, p),
     "",
-    ...table(`Components (by descriptor at the base tip; ${NO_COMPONENT} is everything outside them)`, p.components, p),
+    ...table(`Components (as declared at the base tip; ${NO_COMPONENT} is everything outside them)`, p.components, p),
     "",
     "A count of rounds says how a review went, not why, and nothing here judges a model or a reviewer.",
     "The re-run reproduces everything read from the base. An item that bears on a row from an unmerged branch is a live suggestion, named with its branch and commit.",

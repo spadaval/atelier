@@ -129,14 +129,17 @@ From `ts/README.md`, "Through the forge" and "Differences from the Rust
 
 ## Components and `check`
 
-From `ts/README.md`, "Component checks" and "Descriptors in `check`":
+From `ts/README.md`, "Component checks" and "`atelier.ts` in `check`":
 
-- No descriptor cache file; components are read from Git on each merge.
-- A descriptor's problem names its field rather than a TOML line; a path
-  that is not UTF-8 is written with `\xNN` escapes.
-- `check --staged` is only the descriptor rule; the hook itself judges the
-  staged records too. An unreadable or unmerged descriptor is a named
-  problem, not an error, and `ATELIER_SKIP` does not pass `check`.
+- Components are declared in `atelier.ts`, not in `atelier-component.toml`
+  files, and need no `components = true`. There is no cache file.
+- An edit to what `atelier.ts` declares runs every check, where Rust ran
+  only the edited component's.
+- A problem names the component and its field; a changed path that is not
+  UTF-8 is written with `\xNN` escapes.
+- `check --staged` validates only the index's `atelier.ts`; the hook itself
+  judges the staged records too. `ATELIER_SKIP` passes neither a file that
+  does not load nor a component that is not valid.
 - `status` forecasts every held item that may merge, from its local branch.
 - `affected` prints a refusal on standard output.
 

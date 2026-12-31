@@ -10,7 +10,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Git } from "@atelier/core"
-import { type MergeCheck, policyOf, runChecks, selectChecks } from "../src/checks.ts"
+import { type MergeCheck, policyOf, rootChecks, runChecks } from "../src/checks.ts"
 import { registerSdk } from "../../workflows/src/sdk.ts"
 
 const ROOT = join(import.meta.dir, "../../../..")
@@ -58,7 +58,7 @@ function edit(dir: string, path: string, f: (text: string) => string) {
 
 await registerSdk(false)
 const { default: project } = await import("../../../../atelier.ts")
-const policy = policyOf({ checks: project.checks ?? [], components: false, files: ["atelier.ts"] })
+const policy = policyOf({ commit: "", digest: "", config: {} as never, checks: project.checks ?? [], components: [], files: ["atelier.ts"] })
 const { checks } = policy
 const bun = checks.filter((c) => c.run.startsWith("cd ts && "))
 
@@ -73,9 +73,7 @@ describe("this repository's root merge checks", () => {
     expect(checks.map((c: MergeCheck) => c.run)).toEqual([LOCKFILE, TYPECHECK])
     expect(checks.filter((c) => /\bcargo\b/.test(c.run))).toEqual([])
     for (const c of checks) expect({ id: c.id, cwd: c.cwd, paths: c.paths }).toEqual({ id: c.run, cwd: "", paths: [] })
-    const desk = selectChecks(policy, [{ path: "desk/src/App.tsx", utf8: true }])
-    expect(desk.selected.map((c) => c.run)).toEqual(checks.map((c) => c.run))
-    expect(desk.skipped).toEqual([])
+    expect(rootChecks(policy, ["desk/src/App.tsx"], false)).toEqual([...checks])
   })
 
   test("pass on this checkout's ts/ with no node_modules", async () => {

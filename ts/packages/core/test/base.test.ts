@@ -143,7 +143,7 @@ describe("a branch cannot change what the session selects", () => {
 
   test("a project whose declared forge is not the remote Git chose the base from is refused", async () => {
     const f = fixture(forgedAs("up"))
-    expect(await refusal(f)).toContain("names the remote up as the forge, and this clone reads its base from origin: if the file is right, run `git config atelier.forge up`")
+    expect(await refusal(f)).toContain("names up as the forge's remote, and the remote this clone reads its base from is origin: if the file is right, run `git config atelier.forge up`")
     f.git("config", "--local", "atelier.forge", "up")
     expect((await open(f)).config.forgeRemote).toBe("up")
   })

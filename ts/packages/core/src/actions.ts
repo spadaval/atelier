@@ -122,6 +122,8 @@ export type Reason =
   | "moved"
   | "invalid records"
   | "unfinished"
+  // A merge whose `atelier.ts` names another base branch or forge remote than Git does.
+  | "renames base"
   | "validator"
   // The forge's merge (atelier-00p7): the forge cannot be read or refused, and CI on the head.
   | "forge"

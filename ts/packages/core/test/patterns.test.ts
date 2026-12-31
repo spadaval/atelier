@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { Git, type Patterns, file, mergedBranch, openRepository, patterns } from "../src/index.ts"
-import { Fixture } from "./fixture.ts"
+import { Fixture, projectText } from "./fixture.ts"
 import { commitOn, ok } from "./harness.ts"
 
 const fixtures: Fixture[] = []
@@ -41,10 +41,8 @@ const merges: Record<string, string> = {}
 let afterA = ""
 
 function build(): Fixture {
-  const f = new Fixture()
+  const f = new Fixture({ components: [{ name: "app", dir: "app" }, { name: "lib", dir: "lib" }] })
   fixtures.push(f)
-  f.write("app/atelier-component.toml", 'schema_version = 3\nname = "app"\n')
-  f.write("lib/atelier-component.toml", 'schema_version = 3\nname = "lib"\n')
   f.write("CHANGELOG.md", "# Changes\n").write("lib/hot.rs", "0\n")
   f.item("t-open", { body: "## Goal\n\nMake `lib/hot.rs` easier to change.\n" })
   // Names only a longer path: it bears on no path row.
@@ -108,9 +106,9 @@ function build(): Fixture {
   delete process.env.GIT_AUTHOR_DATE
   delete process.env.GIT_COMMITTER_DATE
 
-  // A component described only at the tip still owns the paths older merges changed.
-  f.write("docs/atelier-component.toml", 'schema_version = 3\nname = "docs"\n')
-  f.commit("Describe docs")
+  // A component declared only at the tip still owns the paths older merges changed, and the deepest directory owns a path.
+  f.write("atelier.ts", projectText({ components: [{ name: "app", dir: "app" }, { name: "lib", dir: "lib" }, { name: "docs", dir: "docs" }] }))
+  f.commit("Declare docs")
   return f
 }
 
@@ -182,7 +180,7 @@ describe("patterns in delivered work", () => {
     expect(row("docs/i.md").known).toBe(0)
   })
 
-  test("components are read from the descriptors at the base tip", async () => {
+  test("components are those the base tip declares", async () => {
     const p = await read(f.dir)
     const row = (key: string) => p.components.find((r) => r.key === key)!
     expect(p.components.map((r) => [r.key, r.items.length])).toEqual([["(no component)", 5], ["lib", 3], ["app", 3], ["docs", 1]])

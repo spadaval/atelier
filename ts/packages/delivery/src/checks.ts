@@ -1,4 +1,4 @@
-// The root merge checks: read from the base's own configuration at its tip,
+// The root merge checks: read from the base's own project at its tip,
 // never from the branch being merged, chosen by the paths the merge changes,
 // and run in a detached checkout of the merge commit, so they judge exactly
 // the tree that lands. Ported from crates/atelier-core/src/components
@@ -8,8 +8,8 @@
 import { Effect } from "effect"
 import { realpathSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
-import { type ChangedPath, type Git, GitError, PROJECT_FILE, type Project } from "@atelier/core"
-import { type Policy, type Selection, checkProblems, setupId } from "./components.ts"
+import { type Git, GitError, type Project } from "@atelier/core"
+import { type Selection, problemLine, rootProblems, setupId } from "./components.ts"
 import { Globs, resolve } from "./globs.ts"
 
 /** One root merge check, as a merge runs it. */
@@ -27,32 +27,27 @@ export class ChecksUnreadable extends Error {
   readonly _tag = "ChecksUnreadable"
 }
 
+/** The base tip's merge policy: its project, and its root checks as a merge runs them. */
+export interface Policy {
+  readonly project: Project
+  readonly checks: readonly MergeCheck[]
+}
+
 /**
- * The merge policy of `project`: whether components are on, and its root
- * checks in their order. A name that is not a slug, an empty `run`, a `cwd`
- * outside the repository, a pattern that is not a glob, or two checks one
- * identity names refuse (`checkProblems`): what runs must be known before
- * anything runs.
+ * The merge policy of `project`. A root check whose name is not a slug, an
+ * empty `run`, a `cwd` outside the repository, a pattern that is not a glob,
+ * or two checks one identity names refuse (`checkProblems`): what runs must be
+ * known before anything runs.
  */
-export function policyOf(project: Pick<Project, "checks" | "components" | "files">): Policy {
-  const specs = project.checks.map((c) => ({ ...c, paths: c.paths ?? [] }))
-  const problems = checkProblems(specs, null)
-  if (problems.length) throw new ChecksUnreadable(problems.map(([field, message]) => `${PROJECT_FILE}: ${field}: ${message}`).join("; "))
-  return { components: project.components, files: project.files, checks: specs.map((c) => ({ id: c.name ?? c.run, run: c.run, cwd: resolve("", c.cwd ?? ".") as string, paths: c.paths })) }
+export function policyOf(project: Project): Policy {
+  const problems = rootProblems(project.checks)
+  if (problems.length) throw new ChecksUnreadable(problems.map(problemLine).join("; "))
+  return { project, checks: project.checks.map((c) => ({ id: c.name ?? c.run, run: c.run, cwd: resolve("", c.cwd ?? ".") as string, paths: c.paths ?? [] })) }
 }
 
-/** Whether `path` matches one of the inclusions in `patterns` and none of its exclusions. `*` and `?` stay within a segment, `**` crosses them, as globset's do. */
-export function matches(patterns: readonly string[], path: string): boolean {
-  return Globs.valid(patterns).matches(path)
-}
-
-/** The checks of `policy` a merge whose changed paths are `changed` runs: every check when the policy changes, else each with no paths or a path that matches. */
-export function selectChecks(policy: Policy, changed: readonly ChangedPath[]): { selected: MergeCheck[]; skipped: MergeCheck[] } {
-  const all = changed.some((p) => policy.files.includes(p.path))
-  const selected: MergeCheck[] = []
-  const skipped: MergeCheck[] = []
-  for (const c of policy.checks) (all || !c.paths.length || changed.some((p) => matches(c.paths, p.path)) ? selected : skipped).push(c)
-  return { selected, skipped }
+/** The root checks of `policy` a merge that changes `changed` runs, in their order: every one when the policy changes, `all`, else each with no paths or a path that matches. */
+export function rootChecks(policy: Policy, changed: readonly string[], all: boolean): MergeCheck[] {
+  return policy.checks.filter((c) => all || !c.paths.length || changed.some((p) => Globs.valid(c.paths).matches(p)))
 }
 
 /** What became of one check. */
