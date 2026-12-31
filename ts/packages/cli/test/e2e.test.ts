@@ -105,6 +105,31 @@ function cli(w: World, cwd: string, thread: string, ...args: string[]) {
   return { code: p.exitCode, out: p.stdout.toString(), err: p.stderr.toString() }
 }
 
+/**
+ * Runs the compiled CLI in the root checkout as `thread`, with a `git` first
+ * on its PATH that stops at `update-ref`, the command that moves a branch,
+ * until `release`. Everything the CLI does before that write is done by then.
+ */
+function heldAtRefWrite(w: World, thread: string, ...args: string[]) {
+  const shim = mkdtempSync(join(tools, "held-"))
+  const held = join(shim, "held")
+  // The file is made on arrival and removed to let go, so removing `tools` lets go too.
+  writeFileSync(join(shim, "git"), `#!/bin/sh\ncase " $* " in *" update-ref "*) : > "${held}"; while [ -e "${held}" ]; do sleep 0.05; done ;; esac\nexec "${Bun.which("git")}" "$@"\n`)
+  chmodSync(join(shim, "git"), 0o755)
+  const env = envFor(w, thread)
+  const child = Bun.spawn([bin, ...args, "--thread", thread], { cwd: w.f.dir, stdout: "pipe", stderr: "pipe", env: { ...env, PATH: `${shim}:${env.PATH}` } })
+  return {
+    child,
+    async reached() {
+      while (!existsSync(held)) {
+        if (child.exitCode !== null) throw new Error(`\`atelier ${args.join(" ")}\` exited ${child.exitCode} before it wrote a ref: ${await new Response(child.stdout).text()}`)
+        await Bun.sleep(20)
+      }
+    },
+    release: () => rmSync(held),
+  }
+}
+
 const json = (r: { out: string }) => JSON.parse(r.out)
 
 /** Acts as CI: one finished run of ci.yml on `sha` of `branch`. */
@@ -222,14 +247,21 @@ test("from setup and a proposed mission to its close, through the compiled CLI a
   expect(f.git("worktree", "list")).not.toContain("atelier-publish-")
 
   // ---- Contention: two threads start A at once; one wins, the other is refused and keeps nothing.
+  // Both must have read A as open before either makes its branch: a `start`
+  // that reads A after that is a take-over, which is allowed. So one is held
+  // at the write that makes the branch, the last step that can refuse it,
+  // while the other starts A.
   const env = (t: string) => envFor(w, t)
-  const racers = [IMPL, IMPL2].map((t) => Bun.spawn([bin, "start", A, "--thread", t], { cwd: root, stdout: "pipe", stderr: "pipe", env: env(t) }))
-  const codes = await Promise.all(racers.map((p) => p.exited))
-  expect(codes.slice().sort()).toEqual([0, 1])
-  const winner = codes[0] === 0 ? IMPL : IMPL2
-  const loser = winner === IMPL ? IMPL2 : IMPL
-  const lost = await new Response(racers[codes[0] === 0 ? 1 : 0]!.stdout).text()
-  expect(lost).toContain("refused")
+  const [winner, loser] = [IMPL, IMPL2]
+  const late = heldAtRefWrite(w, loser, "start", A)
+  await late.reached()
+  const won = cli(w, root, winner, "start", A)
+  expect([won.code, won.out]).toEqual([0, expect.stringContaining(`Started ${A} on branch ${A}`)])
+  const refs = f.git("for-each-ref")
+  late.release()
+  const [lostCode, lost] = await Promise.all([late.child.exited, new Response(late.child.stdout).text()])
+  expect([lostCode, lost]).toEqual([1, expect.stringContaining(`${A}'s branch ${A} was made by another thread first`)])
+  expect(f.git("for-each-ref")).toBe(refs)
   expect(f.git("show", `${A}:.atelier/items/${A}/item.md`)).toContain(winner)
   expect(f.git("show", `${A}:.atelier/items/${A}/item.md`)).not.toContain(loser)
 
