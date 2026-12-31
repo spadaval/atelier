@@ -9,6 +9,7 @@ labels: []
 priority: medium
 blocked_by:
 - atelier-mob2
+- atelier-lskr
 implementers: []
 ready: null
 trivial: null
