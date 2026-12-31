@@ -203,22 +203,80 @@ keeping the evaluated data in the Git directory keyed by the blobs it was
 built from, was not built and is not wanted unless a later item crosses
 the same line.
 
-What it leaves for later items:
+What it left for atelier-mob2:
 
-- **atelier-sff0:** until a branch's own file is evaluated, the hook and
-  `merge` read only the base's copy, so a branch can land an `atelier.ts`
-  that does not load, and only CI's `check --at HEAD` sees it. Once on the
-  base it refuses every command but `trust`. The hook also refuses the
-  commit that first adds `atelier.ts` where the base has none. atelier-sff0
-  closes both when it evaluates the index's and the branch's file.
-- **atelier-mob2:** each clone runs `atelier trust` once in the sitting
-  that installs the new build, since only the notes vault is trusted today
-  and an untrusted clone refuses every command, the session-start `status`
-  included. The conversion commits are made while the released binary is
-  still installed, as `decisions.md`, 4, orders, since the new hook refuses
-  them. `docs/design.md` still describes `config.toml` throughout and joins
-  that item's documents. This host's scratch space is small: an agent that
-  builds the tool more than once there removes the builds it is done with.
+- Each clone runs `atelier trust` once in the sitting that installs the new
+  build, since only the notes vault is trusted today and an untrusted clone
+  refuses every command, the session-start `status` included.
+- The conversion commits are made while the released binary is still
+  installed, as `decisions.md`, 4, orders.
+- `docs/design.md` still describes `config.toml` throughout and joins that
+  item's documents.
+- This host's memory is small and its `/tmp` is in memory. An agent runs one
+  test process at a time, leaves the full suites and every `controls.ts` to
+  CI, and removes the builds and fixtures it is done with.
+
+## What atelier-sff0 built
+
+Merged at `dc469d7c6`. Components are values in `atelier.ts`, and no source
+reads `atelier-component.toml` or a `components` switch.
+
+- **What a change declares:** `declaredIn` in
+  `ts/packages/core/src/declared.ts`, for a branch, a merged tree, the index
+  or the checkout. Where `atelier.ts` and every file it imports are the
+  base's, path and text, the base's answer is returned and nothing runs.
+  Otherwise it asks `mayRunChange` in `core/src/trust.ts` and evaluates the
+  files in the child process. Those two functions alone know the answer
+  comes from running a file. Its one caller is `catalogIn` in
+  `ts/packages/delivery/src/components.ts`, which `select`, `checkProject`
+  and `reviewStandards` call. atelier-sabl reads what a branch declares
+  through `declaredIn` and no other way.
+- **If the owner declines running a branch's file** (`decisions.md`, 2): with
+  declarations parsed as literals, `declaredIn` and `mayRunChange` change
+  and no caller does. If a differing file is not read at all, `select`,
+  `reviewStandards` and `checkProject` change too, since they must see an
+  added, moved or renamed component. `ts/scripts/rehearse.ts` also loads
+  its source checkout's `HEAD` directly; it is a harness, not a command.
+- **Which files each command runs**, as two reviewers traced it. Every
+  command runs the base's tip. Beyond that, and only where the policy files
+  differ from the base's: `status` runs the local branch of each item its
+  caller holds whose next action is `merge`, never a branch only a remote
+  has; `affected`, `check`, `check --staged` and the hook run the one
+  checkout, index or merged tree they are asked about; `review` and `brief`
+  run the commit under review and, where the branch edits the policy, the
+  commit it forked from; `merge` runs the merged tree. `patterns` and
+  `atelier-server` run the base's tip alone.
+- **Nothing a branch declares judges it.** Root checks and an existing
+  component's checks and guidance are the base's; a branch's file is
+  validated so a broken one cannot land, and widens a change to every
+  check. A moved, renamed or added component is the branch's, as
+  `docs/product.md` says.
+- **A change whose `atelier.ts` does not load is refused** by the hook and by
+  `merge`, and no `ATELIER_SKIP` reason passes it. The hook lets through the
+  commit that first adds `atelier.ts`, without running it in an untrusted
+  clone, and a commit on a branch that forked before the base had the file,
+  which must take the base in before it can merge.
+- **`merge` refuses a branch whose `atelier.ts` names another base branch or
+  forge remote than Git does**, under the rule `renames base`, which a
+  reason passes. The lead ruled it in: two reviewers disagreed, one
+  reproduced that such a merge leaves every command in every clone refusing
+  with none left to mend it, and the change already refused other things
+  that stop every later merge.
+- **Tests that write an `atelier.ts`** go through `ownText` in
+  `ts/packages/core/test/fixture.ts`, which gives each repository its own
+  text. A process remembers what a file gave by its text, and tests sharing
+  one failed CI three times before this.
+
+Measured as before: `atelier status` 602 ms on the base's build and 582 ms
+on this one, the hook 467 ms and 460 ms. A `status` that forecasts an
+approved item takes about 85 ms more when that branch's policy files differ.
+
+What it leaves for atelier-mob2, beyond the list above: every branch in
+flight at the cutover forked before its base had `atelier.ts`, so each takes
+the base in before `check` passes on it or it can merge. The comparison
+test in `cli/test/dogfood.test.ts`, the two descriptor files, and
+`**/atelier-component.toml` and `.atelier/config.toml` in this repository's
+`watch` go then.
 
 ## Hotspots
 
