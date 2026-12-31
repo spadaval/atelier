@@ -25,9 +25,9 @@ Taken from deferred finding atelier-zc9b/1-4861.1, in .atelier/items/atelier-zc9
 
 ## Done when
 
-- [ ] An item's page on the Desk shows a malformed line under `### Responses` in "Responses to findings", marked as not read, with the syntax expected, and its tally does not hide it.
-- [ ] A test in `ts/packages/server/test/` and a test in `desk/` cover an item with one valid and one malformed line.
+- [ ] `GET /api/repos/{repo}/items/{id}` gives a malformed line under `### Responses`, marked as not read, with the syntax expected, so that a client can show it and count it.
+- [ ] A test in `ts/packages/server/test/` covers an item with one valid and one malformed line.
 
 ## Scope
 
-In: the Bun Desk service's item read (`responses` in `ts/packages/server/src/read.ts`, built from core's parsed `facts.responses`; core already lists the rest with `malformedResponses()` in `ts/packages/core/src/findings.ts`), `ts/packages/server/src/api/`, `desk/src/pages/Item.tsx`, and tests. The Rust read the finding names left with `crates/`; the Bun read has the same gap.
+In: `atelier-server`'s item read (`responses` in `ts/packages/server/src/read.ts`, built from core's parsed `facts.responses`; core already lists the rest with `malformedResponses()` in `ts/packages/core/src/findings.ts`), `ts/packages/server/src/api/`, `docs/architecture/server-api.md`, and tests. Not the page that shows it, which is in the T3 Code fork. The Rust read the finding names left with `crates/`; the Bun read has the same gap.

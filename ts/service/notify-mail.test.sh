@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks notify-mail against a gog stand-in: it looks the address up by
-# alias, and sends one mail with the Desk's title and text. Nothing is
+# alias, and sends one mail with the server's title and text. Nothing is
 # sent.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -25,7 +25,7 @@ home
 --to
 me@example.test
 --subject
-Desk: Plan proposed: X
+atelier-server: Plan proposed: X
 --body
 Mission demo-aaaa in demo is proposed.'
 [ "$(cat "$scratch/log")" = "$expected" ] || { echo "notify-mail sent:"; cat "$scratch/log"; exit 1; } >&2

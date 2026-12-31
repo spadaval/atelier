@@ -1,6 +1,6 @@
 // Telling the human when a plan is proposed and when it merges
-// (crates/atelier-desk/src/news.rs; docs/product/desk.md, Being told). After
-// each round of fetches the Desk compares each repository's missions with
+// (crates/atelier-desk/src/news.rs; docs/architecture/server-api.md, Being told).
+// After each round of fetches the server compares each repository's missions with
 // what it saw last, keeps what changed as news, and runs the configured
 // `[notify] command` for each piece. What it has seen is kept in
 // `<state>/news.json`, so a restart tells nothing twice and the first look at

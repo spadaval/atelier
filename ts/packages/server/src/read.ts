@@ -617,7 +617,6 @@ export async function missionPage(r: Repo, id: string): Promise<Api.MissionPage 
     pull_request: null,
     round: round(dir),
     stop_on: state === "stop_pending" ? stopOn(m.located) : null,
-    // Set by the server, which knows whether it can publish a stop (server.ts, `canPublish`).
     stop_commands: state === "open" ? stopCommands(id) : [],
     documents: await documents(r, readAtCommit, id),
     items: await itemRows(r, view.items),
@@ -678,7 +677,6 @@ export async function itemPage(r: Repo, id: string): Promise<Api.ItemPage | unde
     t3: T3_OFF,
     fetched: NO_FETCH,
     pull_request: null,
-    // Set by the server, which knows whether it can publish an answer.
   }
 }
 

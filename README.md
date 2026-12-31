@@ -20,13 +20,6 @@ Atelier starts no agent and calls no model. It runs under Claude Code, Codex
 and T3 Code, and this repository is built with it: [`.atelier/`](.atelier)
 holds its own missions, items and reviews.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desk-mission-dark.png">
-  <img alt="The Desk's page for a mission: its outcome, its items by status, and the other missions of the repository" src="docs/images/desk-mission-light.png">
-</picture>
-
-*The Desk's page for one of Atelier's own missions.*
-
 ## One change, from start to merge
 
 An item is one change, on one branch, reviewed as a whole. This is one item
@@ -319,44 +312,37 @@ in the `AGENTS.md` of a repository it works in. The installed skill this
 replaces is gone; [docs/upgrade.md](docs/upgrade.md#from-the-agent-factory-skill)
 says how to remove it.
 
-## The Desk, the human's tool
+## What the human reads
 
-Agents never read the Desk, and no check or merge consults it. It exists so
-that the human never has to ask where things stand. One service per host
-reads every repository it is given, and fetches each remote on a timer, so
-work pushed from another machine shows up too.
+The human never has to ask where things stand, and needs no page of their own
+for it: the Atelier frontend in the T3 Code fork shows it beside the
+conversations. Behind it is [`atelier-server`](docs/architecture/server.md),
+one service on each host. It reads every repository it is given and fetches
+each remote on a timer, so work pushed from another machine shows up too. It
+gives:
 
-- **Repositories** and **a mission's page**: each mission's why, outcome,
-  documents, items and plan reviews, read from its branch while it is still
-  proposed.
-- **Proposed**: every plan waiting on its reviews, and every other branch
-  that changes records.
-- **In motion**: every started item with the thread that holds it, and
-  whether T3 Code lists that thread as running.
-- **Disputed**: where two models disagreed, and what came of it.
-- **Inbox**: the short list of things only the human can do.
+- each mission's why, outcome, documents, items and plan reviews, read from
+  its branch while it is still proposed;
+- every started item with the thread that holds it, and whether T3 Code lists
+  that thread as running;
+- the short list of things only the human can do.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desk-in-motion-dark.png">
-  <img alt="The Desk's In motion page: missions in progress with their lead threads, and started items with the thread that holds each" src="docs/images/desk-in-motion-light.png">
-</picture>
-
-It is a Bun server, [`atelier-server`](docs/architecture/server.md), built
-from `ts/` on the tracker's own core. The web app that drew these pages was
-removed in 0.13.0. What it was for is in its [product
-intent](docs/product/desk.md), and its API in
-[docs/architecture/desk.md](docs/architecture/desk.md).
+The server draws no page and changes no record, and it answers its [HTTP
+API](docs/architecture/server-api.md) on loopback only, since it has no
+sign-in. It also keeps the follow-up cards that agents leave the human with
+`atelier card`. No check or merge consults it.
 
 ## Inside T3 Code
 
 The [Atelier frontend](https://github.com/spadaval/t3code/tree/fork/main/apps/web/src/atelier)
 lives in the T3 Code fork. Its sidebar, project home, mission pages, thread
-panel and chat links use the Desk API. The fork includes setup and development
-instructions. Continue running `atelier-server` from this repository.
+panel and chat links use `atelier-server`'s API. The fork includes setup and
+development instructions. Continue running `atelier-server` from this repository.
 
 When moving from the old injector, stop it and remove its startup entry
 before choosing the custom frontend in T3 Code Nightly. Grant the desktop
-origin access only on Desks you intend to connect.
+origin [access](docs/architecture/server-api.md#cross-origin-reads) only on
+servers you intend to connect.
 
 ## Evals
 
@@ -401,9 +387,9 @@ record](docs/design.md) says how it is built and what was tried and removed.
 
 ## Install
 
-Atelier is two executables, `atelier` and `atelier-server` (the Desk's
-server), built with [Bun](https://bun.sh) 1.4.5 from `ts/`. To build both
-from a checkout and install them into a directory you choose:
+Atelier is two executables, `atelier` and `atelier-server`, built with
+[Bun](https://bun.sh) 1.4.5 from `ts/`. To build both from a checkout and
+install them into a directory you choose:
 
 ```console
 $ cd ts

@@ -6,18 +6,15 @@
 - [Design record](design.md): how the tool is built, what was tried and
   removed, and the decisions that govern it. It replaced the ADRs.
 - [atelier-server](architecture/server.md): the server behind T3 Code's
-  Atelier frontend, its configuration, running it as a service, and moving a
-  host from `atelier-desk`. [Its routes and responses](architecture/desk.md)
-  have a page of their own.
-- The Desk, the web app that server served until 0.13.0: its [product
-  intent](product/desk.md).
+  Atelier frontend, its configuration, its follow-up cards and running it as
+  a service. [Its API](architecture/server-api.md) has a page of its own.
 - Agent Factory: how agents decide, by role. `atelier guide` serves it from
   `ts/packages/workflow/guidance/`. Its beliefs and authoring rules live in
   [the Agent Factory constitution](product/agent-factory.md).
 - [Agent Factory's evals](../evals/agent-factory/README.md): the scenarios
   that judge the guidance, and their recorded results.
 - [Upgrade notes](upgrade.md): moving a host from the Rust tool to the Bun
-  build and back, the known limits, and what was rehearsed and what was not.
+  build and back, and from `atelier-desk` to `atelier-server`, the known limits, and what was rehearsed and what was not.
 - [Differences from the Rust tool](rust-differences.md): every behaviour the
   Bun build changed on purpose.
 - [Engineering standards](architecture/quality/standards.md).

@@ -19,7 +19,8 @@
 #
 # On a host that ran atelier-desk, the server's name until 0.13.0, it disables
 # that unit if it is enabled, prints how to go back, and changes nothing else
-# of it. docs/architecture/server.md explains each file and the move.
+# of it. docs/architecture/server.md explains each file, and docs/upgrade.md
+# the move.
 #
 # It keeps to what Bash 3.2 reads: there, set -u refuses an empty array's
 # "${a[@]}", so one that may be empty is written ${a[@]+"${a[@]}"}.

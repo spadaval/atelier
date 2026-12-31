@@ -61,6 +61,13 @@ whose `listen` names any address but `127.0.0.1` or `[::1]` is refused with a
 line that names the address: take it out before you update. A T3 Code
 frontend on another machine reaches the server through T3 Code's own tunnel.
 
+The mail that `notify-mail` sends has the subject `atelier-server: ...`
+instead of `Desk: ...`, so change a mail filter that looks for the old one
+(atelier-kvsh). [docs/upgrade.md](docs/upgrade.md#what-to-delete-from-the-configuration)
+lists in one table all that a host deletes from its configuration, and
+[docs/architecture/server-api.md](docs/architecture/server-api.md) describes
+every route that stays.
+
 To move a host that runs `atelier-desk.service`:
 
 1. Copy `~/.config/atelier-desk/config.toml` to `~/.config/atelier-server/`,

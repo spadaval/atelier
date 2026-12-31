@@ -196,7 +196,7 @@ headings: Goal, Ready for review, Scope, Report; Goal and Ready for review are
 required. Older items use `## Done when` for the same checklist. Exactly one
 checklist heading can appear. Writers preserve the heading on existing records,
 and review briefs display either under `## Ready for review`. Renaming only the
-heading preserves approval. The Desk serves both as `ItemPage.done_when`.
+heading preserves approval. `atelier-server` serves both as `ItemPage.done_when`.
 Report has `### Validation` and `### Responses` subsections when
 they apply. `atelier respond <finding>` writes the answer on the item's
 branch. It validates the finding and the cited commit before changing the
@@ -250,7 +250,8 @@ No Rust command writes an entry, and since atelier-v958 neither does the
 Rust Desk. In the TypeScript replacement, core's `answerQuestion`
 (atelier-r56m) writes one, with no finding and no outcome, for the human's
 answer to an item labelled `needs-human`, and removes the label in the same
-commit; the TypeScript Desk records it from the item's page.
+commit. The Desk's item page called it until that page went (atelier-ey7h),
+and nothing does now.
 
 ### `missions/<id>/mission.md`
 
@@ -646,7 +647,7 @@ Two facts are checked live and never stored:
   lists what `merge` will check. Without a checkout the same rules run from
   the record alone, trusting a `fixed in` hash, and core's `annotate`
   replaces them with the Git-checked ones read at the tip the record came
-  from, so `show`, mission views and the Desk agree with `merge`.
+  from, so `show`, mission views and the server agree with `merge`.
 - **The merge checks pass.** The commands Merge step 7 selects, on the
   merged tree, and CI where the forge names a workflow. A CI run counts when it ran on
   the head, or on an earlier commit of the branch from which the head
@@ -659,7 +660,7 @@ Two facts are checked live and never stored:
 
 What changed on an item's branch since its approval holds nothing, but is
 shown for a look after the merge (atelier-t7ry): by `merge` before it
-merges, by `show`, and by the Desk through `ItemView::post_approval`. The
+merges, by `show`, and by the Rust Desk through `ItemView::post_approval`. The
 baseline is the approving review's commit merged, in a virtual merge, with
 the base revision the branch has incorporated, so a clean `git merge` of the
 base shows nothing, even where the base changed another hunk of a file the
@@ -763,7 +764,7 @@ mission's directory but its reviews, `notes.md`, `architecture.md` and
 their reviews, for an item of the mission at either commit. Once the
 mission is agreed, an item's paths count only where the amendment changes
 them by the same union, which leaves out the Reports and reviews the base
-merged between rounds. `plan_changed_at`, which the Desk reads, keeps both
+merged between rounds. `plan_changed_at`, which the server reads, keeps both
 and is not used for this.
 
 ## Threads and roles
@@ -794,8 +795,8 @@ this itself; the Bun build prints the task alone.) Told less, a Codex thread wai
 (atelier-t747), and a Claude Code thread started as a T3 Code child stopped
 for its lead (the first real item under the new tool, mission atelier-qr5s).
 
-That rule is the command's. A program that links `atelier-core`, such as the
-Desk, names the caller itself when it opens a repository (`Repo::open`),
+That rule is the command's. A program that links `atelier-core`, as the
+Rust Desk did, names the caller itself when it opens a repository (`Repo::open`),
 and that name is the identity the records get: an action it makes for
 `ada` records `ada`, where the command run by a person with
 no harness variable set is `human`. A name the records
@@ -986,8 +987,8 @@ reads and writes.
   the base leaves `FETCH_HEAD` as it was, since that file's time is what
   readers show as the last fetch of everything. One that fails because
   another fetch in the clone moved the ref first counts where the ref holds
-  the remote's tip. Fetching is otherwise the agent's, or the Desk's on its
-  timer.
+  the remote's tip. Fetching is otherwise the agent's, or `atelier-server`'s
+  on its timer.
 
 ### The base's own checkout
 
@@ -1100,10 +1101,9 @@ reads a commit. A commit made there is on no branch.
   the push and the `gh pr close` that publish it. Dropping a mission
   changes no item; `start` and a take-over on one of its items, and an
   item's `merge`, are refused once the drop is found, saying the mission
-  was dropped. A mission's drop is `atelier_core::plan::drop_mission`, which
-  the command and the Desk's stop both call. The Desk publishes a proposed
-  plan's stop itself; an agreed mission's waits on atelier-yclc, which
-  moves `submit` and `merge` into the core.
+  was dropped. `drop` is the one way to stop a mission: the Desk could stop
+  a proposed plan until atelier-ey7h removed that, and `atelier-server` only
+  shows a stop.
 - **`close`** on an item with a branch is refused, naming `merge` as the way
   it ends. `close` on a mission runs only on an agreed one, and counts its
   items as the reader finds them.
@@ -1220,10 +1220,10 @@ reads a commit. A commit made there is on no branch.
 - Records can be read at any commit, without a checkout, through
   `atelier_core::records::CommitReader`: one `git cat-file --batch` process
   serves every read, and it tells a path the commit lacks, an entry that is
-  not a regular file and a failing Git apart. The Desk reads this way, and
+  not a regular file and a failing Git apart. The server reads this way, and
   so does anything that compares a record now with the same record at the
   commit of an earlier action. A program that links `atelier-core`, such as the
-  Desk, opens a `Repo` by path; `atelier-core` reads no environment variable
+  server, opens a `Repo` by path; `atelier-core` reads no environment variable
   to find the directory, the caller or a skip's reason, which its caller
   gives it.
 
@@ -1234,7 +1234,8 @@ The Bun build's `atelier open` uses core's reusable `resolveProjectLink`
 mission ID. The caller supplies an external local JSON binding of key to
 canonical checkout root, explicit local branch and document-read grant.
 The resolver reloads it for every call. It never discovers sources or
-derives permission from origin identity, execution trust or Desk summaries.
+derives permission from origin identity, execution trust or the server's
+program summaries.
 Duplicate bindings fail for that key alone. An unknown or revoked key
 returns the same fixed denial, without target metadata or raw errors.
 
@@ -1613,7 +1614,7 @@ does not list with a reason.
 from Git history, by finding the commits where a record changed in one of
 the ways below. Each is one line, and each carries the commit it was found
 in. `atelier-core` returns the same history as data (`history`, in
-`crates/atelier-core/src/log.rs`), which is how the Desk reads it, and the
+`crates/atelier-core/src/log.rs`), which is how the server reads it, and the
 command only formats it (`crates/atelier-cli/src/history.rs`).
 
 `atelier log` prints the 30 newest actions, newest first, so a reader
@@ -1784,7 +1785,7 @@ that had no record yet.
   are ordered by it, lines of one commit keep the order of the table above,
   and commits of one time keep Git's order, parents first.
 
-A caller may give the walk a deadline (`history_until`), as the Desk does:
+A caller may give the walk a deadline (`history_until`), as the Rust Desk did:
 its Git listings are killed then, it reads no further commit, and it is an
 error rather than part of a history. The command gives none.
 
@@ -2073,16 +2074,15 @@ The tool has no site, and no Node step in its build or release. The old
 tool's site went with its workspace at the switch; [Tried and
 removed](#tried-and-removed) says why.
 
-The human's pages are the Desk, a separate binary and web app (mission
-atelier-z4cr; see [Decisions](#decisions) and the Desk's
-[product page](product/desk.md) and [API](architecture/desk.md)). Its
-crate, `atelier-desk`, and its app, `desk/`, are built in this workspace,
-and the app has a CI job of its own. It reads records through
-`atelier-core`, at any commit, so it can load a
-mission's directory and items as they stood at the merge of its plan and
-compare them with how they stand now. It reads the live repositories, the
-base and every branch the convention names, as `list` and `show` do, and
-fetches on a timer of its own.
+T3 Code's Atelier frontend, in the owner's fork of T3 Code, is where the human
+sees the work. It reads `atelier-server`, a second executable built from
+`ts/`, which reads records through the core at any commit, from the base and
+every branch the convention names, as `list` and `show` do, and fetches on a
+timer of its own. The server draws no page, changes no record and answers on
+loopback alone. Nothing in the tracker reads it, and no check or merge depends
+on it. [atelier-server](architecture/server.md) says how to run it, and [its
+API](architecture/server-api.md) gives every answer. The web app it served
+before that, the Desk, is in [Tried and removed](#tried-and-removed).
 
 ## Transition
 
@@ -2245,6 +2245,9 @@ evidence.
 | `land`, a check an agent had to run | Agents forgot it, or hid its refusal behind a pipe; a pre-push hook runs without being remembered and fails the push itself |
 | Waiting for CI inside `merge`, for as long as `--wait` and `--timeout` said | A command that sleeps for minutes fights the harness, and one network timeout failed it. It came back on 2026-11-10 in another form: bounded at 9 minutes, under the harness's limit, with no flag, holding no lock, and counting a failed question to the forge as not finished. The thread that runs `merge` is a delegated child that nobody wakes when CI finishes |
 | An item's approval going stale on any change outside its own directory since the reviewed commit (`Condition::Stale`), removed 2026-12-03 (atelier-ds10, mission atelier-m17y) | Across 102 reviewed items, 17 ran 18 rounds after already being approved because the approval went stale: 13 from a `git merge` of the base, 5 from one-line CI, whitespace or nit fixes. None caught a bug; 17 re-approved at once, and the one `changes` was a trailing blank line. CI and the merge checks already judge the head. What it still guards is kept narrowly: the item's Goal, Done when and Scope, and an unticked Done when line, hold the merge. Plan-review staleness was also removed in atelier-wrwr |
+| The Desk: the web app in `desk/` and `/embed`, its pages in a frame inside T3 Code (mission atelier-z4cr, 2026-11-11), removed 2026-12-30 (atelier-z5cd, mission atelier-w6hj) | It gave the human pages of their own, apart from the conversations in T3 Code. T3 Code's Atelier frontend came to show the same records beside those conversations and became the one the human uses, so the app was a second interface to keep in step, with its own build, CI job and dependencies |
+| The routes only the Desk used, removed 2026-12-30 (atelier-ey7h): `POST /api/action`, which stopped a mission or recorded an answer, `/api/sessions`, which started a planning session, and `GET /api/embed`; with them the fields `can_stop` and `can_answer`, and the `link` of a piece of news | They let any program that reached the server write records and start agents, with no sign-in, and lost their only client with the app. A mission is stopped with `atelier drop`, and a planning session is a thread started in T3 Code. The server now changes no record |
+| `atelier-server` on an address other machines reach, such as the host's tailnet address, which the installer added by itself, removed 2026-12-30 (atelier-wyy7) | A browser on another machine needed it to open the app. The server has no sign-in, so whoever reached the address read every repository it serves. A T3 Code frontend on another machine comes through T3 Code's own tunnel, which signs people in and arrives on loopback |
 | `POST /api/library` and `POST /api/private-notes` in `atelier-server`, with core's `ProjectLibrary` and `PrivateNotesReader` behind them (built as atelier-aijn, atelier-4ik1 and atelier-8o79), removed 2026-12-30 (atelier-zhj8, mission atelier-w6hj) | They searched files outside the tracker's records: committed Markdown of projects granted in one file on the host, and saved notes of private folders granted in another. T3 Code's own file search does that job for the frontend, their only client, so they were readers of private files with no caller. `atelier open` still follows one link to a granted project ("Portable project link reads") |
 
 Mission atelier-to83 considered these, or planned them and took them out
@@ -2273,8 +2276,8 @@ The redesign also removed these from the old tool, as it stood at 0.4.0:
 | `bundle`, `migrate`, `doctor`, `prune` | Unused by the skill, one-off, or not yet needed at cutover. Revised 2026-12-03: 6 clean landed branch checkouts and 18 clean detached checkouts accumulated among 88 worktrees, alongside 52 T3 checkouts. Explicit `prune` now previews eligible local resources and removes them only with `--apply` |
 | `land` | A check an agent had to remember to run, and whose refusal a pipe once hid; a pre-push hook runs without being remembered and fails the push itself |
 | `merge`'s `--push`, `--wait`, `--timeout`, `--sync`, `--check` and `--json` | Pushing follows from the config; the wait for CI has a fixed bound and needs no flag; catching up is `git merge`; what merge would check is in `status` |
-| `brief` and `debrief` commands | The Desk shows them; until it has its mission page, a mission is read with `atelier show <mission>` |
-| `serve` and the site crate | The human's pages are a product of their own, the Desk (see Decisions) |
+| `brief` and `debrief` commands | A mission is read with `atelier show <mission>`, or on its page in T3 Code's Atelier frontend |
+| `serve` and the site crate | The human's pages are a product of their own: the Desk at first, now T3 Code's Atelier frontend (see [Site](#site)) |
 | The nine `work` views and nine `review` subcommands | `status`, `list`, `review` and `verdict` replace them |
 | Strategy files in `docs/strategies/` | A mission's documents live in its directory |
 | ADRs | One design record, edited in place, with a list of what was tried and removed |
@@ -2325,7 +2328,7 @@ carried here when the ADRs were deleted on 2026-11-11; Git keeps the ADR.
 | `submit` pushes the branch and opens its pull request where a forge is configured (2026-11-10) | CI then runs during the review; it was nearly all of the wait between approval and merge, a median of 5.5 minutes on 25 items |
 | `merge` waits for CI, for up to 9 minutes, with no flag (2026-11-10, reversing "`merge` never waits") | The thread that runs `merge` is almost always a delegated child, which T3 neither lets watch a pull request nor wakes reliably, so "not yet, run me again" left approved items with nobody driving them |
 | The human's go-ahead on an item was `ready --by`, until 2026-11-22; a mission has none since 2026-11-13 | A machine account for agents would let GitHub carry it, and their employer's sign-on rules make one too hard to get. Reversed by "An unstarted item is `open`" below |
-| The tracker is for agents and the Desk is for the human: two products sharing a vocabulary and the core, which reads records, computes views and performs actions for both. `atelier` has no site. The Desk is its own binary, `atelier-desk`, and web app, `desk/`, one service per host, outside the `atelier` release (ADR 0032, 2026-11-11) | A page that mirrors the tracker's records asks the human to read records; they need to make a few decisions well, across every repository, at a desk or on a phone |
+| Superseded on 2026-12-30 by mission atelier-w6hj, which removed the web app (see Tried and removed). The tracker is for agents and the Desk is for the human: two products sharing a vocabulary and the core, which reads records, computes views and performs actions for both. `atelier` has no site. The Desk is its own binary, `atelier-desk`, and web app, `desk/`, one service per host, outside the `atelier` release (ADR 0032, 2026-11-11) | A page that mirrors the tracker's records asks the human to read records; they need to make a few decisions well, across every repository, at a desk or on a phone |
 | The Desk acts only through the core: it calls the same function the command calls, naming the person acting, and gets the result as data. It runs no `atelier` binary, reads no command output and writes no record itself. What it needs that the core lacks is added to the core (ADR 0032) | A server outside the core spent most of its code re-deriving what the core knows, by parsing output and grepping records |
 | Records in Git are the only source of truth for work. No check, merge or hook consults the Desk, its database or T3 Code; the guards decide from Git and the records, and from CI for a commit where a forge is configured. Dependence runs one way: `atelier-desk` on the core, never the reverse (ADR 0030, 2026-11-08; ADR 0032) | Records with the code are the reason the tool exists, and a guard that read anything else could disagree with them |
 | One SQLite database per host holds only what Git never held, and each kind has one writer: `atelier` writes which thread, model and role ran each command, each command its own row from the environment its session gave it, never through an MCP server; a feed that runs daily, unattended, writes measurements and findings about how work went; the Desk writes what the human has seen. It holds no copy of a record, and agents read it through a command, never from the file (ADR 0030, decision 7; ADR 0032, decision 6) | Nothing else records who ran each command, so models cannot be compared by role; a copy of a record would be a second truth |

@@ -34,8 +34,8 @@ $ bun run build                              # ts/dist/atelier and ts/dist/ateli
 $ bun scripts/install.ts --prefix <dir>      # both, into <dir>/bin, and nothing else
 ```
 
-`ts/README.md` says what each covers. CI runs them, and the Desk's, the T3
-Code extension's and the evals' tests, on every pull request that needs them
+`ts/README.md` says what each covers. CI runs them, with Pi's extension's and
+the evals' tests, on every pull request that needs them
 (`scripts/ci-jobs.sh`). The Rust implementation was removed (atelier-zsqd);
 Git history keeps it, and `docs/design.md` says where.
 

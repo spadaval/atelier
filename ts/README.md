@@ -1,7 +1,7 @@
 # Atelier in TypeScript and Effect
 
 The replacement for the Rust tracker (mission atelier-lbf7) is built here as
-two executables with the names the hooks, the Desk's service and the clients
+two executables with the names the hooks, the service and the clients
 call, `atelier` and `atelier-server` (atelier-43ls; the second was
 `atelier-desk` until 0.13.0). Hosts keep the installed
 Rust tool until the cutover; install this one into a directory of your own
@@ -52,10 +52,9 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   and trusted accepted-base project loader (`src/eval.ts`,
   `src/eval-loader.ts`, `src/eval-js.ts`; atelier-8kyf). See
   [Project workflows and `atelier eval`](#project-workflows-and-atelier-eval).
-- `packages/server` (`@atelier/server`): `atelier-server`, the Desk's HTTP
-  service on the shared model (atelier-9gat). It serves the Rust
-  `atelier-desk`'s reading routes in the shapes of `ts/packages/server/src/api/`. See
-  [The Desk service](#the-desk-service).
+- `packages/server` (`@atelier/server`): `atelier-server`, the HTTP
+  service that reads records for T3 Code's Atelier frontend (atelier-9gat).
+  See [The server](#the-server).
 - `service/`: the service's systemd unit, its installer, and the mail and
   `t3` helpers it installs (see [Running it as a
   service](../docs/architecture/server.md#running-it-as-a-service)).
@@ -149,8 +148,9 @@ to revoke it. Unknown and ungranted keys have the same text and JSON
 denial, with no target metadata, path, content or raw error. A duplicate
 binding blocks that key, leaving unrelated keys usable. The link cannot
 supply another mapping or choose a ref. No binding file is discovered,
-and an origin, extension execution trust or an opted-in Desk program
-summary gives no document permission. This command changes no Desk grant.
+and an origin, extension execution trust or a program summary the server
+may publish gives no document permission. This command changes no grant of
+the server's.
 
 The root must be the canonical checkout root, including for linked Git
 worktrees; a symlink root or a missing nested checkout cannot fall through
@@ -337,7 +337,7 @@ bun scripts/history.ts <repo>...
 bun scripts/replay.ts <repo>...   # exit 1 if any control is not refused as intended
 ```
 
-CI's `ts` job runs the install, type check, tests, the Desk service's guard
+CI's `ts` job runs the install, type check, tests, the server's guard
 controls, the build, `check` on this repository's records, and the cutover
 rehearsal, `scripts/rehearse.ts` (atelier-k2if): both executables installed
 into a temporary prefix and used under a PATH with no Rust and no Bun, from
@@ -467,7 +467,7 @@ round in review and its reviewer, also `Entry.round` and `Entry.reviewer`),
 `missionBegun` (also `MissionSummary.begun`) and `waitsOnHuman` (also
 `Entry.waitsOnHuman`). atelier-9gat replaces each client's copy:
 
-| Client copy | Replaced by |
+| Client copy (the Desk is the web app that was removed) | Replaced by |
 | --- | --- |
 | Desk `MOVING`, `STARTED` (`MissionControl.tsx`, `ProjectHome.tsx`) | `isStarted` |
 | Desk `begun` (`lib/mission.ts`), T3 `begun` (`home/model.ts`) | `MissionSummary.begun` (`missionBegun`) |
@@ -677,7 +677,7 @@ Relayed by <thread>
 ```
 
 The human (`human`) records it under the name `from` gives, `human` by
-default, with no `Relayed by` line; the Desk names its configured caller.
+default, with no `Relayed by` line.
 A thread that decided the question answers under its own name. One relaying
 the human's words names them with `from`, and the entry names the thread on
 `Relayed by`, a line both readers pass over. A started item whose branch has not merged is answered on that
@@ -852,8 +852,8 @@ cannot open the pull request, leaves the submit standing and says why.
 
 ### Through the forge (atelier-00p7)
 
-The forge is one interface, `Forge` in `@atelier/core`, which the Desk
-shares: the Desk reads pull requests and their checks, and delivery finds,
+The forge is one interface, `Forge` in `@atelier/core`, which the server
+shares: the server reads pull requests and their checks, and delivery finds,
 opens, merges and closes pull requests and reads CI runs. `GitHubForge` runs
 `gh` (`gh api` with fixed fields, `gh pr merge`, `gh pr view`, `gh pr close`)
 through a `GhTransport`, which tests replace with a controlled forge over a
@@ -1100,7 +1100,7 @@ implementers and two item reviewers. It shows:
   pull request is open, and the clone's base is the forge's.
 
 Not covered there: `setup` (atelier-65c9; the test sets `atelier.base` by
-hand), the Desk's stop action (atelier-femt), settlement refs across clones
+hand), settlement refs across clones
 (atelier-kv6l), and a project extension (atelier-svrd's tests).
 
 ### Component checks
@@ -1647,18 +1647,20 @@ round, and for each path or component an item to inspect and one to compare.
 - A count of rounds says how a review went, not why. Nothing here judges a
   model or a reviewer.
 
-## The Desk service
+## The server
 
 `atelier-server` serves data to the T3 Code fork from `@atelier/core`. `ts/service/install.sh` installs it as the host's service
 (atelier-43ls); hosts that have not run it since keep the Rust
-`atelier-desk`. It serves every `GET` route of
-[the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
-`ts/packages/server/src/api/`, which its code type-checks against, with T3 Code's threads
-joined to them. It changes no record and starts no thread.
+`atelier-desk`. It answers [its
+API](../docs/architecture/server-api.md) in the shapes of
+`ts/packages/server/src/api/`, which its code type-checks against, with T3
+Code's threads joined to them. It has no web app, changes no record and starts
+no thread.
 
-[atelier-server](../docs/architecture/server.md) says how to configure it, run
-it as a service, and move a host from `atelier-desk`. To build and run it by
-hand:
+[atelier-server](../docs/architecture/server.md) says how to configure it and
+run it as a service, and [Upgrade
+notes](../docs/upgrade.md#from-atelier-desk-to-atelier-server) how to move a
+host from `atelier-desk`. To build and run it by hand:
 
 ```sh
 bun scripts/build.ts atelier-server     # writes dist/atelier-server
@@ -1686,7 +1688,7 @@ describes the files and how to restore one, and [The cards
 API](../docs/architecture/server.md#the-cards-api) the routes.
 
 T3 Code (`[t3]`) is read as the Rust service reads it
-(`docs/architecture/desk.md`, `GET /api/threads`):
+([`GET /api/threads`](../docs/architecture/server-api.md#get-apithreads)):
 `src/t3.ts` is the MCP client, `src/threads.ts` polls the live threads
 every 10 seconds and joins them to the records' identities, whole. The only
 token it asks for is one that reads. A token
@@ -1723,28 +1725,8 @@ and `reason`; a mission's row has `begun`; a plan change's standing has the
 `requirements` still owed and its `head`. The T3 Code fork reads these and
 keeps no copy of the stage predicates.
 
-Where it differs from the Rust service on purpose. [Where the TypeScript
-service differs](../docs/product/desk.md#where-the-typescript-service-differs)
-gives the reason for each difference a client can see:
-
-- A needs-human item reads as not startable, with a `cannot_start` line, as
-  core decides (atelier-vl73), so the launch and motion pages do not offer
-  it as ready. A condition's and a need's wording is core's.
-- Times end in `Z`, not `+00:00`.
-- A news event's `at` ends in `Z` too, and it has no `link`.
-- The Rust service's `POST /api/action` and `POST /api/sessions` are gone, with `can_stop` (atelier-ey7h).
-- A plan change's standing has its `head`, which the Rust service does not
-  give.
-- An item review's post-approval comparison (`changed_since`,
-  `comparison_conflicts`, `comparison_error`) is not made: atelier-b5ms
-  dropped the post-approval notice it served. An item's
-  `ready` is read from its record, as the Rust service reads it.
-- A mission history's `action` is its commit subject's first word, and
-  `passed_over` is empty: core's history skips a version that does not
-  read without naming it.
-- A record that does not read is the repository's error in every list and
-  its page's error, as in the Rust service, but the repository's other
-  pages still read, where the Rust service failed them too.
+[Differences from the Rust tool](../docs/rust-differences.md#atelier-server)
+lists where its answers differ from the Rust service's, and why.
 
 Its tests (`packages/server/test/`) run on Git repositories built from
 scratch, with a forge answered from memory and a stand-in for T3 Code
@@ -1753,9 +1735,8 @@ that records what it issues and revokes). No test calls the real T3 Code.
 Every response and console line of `test/t3.test.ts`, and the service's
 own output run as a process, is checked for the token. `bun test/controls.ts`, from
 `packages/server`, removes each guard in turn and fails unless a test fails
-without it; CI's `ts` job runs both. CI's `extension` job runs the T3
-extension's tests against this service alone, built from the same commit
-(`ts/dist/atelier-server`); CI builds no Rust.
+without it. CI's `ts` job runs the tests, and its `server-controls` job the
+controls.
 
 ## Project workflows and `atelier eval`
 
@@ -1773,7 +1754,7 @@ workflows (`@atelier/workflows`) and `.atelier/work/` records.
 - Ordinary v3 commands **never** load or execute `atelier.ts` and **never**
   read or write `.atelier/work/`, even in a trusted clone that has `atelier.ts`.
 - Only `atelier eval` loads `atelier.ts` and opens the live workflow store.
-  The Desk can separately [read published program summaries](../docs/architecture/desk.md#local-program-reads)
+  `atelier-server` can separately [read published program summaries](../docs/architecture/server-api.md#local-program-reads)
   from committed YAML on an explicit local allowlist. It never runs project code.
 
 ### Usage

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// `atelier-server --config <file>`: serves the Desk's API on the shared
+// `atelier-server --config <file>`: serves its API on the shared
 // TypeScript model until interrupted (docs/architecture/server.md). It was
 // `atelier-desk` until 0.13.0, and reads a configuration written for that
 // once it holds no removed key and no network address. For each address it prints

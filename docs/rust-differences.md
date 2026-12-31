@@ -93,7 +93,7 @@ From `ts/README.md`, "Behaviours ported or dropped at the cutover"
   two-parent commit with an `Atelier-Merge:` trailer); the review brief's
   component standards; `list --deferred`, `--disputed` and `--startable`.
 - Dropped: `post-checkout` printing `status`; the post-approval notice in
-  `show` and `merge`, and the Desk's post-approval comparison
+  `show` and `merge`, and the server's post-approval comparison
   (`changed_since` is null); `show`'s component line; `log --summary`,
   `--since`, `--until`, `--component`.
 - Refused, as Rust refuses it: a `schema_version` of `3.0`, or a
@@ -155,18 +155,31 @@ From `ts/README.md`, "Setting up a clone and pruning landed work"
   and `prune` keeps other commands' private checkouts.
 - `status` does not print Rust's "no hooks" line or the pile-up count.
 
-## The Desk service
+## atelier-server
 
-From `docs/product/desk.md`, "Where the TypeScript service differs", and
-`ts/README.md`, "The Desk service":
+What a client of the Rust `atelier-desk` sees change:
 
-- Times end in `Z`, not `+00:00`, in answers and news.
-- It has no web app, stops no mission and starts no planning session, so `POST /api/action` and `POST /api/sessions` are 404, a
-  mission's page has no `can_stop`, and news has no `link`.
-- A needs-human item reads as not startable, with a `cannot_start` line.
+- Times end in `Z`, not `+00:00`, in answers and news. Both are RFC 3339
+  times in UTC, and the core writes `Z` in every record.
+- It has no web app, stops no mission and starts no planning session, so
+  `POST /api/action` and `POST /api/sessions` are 404, a mission's page has no
+  `can_stop`, an item's has no `can_answer`, and news has no `link`
+  (atelier-z5cd, atelier-ey7h).
+- It listens on loopback only (atelier-wyy7).
+- A needs-human item reads as not startable, with a `cannot_start` line, as
+  core decides (atelier-vl73), so the launch and motion routes do not offer it
+  as ready.
+- A plan change's standing has its `head`.
 - A mission history's `action` is its commit subject's first word, and
-  `passed_over` is empty.
-- A record that does not read fails only the pages that need it.
+  `passed_over` is empty: core reads history from commit subjects, as
+  `atelier log` does, and skips a version that does not read without naming
+  it.
+- An item review's post-approval comparison is not made: `changed_since` is
+  null, and `comparison_conflicts` and `comparison_error` are absent.
+  atelier-b5ms dropped the notice it served, since `merge` refuses an approval
+  whose Goal, checklist or Scope changed.
+- A record that does not read is its repository's error in every list and
+  fails its own page. The repository's other pages still read.
 
 ## Not ported
 

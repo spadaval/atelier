@@ -1,5 +1,5 @@
 // A client of T3 Code's MCP server, as the Rust service's
-// (crates/atelier-desk/src/t3.rs; docs/architecture/desk.md, `GET
+// (crates/atelier-desk/src/t3.rs; docs/architecture/server-api.md, `GET
 // /api/threads`). It gets a token from the configured `t3` command, holds it
 // in memory only, and calls the server's tools over HTTP with it. A token is
 // never logged, written, or put in a response or an error: it lives in a

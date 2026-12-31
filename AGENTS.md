@@ -123,8 +123,8 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   the one design record.
 - The server behind T3 Code's Atelier frontend, `atelier-server`:
   `docs/architecture/server.md`. Its routes and responses:
-  `docs/architecture/desk.md`. The Desk, the web app it served until 0.13.0,
-  is gone: `docs/product/desk.md`.
+  `docs/architecture/server-api.md`. It has no web app: `docs/design.md`,
+  "Tried and removed", says why the Desk went.
 - T3 Code integration lives in the spadaval/t3code fork under apps/web/src/atelier/.
 - Agent Factory's constitution and authoring rules:
   `docs/product/agent-factory.md`; its evals: `evals/agent-factory`.

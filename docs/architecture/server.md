@@ -9,14 +9,15 @@ answers under `/api` alone: any other path is an unknown route, 404. Its
 source is `ts/packages/server`; its unit, installer and helpers are in
 `ts/service/`.
 
-Until 0.13.0 it was named `atelier-desk`, and served the Desk's web app too.
-Its port stayed the same; its executable, unit and directories were renamed,
-and the app is gone, with the keys and the routes it needed. [Moving from atelier-desk](#moving-from-atelier-desk) says how a
-host changes over, and how it goes back.
+Nothing in the tracker reads it, and no check, hook or merge depends on it.
+The records in Git stay the only source of truth for work.
 
-[The Desk's API](desk.md#routes) gives every route and response but those
-for follow-up cards, which are [below](#the-cards-api). Some of its errors
-still say Desk, because clients match their wording.
+[Its API](server-api.md) gives every route and response but those for
+follow-up cards, which are [below](#the-cards-api).
+
+Until 0.13.0 it was named `atelier-desk` and also served a web app, the Desk.
+[Upgrade notes](../upgrade.md#from-atelier-desk-to-atelier-server) say how a
+host changes over, what it deletes, and how it goes back.
 
 It keeps one thing of its own that must last, [follow-up
 cards](#data), in a SQLite database outside the cache.
@@ -48,11 +49,11 @@ source.
 
 ## Configuration
 
-The file is TOML. An unknown key is refused, so a typo is never ignored. So
-is [a key that was removed](#removed-keys), in a line that names it. A path
-may start with `~/`, and a relative one is read from the
-configuration file's directory; that holds for `t3.command` too, while a
-`notify.command` program is resolved only when it starts with `~/`. A
+The file is TOML. An unknown key is refused, so a typo is never ignored. So is
+[a key that was removed](../upgrade.md#what-to-delete-from-the-configuration),
+in a line that names it. A path may start with `~/`, and a relative one is
+read from the configuration file's directory; that holds for `t3.command` too,
+while a `notify.command` program is resolved only when it starts with `~/`. A
 change takes effect at the next restart.
 
 ```toml
@@ -71,7 +72,7 @@ url = "http://127.0.0.1:3773/mcp"
 | `caller` | required | The name the human acts under; every view is computed for it |
 | `repos` | `[]` | Repositories served, each under its directory name. Of two with the same name the first is served, and the second is listed with an error, as is one that does not read |
 | `roots` | `[]` | Directories: each direct child that is a Git checkout whose `HEAD` holds `.atelier/config.toml` is served too, and any other child is skipped |
-| `program_repos` | none | `[[program_repos]]` tables with `path` and an optional `branch`, for the [local program reads](desk.md#local-program-reads) |
+| `program_repos` | none | `[[program_repos]]` tables with `path` and an optional `branch`, for the [local program reads](server-api.md#local-program-reads) |
 | `fetch_seconds` | `300` | How often each repository's remote is fetched (the forge's remote, else `origin`). `0` fetches nothing |
 | `state` | `~/.cache/atelier-server` | The server's own directory: it keeps `news.json` there, what it has told of |
 | `data` | `~/.local/share/atelier-server/data` | The directory of [the database and its backups](#data). One inside the user's cache directory (`$XDG_CACHE_HOME`, else `~/.cache`) is refused, since a clean-up would delete it |
@@ -79,26 +80,12 @@ url = "http://127.0.0.1:3773/mcp"
 | `gh` | `gh` | The `gh` command, for pull requests on a GitHub forge |
 | `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `127.0.0.1:<port>` or `[::1]:<port>`. The server does not start on a file that names any other |
 | `hosts` | `["localhost", "127.0.0.1", "[::1]"]` | The names a request's `Host` header may give, without the port. Any other is refused with 403 |
-| `read_origins` | `[]` | Origins that may read the API from a page ([Cross-origin reads](desk.md#cross-origin-reads)) |
+| `read_origins` | `[]` | Origins that may read the API from a page ([Cross-origin reads](server-api.md#cross-origin-reads)) |
 | `[t3]` `command`, `url` | none | How to reach T3 Code: the `t3` program that matches the running T3 Code, and its MCP server's address. Without the table every response reports its threads as unavailable |
-| `[notify]` `command` | none | A program and its first arguments, run when a plan is proposed or merges with a title and a line of text added ([Being told](desk.md#being-told)) |
+| `[notify]` `command` | none | A program and its first arguments, run when a plan is proposed or merges with a title and a line of text added ([Being told](server-api.md#being-told)) |
 
 It needs something to serve: at least one of `repos`, `roots` and
 `program_repos`.
-
-### Removed keys
-
-The server does not start on a file that still holds one of these. Delete
-its line.
-
-| Key | Removed with |
-| --- | --- |
-| `app` | The web app |
-| `embed_origins` | The web app's page for another page to frame |
-| `url`, above the tables | The links to the web app's pages. The `url` under `[t3]` stays |
-| `[t3]` `session_message` | The planning sessions the web app started |
-| `private_notes_file` | `POST /api/private-notes` |
-| `library_sources`, `library_origins` | `POST /api/library` |
 
 ## Data
 
@@ -459,10 +446,10 @@ $ ts/service/install.sh
 ```
 
 It never edits an existing configuration, and says so when given `--repo` or
-`--root`. Delete any [removed key](#removed-keys) from the file first, and
-take out of `listen` any address but `127.0.0.1` and `[::1]`, or the server
-does not start. New commits in a served repository need no update
-and no restart: every request reads the repository's refs.
+`--root`. Where the file is from before 0.13.0, first [delete what the server
+refuses](../upgrade.md#what-to-delete-from-the-configuration). New commits in
+a served repository need no update and no restart: every request reads the
+repository's refs.
 
 ### Check
 
@@ -495,56 +482,3 @@ old ones, so the configuration names no version. The wrapper reads
 version's `t3`. The server runs it for each new token, so the next token
 after an update comes from the new version. `~/.local/share/atelier-server/t3
 --version` prints the version it finds. The configuration holds no token.
-
-## Moving from atelier-desk
-
-1. Copy the configuration, point the paths into the old installed directory
-   at the new one, delete each [removed key](#removed-keys), and then take
-   out of `listen` by hand any address but `127.0.0.1` and `[::1]`:
-
-   ```sh
-   mkdir -p ~/.config/atelier-server
-   cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
-   sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
-   sed -i -E -e '1,/^\[/{/^(app|embed_origins|url|private_notes_file|library_sources|library_origins) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
-   ```
-
-   The first `sed` changes `[t3]` `command` and, where it is turned on,
-   `[notify]` `command`. Left as they were, they would keep running the old
-   installation's files. The second deletes a removed key written on one
-   line, as the installer wrote them; the `url` under `[t3]` stays. Every other
-   key stays, `hosts` among them. The old installer added the host's tailnet
-   address to `listen`, for a browser on another machine to open the web app;
-   the server refuses it now, and needs no other in its place.
-
-   Leave `state` as it is for as long as you may go back. The two servers
-   never run at once, and sharing the directory means that neither forgets
-   the news in the inbox or tells you of a plan a second time. To move it
-   later, stop the service, copy `news.json` into `~/.cache/atelier-server/`,
-   set `state` to that directory and start the service. Until you do, do not
-   delete `~/.cache/atelier-desk`.
-
-2. Run `ts/service/install.sh`, with no argument. It disables
-   `atelier-desk.service` if that is enabled, prints the commands that go
-   back, and starts `atelier-server.service`, which stops the old one. The
-   old unit, installed directory and configuration are left as they were.
-
-To go back to `atelier-desk`:
-
-```sh
-systemctl --user disable --now atelier-server.service
-systemctl --user enable --now atelier-desk.service
-```
-
-To swap to `atelier-server` again, with no reinstall:
-
-```sh
-systemctl --user disable --now atelier-desk.service
-systemctl --user enable --now atelier-server.service
-```
-
-Once you are sure you will not go back, delete
-`~/.config/systemd/user/atelier-desk.service`, `~/.config/atelier-desk/` and
-`~/.local/share/atelier-desk/` by hand; the installer never does. An
-`atelier-desk` that `ts/scripts/install.ts` put in a `<prefix>/bin` stays
-there too.

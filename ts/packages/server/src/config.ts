@@ -180,7 +180,7 @@ export function loadConfig(file: string): Config {
   try {
     raw = Bun.TOML.parse(source) as Record<string, unknown>
   } catch (e) {
-    throw new ConfigProblem(`${file} is not a Desk configuration: ${e instanceof Error ? e.message : String(e)}`)
+    throw new ConfigProblem(`${file} is not an atelier-server configuration: ${e instanceof Error ? e.message : String(e)}`)
   }
   return parseConfig(raw, file)
 }
@@ -188,7 +188,7 @@ export function loadConfig(file: string): Config {
 export function parseConfig(raw: Record<string, unknown>, file: string): Config {
   const here = dirname(resolvePath(file))
   unknownKeys(raw, TOP, "the configuration", file)
-  if (raw.caller === undefined) throw new ConfigProblem(`${file} is not a Desk configuration: it has no caller`)
+  if (raw.caller === undefined) throw new ConfigProblem(`${file} is not an atelier-server configuration: it has no caller`)
   const caller = text(raw.caller, "caller", file)
   const repos = strings(raw.repos ?? [], "repos", file).map((p) => resolve(here, p))
   const roots = strings(raw.roots ?? [], "roots", file).map((p) => resolve(here, p))

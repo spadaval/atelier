@@ -78,7 +78,7 @@ jobs:
       - run: node --test test.mjs
         working-directory: pi-extension
       # The cutover rehearsal (atelier-k2if): installs both executables into a
-      # temporary prefix and runs a project's whole lifecycle, the Desk, Pi
+      # temporary prefix and runs a project's whole lifecycle, the server, Pi
       # and this repository's history under a PATH with no Rust and no Bun.
       # Its rollback step needs a Rust atelier (--rust), which CI no longer
       # builds, so it is skipped here; docs/upgrade.md says how it was run.
@@ -111,7 +111,7 @@ jobs:
         working-directory: ts/packages/cli
 
   # Negative controls for the server (ts/packages/server/test/controls.ts):
-  # each guard of the Desk service makes a test fail when removed. Its own
+  # each guard of atelier-server makes a test fail when removed. Its own
   # job since atelier-8miw: inside ts it took about 7 minutes after 10 to 12
   # of tests, and ts was cancelled at its 20 minute limit with every step
   # passed.

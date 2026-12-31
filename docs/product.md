@@ -208,7 +208,7 @@ pushes the new branch before it says it has started, so two clones that
 start one item at once cannot both win: one is refused and told which thread
 holds it.
 
-`atelier list`, `atelier show` and the Desk read the base and every branch
+`atelier list`, `atelier show` and `atelier-server` read the base and every branch
 the convention names, local and fetched, so work in motion is seen from any
 clone that has fetched. They say which ref each record was read from and how
 long ago the remote was fetched. Commands fetch two things and no more: the
@@ -295,7 +295,7 @@ must wait until earlier work has shown what it shows names that work in
 `blocked_by`.
 
 `lead` is attribution, not a lock: it names the thread leading the mission
-so that `status`, `show` and the Desk can say who it is. It reaches the base
+so that `status`, `show` and `atelier-server` can say who it is. It reaches the base
 by a record-only change, and a second lead set on another branch loses at
 merge as a conflict.
 
@@ -352,8 +352,8 @@ The Bun CLI also opens portable project links with `open <ADDRESS>
 --sources FILE [--json]` (atelier-8ic9). From outside Git, read the whole
 Markdown file, its unique heading line or a mission body at an explicitly
 granted local revision. No folder registration is needed. The binding
-grants document access separately from execution trust and Desk summary
-access. See [Portable project links](../ts/README.md#portable-project-links)
+grants document access separately from execution trust and the server's
+program summaries. See [Portable project links](../ts/README.md#portable-project-links)
 for the grammar, revocation and rename repair cost.
 
 | Command | Behaviour |
@@ -812,7 +812,7 @@ A base that moved on needs no catch-up unless the merge conflicts or a check
 fails on the merged tree. Catching up is `git merge` of the base, and the
 approval stands. What changed on the branch since the approval, leaving out
 what a clean merge of the base brought and the item's own records, is
-listed by `merge` and `show` (and by the Desk), so it can be looked at after
+listed by `merge` and `show`, so it can be looked at after
 the merge; it holds nothing.
 
 ## Hooks and the bypass
@@ -889,21 +889,21 @@ A component is a directory with an `atelier-component.toml` at its root:
 
 ```toml
 schema_version = 3
-name = "desk"                    # unique in the repository; a slug
-description = "The Desk's web app"           # optional
+name = "web"                     # unique in the repository; a slug
+description = "The shop's web app"           # optional
 lifecycle = "production"         # optional: experimental, production or deprecated
-watch = ["Cargo.lock", "crates/desk-api/**"] # optional: paths outside it that count
+watch = ["Cargo.lock", "crates/shop-api/**"] # optional: paths outside it that count
 setup = ["pnpm install --frozen-lockfile"]   # optional: run once before its checks
 
 [review]                         # optional
 guidance = "One person uses it: weigh broken flows over hardening."
-docs = ["REVIEW.md", "../docs/desk.md"]      # from this directory, inside the repository
+docs = ["REVIEW.md", "../docs/shop.md"]      # from this directory, inside the repository
 
 [[merge_check]]                  # zero or more
 name = "tests"                   # optional; a slug, never "setup"
 run = "pnpm test"
 cwd = "."                        # optional; from this directory, which is the default
-paths = ["desk/src/**"]          # optional: narrows when the check runs
+paths = ["web/src/**"]           # optional: narrows when the check runs
 ```
 
 A component covers its directory and every path a `watch` glob matches,
@@ -1002,15 +1002,15 @@ hold.
 
 A failed check passes only when the `ATELIER_SKIP` reason names its
 identity, followed by a colon and then a space or the reason's end:
-`ATELIER_SKIP='desk:tests: flaky on this host' atelier merge`. The reason is
+`ATELIER_SKIP='web:tests: flaky on this host' atelier merge`. The reason is
 read once, from left to right. An identity counts only where it starts the
 reason or follows a space, a quote or a backtick; where more than one is
 written there, the longest counts, and reading goes on after its colon.
 Nothing else names a check. So:
 
-- `desk:printf x; false: flaky` names `desk:printf x; false`, not a root
+- `web:printf x; false: flaky` names `web:printf x; false`, not a root
   check `false`;
-- `make desk: flaky` names `make desk`, not `desk`;
+- `make web: flaky` names `make web`, not `web`;
 - `false tail: flaky: expected` names `false tail`, not `tail: flaky`;
 - `failed: flaky; api:setup: registry down` names both `failed` and
   `api:setup`;
@@ -1140,11 +1140,11 @@ merges.
 - **No JSON output.** Output is dense Markdown for every reader (ADR 0022,
   in the design record's Decisions). Nor is there a Backstage
   `catalog-info.yaml`: its envelope buys nothing in one repository.
-- **No Desk pages for components** yet.
+- **`atelier-server` gives nothing on components** yet.
 
 ### This repository
 
-Atelier carries descriptors for `ts`, `desk` and `evals/agent-factory`.
+Atelier carries descriptors for `ts` and `evals/agent-factory`.
 It has not set `components = true`: item
 `atelier-oz72` sets it once every host and astromech's pinned CI run a
 binary that reads it. Until then `atelier check`, the pre-commit hook and
@@ -1191,15 +1191,15 @@ behind them, and what to make of both, is the gardener's procedure,
 ## Out of scope
 
 - Atelier starting, stopping or steering agents.
-- A session database, and live thread status on a page. Both are the Desk's.
+- Live thread status. `atelier-server` joins it to the records, for T3 Code's
+  Atelier frontend to show.
 - Per-project lifecycles on v3 records (opt-in project workflows live
   separately in `atelier.ts` / `.atelier/work/` via `atelier eval`; engineering
   adoption is tracked separately in `atelier-n248`).
-- A command that computes the scorecard, and a scorecard page. The page is
-  the Desk's.
+- A command that computes the scorecard, and a scorecard page.
 - A view of what changed between the merge of a mission's plan and its
-  result. It is a derived view and the Desk's to build later. The tool
-  gives it the data: records readable at any commit, and, from `log`, every
+  result. It is a derived view for a client to build. The tool gives it the
+  data: records readable at any commit, and, from `log`, every
   action with the commit it happened in.
 - Coordinating clones beyond the claim. Two clones of one remote cannot
   both start one item, since `start` pushes the branch it makes, and each

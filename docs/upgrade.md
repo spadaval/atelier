@@ -1,9 +1,9 @@
 # Moving a host to the Bun build, and back
 
 Atelier 0.13.0 is the Bun build in `ts/`: two executables, `atelier` and
-`atelier-server` (the Desk's server, `atelier-desk` before 0.13.0), compiled
-with `bun build --compile`. They read the same
-records in Git as the Rust 0.10.0 and 0.12.0 releases, and the hooks and
+`atelier-server` (`atelier-desk` before 0.13.0), compiled with `bun build
+--compile`. There is no web app: the Atelier frontend in the T3 Code fork
+shows what the server reads. Both executables read the same records in Git as the Rust 0.10.0 and 0.12.0 releases, and the hooks and
 session hooks call them by the same names. This page is for whoever installs
 it on a host. No tag `v0.13.0` exists yet, so there is no release archive to
 download: install from a checkout.
@@ -59,15 +59,15 @@ What was rehearsed, and what was not, is at the end of this page.
      worktree add` exit 1 with `exec: atelier: not found`. Keep one of the
      two tools on PATH at every moment.
 
-4. The Desk's server: move it as [the next
-   section](#from-atelier-desk-to-atelier-server) says. The Bun service reads
-   the Rust service's configuration as the Rust service did, less [the keys
-   that were removed](architecture/server.md#removed-keys). It never touches
-   the clones the Rust service keeps in `<state>/work/`. Delete them only
-   after you are sure you will not roll back the Desk.
+4. The server: move it as [the next
+   section](#from-atelier-desk-to-atelier-server) says. The Bun server reads
+   the Rust server's configuration as that did, less what the next section
+   deletes. It never touches the clones the Rust server keeps in
+   `<state>/work/`. Delete them only after you are sure you will not go back.
 
-5. The T3 Code fork uses the Bun Desk service. Pi's extension needs the Bun `atelier` for `status --json`. Update the service and CLI
-   before updating their clients.
+5. The T3 Code fork reads `atelier-server`, and Pi's extension needs the Bun
+   `atelier` for `status --json`. Update the server and the command before
+   their clients.
 
 6. A trusted project extension (`.atelier/workflow.toml` naming
    `extension`) runs only in a clone where someone ran `atelier trust`.
@@ -78,14 +78,42 @@ What was rehearsed, and what was not, is at the end of this page.
 ## From atelier-desk to atelier-server
 
 This is for any host that runs `atelier-desk.service`, the Rust one or an
-earlier Bun one. The server's executable, unit and directories are renamed in
-0.13.0, and its port is not. The web app it served is gone, with `/embed`,
+earlier Bun one, and for a host whose `atelier-server.service` was installed
+from a checkout before 0.13.0 was finished. The server's executable, unit and
+directories were renamed, and its port was not. The web app it served is gone,
+and so are the routes that only the app or an older frontend called:
 `GET /api/embed`, `POST /api/action`, `POST /api/sessions`,
-`POST /api/private-notes`, `POST /api/library` and the configuration keys
-`app`, `embed_origins`, `url`, `[t3]` `session_message`,
-`private_notes_file`, `library_sources` and `library_origins`: the server
-does not start on a file that still holds one of them. The service is down
-for a few seconds.
+`POST /api/private-notes` and `POST /api/library`.
+
+### What to delete from the configuration
+
+The server does not start on a file that still holds one of these keys, or an
+address in `listen` that is not loopback, and its log names what to delete.
+
+| Delete | What it was for |
+| --- | --- |
+| `app` | The web app's files |
+| `embed_origins` | The pages that could show the web app in a frame |
+| `url`, above the tables | Links to the web app's pages. The `url` under `[t3]` stays |
+| `session_message`, under `[t3]` | The planning sessions the web app started |
+| `private_notes_file` | `POST /api/private-notes` |
+| `library_sources`, `library_origins` | `POST /api/library` |
+| In `listen`, every address but `127.0.0.1:<port>` and `[::1]:<port>` | A browser on another machine, which opened the web app there. The old installer added the host's network address by itself |
+
+The server's reads have no sign-in, so it listens on loopback only. A T3 Code
+frontend on another machine reaches it through T3 Code's own tunnel, and needs
+no address in place of the one you delete.
+
+If `[notify]` `command` names a program of your own, change the program too:
+it is run with two arguments added, a title and a line of text. The third, a
+link to the web app, is gone. The `notify-mail` that the installer copies
+already takes two.
+
+### Move the service
+
+The service is down for a few seconds. On a host that already runs
+`atelier-server.service`, delete what the table names from
+`~/.config/atelier-server/config.toml` and go to step 3.
 
 1. Copy the configuration, point the paths into the old installed directory
    at the new one, and delete the removed keys:
@@ -97,22 +125,21 @@ for a few seconds.
    sed -i -E -e '1,/^\[/{/^(app|embed_origins|url|private_notes_file|library_sources|library_origins) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
    ```
 
-   Then take every address but `127.0.0.1` and `[::1]` out of `listen` in the
-   copy, by hand. The old installer put the host's network address there, and
-   the server does not start on a file that names one: its reads have no
-   sign-in, so it listens on loopback only. A T3 Code frontend on another
-   machine reaches it through T3 Code's own tunnel.
+   The first `sed` changes `[t3]` `command` and, where it is turned on,
+   `[notify]` `command`. Left as they were, they would keep running the old
+   installation's files. The second deletes a removed key written on one line,
+   as the installer wrote them.
 
-   The commands change `[t3]` `command` and `[notify]` `command`, and delete a
-   removed key written on one line, as the installer wrote them. Keep every
-   other key, `state` included, for as long as you may go back: both servers
-   then share what they have told you of.
+2. Take the addresses out of `listen` by hand. Every other key stays, `hosts`
+   among them. Leave `state` as it is for as long as you may go back: the two
+   servers never run at once, and sharing the directory means that neither
+   forgets the news in the inbox or tells you of a plan a second time.
 
-2. From a clean checkout of `master`, run `ts/service/install.sh` with no
+3. From a clean checkout of `master`, run `ts/service/install.sh` with no
    argument. It builds the server, installs it under
-   `~/.local/share/atelier-server/`, disables `atelier-desk.service`, starts
-   `atelier-server.service` in its place, and checks that it answers. It
-   leaves the old unit, directories and configuration as they were.
+   `~/.local/share/atelier-server/`, disables `atelier-desk.service` if that is
+   enabled, starts `atelier-server.service` in its place, and checks that it
+   answers. It leaves the old unit, directories and configuration as they were.
 
 To go back:
 
@@ -121,16 +148,32 @@ systemctl --user disable --now atelier-server.service
 systemctl --user enable --now atelier-desk.service
 ```
 
-To swap again:
+To swap again, with no reinstall:
 
 ```sh
 systemctl --user disable --now atelier-desk.service
 systemctl --user enable --now atelier-server.service
 ```
 
-[atelier-server](architecture/server.md#moving-from-atelier-desk) says why
-each key stays or changes, how to move `state` later, and what to delete once
-you will not go back.
+### What you can remove
+
+The installer deletes nothing of these:
+
+- The web app's files, `~/.local/share/atelier-server/app/`, where an earlier
+  build installed them. Nothing reads them now.
+- The files that `private_notes_file` and `library_sources` named, unless
+  `atelier-desk` still reads them.
+
+Once you are sure you will not go back to `atelier-desk`:
+
+- `~/.config/systemd/user/atelier-desk.service`, `~/.config/atelier-desk/` and
+  `~/.local/share/atelier-desk/`, which holds that version's copy of the web
+  app.
+- `<prefix>/bin/atelier-desk`, if an earlier `ts/scripts/install.ts` put one
+  there.
+- `~/.cache/atelier-desk/`, but only after you move `state`: stop the service,
+  copy `news.json` from there into `~/.cache/atelier-server/`, set `state` to
+  that directory and start the service.
 
 ## From the Agent Factory skill
 
@@ -155,14 +198,16 @@ paths where they differ.
    cp ~/.local/bin/atelier ~/.local/bin/atelier-server $keep/
    # Only with the server. Its data/ beside these is the live database: leave it.
    mkdir $keep/service
-   (cd ~/.local/share/atelier-server && cp -R atelier-server t3 notify-mail app $keep/service/)
+   (cd ~/.local/share/atelier-server && cp atelier-server t3 notify-mail $keep/service/)
    cp ~/.config/systemd/user/atelier-server.service $keep/unit
    # Then, on every host:
    (cd $keep && find . -type f ! -name SHA256SUMS -exec sha256sum {} + > SHA256SUMS)
    ```
 
-2. From a clean checkout of `master`, install the executables, then the
-   server if this host runs it, which restarts it:
+2. If this host runs the server, first [delete from its
+   configuration](#what-to-delete-from-the-configuration) what the new build
+   refuses. Then, from a clean checkout of `master`, install the executables
+   and the server, which restarts it:
 
    ```sh
    (cd ts && bun scripts/install.ts --prefix ~/.local)
@@ -207,7 +252,6 @@ share=~/.local/share/atelier-server
 for f in atelier-server t3 notify-mail; do
   cp $keep/service/$f $share/$f.new && mv -f $share/$f.new $share/$f
 done
-rm -rf $share/app && cp -R $keep/service/app $share/app
 cp $keep/unit ~/.config/systemd/user/atelier-server.service
 systemctl --user daemon-reload
 systemctl --user restart atelier-server.service
@@ -255,7 +299,7 @@ Neither was run in astromech: that repository is outside this one's reach.
 
 ## Rollback
 
-Use one checkout of `e7d88f83a` for the clients and the Desk: it is the
+Use one checkout of `e7d88f83a` for the clients and the server: it is the
 last commit whose Pi extension, T3 Code extension and Desk app read both
 the Rust and the Bun backends. From `694df136d` on they need the Bun
 backends: Pi's extension, given Rust 0.12.0, gets exit 2 from `status
@@ -284,7 +328,7 @@ have no `decisions`.
    - A publish the Bun tool stopped part way leaves an ownership record the
      Rust tool refuses, and the other way round. Finish it with the tool that
      started it, or remove its checkout with `git worktree remove`.
-4. The Desk: run `systemctl --user disable --now atelier-server.service`,
+4. The server: run `systemctl --user disable --now atelier-server.service`,
    then reinstall the Rust service with `desk/service/install.sh` from the
    checkout of `e7d88f83a`, the base just before atelier-43ls's merge.
    That is the last commit whose script builds the Rust `atelier-desk`, and
@@ -309,13 +353,6 @@ have no `decisions`.
   deferred finding" line `new --from` writes, is not tied to the finding.
 - A claim pushed between the merge's reread of the forge and the forge's
   merge call is not seen.
-- The Desk's page has no retry button for a stop that pushed but could not
-  close the pull request; sending the stop again finishes it.
-- An answer the Desk records on a backlog branch gets no pull request; it
-  counts once that branch lands.
-- Any local process that can reach the Desk on loopback, or run `atelier
-  --thread human`, can record an answer or a stop. Both are commits a revert
-  undoes, so this is accepted (atelier-kmb9).
 - The workflow sections of `AGENTS.md` name the Bun tool's commands
   (atelier-zmho) and `atelier guide`, which Rust 0.10.0 does not have. A host
   still on Rust keeps the copy of the Agent Factory skill that matches its
