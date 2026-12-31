@@ -1186,11 +1186,12 @@ cutover](#behaviours-ported-or-dropped-at-the-cutover-atelier-b5ms) says why.
 merge check or a setup command.
 
 - `atelier check` validates what the checkout's `atelier.ts` declares as it
-  stands, its imports and documents tracked or untracked and not ignored.
+  stands, its imports tracked or untracked and not ignored, and then the
+  documents it declares, among the files Git tracks.
   `check --staged` validates the index's, the index `GIT_INDEX_FILE` names
   when set, as the pre-commit hook does, and `check --at REV` REV's. Each
   reads from the checkout's root, wherever it is run from, and exits 1 on any
-  problem. One that is missing is a problem, and so are
+  problem. An `atelier.ts` that is missing is a problem, and so are
   unmerged paths in the index, since what a commit would hold cannot be told.
 - `status` forecasts what `merge` would run for each item the caller holds
   whose next action is to merge it: the item's local branch, as `merge`

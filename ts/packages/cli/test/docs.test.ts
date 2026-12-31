@@ -301,9 +301,12 @@ test("only a wrong command or a project that cannot be read is an error", async 
     expect(r._tag === "Failure" && r.failure).toBeInstanceOf(UsageError)
   }
   f.remove("api/DESIGN.md")
+  expect(await docs(f)).toEqual({ code: 0, out: "api/DESIGN.md, which api declares, is not a file in the checkout: `atelier check` refuses that." })
+  expect(await report(f)).toMatchObject({ documents: [], missing: [{ path: "api/DESIGN.md", components: ["api"] }] })
+  f.write("atelier.ts", projectText({ components: [{ ...API, dir: "gone" }] }))
   const r = await docs(f)
   expect(r.code).toBe(1)
-  expect(r.out).toContain("api/DESIGN.md, which is not a file in the tree")
+  expect(r.out).toContain("the tree has no directory gone/")
   f.git("config", "--unset", "atelier.trust")
   expect((await Effect.runPromise(Effect.result(run(["docs", "--repo", f.dir], {}))))._tag).toBe("Failure")
 })

@@ -39,13 +39,13 @@ none never meets it.
 
 ## Ready for review
 
-- [ ] The five refusals of the **documents-checked** criterion each have a test that finds the file and line, and a repository with no declared documents passes.
-- [ ] A link inside a code fence or a code span is not checked, `#heading` fragments use the heading rules of `ts/packages/core/src/project-links.ts`, and the Report gives the false alarms found when the check first ran on this repository and what was done about each.
-- [ ] A declaration may give its own required headings in place of its kind's, and a test shows it.
-- [ ] The `links()` shell loop in the readiness procedure is deleted if `atelier check` now covers what it checked, changed under the authoring rules of `docs/product/agent-factory.md`; if it does not, the Report says what it still catches.
-- [ ] The three surfaces behave as `decisions.md`, 11, says: `atelier check` reports every failure and reads no skip; the pre-commit hook and `merge` refuse under one named rule that `ATELIER_SKIP` passes with a reason; a declaration that does not parse is still "invalid input". Tests cover each.
-- [ ] The **no-records-needed** test passes: `atelier check`, `atelier affected` and `atelier docs` each succeed in a repository whose only Atelier file is `atelier.ts`.
-- [ ] `docs/product.md` says what each kind requires and why.
+- [x] The five refusals of the **documents-checked** criterion each have a test that finds the file and line, and a repository with no declared documents passes.
+- [x] A link inside a code fence or a code span is not checked, `#heading` fragments use the heading rules of `ts/packages/core/src/project-links.ts`, and the Report gives the false alarms found when the check first ran on this repository and what was done about each.
+- [x] A declaration may give its own required headings in place of its kind's, and a test shows it.
+- [x] The `links()` shell loop in the readiness procedure is deleted if `atelier check` now covers what it checked, changed under the authoring rules of `docs/product/agent-factory.md`; if it does not, the Report says what it still catches.
+- [x] The three surfaces behave as `decisions.md`, 11, says: `atelier check` reports every failure and reads no skip; the pre-commit hook and `merge` refuse under one named rule that `ATELIER_SKIP` passes with a reason; a declaration that does not parse is still "invalid input". Tests cover each.
+- [x] The **no-records-needed** test passes: `atelier check`, `atelier affected` and `atelier docs` each succeed in a repository whose only Atelier file is `atelier.ts`.
+- [x] `docs/product.md` says what each kind requires and why.
 
 ## Scope
 
@@ -54,3 +54,125 @@ specification.
 
 Out: any rule about a document nobody declared; drift and age, which stay
 a report.
+
+## Report
+
+`atelier check`, the pre-commit hook and `merge` now refuse a declared
+document that is missing, lacks a heading its kind requires, or holds a link
+that leads nowhere, with the file and line. One function finds all of it,
+`documentProblems` in `ts/packages/delivery/src/documents.ts`, and those three
+are its only callers. `docs/product.md`, "Checked documents", is the contract.
+
+The cost to weigh first: the hook takes 180 ms longer in this repository, and
+two thirds of the time spent on documents is parsing `ts/README.md`, which is
+130 KB. See "The hook's timing".
+
+### The first run on this repository
+
+Run from this branch's source, on the documents declared today:
+
+```text
+Every record reads.
+The atelier.ts of the checkout is valid (2 components).
+The 3 documents it declares hold: headings and links.
+```
+
+All three are in `review.docs`; no component here declares one in `docs`, so
+no heading was asked for. There was no false alarm in either place.
+
+To look for more I declared all 227 Markdown files outside `.atelier/` in an
+uncommitted `atelier.ts`. It gave 18 problems:
+
+- 14 were symbolic links: scenario `rubric.md` files that lead to a shared
+  file. A declaration is asked to name the file itself. Nobody declares these.
+- 4 were links in `ts/examples/decision-notes/`, whose two files are written
+  to be copied elsewhere. Three relative links do not resolve where they
+  stand, and one names the made-up repository `kite`. Nobody should declare them.
+
+No link in a document that stands where it is read was refused, and nothing
+was edited to pass. With `docs/design.md` declared as the CLI's design
+document, its existing `## Decisions` satisfies the kind.
+
+### What was settled
+
+- **How a heading matches.** At any level, and by the key a link's
+  `#heading` has, so letter case and punctuation do not count. The documents
+  here that have the heading write `## Decisions`. A mission's file has it as
+  its title. Fragments and required headings share `headingsOf` in
+  `project-links.ts`, which `atelier open` uses.
+- **"Missing" moved out of the declaration.** A document that is not a file
+  used to make `atelier.ts` invalid, which no reason passed and which stopped
+  `merge` and `affected`. It is now a document problem: a reason passes it in
+  the hook and in `merge`, `atelier docs` lists it and exits 0, and the review
+  brief says the document is missing in place of a `git show` that would fail.
+  A path that is absolute or leaves the repository is still a declaration
+  that is not valid, since no tree could satisfy it.
+- **A missing document's line** is where a policy file quotes the component's
+  name and then the path. The data an `atelier.ts` gives has no lines. Where
+  the path is computed, the problem names `atelier.ts` and no line. A missing
+  heading is given at line 1.
+- **The checkout is judged by the files Git tracks.** A link to a file that
+  is written and not added fails in `atelier check`, as the lead ruled.
+  `atelier.ts` and its imports may still be untracked there, as before.
+- **A symbolic link is refused as a document.** It used to count as a file.
+  Relative links in one could be read from either place.
+- **What the tree cannot tell passes:** a path inside a submodule or past a
+  symbolic link.
+- **A `review.docs` file that is not Markdown** is only asked to be there.
+- **With a reason, the hook does not read the documents at all,** so nothing
+  about one can stop that commit.
+- **`links` is taken as written.** A name there that no address could use is
+  not refused, since that would stop every merge over a spelling.
+
+### The hook's timing
+
+`atelier check --hook pre-commit` from source, in a clone of this repository
+with one file staged, five alternating runs after one to warm up:
+
+| Documents declared | `master` | This branch |
+| --- | --- | --- |
+| 3, as today | 525 ms | 705 ms |
+| none | 542 ms | 533 ms |
+
+`strace` shows no file of the parser opened when none is declared, and 24
+opened with three. Reading the three files takes about 7 ms, loading the
+parser 20 ms, and parsing 121, 26 and 12 ms. A document with no link in it is
+not parsed. The mission's 150 ms line was for the first item alone, and this
+is over it, so it is the lead's to weigh. Declaring `ts/README.md` in no
+component, or splitting it, would take back about 120 ms. The other way is for
+the hook to skip documents that the staged change cannot affect. That would
+let a problem already in `HEAD` through, so it changes the rule and I left it.
+
+### Deleted
+
+The file test in `catalogOf` with its two tests, and `docs.ts`'s own reading of
+declared documents and relative links, which it now shares. The readiness
+procedure's `links()` loop stays. It reads `AGENTS.md`, the paths that file
+names in backticks, and the links of each Markdown file it names or links to.
+Nobody declares `AGENTS.md`, and this check reads no backticked path and does
+not follow links to a second file. Run on this repository the loop still gives
+two false alarms, for links in code of `ts/README.md`, which this check does not.
+
+### Checked
+
+15 tests in `ts/packages/cli/test/documents.test.ts`, one for `merge` in
+`scoped-checks.test.ts`, and one for the review brief. Two guard controls are
+added, for the hook's rule and `merge`'s. I removed each guard by hand and its
+test failed. The typecheck passes, and so do these whole files: `docs`,
+`components` (CLI and delivery), `hooks`, `project` (CLI and core),
+`project-links`, `forms`, `open`, `guidance`, `dogfood`, `public-files`,
+`places`, `scoped-checks`, `repository-checks`, `merge`, `types` and
+`workflow`.
+
+### Not tested
+
+- `atelier-server` with a broken document on its base. It calls nothing
+  that reads one.
+- The built executable, `guide.test.ts`, the end-to-end tests and the full
+  controls, which I left to CI.
+- `merge` through a forge with a document problem. The rule is judged after
+  the wait for CI, as the other rules on the merged tree are.
+- Links that a renderer accepts and `atelier open` does not: `#top`, an
+  anchor written in HTML, a heading underlined with `---`, and the second of
+  two equal headings by its number. Each is refused by the ruled heading
+  rules. None occurs in this repository.

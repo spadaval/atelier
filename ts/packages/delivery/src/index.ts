@@ -5,6 +5,7 @@
 // landed work (atelier-65c9).
 export * from "./checks.ts"
 export * from "./components.ts"
+export * from "./documents.ts"
 export * from "./forecast.ts"
 export { Globs, resolve as resolvePath } from "./globs.ts"
 export * from "./landed.ts"

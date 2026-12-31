@@ -1,0 +1,214 @@
+// What `check` and the pre-commit hook say of the documents an `atelier.ts`
+// declares, and that no other command stops on them. `merge`'s half is in
+// ../../delivery/test/scoped-checks.test.ts.
+import { afterEach, describe, expect, test } from "bun:test"
+import { Effect } from "effect"
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import type { ComponentSpec, DocumentSpec, ProjectDefinition } from "../../core/src/define.ts"
+import { Fixture, projectText } from "../../core/test/fixture.ts"
+import { run } from "../src/main.ts"
+
+const fixtures: Fixture[] = []
+afterEach(() => {
+  for (const f of fixtures.splice(0)) f.dispose()
+})
+
+const THREATS = "# Threats\n\nThe orders, from anyone who can reach the port.\n\n## What stands in the way\n\nA token.\n\n## Decisions\n\n## Not defended\n"
+const api = (...docs: DocumentSpec[]): ComponentSpec => ({ name: "api", dir: "api", docs })
+const DESIGN: DocumentSpec = { kind: "design", path: "DESIGN.md" }
+const THREAT_MODEL: DocumentSpec = { kind: "threatModel", path: "THREATS.md" }
+
+/** A base whose component `api` declares `docs`, and holds `files`. */
+function base(docs: DocumentSpec[], files: Record<string, string> = {}, over: Partial<ProjectDefinition> = {}) {
+  const f = new Fixture()
+  fixtures.push(f)
+  f.write("atelier.ts", projectText({ components: [api(...docs)], ...over })).write("api/main.ts", "0\n")
+  for (const [path, text] of Object.entries(files)) f.write(path, text)
+  f.commit("Declare api")
+  return f
+}
+/** A base whose api/DESIGN.md holds `text` under its one heading, from line 3. */
+const designed = (text: string, files: Record<string, string> = {}, over: Partial<ProjectDefinition> = {}) => base([DESIGN], { "api/DESIGN.md": `# Decisions\n\n${text}\n`, ...files }, over)
+
+const cli = (f: Fixture, args: string[], env: Record<string, string> = {}) => Effect.runPromise(run([...args, "--repo", f.dir], { T3CODE_THREAD_ID: "me", ...env }))
+const hook = (f: Fixture, env?: Record<string, string>) => cli(f, ["check", "--hook", "pre-commit"], env)
+
+/** What `check` finds, as `<file>:<line>: <message>`, having passed or failed as it should. */
+async function found(f: Fixture, ...args: string[]): Promise<string[]> {
+  const r = await cli(f, ["check", ...args, "--json"])
+  const { project } = JSON.parse(r.out)
+  expect(project.problems).toEqual([])
+  expect(r.code).toBe(project.documents.problems.length ? 1 : 0)
+  return project.documents.problems.map((p: { file: string; line?: number; message: string }) => `${p.file}:${p.line}: ${p.message}`)
+}
+
+describe("what check refuses, each with its file and line", () => {
+  test("a declared document that is missing, at the line that declares it", async () => {
+    const f = base([DESIGN])
+    const line = f.config && (await Bun.file(join(f.dir, "atelier.ts")).text()).split("\n").findIndex((l) => l.includes('"DESIGN.md"')) + 1
+    expect(await found(f)).toEqual([`atelier.ts:${line}: component \`api\` declares api/DESIGN.md, which is not a file among the checkout's tracked files`])
+    f.write("api/DESIGN.md/x", "0\n").commit("A directory")
+    expect((await found(f))[0]).toContain("is not a file")
+    f.remove("api/DESIGN.md").write("api/REAL.md", "# Decisions\n")
+    symlinkSync("REAL.md", join(f.dir, "api/DESIGN.md"))
+    f.commit("A link")
+    expect((await found(f))[0]).toContain("is a symbolic link among the checkout's tracked files: declare the file it leads to")
+  })
+
+  test("the line is the component's own, in the file that declares it, and there is none where no file quotes the path", async () => {
+    const f = base([])
+    const at = (name: string, path: string) => `import { component, design } from "atelier"\nexport default component({\n  name: "${name}",\n  dir: "${name}",\n  docs: [design(${path})],\n})\n`
+    f.write("web/main", "0\n").write("api/component.ts", at("api", '"DESIGN.md"')).write("web/component.ts", at("web", '"DESIGN.md"')).write("api/DESIGN.md", "# Decisions\n")
+    f.write("atelier.ts", 'import { defineProject } from "atelier"\nimport api from "./api/component"\nimport web from "./web/component"\nexport default defineProject({ slug: "t", base: "master", components: [api, web] })\n')
+    f.commit("Import them")
+    expect(await found(f)).toEqual(["web/component.ts:5: component `web` declares web/DESIGN.md, which is not a file among the checkout's tracked files"])
+    f.write("web/component.ts", at("web", '["DES", "IGN.md"].join("")')).commit("Compute it")
+    expect((await found(f))[0]).toStartWith("atelier.ts:undefined: component `web` declares web/DESIGN.md")
+    expect((await cli(f, ["check"])).out).toContain("\n  atelier.ts: component `web` declares web/DESIGN.md")
+  })
+
+  test("a document without a heading its kind requires", async () => {
+    const f = base([DESIGN, THREAT_MODEL], { "api/DESIGN.md": "# Design\n", "api/THREATS.md": THREATS })
+    expect(await found(f)).toEqual(['api/DESIGN.md:1: it has no heading "Decisions", which component `api` declares it with (design)'])
+    f.write("api/DESIGN.md", "# Design\n\n### DECISIONS:\n").write("api/THREATS.md", "# Threats\n\n```\n## Decisions\n```\n\nNot defended\n").commit("Other levels, another case, and a fence")
+    expect((await found(f)).map((m) => m.split('"')[1])).toEqual(["What stands in the way", "Decisions", "Not defended"])
+  })
+
+  test("a declaration's own headings stand in place of its kind's, an empty list for none", async () => {
+    const f = base([{ ...DESIGN, headings: ["Trade-offs"] }, { ...THREAT_MODEL, headings: [] }], { "api/DESIGN.md": "## Decisions\n", "api/THREATS.md": "Prose.\n" })
+    expect(await found(f)).toEqual(['api/DESIGN.md:1: it has no heading "Trade-offs", which component `api` declares it with (design)'])
+    f.write("api/DESIGN.md", "## Trade-offs\n").commit("Head it")
+    expect(await found(f)).toEqual([])
+    // As a repository writes it.
+    f.write("atelier.ts", 'import { component, defineProject, design } from "atelier"\nexport default defineProject({ slug: "t", base: "master", components: [component({ name: "api", dir: "api", docs: [design("DESIGN.md", { headings: ["Costs"] })] })] })\n').commit("Ask for costs")
+    expect(await found(f)).toEqual(['api/DESIGN.md:1: it has no heading "Costs", which component `api` declares it with (design)'])
+  })
+
+  test("a relative link that does not resolve in the tree", async () => {
+    const f = designed(
+      ["[gone](gone.md)", "[here](main.ts), [root](../README.md), [dir](../docs/), [top](..), [spaced](a%20b.md)", "![drawn](missing.png)", "[out](../../other/x.md)", "[by name][n]", "", "[n]: ../docs/none.md"].join("\n"),
+      { "README.md": "# Hi\n", "docs/x.md": "# X\n", "api/a b.md": "# Spaced\n" },
+    )
+    const where = "is no file or directory among the checkout's tracked files"
+    expect(await found(f)).toEqual([
+      `api/DESIGN.md:3: it links to \`gone.md\`, and api/gone.md ${where}`,
+      `api/DESIGN.md:5: it links to \`missing.png\`, and api/missing.png ${where}`,
+      "api/DESIGN.md:6: it links to `../../other/x.md`, and `../../other/x.md` leaves the repository",
+      `api/DESIGN.md:9: it links to \`../docs/none.md\`, and docs/none.md ${where}`,
+    ])
+  })
+
+  test("a fragment that is no heading, or two, of the document or another Markdown file, by `atelier open`'s rules", async () => {
+    const other = "---\ntitle: x\n---\n# Other\n\n## Twice\n\n## Twice\n\n```\n# Fenced\n```\n"
+    const f = designed(["[a](#decisions) [b](../docs/x.md#other) [c](main.ts#L1) [d](../docs/x.md?plain=1#L4) [e](#)", "[f](#gone)", "[g](../docs/x.md#fenced)", "[h](../docs/x.md#twice)"].join("\n"), { "docs/x.md": other })
+    expect(await found(f)).toEqual([
+      "api/DESIGN.md:4: it links to `#gone`, and api/DESIGN.md has no heading `#gone`",
+      "api/DESIGN.md:5: it links to `../docs/x.md#fenced`, and docs/x.md has no heading `#fenced`",
+      "api/DESIGN.md:6: it links to `../docs/x.md#twice`, and docs/x.md has that heading on lines 6 and 8, so which it means cannot be told",
+    ])
+  })
+
+  test("an atelier:// link that is malformed, or whose key is not declared", async () => {
+    const text = ["[a](atelier://shop/docs/x.md#why) [m](atelier://shop/@mission/shop-ab12)", "[b](atelier://shop/docs/../x.md)", "[c](atelier://books/x.md)"].join("\n")
+    const f = designed(text, {}, { links: ["shop"] })
+    expect(await found(f)).toEqual([
+      expect.stringContaining("api/DESIGN.md:4: it links to `atelier://shop/docs/../x.md`, which is no address `atelier open` takes"),
+      "api/DESIGN.md:5: it links to `atelier://books/x.md`, and the `links` of atelier.ts are `shop`: add `books` there if the link is right",
+    ])
+    f.write("atelier.ts", projectText({ components: [api(DESIGN)] })).commit("Declare no key")
+    expect((await found(f)).filter((m) => m.includes("the `links` of atelier.ts name no repository"))).toHaveLength(3)
+  })
+})
+
+describe("what check leaves alone", () => {
+  test("links in code, URLs, a site's own paths, and Markdown nobody declared", async () => {
+    const f = designed(["`[a](gone.md)`", "", "```", "[b](gone.md) [c](atelier://x/y)", "```", "", "    [d](gone.md)", "", "[e](https://example.com/x) [f](mailto:a@example.com) [g](/docs/none)"].join("\n"), { "notes.md": "[x](gone.md)\n" })
+    expect(await found(f)).toEqual([])
+  })
+
+  test("what this tree cannot tell: a file of a submodule, or past a symbolic link", async () => {
+    const f = designed("[a](../lib/README.md) [b](../lib) [c](../alias/x.md)", { "docs/x.md": "# X\n" })
+    symlinkSync("docs", join(f.dir, "alias"))
+    f.git("add", "alias")
+    f.git("update-index", "--add", "--cacheinfo", `160000,${f.git("rev-parse", "HEAD")},lib`)
+    f.git("commit", "-qm", "Add a submodule")
+    expect(await found(f, "--at", "master")).toEqual([])
+    mkdirSync(join(f.dir, "lib"))
+    expect(await found(f)).toEqual([])
+  })
+
+  test("review.docs: links are checked, headings are not required, and a file in another format is only there", async () => {
+    const f = new Fixture()
+    fixtures.push(f)
+    f.write("atelier.ts", projectText({ components: [{ name: "api", dir: "api", review: { docs: ["REVIEW.md", "rubric.txt", "GONE.md"] } }] }))
+    f.write("api/REVIEW.md", "[x](gone.md)\n").write("api/rubric.txt", "[x](gone.md)\n").commit("Declare")
+    expect(await found(f)).toEqual([expect.stringContaining("api/REVIEW.md:1: it links to `gone.md`"), expect.stringContaining("component `api` declares api/GONE.md")])
+  })
+})
+
+test("a link resolves among what Git holds: the index for --staged, what is tracked for the checkout", async () => {
+  const f = designed("[x](new.md)")
+  f.write("api/new.md", "# New\n")
+  // Written but not added, or ignored, it would be missing for everyone else.
+  expect(await found(f)).toHaveLength(1)
+  expect((await cli(f, ["check", "--staged"])).code).toBe(1)
+  f.git("add", "api/new.md")
+  expect(await found(f)).toEqual([])
+  expect(await cli(f, ["check", "--staged"])).toEqual({ out: "The atelier.ts of the index is valid (1 component).\nThe document it declares holds: headings and links.", code: 0 })
+  expect(await hook(f)).toEqual({ out: "", code: 0 })
+  f.commit("Add it")
+  f.git("rm", "-q", "api/new.md")
+  writeFileSync(join(f.dir, "api/new.md"), "# Untracked again\n")
+  expect((await hook(f)).out).toContain("api/DESIGN.md:3: it links to `new.md`, and api/new.md is no file or directory in the index")
+  // At a revision, that commit's own.
+  expect(await found(f, "--at", "master")).toEqual([])
+})
+
+test("the hook refuses under one rule a reason passes, and no reason passes a declaration that is not valid", async () => {
+  const f = designed("[x](gone.md)")
+  f.write("api/main.ts", "1\n").git("add", "-A")
+  const r = await hook(f)
+  expect(r.code).toBe(1)
+  expect(r.out).toContain("Rule: a document atelier.ts declares is there, has its headings, and its links lead somewhere. In the index these do not hold:\n  api/DESIGN.md:3: it links to `gone.md`")
+  expect(r.out).toContain('To pass the rules on purpose, put ATELIER_SKIP="<reason>" in front of the commit.')
+  const skip = { ATELIER_SKIP: "the file lands next" }
+  expect(await hook(f, skip)).toEqual({ out: "", code: 0 })
+  // check reads no reason.
+  expect((await cli(f, ["check"], skip)).code).toBe(1)
+  f.write("atelier.ts", projectText({ components: [api({ ...DESIGN, path: "../../out.md" })] })).git("add", "-A")
+  const bad = await hook(f, skip)
+  expect(bad.code).toBe(1)
+  expect(bad.out).toContain("docs: `../../out.md` leaves the repository")
+})
+
+test("a commit that takes a document and its declaration away is held to neither", async () => {
+  const f = base([DESIGN], { "api/DESIGN.md": "# Decisions\n" })
+  f.git("rm", "-q", "api/DESIGN.md")
+  expect((await hook(f)).code).toBe(1)
+  f.write("atelier.ts", projectText({ components: [api()] })).git("add", "-A")
+  expect(await hook(f)).toEqual({ out: "", code: 0 })
+})
+
+test("a document problem on the base stops no command that does not judge documents", async () => {
+  const f = base([DESIGN, THREAT_MODEL], { "api/DESIGN.md": "[x](gone.md)\n" })
+  f.onBranch("work", (g) => g.write("api/main.ts", "1\n"))
+  expect(await found(f)).toHaveLength(3)
+  for (const args of [["status"], ["list"], ["affected", "master", "work"], ["patterns"], ["guide", "role/implementer"]]) expect((await cli(f, args)).code).toBe(0)
+  const docs = await cli(f, ["docs"])
+  expect(docs.code).toBe(0)
+  expect(docs.out).toContain("api/THREATS.md, which api declares, is not a file in the checkout: `atelier check` refuses that.")
+  expect(docs.out).toContain("api/DESIGN.md\n  Declared by api (design).")
+})
+
+test("check, affected and docs need no record: a repository whose only Atelier file is atelier.ts passes each", async () => {
+  const f = base([])
+  expect(f.git("ls-files", ".atelier")).toBe("")
+  expect(await cli(f, ["check"])).toEqual({ out: "Every record reads.\nThe atelier.ts of the checkout is valid (1 component).", code: 0 })
+  expect((await cli(f, ["docs"])).code).toBe(0)
+  f.onBranch("work", (g) => g.write("api/main.ts", "1\n"))
+  expect((await cli(f, ["affected", "master", "work"])).code).toBe(0)
+  f.git("switch", "-q", "work")
+  expect((await cli(f, ["affected"])).code).toBe(0)
+  expect(await hook(f)).toEqual({ out: "", code: 0 })
+})

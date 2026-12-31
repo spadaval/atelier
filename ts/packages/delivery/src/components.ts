@@ -189,16 +189,17 @@ function badDirectory(c: Component): string | undefined {
  * problem found: root checks and component checks that hold their rules, and
  * whose identities differ; each component a directory of the tree, below its
  * root and outside `.atelier/`, with a slug name no other has, globs that
- * compile, commands that are not empty, and documents that are files there.
+ * compile, commands that are not empty, and documents named by paths inside
+ * the repository. Whether those are there is `documentProblems`' to say.
  */
 export function catalogOf(declared: Pick<Declared, "checks" | "components">, files: SourceFiles): Effect.Effect<Catalog | readonly Problem[], GitError> {
   return Effect.gen(function* () {
     const placed = declared.components.map((c) => {
       const bad = badDirectory(c)
-      const documents = (field: string, paths: readonly string[]) => paths.map((path) => ({ field, path, at: resolve(c.dir, path) }))
+      const documents = (field: string, paths: readonly string[]) => paths.map((path) => ({ field, at: resolve(c.dir, path) }))
       return { c, bad, docs: bad ? [] : [...documents("review.docs", c.review?.docs ?? []), ...documents("docs", c.docs.map((d) => d.path))] }
     })
-    const held = yield* files.kinds(placed.filter((p) => !p.bad).flatMap((p) => [p.c.dir, ...p.docs.flatMap((d) => (typeof d.at === "string" ? [d.at] : []))]))
+    const held = yield* files.kinds(placed.filter((p) => !p.bad).map((p) => p.c.dir))
     const found: [Component, Problem][] = []
     for (const { c, bad, docs } of placed) {
       const problem = (field: string, message: string) => found.push([c, declares(`${called(c)}: ${field}`, message)])
@@ -213,10 +214,7 @@ export function catalogOf(declared: Pick<Declared, "checks" | "components">, fil
       const watch = Globs.of(c.watch)
       if (typeof watch === "string") problem("watch", watch)
       if (c.setup.some((run) => !run.trim())) problem("setup", "a setup command is empty")
-      for (const { field, path, at } of docs) {
-        if (typeof at !== "string") problem(field, at.problem)
-        else if (held.get(at) !== "file") problem(field, `\`${path}\` names ${at}, which is not a file in the tree`)
-      }
+      for (const { field, at } of docs) if (typeof at !== "string") problem(field, at.problem)
       for (const [field, message] of checkProblems(c.checks, c.dir)) problem(field, message)
     }
     found.push(...sharedNames(declared.components))
@@ -231,8 +229,8 @@ export function catalogOf(declared: Pick<Declared, "checks" | "components">, fil
 /** The problems of the root checks `checks`. */
 export const rootProblems = (checks: readonly CheckSpec[]): Problem[] => checkProblems(checks, null).map(([field, message]) => declares(field, message))
 
-/** What a change declares: its catalog, its settings and the files it is written in, or every problem, a file that does not load being one. Undefined where it holds no `atelier.ts`. */
-export type Declares = { readonly catalog: Catalog; readonly config: Declared["config"]; readonly files: readonly string[] } | { readonly problems: readonly Problem[] }
+/** What a change declares: its catalog, the repositories its documents may link to, its settings and the files it is written in, or every problem, a file that does not load being one. Undefined where it holds no `atelier.ts`. */
+export type Declares = { readonly catalog: Catalog; readonly links: readonly string[]; readonly config: Declared["config"]; readonly files: readonly string[] } | { readonly problems: readonly Problem[] }
 
 /** The catalog `files` declare, whose base declares `base`. The answer is `declaredIn`'s, validated in that tree. */
 export function catalogIn(git: Git, base: Declared | null, files: SourceFiles, env: Env): Effect.Effect<Declares | undefined, GitError> {
@@ -244,7 +242,7 @@ export function catalogIn(git: Git, base: Declared | null, files: SourceFiles, e
     }
     if (!read.success) return undefined
     const catalog = yield* catalogOf(read.success, files)
-    return catalog instanceof Catalog ? { catalog, config: read.success.config, files: read.success.files } : { problems: catalog }
+    return catalog instanceof Catalog ? { catalog, links: read.success.links, config: read.success.config, files: read.success.files } : { problems: catalog }
   })
 }
 
@@ -356,15 +354,19 @@ function clashes(root: readonly CheckSpec[], catalog: Catalog): Problem[] {
  * declarations do not validate is `Invalid`: neither is an empty selection.
  */
 export function select(git: Git, policy: Policy, merged: SourceFiles, changedPaths: readonly ChangedPath[], env: Env): Effect.Effect<Selection | Invalid, GitError> {
+  return catalogIn(git, policy.project, merged, env).pipe(Effect.flatMap((theirs) => selectFor(git, policy, theirs, changedPaths)))
+}
+
+/** `select`, where `theirs` is what the merged tree declares, as `catalogIn` reads it. */
+export function selectFor(git: Git, policy: Policy, theirs: Declares | undefined, changedPaths: readonly ChangedPath[]): Effect.Effect<Selection | Invalid, GitError> {
   return Effect.gen(function* () {
     const { project } = policy
     const changed = changedPaths.map((p) => p.path)
     const invalid = (which: Invalid["invalid"], problems: readonly Problem[]): Invalid => ({ invalid: which, problems })
-    const theirs = yield* catalogIn(git, project, merged, env)
     if (theirs && "problems" in theirs) return invalid("merged", theirs.problems)
     // Only a branch that conflicts with the base, and forked before the base had a project, lacks the file without having taken it away.
     if (!theirs && changed.includes(PROJECT_FILE)) return invalid("merged", [NO_PROJECT])
-    const { catalog: declared, files, config } = theirs ?? { catalog: Catalog.empty, files: [], config: project.config }
+    const { catalog: declared, files, config } = theirs ?? { catalog: Catalog.empty, files: [] as readonly string[], config: project.config }
     const base = yield* catalogOf(project, treeFiles(git, project.commit))
     if (!(base instanceof Catalog)) return invalid("base", base)
     const { catalog, gone } = merging(base, declared)

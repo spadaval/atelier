@@ -29,6 +29,8 @@ export interface DocumentSpec {
   readonly kind: "design" | "threatModel"
   /** From the component's directory, inside the repository. */
   readonly path: string
+  /** The headings it must have, in place of its kind's. */
+  readonly headings?: readonly string[]
 }
 
 /** A part of the repository, with its own merge checks and its own standards for a review (docs/product.md, "Components"). */
@@ -137,6 +139,8 @@ export interface ProjectDefinition {
   readonly checks?: readonly CheckSpec[]
   /** The repository's parts, each written here or imported from a file beside its code. */
   readonly components?: readonly ComponentSpec[]
+  /** The other repositories its declared documents may link to, as `atelier://<name>/…`. */
+  readonly links?: readonly string[]
   readonly guidance?: GuidanceSpec
   /** Run from the base's tip alone, by `brief`, `review`, `validate` and `merge`. */
   readonly handlers?: Handlers
@@ -150,8 +154,8 @@ export const defineProject = <const P extends ProjectDefinition>(project: P): P 
 /** Returns `spec` as given; it is there for its types, in a file of the component's own. */
 export const component = <const C extends ComponentSpec>(spec: C): C => spec
 
-/** The component's design document. */
-export const design = (path: string): DocumentSpec => ({ kind: "design", path })
+/** The component's design document. `atelier check` asks it for its kind's headings, or for `headings` in their place. */
+export const design = (path: string, options: { readonly headings?: readonly string[] } = {}): DocumentSpec => ({ ...options, kind: "design", path })
 
-/** The component's threat model. */
-export const threatModel = (path: string): DocumentSpec => ({ kind: "threatModel", path })
+/** The component's threat model. `atelier check` asks it for its kind's headings, or for `headings` in their place. */
+export const threatModel = (path: string, options: { readonly headings?: readonly string[] } = {}): DocumentSpec => ({ ...options, kind: "threatModel", path })

@@ -13,8 +13,9 @@
 // - pre-commit refuses a commit whose staged records do not read, whose
 //   index holds an `atelier.ts` that does not load or validate, that changes a
 //   record's status as no action of the lifecycle does, or that changes a
-//   record on the base, which only a merge writes. `ATELIER_SKIP="<reason>"`
-//   passes the last two. A record that does not read is refused whatever
+//   record on the base, which only a merge writes, or whose index declares a
+//   document that does not hold (`documentProblems`). `ATELIER_SKIP="<reason>"`
+//   passes the last three. A record that does not read is refused whatever
 //   the reason, where the Rust tool passed one that parsed but did not
 //   validate; it checks each staged record alone, as an operation and a
 //   merge do, where the Rust tool also read it against the index's others.
@@ -34,7 +35,7 @@
 import { Effect } from "effect"
 import { type Base, ConfigError, Git, GitError, type ItemStatus, type MissionStatus, PROJECT_FILE, SKIP_VARIABLE, baseNamed, feed, itemStatusChanges, missionStatusChanges, namedBase, parseItem, parseMission, projectAtBase, readForValidation, trusted, validate, validateRecord } from "@atelier/core"
 import { existsSync } from "node:fs"
-import { HOOKS, hooksDir, landedMerges, runs } from "@atelier/delivery"
+import { HOOKS, documentLine, hooksDir, landedMerges, runs } from "@atelier/delivery"
 import { join } from "node:path"
 import { checkProject, projectText } from "./components.ts"
 
@@ -207,9 +208,11 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     // `atelier trust` needs a project on the base, so the commit that brings the first one is made in a clone that may not run it: it passes, with a note.
     // A base that does not load, passed with a reason, leaves nothing to compare the index's file with, and that is likely the file being mended.
     const unrun = first && !(yield* trusted(git, env)).trusted
-    const declared = project || (first && !unrun) ? yield* checkProject(git, project, "index", env) : undefined
+    const declared = project || (first && !unrun) ? yield* checkProject(git, project, "index", env, !reason) : undefined
     // A branch older than the base's first `atelier.ts` still commits: it brings the file by taking the base in.
     const broken = !!declared?.problems.length && declared.missing !== "never had"
+    // Not read where a reason passes the rule: nothing about a document may then stop the commit.
+    const documents = declared?.documents.problems ?? []
 
     // Statuses changed as no action changes them. A commit that takes the base in, as a merge of it does, may bring a record as the base has it.
     const catchUp = base ? yield* caughtUpTo(git, base) : undefined
@@ -231,7 +234,7 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     const onBase = base !== undefined && decoder.decode(branch).trim() === base.branch
     const onBaseRecords = onBase ? decoder.decode(yield* git.run(["diff", "--cached", "--name-only", "-z", "--", ".atelier"])).split("\0").filter(Boolean) : []
 
-    const skippable = invalid.length > 0 || actions.length > 0 || onBaseRecords.length > 0
+    const skippable = invalid.length > 0 || actions.length > 0 || onBaseRecords.length > 0 || documents.length > 0
     if (!unread.length && !broken && (!skippable || reason))
       return unrun && head ? { note: `The base has no ${PROJECT_FILE}, and this clone has not trusted one, so the one in this commit was not run: once it is on the base, run \`atelier trust\` and \`atelier check\`.` } : {}
 
@@ -239,6 +242,7 @@ function preCommit(git: Git, env: Readonly<Record<string, string | undefined>>):
     if (unread.length) out.push("These staged records do not read:", ...unread)
     if (invalid.length) out.push("Rule: a record is valid against the others the index holds. These staged records are not:", ...invalid)
     if (broken) out.push(projectText(declared!))
+    if (documents.length) out.push(`Rule: a document ${PROJECT_FILE} declares is there, has its headings, and its links lead somewhere. In the index these do not hold:`, ...documents.map((p) => `  ${documentLine(p)}`))
     if (onBaseRecords.length)
       out.push(
         `Rule: only a merge writes the base branch ${base!.branch}, so no record changes in a commit on it. This commit changes:`,

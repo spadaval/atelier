@@ -1,4 +1,4 @@
-// Negative controls for the pre-commit hook's record rules, the pre-push
+// Negative controls for the pre-commit hook's record rules, its rule for declared documents and `merge`'s, the pre-push
 // hook's rule for a base with no forge, and where `card` sends the cards
 // token, whom it names as a card's writer and what it takes for an export, and
 // where `guide` answers without a project, what its role may say and what a
@@ -22,9 +22,12 @@ const PROJECT = "test/project.test.ts"
 const SNAPSHOT = "test/snapshot.test.ts"
 const SEND = "test/send.test.ts"
 const WORKFLOW = "../workflow/test/workflow.test.ts"
+const DOCUMENTS = "test/documents.test.ts"
 
 const guards: readonly Guard[] = [
   { name: "the hook's validity rule", file: "src/hooks.ts", guarded: "for (const p of validate(snap.items, snap.missions, snap.unreadReviews))", removed: "for (const p of [] as { file: string; field: string; message: string }[])", tests: [HOOKS] },
+  { name: "the hook's rule for declared documents", file: "src/hooks.ts", guarded: "declared?.documents.problems ?? []", removed: "[] as { file: string; message: string }[]", tests: [DOCUMENTS], filter: "the hook refuses" },
+  { name: "merge's rule for declared documents", file: "../delivery/src/merge.ts", guarded: "\"catalog\" in declares ? yield* documentProblems(files, declares) : []", removed: "\"catalog\" in declares ? [] as { file: string; message: string }[] : []", tests: ["../delivery/test/scoped-checks.test.ts"], filter: "the documents the merged tree declares" },
   { name: "a review that does not read drops only itself when read for validation", file: "../core/src/repository.ts", guarded: "if (!lenient) throw name ? e : new RecordProblem(problem)", removed: "throw name ? e : new RecordProblem(problem)", tests: [HOOKS] },
   { name: "a mission with a conditional plan review is kept for validation", file: "../core/src/repository.ts", guarded: "const conditional = !lenient && reviews.find(", removed: "const conditional = reviews.find(", tests: [HOOKS] },
   { name: "validate's conditional plan review check", file: "../core/src/validate.ts", guarded: "if (r.review.verdict === \"conditional\") problems.push(", removed: "if (false) problems.push(", tests: [HOOKS] },

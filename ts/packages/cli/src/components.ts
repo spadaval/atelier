@@ -7,7 +7,7 @@
 // command.
 import { Effect } from "effect"
 import { type Component, ConfigError, type Declared, type Env, type Git, GitError, PROJECT_FILE, type Project, type Session, type SourceFiles, checkoutFiles, deliveryKind, indexFiles, loadProject, oneLine, recordBranch, treeFiles } from "@atelier/core"
-import { Catalog, type Declares, type Forecast, type Invalid, NO_PROJECT, type Problem, type Selection, catalogIn, catalogOf, forecast, problemLine, readablePolicy, resolvePath, select, selectedIds } from "@atelier/delivery"
+import { Catalog, type Declares, type DocumentProblem, type Forecast, type Invalid, NO_PROJECT, type Problem, type Selection, catalogIn, catalogOf, declaredDocuments, documentLine, documentProblems, forecast, problemLine, readablePolicy, resolvePath, select, selectedIds } from "@atelier/delivery"
 
 export const AFFECTED_HELP = `  affected [<BASE> [<HEAD>]]     which components and merge checks merging HEAD would run, as merge selects
                                  them; or those a change from BASE to HEAD (default HEAD) selects`
@@ -22,17 +22,23 @@ export interface ProjectCheck {
   readonly missing?: "removed" | "never had"
   readonly components: number
   readonly problems: readonly Problem[]
+  /** The documents it declares, and what is wrong with them in the same place; none where the declaration has problems. */
+  readonly documents: { readonly declared: number; readonly problems: readonly DocumentProblem[] }
 }
+
+/** Whether `check` fails on `p`. */
+export const fails = (p: ProjectCheck) => p.problems.length > 0 || p.documents.problems.length > 0
 
 /**
  * What the `atelier.ts` of `where` declares, validated as a merge validates
  * it; `base` is the base's project, null where the base has none. A place
- * that holds no `atelier.ts` is a problem.
+ * that holds no `atelier.ts` is a problem. Its documents are read only where
+ * `documents` says so and it declares some.
  */
-export function checkProject(git: Git, base: Project | null, where: Where, env: Env): Effect.Effect<ProjectCheck, GitError> {
+export function checkProject(git: Git, base: Project | null, where: Where, env: Env, documents = true): Effect.Effect<ProjectCheck, GitError> {
   return Effect.gen(function* () {
     const read = where === "checkout" ? "the checkout" : where === "index" ? "the index" : where.revision.commit
-    const found = (problems: readonly Problem[]): ProjectCheck => ({ read, components: 0, problems })
+    const found = (problems: readonly Problem[]): ProjectCheck => ({ read, components: 0, problems, documents: { declared: 0, problems: [] } })
     let files: SourceFiles | undefined
     if (where === "checkout") files = yield* checkoutFiles(git)
     else if (where === "index") files = yield* indexFiles(git)
@@ -46,12 +52,21 @@ export function checkProject(git: Git, base: Project | null, where: Where, env: 
         if ((yield* git.commit(at)) && (yield* git.file(at, PROJECT_FILE)) !== undefined) return { ...found([NO_PROJECT]), missing: "removed" as const }
       return { ...found([{ file: PROJECT_FILE, field: "", message: "it is missing: this branch forked before the base had one, so merge the base into it" }]), missing: "never had" as const }
     }
-    return "problems" in declares ? found(declares.problems) : { read, components: declares.catalog.components.length, problems: [] }
+    if ("problems" in declares) return found(declares.problems)
+    const declared = documents ? declaredDocuments(declares.catalog).size : 0
+    // A link to a file nobody has added yet works here alone, so the checkout's documents are judged among what Git tracks.
+    const among = declared && where === "checkout" ? yield* checkoutFiles(git, true) : files
+    return { read, components: declares.catalog.components.length, problems: [], documents: { declared, problems: declared ? yield* documentProblems(among, declares, files) : [] } }
   })
 }
 
 export function projectText(d: ProjectCheck): string {
-  if (!d.problems.length) return `The ${PROJECT_FILE} of ${d.read} is valid (${d.components} component${d.components === 1 ? "" : "s"}).`
+  if (!d.problems.length) {
+    const { declared, problems } = d.documents
+    const valid = `The ${PROJECT_FILE} of ${d.read} is valid (${d.components} component${d.components === 1 ? "" : "s"}).`
+    if (problems.length) return [valid, "These documents it declares do not hold:", ...problems.map((p) => `  ${documentLine(p)}`)].join("\n")
+    return declared ? `${valid}\n${declared === 1 ? "The document it declares holds" : `The ${declared} documents it declares hold`}: headings and links.` : valid
+  }
   return [d.missing ? `${d.read[0]!.toUpperCase()}${d.read.slice(1)} has no ${PROJECT_FILE}:` : `The ${PROJECT_FILE} of ${d.read} is not valid:`, ...d.problems.map((p) => `  ${problemLine(p)}`)].join("\n")
 }
 
@@ -237,7 +252,7 @@ export function reviewStandards(git: Git, project: Project, branch: string, head
     const base = yield* catalogOf(project, treeFiles(git, baseTip))
     const found: Declares | undefined = yield* catalogIn(git, project, treeFiles(git, head, `on ${branch}`), env)
     // A branch older than the file has none, and has taken none away.
-    const theirs: Declares = found ?? (changed.includes(PROJECT_FILE) ? { problems: [NO_PROJECT] } : { catalog: Catalog.empty, config: project.config, files: [] })
+    const theirs: Declares = found ?? (changed.includes(PROJECT_FILE) ? { problems: [NO_PROJECT] } : { catalog: Catalog.empty, links: [], config: project.config, files: [] })
     const own = "catalog" in theirs ? theirs : undefined
     if (base instanceof Catalog && !base.components.length && own && !own.catalog.components.length) return ""
     const policyFiles = new Set([...project.files, ...(own?.files ?? [])])
@@ -261,10 +276,14 @@ export function reviewStandards(git: Git, project: Project, branch: string, head
         "",
         `Component standards: this change touches ${touched.length === 1 ? "a component" : `${touched.length} components`}, and each sets how a change to it is reviewed. Weigh each one's lifecycle and guidance, and read its documents, as you size the change's risk: they may ask for more scrutiny, such as a threat model, or for less. They add no rule your verdict must pass.`,
       )
-      for (const { component, at, added } of touched) out.push(...standardLines(component, at, added))
+      for (const at of new Set(touched.map((t) => t.at))) {
+        const mine = touched.filter((t) => t.at === at)
+        const held = yield* treeFiles(git, at).kinds(mine.flatMap((t) => reviewDocuments(t.component)))
+        for (const { component, added } of mine) out.push(...standardLines(component, at, added, held))
+      }
     }
     if (base instanceof Catalog) {
-      const documents = base.components.flatMap((c) => (c.review?.docs ?? []).map((d) => resolvePath(c.dir, d)).filter((d): d is string => typeof d === "string"))
+      const documents = base.components.flatMap(reviewDocuments)
       const edits = changed.filter((p) => !created.has(p) && (policyFiles.has(p) || documents.includes(p)))
       if (edits.length)
         out.push(
@@ -286,17 +305,20 @@ const LIFECYCLE: Readonly<Record<string, string>> = {
   deprecated: ": deprecated. It is being retired: a change should keep what still depends on it working, and one that extends it should say why.",
 }
 
-function standardLines(component: Component, at: string, added: boolean): string[] {
+/** The documents a reviewer of `c` is told to read, from the repository's root. */
+const reviewDocuments = (c: Component): string[] => (c.review?.docs ?? []).map((d) => resolvePath(c.dir, d)).filter((d): d is string => typeof d === "string")
+
+function standardLines(component: Component, at: string, added: boolean, held: ReadonlyMap<string, unknown>): string[] {
   const { name, dir, lifecycle, review } = component
   const out = [`- ${name}, in ${dir}/${lifecycle ? LIFECYCLE[lifecycle] : "."}`]
   if (review?.guidance) out.push(`  Guidance: ${review.guidance.trim()}`)
-  const docs = (review?.docs ?? []).map((doc) => resolvePath(dir, doc)).filter((doc): doc is string => typeof doc === "string")
+  const docs = reviewDocuments(component)
   if (!docs.length) return out
   out.push(
     added
       ? "  This branch adds it, so its documents are the branch's, at the commit under review:"
       : "  Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:",
   )
-  for (const doc of docs) out.push(`    git show ${at.slice(0, 12)}:${doc}`)
+  for (const doc of docs) out.push(held.has(doc) ? `    git show ${at.slice(0, 12)}:${doc}` : `    ${doc}, which is missing at ${at.slice(0, 12)}`)
   return out
 }

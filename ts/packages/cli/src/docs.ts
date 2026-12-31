@@ -7,10 +7,10 @@
 // It reads the checkout, as `check` does, so a branch can look at a
 // declaration before it merges; the history is HEAD's.
 import { Effect } from "effect"
-import { existsSync, lstatSync, readFileSync } from "node:fs"
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs"
 import { join, posix } from "node:path"
-import { type Component, type Env, Git, GitError, type Mention, PROJECT_FILE, type Verified, checkoutFiles, checkoutPaths, pathNames, projectAtBase, readDocumentText, resolveProjectLink, verifiedAt } from "@atelier/core"
-import { type Catalog, NO_PROJECT, catalogIn, problemLine, resolvePath } from "@atelier/delivery"
+import { type Env, Git, GitError, type Mention, PROJECT_FILE, type Verified, addressesProject, checkoutFiles, checkoutPaths, pathNames, projectAtBase, readDocumentText, resolveProjectLink, verifiedAt } from "@atelier/core"
+import { type Catalog, NO_PROJECT, catalogIn, declaredDocuments, problemLine, relativeLink } from "@atelier/delivery"
 
 export const DOCS_HELP = `  docs [--links --sources FILE]  for each document a component declares in the checkout's atelier.ts: what has
                                  changed in the component since the document did, and the paths it names that
@@ -72,6 +72,8 @@ export interface DocsReport {
   readonly shallow: boolean
   /** The furthest behind first. */
   readonly documents: readonly DocumentReport[]
+  /** Those declared that are no file in the checkout, which `check` refuses. */
+  readonly missing: readonly { readonly path: string; readonly components: readonly string[] }[]
 }
 
 // ------------------------------------------------------------ drift
@@ -126,17 +128,6 @@ function pathOf(span: string): string | undefined {
   return path
 }
 
-/** Where a relative link leads, from the repository's root; undefined for a URL, a fragment or a place outside it. */
-function linkedPath(destination: string, dir: string): string | undefined {
-  if (/^([a-z][a-z0-9+.-]*:|#|\/|\?)/i.test(destination)) return undefined
-  try {
-    const at = resolvePath(dir, decodeURIComponent(destination.replace(/[?#].*$/, "")))
-    return typeof at === "string" && at !== "" ? at : undefined
-  } catch {
-    return undefined
-  }
-}
-
 interface Tree {
   readonly root: string
   /** The paths there and every part of one (`pieces`). */
@@ -162,8 +153,8 @@ function deadPaths(git: Git, tree: Tree, doc: string, dirs: readonly string[], n
       if (!tree.held.has(bare) && !at.some(present)) missing.push({ path, line: span.line, at, link: false })
     }
     for (const link of named.links) {
-      const at = link.history ? undefined : linkedPath(link.text, here)
-      if (at && !present(at)) missing.push({ path: link.text, line: link.line, at: [at], link: true })
+      const at = link.history ? undefined : relativeLink(link.text, doc)?.path
+      if (typeof at === "string" && at && !present(at)) missing.push({ path: link.text, line: link.line, at: [at], link: true })
     }
     if (!missing.length) return []
     // What a build writes is not there until it is built.
@@ -207,7 +198,7 @@ const GONE: ReadonlySet<string> = new Set(["invalid_address", "not_found", "head
 
 function checkLinks(links: readonly Mention[], sources: string) {
   return Effect.promise(async () => {
-    const found = links.filter((l) => /^atelier:\/\//i.test(l.text))
+    const found = links.filter((l) => addressesProject(l.text))
     const broken: LinkFinding[] = []
     const unchecked: LinkFinding[] = []
     for (const { text: address, line } of found) {
@@ -219,22 +210,6 @@ function checkLinks(links: readonly Mention[], sources: string) {
 }
 
 // ------------------------------------------------------------ the report
-
-/** Each declared document, with the components that declare it. */
-function declaredDocuments(catalog: Catalog): Map<string, { component: Component; as: string[] }[]> {
-  const found = new Map<string, { component: Component; as: string[] }[]>()
-  for (const component of catalog.components)
-    for (const [as, path] of [...component.docs.map((d) => [d.kind, d.path] as const), ...(component.review?.docs ?? []).map((d) => ["review.docs", d] as const)]) {
-      const at = resolvePath(component.dir, path)
-      if (typeof at !== "string") continue
-      const by = found.get(at) ?? []
-      found.set(at, by)
-      const same = by.find((b) => b.component === component)
-      if (same) same.as.push(as)
-      else by.push({ component, as: [as] })
-    }
-  return found
-}
 
 export function docsReport(git: Git, catalog: Catalog, sources: string | undefined, now: Date): Effect.Effect<DocsReport, GitError> {
   return Effect.gen(function* () {
@@ -252,7 +227,12 @@ export function docsReport(git: Git, catalog: Catalog, sources: string | undefin
     }
     const declared = declaredDocuments(catalog)
     const documents: DocumentReport[] = []
+    const missing: { path: string; components: string[] }[] = []
     for (const [path, by] of declared) {
+      if (!statSync(join(root, path), { throwIfNoEntry: false })?.isFile()) {
+        missing.push({ path, components: by.map((b) => b.component.name) })
+        continue
+      }
       const document = yield* Effect.promise(() => readDocumentText(readFileSync(join(root, path), "utf8")))
       const verified = verifiedAt(document.frontMatter, now) ?? null
       const changed = (yield* landed(git, ["-1", "HEAD", "--", path]))[0]?.landed ?? null
@@ -286,6 +266,7 @@ export function docsReport(git: Git, catalog: Catalog, sources: string | undefin
       head: (yield* git.text(["rev-parse", "HEAD"])).trim(),
       shallow: (yield* git.text(["rev-parse", "--is-shallow-repository"])).trim() === "true",
       documents: documents.sort((a, b) => behind(b) - behind(a) || (a.path < b.path ? -1 : 1)),
+      missing,
     }
   })
 }
@@ -299,14 +280,18 @@ const short = (c: Landed) => c.commit.slice(0, 9)
 const NEWEST = 3
 
 export function docsText(r: DocsReport): string {
+  const declared = r.documents.length + r.missing.length
+  const missing = r.missing.map((d) => `${d.path}, which ${d.components.join(" and ")} ${d.components.length === 1 ? "declares" : "declare"}, is not a file in the checkout: \`atelier check\` refuses that.`)
+  if (!r.documents.length && missing.length) return missing.join("\n")
   if (!r.documents.length) return `No component in this checkout's ${PROJECT_FILE} declares a document, so there is nothing to report.`
   const out = [
-    r.documents.length === 1
+    declared === 1
       ? `1 document is declared in this checkout's ${PROJECT_FILE}.`
-      : `${r.documents.length} documents are declared in this checkout's ${PROJECT_FILE}. First come those whose component has changed most since the document did.`,
+      : `${declared} documents are declared in this checkout's ${PROJECT_FILE}. First come those whose component has changed most since the document did.`,
     "A count says what to read first, and a missing path may be named on purpose: neither says that a document is wrong.",
   ]
   if (r.shallow) out.push("This clone does not hold its whole history, so its counts may be too low, and a document may have changed before the day given.")
+  if (missing.length) out.push("", ...missing)
   for (const d of r.documents) {
     out.push("", d.path)
     out.push(...d.components.map((c) => `  Declared by ${c.component} (${c.as.join(", ")}).`))

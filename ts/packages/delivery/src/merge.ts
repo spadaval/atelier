@@ -12,7 +12,8 @@
 //    (`planGate`), and checkouts with uncommitted work.
 //    The override passes rules only, for whom `gate` says may give it.
 // 3. Build the merged tree with `git merge-tree`; a conflict refuses.
-// 4. Read every record of the merged tree with the strict reader.
+// 4. Read every record of the merged tree with the strict reader, what its
+//    `atelier.ts` declares, and the documents that names (`documentProblems`).
 // 5. Run the base's root merge checks the changed paths select, on a
 //    detached checkout of the merge commit; a failure passes only when the
 //    override's reason names it (`passChecks`). Run the base's validators on
@@ -67,7 +68,8 @@ import { Git, GitError, type PullRequest, pathNames, treeFiles } from "@atelier/
 import { validate, validateTask } from "@atelier/workflow"
 import { type CheckOutcome, runSelection, commonDir } from "./checks.ts"
 import { readablePolicy } from "./forecast.ts"
-import { type Gone, problemLine, select } from "./components.ts"
+import { type Gone, catalogIn, problemLine, selectFor } from "./components.ts"
+import { documentLine, documentProblems } from "./documents.ts"
 import { afterMerge } from "./prune.ts"
 import { sweep } from "./worktrees.ts"
 import { Locked, withLock } from "./lock.ts"
@@ -623,7 +625,9 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     const mergePolicy = readablePolicy(s.view.project)
     if ("unreadable" in mergePolicy) return yield* no(refusal("invalid input", "human", `none of the base's checks is skipped and nothing merges: ${mergePolicy.unreadable}`))
     // Every merge validates what the merged tree and the base tip declare: what is not valid refuses, never selects nothing.
-    const selection = yield* select(g, mergePolicy, treeFiles(g, tree, `on ${branch} merged into ${base}`), changed, options.env ?? process.env)
+    const files = treeFiles(g, tree, `on ${branch} merged into ${base}`)
+    const declares = yield* catalogIn(g, mergePolicy.project, files, options.env ?? process.env)
+    const selection = yield* selectFor(g, mergePolicy, declares, changed)
     if ("invalid" in selection)
       return yield* no(
         ...selection.problems.map((p) =>
@@ -636,8 +640,12 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     const renames = disagreements(selection.config, s.view.base!).map((d) =>
       refusal("renames base", "implementer", `merged into ${base}, ${branch} leaves an ${PROJECT_FILE} that names ${d.names} as ${d.what}, and ${d.by} is ${d.git}, so every command would refuse until \`${d.fix}\` is run in each clone; a deliberate rename passes with a reason`),
     )
-    const renamed = override(scope, renames)
-    if ("refused" in renamed) return yield* no(...renamed.refused)
+    // By what the merged tree itself declares, so a branch that adds a document is held to it, and one that takes a document and its declaration away is not.
+    const documents = (declares && "catalog" in declares ? yield* documentProblems(files, declares) : []).map((p) =>
+      refusal("documents", "implementer", `merged into ${base}, ${branch} leaves a declared document that does not hold: ${documentLine(p)}`),
+    )
+    const left = override(scope, [...renames, ...documents])
+    if ("refused" in left) return yield* no(...left.refused)
     // Only an item's branch brings code, so only it runs the checks; a records branch is judged by its records.
     const runs = changes.kind === "item"
     const skipped = runs ? selection.skipped : []
@@ -646,7 +654,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
     const trial = (yield* g.text(["commit-tree", tree, ...parents, "-m", `Merge ${branch} (checks)`])).trim()
     const outcomes = runs ? yield* runSelection(g, trial, selection) : []
     const failed = outcomes.filter((x) => !x.passed && !x.notRun)
-    let passed = renamed.passed ? { ...renamed.passed, rules: [...(passedRules?.rules ?? []), ...renamed.passed.rules] } : passedRules
+    let passed = left.passed ? { ...left.passed, rules: [...(passedRules?.rules ?? []), ...left.passed.rules] } : passedRules
     if (failed.length) {
       const p = passChecks(scope, selection.identities, failed.map((f) => f.id))
       if (!p.ok)
@@ -705,7 +713,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       : selection.skipped.length || selection.gone.length
         ? "No merge check watches what changed."
         : `${PROJECT_FILE} names no merge check.`
-    const left = gone.map((x) => `\nIt did not run component \`${x.name}\`'s ${x.checks} merge ${x.checks === 1 ? "check" : "checks"}: the merged tree no longer declares component \`${x.name}\`, which ${base} has in ${x.dir}/.`).join("")
+    const undeclared = gone.map((x) => `\nIt did not run component \`${x.name}\`'s ${x.checks} merge ${x.checks === 1 ? "check" : "checks"}: the merged tree no longer declares component \`${x.name}\`, which ${base} has in ${x.dir}/.`).join("")
     if (f && pre?.pull) {
       // CI must still count for the head as it is now, read once under the lock.
       if (changes.kind === "item" && f.workflow) {
@@ -714,7 +722,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
         if (ci.stop !== null) return yield* Effect.fail(ci.stop)
         if (ci.passed) passed = { rules: [...(passed?.rules ?? []), ...ci.passed.rules], reason: ci.passed.reason, by: ci.passed.by }
       }
-      const m = yield* throughForge(g, base, config.branchPrefix, f, pre.pull, changes, message(changes, judged.title, base, outcomes, skipped, gone, passed), outcomes, skipped, gone, passed, `${ran}${left}`, options)
+      const m = yield* throughForge(g, base, config.branchPrefix, f, pre.pull, changes, message(changes, judged.title, base, outcomes, skipped, gone, passed), outcomes, skipped, gone, passed, `${ran}${undeclared}`, options)
       // After the catch-up, so the base the landed branches are judged against holds this merge where Git could bring it in.
       return { ...m, cleanup: [...m.cleanup, ...(yield* afterMerge(dir, options.env))] } satisfies Merged
     }
@@ -739,7 +747,7 @@ function land(dir: string, caller: string, options: MergeOptions, pre: BeforeLoc
       gone,
       ...(passed ? { overridden: passed } : {}),
       cleanup: done,
-      said: `${ran}${left}\nMerged ${branch} into ${base} at ${commit.slice(0, 12)}.`,
+      said: `${ran}${undeclared}\nMerged ${branch} into ${base} at ${commit.slice(0, 12)}.`,
     } satisfies Merged
   })
 }

@@ -96,9 +96,7 @@ describe("a checkout's atelier.ts and its index's", () => {
     put(repo, "api/component.ts", declaration("api", "api"))
     expect(said(await inIndex(repo))[0]).toContain("`Bad` is not a slug")
     expect(names(await inCheckout(repo))).toEqual(["api", "desk"])
-    // Tracked and deleted does not count, whether a review document or an import.
-    unlinkSync(join(repo, "desk/REVIEW.md"))
-    expect(said(await inCheckout(repo))[0]).toContain("desk/REVIEW.md, which is not a file")
+    // An import tracked and deleted does not count.
     unlinkSync(join(repo, "desk/component.ts"))
     expect(said(await inCheckout(repo))).toEqual(gone("desk"))
     unlinkSync(join(repo, "atelier.ts"))

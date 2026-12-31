@@ -369,7 +369,7 @@ for the grammar, revocation and rename repair cost.
 | `snapshot --send` | Sends that document, in place of printing it, to the one receiver that a file on the host names, and succeeds only when the receiver acknowledges that repository at that revision. No repository holds the address or the credential. `ts/README.md`, "Sending it", has the file and the contract; `atelier-server` can run it when a repository changes. |
 | `respond <finding>` | Answer an open fix-now finding. `--fixed [<commit>]` takes a reachable hash and defaults to HEAD. A conditional fix must follow the verdict commit. Items also accept `--rebutted '<fact>'` and `--not-built '<reason>'` in the Report's `### Responses`. Plans accept `--declined '<reason>'` in `## Plan responses` in `mission.md`. On a backlog branch use `--mission <id>` for an ambiguous review name. The command replaces a previous answer to that finding and commits nothing. |
 | `prune [--apply]` | List eligible landed Atelier branches and clean worktrees with reasons for skips. Apply removes the eligible entries. |
-| `check` | Validates every record, and the checkout's `atelier.ts` with the components it declares. The Git hooks and CI run it. |
+| `check` | Validates every record, the checkout's `atelier.ts` with the components it declares, and [the documents they declare](#checked-documents). The Git hooks and CI run it. |
 | `new "<title>"` | Writes an open item and prints its path, on any branch `start` made: a started item's, whether the thread implements it, reviews it or neither, a mission's or a backlog branch. The item reaches the base with that branch's merge, is shown as proposed until then, and makes no approval stale. It joins no mission unless `--in <mission>` names one, and nobody holds it. On the branch of an item that is done or dropped, which will not merge, it is refused. A thread with no branch makes one with `start --backlog`. `--from <finding>` makes the item from an unsettled deferred finding of a done item, and marks the finding taken. Both writes reach the base together on any merging Atelier branch. |
 
 A lead or a planner reads where things stand with `show`, `list` and
@@ -825,7 +825,7 @@ check` and says what it found in the output of the Git command it guards.
 
 | Hook | Guards | Rule |
 | --- | --- | --- |
-| pre-commit | `git commit` | Every staged record is valid, the `atelier.ts` the commit would hold loads and is valid, a changed status is one the lifecycle allows from the status before, and no commit on the base changes a record |
+| pre-commit | `git commit` | Every staged record is valid, the `atelier.ts` the commit would hold loads and is valid, a changed status is one the lifecycle allows from the status before, no commit on the base changes a record, and the documents the index declares hold ([Checked documents](#checked-documents)) |
 | pre-push | `git push` of the base | The base receives only merges. With a forge, every push that moves the base is refused, since the forge makes its merges. Without one, each new commit on the base's own line must be an Atelier merge; the commits a merge brought in are not looked at. |
 | post-checkout | `git switch` | Nothing; it prints `status` for the branch just switched to |
 
@@ -879,6 +879,7 @@ export default defineProject({
   forge: { provider: "github", remote: "origin", ciWorkflow: "ci.yml" }, // optional
   checks: [{ name: "tests", run: "pnpm test", cwd: "web", paths: ["web/**"] }], // only `run` is needed
   guidance: { workflow: "default", replace: ["role/lead"] }, // optional
+  links: ["api"], // optional: other repositories its declared documents link to
   handlers: { validate: (t) => (t.review.includes("Transcript:") ? {} : { problems: ["Show a transcript."] }) }, // optional
 })
 ```
@@ -1013,9 +1014,9 @@ tree holds, below the repository's root and not under `.atelier/`. Moving it
 takes the `git mv` and the edit of `dir` in one commit. Prose goes in
 ordinary Markdown files that `review.docs` names, such as a rubric.
 
-`userFacing` and `docs` are checked for shape, and each document must be a
-file in the repository. `atelier docs` reports on the documents `docs` and
-`review.docs` name. Nothing uses `userFacing` yet.
+The documents `docs` and `review.docs` name are held to [a few
+rules](#checked-documents), and `atelier docs` reports on them. Nothing uses
+`userFacing` yet.
 
 A root check in `atelier.ts` may take the same `name`, a `cwd` from the
 repository's root, and `paths`. One without `paths` runs on every merge that
@@ -1155,14 +1156,75 @@ Whose standards those are:
   as the base's tip declares them. `show` and `log` say nothing of
   components.
 
+### Checked documents
+
+`atelier check`, the pre-commit hook and `merge` hold a repository to the
+documents its components declare, in `docs` or in `review.docs`. A repository
+that declares none is asked for none, and nothing is read for it. The purpose
+is a boundary that is written down: a reviewer who can read what a part
+defends, and what it chose not to, finds real holes and leaves the rest
+alone. Each problem is given with its file and line:
+
+- a declared document that is not a file, at the line of `atelier.ts` or of a
+  file it imports that declares it, where that line quotes the path. A
+  symbolic link counts as no file: declare what it leads to;
+- a heading the document must have and lacks, at its first line;
+- a relative link or image that leads to nothing in the tree, or whose
+  `#heading` is none of the target's, or is two of them;
+- an `atelier://` link that is no address `atelier open` takes, or that names
+  a repository `links` does not list: `links: ["api"]` in `atelier.ts`.
+
+**Headings.** Only a document in `docs` has any it must have:
+
+| Kind | Must have | Why |
+| --- | --- | --- |
+| `threatModel` | `What stands in the way`, `Decisions`, `Not defended` | A reviewer weighs a finding against the defences there are, does not reopen what was decided, and asks for no hardening of what was left undefended on purpose. Open with what is protected and from whom |
+| `design` | `Decisions` | What was chosen and why is what a later change must not undo unknowingly. The design documents that have served here share no other heading |
+
+`threatModel("THREATS.md", { headings: ["Boundary"] })` asks for its own list
+in place of the kind's, and an empty list asks for none. The kinds' lists are
+`REQUIRED_HEADINGS` in `ts/packages/delivery/src/documents.ts`. A heading
+matches at any level, and by what a link's `#heading` would call it, so
+letter case and punctuation do not count: `### Not defended:` is one. What is
+under it is for a reader to judge.
+
+**Links.** The document is read as CommonMark, so a link in a code span, a
+code block or raw HTML is not checked. Headings follow the rules of `atelier
+open`: a line that starts with `#`, outside a fence, with none of a
+renderer's numbering of equal headings. A URL, a path that starts with `/`, and
+the fragment of a file that is not Markdown or of a link with a `?` are left
+alone, and so is a path inside a submodule or past a symbolic link, which the
+tree does not hold. A document in `review.docs` that is not Markdown is only
+asked to be there. Whether a target in another repository exists is for
+`atelier docs --links`: this reads no other checkout and no network.
+
+**Which tree, and whose declaration.** A document is judged by what the same
+tree declares, and a link by what that tree holds: the index for the hook and
+`--staged`, the merged tree for `merge`, a commit for `--at`. For the
+checkout it is the files Git tracks, as they stand, so a link to a file you
+have written and not added fails, as it would for everyone else. A branch
+that adds a declaration and its document is therefore held to it before it
+merges, and one that takes both away is not. Loosening a declaration is an
+edit of `atelier.ts`, which is code a reviewer sees and which runs every
+check.
+
+**What a reason passes.** `atelier check` reports every problem and reads no
+`ATELIER_SKIP`. The hook and `merge` refuse under one rule, which a reason
+passes like any other, so a broken link never leaves a repository unable to
+merge the change that mends something else. A declaration that is not valid,
+one whose path leaves the repository included, is refused whatever the reason
+([Validation](#validation)). No other command stops on a document: with one
+missing on the base, `status`, `affected`, `review`, `guide` and the rest go
+on, the review brief says it is missing, and `atelier docs` lists it.
+
 ### Documents that may have drifted
 
 `atelier docs` helps a gardener choose which document to read first. It covers
 every document a component declares, in `docs` or in `review.docs`, as the
 checkout's `atelier.ts` declares them, so a branch can look at a declaration
-before it merges. It exits 0 whatever it finds, and no hook, `check` or
-`merge` calls it. Only a wrong command, or a project `atelier check` would
-refuse too, is an error.
+before it merges. It exits 0 whatever it finds, a declared document that is
+missing included, and no hook, `check` or `merge` calls it. Only a wrong
+command, or an `atelier.ts` that does not load or is not valid, is an error.
 
 **What changed since.** For each document it gives the number of changes to
 the component's directory since the document last changed, and names the
@@ -1225,13 +1287,13 @@ repositories.
 
 `atelier check` validates what the checkout's `atelier.ts` declares, with
 `--staged` what the index's does, and with `--at <rev>` a commit's; the
-pre-commit hook validates the index's, whatever the commit stages, since
-deleting a review document breaks the component that names it; and `merge`
+pre-commit hook validates the index's, whatever the commit stages; and `merge`
 validates the merged tree's. A component has a slug `name` no other
 component has, a directory the tree holds, no unknown field, valid check
 names and unique identities, globs that compile and can match, a `cwd` and
-documents inside the repository, documents that exist as files, and no empty
-command. `ATELIER_SKIP` passes none of this. A checkout, an index or a
+documents inside the repository, and no empty command. Whether a document is
+there is a rule of its own ([Checked documents](#checked-documents)).
+`ATELIER_SKIP` passes none of this. A checkout, an index or a
 revision that holds no `atelier.ts` fails `check`. The hook refuses that too,
 except on a branch that forked before the base had one.
 
