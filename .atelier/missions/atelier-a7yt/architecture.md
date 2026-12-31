@@ -328,6 +328,41 @@ base, workflows })` in its conversion commit, or `eval` refuses it; one
 tracked repository has that. The bundled `procedure/implementation` still
 names `atelier-component.toml`.
 
+## What atelier-lskr built
+
+Merged at `f56f3521b`. `atelier docs` reports on each document a component
+declares, in `docs` or `review.docs`, and nothing calls it but its own
+dispatch in `ts/packages/cli/src/main.ts`.
+
+- **How a document is read:** `readDocumentText` in
+  `ts/packages/core/src/document.ts` parses it as CommonMark with
+  `mdast-util-from-markdown` and gives each code span and each link
+  destination with its line and whether it stands under a heading that marks
+  history. The parser is imported inside that function, so no other command
+  loads it (about 11 ms). atelier-4xxn reads documents through it and writes
+  no second reader. `#heading` targets are still judged by the rules of
+  `project-links.ts`, which are not the parser's.
+- **What is behind:** `docsReport` in `ts/packages/cli/src/docs.ts` walks
+  HEAD's first-parent line, so each landed change counts once and names its
+  merge. A change counts for a component when it touches its directory;
+  one that touches only what it watches is counted apart; an edit to any
+  document the component declares counts for neither. The baseline is the
+  document's last change, or its `verified_at` where that is later, a plain
+  `YYYY-MM-DD` string in its front matter.
+- **It reads the checkout,** as `check` does, through `catalogIn`, so a
+  branch can look at a declaration before it merges. An `atelier.ts` that is
+  not valid, a declared document that is missing included, exits 1; anything
+  it merely finds exits 0.
+- **Stated limits,** in `docs/product.md`: changes before a component's
+  directory moved are not counted; a footnote's indented later paragraphs
+  and raw HTML blocks are not read; a link is listed at the line its text
+  starts or ends on.
+
+What it leaves open, for the owner's taste and for atelier-21lk: a commit
+that stamps `verified_at` edits the document, which already resets the
+count, so the stamp does little as designed; and a document nearly every
+item edits, such as `ts/README.md`, almost always shows zero.
+
 ## Hotspots
 
 - `ts/packages/delivery/src/components.ts` (595 lines): atelier-sff0

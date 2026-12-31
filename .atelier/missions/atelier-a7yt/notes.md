@@ -72,10 +72,11 @@ The **host** criterion of `mission.md`, with what showed each:
 - **records-untouched:** each conversion's merge changes, under `.atelier/`,
   only its own item's record and reviews, and the vault's changes none; the
   same step lists them. The bundles are named in atelier-mob2's Report.
-- **Not yet shown: one item merges here with its merge checks chosen from
-  `atelier.ts`.** No item has merged in this repository since the install.
-  The next one that does shows it: its merge commit lists the two `cd ts
-  && ...` commands under "These merge checks passed on this tree".
+- **One item merges here with its merge checks chosen from `atelier.ts`:**
+  atelier-lskr merged at `f56f3521b` on 31 December 2026, by the installed
+  build of `203c079f7`. Its merge commit lists the two `cd ts && ...`
+  commands of `atelier.ts` under "These merge checks passed on this tree",
+  and `atelier merge` printed "2 of 2 merge checks passed."
 
 Clones the sitting does not list: the second clone of `lor`'s remote was
 fetched and trusted by hand afterwards. Three clones on the host stay on
@@ -89,6 +90,29 @@ are pushed, `back` changes no repository and prints the commands for each.
 
 ## Rulings
 
+- **A declared document is one in `docs` or in `review.docs`** (atelier-lskr,
+  31 December 2026, the second lead): `atelier docs` reads both and says
+  which list each comes from, and atelier-4xxn's check reads both, requiring
+  headings only of a kinded one. This repository declares no kinded document
+  until atelier-21lk, so a report over `docs` alone would have been empty
+  when the owner was to read it, and a reviewer is told to read the
+  `review.docs` files, so their drift matters as much.
+- **atelier-lskr was fixed after its approval and before its merge**
+  (31 December 2026): review 1-22a2 approved it with three deferred
+  findings, and an advisory second reader then reproduced five ways the
+  report could be wrong. Six of the eight had one cause, hand-written
+  expressions reading Markdown, and atelier-4xxn turns what that code
+  extracts into refusals. So a fresh implementer replaced them with the
+  CommonMark parser already in the lockfile, and fixed `verified_at` and
+  deletions made in a merge, on the branch. A second advisory read found
+  each cured and four new misreads; the lead fixed one and stated the rest
+  in the item's Report. No new recorded round was asked for: `AGENTS.md`
+  lets code change after an approval, and the advisory reader stood in for
+  one.
+- **Changes made before a component's directory moved are not counted by
+  `atelier docs`** (atelier-lskr): following a component across a move
+  would mean evaluating `atelier.ts` at every commit. The move itself is
+  listed, and `docs/product.md` says so.
 - **The host criterion's "the server lists each"** (31 December 2026): read
   as "the server lists every repository it listed before the sitting, and
   still reads the notes vault as a programme source". The server on the
