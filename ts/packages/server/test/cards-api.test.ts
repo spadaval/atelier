@@ -11,7 +11,10 @@ import { connect } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { loadCardsToken, opensCards } from "../src/cards-token.ts"
+import { parseConfig } from "../src/config.ts"
 import { databaseFile } from "../src/database.ts"
+import { Desk } from "../src/server.ts"
+import { Store } from "../src/store.ts"
 
 const MAIN = join(import.meta.dir, "../src/main.ts")
 const CARDS = "/api/v1/cards"
@@ -48,10 +51,10 @@ interface Server {
 }
 
 /** Starts a server on `dir`, which a second start may share. */
-async function serve(dir = scratch(), { listen = ["127.0.0.1:0"] } = {}): Promise<Server> {
+async function serve(dir = scratch()): Promise<Server> {
   const config = join(dir, "config.toml")
   const [clones, state, data] = ["clones", "state", "data"].map((n) => JSON.stringify(join(dir, n)))
-  writeFileSync(config, `caller = "ada"\nroots = [${clones}]\nfetch_seconds = 0\nstate = ${state}\ndata = ${data}\nlisten = ${JSON.stringify(listen)}\nread_origins = ["t3code://app"]\n`)
+  writeFileSync(config, `caller = "ada"\nroots = [${clones}]\nfetch_seconds = 0\nstate = ${state}\ndata = ${data}\nlisten = ["127.0.0.1:0"]\nread_origins = ["t3code://app"]\n`)
   const child = Bun.spawn(["bun", MAIN, "--config", config], { env: { ...process.env, XDG_CACHE_HOME: join(dir, "cache") }, stdout: "pipe", stderr: "pipe" })
   const kill = async () => {
     child.kill("SIGKILL")
@@ -66,7 +69,7 @@ async function serve(dir = scratch(), { listen = ["127.0.0.1:0"] } = {}): Promis
   void drain(child.stdout)
   void drain(child.stderr)
   const urls = () => [...log.text.matchAll(/serving on (\S+)\n/g)].map((m) => m[1]!)
-  while (urls().length < listen.length) {
+  while (!urls().length) {
     if (child.exitCode !== null) throw new Error(`the server ended: ${log.text}`)
     await Bun.sleep(5)
   }
@@ -83,15 +86,14 @@ interface Asked {
   readonly headers?: Record<string, string>
   /** In place of the server's own; null sends none. */
   readonly token?: string | null
-  readonly at?: number
   /** The answer is an export: JSON Lines, given back as text. */
   readonly lines?: boolean
 }
 
 /** Asks a server, keeps the answer for the last test, and checks what holds for every card answer. */
-async function ask(s: Server, path: string, { body, method = body === undefined ? "GET" : "POST", headers = {}, token = s.token, at = 0, lines = false }: Asked = {}) {
+async function ask(s: Server, path: string, { body, method = body === undefined ? "GET" : "POST", headers = {}, token = s.token, lines = false }: Asked = {}) {
   const raw = typeof body === "string" || body instanceof Uint8Array || body === undefined ? body : JSON.stringify(body)
-  const r = await fetch(s.urls[at]!.replace("0.0.0.0", "127.0.0.1") + path, { method, body: raw as string, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...headers } })
+  const r = await fetch(s.urls[0]! + path, { method, body: raw as string, headers: { ...(token === null ? {} : { authorization: `Bearer ${token}` }), ...headers } })
   const text = await r.text()
   answered.push(`${r.status} ${JSON.stringify([...r.headers])} ${text}`)
   if (path.startsWith(CARDS)) {
@@ -569,25 +571,41 @@ describe("the token", () => {
 })
 
 test("on a listener that is not loopback a card path is an unknown route, even with the right token", async () => {
-  // Both are reached over loopback, so what decides is the address the server listens on.
-  const s = await serve(scratch(), { listen: ["127.0.0.1:0", "0.0.0.0:0"] })
-  const { id } = await add(s)
+  // No configuration names such a listener, so `handle` is given the address it is bound to, as serveDesk gives it.
+  const dir = scratch()
+  const desk = new Desk(parseConfig({ caller: "ada", roots: [join(dir, "clones")], fetch_seconds: 0, state: join(dir, "state"), read_origins: ["t3code://app"] }, join(dir, "config.toml")), {
+    forge: { listPullRequests: async () => [], checks: async () => [] },
+    builtFrom: "test",
+  })
+  const store = Store.open(join(dir, "data"))
+  cleanup.push(() => store.close())
+  desk.cards = { store, token: loadCardsToken(join(dir, "cards-token")) }
+  const token = readFileSync(join(dir, "cards-token"), "utf8")
+  tokens.add(token)
+  const send = (boundHost: string, at: string, body: unknown, more: Record<string, string>) =>
+    desk.handle(new Request(`http://localhost${at}`, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { host: "localhost", ...more } }), boundHost)
+  const onLoopback = async (at: string, body?: unknown) => {
+    const r = await send("127.0.0.1", at, body, { authorization: `Bearer ${token}` })
+    expect(r.status).toBe(200)
+    return r.json()
+  }
+  const { id } = (await onLoopback(CARDS, base)).card
   const headers = { "x-forwarded-for": "127.0.0.1", "x-forwarded-host": "localhost" }
   const requests: [string, unknown?][] = [["", undefined], [`/${id}`], ["/none"], ["", base], [`/${id}/state`, { state: "settled" }], [`/${id}/snooze`, { until: null }], [`/${id}/reply`, { reply_id: A, text: "Yes" }], [`/${id}/delivered`, { reply_id: A, thread_id: "t" }], ["/export"], ["/import", {}]]
   for (const [path, body] of requests) {
     const beyond = async (at: string, token: string | null) => {
-      const r = await fetch(s.urls[1]!.replace("0.0.0.0", "127.0.0.1") + at, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined, headers: { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) } })
+      const r = await send("0.0.0.0", at, body, { ...headers, ...(token ? { authorization: `Bearer ${token}` } : {}) })
       const text = await r.text()
       answered.push(text)
-      return { status: r.status, text, headers: [...r.headers].filter(([h]) => h !== "date") }
+      return { status: r.status, text, headers: [...r.headers] }
     }
     const unknown = await beyond("/api/none", null)
     expect(unknown.status).toBe(404)
-    expect(await beyond(CARDS + path, s.token)).toEqual(unknown)
+    expect(await beyond(CARDS + path, token)).toEqual(unknown)
     expect(await beyond(CARDS + path, null)).toEqual(unknown)
   }
   // Nothing was written through it.
-  const { cards } = await ok(s, `${CARDS}?state=all`)
+  const { cards } = await onLoopback(`${CARDS}?state=all`)
   expect(cards).toEqual([expect.objectContaining({ id, state: "open", reply: null })])
 })
 

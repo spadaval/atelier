@@ -1,16 +1,16 @@
-// T3 Code's threads, planning sessions and the tokens behind them, against a
-// controlled stand-in for T3 Code (t3-stand-in.ts). Each refusal has a test
-// that fails when its guard is removed (controls.ts), and every response and
-// log line of every test here is checked for the token.
+// T3 Code's threads and the token that reads them, against a controlled
+// stand-in for T3 Code (t3-stand-in.ts). Each refusal has a test that fails
+// when its guard is removed (controls.ts), and every response and log line of
+// every test here is checked for the token.
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
 import { parseConfig } from "../src/config.ts"
 import type { Forge } from "../src/forge.ts"
-import { APP_HEADER, Desk } from "../src/server.ts"
-import { Client, OPERATE, READ } from "../src/t3.ts"
+import { Desk } from "../src/server.ts"
+import { READ } from "../src/t3.ts"
 import { SECRET, StandIn, thread } from "./t3-stand-in.ts"
 
 /** A thread identity as T3 Code's delegated tasks write them, with `/`, `:` and `%`. */
@@ -68,9 +68,6 @@ async function get(d: Desk, path: string, init: RequestInit = {}): Promise<{ sta
   } catch {}
   return { status: r.status, body }
 }
-
-const post = (d: Desk, path: string, body: unknown, headers: Record<string, string> = { [APP_HEADER]: "1" }) =>
-  get(d, path, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) })
 
 const ticked = "## Goal\n\nDo it.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\nIt works.\n"
 
@@ -277,137 +274,6 @@ describe("threads", () => {
   })
 })
 
-describe("planning sessions", () => {
-  /** A project in T3 Code whose workspace root names the repository through a link, as a canonical path compares it. */
-  function rooted(t3: StandIn, f: Fixture) {
-    const link = join(t3.dir, "linked-checkout")
-    symlinkSync(f.dir, link)
-    t3.projects = [
-      { id: "p-gone", workspaceRoot: f.dir, deletedAt: "2026-01-01T00:00:00Z" },
-      { id: "p-other", workspaceRoot: t3.dir, deletedAt: null },
-      { id: "p-repo", workspaceRoot: link, deletedAt: null },
-    ]
-  }
-
-  test("a session starts a thread in the repository's project with a token issued for it alone, then revoked", async () => {
-    const t3 = standIn()
-    const f = project()
-    rooted(t3, f)
-    const d = desk([f.dir], t3)
-    const r = await post(d, "/api/sessions", { repo: basename(f.dir), mission: "t-m1" })
-    expect(r.status).toBe(200)
-    expect(r.body).toEqual({ result: "started", thread_id: "launched-1", link: "https://t3.example/threads/launched", project_id: "p-repo" })
-    expect(t3.launches).toHaveLength(1)
-    expect(t3.launches[0]).toMatchObject({ projectId: "p-repo", title: `Plan t-m1: Mission t-m1`, message: expect.stringContaining(`mission t-m1 in this repository (${basename(f.dir)})`) })
-    // The project was found with the read token; the operating token was issued after, used only to launch, and revoked.
-    expect(t3.tools("t3_project_list").map((c) => c.scope)).toEqual([READ])
-    expect(t3.tools("t3_thread_launch").map((c) => c.scope)).toEqual([OPERATE])
-    expect(t3.log()).toEqual([`issue ${READ} sess-1`, `issue ${OPERATE} sess-2`, "revoke sess-2"])
-  })
-
-  test("a launch T3 Code refuses is refused, and its token revoked all the same", async () => {
-    const t3 = standIn()
-    const f = project()
-    rooted(t3, f)
-    t3.launchRefusal = "project_busy"
-    const d = desk([f.dir], t3, { t3: { command: t3.command, url: t3.url, session_message: "Plan {mission} of {repo}." } })
-    const r = await post(d, "/api/sessions", { repo: basename(f.dir), mission: "t-m1" })
-    expect(r.body.result).toBe("refused")
-    expect(r.body.text).toContain("Starting the thread failed: T3 Code refused t3_thread_launch: project_busy")
-    expect(r.body.text).toContain(`"Plan t-m1: Mission t-m1"`)
-    expect(t3.tools("t3_thread_launch")[0]!.args).toMatchObject({ message: `Plan t-m1 of ${basename(f.dir)}.` })
-    expect(t3.log()).toEqual([`issue ${READ} sess-1`, `issue ${OPERATE} sess-2`, "revoke sess-2"])
-  })
-
-  test("with no project rooted at the repository, nothing starts and no operating token is issued", async () => {
-    const t3 = standIn()
-    const f = project()
-    t3.projects = [{ id: "p-other", workspaceRoot: t3.dir, deletedAt: null }]
-    const d = desk([f.dir], t3)
-    const r = await post(d, "/api/sessions", { repo: basename(f.dir), mission: "t-m1" })
-    expect(r.body).toEqual({ result: "refused", text: expect.stringContaining(`No T3 Code project has ${f.dir} as its workspace root`) })
-    expect(t3.log()).toEqual([`issue ${READ} sess-1`])
-    expect(t3.tools("t3_thread_launch")).toHaveLength(0)
-  })
-
-  test("T3 Code unreachable or not configured refuses the session before any token may operate", async () => {
-    const t3 = standIn()
-    const f = project()
-    rooted(t3, f)
-    t3.stop()
-    const r = await post(desk([f.dir], t3), "/api/sessions", { repo: basename(f.dir), mission: "t-m1" })
-    expect(r.body.result).toBe("refused")
-    expect(r.body.text).toContain("T3 Code cannot be reached, so nothing was started: cannot reach T3 Code's MCP server")
-    expect(t3.log()).toEqual([`issue ${READ} sess-1`])
-    const none = await post(desk([f.dir], null), "/api/sessions", { repo: basename(f.dir), mission: "t-m1" })
-    expect(none.body).toEqual({ result: "refused", text: "T3 Code is not configured: the Desk's configuration has no [t3] table. Nothing was started." })
-  })
-
-  test("a session is refused without the app's header, from a foreign Origin, for a missing mission or a bad request, with no call to T3 Code", async () => {
-    const t3 = standIn()
-    const f = project()
-    rooted(t3, f)
-    const d = desk([f.dir], t3)
-    const body = { repo: basename(f.dir), mission: "t-m1" }
-    expect((await post(d, "/api/sessions", body, {})).status).toBe(403)
-    expect((await post(d, "/api/sessions", body, { [APP_HEADER]: "1", origin: "https://evil.example" })).status).toBe(403)
-    expect((await get(d, "/api/sessions", { headers: { [APP_HEADER]: "1" } })).status).toBe(405)
-    expect((await post(d, "/api/sessions", { repo: basename(f.dir), mission: "t-zz9" })).status).toBe(404)
-    expect((await post(d, "/api/sessions", { repo: basename(f.dir), mission: "--x" })).status).toBe(400)
-    expect((await post(d, "/api/sessions", { repo: "elsewhere", mission: "t-m1" })).status).toBe(404)
-    expect((await post(d, "/api/sessions", { mission: "t-m1" })).status).toBe(422)
-    expect(t3.calls).toHaveLength(0)
-    expect(t3.log()).toEqual([])
-    expect((await post(d, "/api/sessions", body, { [APP_HEADER]: "1", origin: "http://localhost:5173" })).body.result).toBe("started")
-  })
-
-  test("the token that reads cannot launch: T3 Code refuses it", async () => {
-    const t3 = standIn()
-    t3.projects = [{ id: "p", workspaceRoot: t3.dir, deletedAt: null }]
-    const reader = new Client(t3.command, t3.url, READ)
-    cleanup.push(() => void reader.close())
-    await expect(reader.launch("p", "t", "m", "r")).rejects.toThrow("capability_denied")
-  })
-})
-
-describe("stopping", () => {
-  test("stopping waits for every session request already accepted, one launching and one still arriving, and refuses new ones, so every operating token is revoked first", async () => {
-    const t3 = standIn()
-    const f = project()
-    t3.projects = [{ id: "p-repo", workspaceRoot: f.dir, deletedAt: null }]
-    let release = () => {}
-    t3.launchGate = new Promise((r) => (release = r))
-    const d = desk([f.dir], t3)
-    const body = JSON.stringify({ repo: basename(f.dir), mission: "t-m1" })
-    const headers = { host: "localhost:3780", [APP_HEADER]: "1", "content-type": "application/json" }
-    // A reaches its launch and waits there.
-    const a = d.handle(new Request("http://localhost/api/sessions", { method: "POST", headers, body }))
-    for (let i = 0; i < 100 && !t3.log().includes(`issue ${OPERATE} sess-2`); i++) await Bun.sleep(20)
-    expect(t3.log()).toContain(`issue ${OPERATE} sess-2`)
-    // B is accepted, and its body has not arrived yet.
-    let send = (_: string) => {}
-    const stream = new ReadableStream<Uint8Array>({ start: (c) => void (send = (text) => (c.enqueue(new TextEncoder().encode(text)), c.close())) })
-    const b = d.handle(new Request("http://localhost/api/sessions", { method: "POST", headers, body: stream, duplex: "half" } as RequestInit))
-    await Bun.sleep(50)
-    let closed = false
-    const closing = d.close().then(() => void (closed = true))
-    const late = await post(d, "/api/sessions", { repo: basename(f.dir), mission: "t-m1" })
-    expect(late.status).toBe(503)
-    send(body)
-    for (let i = 0; i < 100 && !t3.log().includes(`issue ${OPERATE} sess-3`); i++) await Bun.sleep(20)
-    expect(t3.log()).toContain(`issue ${OPERATE} sess-3`)
-    expect(closed).toBe(false)
-    release()
-    await closing
-    // Every operating token issued was revoked before stopping finished.
-    const log = t3.log()
-    const issued = log.filter((l) => l.startsWith(`issue ${OPERATE}`)).map((l) => l.split(" ")[2])
-    expect(issued).toEqual(["sess-2", "sess-3"])
-    for (const sess of [...issued, "sess-1"]) expect(log).toContain(`revoke ${sess}`)
-    for (const r of [await a, await b]) answered.push(await r.text())
-  })
-})
-
 describe("the service", () => {
   test("run as a process, it polls T3 Code, logs no token, and revokes its token when stopped", async () => {
     const t3 = standIn()
@@ -443,44 +309,5 @@ describe("the service", () => {
     }
     printed.push(err, await new Response(child.stdout).text())
     expect(t3.log()).toEqual([`issue ${READ} sess-1`, "revoke sess-1"])
-  })
-
-  test("stopped while a planning session is starting, it revokes that session's operating token before it exits", async () => {
-    const t3 = standIn()
-    const f = project()
-    t3.projects = [{ id: "p-repo", workspaceRoot: f.dir, deletedAt: null }]
-    let release = () => {}
-    t3.launchGate = new Promise((r) => (release = r))
-    const dir = mkdtempSync(join(tmpdir(), "desk-process-"))
-    cleanup.push(() => rmSync(dir, { recursive: true, force: true }))
-    const config = join(dir, "desk.toml")
-    writeFileSync(config, `caller = "human"\nrepos = [${JSON.stringify(f.dir)}]\nfetch_seconds = 0\nstate = ${JSON.stringify(join(dir, "state"))}\ndata = ${JSON.stringify(join(dir, "data"))}\nlisten = ["127.0.0.1:0"]\n\n[t3]\ncommand = ${JSON.stringify(t3.command)}\nurl = ${JSON.stringify(t3.url)}\n`)
-    const child = Bun.spawn(["bun", join(import.meta.dir, "../src/main.ts"), "--config", config], { env: { ...process.env, XDG_CACHE_HOME: join(dir, "cache") }, stdout: "pipe", stderr: "pipe" })
-    cleanup.push(() => child.kill("SIGKILL"))
-    const reader = child.stderr.getReader()
-    let err = ""
-    while (!/serving on (\S+)\n/.test(err)) {
-      const { value, done } = await reader.read()
-      if (done) break
-      err += new TextDecoder().decode(value)
-    }
-    const url = /serving on (\S+)\n/.exec(err)![1]!
-    const session = fetch(`${url}/api/sessions`, { method: "POST", headers: { [APP_HEADER]: "1", "content-type": "application/json" }, body: JSON.stringify({ repo: basename(f.dir), mission: "t-m1" }) }).catch(() => null)
-    for (let i = 0; i < 100 && !t3.log().includes(`issue ${OPERATE} sess-2`); i++) await Bun.sleep(50)
-    expect(t3.log()).toContain(`issue ${OPERATE} sess-2`)
-    child.kill("SIGTERM")
-    // The launch answers after the signal; the service must still be there to revoke its token.
-    await Bun.sleep(300)
-    release()
-    await child.exited
-    await session
-    for (;;) {
-      const { value, done } = await reader.read()
-      if (done) break
-      err += new TextDecoder().decode(value)
-    }
-    printed.push(err)
-    expect(t3.log()).toContain("revoke sess-2")
-    expect(t3.log()).toContain("revoke sess-1")
   })
 })

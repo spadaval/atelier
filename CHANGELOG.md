@@ -28,15 +28,48 @@ The Desk's server is renamed from `atelier-desk` to `atelier-server`
 (atelier-uhu3), because it now serves T3 Code's frontend and outlives the web
 app. The executable, the unit (`atelier-server.service`) and the directories
 (`~/.config/atelier-server/`, `~/.local/share/atelier-server/` and, for
-`state`, `~/.cache/atelier-server/`) have the new name. The port, every
-configuration key and every route are unchanged, so clients need no change.
+`state`, `~/.cache/atelier-server/`) have the new name. The port is
+unchanged.
+
+**The server no longer changes a record or starts a T3 Code thread**
+(atelier-ey7h). `POST /api/action` and `POST /api/sessions`, which only the
+web app sent, are gone: to stop a mission or
+answer a question use `atelier` or ask an agent, and start a planning thread
+in T3 Code. Three fields went with them: `can_stop` on a mission's page,
+`can_answer` on an item's page and `link` on a piece of news in the inbox.
+The keys `url` (above the tables) and `[t3]` `session_message` are gone and
+refused by name like `app`. If `[notify]` `command` is a program of your
+own, it is now run with two arguments added, a title and a line of text; the
+third, a link, is gone.
+
+The Desk's web app is gone (atelier-z5cd): the pages at `/` and `/embed`,
+which T3 Code's Atelier frontend replaces, and `GET /api/embed`. The server
+answers under `/api` alone, and any other path is 404. The configuration keys
+`app` and `embed_origins` went with it. **The server does not start on a file
+that still holds one**: it names the key, and you delete the line.
+
+`POST /api/private-notes` and `POST /api/library` are gone (atelier-zhj8),
+with the readers in `@atelier/core` that only they used: T3 Code's own file
+search replaces them. A host must delete `private_notes_file`,
+`library_sources` and `library_origins` from its configuration, or the server
+does not start. The files those keys named are no longer read, so delete them
+too. `atelier open` still opens a link into a granted project.
+
+**`atelier-server` listens on loopback only** (atelier-wyy7). Its reads have
+no sign-in, and only the web app needed them on a network. A configuration
+whose `listen` names any address but `127.0.0.1` or `[::1]` is refused with a
+line that names the address: take it out before you update. A T3 Code
+frontend on another machine reaches the server through T3 Code's own tunnel.
 
 To move a host that runs `atelier-desk.service`:
 
 1. Copy `~/.config/atelier-desk/config.toml` to `~/.config/atelier-server/`,
    and in the copy change `~/.local/share/atelier-desk/` to
-   `~/.local/share/atelier-server/` in `app`, `[t3]` `command` and
-   `[notify]` `command`.
+   `~/.local/share/atelier-server/` in `[t3]` `command` and `[notify]`
+   `command`, and delete `app`, `embed_origins`, `url` above the tables,
+   `session_message` under `[t3]`, `private_notes_file`, `library_sources`
+   and `library_origins`. Take every address but `127.0.0.1` and `[::1]` out
+   of `listen`.
 2. Run `ts/service/install.sh` from a clean checkout. It swaps the two
    units, prints the two commands that go back, and leaves the old unit,
    files and configuration in place.
@@ -47,8 +80,8 @@ is the server's own page.
 
 The installer moved with it, from `desk/service/install.sh` to
 `ts/service/install.sh`. A new configuration now listens on `127.0.0.1:3780`
-alone, where it used to add the host's tailnet address: `--listen <address>`,
-repeatable, adds others, and the installer no longer needs `tailscale`.
+alone, where it used to add the host's tailnet address, and the installer no
+longer needs `tailscale`.
 `--no-build` installs the executables already built. An existing
 configuration is still never edited.
 
@@ -113,8 +146,7 @@ weigh. Their steps moved, mostly word for word, to `procedure/planning`,
 commands name them. A lead is no longer pointed at `procedure/checkpoint`
 directly: `procedure/lead` names it. `standard/engineering` is new, on demand.
 The build embeds all of it from `ts/`, so the skill in `skills/agent-factory/`
-is only a copy for a host that has not installed this build. The Desk's default
-`session_message` names the planner's guides in place of the skill. A project
+is only a copy for a host that has not installed this build. A project
 document already at one of those addresses is now printed after the bundled
 one; `ts/README.md`, "Moving a project's steps out of a role", says how to check
 and how to move steps.

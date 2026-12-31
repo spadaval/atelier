@@ -20,7 +20,7 @@ afterEach(() => {
 function desk(program_repos: { path: string; branch?: string }[], repos: string[] = []) {
   return new Desk(parseConfig({
     caller: "human", repos, program_repos, fetch_seconds: 0,
-    listen: ["127.0.0.1:3780", "192.0.2.1:3780"], read_origins: ["t3code://app"],
+    read_origins: ["t3code://app"],
   }, "/example/desk.toml"), {
     forge: { listPullRequests: async () => [], checks: async () => [] }, builtFrom: "test",
   })

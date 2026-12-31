@@ -2,14 +2,14 @@
 // `atelier-server --config <file>`: serves the Desk's API on the shared
 // TypeScript model until interrupted (docs/architecture/server.md). It was
 // `atelier-desk` until 0.13.0, and reads a configuration written for that
-// unchanged. For each address it prints
+// once it holds no removed key and no network address. For each address it prints
 // `atelier-server: built from <commit>, serving on http://<address>`.
 // `atelier-server backup --config <file>` writes one backup of its database.
 import { VERSION } from "@atelier/core"
 import { backupNow, keepBackingUp } from "./backup.ts"
 import { loadCardsToken } from "./cards-token.ts"
 import { loadConfig } from "./config.ts"
-import { type Forge, GitHubForge, forgeWrites } from "./forge.ts"
+import { GitHubForge } from "./forge.ts"
 import { Desk, keepFetching, serveDesk } from "./server.ts"
 import { Store } from "./store.ts"
 import { keepPolling } from "./threads.ts"
@@ -47,10 +47,7 @@ try {
   console.error(`atelier-server: ${message(e)}`)
   process.exit(1)
 }
-const gh = new GitHubForge(config.gh)
-// The reads and the writes go through the same `gh`; the writes push with Git to the forge remote each repository names.
-const forge: Forge = { listPullRequests: (...a) => gh.listPullRequests(...a), checks: (...a) => gh.checks(...a), writes: forgeWrites(gh) }
-const desk = new Desk(config, { forge, builtFrom: builtFrom() })
+const desk = new Desk(config, { forge: new GitHubForge(config.gh), builtFrom: builtFrom() })
 const servers = config.listen.map((at) => {
   try {
     return serveDesk(desk, at)
@@ -86,7 +83,7 @@ const stop = async () => {
   stopPolling()
   stopBackingUp()
   for (const s of servers) s.stop(true)
-  // Stopping revokes every T3 Code session the Desk holds, a planning session's operating one included.
+  // Stopping revokes the T3 Code session the server reads with.
   await desk.close().catch(() => undefined)
   store?.close()
   process.exit(0)

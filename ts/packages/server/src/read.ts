@@ -618,7 +618,6 @@ export async function missionPage(r: Repo, id: string): Promise<Api.MissionPage 
     round: round(dir),
     stop_on: state === "stop_pending" ? stopOn(m.located) : null,
     // Set by the server, which knows whether it can publish a stop (server.ts, `canPublish`).
-    can_stop: false,
     stop_commands: state === "open" ? stopCommands(id) : [],
     documents: await documents(r, readAtCommit, id),
     items: await itemRows(r, view.items),
@@ -680,7 +679,6 @@ export async function itemPage(r: Repo, id: string): Promise<Api.ItemPage | unde
     fetched: NO_FETCH,
     pull_request: null,
     // Set by the server, which knows whether it can publish an answer.
-    can_answer: false,
   }
 }
 

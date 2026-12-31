@@ -31,9 +31,4 @@ threads: Array<Agent>, t3: T3State, fetched: FetchMark,
  * The pull request of its branch, where the forge's last list has
  * one; `null` for an item with no branch or none found.
  */
-pull_request: PrMark | null,
-/**
- * Whether the Desk can record the human's answer from the page: the item
- * waits on them and the Desk can publish to the forge (atelier-r56m).
- */
-can_answer: boolean, };
+pull_request: PrMark | null, };

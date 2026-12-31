@@ -5,11 +5,12 @@
   merge, hooks and the scorecard.
 - [Design record](design.md): how the tool is built, what was tried and
   removed, and the decisions that govern it. It replaced the ADRs.
-- The Desk, the human's tool: its [product intent](product/desk.md) and
-  [its API](architecture/desk.md).
-- [atelier-server](architecture/server.md): the server behind the Desk and T3
-  Code's frontend, its configuration, running it as a service, and moving a
-  host from `atelier-desk`.
+- [atelier-server](architecture/server.md): the server behind T3 Code's
+  Atelier frontend, its configuration, running it as a service, and moving a
+  host from `atelier-desk`. [Its routes and responses](architecture/desk.md)
+  have a page of their own.
+- The Desk, the web app that server served until 0.13.0: its [product
+  intent](product/desk.md).
 - Agent Factory: how agents decide, by role. `atelier guide` serves it from
   `ts/packages/workflow/guidance/`. Its beliefs and authoring rules live in
   [the Agent Factory constitution](product/agent-factory.md).

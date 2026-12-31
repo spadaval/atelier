@@ -61,13 +61,12 @@ What was rehearsed, and what was not, is at the end of this page.
 
 4. The Desk's server: move it as [the next
    section](#from-atelier-desk-to-atelier-server) says. The Bun service reads
-   the Rust service's configuration as the Rust service did. It writes the
-   human's actions in its own clones, `<state>/work-next/<repo>/`, apart from
-   the Rust service's `work/`, which it never touches. Delete `work/` only
+   the Rust service's configuration as the Rust service did, less [the keys
+   that were removed](architecture/server.md#removed-keys). It never touches
+   the clones the Rust service keeps in `<state>/work/`. Delete them only
    after you are sure you will not roll back the Desk.
 
-5. The Desk app and the T3 Code fork use the Bun Desk service. Pi's extension
-   needs the Bun `atelier` for `status --json`. Update the service and CLI
+5. The T3 Code fork uses the Bun Desk service. Pi's extension needs the Bun `atelier` for `status --json`. Update the service and CLI
    before updating their clients.
 
 6. A trusted project extension (`.atelier/workflow.toml` naming
@@ -80,24 +79,37 @@ What was rehearsed, and what was not, is at the end of this page.
 
 This is for any host that runs `atelier-desk.service`, the Rust one or an
 earlier Bun one. The server's executable, unit and directories are renamed in
-0.13.0; its port, configuration keys and routes are not, so no client
-changes. The service is down for a few seconds.
+0.13.0, and its port is not. The web app it served is gone, with `/embed`,
+`GET /api/embed`, `POST /api/action`, `POST /api/sessions`,
+`POST /api/private-notes`, `POST /api/library` and the configuration keys
+`app`, `embed_origins`, `url`, `[t3]` `session_message`,
+`private_notes_file`, `library_sources` and `library_origins`: the server
+does not start on a file that still holds one of them. The service is down
+for a few seconds.
 
-1. Copy the configuration, and point the paths into the old installed
-   directory at the new one:
+1. Copy the configuration, point the paths into the old installed directory
+   at the new one, and delete the removed keys:
 
    ```sh
    mkdir -p ~/.config/atelier-server
    cp ~/.config/atelier-desk/config.toml ~/.config/atelier-server/config.toml
    sed -i 's|/\.local/share/atelier-desk/|/.local/share/atelier-server/|g' ~/.config/atelier-server/config.toml
+   sed -i -E -e '1,/^\[/{/^(app|embed_origins|url|private_notes_file|library_sources|library_origins) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
    ```
 
-   That changes `app`, `[t3]` `command` and `[notify]` `command`. Keep every
+   Then take every address but `127.0.0.1` and `[::1]` out of `listen` in the
+   copy, by hand. The old installer put the host's network address there, and
+   the server does not start on a file that names one: its reads have no
+   sign-in, so it listens on loopback only. A T3 Code frontend on another
+   machine reaches it through T3 Code's own tunnel.
+
+   The commands change `[t3]` `command` and `[notify]` `command`, and delete a
+   removed key written on one line, as the installer wrote them. Keep every
    other key, `state` included, for as long as you may go back: both servers
    then share what they have told you of.
 
 2. From a clean checkout of `master`, run `ts/service/install.sh` with no
-   argument. It builds the server and the web app, installs them under
+   argument. It builds the server, installs it under
    `~/.local/share/atelier-server/`, disables `atelier-desk.service`, starts
    `atelier-server.service` in its place, and checks that it answers. It
    leaves the old unit, directories and configuration as they were.
@@ -278,8 +290,11 @@ have no `decisions`.
    That is the last commit whose script builds the Rust `atelier-desk`, and
    its app still reads the Rust service's answers; later commits' scripts
    build the Bun service, and from `694df136d` the app and the T3 extension
-   need the Bun service's facts. The Bun service's `work-next/` clones can
-   then be deleted.
+   need the Bun service's facts. An early Bun service's `work-next/` clones
+   can then be deleted.
+   The Rust service does not read a `news.json` that `atelier-server` has
+   written, whose events have no `link`: the inbox's news starts empty, and
+   nothing is told twice.
 5. To undo the change to this repository itself, revert atelier-zsqd's merge,
    which restores the workspace.
 
@@ -326,8 +341,8 @@ under a PATH holding that prefix, a stand-in `gh`, `/usr/bin` and `/bin`
   extension: validation refused while untrusted, a merge refused for the
   extension's finding once trusted, and a merge that passes;
 - Pi's extension library reading the installed tool's `status --json`;
-- the Desk service on loopback serving the project and taking the human's
-  answer through `POST /api/action`, pushed to the forge;
+- the server on loopback serving the project, with the question that waits
+  on the human among its items;
 - a full clone of this repository's history read by `check`, `list`, `list
   --done` and `status`, with no ref, file or HEAD changed;
 - with `--rust`, rollback: Rust 0.12.0 passing `check` on everything the

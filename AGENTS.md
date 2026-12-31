@@ -121,9 +121,10 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 - What it is for and what it does: `docs/product.md`. How it is built, what
   was tried and removed, and the decisions that govern it: `docs/design.md`,
   the one design record.
-- The Desk, the human's web tool: `docs/product/desk.md` and
-  `docs/architecture/desk.md`. The server behind it and T3 Code's frontend,
-  `atelier-server`: `docs/architecture/server.md`.
+- The server behind T3 Code's Atelier frontend, `atelier-server`:
+  `docs/architecture/server.md`. Its routes and responses:
+  `docs/architecture/desk.md`. The Desk, the web app it served until 0.13.0,
+  is gone: `docs/product/desk.md`.
 - T3 Code integration lives in the spadaval/t3code fork under apps/web/src/atelier/.
 - Agent Factory's constitution and authoring rules:
   `docs/product/agent-factory.md`; its evals: `evals/agent-factory`.
@@ -141,11 +142,10 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   0.10.0 (atelier-7w9s) keeps the skill copy that matches it. The Rust source
   left this tree with atelier-zsqd and stays in Git history (`docs/design.md`,
   "Workspace and crates").
-- The Desk's app: `desk/` (`pnpm test`, `pnpm e2e`; see `desk/README.md`).
-  Its server is `ts/packages/server`, whose `src/api/` holds the response
-  types the app reads; its unit, installer and helpers are in `ts/service/`.
-  Its executable and unit are `atelier-server`, `atelier-desk` before 0.13.0.
-  Nothing in `ts/` may import from `desk/`.
+- The server: `ts/packages/server`, whose `src/api/` holds the response types
+  T3 Code's frontend reads; its unit, installer and helpers are in
+  `ts/service/`. Its executable and unit are `atelier-server`, `atelier-desk`
+  before 0.13.0.
 - The tool itself (mission atelier-lbf7): `ts/`, with `bun install
   --frozen-lockfile`, `bun run typecheck`, `bun test` and `bun run build`
   there. The build writes `ts/dist/atelier` and
@@ -157,9 +157,8 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
   pull request (`.github/workflows/ci.yml`), and that run gates the merge.
   CI's jobs are `ts` (the tool's typecheck, tests, build, `atelier check`
   on the records, and Pi's extension), `controls` (the delivery and CLI
-  guard controls), `server-controls` (the server's guard controls), `desk`
-  (the Desk's app) and `evals`. Each
-  runs only for the paths `scripts/ci-jobs.sh` names for it, so a change
+  guard controls), `server-controls` (the server's guard controls) and
+  `evals`. Each runs only for the paths `scripts/ci-jobs.sh` names for it, so a change
   to tracker records, or to top-level docs other than this file, runs none of
   them. The
   `changes` job, which runs on every change, also refuses a tailnet address

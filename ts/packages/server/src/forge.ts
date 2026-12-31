@@ -1,23 +1,15 @@
 // The forge, behind the one typed interface in `@atelier/core` that delivery
 // shares, so the service and its tests never depend on a live forge. The
 // service reads only pull requests and their checks, so its `Forge` is that
-// part of core's; `GitHubForge` is core's, run with the configured `gh`, and
-// a test passes its own `Forge`. Writing to the forge, pushing a record change
-// under a lease and closing a stopped plan's pull request, is `ForgeWrites`,
-// which delivery implements on its forge adapter (`forgeWrites`, atelier-femt).
+// part of core's, and it cannot write to the forge; `GitHubForge` is core's,
+// run with the configured `gh`, and a test passes its own `Forge`.
 import type { Forge as SharedForge } from "@atelier/core"
 
 export { type PullCheck as Check, type Listed, GitHubForge, rollupChecks } from "@atelier/core"
 import type { PullCheck as Check } from "@atelier/core"
 
-export { type ForgeWrites, forgeWrites, PushRefused, CloseFailed } from "@atelier/delivery"
-import type { ForgeWrites } from "@atelier/delivery"
-
-/** What the service asks of the forge: core's reads, and the writes once they exist. */
-export type Forge = Pick<SharedForge, "listPullRequests" | "checks"> & {
-  /** How the Desk publishes an action; absent where it cannot, and then it refuses every action. */
-  readonly writes?: ForgeWrites | undefined
-}
+/** What the service asks of the forge: core's reads. */
+export type Forge = Pick<SharedForge, "listPullRequests" | "checks">
 
 /** Runs `argv` in `dir` with no terminal prompt, failing after `ms` milliseconds or on a non-zero exit. */
 export async function bounded(argv: readonly string[], dir: string, ms: number, env: Record<string, string> = {}): Promise<string> {

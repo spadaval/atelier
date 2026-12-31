@@ -3,8 +3,8 @@
 // each round of fetches the Desk compares each repository's missions with
 // what it saw last, keeps what changed as news, and runs the configured
 // `[notify] command` for each piece. What it has seen is kept in
-// `<state>/news.json`, in the Rust service's format, so a restart tells
-// nothing twice and the first look at a repository tells nothing at all.
+// `<state>/news.json`, so a restart tells nothing twice and the first look at
+// a repository tells nothing at all.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import type * as Api from "./api.ts"
@@ -36,6 +36,11 @@ interface State {
 const sorted = (ids: Iterable<string>) => [...new Set(ids)].sort()
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
+/** An event of news.json, without the `link` to the web app's page that an earlier build gave each. */
+function kept({ link: _, ...event }: Api.NewsEvent & { link?: string }): Api.NewsEvent {
+  return event
+}
+
 /** `state` as news.json holds it, or an empty state where it does not read. */
 function loaded(path: string | null): State {
   if (!path) return { seen: new Map(), events: [] }
@@ -44,20 +49,10 @@ function loaded(path: string | null): State {
     const seen = new Map<string, Known>()
     // JSON.parse makes every key, `__proto__` too, an own property, which Object.entries lists.
     for (const [repo, k] of Object.entries(raw.seen ?? {})) seen.set(repo, { proposed: sorted(k.proposed ?? []), agreed: sorted(k.agreed ?? []) })
-    return { seen, events: Array.isArray(raw.events) ? (raw.events as Api.NewsEvent[]) : [] }
+    return { seen, events: Array.isArray(raw.events) ? raw.events.map(kept) : [] }
   } catch {
     return { seen: new Map(), events: [] }
   }
-}
-
-/** A path segment with every byte but the unreserved ones percent-encoded, as the Rust service writes a link. */
-function segment(s: string): string {
-  let out = ""
-  for (const b of new TextEncoder().encode(s)) {
-    const c = String.fromCharCode(b)
-    out += /[A-Za-z0-9\-_.~]/.test(c) ? c : `%${b.toString(16).toUpperCase().padStart(2, "0")}`
-  }
-  return out
 }
 
 /** The title and the line of text the human is sent for `event`. */
@@ -65,9 +60,9 @@ export function words(event: Api.NewsEvent): [string, string] {
   if (event.kind === "proposed")
     return [
       `Plan proposed: ${event.title}`,
-      `Mission ${event.mission} in ${event.repo} is proposed and under plan review. It merges once two reviewers have given a verdict and its planner has answered their findings; stop it from its page if it should not.`,
+      `Mission ${event.mission} in ${event.repo} is proposed and under plan review. It merges once two reviewers have given a verdict and its planner has answered their findings.`,
     ]
-  return [`Plan merged: ${event.title}`, `Mission ${event.mission} in ${event.repo} has merged: its plan is agreed and its items can start. You can still stop it from its page.`]
+  return [`Plan merged: ${event.title}`, `Mission ${event.mission} in ${event.repo} has merged: its plan is agreed and its items can start.`]
 }
 
 export class News {
@@ -76,17 +71,9 @@ export class News {
   constructor(
     /** Where what it has seen is kept; null keeps it in memory only. */
     private readonly path: string | null,
-    /** The Desk's address, for links; without one a link is a path. */
-    private readonly url: string | null,
     private readonly command: readonly string[] | null,
   ) {
     this.state = loaded(path)
-  }
-
-  /** The address of mission `id`'s page in `repo`. */
-  link(repo: string, id: string): string {
-    const path = `/r/${segment(repo)}/mission/${segment(id)}`
-    return this.url === null ? path : `${this.url.replace(/\/+$/, "")}${path}`
   }
 
   /**
@@ -117,7 +104,7 @@ export class News {
       // not before merged, whether or not a look saw it proposed.
       else if (m.agreed && !was.agreed.includes(m.id)) kind = "merged"
       else continue
-      events.push({ repo, mission: m.id, title: m.title, kind, at, link: this.link(repo, m.id) })
+      events.push({ repo, mission: m.id, title: m.title, kind, at })
     }
     return events
   }
@@ -140,13 +127,13 @@ export class News {
     }
   }
 
-  /** Runs the `[notify] command` with the event's title, a line of text and its link. A failure is logged; the news stays in the inbox. */
+  /** Runs the `[notify] command` with the event's title and a line of text. A failure is logged; the news stays in the inbox. */
   private async send(event: Api.NewsEvent) {
     if (!this.command?.length) return
     const [title, text] = words(event)
     const [program] = this.command
     try {
-      const child = Bun.spawn([...this.command, title, text, event.link], { stdin: "ignore", stdout: "ignore", stderr: "pipe" })
+      const child = Bun.spawn([...this.command, title, text], { stdin: "ignore", stdout: "ignore", stderr: "pipe" })
       const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited])
       if (code !== 0) console.error(`atelier-server: the notify command failed for ${event.repo} ${event.mission}: ${stderr.trim()}`)
     } catch (e) {

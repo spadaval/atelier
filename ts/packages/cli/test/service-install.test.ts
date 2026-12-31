@@ -2,9 +2,8 @@
 // atelier-uhu3) and the unit it installs. It runs from a scratch checkout
 // with HOME set to a temporary directory and --no-build over stand-in builds.
 // Stubs come first on PATH: `systemctl` keeps a small state, `curl` answers
-// the check that the service runs the installed commit, and `bun`, `pnpm` and
-// `tailscale` fail, since nothing here may build or ask for a network. Each
-// records its call. Nothing opens a connection or reads the real home
+// the check that the service runs the installed commit, and `bun` and `pnpm`
+// fail, since nothing here may build or install a package. Each records its call. Nothing opens a connection or reads the real home
 // directory.
 import { afterEach, expect, test } from "bun:test"
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
@@ -47,11 +46,10 @@ afterEach(() => {
 })
 
 /**
- * A checkout holding the installer and stand-in builds, an empty home, and
- * the stubs. `app` leaves the web app's built files out; `answers` is the
- * commit the service reports.
+ * A checkout holding the installer and a stand-in build, an empty home, and
+ * the stubs. `answers` is the commit the service reports.
  */
-function host({ app = true, answers = BUILT } = {}) {
+function host({ answers = BUILT } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "atelier-service-")))
   scratch.push(dir)
   const [checkout, home, bin, calls, enabled] = ["checkout", "home", "bin", "calls", "enabled"].map((name) => join(dir, name)) as [string, string, string, string, string]
@@ -59,7 +57,6 @@ function host({ app = true, answers = BUILT } = {}) {
   mkdirSync(enabled)
   cpSync(SERVICE, join(checkout, "ts/service"), { recursive: true })
   write(join(checkout, "ts/dist/atelier-server"), `a stand-in server built from ${BUILT}\n`, 0o755)
-  if (app) write(join(checkout, "desk/dist/index.html"), "a stand-in app\n")
   const stub = (name: string, body: string) => write(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${calls}'\n${body}\n`, 0o755)
   // An enabled unit is a file in `enabled`; one with no unit file in the home is not found.
   stub(
@@ -76,7 +73,7 @@ esac`,
   )
   stub("curl", `echo '${JSON.stringify({ built_from: answers })}'`)
   stub("sleep", "")
-  for (const name of ["bun", "pnpm", "tailscale"]) stub(name, "exit 1")
+  for (const name of ["bun", "pnpm"]) stub(name, "exit 1")
   const share = join(home, ".local/share/atelier-server")
   return {
     dir,
@@ -108,23 +105,21 @@ esac`,
 }
 
 const toml = (path: string) => Bun.TOML.parse(readFileSync(path, "utf8")) as Record<string, unknown>
-/** What an installation of the stand-in builds leaves under ~/.local/share/atelier-server. */
-const installed = (app: boolean) => [...(app ? ["app/index.html"] : []), "atelier-server", "notify-mail", "t3"]
 
-test("a fresh home gets the server, the web app, the unit and a configuration on loopback alone", () => {
+test("a fresh home gets the server, the unit and a configuration on loopback alone", () => {
   const h = host()
   const r = h.install("--no-build", "--caller", "ada", "--repo", h.dir)
   expect(r).toMatchObject({ code: 0, err: "" })
   expect(r.out).toContain(`atelier-server is running ${BUILT} on 127.0.0.1:3780`)
-  expect(Object.keys(files(h.share))).toEqual(installed(true))
+  expect(Object.keys(files(h.share))).toEqual(["atelier-server", "notify-mail", "t3"])
   expect(readFileSync(join(h.share, "atelier-server"), "utf8")).toContain(BUILT)
   for (const name of ["atelier-server", "t3", "notify-mail"]) expect(statSync(join(h.share, name)).mode & 0o111).toBe(0o111)
-  expect(toml(h.config)).toMatchObject({ caller: "ada", listen: ["127.0.0.1:3780"], hosts: ["localhost", "127.0.0.1"], state: "~/.cache/atelier-server", app: "~/.local/share/atelier-server/app" })
-  expect(toml(h.config)).not.toHaveProperty("url")
+  expect(toml(h.config)).toMatchObject({ caller: "ada", listen: ["127.0.0.1:3780"], hosts: ["localhost", "127.0.0.1"], state: "~/.cache/atelier-server" })
+  for (const key of ["app", "embed_origins", "url"]) expect(toml(h.config)).not.toHaveProperty(key)
   expect(loadConfig(h.config).listen).toEqual([{ hostname: "127.0.0.1", port: 3780 }])
   expect(readFileSync(h.unit, "utf8")).toBe(readFileSync(join(SERVICE, NEW), "utf8"))
   expect(existsSync(join(h.home, ".cache/atelier-server/tmp"))).toBe(true)
-  // The old unit is asked after and, not being there, left alone. No build and no tailscale.
+  // The old unit is asked after and, not being there, left alone. No build.
   expect(r.out).not.toContain(OLD)
   expect(h.enabled()).toEqual([NEW])
   expect(h.calls()).toEqual([
@@ -136,16 +131,6 @@ test("a fresh home gets the server, the web app, the unit and a configuration on
   ])
 }, 30_000)
 
-test("without the web app's built files it installs the server alone", () => {
-  const h = host({ app: false })
-  const r = h.install("--no-build", "--caller", "ada", "--root", h.dir)
-  expect(r).toMatchObject({ code: 0, err: "" })
-  expect(r.out).toContain("installing the server alone")
-  expect(Object.keys(files(h.share))).toEqual(installed(false))
-  expect(toml(h.config)).not.toHaveProperty("app")
-  expect(loadConfig(h.config)).toMatchObject({ app: null, repos: [], roots: [h.dir] })
-}, 30_000)
-
 test("a home with atelier-desk enabled gets that unit disabled, the way back printed, and nothing else of it changed", () => {
   const h = host()
   h.desk()
@@ -155,9 +140,10 @@ test("a home with atelier-desk enabled gets that unit disabled, the way back pri
   expect(refused.code).toBe(2)
   expect(refused.err).toContain(`copy it there first (docs/upgrade.md)`)
   expect(files(h.home)).toEqual(before)
-  // The documented move: a copy of the old configuration, which the installer then keeps.
-  const copied = before[".config/atelier-desk/config.toml"]!
+  // The documented move: a copy of the old configuration without the removed keys, which the installer then keeps.
+  const copied = before[".config/atelier-desk/config.toml"]!.replace(/^app = .*\n/m, "")
   write(h.config, copied)
+  expect(loadConfig(h.config).caller).toBe("ada")
   const r = h.install("--no-build")
   expect(r).toMatchObject({ code: 0, err: "" })
   expect(r.out).toContain(ROLLBACK)
@@ -192,26 +178,6 @@ test("a new configuration holds the repositories and roots the caller names, and
   expect(toml(h.config)).toMatchObject({ caller: 'ada "a\\b"', repos: [join(h.dir, "one"), join(h.dir, "two"), join(h.dir, quoted)], roots: [join(h.dir, "all")] })
 }, 30_000)
 
-test("--listen adds addresses, each a host the server answers to, and refuses what is not one", () => {
-  const h = host()
-  const r = h.install("--caller", "ada", "--listen", "192.0.2.10", "--listen", "192.0.2.10:3780", "--listen", "[2001:db8::1]:4000", "--listen", "127.0.0.1", "--repo", h.dir, "--no-build")
-  expect(r).toMatchObject({ code: 0, err: "" })
-  expect(loadConfig(h.config)).toMatchObject({
-    listen: [
-      { hostname: "127.0.0.1", port: 3780 },
-      { hostname: "192.0.2.10", port: 3780 },
-      { hostname: "2001:db8::1", port: 4000 },
-    ],
-    hosts: ["localhost", "127.0.0.1", "192.0.2.10", "[2001:db8::1]"],
-  })
-  const other = host()
-  for (const bad of ["0.0.0.0", "[::]:3780", "192.0.2.300", "192.0.2.10:99999", "box.example:3780", "2001:db8::1:x"]) {
-    const refused = other.install("--no-build", "--caller", "ada", "--repo", other.dir, "--listen", bad)
-    expect({ bad, code: refused.code, err: refused.err }).toEqual({ bad, code: 2, err: expect.stringContaining(`--listen ${bad} is not one address`) })
-  }
-  expect(readdirSync(other.home)).toEqual([])
-}, 30_000)
-
 test("a new configuration without a caller, or without a repository or root, stops before anything is changed", () => {
   const h = host()
   const missing: string[][] = [[], ["--caller", "ada"], ["--repo", h.dir], ["--root", h.dir]]
@@ -224,7 +190,7 @@ test("a new configuration without a caller, or without a repository or root, sto
   const refused: [string[], string][] = [
     [["--caller", "ada", "--repo", "absent"], "--repo absent is not a directory"],
     [["--caller", "ada", "--repo"], "usage: "],
-    [["--caller", "ada", "--branch", "x"], "[--no-build] [--caller <name>] [--repo <dir>]... [--root <dir>]... [--listen <address>]..."],
+    ...["--branch", "--listen"].map((flag): [string[], string] => [["--caller", "ada", "--repo", h.dir, flag, "127.0.0.1"], "[--no-build] [--caller <name>] [--repo <dir>]... [--root <dir>]...\n"]),
   ]
   for (const [args, says] of refused) {
     const r = h.install("--no-build", ...args)
@@ -240,12 +206,10 @@ test("an existing configuration is kept, with no argument or with ones that woul
   const kept = 'caller = "ada"\nrepos = ["~/projects/atelier"]\n'
   write(h.config, kept)
   expect(h.install("--no-build")).toMatchObject({ code: 0, err: "" })
-  for (const args of [["--repo", h.dir], ["--listen", "192.0.2.10"]]) {
-    const r = h.install("--no-build", ...args)
-    expect(r.code).toBe(0)
-    expect(r.err).toContain("--repo, --root and --listen change nothing in it")
-    expect(readFileSync(h.config, "utf8")).toBe(kept)
-  }
+  const r = h.install("--no-build", "--repo", h.dir)
+  expect(r.code).toBe(0)
+  expect(r.err).toContain("--repo and --root change nothing in it")
+  expect(readFileSync(h.config, "utf8")).toBe(kept)
 }, 30_000)
 
 test("only --no-build passes a checkout with uncommitted changes, and it needs a build to install", () => {

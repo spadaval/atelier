@@ -1,16 +1,11 @@
 // Shared authorization and bounded local Git reads. No checkout content is executed.
 import { lstat, open, realpath } from "node:fs/promises"
 import { isAbsolute, relative, resolve, sep } from "node:path"
-import { feed } from "./feed.ts"
 
 export const MAX_LINK_BYTES = 1024 * 1024
-export const MAX_PATH_BYTES = 4096
-export const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
-export const BAD_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+const BAD_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/
 const MESSAGES = {
-  stale_revision: "The authorized branch no longer names the expected commit.",
-  sources_changed: "Project source bindings changed during the read. Discard the answer and read again.",
-  invalid_query: "Invalid or oversized Library request.",
   invalid_address: "Invalid project address.",
   denied: "Project document access is not granted.",
   invalid_sources: "Cannot read project source bindings.",
@@ -30,19 +25,17 @@ export interface ProjectLinkFailure {
 }
 export const failure = (kind: FailureKind): ProjectLinkFailure => ({ ok: false, kind, message: MESSAGES[kind] })
 
-export function object(value: unknown): value is Record<string, unknown> {
+function object(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value)
 }
 
 /** Consume no more than cap bytes, terminating the process on overflow or timeout. */
-export async function git(root: string, args: readonly string[], cap = MAX_LINK_BYTES, input?: string): Promise<Uint8Array> {
+async function git(root: string, args: readonly string[], cap = MAX_LINK_BYTES): Promise<Uint8Array> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")))
   const proc = Bun.spawn(["git", "--no-pager", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never", "-C", root, ...args], {
     env: { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null", GIT_OPTIONAL_LOCKS: "0", GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1", GIT_LITERAL_PATHSPECS: "1", LC_ALL: "C" },
-    stdin: input === undefined ? "ignore" : "pipe", stdout: "pipe", stderr: "ignore",
+    stdin: "ignore", stdout: "pipe", stderr: "ignore",
   })
-  // Its failure is held as a value: nothing awaits it while the output is read, and an unhandled rejection ends the process.
-  const fed = feed(proc, input).then(() => null, (error: unknown) => ({ error }))
   const timer = setTimeout(() => proc.kill(), 10_000)
   try {
     const chunks: Uint8Array[] = []
@@ -53,8 +46,6 @@ export async function git(root: string, args: readonly string[], cap = MAX_LINK_
       chunks.push(chunk)
     }
     if (await proc.exited !== 0) throw Error("Git read failed")
-    const unfed = await fed
-    if (unfed) throw unfed.error
     const out = new Uint8Array(size)
     let offset = 0
     for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length }
@@ -63,12 +54,11 @@ export async function git(root: string, args: readonly string[], cap = MAX_LINK_
     clearTimeout(timer)
     if (proc.exitCode === null) proc.kill()
     await proc.exited
-    await fed
   }
 }
-export const gitText = async (root: string, args: readonly string[], cap?: number) => decoder.decode(await git(root, args, cap))
+const gitText = async (root: string, args: readonly string[], cap?: number) => decoder.decode(await git(root, args, cap))
 
-export interface Bindings { readonly raw: string; readonly mapping: string; readonly sources: unknown[] }
+export interface Bindings { readonly mapping: string; readonly sources: unknown[] }
 export interface ProjectSource { readonly project: string; readonly root: string; readonly branch: string; readonly commit: string }
 
 export async function readBindings(sourcesFile?: string): Promise<Bindings | ProjectLinkFailure> {
@@ -85,7 +75,7 @@ export async function readBindings(sourcesFile?: string): Promise<Bindings | Pro
     } finally { await file.close() }
     const bindings: unknown = JSON.parse(raw)
     if (!object(bindings) || bindings.version !== 1 || !Array.isArray(bindings.sources) || Object.keys(bindings).some((k) => k !== "version" && k !== "sources")) return failure("invalid_sources")
-    return { raw, mapping: await realpath(sourcesFile), sources: bindings.sources }
+    return { mapping: await realpath(sourcesFile), sources: bindings.sources }
   } catch { return failure("invalid_sources") }
 }
 
@@ -114,14 +104,14 @@ export async function selectSource(project: string, bindings: Bindings): Promise
   } catch { return failure("source_unavailable") }
 }
 
-export async function readDocument(source: ProjectSource, path: string, maxBytes = MAX_LINK_BYTES): Promise<string | ProjectLinkFailure> {
+export async function readDocument(source: ProjectSource, path: string): Promise<string | ProjectLinkFailure> {
   try {
     const listing = await gitText(source.root, ["ls-tree", "-lz", "--full-tree", source.commit, "--", path])
     const row = listing.split("\0").find((r) => r.slice(r.indexOf("\t") + 1) === path)
     if (!row) return failure("not_found")
     const [mode, kind, oid, size] = row.slice(0, row.indexOf("\t")).split(/ +/)
     const bytes = Number(size)
-    if ((mode !== "100644" && mode !== "100755") || kind !== "blob" || !oid || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > maxBytes) return failure("invalid_document")
+    if ((mode !== "100644" && mode !== "100755") || kind !== "blob" || !oid || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_LINK_BYTES) return failure("invalid_document")
     const content = await git(source.root, ["cat-file", "blob", oid], bytes)
     if (content.byteLength !== bytes) return failure("invalid_document")
     const text = decoder.decode(content)

@@ -437,7 +437,6 @@ const requests: readonly (readonly [path: string, direct: boolean, body: () => o
           title: "Mission t-plan",
           kind: "merged",
           at: SEEN,
-          link: `/r/${repo}/mission/t-plan`, // atelier-ey7h removes this line.
         },
         {
           repo,
@@ -445,7 +444,6 @@ const requests: readonly (readonly [path: string, direct: boolean, body: () => o
           title: "Mission t-next",
           kind: "proposed",
           at: SEEN,
-          link: `/r/${repo}/mission/t-next`, // atelier-ey7h removes this line.
         },
       ],
     }),
@@ -551,7 +549,6 @@ const requests: readonly (readonly [path: string, direct: boolean, body: () => o
         pull_request: { number: 3, url: "https://forge.example/pots/kiln/pull/3", state: "MERGED" },
         round: { round: 1, reviews: [{ name: "1-aaaa", reviewer: "thread:plan-reviewer", model: null, verdict: "changes" }] },
         stop_on: null,
-        can_stop: true, // atelier-ey7h removes this line.
         stop_commands: [
           "atelier start --backlog stop-t-plan",
           'atelier drop t-plan --reason "<why>"',
@@ -740,7 +737,6 @@ const requests: readonly (readonly [path: string, direct: boolean, body: () => o
       t3: T3,
       fetched: fetched(),
       pull_request: { number: 7, url: "https://forge.example/pots/kiln/pull/7", state: "OPEN" },
-      can_answer: false, // atelier-ey7h removes this line.
     }),
   ],
   ["/api/records/t-fire", true, () => ({ repo, kind: "item", id: "t-fire", title: "Fire the naïve kiln", status: "in_review" })],

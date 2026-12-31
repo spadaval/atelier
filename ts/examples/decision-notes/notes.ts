@@ -2,7 +2,6 @@
 import { readFileSync } from "node:fs"
 import { parseArgs } from "node:util"
 import { fromMarkdown } from "mdast-util-from-markdown"
-import { markdownCitations } from "../../packages/core/src/library.ts"
 import { parseProjectAddress } from "../../packages/core/src/project-links.ts"
 
 export interface Headings { evidence?: string; next?: string }
@@ -10,11 +9,34 @@ export interface Problem { line: number; message: string }
 const defaults = { evidence: "Evidence", next: "Next check" }
 type Node = ReturnType<typeof fromMarkdown>["children"][number]
 
-// Preserve line numbers while keeping YAML out of section/content detection,
-// just as Library does when finding citations.
+// Preserve line numbers while keeping YAML out of section, content and
+// citation detection. The opening newline is left for the closing marker of
+// an empty header.
 function body(text: string) {
   return text.replace(/^\uFEFF?---[ \t]*(?=\r?\n)[\s\S]*?\n(?:---|\.\.\.)[ \t]*\r?(?:\n|$)/,
     (front) => front.replace(/[^\n]/g, " "))
+}
+
+interface Citation { href: string; line: number }
+/** CommonMark link nodes supply use-site positions. Images, definitions,
+ * HTML and code are not citations. */
+function markdownCitations(tree: ReturnType<typeof fromMarkdown>): Citation[] {
+  const definitions = new Map<string, string>()
+  const links: Citation[] = []
+  const walk = (visit: (node: Node | typeof tree) => void) => {
+    const pending: (Node | typeof tree)[] = [tree]
+    while (pending.length) {
+      const node = pending.pop()!
+      visit(node)
+      if ("children" in node) for (let i = node.children.length - 1; i >= 0; i--) pending.push(node.children[i]! as Node)
+    }
+  }
+  walk((node) => { if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url) })
+  walk((node) => {
+    const href = node.type === "link" ? node.url : node.type === "linkReference" ? definitions.get(node.identifier) : undefined
+    if (href !== undefined && node.position) links.push({ href, line: node.position.start.line })
+  })
+  return links
 }
 
 function prose(node: Node): string {
@@ -26,8 +48,9 @@ function prose(node: Node): string {
 /** Pure syntax/content check. No repository, binding, record or target reads. */
 export function checkDecision(text: string, headings: Headings = {}): Problem[] {
   const names = { ...defaults, ...headings }
-  const nodes = fromMarkdown(body(text)).children
-  const citations = markdownCitations(text)
+  const tree = fromMarkdown(body(text))
+  const nodes = tree.children
+  const citations = markdownCitations(tree)
   const problems: Problem[] = []
   for (const citation of citations) {
     if (/^atelier:/i.test(citation.href.trimStart()) && !parseProjectAddress(citation.href)) {
