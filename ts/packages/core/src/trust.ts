@@ -1,7 +1,7 @@
 // Whether a commit's `atelier.ts` may be run here. Every reader of a project
-// asks `mayRun`, and nothing else decides.
+// asks here, and nothing else decides.
 import { Effect } from "effect"
-import { BASE_KEY, type Base, ConfigError, Untrusted, baseNamed, forgeRemote, localSetting, namedBase } from "./base.ts"
+import { BASE_KEY, type Base, ConfigError, Untrusted, baseNamed, forgeRemote, localSetting, namedBase, resolveBase } from "./base.ts"
 import { PROJECT_FILE } from "./evaluation.ts"
 import { Git, GitError } from "./git.ts"
 
@@ -32,6 +32,22 @@ export function mayRun(git: Git, commit: string, env: Env): Effect.Effect<void, 
     if ((yield* trusted(git, env)).trusted) return
     if ((yield* git.file(commit, PROJECT_FILE)) === undefined) return yield* Effect.fail(noProject(commit))
     return yield* Effect.fail(new Untrusted(`this clone has not trusted ${PROJECT_FILE}, so none of it was run: read it at ${commit.slice(0, 12)}, then run \`atelier trust\``))
+  })
+}
+
+/** A project whose handlers may not run, since it was not read at the base's tip, or since nothing says what that is. */
+export class NotTheBase extends ConfigError {}
+
+/**
+ * Succeeds when the handlers of the project at `commit` may run: in a trusted
+ * clone, and at the base's tip alone. A validator judges a change, so neither
+ * a branch's nor an older base's may stand in for it.
+ */
+export function mayRunHandlers(git: Git, commit: string, env: Env): Effect.Effect<void, GitError | ConfigError> {
+  return Effect.gen(function* () {
+    const base = yield* resolveBase(git).pipe(Effect.mapError((e) => (e instanceof GitError ? e : new NotTheBase(e.message))))
+    if (commit !== base.tip) return yield* Effect.fail(new NotTheBase(`the policy was read at ${commit.slice(0, 12)}, which is not the tip of ${base.branch} (${base.tip.slice(0, 12)})`))
+    yield* mayRun(git, commit, env)
   })
 }
 

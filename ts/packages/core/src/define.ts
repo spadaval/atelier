@@ -51,6 +51,80 @@ export interface ComponentSpec {
   readonly docs?: readonly DocumentSpec[]
 }
 
+/** The guidance bundled with the tool, and what a repository puts in place of it. The Markdown itself is under `.atelier/guidance/`. */
+export interface GuidanceSpec {
+  /** The bundled workflow: `default` when absent, or `latest` for what is being tried. */
+  readonly workflow?: "default" | "latest"
+  /** The bundled roles and standards the repository's own documents stand in for, by address, such as `role/lead`. */
+  readonly replace?: readonly string[]
+}
+
+/** A change that would merge: the paths a branch changes from where it left the base. */
+export interface ReviewTask {
+  readonly kind: "review"
+  readonly id: string
+  readonly title: string
+  readonly goal: string
+  readonly scope: string
+  /** The Outcome of the item's mission, if it has one. */
+  readonly outcome: string
+  readonly paths: readonly string[]
+  readonly round: number
+  readonly checklist: string
+  readonly report: string
+}
+
+export interface PlanTask {
+  readonly kind: "plan"
+  readonly id: string
+  readonly title: string
+  readonly why: string
+  readonly outcome: string
+  readonly criteria: string
+  /** The mission's items, as `<id>: <title>`. */
+  readonly items: readonly string[]
+  /** The plan review round now open: round 1 until two verdicts count. */
+  readonly round: number
+  /**
+   * In round 1, the other reviews of the plan committed on its branch, each
+   * as `<path> (verdict given | no verdict yet)`: a reviewer can read them,
+   * so the brief says how to stay independent of them.
+   */
+  readonly peers: readonly string[]
+}
+
+/** A verdict to check before it counts: the latest review of an item, with what its branch changes. */
+export interface ValidateTask {
+  readonly kind: "validate"
+  readonly id: string
+  readonly verdict: "approve" | "conditional" | "changes"
+  readonly reviewer: string
+  readonly round: number
+  /** The review's body as the reviewer wrote it. */
+  readonly review: string
+  readonly paths: readonly string[]
+}
+
+export type Task = ReviewTask | PlanTask | ValidateTask
+
+/** What a workflow adds to a brief: lines to read first, and lines to read once the reader has formed a view. */
+export interface Brief {
+  readonly guidance?: readonly string[]
+  readonly details?: readonly string[]
+}
+
+/** What a validator finds. An empty list passes. */
+export interface ValidatorResult {
+  readonly problems?: readonly string[]
+}
+
+/** What a repository adds to a review's brief, to a plan review's brief, and to the checks on a verdict. Each is synchronous, and one that is absent adds nothing. */
+export interface Handlers {
+  readonly review?: (task: ReviewTask) => Brief
+  readonly plan?: (task: PlanTask) => Brief
+  readonly validate?: (task: ValidateTask) => ValidatorResult
+}
+
 /** A repository's policy: `atelier.ts`'s default export. */
 export interface ProjectDefinition {
   /** What each record's ID starts with. */
@@ -63,6 +137,9 @@ export interface ProjectDefinition {
   readonly checks?: readonly CheckSpec[]
   /** The repository's parts, each written here or imported from a file beside its code. */
   readonly components?: readonly ComponentSpec[]
+  readonly guidance?: GuidanceSpec
+  /** Run from the base's tip alone, by `brief`, `review`, `validate` and `merge`. */
+  readonly handlers?: Handlers
   /** The record kinds `atelier eval` serves. No other command reads them. */
   readonly workflows?: Readonly<Record<string, unknown>>
 }

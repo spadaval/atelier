@@ -1,34 +1,31 @@
 // The guidance commands: `guide`, `brief`, `validate` and `trust`. Only
-// `brief` and `validate` can run project code, and only an extension the
-// base's policy names and this clone trusts.
+// `brief` and `validate` run the project's handlers, those of the base's
+// `atelier.ts`; `guide` reads what that file says and Markdown.
 import { Effect } from "effect"
 import { resolve } from "node:path"
-import { type ConfigError, Git, type GitError, type OrientationGuidance, type Session, revokeTrust, trust } from "@atelier/core"
+import { type ConfigError, Git, type GitError, type OrientationGuidance, PROJECT_FILE, type Project, type Session, revokeTrust, trust } from "@atelier/core"
 import {
   type Catalog,
   type Contribution,
-  type ExtensionState,
   type Guide,
   type Policy,
   type Seat,
   type Skipped,
   type Validation,
   type WorkflowName,
-  ExtensionError,
+  HandlerError,
   PROCEDURES,
   PolicyError,
   TaskError,
   WORKFLOWS,
   brief,
   catalog,
-  extensionState,
   guide,
   normal,
   planTask,
   pointers,
   readPolicy,
   reviewTask,
-  sources,
   validate,
   validateTask,
 } from "@atelier/workflow"
@@ -37,13 +34,13 @@ import { reviewStandards } from "./components.ts"
 export { WORKFLOWS }
 export const WORKFLOW_COMMANDS = ["guide", "brief", "validate"]
 
-export const WORKFLOW_HELP = `Guidance (from the base's policy, .atelier/workflow.toml):
+export const WORKFLOW_HELP = `Guidance (from the base's atelier.ts, and Markdown under .atelier/guidance/):
   guide [ADDRESS] [--workflow W] the roles, procedures and standards, or one of them, with where each part comes from;
                                  where there is no Atelier project, or this clone has not trusted it, the bundled ones alone
   brief <ID> [--details] [--workflow W]
                                  the workflow's brief for reviewing an item or a plan
-  validate [<ID>] [--verdict V]  run the project's validators on an item's latest review; exit 1 unless it passes
-  trust [--revoke]               let this clone run the project's atelier.ts and extension from its base, which every command that
+  validate [<ID>] [--verdict V]  run the project's validate handler on an item's latest review; exit 1 unless it passes
+  trust [--revoke]               let this clone run the project's atelier.ts, and its handlers, from its base, which every command that
                                  reads the project needs (local Git config, never committed)`
 
 type Out = { out: string; code: number }
@@ -52,17 +49,11 @@ type Values = { workflow?: string | undefined; details?: boolean | undefined; re
 
 export class WorkflowUsage extends Error {}
 
-const describe = (x: ExtensionState): string =>
-  x.state === "none"
-    ? "The base's policy names no project extension."
-    : x.state === "stale"
-      ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: ${x.reason}.`
-      : x.state === "untrusted"
-      ? `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is not loaded: this clone has not trusted it. Read it, then run \`atelier trust\` to let it run.`
-      : `The project extension ${x.path} (at ${x.commit.slice(0, 12)}) is trusted by this clone's ${x.by === "config" ? "local Git config" : "ATELIER_TRUST_EXTENSIONS"}; \`brief\` and \`validate\` run it.`
+const describe = ({ handlers, commit }: Project): string =>
+  handlers.length ? `The base's ${PROJECT_FILE} (at ${commit.slice(0, 12)}) has its own ${handlers.join(", ")} ${handlers.length === 1 ? "handler" : "handlers"}.` : `The base's ${PROJECT_FILE} has no handlers of its own.`
 
 function selected(policy: Policy | null, flag: string | undefined): Effect.Effect<{ workflow: WorkflowName; from: string }, WorkflowUsage> {
-  if (flag === undefined) return Effect.succeed({ workflow: policy?.workflow ?? "default", from: policy?.declared ? `.atelier/workflow.toml at ${policy.commit.slice(0, 12)}` : "the default" })
+  if (flag === undefined) return Effect.succeed(policy?.guidance.workflow ? { workflow: policy.guidance.workflow, from: `${PROJECT_FILE} at ${policy.commit.slice(0, 12)}` } : { workflow: "default", from: "the default" })
   if (!WORKFLOWS.includes(flag as WorkflowName)) return Effect.fail(new WorkflowUsage(`--workflow is ${WORKFLOWS.join(" or ")}`))
   return Effect.succeed({ workflow: flag as WorkflowName, from: "--workflow" })
 }
@@ -89,20 +80,21 @@ interface GuideSource {
   readonly catalog: Catalog
   readonly base: { readonly branch: string; readonly tip: string } | null
   readonly from: string
-  readonly extension: ExtensionState
+  /** The handlers the project has, by name. */
+  readonly handlers: Project["handlers"]
   readonly head: string
 }
 
 /** `guide`: every document, or the one at an address. */
 function readGuide(args: readonly string[], src: GuideSource, print: Print): Effect.Effect<Out, WorkflowUsage> {
-  const { base, from, extension, head } = src
+  const { base, from, handlers, head } = src
   const { workflow, guides, skipped } = src.catalog
   if (args.length > 1) return Effect.fail(new WorkflowUsage(WORKFLOW_HELP))
   if (args.length === 0) {
     const origin = (g: Guide) => `${g.parts.map((p) => p.source).join("; ")}${g.replaces ? `; replaces the ${g.replaces.source}'s` : ""}`
     const text = () => [head, ...skippedLines(skipped), "", ...guides.map((g) => `${g.address.padEnd(36)} ${origin(g)}`), "", "Read one with `atelier guide <address>`."].join("\n")
     const listed = guides.map((g) => ({ address: g.address, ...(g.replaces ? { replaces: g.replaces } : {}), sources: g.parts.map((p) => ({ source: p.source, file: p.file })) }))
-    return Effect.succeed({ out: print({ workflow, from, base, extension, ignored: src.ignored, ...skippedJson(skipped), guides: listed }, text), code: 0 })
+    return Effect.succeed({ out: print({ workflow, from, base, handlers, ignored: src.ignored, ...skippedJson(skipped), guides: listed }, text), code: 0 })
   }
   const g = guide(src.catalog, args[0]!)
   if (!g) return Effect.fail(new WorkflowUsage([`no guidance at ${args[0]}; \`atelier guide\` lists them`, ...skippedLines(skipped.filter((x) => x.address === normal(args[0]!)))].join("\n")))
@@ -111,16 +103,16 @@ function readGuide(args: readonly string[], src: GuideSource, print: Print): Eff
   const steps = procedure ? `atelier guide ${procedure}${from === "--workflow" ? ` --workflow ${workflow}` : ""}` : null
   const notes = [head, ...skippedLines(skipped), ...(steps ? [`The steps for tracked work in this project: ${steps}`] : [])]
   return Effect.succeed({
-    out: print({ workflow, from, base, extension, ...skippedJson(skipped), guide: g, ...(steps ? { steps } : {}) }, () => `${renderGuide(g)}\n\n${notes.map((n) => `<!-- ${n} -->`).join("\n")}`),
+    out: print({ workflow, from, base, handlers, ...skippedJson(skipped), guide: g, ...(steps ? { steps } : {}) }, () => `${renderGuide(g)}\n\n${notes.map((n) => `<!-- ${n} -->`).join("\n")}`),
     code: 0,
   })
 }
 
-/** `guide` where the project's own guidance is not read, for the reason `why` gives: the bundled documents alone, with no base, policy or extension to name. */
+/** `guide` where the project's own guidance is not read, for the reason `why` gives: the bundled documents alone, with no base, policy or handlers to name. */
 export function guideAlone(args: readonly string[], values: Values, why: string, print: Print): Effect.Effect<Out, WorkflowUsage> {
   return Effect.gen(function* () {
     const { workflow, from } = yield* selected(null, values.workflow)
-    return yield* readGuide(args, { ignored: [], catalog: catalog(null, workflow), base: null, from, extension: { state: "none" }, head: `Workflow: ${workflow} (from ${from}). Bundled guidance alone: ${why}.` }, print)
+    return yield* readGuide(args, { ignored: [], catalog: catalog(null, workflow), base: null, from, handlers: [], head: `Workflow: ${workflow} (from ${from}). Bundled guidance alone: ${why}.` }, print)
   })
 }
 
@@ -136,7 +128,7 @@ export function runTrust(args: readonly string[], values: Values, dir: string, p
     const { base, recorded } = yield* trust(git)
     const said = [
       ...(recorded ? [`Recorded ${base.branch}, the branch checked out here, as this clone's base (atelier.base), since no remote's default branch names one.`] : []),
-      `This clone now runs atelier.ts, and any extension its policy names, from its base ${base.branch} (at ${base.tip.slice(0, 12)}), there and as ${base.branch} moves.`,
+      `This clone now runs atelier.ts, and any handlers it has, from its base ${base.branch} (at ${base.tip.slice(0, 12)}), there and as ${base.branch} moves.`,
     ]
     return { out: print({ trusted: true, base: { branch: base.branch, tip: base.tip, recorded } }, () => said.join("\n")), code: 0 }
   })
@@ -154,7 +146,7 @@ const renderBrief = (id: string, cs: readonly Contribution[], details: boolean) 
 
 const renderValidation = (id: string, v: Validation) =>
   v.passed
-    ? `${id}: validation passed${v.ran.length ? ` (${v.ran.join(", ")})` : "; the base's policy names no validator"}.`
+    ? `${id}: validation passed${v.ran.length ? ` (${v.ran.join(", ")})` : "; the base's atelier.ts has no validate handler"}.`
     : `${id}: ${v.refused === "untrusted" ? "validation refused" : v.refused === "broken" ? "validation could not run" : "validation found problems"}:\n${v.problems.map((p) => `- ${p.message} (${p.source})`).join("\n")}`
 
 export function runWorkflow(command: string, args: readonly string[], values: Values, s: Session, env: Readonly<Record<string, string | undefined>>, print: Print): Effect.Effect<Out, unknown> {
@@ -163,22 +155,21 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
     // Core resolved the base once for the whole session; a base it cannot resolve refused the session already.
     const base = s.view.base
     if (!base) return yield* Effect.fail(new PolicyError("the session read one revision without resolving the base"))
-    // The policy is read at the base's tip.
-    const policy = yield* readPolicy(s.git, base.tip)
+    // The project was read at the base's tip.
+    const { project } = s.view
+    const policy = yield* readPolicy(s.git, project)
     const { workflow, from } = yield* selected(policy, values.workflow)
     const baseJson = { branch: base.branch, tip: base.tip }
     switch (command) {
       case "guide": {
-        const extension = yield* extensionState(s.git, policy, env)
-        const head = `Workflow: ${workflow} (from ${from}). ${describe(extension)}`
-        return yield* readGuide(args, { ignored: policy.ignored, catalog: yield* served(policy, workflow), base: baseJson, from, extension, head }, print)
+        const head = `Workflow: ${workflow} (from ${from}). ${describe(project)}`
+        return yield* readGuide(args, { ignored: policy.ignored, catalog: yield* served(policy, workflow), base: baseJson, from, handlers: project.handlers, head }, print)
       }
       case "brief": {
         yield* usage(1)
         const id = args[0]!
         const task = s.work.item(id) ? yield* reviewTask(s, id) : yield* planTask(s, id)
-        const { sources: ss, extension } = yield* sources(s.git, policy, workflow, env)
-        const cs = yield* brief(ss, task)
+        const cs = yield* brief(s.git, project, workflow, env, task)
         // The JSON holds back what the text does, so asking for JSON is not a way round the order.
         const shown = values.details
           ? { task, contributions: cs }
@@ -186,8 +177,8 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         // A reviewer of an item also gets the standards of the components its change touches, each time the brief is shown: at the commit the caller's open review holds, else at the branch's tip.
         const branch = s.work.item(id)?.located.branch
         const open = branch?.record?.reviews.findLast((r) => r.review.verdict === null && r.review.reviewers.includes(s.caller))
-        const standards = branch && !branch.merged ? yield* reviewStandards(s.git, s.view.project, branch.name, open?.review.commit ?? branch.tip, env) : ""
-        return { out: print({ workflow, from, base: baseJson, extension, ...shown }, () => `${renderBrief(id, cs, !!values.details)}${standards ? `\n\n${standards}` : ""}\n\nWorkflow: ${workflow} (from ${from}). ${describe(extension)}`), code: 0 }
+        const standards = branch && !branch.merged ? yield* reviewStandards(s.git, project, branch.name, open?.review.commit ?? branch.tip, env) : ""
+        return { out: print({ workflow, from, base: baseJson, handlers: project.handlers, ...shown }, () => `${renderBrief(id, cs, !!values.details)}${standards ? `\n\n${standards}` : ""}\n\nWorkflow: ${workflow} (from ${from}). ${describe(project)}`), code: 0 }
       }
       case "validate": {
         yield* usage(0, 1)
@@ -197,14 +188,14 @@ export function runWorkflow(command: string, args: readonly string[], values: Va
         const v = values.verdict
         if (v !== undefined && v !== "approve" && v !== "conditional" && v !== "changes") return yield* Effect.fail(new WorkflowUsage("--verdict is approve, conditional or changes"))
         const task = yield* validateTask(s, id, v)
-        const result = yield* validate(s.git, policy, env, task)
-        return { out: print({ id, policy: policy.commit, ...result }, () => renderValidation(id, result)), code: result.passed ? 0 : 1 }
+        const result = yield* validate(s.git, project, env, task)
+        return { out: print({ id, policy: project.commit, ...result }, () => renderValidation(id, result)), code: result.passed ? 0 : 1 }
       }
     }
     return yield* Effect.fail(new WorkflowUsage(WORKFLOW_HELP))
   }).pipe(
     Effect.catchIf(
-      (e): e is PolicyError | ExtensionError | TaskError => e instanceof PolicyError || e instanceof ExtensionError || e instanceof TaskError,
+      (e): e is PolicyError | HandlerError | TaskError => e instanceof PolicyError || e instanceof HandlerError || e instanceof TaskError,
       (e) => Effect.succeed({ out: print({ refused: command, error: e._tag, message: e.message }, () => `\`${command}\` refused:\n- ${e.message}`), code: 1 }),
     ),
   )
@@ -222,15 +213,14 @@ const SEAT_WORDS: Record<Seat, string> = { implementer: "implementer", reviewer:
  * Where each seat's guidance is, under the base's workflow, as commands to run
  * as printed, keeping a workflow the caller chose. `status --json` carries
  * this value and `pointerLines` words it. It reads the policy's Markdown only
- * and never imports an extension. A policy that cannot be read is an `error`,
+ * and never runs a handler. A policy that cannot be read is an `error`,
  * said, not hidden, and never fails the command.
  */
 export function guidancePointers(s: Session, wanted: readonly Pointer[], flag?: string): Effect.Effect<OrientationGuidance | null> {
   return Effect.gen(function* () {
     if (!wanted.length) return null
-    const base = s.view.base
-    if (!base) return null
-    const policy = yield* readPolicy(s.git, base.tip)
+    if (!s.view.base) return null
+    const policy = yield* readPolicy(s.git, s.view.project)
     const { workflow, from } = yield* selected(policy, flag)
     const all = yield* served(policy, workflow)
     const chosen = flag === undefined ? "" : ` --workflow ${workflow}`

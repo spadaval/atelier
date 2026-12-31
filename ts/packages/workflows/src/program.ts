@@ -435,7 +435,7 @@ export const programDecision = programDecisionModel.workflow({
 
 export type ProgramDecisionStatus = WorkflowStatus<typeof programDecision>
 
-/** Ready-to-spread workflows bundle for `atelier.ts`: `export const workflows = { ...programWorkflows }`. */
+/** Ready-to-spread workflows bundle for `atelier.ts`: `defineProject({ …, workflows: { ...programWorkflows } })`. */
 export const programWorkflows = Object.freeze({
   program,
   question: programQuestion,

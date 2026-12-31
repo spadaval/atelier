@@ -12,7 +12,7 @@ import { ConfigError, forgeRemote } from "./base.ts"
 import { PROJECT_FILE } from "./evaluation.ts"
 
 /** What a project keeps in its repository: any one of them is a trace of it. */
-const TRACES = [PROJECT_FILE, ...["workflow.toml", "guidance", "items", "missions"].map((name) => `.atelier/${name}`)]
+const TRACES = [PROJECT_FILE, ...["guidance", "items", "missions"].map((name) => `.atelier/${name}`)]
 
 export type Presence =
   /** No trace of a project; `root` is the plain Git repository's checkout, or null outside Git. */

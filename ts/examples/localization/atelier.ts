@@ -1,6 +1,7 @@
 // Localization project (Weblate-inspired per-locale review).
 // Shared source edits never cascade writes to locale items; per-locale approval freshness
 // is derived purely from (source text, localized text) fingerprints.
+import { defineProject } from "atelier"
 import {
   defineModel,
   NonBlankString,
@@ -122,7 +123,7 @@ export const translation = translationModel.workflow({
   transitions: [],
 })
 
-export const workflows = { source, translation }
+export default defineProject({ slug: "localization", base: "master", workflows: { source, translation } })
 
 export function editTranslation(store: ProjectStore<any>, id: string, text: string) {
   const current = store.read(translation, id)

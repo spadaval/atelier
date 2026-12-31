@@ -5,5 +5,5 @@ import { EVALUATE } from "@atelier/core/evaluation"
 
 if (process.argv[2] === EVALUATE) {
   const { evaluateProject } = await import("@atelier/workflows/evaluate")
-  await evaluateProject(process.argv[3]!, process.argv[4])
+  await evaluateProject(process.argv[3]!, ...process.argv.slice(4))
 } else await import("./main.ts")

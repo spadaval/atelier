@@ -2,23 +2,23 @@
 // driven through the real TypeScript `atelier` CLI in isolated Git repositories.
 import { describe, expect, test } from "bun:test"
 import { ALL_SECTIONS, runExamples } from "./run.ts"
-import { workflows as atelierWorkflows } from "./atelier/atelier.ts"
-import { workflows as kilnWorkflows } from "./kiln/atelier.ts"
-import { workflows as journalWorkflows } from "./journal/atelier.ts"
-import { workflows as constructionWorkflows } from "./construction/atelier.ts"
-import { workflows as localizationWorkflows } from "./localization/atelier.ts"
-import { workflows as filmWorkflows } from "./film/atelier.ts"
+import atelierProject from "./atelier/atelier.ts"
+import kilnProject from "./kiln/atelier.ts"
+import journalProject from "./journal/atelier.ts"
+import constructionProject from "./construction/atelier.ts"
+import localizationProject from "./localization/atelier.ts"
+import filmProject from "./film/atelier.ts"
 import { inspectProject, validateProjectDefinition } from "@atelier/workflows"
 
 describe("supported editable workflow projects", () => {
   test("all six projects export valid plain-object workflows with no operations layer", () => {
     const projects = [
-      ["atelier", atelierWorkflows],
-      ["kiln", kilnWorkflows],
-      ["journal", journalWorkflows],
-      ["construction", constructionWorkflows],
-      ["localization", localizationWorkflows],
-      ["film", filmWorkflows],
+      ["atelier", atelierProject.workflows],
+      ["kiln", kilnProject.workflows],
+      ["journal", journalProject.workflows],
+      ["construction", constructionProject.workflows],
+      ["localization", localizationProject.workflows],
+      ["film", filmProject.workflows],
     ] as const
 
     for (const [name, workflows] of projects) {
@@ -43,7 +43,7 @@ describe("supported editable workflow projects", () => {
         (c) => c.predicate?.status === "available" && c.predicate.boundArgs?.[key] === value,
       ) ?? false
 
-    const atelierInspected = inspectProject({ workflows: atelierWorkflows }).workflows.code!
+    const atelierInspected = inspectProject({ workflows: atelierProject.workflows }).workflows.code!
     expect(
       hasBoundArg(atelierInspected.states.find((s) => s.id === "done")?.invariants, "checkName", "ts"),
     ).toBe(true)
@@ -55,7 +55,7 @@ describe("supported editable workflow projects", () => {
       ),
     ).toBe(true)
 
-    const journalInspected = inspectProject({ workflows: journalWorkflows }).workflows.manuscript!
+    const journalInspected = inspectProject({ workflows: journalProject.workflows }).workflows.manuscript!
     expect(
       hasBoundArg(
         journalInspected.transitions.find((t) => t.from === "review" && t.to === "revision")?.requires,
@@ -71,7 +71,7 @@ describe("supported editable workflow projects", () => {
       ),
     ).toBe(true)
 
-    const constructionInspected = inspectProject({ workflows: constructionWorkflows }).workflows.rfi!
+    const constructionInspected = inspectProject({ workflows: constructionProject.workflows }).workflows.rfi!
     expect(
       hasBoundArg(
         constructionInspected.transitions.find((t) => t.from === "open" && t.to === "closed")?.requires,

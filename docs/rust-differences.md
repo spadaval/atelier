@@ -18,15 +18,14 @@ next action: 370 items, 372 next actions, 0 differences
   holder, its mission's lead or planners, or the human; a mission only its
   lead, a planner or the human. Another thread takes an item over with
   `start`. (`ts/README.md`, Operations, `set` and `drop`; atelier-gz5j.)
-- **A project extension runs only where a clone trusts it.** Rust had no
-  extensions. Here `.atelier/workflow.toml` may name one TypeScript or
-  JavaScript module, which adds to review briefs and validates verdicts.
-  It runs with the user's privileges, so it loads only in a clone where
-  `atelier trust` recorded the repository (local Git config, never
-  committed), or under `ATELIER_TRUST_EXTENSIONS=1`. An untrusted or broken
-  extension refuses validation, so an approval it would judge cannot merge.
-  Policy is read from the base tip only, so a branch cannot relax its own
-  review. (`ts/README.md`, "Guidance and extensions"; atelier-svrd.)
+- **A project's own handlers run only where a clone trusts it.** Rust had
+  none. Here `atelier.ts` may have `review`, `plan` and `validate` handlers,
+  which add to review briefs and validate verdicts. They run with the user's
+  privileges, so only in a clone where `atelier trust` was run (local Git
+  config, never committed), or under `ATELIER_TRUST_EXTENSIONS=1`. A validator
+  that cannot run refuses, so an approval it would judge cannot merge.
+  They are the base tip's alone, so a branch cannot relax its own
+  review. (`ts/README.md`, "Guidance and handlers"; atelier-svrd, atelier-sabl.)
 - **Plan amendments.** Its lead, a planner or the human may amend an agreed
   plan, so none of them reviews an amendment, and one independent verdict
   counts. (`ts/README.md`, Operations; atelier-xzg8.)

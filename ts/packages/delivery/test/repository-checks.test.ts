@@ -58,7 +58,7 @@ function edit(dir: string, path: string, f: (text: string) => string) {
 
 await registerSdk(false)
 const { default: project } = await import("../../../../atelier.ts")
-const policy = policyOf({ commit: "", digest: "", config: {} as never, checks: project.checks ?? [], components: [], files: ["atelier.ts"] })
+const policy = policyOf({ commit: "", digest: "", config: {} as never, checks: project.checks ?? [], components: [], guidance: {}, handlers: [], files: ["atelier.ts"] })
 const { checks } = policy
 const bun = checks.filter((c) => c.run.startsWith("cd ts && "))
 

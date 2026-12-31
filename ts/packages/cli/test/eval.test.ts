@@ -176,8 +176,7 @@ ${triageTransitions}
   ],
 })
 
-export const workflows = { task }
-export default defineProject({ slug: "t", base: "master" })
+export default defineProject({ slug: "t", base: "master", workflows: { task } })
 export { claimAndTag, helperVersion }
 export const policySummary = () => ({ version: helperVersion(), minReviewers })
 ${collisionExports}`,
@@ -648,7 +647,7 @@ export default summary
     // Loader refuses symlinked local import and unsupported external package
     const symRepo = makeProjectRepo()
     symlinkSync("lib/helpers.ts", join(symRepo.dir, "lib/link.ts"))
-    writeRel(symRepo.dir, "atelier.ts", `import "./lib/link.ts"\nexport const workflows = {}\n`)
+    writeRel(symRepo.dir, "atelier.ts", `import "./lib/link.ts"\nexport default {}\n`)
     symRepo.commit("Add symlink import")
     const symRes = await cli(symRepo.dir, ["eval", "1", "--json"])
     expect(symRes.code).toBe(1)
@@ -656,14 +655,14 @@ export default summary
     expect(JSON.parse(symRes.out).message).toContain("symbolic link")
 
     const extPkgRepo = makeProjectRepo()
-    writeRel(extPkgRepo.dir, "atelier.ts", `import "not-a-supported-pkg"\nexport const workflows = {}\n`)
+    writeRel(extPkgRepo.dir, "atelier.ts", `import "not-a-supported-pkg"\nexport default {}\n`)
     extPkgRepo.commit("Import unsupported external package")
     const extRes = await cli(extPkgRepo.dir, ["eval", "1", "--json"])
     expect(extRes.code).toBe(1)
     expect(JSON.parse(extRes.out).kind).toBe("load_error")
     expect(JSON.parse(extRes.out).message).toContain("unsupported package")
 
-    // Default export `{ workflows }` works, while single workflow default export is refused clearly
+    // A plain object works as `defineProject`'s does; everything else is refused, the old named export included
     const defaultExportRepo = new Fixture()
     fixtures.push(defaultExportRepo)
     writeRel(
@@ -680,7 +679,7 @@ export const note = m.workflow({
   initial: m.states.open,
   transitions: [{ from: m.states.open, to: m.states.closed }],
 })
-export default { workflows: { note } }
+export default { slug: "t", base: "master", workflows: { note } }
 `,
     )
     defaultExportRepo.commit("Add default-exported workflows")
@@ -690,24 +689,29 @@ export default { workflows: { note } }
     expect(defOk.code).toBe(0)
     expect(JSON.parse(defOk.out)).toEqual(["note"])
 
-    writeRel(
-      defaultExportRepo.dir,
-      "atelier.ts",
-      `import { defineModel, Schema } from "@atelier/workflows"
+    const model = `import { defineModel, Schema } from "@atelier/workflows"
 const m = defineModel({
   id: "note",
   description: "Notes",
   schema: Schema.Struct({ text: Schema.String }),
   states: { open: { description: "Open" } },
 })
-export default m.workflow({ initial: m.states.open, transitions: [] })
-`,
-    )
-    defaultExportRepo.commit("Export bare workflow as default")
-    const bareWf = await cli(defaultExportRepo.dir, ["eval", "1", "--json"])
-    expect(bareWf.code).toBe(1)
-    expect(JSON.parse(bareWf.out).kind).toBe("load_error")
-    expect(JSON.parse(bareWf.out).message).toContain("keyed by item type")
+const note = m.workflow({ initial: m.states.open, transitions: [] })
+`
+    for (const [exported, message] of [
+      ["export default note", "its default export"],
+      ["export const workflows = { note }", "it has no default export"],
+      ['export const workflows = { note }\nexport default { slug: "t", base: "master" }', "its default export has no `workflows`"],
+      ["export default { workflows: { note } }", "its default export is not a project"],
+      ['export default { slug: "t", base: "main", workflows: { note } }', "it names main as the base, and this clone's atelier.base is master"],
+      ['export default { slug: "t", base: "master", handlers: { merge: () => ({}) }, workflows: { note } }', "unknown handler `merge`"],
+    ]) {
+      writeRel(defaultExportRepo.dir, "atelier.ts", `${model}${exported}\n`)
+      defaultExportRepo.commit(exported)
+      const refused = JSON.parse((await cli(defaultExportRepo.dir, ["eval", "1", "--json"])).out)
+      expect(refused).toMatchObject({ ok: false, kind: "load_error" })
+      expect(refused.message).toContain(message)
+    }
   })
 
   test("scoped SDK plugin never shadows real effect or @atelier/workflows imports after eval", async () => {

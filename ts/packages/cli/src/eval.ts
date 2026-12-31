@@ -87,8 +87,8 @@ Options:
   -h, --help        show this help
 
 Opt-in boundary vs. v3 commands:
-  Ordinary v3 commands (status, show, list, check, start, submit, merge, ...) do not load
-  atelier.ts or read .atelier/work/. Only \`atelier eval\` opts in to project workflows.
+  Ordinary v3 commands (status, show, list, check, start, submit, merge, ...) read the policy in
+  atelier.ts, and neither its \`workflows\` nor .atelier/work/. Only \`atelier eval\` does.
 
 Trust and privileges:
   - Accepted project code (atelier.ts and its statically discoverable transitive relative
@@ -104,7 +104,7 @@ Trust and privileges:
 
 Bindings in scope:
   store             ProjectStore opened on the checkout's .atelier/work/ for the current actor
-  workflows         map of workflows exported by atelier.ts
+  workflows         the \`workflows\` of atelier.ts's default export
   collections       map of workflow type -> typed WorkflowCollection (store.collection(type))
   actor             resolved current actor string
   inspect           read-only inspection: inspect() -> item inspection (with <ID>) or project
@@ -120,7 +120,7 @@ Bindings in scope:
   itemId            the <ID> string when given; undefined otherwise
   workflow          the item's Workflow when <ID> is given and its type is registered; else undefined
   collection        the item's WorkflowCollection when <ID> is given and registered; else undefined
-  <named exports>   ordinary named exports of atelier.ts (helpers, workflows, constants), scoped
+  <named exports>   named exports of atelier.ts (helpers, kinds, constants), scoped
                     locally to caller code without overwriting host JavaScript globals
 
 Collisions:
@@ -1100,7 +1100,6 @@ export function runEval(
 
       const collisions: string[] = []
       for (const [key, value] of Object.entries(proj.namedExports)) {
-        if (key === "workflows") continue
         if (EVAL_BUILTIN_SET.has(key)) {
           collisions.push(key)
           continue

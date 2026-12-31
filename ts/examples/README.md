@@ -12,7 +12,8 @@ public API and the real `atelier eval` CLI in isolated Git repositories (mission
   persists immediately to `.atelier/work/<id>/item.yaml` (+ optional `body.md`)
   without multi-item transactions or automatic Git commits.
 - **Opt-in boundary preserved**: ordinary v3 commands (`status`, `list`, `show`,
-  `check`, `start`, ...) ignore `atelier.ts` and `.atelier/work/`.
+  `check`, `start`, ...) read the policy in `atelier.ts`, and neither its
+  `workflows` nor `.atelier/work/`.
 
 ## Clean-Checkout Command
 

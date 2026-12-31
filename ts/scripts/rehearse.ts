@@ -14,7 +14,7 @@
 //      merge, the lead, an item sent back and approved in round 2 and merged,
 //      the mission's Result and close;
 //   4. a standalone item that switches the project to the bundled `latest`
-//      workflow with a project extension; a second, approved without what
+//      workflow with a project's own handlers; a second, approved without what
 //      the extension asks for, whose validation is refused while the clone
 //      does not trust its project and whose merge is refused while it does;
 //      a third, approved with it, merged; Pi's extension reading `status --json`
@@ -381,15 +381,17 @@ export default defineProject({
     ok("a mission from plan to close", `${M}: two plan reviews, lead, ${A} sent back and approved in round 2, Result, closed`)
   }),
 
-  step("the latest workflow and a trusted project extension", () => {
-    // A standalone item lands the policy and the extension; policy is read from the base, so it applies after this merge.
+  step("the latest workflow and a trusted project's handlers", () => {
+    // A standalone item lands the guidance setting and the handlers, in a file atelier.ts imports; policy is read from the base, so it applies after this merge.
     const S1 = json(atOk(repo, IMPL, "start", "--new", "Try the latest workflow with a transcript rule", "--json")).id as string
     const wt1 = join(root, "wt-s1")
     git(repo, "worktree", "add", "-q", wt1, S1)
-    writeFileSync(join(wt1, ".atelier/workflow.toml"), 'workflow = "latest"\nextension = ".atelier/extension.ts"\n')
+    const project = readFileSync(join(wt1, "atelier.ts"), "utf8")
+    writeFileSync(join(wt1, "atelier.ts"), `import * as handlers from "./tools/handlers.ts"\n${project.replace('  base: "master",\n', '  base: "master",\n  guidance: { workflow: "latest" },\n  handlers,\n')}`)
+    mkdirSync(join(wt1, "tools"))
     writeFileSync(
-      join(wt1, ".atelier/extension.ts"),
-      `const ext = {\n  review: (t) => ({ guidance: [\`Run src/cli.txt in a fresh checkout of \${t.id}.\`] }),\n  validate: (t) =>\n    t.verdict !== "changes" && t.paths.includes("src/cli.txt") && !t.review.includes("Transcript:")\n      ? { problems: ["A CLI approval needs a transcript of the suggested command."] }\n      : {},\n}\nexport default ext\n`,
+      join(wt1, "tools/handlers.ts"),
+      `import type { ReviewTask, ValidateTask } from "atelier"\n\nexport const review = (t: ReviewTask) => ({ guidance: [\`Run src/cli.txt in a fresh checkout of \${t.id}.\`] })\nexport const validate = (t: ValidateTask) =>\n  t.verdict !== "changes" && t.paths.includes("src/cli.txt") && !t.review.includes("Transcript:")\n    ? { problems: ["A CLI approval needs a transcript of the suggested command."] }\n    : {}\n`,
     )
     // The pre-commit hook refuses a record that does not read.
     mkdirSync(join(wt1, ".atelier/items/demo-bad"), { recursive: true })
@@ -399,21 +401,21 @@ export default defineProject({
     expect(refused.code !== 0, "the pre-commit hook refuses a broken record", refused.out + refused.err)
     git(wt1, "rm", "-q", "--cached", "-r", ".atelier/items/demo-bad")
     rmSync(join(wt1, ".atelier/items/demo-bad"), { recursive: true })
-    writeBody(wt1, `.atelier/items/${S1}/item.md`, "## Goal\n\nTry latest.\n\n## Ready for review\n\n- [x] The policy names latest and the extension.\n\n## Scope\n\n.atelier/workflow.toml and .atelier/extension.ts.\n\n## Report\n\nDone.\n")
+    writeBody(wt1, `.atelier/items/${S1}/item.md`, "## Goal\n\nTry latest.\n\n## Ready for review\n\n- [x] atelier.ts names latest and has the handlers.\n\n## Scope\n\natelier.ts and tools/handlers.ts.\n\n## Report\n\nDone.\n")
     git(wt1, "add", "-A")
-    git(wt1, "commit", "-qm", "Use the latest workflow and a project extension")
+    git(wt1, "commit", "-qm", "Use the latest workflow and our own handlers")
     atOk(wt1, IMPL, "submit")
     reviewAs(REVIEWER, "items", S1, S1, 1, summary, "approve")
     ci(S1)
     expect(atOk(repo, IMPL, "merge", S1).includes("The forge merged pull request"), "the standalone item merges")
 
     const guide = json(atOk(repo, REVIEWER, "guide", "--json"))
-    evidence.latestGuide = { workflow: guide.workflow, extension: guide.extension }
-    expect(JSON.stringify(guide).includes("latest"), "the base's policy now selects latest", guide)
+    evidence.latestGuide = { workflow: guide.workflow, handlers: guide.handlers }
+    expect(guide.workflow === "latest" && guide.handlers.join() === "review,validate", "the base's atelier.ts now selects latest and has two handlers", guide)
     const plain = atOk(repo, REVIEWER, "guide", "procedure/planning")
     expect(plain.length > 0, "latest serves its planning procedure")
 
-    // A second standalone item, judged by the extension.
+    // A second standalone item, judged by the validate handler.
     const S2 = json(atOk(repo, IMPL, "start", "--new", "Add the CLI", "--json")).id as string
     const wt2 = join(root, "wt-s2")
     git(repo, "worktree", "add", "-q", wt2, S2)
@@ -448,10 +450,10 @@ export default defineProject({
     }
     atOk(review.wt, REVIEWER, "trust")
     const trustedBrief = atOk(review.wt, REVIEWER, "brief", S2)
-    expect(trustedBrief.includes("From the bundled latest workflow") && trustedBrief.includes(`Run src/cli.txt in a fresh checkout of ${S2}.`), "the trusted extension adds its guidance to the brief", trustedBrief)
+    expect(trustedBrief.includes("From the bundled latest workflow") && trustedBrief.includes(`Run src/cli.txt in a fresh checkout of ${S2}.`), "the review handler adds its guidance to the brief", trustedBrief)
     // Validation reads the review as committed, never a draft: the pending review has no transcript.
     const found = at(review.wt, REVIEWER, "validate", S2, "--verdict", "approve")
-    expect(found.code === 1 && found.out.includes("transcript"), "the trusted extension finds the missing transcript", found.out + found.err)
+    expect(found.code === 1 && found.out.includes("transcript"), "the validate handler finds the missing transcript", found.out + found.err)
     // An approval without the transcript is recorded, but cannot merge.
     const verdict = at(review.wt, REVIEWER, "verdict", "approve", S2)
     const s2tip = forgeTip()
@@ -459,10 +461,10 @@ export default defineProject({
     if (verdict.code === 0) {
       ci(S2)
       const refused = at(repo, IMPL, "merge", S2)
-      expect(refused.code === 1 && refused.out.includes("transcript") && forgeTip() === s2tip, "the merge is refused for the extension's problem and the base does not move", refused.out + refused.err)
+      expect(refused.code === 1 && refused.out.includes("transcript") && forgeTip() === s2tip, "the merge is refused for the validator's problem and the base does not move", refused.out + refused.err)
       s2Merge = "approval recorded, merge refused for the missing transcript"
     } else {
-      expect(verdict.out.includes("transcript"), "the verdict is refused for the extension's problem", verdict.out + verdict.err)
+      expect(verdict.out.includes("transcript"), "the verdict is refused for the validator's problem", verdict.out + verdict.err)
       s2Merge = "verdict refused for the missing transcript"
     }
 
@@ -481,8 +483,8 @@ export default defineProject({
     ci(S3)
     expect(atOk(repo, IMPL, "merge", S3).includes("The forge merged pull request"), "the transcribed approval merges")
     expect(onForge("src/cli.txt") === "echo hello world", "S3's change is on the base")
-    evidence.extension = { standalone: [S1, S3], refused: S2, s2: s2Merge }
-    ok("the latest workflow and a trusted project extension", `${S1} switched the policy; ${S2}: untrusted validation refused, then ${s2Merge}; ${S3} approved with a transcript and merged; Pi read ${S2}'s standing`)
+    evidence.handlers = { standalone: [S1, S3], refused: S2, s2: s2Merge }
+    ok("the latest workflow and a trusted project's handlers", `${S1} switched the policy; ${S2}: untrusted validation refused, then ${s2Merge}; ${S3} approved with a transcript and merged; Pi read ${S2}'s standing`)
   }),
 
   step("the server serves the project", async () => {

@@ -1,6 +1,7 @@
 // Atelier project: reuses the shared engineering workflow and adds a required CI check.
 // Child items declare `parentId` to block a parent/cutover item without editing the parent record;
 // unrelated open siblings (`parentId: null`) stay open without blocking completion.
+import { defineProject } from "atelier"
 import { defineRule, extendWorkflow, type ReadContext } from "@atelier/workflows"
 import {
   approve,
@@ -47,7 +48,7 @@ export const code = extendWorkflow(engineering, {
   ],
 })
 
-export const workflows = { code }
+export default defineProject({ slug: "atelier", base: "master", workflows: { code } })
 
 export {
   approve,

@@ -14,7 +14,7 @@ switches by putting the new executables ahead of the Rust ones on PATH.
 [docs/upgrade.md](docs/upgrade.md) says how, and how to roll back to Rust
 0.12.0 (not 0.10.0, which cannot read `## Ready for review`).
 [docs/rust-differences.md](docs/rust-differences.md) lists every
-intended behaviour difference, among them who may set or drop work, and project extensions a clone must trust. No tag
+intended behaviour difference, among them who may set or drop work, and that a clone must trust its project's code. No tag
 exists yet.
 
 The Agent Factory skill is gone (atelier-z3ka): agents read how to decide
@@ -57,6 +57,20 @@ passes. In JSON, `check` gives
 `project` in place of `descriptors`, and `status`' forecasts give `scoped` in
 place of `policy`. [docs/product.md](docs/product.md#components) has the
 rules.
+
+**A project's guidance settings and handlers move into `atelier.ts`, and
+`.atelier/workflow.toml` is no longer read** (atelier-sabl). `workflow` and
+`replace` become `guidance: { workflow, replace }`, and the extension's
+`review`, `plan` and `validate` become `handlers`. Move an extension out of
+`.atelier/`, where nothing may be imported from; it may now import other files
+of the repository. A handler runs in a process of its own with the 10 seconds
+`atelier.ts` has to load, and no longer in the checkout. Types come from
+`atelier`, not `@atelier/workflow/api`. A setting that is wrong, except an
+address in `replace`, now stops every command, and cannot be merged.
+`guide` and `brief --json` give `handlers`, a list of names, in place of
+`extension`. `atelier eval` reads the record kinds from
+`workflows` in the default export alone: write `defineProject({ slug, base,
+workflows })` where a file has `export const workflows`.
 
 **The server no longer changes a record or starts a T3 Code thread**
 (atelier-ey7h). `POST /api/action` and `POST /api/sessions`, which only the
@@ -186,13 +200,10 @@ one; `ts/README.md`, "Moving a project's steps out of a role", says how to check
 and how to move steps.
 
 A project can put its own text in place of a bundled role or standard
-(atelier-xusp): `replace = ["role/lead"]` in `.atelier/workflow.toml`, with the
+(atelier-xusp): `guidance: { replace: ["role/lead"] }` in `atelier.ts`, with the
 text at `.atelier/guidance/roles/lead.md`. Procedures can only be added to. A
-project that declares nothing reads what it read before. An older build,
-an earlier one that also calls itself 0.13.0 included, refuses such a policy and
-cannot merge items in that project, so update every host first;
-`ts/README.md`, "Replacing a bundled role or standard", says how to tell, and
-how to undo it. `status --json` is version 7.
+project that declares nothing reads what it read before.
+`ts/README.md`, "Replacing a bundled role or standard", says how to undo it. `status --json` is version 7.
 
 `ts/service/install.sh` no longer writes a fixed list of repositories
 into a new configuration (atelier-7am6). Name what the server serves with

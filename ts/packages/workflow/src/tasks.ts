@@ -1,7 +1,6 @@
 // The tasks a workflow answers, built from the records a session reads.
 import { Effect } from "effect"
-import { type GitError, type ReviewFile, type Session, checklistSection, planRound, recordBranch, round, section } from "@atelier/core"
-import type { PlanTask, ReviewTask, ValidateTask } from "./api.ts"
+import { type GitError, type PlanTask, type ReviewFile, type ReviewTask, type Session, type ValidateTask, checklistSection, planRound, recordBranch, round, section } from "@atelier/core"
 
 export class TaskError extends Error {
   readonly _tag = "TaskError"

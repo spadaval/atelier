@@ -2,6 +2,7 @@
 // Media stays in studio tools; records store take pointers, digests, and supervisor rationale.
 // Snapshot invariants check unique take numbers and matching selection pointers; `submitTake`
 // appends by convention, while raw `store.update` calls can still rewrite take history.
+import { defineProject } from "atelier"
 import {
   defineModel,
   NonBlankString,
@@ -102,7 +103,7 @@ export const shot = shotModel.workflow({
   ],
 })
 
-export const workflows = { shot }
+export default defineProject({ slug: "film", base: "master", workflows: { shot } })
 
 // Helper convention: appends a take while in `review` for an `artist` actor.
 // Raw `store.update` calls enforce only schema and snapshot invariants (`uniqueTakeNumbers`,

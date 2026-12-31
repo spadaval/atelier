@@ -162,7 +162,7 @@ class Harness {
       mkdirSync(join(repoDir, "shared"), { recursive: true })
       cpSync(join(EXAMPLES_DIR, "shared/engineering.ts"), join(repoDir, "shared/engineering.ts"))
       cpSync(join(EXAMPLES_DIR, project), join(repoDir, project), { recursive: true })
-      writeRel(repoDir, "atelier.ts", `export * from "./${project}/atelier.ts"\n`)
+      writeRel(repoDir, "atelier.ts", `export * from "./${project}/atelier.ts"\nexport { default } from "./${project}/atelier.ts"\n`)
     } else {
       cpSync(join(EXAMPLES_DIR, project, "atelier.ts"), join(repoDir, "atelier.ts"))
     }
@@ -1952,7 +1952,7 @@ Unconverted v3 repository compatibility check.
       (_r, json) => {
         assertCondition(json?.kind === "load_error", `expected load_error, got ${json?.kind}`)
         assertCondition(!existsSync(join(repoDir, ".atelier/work")), ".atelier/work must remain absent")
-        return "eval refused, since atelier.ts exports no workflows; v3 repository untouched"
+        return "eval refused, since atelier.ts has no workflows; v3 repository untouched"
       },
     )
 
