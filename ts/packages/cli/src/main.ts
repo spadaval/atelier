@@ -59,7 +59,7 @@ import {
 import type { Forge } from "@atelier/core"
 import { VERSION, startBacklog } from "@atelier/core"
 import { NotYet, PruneRefused, type PublishCommand, Unfinished, merge, prune, publish, pullRequestText, setupHarness, setupHooks, share } from "@atelier/delivery"
-import { AFFECTED_HELP, type ProjectCheck, affected, affectedText, checkProject, fails, forecastLines, heldForecasts, projectText } from "./components.ts"
+import { AFFECTED_HELP, type ProjectCheck, affected, affectedText, checkProject, fails, forecastLines, heldForecasts, heldUserFacing, projectText, userFacingLines } from "./components.ts"
 import { render } from "./render.ts"
 import { type Pointer, WORKFLOWS, WORKFLOW_COMMANDS, WORKFLOW_HELP, WorkflowUsage, guidancePointers, guideAlone, pointerLines, runTrust, renderGuidance, runWorkflow } from "./workflow.ts"
 import { PATTERNS_HELP, PatternsUsage, runPatterns } from "./patterns.ts"
@@ -454,18 +454,20 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
         const a = yield* affected(s, env, args[0], args[1])
         return { out: print(a, () => affectedText(a)), code: "refused" in a ? 1 : 0 }
       }
-      // Status reads the caller's checkout, and beside each role it names, where its guidance is, and for an item it may merge, what the merge would run.
+      // Status reads the caller's checkout, and beside each role it names, where its guidance is, for an item it holds, the components people use that it touches, and for one it may merge, what the merge would run.
       if (command === "status") {
         yield* usage(0)
         const plain = s.work.orient(caller, s.checkout)
         const o: Orientation = { ...plain, guidance: yield* guidancePointers(s, seats(plain), values.workflow) }
+        const userFacing = yield* heldUserFacing(s, env, o.held)
+        const used = userFacing.flatMap((f) => [`What ${f.id} touches that people use${f.head ? `, from ${f.branch} at ${f.head.slice(0, 12)}` : ""}:`, ...userFacingLines(f).map((l) => `  ${l}`)])
         const forecasts = yield* heldForecasts(s, env, o.held)
         const base = o.repository.base
         const checks = forecasts.flatMap((f) => {
           const lines = forecastLines(base, f)
           return lines.length ? [`Merge checks for ${f.id}${f.head ? `, forecast from ${f.branch} at ${f.head.slice(0, 12)} merged into ${base}` : ""}:`, ...lines.map((l) => `  ${l}`)] : []
         })
-        return { out: print({ ...o, forecasts }, () => [render.status(o), ...checks, ...renderGuidance(o.guidance)].join("\n")), code: 0 }
+        return { out: print({ ...o, userFacing, forecasts }, () => [render.status(o), ...used, ...checks, ...renderGuidance(o.guidance)].join("\n")), code: 0 }
       }
       const project = command === "check" ? yield* checkProject(new Git(s.checkout.root), s.view.project, "checkout", env) : undefined
       return yield* read(command, args, s.work, caller, listOptions(values), print, usage, project)

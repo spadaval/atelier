@@ -5,7 +5,7 @@ import { Effect } from "effect"
 import { LinkFixture } from "../../../examples/project-links/fixture.ts"
 import { readDocumentText, verifiedAt } from "@atelier/core"
 import type { ComponentSpec } from "../../core/src/define.ts"
-import { Fixture, projectText } from "../../core/test/fixture.ts"
+import { Fixture, itemText, projectText } from "../../core/test/fixture.ts"
 import type { DocsReport, DocumentReport } from "../src/docs.ts"
 import { UsageError, run } from "../src/main.ts"
 
@@ -331,6 +331,103 @@ describe("links to other repositories", () => {
     const f = base(LINKS)
     expect(await only(f)).not.toHaveProperty("links")
     expect((await docs(f)).out).not.toContain("atelier://")
+  })
+})
+
+describe("merged items with no word on usability", () => {
+  const WEB: ComponentSpec = { name: "web", dir: "web", watch: ["theme/**"], userFacing: { run: "the usability check" } }
+  const QUIET = "The page is done."
+
+  /** A base that declares `components` and holds one open item, so that it has records. */
+  function shop(...components: ComponentSpec[]) {
+    const f = new Fixture({ components: components.length ? components : [WEB] })
+    disposed.push(f)
+    f.write("web/page", "0\n").write("web/DESIGN.md", "# Design\n").item("t-open").commit("Set up the shop")
+    return f
+  }
+  const body = (report: string) => `## Goal\n\nCheck usability.\n\n## Ready for review\n\n- [x] It works.\n\n## Report\n\n${report}\n\n## Notes\n\nusability\n`
+  /** Merges item `id`, whose branch writes `files` and `report`, by its own merge. */
+  function land(f: Fixture, id: string, report: string, files: Record<string, string> = { "web/page": `${id}\n` }) {
+    f.item(id).commit(`File ${id}`)
+    f.onBranch(id, (g) => {
+      for (const [p, t] of Object.entries(files)) g.write(p, t)
+      g.item(id, { status: "approved", title: `Change ${id}`, body: body(report) })
+    })
+    return f.merge(id)
+  }
+  const queue = async (f: Fixture) => (await report(f)).usability
+  const listed = async (f: Fixture) => (await queue(f))?.items.map((i) => i.id)
+
+  test("are listed by ID, newest first, and not one whose Report describes a run or says it does not apply", async () => {
+    const f = shop()
+    land(f, "t-ran", "Usability: two testers found the basket.")
+    land(f, "t-na", "`usability: not applicable`, a refactor.")
+    const merge = land(f, "t-one", QUIET)
+    land(f, "t-api", QUIET, { "api/main": "1\n" })
+    expect(await queue(f)).toMatchObject({ components: ["web"], unread: [], items: [{ id: "t-one", title: "Change t-one", merged: { commit: merge, subject: "Merge t-one" }, components: ["web"] }] })
+    const one = await docs(f)
+    expect(one.code).toBe(0)
+    expect(one.out).toMatch(/^No component in this checkout's atelier\.ts declares a document\.\n\n1 merged item changed a user-facing component and has no word on usability in its Report:\n {2}\d{4}-\d\d-\d\d [0-9a-f]{9} t-one: Change t-one \(web\)\nSample them/)
+    for (const id of ["t-two", "t-three", "t-four"]) land(f, id, QUIET)
+    expect(await listed(f)).toEqual(["t-four", "t-three", "t-two", "t-one"])
+    const { out } = await docs(f)
+    expect(out).toContain("4 merged items changed a user-facing component and have no word on usability in their Report, the newest 3:")
+    expect(out).toContain("t-two: Change t-two")
+    expect(out).not.toContain("t-one")
+  })
+
+  test("follow the documents, and an empty queue says so", async () => {
+    const f = shop({ ...WEB, docs: [{ kind: "design", path: "DESIGN.md" }] })
+    expect((await docs(f)).out).toEndWith("\n\nNo merged item that changed web, user-facing in this checkout's atelier.ts, lacks the word `usability` in its Report.")
+    land(f, "t-a", QUIET)
+    const { out } = await docs(f)
+    expect(out.indexOf("web/DESIGN.md")).toBeLessThan(out.indexOf("1 merged item changed"))
+  })
+
+  test("are judged by today's declaration: one merged before the component was marked counts, and one from before it moved does not", async () => {
+    const f = shop({ name: "web", dir: "web" })
+    land(f, "t-a", QUIET)
+    expect(await queue(f)).toBeNull()
+    expect((await docs(f)).out).toBe("No component in this checkout's atelier.ts declares a document, so there is nothing to report.")
+    f.write("atelier.ts", projectText({ components: [WEB] })).commit("Mark web")
+    land(f, "t-b", QUIET, { "theme/colours": "red\n" })
+    expect(await listed(f)).toEqual(["t-b", "t-a"])
+    f.git("mv", "web", "site")
+    f.write("atelier.ts", projectText({ components: [{ ...WEB, dir: "site" }] })).commit("Move web")
+    expect(await listed(f)).toEqual(["t-b"])
+  })
+
+  test("are those a merge landed: not one closed by hand, and one carried by another's merge", async () => {
+    const f = shop()
+    f.item("t-shut").commit("File t-shut")
+    f.write("web/page", "by hand\n").item("t-shut", { status: "done", body: body(QUIET) }).commit("Close t-shut")
+    f.item("t-under").commit("File t-under")
+    land(f, "t-over", QUIET, { "web/page": "both\n", ".atelier/items/t-under/item.md": itemText("t-under", { status: "approved", body: body(QUIET) }) })
+    expect((await listed(f))!.sort()).toEqual(["t-over", "t-under"])
+  })
+
+  test("are not read from a merge of the base into a branch, nor is the branch's own item", async () => {
+    const f = shop()
+    f.onBranch("t-mine", (g) => g.write("web/other", "1\n").item("t-mine", { status: "building" }))
+    land(f, "t-a", QUIET, { "api/main": "1\n" })
+    land(f, "t-b", QUIET)
+    f.git("checkout", "-q", "t-mine")
+    f.git("merge", "-q", "--no-ff", "-m", "Merge master", "master")
+    expect(await listed(f)).toEqual([])
+    f.git("checkout", "-q", "master")
+    expect(await listed(f)).toEqual(["t-b"])
+  })
+
+  test("say how many records do not read, and need no record at all", async () => {
+    const f = shop()
+    f.write(".atelier/items/t-bad/item.md", "not a record\n").commit("Break one")
+    expect((await queue(f))!.unread).toEqual([".atelier/items/t-bad/item.md"])
+    expect((await docs(f)).out).toContain("1 item record could not be read and may belong here: `atelier check` names it.")
+    const bare = new Fixture({ components: [WEB] })
+    disposed.push(bare)
+    bare.write("web/page", "1\n").commit("A page")
+    expect(await docs(bare)).toEqual({ code: 0, out: "No component in this checkout's atelier.ts declares a document, so there is nothing to report." })
+    expect(await queue(bare)).toBeNull()
   })
 })
 

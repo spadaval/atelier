@@ -8,7 +8,7 @@ import { symlinkSync } from "node:fs"
 import { join } from "node:path"
 import { claim, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { merge } from "@atelier/delivery"
-import { Fixture, projectText } from "../../core/test/fixture.ts"
+import { FORGE, Fixture, projectText } from "../../core/test/fixture.ts"
 import type { ComponentSpec, ProjectDefinition } from "../../core/src/define.ts"
 import { commitOn, detached, ok, withBody, writeFile } from "../../core/test/harness.ts"
 import { run } from "../src/main.ts"
@@ -294,6 +294,126 @@ describe("status forecasts what merge runs for an approved item", () => {
     await started(f, "t-a", { "ui/file": "ui\n" })
     expect(await forecast(f, "t-a")).toEqual([])
     expect(JSON.parse((await cli(f, "status", "--json")).out).forecasts).toEqual([])
+  })
+})
+
+describe("a change that touches a userFacing component says so", () => {
+  const SHOP: ComponentSpec = { ...WEB, watch: ["shared.txt", "!web/fixtures/**"], userFacing: { run: "the usability check, at both sizes" } }
+  const said = (name: string, run = "the usability check, at both sizes") =>
+    `  ${name} is user-facing. The Report says what its usability run found, or \`usability: not applicable\`. Before a change to it lands, run: ${run}`
+
+  /** What `status` tells the implementer of `id`, after its header. */
+  async function told(f: Fixture, id: string): Promise<string[]> {
+    const lines = (await cli(f, "status")).out.split("\n")
+    const at = lines.findIndex((l) => l.startsWith(`What ${id} touches that people use`))
+    const rest = lines.slice(at + 1)
+    return at < 0 ? [] : rest.slice(0, rest.findIndex((l) => !l.startsWith("  ")))
+  }
+
+  /** What the brief tells its reviewer, by the commit under review. */
+  async function briefed(f: Fixture, id: string): Promise<string[]> {
+    if (!f.git("show", `${id}:${itemPath(id)}`).includes("status: in_review")) await ok(f.dir, IMPL, (s) => submit(s, id))
+    const out = (await Effect.runPromise(run(["review", id, "--repo", detached(f, id)], { T3CODE_THREAD_ID: REVIEWER }))).out
+    return out.split("\n").filter((l) => l.includes("is user-facing"))
+  }
+
+  function shop(...components: ComponentSpec[]) {
+    const f = base({ components: components.length ? components : [API, SHOP] })
+    f.write("web/page", "one\n").commit("Add the page")
+    return f
+  }
+
+  test("in status from the first commit to the merge, and in the brief beside the component's standards", async () => {
+    const f = shop()
+    await started(f, "t-a", { "web/page": "two\n" })
+    expect(await told(f, "t-a")).toEqual([said("web")])
+    expect(await briefed(f, "t-a")).toEqual([said("web")])
+    const brief = (await Effect.runPromise(run(["brief", "t-a", "--repo", detached(f, "t-a")], { T3CODE_THREAD_ID: REVIEWER }))).out
+    expect(brief).toContain(`- web, in web/.\n${said("web")}`)
+    const head = f.git("rev-parse", "t-a")
+    expect(JSON.parse((await cli(f, "status", "--json")).out).userFacing).toEqual([{ id: "t-a", branch: "t-a", head, components: [{ name: "web", run: "the usability check, at both sizes" }], unknown: null }])
+  })
+
+  test("and an approved item that says nothing of usability merges as before", async () => {
+    const f = shop({ ...SHOP, checks: [TESTS] })
+    await approved(f, "t-a", { "web/page": "two\n" })
+    expect(await told(f, "t-a")).toEqual([said("web")])
+    expect(await forecast(f, "t-a")).toEqual(["`atelier merge` runs these merge checks on the tree merging makes:", "  web:tests"])
+    expect(await cli(f, "gate", "t-a")).toMatchObject({ code: 0 })
+    expect(await merged(f, "t-a")).toEqual(["web:tests"])
+  })
+
+  test("through a path it only watches, and not for one it excludes", async () => {
+    const f = shop()
+    await started(f, "t-a", { "shared.txt": "two\n" })
+    await started(f, "t-b", { "web/fixtures/a": "x\n" })
+    expect(await told(f, "t-a")).toEqual([said("web")])
+    expect(await briefed(f, "t-a")).toEqual([said("web")])
+    expect(await told(f, "t-b")).toEqual([])
+    expect(await briefed(f, "t-b")).toEqual([])
+  })
+
+  test("and nothing is said of a change elsewhere, or where no component is userFacing", async () => {
+    const f = shop()
+    await started(f, "t-a", { "api/main": "two\n" })
+    const none = base()
+    await started(none, "t-a", { "ui/main": "two\n", "atelier.ts": declared(API, UI, WEB), "web/page": "x\n" })
+    for (const g of [f, none]) {
+      expect((await cli(g, "status")).out).not.toMatch(/user-facing|people use/)
+      expect(JSON.parse((await cli(g, "status", "--json")).out).userFacing).toEqual([])
+      expect(await briefed(g, "t-a")).toEqual([])
+    }
+  })
+
+  test("by the base's declaration: a branch that drops the flag, rewords it, moves the component or deletes it cannot silence it", async () => {
+    const quiet: ComponentSpec = { name: "web", dir: "web" }
+    const edits: Record<string, string>[] = [
+      { "web/page": "two\n", "atelier.ts": declared(API, quiet) },
+      { "atelier.ts": declared(API, quiet) },
+      { "web/page": "two\n", "atelier.ts": declared(API, { ...SHOP, userFacing: { run: "nothing" } }) },
+      { "site/page": "one\n", "atelier.ts": declared(API, { ...quiet, dir: "site" }) },
+      { "atelier.ts": declared(API) },
+    ]
+    for (const files of edits) {
+      const f = shop()
+      await started(f, "t-a", files)
+      expect(await told(f, "t-a")).toEqual([said("web")])
+      expect(await briefed(f, "t-a")).toEqual([said("web")])
+    }
+  })
+
+  test("by the branch's for one it adds, a rename included, and never for a flag it adds to one the base has", async () => {
+    const f = shop()
+    await started(f, "t-a", { "ui/main": "two\n", "atelier.ts": declared(API, SHOP, { ...UI, userFacing: { run: "open it ." } }) })
+    expect(await told(f, "t-a")).toEqual([said("ui", "open it .")])
+    expect(await briefed(f, "t-a")).toEqual([said("ui", "open it .")])
+    await started(f, "t-b", { "atelier.ts": declared(API, { ...SHOP, name: "site", userFacing: { run: "its own check" } }) })
+    expect(await told(f, "t-b")).toEqual([said("web"), said("site", "its own check")])
+    expect(await briefed(f, "t-b")).toEqual([said("web"), said("site", "its own check")])
+    await started(f, "t-c", { "api/main": "two\n", "atelier.ts": declared({ ...API, userFacing: { run: "x" } }, SHOP) })
+    expect(await told(f, "t-c")).toEqual([])
+    expect(await briefed(f, "t-c")).toEqual([])
+  })
+
+  test("and what cannot be told is said, with the components that can", async () => {
+    const f = shop()
+    await started(f, "t-a", { "web/page": "two\n", "atelier.ts": 'throw new Error("broken")\n' })
+    const lines = await told(f, "t-a")
+    expect(lines).toEqual([said("web"), "  Whether it touches another user-facing component cannot be told: the atelier.ts of t-a is not valid, so only the base's components that its paths touch are known. `atelier check` there names the problems."])
+    expect(await briefed(f, "t-a")).toEqual([said("web")])
+    await started(f, "t-b", { "web/page": "two\n" })
+    const invalid = declared(API, SHOP).replace('"components"', '"checks": [{ "run": " " }], "components"')
+    onBase(f, { "atelier.ts": invalid })
+    expect((await told(f, "t-b"))[0]).toStartWith("  Whether it touches a user-facing component cannot be told: the atelier.ts at the base's tip,")
+  })
+
+  test("nor is it silent of a branch only the remote has, whose copy status does not run", async () => {
+    const f = base({ components: [API, SHOP], forge: FORGE })
+    f.git("remote", "add", "origin", f.dir)
+    await started(f, "t-a", { "web/page": "two\n" })
+    f.git("update-ref", "refs/remotes/origin/t-a", "t-a")
+    f.git("branch", "-q", "-D", "t-a")
+    expect(await told(f, "t-a")).toEqual(["  Whether it touches a user-facing component cannot be told: this clone has no local branch t-a."])
   })
 })
 

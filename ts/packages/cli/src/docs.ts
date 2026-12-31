@@ -1,21 +1,24 @@
 // `atelier docs`: for each document a component declares, how far the
 // component has moved since the document was last touched, the repository
 // paths it names that are gone and, when asked, the links to other
-// repositories that lead nowhere. It is a report: nothing it finds changes its
-// exit status, and no hook, `check` or `merge` calls it.
+// repositories that lead nowhere. Then the merged items that changed something
+// people use and whose Report has no word on usability. It is a report: nothing
+// it finds changes its exit status, and no hook, `check` or `merge` calls it.
 //
 // It reads the checkout, as `check` does, so a branch can look at a
 // declaration before it merges; the history is HEAD's.
 import { Effect } from "effect"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { join, posix } from "node:path"
-import { type Env, Git, GitError, type Mention, PROJECT_FILE, type Verified, addressesProject, checkoutFiles, checkoutPaths, entryAt, pathNames, projectAtBase, readDocumentText, resolveProjectLink, verifiedAt } from "@atelier/core"
+import { type Env, Git, GitError, type Mention, PROJECT_FILE, type Project, type Verified, addressesProject, checkoutFiles, checkoutPaths, endings, entryAt, named, oneLine, pathNames, projectAtBase, readDocumentText, readRevision, resolveProjectLink, section, verifiedAt } from "@atelier/core"
 import { type Catalog, NO_PROJECT, catalogIn, declaredDocuments, problemLine, relativeLink } from "@atelier/delivery"
 
 export const DOCS_HELP = `  docs [--links --sources FILE]  for each document a component declares in the checkout's atelier.ts: what has
                                  changed in the component since the document did, and the paths it names that
                                  are gone; with --links, the atelier:// links whose target is gone, read from
-                                 the checkouts FILE grants, as \`open\` reads them. It finds, and never fails`
+                                 the checkouts FILE grants, as \`open\` reads them. Then the merged items that changed a
+                                 userFacing component and whose Report does not hold the word usability. It finds,
+                                 and never fails`
 
 export class DocsUsage extends Error {}
 
@@ -64,6 +67,25 @@ export interface DocumentReport {
   readonly links?: { readonly count: number; readonly broken: readonly LinkFinding[]; readonly unchecked: readonly LinkFinding[] }
 }
 
+/** A merged item whose merge changed a `userFacing` component and whose Report does not hold the word `usability`. */
+export interface QueuedItem {
+  readonly id: string
+  readonly title: string
+  /** The merge that landed it. */
+  readonly merged: Landed
+  /** The `userFacing` components that merge changed. */
+  readonly components: readonly string[]
+}
+
+export interface UsabilityQueue {
+  /** Every component the checkout declares `userFacing`. */
+  readonly components: readonly string[]
+  /** The newest merge first. */
+  readonly items: readonly QueuedItem[]
+  /** Item records at HEAD that do not read, so that whether they belong here cannot be told. */
+  readonly unread: readonly string[]
+}
+
 export interface DocsReport {
   readonly kind: "atelier.docs"
   readonly version: 1
@@ -74,6 +96,8 @@ export interface DocsReport {
   readonly documents: readonly DocumentReport[]
   /** Those declared that are no file in the checkout, which `check` refuses. */
   readonly missing: readonly { readonly path: string; readonly components: readonly string[] }[]
+  /** Null where no component is `userFacing`, or HEAD holds no item. */
+  readonly usability: UsabilityQueue | null
 }
 
 // ------------------------------------------------------------ drift
@@ -209,9 +233,42 @@ function checkLinks(links: readonly Mention[], sources: string) {
   })
 }
 
+// ------------------------------------------------------------ usability
+
+/**
+ * The items to sample for whether anyone tried what they changed. An item is
+ * judged by the merge that landed it (`endings`) and today's catalog. The one
+ * word is all that is asked of its Report: whether a run was real, a tool
+ * cannot tell.
+ */
+function usabilityQueue(git: Git, project: Project, catalog: Catalog, head: string): Effect.Effect<UsabilityQueue | null, GitError> {
+  return Effect.gen(function* () {
+    const facing = new Set(catalog.components.filter((c) => c.userFacing).map((c) => c.name))
+    if (!facing.size) return null
+    const view = yield* readRevision(git, head, project)
+    const unread = view.problems.map((p) => p.file).filter((p) => /^\.atelier\/items\/[^/]+\/item\.md$/.test(p))
+    if (!view.items.length && !unread.length) return null
+    const ended = yield* endings(git, view.config, head, view.items)
+    const landedBy = new Map<string, typeof view.items>()
+    for (const item of view.items) {
+      const end = ended.get(item.id)
+      // On a branch, a merge of the base carries many items and is the merge that landed none of them.
+      if (end?.how === "merged" || (end?.how === "carried" && named(view.config, end.branch))) landedBy.set(end.commit, [...(landedBy.get(end.commit) ?? []), item])
+    }
+    const items: QueuedItem[] = []
+    for (const { landed: merged, paths } of yield* landed(git, ["--merges", head])) {
+      const here = landedBy.get(merged.commit) ?? []
+      const components = here.length ? catalog.touched(paths).map((c) => c.name).filter((n) => facing.has(n)) : []
+      if (!components.length) continue
+      for (const { base } of here) if (base && !/\busability\b/i.test(section(base.item.body, 2, "Report") ?? "")) items.push({ id: base.item.id, title: base.item.title, merged, components })
+    }
+    return { components: [...facing], items, unread }
+  })
+}
+
 // ------------------------------------------------------------ the report
 
-export function docsReport(git: Git, catalog: Catalog, sources: string | undefined, now: Date): Effect.Effect<DocsReport, GitError> {
+export function docsReport(git: Git, project: Project, catalog: Catalog, sources: string | undefined, now: Date): Effect.Effect<DocsReport, GitError> {
   return Effect.gen(function* () {
     const { root, paths } = yield* checkoutPaths(git)
     const at = (path: string) => entryAt(join(root, path))
@@ -262,13 +319,15 @@ export function docsReport(git: Git, catalog: Catalog, sources: string | undefin
       })
     }
     const behind = (d: DocumentReport) => Math.max(...d.components.map((c) => c.changes.length))
+    const head = (yield* git.text(["rev-parse", "HEAD"])).trim()
     return {
       kind: "atelier.docs",
       version: 1,
-      head: (yield* git.text(["rev-parse", "HEAD"])).trim(),
+      head,
       shallow: (yield* git.text(["rev-parse", "--is-shallow-repository"])).trim() === "true",
       documents: documents.sort((a, b) => behind(b) - behind(a) || (a.path < b.path ? -1 : 1)),
       missing,
+      usability: yield* usabilityQueue(git, project, catalog, head),
     }
   })
 }
@@ -278,10 +337,34 @@ export function docsReport(git: Git, catalog: Catalog, sources: string | undefin
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`
 const day = (c: Landed) => new Date(c.at).toISOString().slice(0, 10)
 const short = (c: Landed) => c.commit.slice(0, 9)
-/** How many changes to a component are named; the count says how many there are. */
+/** How many changes to a component, or items to sample, are named; the count says how many there are. */
 const NEWEST = 3
 
+function usabilityText({ usability, shallow }: DocsReport): string {
+  if (!usability) return ""
+  const { components, items, unread } = usability
+  const out: string[] = []
+  if (!items.length) out.push(`No merged item that changed ${components.join(" or ")}, user-facing in this checkout's ${PROJECT_FILE}, lacks the word \`usability\` in its Report.`)
+  else
+    out.push(
+      `${plural(items.length, "merged item")} changed a user-facing component and ${items.length === 1 ? "has" : "have"} no word on usability in ${items.length === 1 ? "its" : "their"} Report${items.length > NEWEST ? `, the newest ${NEWEST}` : ""}:`,
+      ...items.slice(0, NEWEST).map((i) => `  ${day(i.merged)} ${short(i.merged)} ${i.id}: ${oneLine(i.title)} (${i.components.join(", ")})`),
+      ...(items.length > NEWEST ? ["  `atelier docs --json` lists them all."] : []),
+      "Sample them: only the word `usability` is looked for, so an item listed may have been tried, and one that is not may only say so.",
+    )
+  if (unread.length) out.push(`${plural(unread.length, "item record")} could not be read and may belong here: \`atelier check\` names ${unread.length === 1 ? "it" : "them"}.`)
+  if (shallow) out.push("This clone does not hold its whole history, so older items may be missing.")
+  return out.join("\n")
+}
+
 export function docsText(r: DocsReport): string {
+  const usability = usabilityText(r)
+  if (!usability) return documentsText(r)
+  const documents = r.documents.length + r.missing.length ? documentsText(r) : `No component in this checkout's ${PROJECT_FILE} declares a document.`
+  return `${documents}\n\n${usability}`
+}
+
+function documentsText(r: DocsReport): string {
   const declared = r.documents.length + r.missing.length
   const missing = r.missing.map((d) => `${d.path}, which ${d.components.join(" and ")} ${d.components.length === 1 ? "declares" : "declare"}, is not a file in the checkout: \`atelier check\` refuses that.`)
   if (!r.documents.length && missing.length) return missing.join("\n")
@@ -334,7 +417,7 @@ export function runDocs(
     const declares = (yield* catalogIn(git, project, yield* checkoutFiles(git), env)) ?? { problems: [NO_PROJECT] }
     if ("problems" in declares)
       return { out: print({ refused: "docs", problems: declares.problems }, () => [`The ${PROJECT_FILE} of the checkout is not valid, so which documents it declares cannot be told:`, ...declares.problems.map((p) => `  ${problemLine(p)}`)].join("\n")), code: 1 }
-    const report = yield* docsReport(git, declares.catalog, values.links ? values.sources : undefined, new Date())
+    const report = yield* docsReport(git, project, declares.catalog, values.links ? values.sources : undefined, new Date())
     return { out: print(report, () => docsText(report)), code: 0 }
   })
 }

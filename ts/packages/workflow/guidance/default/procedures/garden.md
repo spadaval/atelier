@@ -122,7 +122,8 @@ command, file or refusal, and what the agent did next.
 Where components declare documents, `atelier docs` says which to read first:
 how much each component has changed since its document did, and which paths a
 document names that are gone. Only reading one against the code shows that it
-is wrong.
+is wrong. Where a component is `userFacing`, it also lists merged items whose
+Report has no word on usability: try what a few of them changed.
 
 In the focus area, read the code itself, not only its docs: what each module
 is for, where two parts solve one problem two ways, what has outgrown its
