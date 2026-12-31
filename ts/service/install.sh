@@ -3,7 +3,7 @@
 # from the clean checkout this script is in:
 #
 #   ts/service/install.sh [--no-build] [--caller <name>] [--repo <dir>]...
-#                         [--root <dir>]... [--listen <address>]...
+#                         [--root <dir>]...
 #
 # It builds atelier-server, the Bun executable from ts/ (ts/scripts/build.ts),
 # copies it, the t3 wrapper and notify-mail to ~/.local/share/atelier-server/,
@@ -13,8 +13,7 @@
 # It writes ~/.config/atelier-server/config.toml only when there is none, and
 # never edits one. A new one needs --caller, the name the human acts under,
 # and at least one --repo, a repository to serve, or --root, a directory whose
-# repositories it serves. It listens on 127.0.0.1:3780, and on each --listen
-# address too (port 3780 where it names none).
+# repositories it serves. It listens on 127.0.0.1:3780.
 #
 # --no-build installs what ts/dist/ already holds, from any checkout.
 #
@@ -26,15 +25,13 @@
 # "${a[@]}", so one that may be empty is written ${a[@]+"${a[@]}"}.
 set -euo pipefail
 usage() {
-  echo "usage: $0 [--no-build] [--caller <name>] [--repo <dir>]... [--root <dir>]... [--listen <address>]..." >&2
+  echo "usage: $0 [--no-build] [--caller <name>] [--repo <dir>]... [--root <dir>]..." >&2
   exit 2
 }
 build=yes
 caller=
 repos=()
 roots=()
-listen=("127.0.0.1:3780")
-hosts=("localhost" "127.0.0.1")
 while [ $# -gt 0 ]; do
   if [ "$1" = --no-build ]; then
     build=no
@@ -49,25 +46,6 @@ while [ $# -gt 0 ]; do
       # configuration's directory.
       dir=$(CDPATH='' cd -- "$2" 2>/dev/null && pwd) || { echo "$1 $2 is not a directory" >&2; exit 2; }
       if [ "$1" = --repo ]; then repos+=("$dir"); else roots+=("$dir"); fi
-      ;;
-    --listen)
-      # As the configuration's listen and hosts spell it. A wildcard would
-      # take the port loopback is already on, and serve every network.
-      address=$(python3 -I -c '
-import ipaddress, re, sys
-m = re.fullmatch(r"(?:\[([0-9A-Fa-f:]+)\]|([0-9.]+))(?::([0-9]{1,5}))?|([0-9A-Fa-f:]+)", sys.argv[1])
-try:
-    ip = ipaddress.ip_address(m and (m[1] or m[2] or m[4]))
-except ValueError:
-    sys.exit(1)
-port = int(m[3] or 3780)
-if ip.is_unspecified or not 0 < port < 65536:
-    sys.exit(1)
-host = "[%s]" % ip if ip.version == 6 else str(ip)
-print("%s:%d" % (host, port))' "$2") || { echo "--listen $2 is not one address of this host, such as 192.0.2.10 or 192.0.2.10:3780" >&2; exit 2; }
-      case " ${listen[*]} " in *" $address "*) ;; *) listen+=("$address") ;; esac
-      host=${address%:*}
-      case " ${hosts[*]} " in *" $host "*) ;; *) hosts+=("$host") ;; esac
       ;;
     *) usage ;;
   esac
@@ -146,14 +124,9 @@ $(toml_elements ${roots[@]+"${roots[@]}"})
 # Each repository's remote is fetched this often, in seconds.
 fetch_seconds = 300
 state = "~/.cache/atelier-server"
-listen = [
-$(toml_elements "${listen[@]}")
-]
-# The names a request may ask for it by, without the port. Add each name
-# this host is opened under.
-hosts = [
-$(toml_elements "${hosts[@]}")
-]
+listen = ["127.0.0.1:3780"]
+# The names a request may ask for it by, without the port.
+hosts = ["localhost", "127.0.0.1"]
 
 # Mail when a plan is proposed or merges, from the human's own account to
 # itself. Off until they turn it on; the inbox lists the news either way.
@@ -168,8 +141,8 @@ EOF
   echo "Wrote $config"
 else
   echo "Kept $config"
-  if [ $((${#repos[@]} + ${#roots[@]})) != 0 ] || [ ${#listen[@]} != 1 ]; then
-    echo "--repo, --root and --listen change nothing in it: edit it instead" >&2
+  if [ $((${#repos[@]} + ${#roots[@]})) != 0 ]; then
+    echo "--repo and --root change nothing in it: edit it instead" >&2
   fi
 fi
 
@@ -193,11 +166,10 @@ esac
 systemctl --user enable atelier-server.service
 systemctl --user restart atelier-server.service
 
-# The first loopback address it listens on.
+# The first address it listens on.
 address=$(python3 -I -c '
 import sys, tomllib
-listen = tomllib.load(open(sys.argv[1], "rb")).get("listen", ["127.0.0.1:3780"])
-print(next((a for a in listen if a.startswith("127.")), listen[0]))' "$config")
+print(tomllib.load(open(sys.argv[1], "rb")).get("listen", ["127.0.0.1:3780"])[0])' "$config")
 # Whether the commit a server answered with is the installed one's. The
 # build writes its commit into the executable, so an existing build, which
 # --no-build installs without knowing its commit, must hold the one answered.

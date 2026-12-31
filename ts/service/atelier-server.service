@@ -9,10 +9,7 @@ Description=Atelier server (atelier-server)
 # that stop before the start, which Conflicts= alone does not.
 Conflicts=atelier-desk.service
 After=network-online.target atelier-desk.service
-# An address beyond loopback, such as a tailnet's, may not exist yet at boot,
-# and a user unit cannot be ordered after the system unit that brings it up.
-# Until then binding it fails, the server exits with an error, and systemd
-# starts it again every RestartSec, with no limit on how often.
+# No limit on how often it is started again after a crash.
 StartLimitIntervalSec=0
 
 [Service]

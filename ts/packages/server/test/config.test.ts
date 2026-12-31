@@ -65,7 +65,7 @@ describe("configuration", () => {
     }
   })
 
-  test("a file written for atelier-desk loads unchanged once it holds no removed key", () => {
+  test("a file written for atelier-desk loads unchanged once it holds no removed key and no network address", () => {
     // Every key an atelier-desk read that the server still reads, with the paths its installer wrote.
     const source = `caller = "ada"
 repos = ["~/projects/atelier"]
@@ -74,7 +74,7 @@ program_repos = [{ path = "/r/programs", branch = "main" }]
 fetch_seconds = 60
 state = "~/.cache/atelier-desk"
 gh = "/usr/bin/gh"
-listen = ["127.0.0.1:3780", "192.0.2.10:3780"]
+listen = ["127.0.0.1:3780", "[::1]:3780"]
 hosts = ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"]
 read_origins = ["t3code://app"]
 
@@ -102,7 +102,7 @@ url = "http://127.0.0.1:3773/mcp"
         gh: "/usr/bin/gh",
         listen: [
           { hostname: "127.0.0.1", port: 3780 },
-          { hostname: "192.0.2.10", port: 3780 },
+          { hostname: "::1", port: 3780 },
         ],
         hosts: ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"],
         readOrigins: ["t3code://app"],
@@ -132,6 +132,18 @@ url = "http://127.0.0.1:3773/mcp"
     for (const [raw, says] of refused) expect(() => parse(raw)).toThrow(new ConfigProblem(`/home/me/.config/atelier-server/config.toml: ${says}`))
     // A file that holds several learns of them all at once.
     expect(() => parse({ app: "~/app", embed_origins: [] })).toThrow(/still has app,.*\n.*still has embed_origins,/)
+  })
+
+  test("only a loopback address is listened on, and any other is refused by name", () => {
+    expect(parse({ listen: ["127.0.0.1:4000", "[::1]:4001"] }).listen).toEqual([
+      { hostname: "127.0.0.1", port: 4000 },
+      { hostname: "::1", port: 4001 },
+    ])
+    for (const address of ["0.0.0.0:3780", "[::]:3780", "127.0.0.2:3780", "192.0.2.10:3780", "[2001:db8::1]:3780", "[::ffff:127.0.0.1]:3780"])
+      expect(() => parse({ listen: ["127.0.0.1:3780", address] })).toThrow(
+        new ConfigProblem(`/home/me/.config/atelier-server/config.toml: listen holds "${address}", but the server listens on loopback only: take it out, or use 127.0.0.1 or [::1]`),
+      )
+    for (const address of ["localhost:3780", "127.0.0.1", "127.0.0.1:99999", "*:3780"]) expect(() => parse({ listen: [address] })).toThrow("is not an address such as 127.0.0.1:3780")
   })
 
   test("integration reads require an explicit desktop or serialized web origin", () => {

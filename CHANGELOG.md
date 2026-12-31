@@ -55,6 +55,12 @@ search replaces them. A host must delete `private_notes_file`,
 does not start. The files those keys named are no longer read, so delete them
 too. `atelier open` still opens a link into a granted project.
 
+**`atelier-server` listens on loopback only** (atelier-wyy7). Its reads have
+no sign-in, and only the web app needed them on a network. A configuration
+whose `listen` names any address but `127.0.0.1` or `[::1]` is refused with a
+line that names the address: take it out before you update. A T3 Code
+frontend on another machine reaches the server through T3 Code's own tunnel.
+
 To move a host that runs `atelier-desk.service`:
 
 1. Copy `~/.config/atelier-desk/config.toml` to `~/.config/atelier-server/`,
@@ -62,7 +68,8 @@ To move a host that runs `atelier-desk.service`:
    `~/.local/share/atelier-server/` in `[t3]` `command` and `[notify]`
    `command`, and delete `app`, `embed_origins`, `url` above the tables,
    `session_message` under `[t3]`, `private_notes_file`, `library_sources`
-   and `library_origins`.
+   and `library_origins`. Take every address but `127.0.0.1` and `[::1]` out
+   of `listen`.
 2. Run `ts/service/install.sh` from a clean checkout. It swaps the two
    units, prints the two commands that go back, and leaves the old unit,
    files and configuration in place.
@@ -73,8 +80,8 @@ is the server's own page.
 
 The installer moved with it, from `desk/service/install.sh` to
 `ts/service/install.sh`. A new configuration now listens on `127.0.0.1:3780`
-alone, where it used to add the host's tailnet address: `--listen <address>`,
-repeatable, adds others, and the installer no longer needs `tailscale`.
+alone, where it used to add the host's tailnet address, and the installer no
+longer needs `tailscale`.
 `--no-build` installs the executables already built. An existing
 configuration is still never edited.
 

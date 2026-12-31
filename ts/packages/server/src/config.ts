@@ -35,7 +35,7 @@ export interface Config {
   /** The file of the token that opens the follow-up card routes. */
   readonly cardsTokenFile: string
   readonly gh: string
-  /** `host:port` pairs to listen on. */
+  /** Loopback `host:port` pairs to listen on. */
   readonly listen: readonly { readonly hostname: string; readonly port: number }[]
   readonly hosts: readonly string[]
   /** Exact origins allowed to read the integration subset of the API. */
@@ -85,11 +85,16 @@ export function isOrigin(origin: string): boolean {
   return /^[A-Za-z][A-Za-z0-9+.-]*$/.test(scheme) && /^[A-Za-z0-9.:[\]-]+$/.test(rest)
 }
 
-/** `host:port`, `[v6]:port` or `v4:port`, as Rust's `SocketAddr` reads it. */
+/**
+ * `127.0.0.1:<port>` or `[::1]:<port>`. The read routes have no sign-in, so an
+ * address of a network, or a wildcard, would serve every record to whoever
+ * reaches the port.
+ */
 function socket(text: string, file: string): { hostname: string; port: number } {
   const m = /^(\[[^\]]+\]|[0-9.]+):(\d{1,5})$/.exec(text)
   const port = m ? Number(m[2]) : NaN
   if (!m || port > 65535) throw new ConfigProblem(`${file}: listen holds ${JSON.stringify(text)}, which is not an address such as 127.0.0.1:3780`)
+  if (m[1] !== "127.0.0.1" && m[1] !== "[::1]") throw new ConfigProblem(`${file}: listen holds ${JSON.stringify(text)}, but the server listens on loopback only: take it out, or use 127.0.0.1 or [::1]`)
   return { hostname: m[1]!.replace(/^\[|\]$/g, ""), port }
 }
 

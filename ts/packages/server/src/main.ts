@@ -2,7 +2,7 @@
 // `atelier-server --config <file>`: serves the Desk's API on the shared
 // TypeScript model until interrupted (docs/architecture/server.md). It was
 // `atelier-desk` until 0.13.0, and reads a configuration written for that
-// unchanged. For each address it prints
+// once it holds no removed key and no network address. For each address it prints
 // `atelier-server: built from <commit>, serving on http://<address>`.
 // `atelier-server backup --config <file>` writes one backup of its database.
 import { VERSION } from "@atelier/core"

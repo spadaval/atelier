@@ -21,11 +21,11 @@ still say Desk, because clients match their wording.
 It keeps one thing of its own that must last, [follow-up
 cards](#data), in a SQLite database outside the cache.
 
-It has no sign-in. Anyone who reaches an address it listens on, by a name in
-`hosts`, reads every repository it serves. It changes no record. It
-therefore listens on loopback unless told otherwise. Only the follow-up
-card routes ask for more: [a token](#the-token-file), and a listener on
-loopback.
+It has no sign-in: any process on the host that asks by a name in `hosts`
+reads every repository it serves. So it listens on loopback only. A
+T3 Code frontend on another machine reaches it through T3 Code's own tunnel,
+which signs people in and arrives here from loopback. It changes no record.
+Only the follow-up card routes ask for more, [a token](#the-token-file).
 
 ## Running it
 
@@ -58,8 +58,8 @@ change takes effect at the next restart.
 ```toml
 caller = "ada"
 repos = ["~/projects/atelier", "<repository>"]
-listen = ["127.0.0.1:3780", "192.0.2.10:3780"]
-hosts = ["localhost", "127.0.0.1", "192.0.2.10", "<tailnet-host>"]
+listen = ["127.0.0.1:3780"]
+hosts = ["localhost", "127.0.0.1"]
 
 [t3]
 command = "~/.local/share/atelier-server/t3"
@@ -77,7 +77,7 @@ url = "http://127.0.0.1:3773/mcp"
 | `data` | `~/.local/share/atelier-server/data` | The directory of [the database and its backups](#data). One inside the user's cache directory (`$XDG_CACHE_HOME`, else `~/.cache`) is refused, since a clean-up would delete it |
 | `cards_token_file` | `cards-token`, beside this file | The file of [the token](#the-token-file) that opens the [card routes](#the-cards-api) |
 | `gh` | `gh` | The `gh` command, for pull requests on a GitHub forge |
-| `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `<IP address>:<port>` |
+| `listen` | `["127.0.0.1:3780"]` | Addresses to listen on, each `127.0.0.1:<port>` or `[::1]:<port>`. The server does not start on a file that names any other |
 | `hosts` | `["localhost", "127.0.0.1", "[::1]"]` | The names a request's `Host` header may give, without the port. Any other is refused with 403 |
 | `read_origins` | `[]` | Origins that may read the API from a page ([Cross-origin reads](desk.md#cross-origin-reads)) |
 | `[t3]` `command`, `url` | none | How to reach T3 Code: the `t3` program that matches the running T3 Code, and its MCP server's address. Without the table every response reports its threads as unavailable |
@@ -174,9 +174,8 @@ SQLite would apply it to the wrong one.
 
 T3 Code's sidebar reads and writes follow-up cards here, and agents do with
 [`atelier card`](#cards-from-the-command-line). The routes
-exist only on a listener at `127.0.0.1` or `::1`: on any other address in
-`listen` they answer 404, as a path that is no route does, whatever the
-request carries. Each request needs [the token](#the-token-file).
+exist only on a listener at `127.0.0.1` or `::1`, the only addresses
+`listen` takes. Each request needs [the token](#the-token-file).
 
 ```console
 $ printf 'Authorization: Bearer %s' "$(cat ~/.config/atelier-server/cards-token)" |
@@ -446,11 +445,7 @@ mark them.
   to `roots`; both can be repeated. Without a configuration, `install.sh`
   needs `--caller` and at least one of them, and stops before it changes
   anything when they are missing.
-- A new configuration listens on `127.0.0.1:3780` only. `--listen
-  <address>`, repeatable, adds an IP address, such as the host's own on a
-  tailnet, to `listen` and `hosts`; the port is 3780 unless it names one.
-  To open the server by a name, such as `<tailnet-host>`, add the name to
-  `hosts` in the file.
+- A new configuration listens on `127.0.0.1:3780`.
 - `--no-build` installs what `ts/dist/` already holds, whatever state the
   checkout is in. It checks that the running server answers with a commit
   the installed executable holds.
@@ -463,9 +458,10 @@ Run it again from a clean checkout of `master`, with no argument:
 $ ts/service/install.sh
 ```
 
-It never edits an existing configuration, and says so when given `--repo`,
-`--root` or `--listen`. Delete any [removed key](#removed-keys) from the file
-first, or the server does not start. New commits in a served repository need no update
+It never edits an existing configuration, and says so when given `--repo` or
+`--root`. Delete any [removed key](#removed-keys) from the file first, and
+take out of `listen` any address but `127.0.0.1` and `[::1]`, or the server
+does not start. New commits in a served repository need no update
 and no restart: every request reads the repository's refs.
 
 ### Check
@@ -490,11 +486,6 @@ $ journalctl --user -u atelier-server
 - `Conflicts=atelier-desk.service` stops the old unit when this one starts,
   and the other way round, because both listen on the same addresses.
   `After=` makes systemd finish that stop first.
-- An address beyond loopback may not exist yet at boot. A tailnet's exists
-  only once `tailscaled`, a system service that a user unit cannot be
-  ordered after, has brought it up. Until then the server exits with an
-  error and systemd starts it again, so loopback is not served in that time
-  either.
 
 ### The `t3` command after a T3 Code update
 
@@ -508,7 +499,8 @@ after an update comes from the new version. `~/.local/share/atelier-server/t3
 ## Moving from atelier-desk
 
 1. Copy the configuration, point the paths into the old installed directory
-   at the new one, and delete each [removed key](#removed-keys):
+   at the new one, delete each [removed key](#removed-keys), and then take
+   out of `listen` by hand any address but `127.0.0.1` and `[::1]`:
 
    ```sh
    mkdir -p ~/.config/atelier-server
@@ -521,8 +513,9 @@ after an update comes from the new version. `~/.local/share/atelier-server/t3
    `[notify]` `command`. Left as they were, they would keep running the old
    installation's files. The second deletes a removed key written on one
    line, as the installer wrote them; the `url` under `[t3]` stays. Every other
-   key stays, `listen` and `hosts` among them, so the server answers at the
-   same addresses.
+   key stays, `hosts` among them. The old installer added the host's tailnet
+   address to `listen`, for a browser on another machine to open the web app;
+   the server refuses it now, and needs no other in its place.
 
    Leave `state` as it is for as long as you may go back. The two servers
    never run at once, and sharing the directory means that neither forgets

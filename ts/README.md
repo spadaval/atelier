@@ -1667,8 +1667,8 @@ dist/atelier-server --config ~/.config/atelier-server/config.toml
 ```
 
 `bun packages/server/src/main.ts --config <file>` runs it from source. While
-another one runs, give this one a copy of the file with another `listen`
-address, `state` and `data`. It serves until SIGINT or SIGTERM.
+another one runs, give this one a copy of the file with another port in
+`listen`, and another `state` and `data`. It serves until SIGINT or SIGTERM.
 
 It reads the keys the Rust service reads, as it does, and refuses by name
 those that were removed (`REMOVED` in `src/config.ts`). Of `state` it uses
@@ -1702,7 +1702,7 @@ It computes every view for the configured `caller`, never for a value from a
 request, and
 has no sign-in, as the Rust service has none: anyone who reaches its
 address and passes the Host check reads every repository it serves, so
-keep it on loopback. A request names a repository only among those served,
+`listen` takes a loopback address only (atelier-wyy7). A request names a repository only among those served,
 and a name with a slash, `.` or `..` is none. An ID must read
 `<slug>-<suffix>`, a pull request is a number of up to nine digits, a
 document's path is resolved inside the repository and must name a `.md`

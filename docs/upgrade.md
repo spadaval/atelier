@@ -97,7 +97,13 @@ for a few seconds.
    sed -i -E -e '1,/^\[/{/^(app|embed_origins|url|private_notes_file|library_sources|library_origins) *=/d}' -e '/^session_message *=/d' ~/.config/atelier-server/config.toml
    ```
 
-   That changes `[t3]` `command` and `[notify]` `command`, and deletes a
+   Then take every address but `127.0.0.1` and `[::1]` out of `listen` in the
+   copy, by hand. The old installer put the host's network address there, and
+   the server does not start on a file that names one: its reads have no
+   sign-in, so it listens on loopback only. A T3 Code frontend on another
+   machine reaches it through T3 Code's own tunnel.
+
+   The commands change `[t3]` `command` and `[notify]` `command`, and delete a
    removed key written on one line, as the installer wrote them. Keep every
    other key, `state` included, for as long as you may go back: both servers
    then share what they have told you of.
