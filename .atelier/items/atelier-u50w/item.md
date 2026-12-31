@@ -12,6 +12,7 @@ blocked_by:
 - atelier-fhxb
 implementers:
 - thread:delegated-task:command%3Amcp%3A4c660756-7c53-4737-a6f6-3a388126e820%3Adelegate-task%3A004f4000-4d6b-4a4c-8cad-ceadf9d891bf
+- thread:delegated-task:command%3Amcp%3Aeba12731-72f7-4fa0-af9d-deb5dbccdb6f%3Adelegate-task%3A09f6bf85-d298-4b12-8899-e80231f978f9
 ready: null
 trivial: null
 caused_by: null
