@@ -42,6 +42,13 @@ written before the cutover happens. What can only be seen afterwards, the
 **host** criterion, is the lead's to check and write in the mission's
 Result.
 
+Set aside by the programme's lead on 31 December 2026, so it carries
+`needs-human`: it waits for two answers from the owner, whether the tool may
+run a branch's own `atelier.ts` (`decisions.md`, 2) and whether his work
+host's older binary reads any repository this converts (`decisions.md`,
+10). The three items before it are merged. Take the label off when both are
+answered.
+
 ## Ready for review
 
 - [ ] Before any real repository is touched, the Report shows a rehearsal in a scratch repository with the released binary: a change that deletes `config.toml` and adds `atelier.ts` is refused while an old root check fails and merges when it passes, and the new build then gives `status`, a pre-push with no forge, and a listing by the server while the checkout's HEAD still names an older branch.
