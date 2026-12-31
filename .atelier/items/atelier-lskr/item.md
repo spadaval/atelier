@@ -66,7 +66,7 @@ may have drifted", is its contract.
 
 ### The first report
 
-Run from this branch's source at 82057f47f on a checkout of `master` at
+Run from this branch's source at 5e5ccaa7e on a checkout of `master` at
 a2347c048:
 
 ```text
@@ -89,10 +89,10 @@ evals/agent-factory/README.md
     2026-12-31 203c079f7 Merge atelier-mob2: Move every tracked repository on the first host to atelier.ts in one pass, and delete the TOML files
   3 more changes touched only paths agent-factory-evals watches.
   Names 4 paths that are not in the repository:
-    lines 395, 406: crates/ (deleted 2026-12-12, in a9e60b07c)
+    lines 395, 406: crates/ (deleted 2026-12-12, in 4c777431c)
     line 414: .atelier/workflow.yaml (deleted 2026-11-11, in 7f499285e)
     line 415: .atelier-state/ (deleted 2026-06-11, in dbdf7d87a)
-    line 515: skills/agent-factory (deleted 2026-12-27, in 3cb57566b)
+    line 515: skills/agent-factory (deleted 2026-12-27, in bfa7ec098)
 
 ts/README.md
   Declared by atelier-ts (review.docs).
@@ -171,8 +171,8 @@ before that commit. A fixed typo starts the count again just as well.
 
 ### Checked
 
-The 15 tests of `docs.test.ts` pass. I took out eight rules, one at a time,
-and a test failed for each: first-parent walking, the component's own
+The 15 tests `docs.test.ts` had before the fix round pass. I took out eight
+rules, one at a time, and a test failed for each: first-parent walking, the component's own
 documents, the later stamp, history headings, ignored paths, shorthand,
 missing headings, and unbound against broken links. The typecheck passes, and so do the whole files
 for `open`, `forms`, `components` (CLI and delivery), `guidance`, `dogfood`,
@@ -187,8 +187,50 @@ passed too, before the last commit changed one sentence of the report.
 - A submodule, whose paths are taken as present. A shallow clone I tried by
   hand: it reports a document as changed at the oldest commit it holds, and
   says first that its history is not whole.
-- The built executable: every run here was from source.
-- A deletion made only in a merge commit is not found, so such a path reads
-  "never in this history".
+
+### Fix round after the approval
+
+The lead asked for five fixes before the merge, since atelier-4xxn will
+refuse on what `document.ts` extracts. All are in 5e5ccaa7e. The 23 tests of
+`docs.test.ts` pass. Eight are new and three older ones are extended, and ten
+of those eleven failed on the old code. The other, a path only a merged branch
+held, guards what the old code already did.
+
+- **Documents are read with `mdast-util-from-markdown`,** not regular
+  expressions, declared in `ts/packages/core/package.json`. No package is new
+  to the lockfile. One expression is left beside the front matter's: it takes
+  the colon from `[^1]:`, because CommonMark has no footnotes and reads
+  `[^1]: See` as a definition that leads to `See`. The text of a footnote
+  keeps its own code spans and links.
+- **Empty front matter** ends at its own closing line.
+- **`verified_at`** takes a string alone. A list, a map, a number or nothing is
+  ignored with the reason, and does not throw.
+- **A path deleted in a merge's own resolution** is found. Deletions are read
+  from the first-parent line, then from the rest of the history. The first
+  walk alone lost `.atelier-state/`, which only a merged branch ever held.
+- **A component's directory that moves** is not followed. `docs/product.md`
+  says so where it describes the count.
+
+**The report above changed in two commits only.** The same four paths show, on
+the same lines. `crates/` now names 4c777431c and `skills/agent-factory` names
+bfa7ec098, the merges that landed the deletions, in place of a commit on each
+branch. The parser added no false alarm and removed none. Over the 227
+Markdown files outside `.atelier/`, about 13,300 code spans and links, the old
+and new readers differ only in spans that are not paths: spacing inside a
+span, and a few where a line that starts with `<base>` opens an HTML block or
+where a backslash stands before a backtick.
+
+**Other commands do not load the parser.** `document.ts` imports it inside
+`readDocumentText`, which only `docs` calls. Under `strace`, `status`, `check`,
+`check --hook pre-commit` and `--help` opened none of its files, and `docs`
+opened them. Loading it takes about 11 ms.
+
+The compiled `ts/dist/atelier docs` printed the same report as the source did,
+byte for byte.
+
+Two things a reader might not expect. An `atelier://` link in angle brackets
+with a literal space is now listed as leading nowhere, because `atelier open`
+refuses that address too; before, it was not seen at all. A link inside a raw
+HTML block is no longer read, since CommonMark does not read it as Markdown.
 
 ### Responses
