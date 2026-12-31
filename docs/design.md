@@ -128,7 +128,7 @@ the direct way: the job that built and tested `next/` deleted the root
 one's paths. Since the Rust job went, the `ts` job builds and tests the
 TypeScript tool and runs its `atelier check` on the records, and
 `ts/packages/cli/test/dogfood.test.ts` compares the component descriptors
-with that script's cases. The Desk's job tests its app. The evals' job tests
+with that script's cases. The evals' job tests
 Agent Factory's eval fixtures and harness against the Bun `atelier`.
 `scripts/count_non_test_rust.py` counts the non-test Rust of a historical
 commit.
@@ -1249,53 +1249,6 @@ The [CLI reference](../ts/README.md#portable-project-links) defines the
 grammar and heading subset. A rename requires one source edit per incoming
 link; automatic tracking and stable document IDs are left out.
 
-### On-demand Library search and incoming links
-
-Core's `ProjectLibrary` (atelier-aijn) reuses the portable reader's source
-checks through `project-source.ts`. Each call reads the external grants,
-pins one commit per project, and checks bindings and pinned branches again
-before releasing any answer. Binding changes refuse the entire answer so a
-withdrawn source cannot consume a surviving source's budget or leave counts
-behind. Subsequent calls start from the current grants with no index.
-An already offline or ambiguous source marks scan coverage incomplete.
-
-Scans bound streamed Git output, document and total bytes, files, projects,
-queries, hits and excerpts. One `ls-tree` and one `cat-file --batch` read each
-project's immutable objects without consulting checkout files or running
-project code. CommonMark parsing (`mdast-util-from-markdown`) supplies actual
-inline and reference links and citation lines rather than counting examples
-in code. Matching uses canonical project and file identity, verifies mission
-citations at the target revision, and refuses duplicate heading matches.
-Only the literal leading `@mission` spelling is typed; encoded `@mission`
-denotes an ordinary path, and noncanonical heading fragments fail parsing.
-
-The core contract includes a guarded relative `follow`, so clients need not
-copy the path grammar. It deliberately adds no server or CLI search syntax.
-The [Library reference](../ts/README.md#core-library-reads) records exact
-matching rules, limits, revocation behavior and the reproducible two-project,
-6 MiB trial.
-
-The Desk's optional `POST /api/library` transport (atelier-4ik1) creates a
-fresh core reader per request from the operator's `library_sources` file.
-It bypasses the ordinary Desk response cache, index and repository
-discovery. Its Library-only configuration can have an empty public index.
-`library_origins` is independent of public integration origins, preventing
-an existing integration client from acquiring document access at upgrade.
-The production listener factory passes Bun's actual bound hostname to the
-gate; a network listener, nonlocal Host or any forwarded header refuses.
-Same-origin reads and absent-Origin local tools work, with no CORS fallback
-for absent Origin. Exact opt-in cross origins get POST/Content-Type
-preflight. The adapter bounds streamed UTF-8 JSON to 32 KiB, accepts exact
-operation shapes, sanitizes failures and marks every answer `no-store`.
-It accepts only core's commit guard, never a revision or filesystem selector.
-
-The [HTTP contract and operating reference](architecture/desk.md#local-library-reads)
-records the local process trust assumption and what clients must discard
-after revocation. `ts/examples/library/desk.ts` exercises all five operations
-over a real ephemeral loopback server, then removes the citing grant by
-deletion and `read:false` and reverses the grants. There is no persistent
-index, client cache, browser implementation or push invalidation protocol.
-
 ## Merge
 
 `merge` runs in the checkout on the branch it merges, of any of the three
@@ -1498,32 +1451,6 @@ that as a required check missing, with exit status 3. A records-only fast
 path in CI keeps that run short only where the branch changes nothing else;
 for a branch with code it is a full run. That is the price of a protected
 base, and where the base is not protected nothing waits for it.
-
-### Saved Markdown in a selected private root
-
-`PrivateNotesReader` (atelier-8o79, mission atelier-23pi) reads current saved
-Markdown through a separate Linux descriptor walker. It never consults Git,
-changes shared Library discovery or authenticates an external grant. The
-caller selects an already authorized canonical root and supplies before/after
-verification on the same held root. Core checks root ancestry and owner-only
-workspace key metadata without reading key bytes, gates admission after proof,
-and lets post-check denial override all domain errors. External-file pinning
-and metadata primitives let the transport hold its grant independently.
-
-Read-only `node:fs` descriptors and single-component `/proc/self/fd/N/name`
-opens pin every ancestor without native imports. Mount IDs accompany device
-and inode checks, allowing a mounted selected root while refusing child bind
-mounts. Directory enumeration is bounded before sorting; an incomplete wide
-listing is omitted rather than returning a nondeterministic prefix. Chunked
-reads yield to the event loop. Exact-byte digests guard open; changed file or
-directory identity discards inconsistent results. The tree is not an atomic
-snapshot, and digests do not establish persistent inode identity between
-requests. Mandatory release checks can extend the traversal time budget.
-
-The [reader API and synthetic exercise](../ts/README.md#private-saved-markdown-reader)
-document bounds, exclusions including `vendor/`, trust and platform limits,
-descriptor ownership and the transport boundary. No persistent index, grant
-schema, HTTP, key authority or client is added here.
 
 ### After the merge
 
@@ -2318,6 +2245,7 @@ evidence.
 | `land`, a check an agent had to run | Agents forgot it, or hid its refusal behind a pipe; a pre-push hook runs without being remembered and fails the push itself |
 | Waiting for CI inside `merge`, for as long as `--wait` and `--timeout` said | A command that sleeps for minutes fights the harness, and one network timeout failed it. It came back on 2026-11-10 in another form: bounded at 9 minutes, under the harness's limit, with no flag, holding no lock, and counting a failed question to the forge as not finished. The thread that runs `merge` is a delegated child that nobody wakes when CI finishes |
 | An item's approval going stale on any change outside its own directory since the reviewed commit (`Condition::Stale`), removed 2026-12-03 (atelier-ds10, mission atelier-m17y) | Across 102 reviewed items, 17 ran 18 rounds after already being approved because the approval went stale: 13 from a `git merge` of the base, 5 from one-line CI, whitespace or nit fixes. None caught a bug; 17 re-approved at once, and the one `changes` was a trailing blank line. CI and the merge checks already judge the head. What it still guards is kept narrowly: the item's Goal, Done when and Scope, and an unticked Done when line, hold the merge. Plan-review staleness was also removed in atelier-wrwr |
+| `POST /api/library` and `POST /api/private-notes` in `atelier-server`, with core's `ProjectLibrary` and `PrivateNotesReader` behind them (built as atelier-aijn, atelier-4ik1 and atelier-8o79), removed 2026-12-30 (atelier-zhj8, mission atelier-w6hj) | They searched files outside the tracker's records: committed Markdown of projects granted in one file on the host, and saved notes of private folders granted in another. T3 Code's own file search does that job for the frontend, their only client, so they were readers of private files with no caller. `atelier open` still follows one link to a granted project ("Portable project link reads") |
 
 Mission atelier-to83 considered these, or planned them and took them out
 of its plan before any was built (2026-11-12 and 2026-11-13):

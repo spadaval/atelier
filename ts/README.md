@@ -195,276 +195,6 @@ It fits an existing layout, accepts project templates or heading overrides,
 and never follows links or registers folders. Run the fictional return exercise
 from `ts/` with `bun examples/decision-notes/run.ts`.
 
-## Core Library reads
-
-For saved private Markdown, the independent Desk proof route and its
-synthetic HTTP exercise are documented in
-[`private-notes.md`](../docs/architecture/private-notes.md). Run
-`bun examples/private-notes/desk.ts` from this directory. Shared Library
-continues to read Git trees only.
-
-`ProjectLibrary` from `@atelier/core` reads only the operator's explicitly
-shared projects. It has no server or command language. Construct it with an
-external binding file in the format above; never accept that file or a root
-from a client request. This does not enable a Desk route.
-
-```ts
-import { ProjectLibrary } from "@atelier/core"
-const library = new ProjectLibrary(operatorSourcesFile)
-const sources = await library.sources()
-const found = await library.search("amber")
-if (found.ok && found.hits[0]) {
-  const hit = found.hits[0]
-  const document = await library.open(hit.address, hit.commit)
-  const measurement = await library.follow(hit.address, hit.commit,
-    "../measurements/Cell%20test.md#result")
-  const incoming = await library.backlinks(hit.address)
-}
-```
-
-The methods return discriminated `ok` results with fixed failure messages:
-
-- `sources()` returns sorted granted `keys` and `incomplete` if the project
-  limit truncated them. A listed key can be offline or ambiguously bound.
-- `open(address, expectedCommit?)` returns the existing document result.
-  An expected commit is an exact guard, never a revision selector.
-- `follow(sourceAddress, expectedCommit, href)` reopens the source at the
-  required guard and resolves the relative Markdown href at that same commit.
-  Literal `.` and `..` segments may stay inside the repository. Encoded
-  traversal, malformed escapes, schemes, absolute paths and queries fail.
-  Use `open` with a separate grant for a portable cross-project address.
-- `search(query, mode?)` uses case-sensitive literal matching, with `both`
-  (default), `text` or `path` mode. The query is nonempty, single-line text.
-  It returns one hit per matching source line. A path match with no text
-  match returns line 1 and that line's excerpt.
-- `backlinks(address)` validates the target and scans all granted projects.
-  Whole-document queries include plain links and links to valid unique
-  sections. Heading queries include only that exact section, excluding plain
-  links. Duplicate or missing headings never become whole-file matches.
-
-Scan hits carry an openable plain Markdown `address`, project, immutable
-commit, path, one-based source line and excerpt. They sort by project, path
-and line. Multiple citations on one line produce one hit. CommonMark inline,
-full, collapsed and shortcut reference links count at their use lines;
-unused definitions, images, HTML, YAML front matter and code do not count.
-Relative links use their source file's directory, so matching basenames in
-other projects are distinct. Heading resolution retains the ATX subset above.
-An explicit mission citation is verified at the target commit before matching
-its ordinary file path; a malformed mission remains ordinary Markdown only.
-No mission identity is inferred from a search hit or filename.
-
-Each call pins one commit per project and rereads bindings before returning.
-Any binding edit refuses the entire in-flight answer with `sources_changed`;
-a changed branch or lost pinned source refuses it with `stale_revision`.
-Discard the answer and start a fresh read. There is no retained index or
-retry. A new request computes all budgets and coverage from current grants.
-Unknown and withdrawn targets return the same `denied` result. Withdrawn
-sources contribute no keys, counts, coverage, excerpts or hits. An authorized
-source already offline or ambiguous reports incomplete scan coverage while
-other projects remain usable. Clients must discard previously displayed or
-cached answers when access changes; core cannot retract bytes already read.
-
-`LIBRARY_LIMITS` bounds each scan to 16 projects, 5,000 selected files,
-16 MiB total content, 1 MiB per file, 2 MiB of tree output per project,
-256 query bytes, 200 hits, 300 UTF-16 code units per excerpt and 4,096
-UTF-8 bytes per decoded path. Bindings are at most 1 MiB. Git output is
-bounded while streaming, and each subprocess has a 10-second deadline.
-The constructor's optional limits may lower these bounds for a caller.
-Coverage reports project, pinned commit when available, selected files and
-bytes, `incomplete` and fixed reason codes. Top-level `incomplete` also
-reports omitted projects or hits. Counts measure selected reads, including
-invalid text that was rejected, not the size of an unscanned tree.
-Symlinks, submodules, oversized blobs, bad text and unrepresentable paths
-are skipped with incomplete coverage. Reads use one tree listing and one
-batch of object IDs per project, with Git environment overrides removed,
-no network, extensions, filters or working-tree fallback.
-
-Run the fictional exercise and its focused tests from `ts/`:
-
-```sh
-bun examples/library/run.ts
-bun test packages/core/test/library.test.ts
-```
-
-It creates two temporary repositories, two binding entries and 1,200 distinct
-5,243-byte corpus documents (6,291,600 bytes), then cleans them up. No folder
-registration is needed. One Linux run found 1/1 expected search hits in
-139 ms with 16 Git processes and 2/2 expected heading backlinks in 742 ms
-with 18 processes, scanning 1,206 documents and 6,292,229 bytes. It opens the
-reported commit, follows the 42-minute measurement, adds a folder, rejects a
-stale guard, withdraws only the citing project and demonstrates incomplete
-coverage with a 100-file budget. Times are illustrative single-run costs,
-not latency guarantees. This core trial does not activate a live service.
-
-The optional loopback Desk transport uses this same reader. It has its own
-`library_sources` and exact `library_origins` settings, independent of public
-repositories, program sources and `read_origins`. A Library-only Desk needs
-only a caller and the external source file; it adds nothing to the public
-repository index. See [setup, typed requests, HTTP limits and local operating trust](../docs/architecture/desk.md#local-library-reads).
-
-Run its real HTTP trial and focused transport tests without any live config:
-
-```sh
-bun examples/library/desk.ts
-bun test packages/server/test/library.test.ts
-```
-
-The trial issues 50 Library POSTs against two fictional temporary projects.
-It searches for amber, opens a guarded result, follows the measurement,
-checks whole-file and exact-heading backlinks, adds a folder and refuses
-stale guards. It deletes only the citing grant, repeats with `read:false`,
-then reverses the grants, testing every operation and equal withdrawn/unknown
-denials. The remaining project stays readable and the public index stays
-empty. On one local Linux run the HTTP portion took 520 ms. This is an
-illustrative single-run cost; setup creates two grant entries and needs no
-per-folder configuration. There is no browser or client cache in this trial.
-
-## Private saved Markdown reader
-
-`PrivateNotesReader` (`atelier-8o79`) reads the current saved bytes under
-one caller-selected, already authorized canonical Linux root. It includes
-ignored and untracked files and discovers new folders on the next scan.
-The core reader leaves `ProjectLibrary`, Git search and grant authority to
-its caller. Desk's separate opt-in transport is described in the
-[owner instructions](../docs/architecture/private-notes.md). An unsaved
-editor buffer is unavailable.
-
-```ts
-import { PrivateNotesReader, type PrivateNotesAuthorize } from "@atelier/core"
-const reader = new PrivateNotesReader()
-// The transport owns external grant authentication and its held grant file.
-const authorize: PrivateNotesAuthorize = async (root, phase) => {
-  // Verify the complete external grant on BOTH phases. Inspect only key
-  // metadata with root.keyMetadata(); never read the workspace key here.
-  return externalGrantVerifier(root, phase)
-}
-const result = await reader.search(canonicalGrantedRoot, "blue boat", authorize)
-if (!("error" in result) && result.hits[0]) {
-  const hit = result.hits[0]
-  const document = await reader.open(canonicalGrantedRoot, hit.path, hit.digest, authorize)
-}
-```
-
-The verifier in this example is supplied by the caller; core implements no
-grant schema, proof validation, root discovery or HTTP route. Do not wire an
-unconditional `true` verifier to an external request. The caller must first
-authenticate the supplied proof against its external grant and choose the
-exact granted root, then repeat the complete check through the callback.
-
-`search` returns `{hits, files, bytes, incomplete}`. Each hit has `path`,
-`title`, `excerpt`, one-based `line` and a lowercase SHA-256 `digest` of the
-whole original file. `open` returns `{path, text, digest}` with exact UTF-8
-text, including BOM and CRLF. Both return `{error}` on refusal: `unavailable`,
-`invalid`, `stale` or `busy`. There are no raw filesystem errors or omitted
-names in results. `files` counts successfully searched files; `bytes` counts
-actual content bytes consumed, including discarded reads. Directory changes
-invalidate the affected subtree's hits and successful-file count. A failed
-final hit check removes that hit and marks coverage incomplete.
-
-Matching is a nonblank, single-line, case-insensitive literal using Unicode
-lowercase without normalization. One hit per file prefers the first ATX H1
-outside initial frontmatter and fenced code, then relative path at line 1,
-then the first matching text line. Missing or empty headings use the filename
-as title. Previews clip around the match by Unicode scalar count. Walks sort
-UTF-8 filename bytes in each directory and visit depth first.
-
-**Policy excludes every dot name, `node_modules`, `vendor`, nested repositories
-with a `.git` file or directory, and ordinary files without an ASCII
-case-insensitive `.md` suffix.** In particular, `vendor/` is excluded even if
-it contains notes; this is an explicit scope choice. These skips alone leave
-coverage complete. Invalid names or UTF-8, inspection failures, eligible read
-failures, links, multiply linked files, special files, changed identities and
-exceeded bounds mark it incomplete. The same policy gates open. Paths reject
-absolute, empty, dot, traversal, control, surrogate and backslash components;
-no shell or URL expansion occurs.
-
-`PRIVATE_NOTES_LIMITS` caps root and relative paths at 1,024 UTF-8 bytes,
-queries at 256 bytes, depth at 20 components, entries at 12,000 including
-exclusions, attempted eligible files at 5,000, each file at 1 MiB and total
-content at 16 MiB. Search stops at 5 seconds or 50 hits. Titles and excerpts
-are at most 160 and 320 Unicode scalars, encoded search results at most
-256 KiB and open results at most 7 MiB. Constructor overrides may lower the
-bounds; response budgets must allow the envelope (128 and 32 bytes minimum).
-Only one scan or open is admitted across reader instances in a process,
-without a queue. Authentication and key checks precede admission and input
-errors. Scans yield every 32 enumeration/processing steps and before each
-64 KiB read chunk. A wide directory that cannot be fully enumerated within
-the remaining entry budget is omitted entirely: a truncated kernel listing
-cannot supply a deterministic sorted prefix. Earlier stable hits survive.
-
-The callback gets the **same live `PrivateRoot` object and directory handle**
-for `before` and `after`, including invalid, stale, busy and denied results.
-An unpinnable root gives only `unavailable` and has no callbacks. Exceptions
-and false callbacks deny; a denied post-check overrides every operation
-outcome. Core also compares owner-only key metadata before admission and
-release and verifies root ancestry. `root.keyMetadata()` opens the real
-same-mount `.git` directory and checks only the key's metadata: regular,
-single-link, effective-user-owned, mode 0600 and 64 or 65 bytes. It never
-reads key contents. A changed or removed key denies. The callback owns any
-external handles and must release them, including on denial. Core closes
-all its descriptors and releases admission on every exit. Do not retain or
-close the borrowed root or its directory.
-
-`pinPrivateFile(absolutePath)` supplies a held `file`, `verify()` and `close()`
-for the next transport item. `file.metadata` includes device, inode, mount,
-mode, owner, link count, size and nanosecond change/modify times.
-`await file.read(maxBytes)` reads bounded chunks with yielding and verifies
-file identity and its named ancestor chain. `verify()` refuses replacement,
-rename, unlink or changed bytes/metadata. Keep it held across callbacks and
-close it afterward. The caller checks external grant ownership, permissions,
-size, schema, duplicate or overlapping roots and proof; this primitive
-makes no authorization decision. `PrivateRoot`, `PrivateDirectory` and
-`PrivateFile` are shared trusted-caller primitives. Children borrow their
-parent's lifetime; close children first. `samePrivateIdentity` and
-`samePrivateMetadata` compare snapshots. Metadata uses bigint fields and is
-not a wire response. No component descriptor change is needed: new source,
-tests and the example all remain inside the existing `ts/` component, and
-no new external files are read by its checks.
-
-Implementation uses `node:fs` constants and descriptors, final-component
-`O_NOFOLLOW`, individually held ancestors, `fstat` and Linux
-[`fdinfo` mount IDs](https://man7.org/linux/man-pages/man5/proc_pid_fdinfo.5.html).
-Mounts on the way to a selected root are allowed; all children must match
-that root's device **and mount ID**, so same-device bind mounts refuse too.
-[Linux open handles](https://man7.org/linux/man-pages/man2/open.2.html) remain
-attached to their object after rename, so checks reopen single components
-from each held parent to verify their current names. Content reads use
-[`fs.readSync` on descriptors](https://nodejs.org/api/fs.html#fsreadsyncfd-buffer-offset-length-position),
-never `Bun.file` or pathname `readFile` shortcuts through `/proc/self/fd`.
-On Bun 1.5.0, `opendirSync` with buffer encoding returns raw buffers rather
-than Node's Dirent objects; the walker handles both and rejects invalid
-UTF-8. Missing mount information or non-Linux invocation fails closed without
-native imports, affecting neither CLI module import nor unrelated Desk use.
-
-This requires a trusted OS user, operator-selected root and local filesystem.
-It does not confine a process with that user's filesystem authority. The
-walk has no atomic tree snapshot; an edit after the last check can always
-race release. SHA-256 guards content, not durable file identity across
-requests: identical replacement bytes have the same digest. Tree mutations
-during a request are checked by file and ancestor identities and metadata.
-The time budget stops traversal and content reads; bounded mandatory final
-integrity and authorization checks run before release. A blocked kernel call
-or caller verifier cannot be cancelled by that budget. Filesystem access
-may update access times; the reader issues no writes, executes no project
-configuration, runs no subprocess, persists nothing and makes no network
-calls. Previously returned bytes cannot be retracted by later revocation.
-
-From `ts/`, run `bun examples/private-notes/run.ts` and
-`bun test packages/core/test/private-notes.test.ts`. The exercise creates two
-same-title fictional trees, 1,200 corpus files of 5,243 bytes, an ignored
-working draft and inert synthetic key metadata, then removes them. One
-Linux x64/Bun 1.5.0 run searched 1,201 files and 6,291,636 bytes in 631 ms,
-found the one expected hit, and allowed 549 timer ticks. A 100-file budget
-read 524,300 bytes and reported incomplete coverage; a 128-entry budget
-omitted the wide directory. Setup needs two roots and zero folder
-registrations. These are illustrative costs. Tests cover both callbacks,
-denials, admission, read races, root and ancestor replacement, directory
-mutation, stale digests, exact bytes, exclusions, omissions, bounded work
-and descriptor cleanup. Mount ID tests inject synthetic `fdinfo` for mounted
-roots and same-device children. This host refuses user mount namespaces
-(`Operation not permitted`), so no real bind mount was exercised; only Linux
-x64 was available, with ARM64 and macOS runtime verification still absent.
-
 ## Build, install and release
 
 `bun run build` runs `scripts/build.ts`, which compiles `atelier` (from
@@ -612,7 +342,7 @@ controls, the build, `check` on this repository's records, and the cutover
 rehearsal, `scripts/rehearse.ts` (atelier-k2if): both executables installed
 into a temporary prefix and used under a PATH with no Rust and no Bun, from
 `setup` through a mission and standalone items, both workflows and a trusted
-extension, Pi, the Desk's answer action and this repository's history. Its
+extension, Pi, the server's reads and this repository's history. Its
 rollback step runs only with `--rust <a Rust atelier>`; CI has none.
 [`docs/upgrade.md`](../docs/upgrade.md) gives the host's upgrade and
 rollback, and [`docs/rust-differences.md`](../docs/rust-differences.md)
@@ -1919,15 +1649,12 @@ round, and for each path or component an item to inspect and one to compare.
 
 ## The Desk service
 
-`atelier-server` serves data to the Desk app and the T3 Code fork from
-`@atelier/core`. `ts/service/install.sh` installs it as the host's service
+`atelier-server` serves data to the T3 Code fork from `@atelier/core`. `ts/service/install.sh` installs it as the host's service
 (atelier-43ls); hosts that have not run it since keep the Rust
 `atelier-desk`. It serves every `GET` route of
 [the Desk's API](../docs/architecture/desk.md#routes) in the shapes of
 `ts/packages/server/src/api/`, which its code type-checks against, with T3 Code's threads
-joined to them, and starts planning sessions (`POST /api/sessions`).
-`POST /api/action` stops a mission and records an answer (below), and
-publishes both to the forge.
+joined to them. It changes no record and starts no thread.
 
 [atelier-server](../docs/architecture/server.md) says how to configure it, run
 it as a service, and move a host from `atelier-desk`. To build and run it by
@@ -1940,13 +1667,12 @@ dist/atelier-server --config ~/.config/atelier-server/config.toml
 ```
 
 `bun packages/server/src/main.ts --config <file>` runs it from source. While
-another one runs, give this one a copy of the file with another `listen`
-address, `state` and `data`. It serves until SIGINT or SIGTERM.
+another one runs, give this one a copy of the file with another port in
+`listen`, and another `state` and `data`. It serves until SIGINT or SIGTERM.
 
-It reads every key the Rust service reads, as it does. Of `state` it uses
-`news.json`, which it shares the Rust service's format for, and
-`work-next/`, its clones for the human's actions, apart from the Rust
-service's `work/`. A key neither service knows is refused.
+It reads the keys the Rust service reads, as it does, and refuses by name
+those that were removed (`REMOVED` in `src/config.ts`). Of `state` it uses
+`news.json`, in the Rust service's format less each event's `link`. A key neither service knows is refused.
 
 `data`, which the Rust service does not know, is the directory of its SQLite
 database of follow-up cards (atelier-t3ky): `src/database.ts` holds the
@@ -1960,12 +1686,10 @@ describes the files and how to restore one, and [The cards
 API](../docs/architecture/server.md#the-cards-api) the routes.
 
 T3 Code (`[t3]`) is read as the Rust service reads it
-(`docs/architecture/desk.md`, `GET /api/threads` and `POST /api/sessions`):
+(`docs/architecture/desk.md`, `GET /api/threads`):
 `src/t3.ts` is the MCP client, `src/threads.ts` polls the live threads
-every 10 seconds and joins them to the records' identities, whole, and
-`src/sessions.ts` starts a planning thread. The token that only reads polls
-and finds the project; a token that may operate is issued for one launch,
-after the project is found, and revoked whether or not it worked. A token
+every 10 seconds and joins them to the records' identities, whole. The only
+token it asks for is one that reads. A token
 lives in a private field that printing and JSON leave out, and no error,
 log line or response quotes what the `t3` command printed. Stopping the
 service revokes the token it holds. `src/news.ts` keeps the news of plans
@@ -1974,57 +1698,17 @@ each piece, after each round of fetches; a repository with a record that
 does not read is not looked at in that round, so the record reading again
 is not news.
 
-It acts as the configured `caller`, never as a value from a request, and
+It computes every view for the configured `caller`, never for a value from a
+request, and
 has no sign-in, as the Rust service has none: anyone who reaches its
 address and passes the Host check reads every repository it serves, so
-keep it on loopback. A request names a repository only among those served,
+`listen` takes a loopback address only (atelier-wyy7). A request names a repository only among those served,
 and a name with a slash, `.` or `..` is none. An ID must read
 `<slug>-<suffix>`, a pull request is a number of up to nine digits, a
 document's path is resolved inside the repository and must name a `.md`
 file, and a commit is 40 hexadecimal digits. Only values that pass reach a
 command line: Git is given refs after `--end-of-options`, and `gh` runs
-from an argument list with no shell, no prompt and a time limit. `POST`
-routes answer only the Desk's own app (the `x-atelier-desk: 1` header, and
-an Origin, when there is one, that the Desk answers to). Each `POST` is
-tracked from its arrival until it answers: stopping the service refuses new
-ones with 503 and waits for those, so a stop never cuts off an action
-between its commit and its push.
-
-### The human's actions
-
-`POST /api/action` (`src/act.ts`, atelier-c63p and atelier-r56m) takes a
-stop and an answer. [On the TypeScript
-service](../docs/architecture/desk.md#on-the-typescript-service) gives the
-requests, the answers and what each writes. In short:
-
-- `stop` drops a mission with core's `drop`: a proposed plan on its own
-  branch, an agreed mission on `backlog/drop-<id>`, whose landing is
-  delivery's.
-- `answer` records the human's answer to an item labelled `needs-human`
-  with core's `answerQuestion` (The answer record, above): a started
-  item's on its own branch, as the forge has it, any other on
-  `backlog/answer-<id>`, whose landing is delivery's. An item's page
-  carries `can_answer` where the item waits on the human and the service
-  can publish.
-- Each runs in the Desk's own clone, fetched from the forge first, never in
-  a served checkout, and is published through `ForgeWrites`, which
-  delivery implements on its forge adapter (`forgeWrites`,
-  `packages/delivery/src/writes.ts`, atelier-femt): a push leased on the tip
-  the clone read, which never forces, and for a stopped plan its open pull
-  request closed through core's `GitHubForge` with the caller and reason. A
-  stop that pushed and could not close names the `gh pr close` command that
-  finishes it; sent again, it reads the forge and closes the pull request
-  of a drop the forge holds. Nothing records what an action meant to do.
-- The Desk's sessions run as core's `human`; an answer names
-  the configured `caller` as whose it is, with no relay. No identity
-  is read from a request.
-- Actions run one at a time. A refusal changes nothing.
-
-On a single-user host, any local process that can reach the Desk on
-loopback, or run the CLI with `--thread human`, can record an answer or a
-stop. The header and Origin checks keep out browsers and other sites, not
-local agents. That is accepted (atelier-kmb9): both are commits a revert
-undoes.
+from an argument list with no shell, no prompt and a time limit.
 
 A response is kept while the repository's `HEAD` and the tips of its local
 and remote-tracking branches are unchanged, with the session that read it;
@@ -2036,8 +1720,8 @@ response and its type disagree. They carry the shared model's facts
 (atelier-uzmq): an item's row has `started`, `waits_on_human`, `ended`,
 `next` with its `unmet` conditions, `decisions` and a proposal's `branch`
 and `reason`; a mission's row has `begun`; a plan change's standing has the
-`requirements` still owed and its `head`. The Desk app and the T3 Code fork read these and keep no
-copy of the stage predicates.
+`requirements` still owed and its `head`. The T3 Code fork reads these and
+keeps no copy of the stage predicates.
 
 Where it differs from the Rust service on purpose. [Where the TypeScript
 service differs](../docs/product/desk.md#where-the-typescript-service-differs)
@@ -2047,22 +1731,10 @@ gives the reason for each difference a client can see:
   core decides (atelier-vl73), so the launch and motion pages do not offer
   it as ready. A condition's and a need's wording is core's.
 - Times end in `Z`, not `+00:00`.
-- A news event's `at` ends in `Z` too, and a planning thread's
-  `clientRequestId` uses a high-resolution clock rather than nanoseconds
-  since the epoch.
-- `can_stop` is true for an agreed mission as well as a proposed plan,
-  where the service can publish (atelier-c63p), and the Desk pushes the
-  agreed mission's backlog branch; `stop_commands` still say how to stop a
-  mission by hand.
-- Its pushes are leased on the tip the clone read, so a branch that moved
-  back or appeared on the forge refuses them too, where the Rust service's
-  plain push lets a fast-forward through. It closes a pull request by number
-  on the repository the remote's URL names, and a stop sent again finishes
-  a stop whose pull request is still open, where the Rust service refuses a
-  plan dropped already.
-- A refused action's answer also carries core's `conditions`, an
-  item's page `can_answer`, and a plan change's standing its `head`; the Rust service
-  gives none of these.
+- A news event's `at` ends in `Z` too, and it has no `link`.
+- The Rust service's `POST /api/action` and `POST /api/sessions` are gone, with `can_stop` (atelier-ey7h).
+- A plan change's standing has its `head`, which the Rust service does not
+  give.
 - An item review's post-approval comparison (`changed_since`,
   `comparison_conflicts`, `comparison_error`) is not made: atelier-b5ms
   dropped the post-approval notice it served. An item's

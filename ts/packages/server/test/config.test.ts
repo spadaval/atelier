@@ -65,24 +65,18 @@ describe("configuration", () => {
     }
   })
 
-  test("a file written for atelier-desk, with every key it knew, loads unchanged", () => {
-    // Every key a 0.12.0 or an unreleased 0.13.0 atelier-desk read, with the paths its installer wrote.
+  test("a file written for atelier-desk loads unchanged once it holds no removed key and no network address", () => {
+    // Every key an atelier-desk read that the server still reads, with the paths its installer wrote.
     const source = `caller = "ada"
 repos = ["~/projects/atelier"]
 roots = ["~/clones"]
 program_repos = [{ path = "/r/programs", branch = "main" }]
 fetch_seconds = 60
 state = "~/.cache/atelier-desk"
-url = "http://desk.example:3780"
 gh = "/usr/bin/gh"
-listen = ["127.0.0.1:3780", "192.0.2.10:3780"]
+listen = ["127.0.0.1:3780", "[::1]:3780"]
 hosts = ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"]
-app = "~/.local/share/atelier-desk/app"
-embed_origins = ["t3code://app"]
 read_origins = ["t3code://app"]
-library_sources = "library.json"
-library_origins = ["t3code://app"]
-private_notes_file = "/r/private.json"
 
 [notify]
 command = ["~/.local/share/atelier-desk/notify-mail", "personal"]
@@ -90,7 +84,6 @@ command = ["~/.local/share/atelier-desk/notify-mail", "personal"]
 [t3]
 command = "~/.local/share/atelier-desk/t3"
 url = "http://127.0.0.1:3773/mcp"
-session_message = "Plan {mission} in {repo}."
 `
     const dir = mkdtempSync(join(tmpdir(), "atelier-config-"))
     try {
@@ -106,21 +99,15 @@ session_message = "Plan {mission} in {repo}."
         state: home(".cache/atelier-desk"),
         data: home(".local/share/atelier-server/data"),
         cardsTokenFile: join(dir, "cards-token"),
-        url: "http://desk.example:3780",
         gh: "/usr/bin/gh",
         listen: [
           { hostname: "127.0.0.1", port: 3780 },
-          { hostname: "192.0.2.10", port: 3780 },
+          { hostname: "::1", port: 3780 },
         ],
         hosts: ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"],
-        app: home(".local/share/atelier-desk/app"),
-        embedOrigins: ["t3code://app"],
         readOrigins: ["t3code://app"],
-        librarySources: join(dir, "library.json"),
-        libraryOrigins: ["t3code://app"],
-        privateNotesFile: "/r/private.json",
         notify: { command: [home(".local/share/atelier-desk/notify-mail"), "personal"] },
-        t3: { command: home(".local/share/atelier-desk/t3"), url: "http://127.0.0.1:3773/mcp", sessionMessage: "Plan {mission} in {repo}." },
+        t3: { command: home(".local/share/atelier-desk/t3"), url: "http://127.0.0.1:3773/mcp" },
       })
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -132,13 +119,35 @@ session_message = "Plan {mission} in {repo}."
     expect(() => parse({ t3: { command: "t3", url: "http://x", extra: 1 } })).toThrow(ConfigProblem)
   })
 
-  test("an embedding origin that is any page, or no origin, is refused", () => {
-    for (const origin of ["*", "null", "https://host/path", "host:80"]) expect(() => parse({ embed_origins: [origin] })).toThrow(ConfigProblem)
-    expect(parse({ embed_origins: ["t3code://app", "https://desk.example:8443"] }).embedOrigins).toHaveLength(2)
+  test("a removed key is refused by name, with what was removed and what to do", () => {
+    const refused: [Record<string, unknown>, string][] = [
+      [{ app: "~/app" }, "the configuration still has app, but the web app was removed: delete the line"],
+      [{ embed_origins: ["t3code://app"] }, "the configuration still has embed_origins, but the web app was removed, and its embedded page with it: delete the line"],
+      [{ url: "http://desk.example:3780" }, "the configuration still has url, but the links to the web app's pages were removed (the url under [t3] stays): delete the line"],
+      [{ t3: { command: "t3", url: "http://x", session_message: "Plan it." } }, "[t3] still has session_message, but the planning sessions it opened from the web app were removed: delete the line"],
+      [{ private_notes_file: "/r/private.json" }, "the configuration still has private_notes_file, but the private-notes route was removed: delete the line"],
+      [{ library_sources: "library.json" }, "the configuration still has library_sources, but the library route was removed: delete the line"],
+      [{ library_origins: ["t3code://app"] }, "the configuration still has library_origins, but the library route was removed: delete the line"],
+    ]
+    for (const [raw, says] of refused) expect(() => parse(raw)).toThrow(new ConfigProblem(`/home/me/.config/atelier-server/config.toml: ${says}`))
+    // A file that holds several learns of them all at once.
+    expect(() => parse({ app: "~/app", embed_origins: [] })).toThrow(/still has app,.*\n.*still has embed_origins,/)
+  })
+
+  test("only a loopback address is listened on, and any other is refused by name", () => {
+    expect(parse({ listen: ["127.0.0.1:4000", "[::1]:4001"] }).listen).toEqual([
+      { hostname: "127.0.0.1", port: 4000 },
+      { hostname: "::1", port: 4001 },
+    ])
+    for (const address of ["0.0.0.0:3780", "[::]:3780", "127.0.0.2:3780", "192.0.2.10:3780", "[2001:db8::1]:3780", "[::ffff:127.0.0.1]:3780"])
+      expect(() => parse({ listen: ["127.0.0.1:3780", address] })).toThrow(
+        new ConfigProblem(`/home/me/.config/atelier-server/config.toml: listen holds "${address}", but the server listens on loopback only: take it out, or use 127.0.0.1 or [::1]`),
+      )
+    for (const address of ["localhost:3780", "127.0.0.1", "127.0.0.1:99999", "*:3780"]) expect(() => parse({ listen: [address] })).toThrow("is not an address such as 127.0.0.1:3780")
   })
 
   test("integration reads require an explicit desktop or serialized web origin", () => {
-    expect(parse({ embed_origins: ["t3code://app"] }).readOrigins).toEqual([])
+    expect(parse({}).readOrigins).toEqual([])
     const read_origins = ["t3code://app", "t3code-dev://app", "https://desk.example", "http://[::1]:5173"]
     expect(parse({ read_origins }).readOrigins).toEqual(read_origins)
     for (const origin of ["*", "null", "https://*.example", "https://host/path", "https://host:invalid", "file://host", "t3code://other", "http://username@host"])
@@ -162,33 +171,4 @@ test("program sources are explicit, distinct and independent of public repositor
     "one", [null], ["/r/one"], [{}], [{ path: "" }], [{ path: "/r/one", write: true }],
     [{ path: "/r/one", branch: "main~1" }], [{ path: "/r/one" }, { path: "/other/one" }],
   ]) expect(() => parse({ program_repos })).toThrow(ConfigProblem)
-})
-
-test("Library sources resolve from the operator config and allow a Library-only Desk", () => {
-  const c = parseConfig({ caller: "human", library_sources: "reader/sources.json" }, "/config/desk.toml")
-  expect(c.librarySources).toBe("/config/reader/sources.json")
-  expect(c.libraryOrigins).toEqual([])
-  expect(c.repos).toEqual([])
-  expect(c.roots).toEqual([])
-  expect(c.programRepos).toEqual([])
-  expect(parse({ read_origins: ["t3code://app"] }).librarySources).toBeNull()
-  expect(parse({ read_origins: ["t3code://app"] }).libraryOrigins).toEqual([])
-  for (const library_sources of ["", "  ", [], {}, true, 12]) expect(() => parse({ library_sources })).toThrow("library_sources")
-  expect(() => parseConfig({ caller: "human", library_origins: ["t3code://app"] }, "/config/desk.toml")).toThrow(ConfigProblem)
-})
-
-test("Library origins require exact web origins or either exact T3 desktop scheme", () => {
-  const library_origins = ["t3code://app", "t3code-dev://app", "http://localhost:5173", "http://[::1]:3780", "https://desk.example"]
-  expect(parse({ library_origins }).libraryOrigins).toEqual(library_origins)
-  for (const origin of ["*", "null", "https://*.example", "http://host:80", "https://host/", "https://host:invalid", "file://host", "data:text/plain,x", "t3code://other", "t3code-dev://app/", "http://user@host"])
-    expect(() => parse({ library_origins: [origin] })).toThrow("library_origins")
-})
-
-test("private notes are opt-in and permit a private-only Desk without discovering roots", () => {
-  const c = parseConfig({ caller: "human", private_notes_file: "/config/private.json" }, "/config/desk.toml")
-  expect(c.privateNotesFile).toBe("/config/private.json")
-  expect(c.repos).toEqual([]); expect(c.roots).toEqual([]); expect(c.programRepos).toEqual([])
-  expect(c.librarySources).toBeNull(); expect(c.libraryOrigins).toEqual([])
-  expect(parse({}).privateNotesFile).toBeNull()
-  for (const private_notes_file of ["", "relative.json", "~/private.json", 12, {}, []]) expect(() => parse({ private_notes_file })).toThrow("private_notes_file")
 })

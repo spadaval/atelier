@@ -45,7 +45,7 @@ The caller's redirection writes the files. The script has no write command.
 Put your own observation in `evidence/Cell-test.md`; adjust the links when you
 choose different filenames. Relative citations work in an ordinary editor.
 The cross-project citation uses an `atelier://` address but grants no access.
-Opening it later needs the reader's explicit Library binding, as described in
+Opening it later needs the reader's explicit source binding, as described in
 [Portable project links](../../README.md#portable-project-links).
 
 ## Opt in to a check on one file
@@ -54,8 +54,8 @@ Opening it later needs the reader's explicit Library binding, as described in
 bun examples/decision-notes/notes.ts check path/to/Power.md
 ```
 
-The check reads only the selected file from disk. It uses Library's
-`markdownCitations` and `parseProjectAddress`, and CommonMark for sections:
+The check reads only the selected file from disk. It uses core's
+`parseProjectAddress`, and CommonMark for citations and sections:
 
 - Require one Markdown heading outside lists/quotes named `Evidence` and at least one
   nonempty Markdown citation in that section. Inline, full reference,
@@ -65,7 +65,7 @@ The check reads only the selected file from disk. It uses Library's
 - Require one `Next check` heading with nonempty prose in its section.
 - Flag malformed `atelier:` destinations anywhere in real citations, with
   the file and one-based use line. The shared address parser supplies the
-  same key, encoding, path, mission and fragment rules as Library.
+  same key, encoding, path, mission and fragment rules as `atelier open`.
 
 Leading YAML front matter, code fences, indented code and inline code cannot
 supply evidence or a next action. Images, HTML and unused reference
@@ -127,5 +127,5 @@ The final pair repeats the return with a project template and heading overrides.
 The exercise compares unrelated file bytes, a staged index with additional
 unstaged edits, HEAD, refs and branch around every command. It also checks
 that checking never edits the note and no `.atelier/` directory appears.
-Targets remain unopened throughout; this exercise does not test Library
+Targets remain unopened throughout; this exercise does not test link
 resolution, remote clients or whether a person recalls the decision later.

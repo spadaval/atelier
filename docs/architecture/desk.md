@@ -113,14 +113,14 @@ they declare, and atelier-zsqd removes it.
 for this server on the shared TypeScript model (mission atelier-lbf7). It
 reads this server's configuration file and serves every `GET` route below
 in the same shapes, type-checked against `ts/packages/server/src/api/`, reads T3 Code's
-threads and the news as this server does, and starts planning sessions. It
-takes `POST /api/action`, a stop or an answer, as [On the TypeScript
-service](#on-the-typescript-service) describes.
+threads and the news as this server does. It changes no record: the routes
+that stopped a mission, recorded an answer and started a planning session
+were removed with the web app (atelier-ey7h).
 [The Desk service](../../ts/README.md#the-desk-service) says how to build and
 run it, which configuration keys it reads and which it ignores for now,
 how it keeps a request's values off command lines, and where its answers
-differ from this server's. Like this server, it acts as the configured
-`caller` with no sign-in, and it reads records from commits, never from a
+differ from this server's. Like this server, it computes each view for the
+configured `caller` with no sign-in, and it reads records from commits, never from a
 working tree. The Rust server stays installed on the hosts until a human
 installs this one (atelier-en75).
 
@@ -156,14 +156,8 @@ below suggest:
   unavailable and names the identities without that claim.
 - An identity is shown whole, cut short on screen only, with the whole
   value in its text and title. No link holds one.
-- "Stop this plan" and Start a planning session are the app's only action
-  controls. The stop asks for their reason, on one line, before it sends; a
-  session asks once. A stop that was pushed and whose pull request did not
-  close stays on the page as the server gave it, with the error and the `gh
-  pr close` that finishes it, under the note that the stop is not
-  published yet. After a `done`, the app reads every page on screen
-  again before showing the action's text. An agreed mission's page shows the
-  commands that stop it instead (`stop_commands`), folded.
+- An agreed mission's page shows the commands that stop it
+  (`stop_commands`), folded.
 - A mission's state is its pill: Proposed, Agreed (with "Work in progress"
   when an item is started), Stop not published yet, Stopped or Done. Its
   page names the ref it was read from and the pull request of a plan's
@@ -405,8 +399,7 @@ literal `Origin: null` never receives this grant.
   `history?repo=…&days=…` and `history?repo=…&ids=…`
 - `thread?id=…`, `thread?id=…&full=1` and `ties?thread=…`
 
-The Desk grants no credentials, preflights, action or session access
-through this setting. Use the Desk's own app for writes. The Host check
+The Desk grants no credentials or preflights through this setting. The Host check
 still applies. CORS controls what a browser can read. Restrict network
 access to the Desk separately.
 
@@ -425,7 +418,6 @@ identity never appears in a path: it can hold `/`, `:` and `%`, as
 | Route | Page | Gives |
 | --- | --- | --- |
 | `GET /api/repos` | Repositories | Each repository with its counts |
-| `GET /api/embed` | Embedded mode | `origins`: the configuration's `embed_origins`, the origins the Desk talks to (The host contract) |
 | `GET /api/repos/{repo}/missions` | Mission rail, the project home | The repository's missions and loose work |
 | `GET /api/repos/{repo}/missions/{id}` | Mission, the fork's mission page and project home | One mission, wherever it is read from: sections, documents, items, plan reviews, threads, its pull request and its stop |
 | `GET /api/repos/{repo}/missions/{id}/history` | Mission, Activity tab | The actions on the mission and its items, from the records (M5) |
@@ -442,13 +434,10 @@ identity never appears in a path: it can hold `/`, `:` and `%`, as
 | `GET /api/checks?repo=<repo>&pr=<number>` | Mission control | CI on a pull request |
 | `GET /api/programs` | Local integration | Configured program repository names |
 | `GET /api/programs?repo=<repo>` | Local integration | One project's published program summaries and related inquiries |
-| `POST /api/library` | Opted-in loopback only | Explicitly granted Markdown discovery, open, follow and incoming citations |
 | `GET /api/roadmap?repo=<repo>` | The project home | The open items in no mission |
 | `GET /api/proposed` | Proposed | Proposed plans and record changes on branches, in every repository |
 | `GET /api/motion` | In motion | Started items and missions in progress, with their threads |
 | `GET /api/disputed` | Disputed | What `atelier list --disputed` gives, with each side's model |
-| `POST /api/action` | Mission | Stops a proposed plan; on the TypeScript service, also an agreed mission, and records an answer |
-| `POST /api/sessions` | Mission | Starts a planning session as a T3 Code thread |
 
 `?done=true` on `/missions` lists done and dropped missions, as
 `Filter::done` does for `list` (master).
@@ -538,7 +527,6 @@ gives (added by atelier-uwxy).
 | `pull_request {number, url, state}` | The pull request whose head is the branch it was read from, or, for one not proposed that is read from the base, the branch the convention names for it, which `merge` deleted; from the forge's list (see Fetching) | Desk, `gh` |
 | `round {round, reviews[] {name, reviewer, model, verdict}}` | The last round of `MissionDir::reviews` | Desk |
 | `stop_on` | For `stop_pending` on an agreed mission, the unmerged branch that drops it | Desk |
-| `can_stop` | Whether the page offers the stop: `proposed`, with a forge remote and a state directory configured | Desk |
 | `stop_commands[]` | For an agreed mission, the commands that stop it by the record-only path | Desk |
 | `documents[] {path, title}` | Every file of `.atelier/missions/<id>/` but `mission.md` and `reviews/`, at `read_at`; `title` is its first `# ` heading, else its name | M2: `CommitReader::mission_documents(commit, id)` |
 | `items[]` | `MissionView::items`, each as an item row (below) | master |
@@ -617,7 +605,7 @@ committed. The Desk does not, since it reads commits only.
 
 `repos[]`, each with `repo`, `commit`, `error` (as on `/api/repos`; the
 lists are then empty) and the fields below. The response also has `t3`, as
-on `/api/threads`, and `news[] {repo, mission, title, kind, at, link}`:
+on `/api/threads`, and `news[] {repo, mission, title, kind, at}`:
 plans proposed and merged lately, newest first, the last 50 the Desk saw
 (see [Being told](#being-told)).
 
@@ -883,152 +871,6 @@ settings serve ordinary Desk routes on every listener.
   4 MiB total. Valid results remain available. An enabled, complete empty
   list means no standard programs were published at that commit.
 
-### Local Library reads
-
-The TypeScript Desk can serve a Library without adding its projects to the
-public repository index. `library_sources` is an operator-owned JSON file,
-separate from the Desk configuration and outside every source checkout.
-`repos`, `roots`, `program_repos`, project trust, `embed_origins` and
-`read_origins` confer no Library access. Without `library_sources` there is
-no Library route. A configuration with only `caller` and `library_sources`
-is valid; its ordinary `/api/repos` index is empty.
-
-This fictional configuration illustrates setup; it does not activate a
-reader. Put these top-level settings above any TOML tables:
-
-```toml
-caller = "fictional-reader"
-listen = ["127.0.0.1:3780"]
-hosts = ["localhost", "127.0.0.1", "[::1]"]
-library_sources = "reader/sources.json"
-# Optional, independent of read_origins. Exact origins only:
-library_origins = ["t3code://app", "t3code-dev://app", "http://localhost:5173"]
-```
-
-The binding file path resolves relative to the Desk configuration, with
-`~/` supported. Its contents grant access one project at a time:
-
-```json
-{
-  "version": 1,
-  "sources": [
-    { "key": "kite", "root": "/fictional/radio/project", "branch": "main", "read": true },
-    { "key": "notes", "root": "/fictional/notes/project", "branch": "main", "read": true }
-  ]
-}
-```
-
-Each root must be a real, canonical checkout root. Each branch names an
-explicit local `refs/heads/` branch. Duplicate bindings are ambiguous;
-missing checkouts and branches refuse, with no fallback. The reader never
-fetches, switches branches, reads dirty files, executes `atelier.ts`, or
-loads project extensions. It reads regular UTF-8 Markdown blobs at the
-selected commit. New folders need no registration. Typed mission addresses
-retain the portable reader's mission ID checks. See the [core reference](../../ts/README.md#core-library-reads)
-for address, heading and Markdown citation semantics.
-
-`POST /api/library` accepts these exact JSON shapes. Optional fields carry
-`?` below; no additional fields are accepted:
-
-| Operation | Request fields | Success |
-| --- | --- | --- |
-| `sources` | `operation` | `ok`, granted `keys[]`, `incomplete` |
-| `open` | `operation`, `address`, `expectedCommit?` | `ok`, `kind`, `project`, `commit`, `path`, `line?`, full `text` |
-| `follow` | `operation`, source `address`, source `expectedCommit`, raw relative `href` | Same document result, using the same pinned project revision |
-| `search` | `operation`, literal `query`, `mode?` (`text`, `path`, `both`; default `both`) | `ok`, `hits[]`, `coverage[]`, `incomplete` |
-| `backlinks` | `operation`, target `address` | Same scan result; a fragment requires the exact heading |
-
-For example, send `{"operation":"search","query":"amber"}` as
-`Content-Type: application/json`. Open a returned hit with
-`{"operation":"open","address":"atelier://kite/docs/Power%20plan.md","expectedCommit":"<hit.commit>"}`.
-Then follow its measurement with
-`{"operation":"follow","address":"atelier://kite/docs/Power%20plan.md","expectedCommit":"<opened.commit>","href":"../measurements/Cell%20test.md#result"}`.
-The commit is a 40- or 64-digit lowercase object ID guard, never a requested
-revision. Callers cannot select a root, binding file, branch or revision.
-URL queries, including an empty `?`, are refused. The [client contracts](../../ts/packages/server/src/api/Library.ts)
-define requests, documents, sources, scans and failures without importing
-server code.
-
-Every hit includes its portable address, project, commit, path, one-based
-line and excerpt. Coverage lists only authorized project keys, their
-commit when available, scanned file and byte counts, and incompleteness
-reasons. `incomplete: true` is a partial scan, never a complete absence of
-matches. The inherited core caps are 16 projects, a 2 MiB tree listing per
-project, 1 MiB per file, 16 MiB total scanned content, 5,000 files, 200 hits,
-300 characters per excerpt, 256 UTF-8 query bytes and 4,096 decoded path
-bytes. JSON bodies are capped at 32 KiB while streaming, including when no
-Content-Length is supplied; invalid UTF-8, malformed JSON and unknown or
-wrongly typed fields refuse. A body media type other than JSON is 415,
-malformed JSON is 400, invalid request shape is 422 and overflow is 413.
-Other methods are 405 (`Allow: POST,OPTIONS`). Domain results and refusals
-are HTTP 200 with `ok: true` or `{ok:false,kind,message}`. Transport failures
-use `{error}` and a 4xx/5xx status. Errors contain no source paths or raw
-exceptions. Every Library response, including a refusal, is `no-store`.
-
-The route requires an actual listener bound to `127.0.0.1` or `::1`, plus
-a configured Host of `localhost`, `127.0.0.1` or `[::1]`. A wildcard or
-network listener gets 404 even when the request comes over loopback with
-a local Host. Invalid or unconfigured Hosts get 403. All `Forwarded` and
-`X-Forwarded-*` headers refuse. The listener supplies its bound identity;
-HTTP headers cannot change it. Do not expose this listener through a proxy
-or tunnel. This is local operating trust: any local process that can reach
-it can use the grants with no Origin. It is not per-user authentication,
-and the caller name is not an access credential.
-
-An absent Origin never receives CORS headers or desktop-origin fallback.
-An exact same origin is accepted. Cross-origin POST and OPTIONS preflight
-require an exact `library_origins` entry. Only `POST` and `Content-Type`
-are allowed by preflight. The two exact desktop names above are supported;
-`null`, wildcard, opaque and noncanonical origins are rejected. A matching
-host with a different scheme or port is cross-origin. Browser origin
-permission does not distinguish local processes and does not add any
-Library permission to existing public API clients. Existing routes keep
-their own independent origin policy.
-
-Grants are reread on every operation. Delete a project entry or set its
-`read` to `false` to revoke it without restarting. Editing `library_sources`
-or `library_origins` in the Desk's TOML itself requires a restart. A revoked
-key and an unknown key give the same direct denial. Search results,
-snippets, paths, coverage counts and backlinks from the revoked project
-disappear on the next read; remaining grants still work. Backlinks first
-authorize their target, so a citation in an accessible project cannot
-reveal incoming links to a revoked target. A grant change during a read
-refuses the entire answer as `sources_changed`; a branch move refuses as
-`stale_revision`, including guarded open and follow. Neither returns
-partial document or scan data.
-
-Clients must discard previously displayed source lists, documents, hits,
-snippets, counts and incoming links when grants change, then repeat reads.
-On `sources_changed`, discard the answer and reread; on `stale_revision`,
-discard the old document and dependent links, search again and use the new
-commit guard. The server keeps no Library index or response cache and
-offers no client cache or push invalidation protocol. It cannot retract
-bytes already delivered to another process. Keep private project paths and
-content out of public Desk configuration, logs and persistent client
-storage.
-
-Run the fictional real-server trial from `ts/`:
-
-```sh
-bun examples/library/desk.ts
-bun test packages/server/test/library.test.ts
-```
-
-The trial creates two temporary projects and one external grant file,
-opens an ephemeral loopback listener through the production listener
-factory, and performs 50 Library HTTP reads. It finds two amber hits,
-opens the decision, follows the 42-minute measurement, and checks four
-whole-file and two exact-heading incoming citations. It adds a folder,
-checks stale guards, removes only the citing grant by deletion and by
-`read:false`, then reverses the grants. It repeats all five operations,
-checks unknown-key denials, excludes every revoked name, title, snippet,
-commit and coverage count, and verifies the public index stays empty.
-Setup requires two grant entries and zero folder registrations. It cleans
-up its own server and projects; no live configs, repositories or services
-are read or changed. Separate HTTP tests cover IPv4, IPv6, a real wildcard
-listener, origin/preflight policy, conflicting forwarded headers and body
-limits. This is a local service trial, without a browser or client cache.
-
 ### `GET /api/proposed`
 
 `repos[]`, each with `repo`, `commit`, `error`, `fetched` and:
@@ -1118,246 +960,6 @@ Code's last 100 threads of any status (`t3_thread_list` with no status
 filter), and the Desk keeps the provider, model and link of every thread
 it has seen.
 
-### `POST /api/action`
-
-The request is a stop of a proposed plan:
-
-```json
-{ "action": "stop", "repo": "atelier", "id": "atelier-xxxx", "reason": "One line." }
-```
-
-A field the action does not take is refused. The caller is never in the
-request: the stop runs under the configured `caller`. The types are
-`ActionRequest` (`StopAction`) and `ActionResponse` in `ts/packages/server/src/api/`.
-
-The response is `200` with one of:
-
-```json
-{ "result": "done", "text": "Dropped the proposed plan of mission atelier-xxxx: ...\nPushed atelier-xxxx to origin and closed its pull request. The plan is stopped.\n",
-  "paths": [".atelier/missions/atelier-xxxx/mission.md"], "commit": "76cbb6c..." }
-{ "result": "refused", "rules": [], "text": "Mission atelier-xxxx is agreed: ...", "next": "..." }
-```
-
-| Result | Fields | From |
-| --- | --- | --- |
-| `done` | `text`, `paths[]`, `commit`, the drop's commit as pushed | `atelier_core::plan::Done` and [The stop](#the-stop) |
-| `refused` | `rules[]`, `text`, `next` (may be `null`) | `atelier_core::Refused`, or the stop's own checks |
-
-A stop is refused, changing nothing, when the reason is empty or not one
-line, the mission is not found, is stopped already, or is agreed (its stop
-waits on atelier-yclc), when the repository names no forge remote, and when
-the plan's branch is not on the remote as last fetched. An `id` that is not
-an ID is `400`, an unknown repository `404`, a body that is not JSON `400`
-or `415`, JSON that is not the shape above `422`, and a failure that is not
-a refusal, such as a push the remote refuses, `500`; each with `error`.
-Actions run one at a time.
-
-#### Only from the app
-
-`POST /api/action` and `POST /api/sessions` are refused with `403` unless the
-request has the header `x-atelier-desk: 1`, and its `Origin`, when it has
-one, names a host in the configuration's `hosts` (its port is ignored). A
-page of another site cannot add the header without the browser asking the
-server first, which it does not answer, and a request from such a page
-carries that page's `Origin`. The check runs before the method's, so a
-`GET` of either route is `403` too. There is no sign-in: anyone who can
-reach the Desk at a host it answers to can act as its caller (strategy,
-Access).
-
-#### On the TypeScript service
-
-The TypeScript service (`ts/packages/server/src/act.ts`, atelier-c63p and
-atelier-r56m) takes two actions. Each runs `@atelier/core`'s own operation in the Desk's own clone,
-`<state>/work-next/<repo>`, apart from the Rust service's `work/` so the two
-never share one, and publishes the commit through the forge's writes
-(`ForgeWrites` in `forge.ts`). Nothing is written in a served repository's
-checkout: the served repository is only read, and fetched once an action is
-done so its pages show the result.
-
-```json
-{ "action": "stop", "repo": "atelier", "id": "atelier-xxxx", "reason": "One line." }
-{ "action": "answer", "repo": "atelier", "id": "atelier-xxxx", "words": "One line." }
-```
-
-The request type is `ActionRequest`: a `StopAction` or an `AnswerAction`, each with its `action`. A field an action does not take, such as
-a caller, is `422`. The caller is never in the request.
-
-Who acts. The Desk acts for the human: its sessions run as core's `human`,
-the identity core gives the human, and an answer names the configured `caller` as whose it is, with no relay. The
-header and `Origin` checks keep out browsers and other sites. They do not
-keep out a local process: on a single-user host, any process that can
-reach the Desk on loopback, or run the CLI with `--thread human`, can record
-an answer or a stop. That is accepted (atelier-kmb9): both are commits a revert
-undoes.
-
-The clone is made on first use with `git clone --no-checkout` from the
-served repository, its remote's URL and push URL and its committer's name
-and email set as the served repository has them, and `atelier.base` set to
-the served repository's base. Before each action it is fetched with
-`--prune`, its local branches are deleted and its `HEAD` is detached at the
-forge's base, so it holds the forge's branches as they are now and nothing
-an earlier attempt left. The branch an action writes is made locally at the
-forge's tip. Core's write then moves that ref only.
-
-**`stop`** drops the mission with core's `drop`, which writes it `dropped`
-with `Dropped: <reason>` first in its Result:
-
-- a proposed plan on its own branch, which must be on the forge remote as
-  the served repository last fetched it. It is pushed, and its open pull
-  request into the base closed with the comment `Stopped from the Desk by
-  <caller>: <reason>` (`gh pr close <number> --repo <host>/<owner>/<repo>`);
-- an agreed mission on the backlog branch `backlog/drop-<id>`, made at the
-  forge's base, or at the forge's copy of that branch when it has one. It is
-  pushed without force. Landing it is delivery's (atelier-2463), and the
-  mission reads `stop_pending`, with `stop_on` naming the branch, until it
-  merges.
-
-A plan that merged since the served repository last fetched reads as agreed
-in the clone, and its stop is refused: the page the human acted on said
-proposed. A plan that merges on the forge after the clone read it is caught
-after the push: a merge that deleted the branch makes the push lose its
-lease, and one that kept it leaves no open pull request, so the answer is
-`500` saying the plan merged and, in the second case, that the drop waits on
-the branch as an agreed mission's stop.
-
-Every push is leased: `git push --force-with-lease=refs/heads/<branch>:<tip>`
-on the tip the clone read, or on the branch being absent for a new backlog
-branch, of a commit that descends from that tip, which is checked first. So
-it never forces, and a branch that moved on the forge in any direction since
-the clone fetched it, or appeared there, refuses the push and changes
-nothing. The forge's writes are delivery's `forgeWrites`
-(`ts/packages/delivery/src/writes.ts`), on core's `GitHubForge` with the
-configured `gh`. The repository on GitHub is the one the forge remote's URL
-names as the served repository configures it; the clone takes that URL and
-the served repository's own `url.<base>.insteadOf` and `pushInsteadOf`
-rewrites, so it reaches the remote the same way.
-
-The Desk keeps no record of what a stop meant to do. A stop that pushed the
-drop and could not close the pull request answers `done`, naming the error
-and the command that finishes it, `gh pr close '<branch>' --comment '<comment>'`, each quoted as one literal shell argument,
-and the page shows `stop_pending`. Sent again, a stop of a plan the served
-repository reads as dropped on its own branch reads the forge again: when
-the forge's copy of the branch holds the drop and the plan is not on the
-base, it closes the open pull request with this stop's caller and reason;
-with no open pull request it is refused as stopped already, and when the
-forge's branch no longer holds the drop it is refused. A stop killed before
-its push left only a commit in the clone, which the next action's fetch
-discards. The mission page's `can_stop` is true for a proposed plan on the
-forge remote and for an agreed mission, where the service has forge writes.
-
-**`answer`** records the human's answer to an item that waits on them
-(labelled `needs-human` and not finished) with core's `answerQuestion`
-(`ts/README.md`, The answer record): a `## Decisions` entry in the item's
-`item.md`, `### <date>: <title>` with `Answer by <caller>: <words>`, and the
-`needs-human` label removed, in one commit. A started item whose branch has
-not merged is answered on that branch, as the forge has it: its copy is the
-one that lands, and may be the only one that asks, when its implementer
-raised the question there. Any other item is answered on the backlog branch
-`backlog/answer-<id>`, made at the forge's base, or at the forge's copy of
-it when it has one; landing it is delivery's, and until it merges the base
-still labels the item, so a second answer is refused by core, since the
-item on that branch no longer waits. Either branch is pushed without force.
-It is refused, changing nothing, for words that are not one line, an
-unknown item, an item that does not wait on the human, a started item
-whose branch is not on the forge as last fetched, an item whose answer
-belongs on another branch as the forge has it now (claimed or merged since
-the served repository last fetched), and a repository with no forge
-remote. The item page's `can_answer` is true for an item that waits on the human where the
-service can publish, and for a started item where the forge has its branch, and the app then offers an answer form under the
-item's title.
-
-The answer is the `ActionResponse` above. A refusal carries `conditions`,
-the conditions core's operation refused it for in the API's `Condition`
-shape, with `rules` their messages; both are empty when the Desk refused it
-before core ran. A refusal changes nothing: neither the forge, the served
-repository's refs nor its checkout. A push the forge refuses, or one that
-loses its lease, is `500`: the commit is in the Desk's clone only, nothing is
-published, and the next action starts from the forge again. Stopping the service refuses a new action with 503
-and waits for each it accepted to answer, as for `POST /api/sessions`.
-
-A Desk built without forge writes (only tests build one) has `can_stop` and `can_answer` false and refuses every action, changing
-nothing.
-
-What each writes:
-
-| Action | Operation | Branch | Record | Forge |
-| --- | --- | --- | --- | --- |
-| `stop`, proposed plan | `drop` | the plan's, `<id>` | `mission.md`: `status: dropped`, `Dropped: <reason>` first under `## Result` | leased push; close its pull request |
-| `stop`, plan already dropped on its branch | none | none | none | close its open pull request |
-| `stop`, agreed mission | `drop` | `backlog/drop-<id>` | the same | leased push |
-| `answer` | `answerQuestion` | a started item's, `<id>`; otherwise `backlog/answer-<id>` | `item.md`: one entry under `## Decisions`, `needs-human` removed from `labels` | leased push |
-
-`ts/packages/server/test/stop-forge.test.ts` runs the stop through `POST
-/api/action` with these writes on a controlled `gh` transport over a local
-bare remote (`FakeGitHub`), from the request to the remote branch and the
-closed pull request, with the page `stopped` only once the action's own
-fetch reads a list with the drop fetched. It covers a push the remote
-refuses, a lost lease on a rewound plan branch and on a backlog branch that
-appeared, a branch with no pull request, a `gh` failure and the stop sent
-again, a plan merged on the forge with its branch deleted or kept, and a
-finish refused once the forge no longer holds the drop. `desk/live/action-is-a-record.ts`
-runs the same stop through the built app against `atelier-server`.
-
-### `POST /api/sessions`
-
-Starts a planning session for a mission: a new T3 Code thread in the
-repository's T3 project, whose first message names the mission. It writes
-no record. The request is `SessionRequest`:
-
-```json
-{ "repo": "atelier", "mission": "atelier-z4cr" }
-```
-
-The mission must be on the base or on a branch (`404` otherwise). The
-response is `200` with `SessionResponse`, one of:
-
-```json
-{ "result": "started", "thread_id": "...", "link": "https://app.t3.codes/threads/...",
-  "project_id": "..." }
-{ "result": "refused", "text": "No T3 Code project has /path as its workspace root, ..." }
-```
-
-`link` is the one `t3_thread_launch` gives, and may be `null`. It is
-refused, and nothing is started, when the configuration has no `[t3]`
-table, when T3 Code cannot be reached, when no project's workspace root is
-the repository, or when T3 Code refuses the launch.
-
-How it starts the thread:
-
-1. **Find the project.** The server lists T3 Code's projects with
-   `t3_project_list` (every page, deleted ones left out), under the token
-   that only reads, and takes the first whose `workspaceRoot` is the
-   served repository's directory, the one under a configured root,
-   compared as canonical paths. A project rooted at another checkout of
-   the same repository is not taken: a T3 project names one checkout, and
-   the thread starts in it.
-2. **Get a token that may operate.** Only now, the server runs the
-   configured `t3` command as `auth session issue --subject mcp-client
-   --scope orchestration:operate --ttl 5m --label atelier-server --json`.
-   The token is held in memory for this one request: it is never logged,
-   written to disk, or put in a response or an error, and no other route
-   uses it. The read token cannot launch: T3 Code refuses it with
-   `capability_denied` (atelier-aab1).
-3. **Launch.** It calls `t3_thread_launch` with `projectId`, `title`
-   `Plan <mission>: <mission title>`, `message`, and a `clientRequestId`
-   of its own, so that the client's one retry after a refused token
-   replays the launch rather than starting a second thread. It names no
-   model or runtime mode, so T3 Code picks them as it does for a caller
-   outside a thread; on this host, on 2026-11-11, that was
-   `claude-fable-5-2` in `approval-required` mode, although the scratch
-   project's default model was another. The thread runs in the project's
-   checkout (`workspaceStrategy` `root`).
-4. **Revoke.** It revokes the operating token's session with `auth session
-   revoke`, whether the launch worked or not.
-
-The first message is `[t3] session_message`, with `{mission}` and `{repo}`
-replaced. Its default (`atelier_desk::config::SESSION_MESSAGE`) is:
-
-> Start a planning session for mission {mission} in this repository
-> ({repo}). Run `atelier guide role/planner` and `atelier guide
-> procedure/planning`, then plan {mission} with me: read the mission and its
-> documents, then work with me on its plan.
-
 ## Fetching
 
 The tracker's commands fetch no more than the base and a lost claim's
@@ -1380,41 +982,10 @@ record was read from. A failed read keeps the last list. After each round
 the Desk looks for news (below). With `fetch_seconds = 0` it fetches nothing
 and looks for news every five minutes.
 
-## The stop
+## When a stop is published
 
-A proposed plan's stop, `POST /api/action` with `action: stop`, is carried through
-by the Desk, as atelier-2vdq defines a stop: the drop on the plan's branch,
-pushed, and the pull request closed (`crates/atelier-desk/src/stop.rs`).
-
-1. **Check.** It opens the served repository for reading and finds the
-   mission with `Repo::find_mission`. It refuses unless the mission is
-   proposed (`Located::proposed`), the configuration names a forge remote,
-   and the plan's branch is on that remote as last fetched.
-2. **A clone of its own.** Its writes go through a checkout of the branch
-   they change, never a served repository's own checkout: the clone
-   `<state>/work/<repo>`, made on first use with `git clone --no-checkout`
-   from the served repository, its remote's URL and push URL and its
-   committer's name and email set as the served repository has them. It
-   fetches the plan's branch and the base from the remote, checks the
-   branch out at the remote's tip, and removes any file a failed attempt
-   left.
-3. **The record.** It opens the clone with `Repo::open`, naming the
-   configured caller. The clone has the forge's base as it is now, so it
-   refuses, changing nothing, a plan that merged since the served
-   repository last fetched: that is an agreed mission's stop. Otherwise it
-   calls `atelier_core::plan::drop_mission(&mut repo,
-   id, reason)`, the function `atelier drop <mission>` calls, which writes
-   the mission dropped with `Dropped: <reason>` first in its Result and
-   commits nothing. A refusal from it is the response.
-4. **Commit and publish.** It commits the paths it wrote with the message
-   `Drop <id>`, the one `atelier drop` prints, pushes the branch without
-   force, so a branch that moved since the fetch refuses it, and closes the
-   branch's pull request with `gh pr close <branch> --comment "Stopped from
-   the Desk by <caller>: <reason>"`. A branch with no pull request is
-   stopped once pushed; a `gh` failure is said in the response, which names
-   the command that finishes it.
-5. **Read again.** It fetches the served repository and reads its pull
-   requests again, so the page shows the plan stopped.
+The server makes no stop. It reads one that `atelier drop` made, as it reads
+any record.
 
 The page shows the plan `stopped` once the drop is on the forge's copy of
 the branch and a list of pull requests read with the branch at that tip has
@@ -1430,23 +1001,11 @@ mission dropped on any unmerged branch, its own too, is `stop_pending`
 until that branch merges, whatever its pull request says.
 
 An agreed mission's stop reaches the base by `atelier start --backlog`,
-`atelier drop`, a commit, `atelier submit` and `atelier merge`. `submit` and
-`merge` live in `atelier-cli`, and the Desk runs no `atelier` binary (ADR
-0032), so the Desk does not make it until atelier-yclc moves them into the
-core; the page lists the commands (`stop_commands`). Someone else's stop is
-read like any record: the agreed mission is `stop_pending`, with `stop_on`
+`atelier drop`, a commit, `atelier submit` and `atelier merge`, and the page
+lists the commands (`stop_commands`). It is `stop_pending`, with `stop_on`
 naming the unmerged branch that drops it, until that branch merges, and
 `stopped` once the base, or the forge's base as last fetched, holds it
 dropped.
-
-The tests `a_proposed_plan_is_stopped_from_its_page_and_shown_stopped_once_published`
-and `an_open_missions_stop_is_pending_until_its_branch_merges_and_the_desk_does_not_make_it`
-(`crates/atelier-desk/tests/actions.rs`) work against a bare remote with a
-`gh` stand-in. The first stops a plan through `POST /api/action`, finds the
-drop pushed and the pull request closed, finds the record equal to the one
-`drop_mission` writes in another clone, and that the served repository's
-`HEAD`, files and local branches are unchanged. `action-is-a-record` in
-`desk/live/` does the same through the built app and the binaries.
 
 ## Being told
 
@@ -1463,9 +1022,8 @@ The first look at a repository remembers and tells nothing, so starting the
 Desk tells nothing. What it has seen, and the last 50 pieces of news, are
 kept in `<state>/news.json`, so a restart tells nothing twice. Each piece is
 listed in the inbox's `news` and, with a `[notify]` table, sent: the Desk
-runs the configured command with three more arguments, a title ("Plan
-proposed: <title>" or "Plan merged: <title>"), a line of text, and a link to
-the mission's page (`url` and `/r/<repo>/mission/<id>`). A command that
+runs the configured command with two more arguments, a title ("Plan
+proposed: <title>" or "Plan merged: <title>") and a line of text. A command that
 fails is logged; the news stays in the inbox.
 
 On this host the command is `notify-mail personal`, which mails the human
@@ -1473,31 +1031,6 @@ from the Gmail account `gog` knows by that alias to the same address. The
 address is looked up in `gog`'s keyring, so no address is in the
 configuration. The installed configuration leaves `[notify]` commented out
 until they turn it on.
-
-## Action functions
-
-What the server calls for the stop, and where it stands:
-
-| Step | Function | Returns |
-| --- | --- | --- |
-| Make the invocation's skip | `atelier_core::Skip::new(None)` | A `Skip` that passes nothing |
-| Open for reading only | `atelier_core::Repo::open_committed(dir: &Path, caller: Thread, skip: &Skip)` | `anyhow::Result<Repo>`; refuses a caller with a line break or `: ` |
-| Open the Desk's clone by path, naming the person | `atelier_core::Repo::open(dir: &Path, caller: Thread, skip: &Skip)` | The same |
-| Drop the mission | `atelier_core::plan::drop_mission(&mut Repo, id: &str, reason: &str)` | `anyhow::Result<Result<Done, Refused>>`. `Done` has the text and the paths written, and commits nothing |
-| Commit the paths written | `atelier_core::git::commit_paths` | The commit, with no trailer, since the skip passes nothing |
-| Close the pull request | `atelier_core::forge::close_pull_request(gh: &Path, dir: &Path, branch: &str, comment: &str)` | `anyhow::Result<bool>`: `false` when the branch has no open pull request |
-
-The caller is `Thread(caller)` with `caller` from the configuration, whole.
-The skip is always `Skip::new(None)`. The server runs no `atelier` binary
-and reads no command's output. It writes only in its own clone. It starts
-`git` through `atelier_core::git`, as the command does: its fetch, clone,
-config, commit and push, and the other reads above. Its fetches and the
-stop's calls in its clone it makes with `atelier_core::git::unattended`, so
-a remote that wants a password or a host key fails instead of waiting on a
-terminal; the clone copies from the served repository's path, which asks
-nothing. It starts `gh`, the program its configuration names, through
-`atelier_core::forge`: `list_pull_requests` on each fetch and
-`close_pull_request` in the stop.
 
 ## The brief and the debrief on the mission page
 
@@ -1515,7 +1048,7 @@ brief and debrief (its `atelier-app`'s `mission_review.rs`, `Brief` and
 | Brief: Scope (items, size, blockers, unknowns) | Items grouped by status, with blockers and labels | `items_of`, `Entry` |
 | Brief: human decisions | Waiting on you: needs-human items | `Entry::needs_human` |
 | Brief: planning review events | Plan reviews, with findings and what changed since each | `MissionDir::reviews`, M6 |
-| Brief and debrief: Next | The stop for a proposed plan, the commands for an agreed mission; the action's own `next` on a refusal | `state`, `Refused::next` |
+| Brief and debrief: Next | The commands that stop an agreed mission | `state`, `stop_commands` |
 | Debrief: status line | Status, counts per status | `Mission`, `items_of` |
 | Debrief: The Problem (Why) | The Why section | `MissionDir::section` |
 | Debrief: What we set out to do | The Success criteria section | `MissionDir::section` |
@@ -1617,27 +1150,11 @@ The spike's activity feed (`Feed.tsx`, `/r/:repo/activity`), built from
 
 - Repository routes nest under `/api/repos/{repo}`, so a repository's
   name never collides with a route name.
-- One `POST /api/action`, with the action named in the body, so atelier-yclc's
-  stop of an agreed mission is the same request.
-- A refusal is `200` with `result: refused`, because it is an answer the
-  page shows, not a failed request. The same holds for a session that
-  cannot start.
-- The app's header is `x-atelier-desk: 1`, as the spike's was
-  `x-atelier-deck: 1`.
-- The Desk always acts with `Skip::new(None)`: a skip is an agent's
-  reason carried in a commit trailer, and the human acting from a page is
-  shown the refusal and its next step instead.
-- `can_stop` decides only whether a button shows; the stop checks again
-  when it runs.
 - Documents are shown whole, not split into Sizing or Risks: a mission's
   planning documents have no required shape (`redesign-architecture.md`,
   Records), so lifting out sections would be a rule only the Desk had.
 - The inbox adds proposed plans to the needs-human list, because a plan
   goes ahead unless they stop it.
-- The Desk writes a stop in a clone of its own rather than a worktree of
-  the served repository, so it adds no worktree, branch or ref to a
-  repository a person or a thread works in; the served repository is only
-  read and fetched.
 - Pull requests are read on the fetch timer, with one `gh pr list` per
   repository, not on each request, so no page waits on the forge.
 - Live threads are polled as a list and joined to records on the server,

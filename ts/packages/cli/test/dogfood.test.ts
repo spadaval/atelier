@@ -22,13 +22,11 @@ import { run } from "../src/main.ts"
 
 const ROOT = join(import.meta.dir, "../../../..")
 
-const DESK = "desk"
 const EVALS = "agent-factory-evals"
 const TS = "atelier-ts"
 
 /** The component each CI job of scripts/ci-jobs.sh tests, in the column order of scripts/ci-jobs.test.sh. */
 const JOBS: readonly (readonly [string, string])[] = [
-  ["desk", DESK],
   ["evals", EVALS],
   ["ts", TS],
 ]
@@ -50,14 +48,9 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["github-workflow", []],
   ["script", []],
   ["markdown-and-code", [EVALS, TS]],
-  ["desk-app", [DESK]],
-  ["server-api-types", [EVALS, TS, DESK]],
-  ["desk-readme", [DESK]],
-  ["desk-fixtures", [DESK]],
-  ["desk-app-types", [DESK]],
+  ["server-api-types", [EVALS, TS]],
   ["ts-server-api-index", [EVALS, TS]],
   ["ts-service", [EVALS, TS]],
-  ["ts-and-desk", [EVALS, TS, DESK]],
   ["ci-jobs-script", []],
   ["ci-jobs-test", [TS]],
   ["other-workflow", []],
@@ -75,7 +68,7 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["ts-parity-record", [EVALS, TS]],
   ["pi-extension", [TS]],
   ["ts-descriptor", [EVALS, TS]],
-  ["desk-descriptor", [TS, DESK]],
+  ["evals-descriptor", [EVALS, TS]],
   ["eval-scenario", [EVALS]],
 ]
 
@@ -169,11 +162,10 @@ async function affected(f: Fixture, name: string, paths: string[]) {
   return { touched, runs: lines.filter((l) => l.startsWith("Runs: ")), total: lines.at(-1) }
 }
 
-test("this repository describes its three subsystems", () => {
+test("this repository describes its two subsystems", () => {
   expect(components().map((c) => [c.name, c.dir])).toEqual([
     [EVALS, "evals/agent-factory"],
     [TS, "ts"],
-    [DESK, "desk"],
   ])
 })
 
@@ -201,12 +193,12 @@ test("every ci-jobs case touches what its components say, and CI runs the jobs t
 test("an edit to any descriptor touches the TypeScript tool, whose test reads it", async () => {
   const f = dogfood()
   f.git("checkout", "-q", "-B", "rename", "master")
-  const text = readFileSync(join(f.dir, "desk/atelier-component.toml"), "utf8")
-  f.write("desk/atelier-component.toml", text.replace('name = "desk"', 'name = "desk-app"'))
-  f.commit("Rename desk")
+  const text = readFileSync(join(f.dir, "evals/agent-factory/atelier-component.toml"), "utf8")
+  f.write("evals/agent-factory/atelier-component.toml", text.replace(`name = "${EVALS}"`, 'name = "evals"'))
+  f.commit("Rename the evals")
   const r = await cli(f.dir, "t1", "affected", "master", "HEAD")
   expect(r.code).toBe(0)
-  expect(r.out).toContain("\nComponents: atelier-ts, desk, desk-app\n")
+  expect(r.out).toContain("\nComponents: agent-factory-evals, atelier-ts, evals\n")
 })
 
 const IMPL = "impl-thread"
@@ -244,7 +236,7 @@ function listed(text: string): string[] {
 test("the brief gives each touched subsystem's own guidance and documents", async () => {
   const f = dogfood()
   const text = await brief(f, ["ts/packages/server/src/api/MissionPage.ts", "ts/packages/core/src/view.ts"])
-  const names = [EVALS, TS, DESK]
+  const names = [EVALS, TS]
   expect([...listed(text)].sort()).toEqual([...names].sort())
   const base = f.git("rev-parse", "master").slice(0, 12)
   for (const c of components().filter((c) => names.includes(c.name))) {

@@ -161,19 +161,12 @@ From `docs/product/desk.md`, "Where the TypeScript service differs", and
 `ts/README.md`, "The Desk service":
 
 - Times end in `Z`, not `+00:00`, in answers and news.
-- `can_stop` is true for an agreed mission too, and the Desk writes the drop
-  on a backlog branch. A stop sent again finishes one whose pull request is
-  still open.
-- Its pushes are leased on the tip its clone read, so a branch that moved
-  refuses them. It closes pull requests by number.
-- It records answers to needs-human questions (`can_answer`); a refusal carries core's
-  `conditions`.
+- It has no web app, stops no mission and starts no planning session, so `POST /api/action` and `POST /api/sessions` are 404, a
+  mission's page has no `can_stop`, and news has no `link`.
 - A needs-human item reads as not startable, with a `cannot_start` line.
 - A mission history's `action` is its commit subject's first word, and
   `passed_over` is empty.
 - A record that does not read fails only the pages that need it.
-- It writes the human's actions in `<state>/work-next/<repo>`, never the
-  Rust service's `work/`.
 
 ## Not ported
 

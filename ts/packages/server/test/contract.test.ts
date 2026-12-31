@@ -1,32 +1,22 @@
 // The response types in ts/packages/server/src/api/ are the contract between this service
-// and its clients, the Desk app and the T3 Code fork. The service is
-// typed against them, but a type check of the code cannot see a value that
-// reaches JSON through a cast, a spread or `any`. This test reads every route
-// the clients use from a repository with something on each page, and posts
-// each kind of answer an action and a session give, then writes each JSON
-// answer as a literal of its declared type, and type-checks that file:
-// a missing field, a field of the wrong type, or a field the types do not
-// declare (TypeScript's excess property check on literals) fails it.
+// and its client, the T3 Code fork. The service is typed against them, but a
+// type check of the code cannot see a value that reaches JSON through a cast,
+// a spread or `any`. This test reads every route from a repository with
+// something on each page, then writes each JSON answer as a literal of its
+// declared type, and type-checks that file: a missing field, a field of the
+// wrong type, or a field the types do not declare (TypeScript's excess
+// property check on literals) fails it.
 import { afterAll, describe, expect, test } from "bun:test"
-import { HUMAN, rollupChecks } from "@atelier/core"
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { rollupChecks } from "@atelier/core"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join, resolve } from "node:path"
 import { Fixture, itemText } from "../../core/test/fixture.ts"
-import { FakeGitHub } from "../../delivery/test/fake-forge.ts"
 import { parseConfig } from "../src/config.ts"
-import type { LibraryRequest as ApiLibraryRequest } from "../src/api.ts"
-import { type Forge, GitHubForge, forgeWrites } from "../src/forge.ts"
-import { APP_HEADER, Desk } from "../src/server.ts"
+import type { Forge } from "../src/forge.ts"
+import { Desk } from "../src/server.ts"
 import { publishPrograms } from "./program-fixture.ts"
-import { LinkFixture } from "../../../examples/project-links/fixture.ts"
-import { PrivateNotesFixture } from "../../../examples/private-notes/fixture.ts"
 import { StandIn, thread } from "./t3-stand-in.ts"
-
-// The served repository's forge is a bare remote reached as GitHub's; no URL reaches GitHub itself.
-process.env.GIT_CONFIG_COUNT = "1"
-process.env.GIT_CONFIG_KEY_0 = "url./nonexistent/github/.insteadOf"
-process.env.GIT_CONFIG_VALUE_0 = "https://github.com/"
 
 const TS = resolve(import.meta.dir, "../../..")
 const API = resolve(TS, "packages/server/src/api.ts")
@@ -84,11 +74,6 @@ async function get(d: Desk, path: string): Promise<{ status: number; body: unkno
   return { status: r.status, body: await r.json() }
 }
 
-async function post(d: Desk, body: unknown, path = "/api/action"): Promise<{ status: number; body: unknown }> {
-  const r = await d.handle(new Request(`http://localhost${path}`, { method: "POST", headers: { host: "localhost:3780", [APP_HEADER]: "1", "content-type": "application/json" }, body: JSON.stringify(body) }))
-  return { status: r.status, body: await r.json() }
-}
-
 function temp(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix))
   scratch.push(dir)
@@ -102,7 +87,6 @@ function routes(repo: string): [string, string][] {
     ["/api/repos", "ReposResponse"],
     ["/api/programs", "ProgramReposResponse"],
     [`/api/programs?repo=${r}`, "ProgramsResponse"],
-    ["/api/embed", "EmbedResponse"],
     [`/api/repos/${r}/missions`, "MissionsResponse"],
     [`/api/repos/${r}/missions?done=true`, "MissionsResponse"],
     [`/api/repos/${r}/missions/t-m1`, "MissionPage"],
@@ -145,56 +129,8 @@ function typecheck(answers: { path: string; type: string; body: unknown }[]): st
 }
 
 describe("the service's answers and ts/packages/server/src/api/", () => {
-  const privateTest = process.platform === "linux" ? test : test.skip
-  privateTest("private requests and live literals match the independent client contract", async () => {
-    const f = new PrivateNotesFixture()
-    try {
-      const d = new Desk(parseConfig({ caller: "human", private_notes_file: f.grants }, join(f.outside, "desk.toml")), { forge, builtFrom: "test" })
-      const answers: { path: string; type: string; body: unknown }[] = []
-      const send = async (input: unknown, type: string, status: number) => {
-        answers.push({ path: "Private request", type: "PrivateNotesRequest", body: input })
-        const r = await d.handle(new Request("http://localhost/api/private-notes", { method: "POST", headers: { host: "localhost", "content-type": "application/json" }, body: JSON.stringify(input) }), "127.0.0.1")
-        expect(r.status).toBe(status)
-        const body = await r.json()
-        answers.push({ path: "Private response", type, body })
-        return body
-      }
-      const proof = { root: f.radio, key: f.keys[0] }
-      const result = await send({ op: "search", ...proof, query: "amber" }, "PrivateNotesSearchResponse", 200) as { hits: { path: string; digest: string }[] }
-      await send({ op: "open", ...proof, path: result.hits[0]!.path, digest: result.hits[0]!.digest }, "PrivateNotesOpenResponse", 200)
-      await send({ op: "search", ...proof, key: f.keys[1], query: "amber" }, "PrivateNotesFailure", 404)
-      await send({ op: "search", ...proof, query: "\n" }, "PrivateNotesFailure", 400)
-      await send({ op: "open", ...proof, path: "Absent.md", digest: "a".repeat(64) }, "PrivateNotesFailure", 409)
-      expect(typecheck(answers)).toBe("")
-    } finally { f.dispose() }
-  }, 30000)
-
-  test("Library requests and live response literals match the independent client contract", async () => {
-    const f = new LinkFixture()
-    try {
-      const d = new Desk(parseConfig({ caller: "human", library_sources: f.sources }, join(f.outside, "desk.toml")), { forge, builtFrom: "test" })
-      const address = "atelier://kite/docs/Power%20plan.md"
-      const expectedCommit = f.git(f.radio, "rev-parse", "HEAD")
-      const requests: ApiLibraryRequest[] = [
-        { operation: "sources" }, { operation: "search", query: "spare", mode: "text" },
-        { operation: "open", address, expectedCommit }, { operation: "follow", address, expectedCommit, href: "#dusk" },
-        { operation: "backlinks", address }, { operation: "open", address: "atelier://unknown/Return.md" },
-      ]
-      const answers: { path: string; type: string; body: unknown }[] = requests.map((body) => ({ path: "Library request", type: "LibraryRequest", body }))
-      for (const input of requests) {
-        const r = await d.handle(new Request("http://localhost/api/library", { method: "POST", headers: { host: "localhost", "content-type": "application/json" }, body: JSON.stringify(input) }), "127.0.0.1")
-        expect(r.status).toBe(200)
-        const type = input.operation === "sources" ? "LibrarySourcesResponse" : ["search", "backlinks"].includes(input.operation) ? "LibraryScanResponse" : "LibraryDocumentResponse"
-        answers.push({ path: "Library " + input.operation, type, body: await r.json() })
-      }
-      const refused = await d.handle(new Request("http://localhost/api/library", { headers: { host: "localhost" } }), "127.0.0.1")
-      answers.push({ path: "Library transport refusal", type: "LibraryResponse", body: await refused.json() })
-      expect(typecheck(answers)).toBe("")
-    } finally { f.dispose() }
-  }, 30000)
-
   test(
-    "every route's answer is a value of its declared type, and a stop's answer and refusal too",
+    "every route's answer is a value of its declared type",
     async () => {
       const f = repository()
       publishPrograms(f)
@@ -206,11 +142,6 @@ describe("the service's answers and ts/packages/server/src/api/", () => {
         expect([path, status]).toEqual([path, type === "ApiError" ? 404 : 200])
         answers.push({ path, type, body })
       }
-      // A stop the service cannot publish (no forge remote) is refused with an answer, and a malformed action with an error.
-      const refused = await post(d, { action: "stop", repo, id: "t-p9", reason: "Not now." })
-      answers.push({ path: "POST /api/action stop", type: "ActionResponse", body: refused.body })
-      const malformed = await post(d, { action: "stop", repo })
-      answers.push({ path: "POST /api/action, no id", type: "ApiError", body: malformed.body })
       // The fixture reaches the fields a field-by-field check could miss.
       const page = answers.find((a) => a.path.endsWith("/items/t-r6"))!.body as { ready: unknown }
       expect(page.ready).toEqual({ by: "human", at: "2026-11-09T01:04:26.826682230Z" })
@@ -220,45 +151,20 @@ describe("the service's answers and ts/packages/server/src/api/", () => {
   )
 
   test(
-    "an action done and one core refuses, a pull request's checks, a thread and a session are values of their declared types",
+    "a pull request's checks and a thread are values of their declared types",
     async () => {
-      // A served repository whose forge holds a proposed plan t-p8, with its pull request open, and item t-h1, whose question a branch already answers.
-      const f = Fixture.withOrigin()
-      fixtures.push(f)
-      const gh = new FakeGitHub(f.dir + "-origin.git")
-      f.git("remote", "set-url", "origin", gh.url)
-      f.git("config", `url.${gh.bare}.insteadOf`, gh.url)
-      f.mission("t-m1", { lead: "lead", body: plan }).item("t-h1", { labels: ["needs-human"] }).commit("Plan t-m1")
-      f.git("push", "-q", "origin", "master")
-      f.onBranch("t-p8", (x) => x.mission("t-p8", { body: plan }))
-      f.git("push", "-q", "origin", "t-p8")
-      f.git("fetch", "-q", "origin")
-      gh.open("t-p8")
-      // T3 Code knows one thread, and a project rooted at the repository.
+      const f = repository()
       const t3 = new StandIn()
       standIns.push(t3)
       t3.threads = [thread("impl", "running", { pullRequests: [{ repository: "o/r", number: 7, url: "https://forge/7", state: "OPEN" }] })]
-      const link = join(t3.dir, "checkout")
-      symlinkSync(f.dir, link)
-      t3.projects = [{ id: "p-repo", workspaceRoot: link, deletedAt: null }]
       const forge: Forge = {
         listPullRequests: async () => [],
         checks: async () => rollupChecks({ statusCheckRollup: [{ name: "ts", conclusion: "SUCCESS" }, { context: "extension", state: "PENDING" }] }),
-        writes: forgeWrites(new GitHubForge(gh.transport)),
       }
-      const config = parseConfig({ caller: "ada", repos: [f.dir], fetch_seconds: 0, state: temp("desk-state-"), t3: { command: t3.command, url: t3.url } }, "/nowhere/desk.toml")
-      const d = new Desk(config, { forge, builtFrom: "test" })
+      const d = new Desk(parseConfig({ caller: "ada", repos: [f.dir], fetch_seconds: 0, state: temp("desk-state-"), t3: { command: t3.command, url: t3.url } }, "/nowhere/desk.toml"), { forge, builtFrom: "test" })
       try {
         const repo = basename(f.dir)
         const answers: { path: string; type: string; body: unknown }[] = []
-        const answered = await post(d, { action: "answer", repo, id: "t-h1", words: "Yes." })
-        expect(answered.body).toMatchObject({ result: "done" })
-        const refused = await post(d, { action: "answer", repo, id: "t-h1", words: "No." })
-        expect(refused.body).toMatchObject({ result: "refused", conditions: [{ kind: "refused", reason: "wrong status" }] })
-        answers.push({ path: "POST /api/action answer, refused by core", type: "ActionResponse", body: refused.body })
-        const done = await post(d, { action: "stop", repo, id: "t-p8", reason: "Not now." })
-        expect(done.body).toMatchObject({ result: "done" })
-        answers.push({ path: "POST /api/action stop, done", type: "ActionResponse", body: done.body })
         for (const [path, type] of [
           [`/api/checks?repo=${encodeURIComponent(repo)}&pr=1`, "ChecksResponse"],
           ["/api/thread?id=impl", "ThreadInfo"],
@@ -268,11 +174,6 @@ describe("the service's answers and ts/packages/server/src/api/", () => {
           expect([path, status]).toEqual([path, 200])
           answers.push({ path, type, body })
         }
-        const session = await post(d, { repo, mission: "t-m1" }, "/api/sessions")
-        expect(session.body).toMatchObject({ result: "started" })
-        answers.push({ path: "POST /api/sessions, started", type: "SessionResponse", body: session.body })
-        const sessionRefused = await post(d, { repo, mission: "t-x0" }, "/api/sessions")
-        answers.push({ path: "POST /api/sessions, unknown mission", type: "ApiError", body: sessionRefused.body })
         expect(typecheck(answers)).toBe("")
       } finally {
         await d.threads.close()

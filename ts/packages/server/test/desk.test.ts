@@ -2,13 +2,13 @@
 // scratch, with a forge that answers from memory. Each refusal has a test
 // that fails when its guard is removed.
 import { afterEach, describe, expect, test } from "bun:test"
-import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { Fixture } from "../../core/test/fixture.ts"
 import { parseConfig } from "../src/config.ts"
 import type { Forge } from "../src/forge.ts"
-import { APP_HEADER, Desk } from "../src/server.ts"
+import { Desk } from "../src/server.ts"
 
 const cleanup: (() => void)[] = []
 afterEach(() => {
@@ -68,7 +68,7 @@ describe("reading", () => {
     expect(repo).toMatchObject({ name: basename(f.dir), slug: "t", base: "master", base_tip: f.git("rev-parse", "master"), error: null, waiting: 1 })
   })
 
-  test("a mission page lists its items, sections and stop commands, and acts for no one", async () => {
+  test("a mission page lists its items, sections and stop commands", async () => {
     const f = project()
     const { status, body } = await get(desk([f.dir]), `/api/repos/${basename(f.dir)}/missions/t-m1`)
     expect(status).toBe(200)
@@ -76,7 +76,6 @@ describe("reading", () => {
     // The mission's own sections in the Rust order; others, such as Plan, are not shown.
     expect(body.sections.map((s: { heading: string }) => s.heading)).toEqual(["Why", "Outcome"])
     expect(body.items.map((i: { id: string }) => i.id).sort()).toEqual(["t-a1", "t-b2"])
-    expect(body.can_stop).toBe(false)
     expect(body.stop_commands.length).toBeGreaterThan(0)
   })
 
@@ -238,8 +237,7 @@ describe("integration reads", () => {
 
   test("only a configured read origin receives API data and readable errors, without credentials", async () => {
     const f = project()
-    const embedded = desk([f.dir], { embed_origins: [origin] })
-    expect((await get(embedded, "/api/repos", { headers: { origin } })).headers.has(allow)).toBe(false)
+    expect((await get(desk([f.dir]), "/api/repos", { headers: { origin } })).headers.has(allow)).toBe(false)
     const web = "http://localhost:5173"
     const d = desk([f.dir], { read_origins: [origin, web] })
     for (const who of [origin, web, "t3code://app.example", "null", "http://localhost:5174", ""]) {
@@ -255,7 +253,6 @@ describe("integration reads", () => {
     expect(r.status).toBe(404)
     expect(r.headers.get(allow)).toBe(origin)
     expect(r.body.error).toContain("t-absent")
-    expect((await get(d, "/api/embed")).body.origins).toEqual([])
     const wrongHost = await get(d, "/api/repos", { host: "evil.example", headers: { origin } })
     expect(wrongHost.status).toBe(403)
     expect(wrongHost.headers.has(allow)).toBe(false)
@@ -297,43 +294,22 @@ describe("integration reads", () => {
       "thread?id=t%3Ax%2Fy", "thread?id=t%3Ax%2Fy&full=1", "ties?thread=t%3Ax%2Fy",
     ]) expect(await read("/api/" + path), path).toBe(origin)
     for (const path of [
-      "threads", "proposed", "embed", "repos?extra=1", "records/t-a1?x", "repos/a%2Fb/missions", `repos/${repo}/missions?done=true`,
+      "threads", "proposed", "repos?extra=1", "records/t-a1?x", "repos/a%2Fb/missions", `repos/${repo}/missions?done=true`,
       `repos/${repo}/missions/t-m1/history`, `repos/${repo}/doc?path=README.md`, "launch?repo=a&repo=b", "launch?repo=a%2Fb",
       "history?days=7&repo=a", "history?repo=a&days=1&ids=t-a1", "history?repo=a&days=12345", "history?repo=a&ids=t-a1,",
       "checks?repo=a&pr=oops", "roadmap", "thread?id=a&full=0", "thread?id=a&id=b", "ties?thread=", "ties?thread=" + "x".repeat(1025),
     ]) expect(await read("/api/" + path), path).toBeNull()
     for (const method of ["HEAD", "OPTIONS", "POST"]) expect(await read("/api/repos", method)).toBeNull()
-    for (const path of ["/api/action", "/api/sessions"]) {
-      const r = await get(d, path, { method: "POST", headers: { origin, [APP_HEADER]: "1" }, body: "{}" })
-      expect(r.status).toBe(403)
-      expect(r.headers.has(allow)).toBe(false)
-    }
   })
 })
 
 describe("refusals", () => {
-  test("a host this Desk does not answer to is refused, on the app's files and the API alike", async () => {
+  test("a host this Desk does not answer to is refused, outside the API and in it", async () => {
     const f = project()
     const d = desk([f.dir])
     expect((await get(d, "/api/repos", { host: "evil.example:3780" })).status).toBe(403)
     expect((await get(d, "/", { host: "evil.example" })).status).toBe(403)
     expect((await get(d, "/api/repos", { host: "127.0.0.1:3780" })).status).toBe(200)
-  })
-
-  test("an action or a session is refused without the app's header or with a foreign Origin, and a session is refused as not done with them", async () => {
-    const f = project()
-    const d = desk([f.dir])
-    const post = (path: string, headers: Record<string, string>) => get(d, path, { method: "POST", headers, body: "{}" })
-    expect((await post("/api/action", {})).status).toBe(403)
-    expect((await post("/api/sessions", {})).status).toBe(403)
-    expect((await post("/api/action", { [APP_HEADER]: "1", origin: "https://evil.example" })).status).toBe(403)
-    expect((await post("/api/action", { [APP_HEADER]: "1", origin: "null" })).status).toBe(403)
-    // With them, an action reaches its checks (act.test.ts).
-    const action = await post("/api/action", { [APP_HEADER]: "1", origin: "http://localhost:5173", "content-type": "application/json" })
-    expect(action.status).toBe(422)
-    // A session with the header reaches the route, which needs a body naming the mission (t3.test.ts covers the rest).
-    expect((await post("/api/sessions", { [APP_HEADER]: "1" })).status).toBe(422)
-    expect((await get(d, "/api/action", { headers: { [APP_HEADER]: "1" } })).status).toBe(405)
   })
 
   test("a request value that is not an ID, a number or a served repository is refused before anything runs", async () => {
@@ -382,24 +358,42 @@ describe("refusals", () => {
   })
 })
 
-describe("the app", () => {
-  test("its files are served from the configured directory, and a page path falls back to index.html", async () => {
+describe("a path that is no route", () => {
+  test("outside the API, and where the web app read its embedding origins, it answers as any unknown route does, after the Host check", async () => {
+    const d = desk([project().dir], { read_origins: ["t3code://app"] })
+    for (const path of ["/", "/embed", "/assets/x.js", "/x/repos", "/api/embed", "/api/nothing"]) {
+      const r = await get(d, path)
+      expect([path, r.status, r.body]).toEqual([path, 404, { error: "No such route." }])
+      expect([path, (await get(d, path, { host: "evil.example" })).status]).toEqual([path, 403])
+    }
+  })
+
+  test("the removed action and session routes answer as any unknown route does, with and without the header the web app sent", async () => {
     const f = project()
-    const app = mkdtempSync(join(tmpdir(), "desk-app-"))
-    cleanup.push(() => rmSync(app, { recursive: true, force: true }))
-    writeFileSync(join(app, "index.html"), "<p>desk</p>")
-    writeFileSync(join(app, "main.js"), "1")
-    const d = desk([f.dir], { app })
-    expect((await get(d, "/main.js")).body).toBe(1)
-    expect((await get(d, "/missions/t-m1")).body).toBe("<p>desk</p>")
-    writeFileSync(`${app}-secret.md`, "secret")
-    cleanup.push(() => rmSync(`${app}-secret.md`, { force: true }))
-    expect((await get(d, `/..%2F${basename(app)}-secret.md`)).body).toBe("<p>desk</p>")
+    const d = desk([f.dir], { read_origins: ["t3code://app"] })
+    const sent = { "/api/action": { action: "stop", repo: name(f), id: "t-m1", reason: "Not now." }, "/api/sessions": { repo: name(f), mission: "t-m1" } }
+    for (const [path, body] of Object.entries(sent))
+      for (const header of [{}, { "x-atelier-desk": "1" }] as Record<string, string>[]) {
+        const r = await get(d, path, { method: "POST", headers: { "content-type": "application/json", ...header }, body: JSON.stringify(body) })
+        expect([path, r.status, r.body]).toEqual([path, 404, { error: "No such route." }])
+      }
+  })
+
+  test("on a loopback listener the removed private-notes and library routes answer as any unknown route does, after the Host check", async () => {
+    const d = desk([project().dir], { read_origins: ["t3code://app"] })
+    const sent = { "/api/private-notes": { op: "search", root: "/r", key: "k", query: "amber" }, "/api/library": { operation: "search", query: "amber" } }
+    for (const [path, body] of Object.entries(sent))
+      for (const method of ["POST", "GET", "OPTIONS"]) {
+        const ask = (host: string) => d.handle(new Request(`http://localhost${path}`, { method, headers: { host, "content-type": "application/json" }, body: method === "POST" ? JSON.stringify(body) : undefined }), "127.0.0.1")
+        const r = await ask("localhost:3780")
+        expect([path, method, r.status, await r.json()]).toEqual([path, method, 404, { error: "No such route." }])
+        expect([path, method, (await ask("evil.example")).status]).toEqual([path, method, 403])
+      }
   })
 })
 
-// The fields this service adds from core's model (desk/src/served.ts), which
-// the Desk and the T3 extension read instead of deriving their own
+// The fields this service adds from core's model, which T3 Code's Atelier
+// frontend reads instead of deriving its own
 // (atelier-uzmq). The Rust service sends none of them.
 describe("served model fields", () => {
   const plan = "## Why\n\nBecause.\n\n## Outcome\n\nDone.\n\n## Success criteria\n\nIt works.\n\n## Scope\n\nSmall.\n\n## Authority\n\nThe lead.\n"

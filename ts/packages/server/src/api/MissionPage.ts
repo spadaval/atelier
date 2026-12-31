@@ -38,14 +38,8 @@ round: RoundMark | null,
  */
 stop_on: string | null,
 /**
- * Whether the Desk can stop it from this page: where the Desk can
- * publish to the forge, a proposed plan whose branch the forge has, or an
- * agreed mission.
- */
-can_stop: boolean,
-/**
  * For an open mission, the commands that stop it, run in a checkout
- * of the repository (atelier-yclc moves this into the Desk).
+ * of the repository.
  */
 stop_commands: Array<string>, documents: Array<Document>, items: Array<ItemRow>, plan_reviews: Array<Review>,
 /**

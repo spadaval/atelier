@@ -69,8 +69,6 @@ export class StandIn {
   threads: StandInThread[] = []
   /** Threads only `t3_thread_read` knows, by ID: ended ones. */
   reads = new Map<string, Record<string, unknown>>()
-  projects: { id: string; workspaceRoot: string; deletedAt: string | null }[] = []
-  launches: Record<string, unknown>[] = []
   /** How many next requests are refused with 401. */
   refuse = 0
   /** Answer every request with this status, or this body, instead. */
@@ -78,10 +76,6 @@ export class StandIn {
   body: string | null = null
   /** A thread list page holds this many threads. */
   pageSize = 100
-  /** What `t3_thread_launch` refuses with, as T3 Code refuses a tool. */
-  launchRefusal: string | null = null
-  /** While set, `t3_thread_launch` answers only once it settles. */
-  launchGate: Promise<void> | null = null
   private sessions = new Set<string>()
   private server: ReturnType<typeof Bun.serve> | null
 
@@ -173,15 +167,6 @@ export class StandIn {
         const live = this.threads.find((t) => t.threadId === id)
         const found = this.reads.get(id) ?? (live ? { thread: { ...live, createdAt: "2026-12-12T09:00:00.000Z" } } : undefined)
         return found ? tool(found) : refuse(`thread_not_found: ${id}`)
-      }
-      case "t3_project_list":
-        return tool({ projects: this.projects, nextCursor: null })
-      case "t3_thread_launch": {
-        if (scope !== "orchestration:operate") return refuse("capability_denied: the token's scope cannot launch a thread")
-        if (this.launchRefusal) return refuse(this.launchRefusal)
-        if (this.launchGate) await this.launchGate
-        this.launches.push(args)
-        return tool({ threadId: `launched-${this.launches.length}`, link: "https://t3.example/threads/launched", projectId: args.projectId })
       }
       default:
         return refuse(`unknown tool ${message.params?.name}`)

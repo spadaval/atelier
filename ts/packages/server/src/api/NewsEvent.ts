@@ -7,8 +7,4 @@ export type NewsEvent = { repo: string, mission: string, title: string, kind: Ne
 /**
  * When the Desk saw it.
  */
-at: string,
-/**
- * The mission's page.
- */
-link: string, };
+at: string, };

@@ -27,7 +27,6 @@
       "version": "0.0.0",
       "dependencies": {
         "effect": "4.2.1",
-        "mdast-util-from-markdown": "2.1.0",
         "yaml": "2.9.1",
       },
     },
@@ -45,7 +44,6 @@
       "version": "0.0.0",
       "dependencies": {
         "@atelier/core": "workspace:*",
-        "@atelier/delivery": "workspace:*",
         "@atelier/workflows": "workspace:*",
         "effect": "4.2.1",
       },

@@ -17,8 +17,8 @@
 //      has not trusted it and whose merge is refused once it has; a third,
 //      approved with it, merged; Pi's extension reading `status --json`
 //      meanwhile;
-//   5. the Desk service serving the project, and the human's answer to a
-//      needs-human question through `POST /api/action`;
+//   5. the server serving the project, a question that waits on the human
+//      among its items;
 //   6. a copy of a real repository's history (this one by default) read by
 //      `check`, `list` and `status` without a ref or file changing;
 //   7. rollback, for each Rust `atelier` named with --rust: the install
@@ -428,7 +428,7 @@ const steps = [
     ok("the latest workflow and a trusted project extension", `${S1} switched the policy; ${S2}: untrusted validation refused, then ${s2Merge}; ${S3} approved with a transcript and merged; Pi read ${S2}'s standing`)
   }),
 
-  step("the Desk serves the project and takes the human's answer", async () => {
+  step("the server serves the project", async () => {
     const wtQ = join(root, "wt-ask")
     git(repo, "worktree", "add", "-q", "-b", "backlog/ask", wtQ, "origin/master")
     const Q = json(atOk(wtQ, LEAD, "new", "Name the product", "--branch", "backlog/ask", "--json")).id as string
@@ -456,20 +456,12 @@ const steps = [
       expect(repos, "the Desk answers /api/repos")
       expect(existsSync(join(home, ".local/share/atelier-server/data/atelier-server.sqlite")), "the installed server created its database")
       const name = (Array.isArray(repos) ? repos : repos.repos)[0].name as string
-      const missions = await (await fetch(`${base}/api/repos/${name}/missions`)).json()
+      const missions = (await (await fetch(`${base}/api/repos/${name}/missions?done=true`)).json()) as any
       const item = (await (await fetch(`${base}/api/repos/${name}/items/${Q}`)).json()) as any
-      expect(item.can_answer === true, "the Desk offers the human an answer", item)
-      const r = await fetch(`${base}/api/action`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-atelier-desk": "1" },
-        body: JSON.stringify({ action: "answer", repo: name, id: Q, words: "Call it Loom." }),
-      })
-      const answered = (await r.json()) as any
-      expect(r.status === 200, `the answer is taken (HTTP ${r.status})`, answered)
-      const pushed = git(bare, "show", `backlog/answer-${Q}:.atelier/items/${Q}/item.md`)
-      expect(pushed.includes("Call it Loom.") && !pushed.includes("needs-human"), "the forge holds the answer with the label removed", pushed)
-      evidence.desk = { repo: name, missions: Array.isArray(missions) ? missions.length : Object.keys(missions).length, answered: answered.text ?? answered }
-      ok("the Desk serves the project and takes the human's answer", `${Q} answered, pushed on backlog/answer-${Q}`)
+      expect(item.row?.needs_human === true, "the question reads as waiting on the human", item)
+      expect(missions.missions.length > 0, "the closed mission is read", missions)
+      evidence.desk = { repo: name, missions: missions.missions.length, waiting: Q }
+      ok("the server serves the project", `${missions.missions.length} missions read, and ${Q} waits on the human`)
     } finally {
       desk.kill("SIGTERM")
       await desk.exited

@@ -1,11 +1,10 @@
 // T3 Code's live threads, polled into memory so no page waits on T3 Code,
 // and joined to the identities the records hold by comparing whole strings
 // (crates/atelier-desk/src/threads.rs; docs/architecture/desk.md, Tying a
-// thread to an item). The client here reads with a token that can change
-// nothing; only a planning session asks for one that operates.
+// thread to an item). The client reads with a token that can change nothing.
 import type * as Api from "./api.ts"
 import type { T3Config } from "./config.ts"
-import { Client, READ, type T3Project, type T3Thread } from "./t3.ts"
+import { Client, READ, type T3Thread } from "./t3.ts"
 
 /** How often the thread list is read. */
 export const POLL_MS = 10_000
@@ -161,12 +160,6 @@ export class Threads {
     for (const [k, v] of this.read) if (Date.now() - v.at >= kept(k.startsWith("1"))) this.read.delete(k)
     if (this.read.size < INFO_HELD) this.read.set(key, { at: Date.now(), info })
     return info
-  }
-
-  /** T3 Code's projects, read with the token that only reads. */
-  projects(): Promise<T3Project[]> {
-    if (!this.client) return Promise.reject(new Error("T3 Code is not configured: the Desk's configuration has no [t3] table"))
-    return this.client.projects()
   }
 
   /** Revokes the token held. */

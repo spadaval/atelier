@@ -12,10 +12,6 @@
 # A path no job tests runs none of them: other Markdown and records, other
 # workflows, and scripts no job reads.
 #
-# desk (the Desk's app: typecheck, Vitest, build and Playwright on fixture
-# responses) runs when a change touches desk/ or the server's response types,
-# ts/packages/server/src/api/, which the app typechecks and builds against.
-#
 # ts (the TypeScript implementation in ts/: a frozen install, its typecheck,
 # its tests, its build, `atelier check` on the records, and Pi's extension's
 # tests) runs when a change touches ts/, whose packages/workflow/guidance/ the
@@ -26,8 +22,7 @@
 # docs/architecture/server.md, whose restore commands
 # ts/packages/server/test/restore.test.ts runs),
 # .atelier/config.toml, whose merge checks its tests run, the CI workflow or
-# this script. It reads nothing else in desk/, so a change to the app alone
-# does not run it.
+# this script.
 #
 # evals (Agent Factory's eval fixtures and harness tests,
 # evals/agent-factory/test.sh, against the Bun atelier built from ts/ in the
@@ -37,13 +32,6 @@ set -euo pipefail
 
 base=${1:-}
 head=${2:-HEAD}
-
-needs_desk() {
-  case $1 in
-    desk/* | ts/packages/server/src/api/*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
 
 needs_ts() {
   case $1 in
@@ -64,7 +52,6 @@ needs_evals() {
 
 if [[ -z $base || $base =~ ^0+$ ]] || ! git rev-parse -q --verify "$base^{commit}" >/dev/null; then
   echo "ci-jobs: no base commit to compare against, so every job runs." >&2
-  echo "desk=true"
   echo "evals=true"
   echo "ts=true"
   exit 0
@@ -72,14 +59,9 @@ fi
 
 # --no-renames lists a renamed file under both names, so moving a file out
 # of ts/ still counts as a change to ts/.
-desk=false
 evals=false
 ts=false
 while IFS= read -r path; do
-  if [ "$desk" = false ] && needs_desk "$path"; then
-    echo "ci-jobs: desk runs for $path." >&2
-    desk=true
-  fi
   if [ "$evals" = false ] && needs_evals "$path"; then
     echo "ci-jobs: evals runs for $path." >&2
     evals=true
@@ -89,9 +71,7 @@ while IFS= read -r path; do
     ts=true
   fi
 done < <(git diff --no-renames --name-only "$base" "$head")
-[ "$desk" = true ] || echo "ci-jobs: desk skipped; the change touches nothing it tests." >&2
 [ "$evals" = true ] || echo "ci-jobs: evals skipped; the change touches nothing they test." >&2
 [ "$ts" = true ] || echo "ci-jobs: ts skipped; the change touches nothing it tests." >&2
-echo "desk=$desk"
 echo "evals=$evals"
 echo "ts=$ts"
