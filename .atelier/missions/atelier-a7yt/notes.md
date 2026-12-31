@@ -90,6 +90,44 @@ are pushed, `back` changes no repository and prints the commands for each.
 
 ## Rulings
 
+- **The pre-commit hook reads only the declared documents a commit changes,
+  and all of them when the commit changes `atelier.ts` or a file it
+  imports** (atelier-4xxn, 31 December 2026, the second lead). Reading
+  every declared document cost each commit in this repository 180 ms, most
+  of it parsing one 130 KB file, and the item's Goal says the check must
+  cost an ordinary change nothing. `check` and `merge` still read every
+  one, so nothing the hook leaves unread can land. A commit that deletes a
+  link's target without touching the document passes the hook and is
+  refused by `check` and `merge`.
+- **A tree is judged by the documents that same tree declares**
+  (atelier-4xxn): the index for the hook, the merged tree for `merge`, the
+  checkout for `check`. A branch that adds a declaration is held to it
+  before it merges, and loosening one is an edit to `atelier.ts`, which is
+  code a reviewer sees and which runs every check. The second reader looked
+  for another way for a branch to weaken the check on it and found none.
+- **A document problem stops only `check`, the hook and `merge`**
+  (atelier-4xxn): a declared document that is missing is no longer an
+  invalid declaration, so `status`, `brief`, `review`, `affected`, `docs`,
+  `guide` and the server carry on, and `ATELIER_SKIP` passes it. A path
+  that leaves the repository or resolves to its root is still invalid
+  input.
+- **The check accepts a `#heading` a forge's page would open, which departs
+  from `decisions.md`, 8** (atelier-4xxn): that decision kept the heading
+  rules of `resolveProjectLink`. A second reader showed those rules refuse
+  what GitHub generates for ordinary headings, `#a--b` for `## A & B` and a
+  plain link to a heading that appears twice, and misread a heading with
+  emphasis in it, one after a fence in a list, and one after a leading
+  `---`. A check that refuses a document that is fine is worse than one
+  that passes a wrong spelling. So the check reads headings from the
+  CommonMark tree and compares them loosely, and accepts `#top` and the
+  numbered form of a repeated heading. An HTML anchor is still refused.
+  `atelier open` is unchanged, and atelier-0b8d has its misreads.
+- **atelier-4xxn was fixed three times between its first submit and its
+  merge,** once before review (the hook's cost) and twice after its
+  approval in review 1-nx10, on a second reader's findings: six defects,
+  then one regression and one inherited mismatch in the fix. The lead ran
+  the last fix's cases from source before merging, in place of a third
+  advisory read.
 - **A declared document is one in `docs` or in `review.docs`** (atelier-lskr,
   31 December 2026, the second lead): `atelier docs` reads both and says
   which list each comes from, and atelier-4xxn's check reads both, requiring
