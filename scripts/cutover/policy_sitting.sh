@@ -62,6 +62,8 @@ ready)
   [ ! -e "$keep" ] || same || stop "$keep holds another build than the one installed"
   wrong=0
   no() { echo "  WRONG: $*"; wrong=1; }
+  [ "$(awk '/^MemAvailable/{print int($2 / 1048576)}' /proc/meminfo)" -ge 3 ] || no "less than 3 GB of memory is available, for the checks and the build"
+  [ "$(printf '%s\n' v24.11.0 "$(node -v)" | sort -V | head -1)" = v24.11.0 ] || no "node is $(node -v), and buildbook's checks need 24.11 or later"
   git -C "${dir[atelier]}" fetch -q origin
   named=$(git -C "${dir[atelier]}" show "origin/${base[atelier]}:$notes") || stop "$notes is not on the base"
   todo=()
@@ -85,8 +87,9 @@ ready)
   # Only an item's holder or its mission's lead may merge it. Its approval stays, and CI counts across a record's change.
   for r in ${todo[@]+"${todo[@]}"}; do
     [ "${branch[$r]}" != - ] || continue
-    said=$(cd "${dir[$r]}" && atelier start "${branch[$r]##*/}" 2>&1) || [[ $said == *"you already hold"* ]] || stop "$r: $said"
-    echo "$said"
+    if said=$(cd "${dir[$r]}" && atelier start "${branch[$r]##*/}" 2>&1); then sed -n 1p <<< "$said"
+    elif [[ $said == *"you already hold"* ]]; then echo "${branch[$r]##*/} is held by this thread already."
+    else stop "$r: $said"; fi
   done
   for r in ${todo[@]+"${todo[@]}"}; do
     [ "${branch[$r]}" = - ] || (cd "${dir[$r]}" && atelier gate "${branch[$r]##*/}") || wrong=1
@@ -216,6 +219,8 @@ back)
     merged=$(git rev-parse -q --verify "$m^2" || true)
     if [ "$(git rev-parse HEAD)" = "$m" ] && ! converted "$r" "origin/$b"; then
       # Never pushed, and nothing on top: drop it, and give the item its branch back.
+      # Refreshed, or a file whose time alone changed counts as an edit --keep will not lose.
+      git update-index -q --refresh || true
       git reset -q --keep "origin/$b"
       echo "Dropped ${m:0:12}, which was not pushed; $b is at origin/$b."
       if [ -n "$merged" ] && ! git show-ref -q --verify "refs/heads/${branch[$r]}"; then git branch -q "${branch[$r]}" "$merged"; echo "${branch[$r]} is back at ${merged:0:12}."; fi
