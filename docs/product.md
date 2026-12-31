@@ -1169,8 +1169,9 @@ alone. Each problem is given with its file and line:
   file it imports that declares it, where that line quotes the path. A
   symbolic link counts as no file: declare what it leads to;
 - a heading the document must have and lacks, at its first line;
-- a relative link or image that leads to nothing in the tree, or whose
-  `#heading` is none of the target's, or is two of them;
+- a relative link or image that leads to nothing in the tree, that ends in
+  `/` and leads to a file, or whose `#heading` is none of the target's, or is
+  two of them;
 - an `atelier://` link that is no address `atelier open` takes, or that names
   a repository `links` does not list: `links: ["api"]` in `atelier.ts`.
 
@@ -1189,20 +1190,25 @@ letter case and punctuation do not count: `### Not defended:` is one. What is
 under it is for a reader to judge.
 
 **Links.** The document is read as CommonMark, so a link in a code span, a
-code block or raw HTML is not checked. Headings follow the rules of `atelier
-open`: a line that starts with `#`, outside a fence, with none of a
-renderer's numbering of equal headings. A URL, a path that starts with `/`, and
+code block or raw HTML is not checked. A heading, one a kind requires or one a
+`#heading` names, is any CommonMark reads, in a quote or a list item too, by
+its plain text: `# _Decisions_`, `# [Decisions](log.md)` and `Decisions`
+underlined with `---` (Setext) are each `Decisions`. Front matter is not
+read: what stands between two `---` lines at the start, where its first line
+that is no comment gives a key such as `title:`. Equal headings have none of
+a renderer's numbers. A URL, a path that starts with `/`, and
 the fragment of a file that is not Markdown or of a link with a `?` are left
 alone, and so is a path inside a submodule or past a symbolic link, which the
 tree does not hold. A document in `review.docs` that is not Markdown is only
 asked to be there. Whether a target in another repository exists is for
 `atelier docs --links`: this reads no other checkout and no network.
 
-Some links that work on a forge's rendered page are therefore refused, because
-`atelier open` refuses them: `#top`, an anchor written in HTML
-(`<a id="x">`), a heading underlined with `===` or `---` (Setext), and a
-repeated heading by its number (`#setup-1`). Link to a heading written with
-`#` whose text no other heading in the file has.
+Some links that work on a forge's rendered page are refused all the same:
+`#top`, an anchor written in HTML (`<a id="x">`), and a repeated heading by
+its number (`#setup-1`). Link to a heading whose text no other heading in the
+file has. `atelier open` has a stricter reader of its own, which finds only a
+line that starts with `#` and takes its markup as part of its text, so an
+`atelier://` link to a heading written another way does not open.
 
 **What the hook leaves to `check` and `merge`.** The hook reads only the
 declared documents the commit changes, and every one when the commit changes
@@ -1225,9 +1231,9 @@ check.
 `ATELIER_SKIP`. The hook and `merge` refuse under one rule, which a reason
 passes like any other, so a broken link never leaves a repository unable to
 merge the change that mends something else. A declaration that is not valid,
-one whose path leaves the repository included, is refused whatever the reason
-([Validation](#validation)). No other command stops on a document: with one
-missing on the base, `status`, `affected`, `review`, `guide` and the rest go
+one whose path leaves the repository or leads to its root included, is
+refused whatever the reason ([Validation](#validation)). No other command
+stops on a document: with one missing on the base, `status`, `affected`, `review`, `guide` and the rest go
 on, the review brief says it is missing, and `atelier docs` lists it.
 
 ### Documents that may have drifted

@@ -99,11 +99,24 @@ export function checkoutPaths(git: Git, tracked = false): Effect.Effect<{ readon
   })
 }
 
+/** What is at `path` on disk, a symbolic link as itself; undefined where nothing is, below a file included, for which `lstat` throws whatever it is told. */
+export function entryAt(path: string): Stats | undefined {
+  try {
+    return lstatSync(path, { throwIfNoEntry: false })
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOTDIR") return undefined
+    throw e
+  }
+}
+
 /** The checkout `git` runs in, as it stands: its tracked files that are still there, and its untracked ones Git does not ignore, unless `tracked`. */
 export function checkoutFiles(git: Git, tracked = false): Effect.Effect<SourceFiles, GitError> {
   return Effect.gen(function* () {
     const { root, paths: listed } = yield* checkoutPaths(git, tracked)
-    const stat = (path: string): Stats | undefined => lstatSync(join(root, path), { throwIfNoEntry: false })
+    const stat = (path: string) => entryAt(join(root, path))
+    // A submodule whose directory is gone is still one: only the index says so.
+    const gone = (path: string): Effect.Effect<BlobRead, GitError> =>
+      git.text(["ls-files", "--stage", "-z", "--", `:(top,literal)${path}`], undefined, PATHSPECS).pipe(Effect.map((row) => (row.startsWith("160000 ") ? { kind: "non-file", path, mode: "160000", type: "commit" } : { kind: "missing" })))
     return {
       where: tracked ? "among the checkout's tracked files" : "in the checkout",
       read: (path) =>
@@ -116,7 +129,7 @@ export function checkoutFiles(git: Git, tracked = false): Effect.Effect<SourceFi
             return { kind: "blob", path, text: new TextDecoder().decode(readFileSync(join(root, path))) }
           },
           catch: (e) => new Error(`${path} cannot be read: ${(e as NodeJS.ErrnoException).code ?? (e as Error).message}`),
-        }),
+        }).pipe(Effect.flatMap((found): Effect.Effect<BlobRead, GitError> => (found.kind === "missing" && listed.has(path) ? gone(path) : Effect.succeed(found)))),
       kinds: (paths) =>
         Effect.sync(() => {
           const held = new Map<string, "file" | "directory">()

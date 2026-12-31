@@ -1,6 +1,6 @@
-// What a Markdown document names: the paths in its code spans, where its
-// links lead, and the date its front matter says it was verified. What a code
-// block holds is an example, so nothing in one is read.
+// What a Markdown document says: its headings, the paths in its code spans,
+// where its links lead, and the date its front matter says it was verified.
+// What a code block holds is an example, so nothing in one is read.
 import type { fromMarkdown } from "mdast-util-from-markdown"
 import { parse } from "yaml"
 
@@ -12,6 +12,8 @@ export interface Mention {
 }
 
 export interface Document {
+  /** The plain text of each heading, however it is written and wherever it stands. */
+  readonly headings: readonly Mention[]
   /** The text of each code span. */
   readonly spans: readonly Mention[]
   /** The destination of each link, image, reference definition and autolink, as CommonMark reads it. */
@@ -29,18 +31,26 @@ type Node = Tree | Tree["children"][number]
 /** What a heading says outside code: a `removed` flag it names marks nothing. */
 const prose = (node: Node): string => (node.type === "text" ? node.value : "children" in node ? node.children.map(prose).join("") : " ")
 
+/** A heading as a reader sees it: without its markup, its images or its HTML. */
+const plain = (node: Node): string => ("children" in node ? node.children.map(plain).join("") : node.type === "text" || node.type === "inlineCode" ? node.value : node.type === "break" ? " " : "")
+
+/** What stands between two `---` lines at the start, where its first line that is no comment gives a key. Otherwise the first `---` is a thematic break, and what follows it is the document's own. */
+const FRONT_MATTER = /^---[ \t]*\n((?:[ \t]*(?:#.*)?\n)*["']?[\p{L}\p{N}_][\p{L}\p{N}_.-]*["']?[ \t]*:(?=\s)[\s\S]*?)(?<=\n)(?:---|\.\.\.)[ \t]*(?:\n|$)/u
+
 /** Reads `raw` as CommonMark. The parser loads here, so that only a command that reads a document pays for it. */
 export async function readDocumentText(raw: string): Promise<Document> {
   const { fromMarkdown } = await import("mdast-util-from-markdown")
   const text = raw.replace(/^\uFEFF/, "").replace(/\r\n/g, "\n")
-  const front = /^---[ \t]*\n([\s\S]*?)(?<=\n)(?:---|\.\.\.)[ \t]*(?:\n|$)/.exec(text)
+  const front = FRONT_MATTER.exec(text)
   // Its lines stay, empty, so a line's number is the file's.
   const body = front ? front[0].replace(/[^\n]/g, "") + text.slice(front[0].length) : text
+  const headings: Mention[] = []
   const spans: Mention[] = []
   const links: Mention[] = []
   const visit = (node: Node, history: boolean) => {
     const mention = (text: string, line = node.position!.start.line): Mention => ({ text, line, history })
-    if (node.type === "inlineCode") spans.push(mention(node.value.replaceAll("\n", " ")))
+    if (node.type === "heading") headings.push(mention(plain(node)))
+    else if (node.type === "inlineCode") spans.push(mention(node.value.replaceAll("\n", " ")))
     else if (node.type === "definition" || node.type === "image") links.push(mention(node.url))
     // A link whose text wraps has its destination where the text ends.
     else if (node.type === "link") links.push(mention(node.url, node.children.at(-1)?.position?.end.line))
@@ -58,7 +68,7 @@ export async function readDocumentText(raw: string): Promise<Document> {
   // CommonMark has no footnotes and reads `[^1]: See` as a definition that leads to `See`. Without its colon it is prose.
   // Only where a line starts with it: the same characters inside a link's destination are part of a file's name.
   visit(fromMarkdown(body.replace(/^([ >]*\[\^[^\]\n]+\]):/gm, "$1 ")), false)
-  return { spans, links, frontMatter: front?.[1] }
+  return { headings, spans, links, frontMatter: front?.[1] }
 }
 
 /** The day a document says it was verified, or why what it says counts for nothing. */

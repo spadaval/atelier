@@ -5,7 +5,7 @@
 // missing or has a broken link stops nothing that does not judge documents.
 // docs/product.md's "Checked documents" is the contract.
 import { Effect } from "effect"
-import { type Component, type DocumentSpec, GitError, type Mention, PROJECT_FILE, type SourceFiles, addressesProject, headingKey, headingsOf, oneLine, parseProjectAddress, readDocumentText } from "@atelier/core"
+import { type Component, type Document, type DocumentSpec, GitError, type Mention, PROJECT_FILE, type SourceFiles, addressesProject, headingKey, oneLine, parseProjectAddress, readDocumentText } from "@atelier/core"
 import type { Catalog, Declares } from "./components.ts"
 import { resolve } from "./globs.ts"
 
@@ -45,14 +45,14 @@ export function declaredDocuments(catalog: Catalog): Map<string, Declaration[]> 
   return found
 }
 
-/** Where a relative link of the document `doc` leads: a path from the repository's root, or why it is none, and the heading after `#`. Undefined for a URL, or a path from a site's root. */
-export function relativeLink(destination: string, doc: string): { readonly path: string | { readonly problem: string }; readonly heading?: string } | undefined {
+/** Where a relative link of the document `doc` leads: a path from the repository's root, or why it is none, whether its end asks for a directory, and the heading after `#`. Undefined for a URL, or a path from a site's root. */
+export function relativeLink(destination: string, doc: string): { readonly path: string | { readonly problem: string }; readonly directory: boolean; readonly heading?: string } | undefined {
   if (/^([a-z][a-z0-9+.-]*:|\/)/i.test(destination)) return undefined
   const [, written = "", query, fragment] = /^([^?#]*)(\?[^#]*)?(?:#(.*))?$/s.exec(destination)!
   const path = decoded(written)
   const at = path === "" ? doc : path.includes("\0") ? { problem: "it holds a NUL" } : resolve(doc.split("/").slice(0, -1).join("/"), path)
   // With a query it is a forge's address for a view of the file, whose fragment may be a line.
-  return { path: at, ...(fragment && query === undefined ? { heading: decoded(fragment) } : {}) }
+  return { path: at, directory: /(^|\/)\.{0,2}$/.test(path) && path !== "", ...(fragment && query === undefined ? { heading: decoded(fragment) } : {}) }
 }
 
 const decoded = (text: string) => {
@@ -102,22 +102,22 @@ export function documentProblems(files: SourceFiles, declares: Extract<Declares,
           problems.push({ ...(yield* declaredAt(policy, declares.files, component.name, written)), message: `component \`${component.name}\` declares ${path}, which ${found.why}` })
           return out
         }
-        const headings = headingsOf(found.text)
-        for (const heading of new Set(by.flatMap((b) => b.headings)))
-          if (!headings.has(headingKey(heading))) {
+        // A rubric in another format is there to be read, and has no links this can read.
+        if (!MARKDOWN.test(path) && by.every((b) => b.as.every((a) => a === "review.docs"))) return out
+        const required = new Set(by.flatMap((b) => b.headings))
+        // Parsing is most of what this costs, and no text without one of these holds a link to check.
+        if (!required.size && !/\]\(|\]:|<atelier:/i.test(found.text)) return out
+        const document = yield* tree.markdown(path, found.text)
+        if ("why" in document) {
+          problems.push({ file: path, line: 1, message: document.why })
+          return out
+        }
+        for (const heading of required)
+          if (!document.headings.has(headingKey(heading))) {
             const { component: c, as } = by.find((b) => b.headings.includes(heading))!
             problems.push({ file: path, line: 1, message: `it has no heading "${oneLine(heading)}", which component \`${c.name}\` declares it with (${as.filter((a) => a !== "review.docs").join(", ")})` })
           }
-        // A rubric in another format is there to be read, and has no links this can read.
-        if (!MARKDOWN.test(path) && by.every((b) => b.as.every((a) => a === "review.docs"))) return out
-        // No text without one of these holds a link to check, and parsing is most of what this costs.
-        if (!/\]\(|\]:|<atelier:/i.test(found.text)) return out
-        const document = yield* Effect.result(Effect.tryPromise({ try: () => readDocumentText(found.text), catch: (e) => (e as Error).message }))
-        if (document._tag === "Failure") {
-          problems.push({ file: path, line: 1, message: `it cannot be read as Markdown: ${document.failure}` })
-          return out
-        }
-        for (const link of document.success.links) {
+        for (const link of document.links) {
           if (addressesProject(link.text)) {
             const why = badAddress(link.text, declares.links)
             if (why) problems.push({ file: path, line: link.line, message: why })
@@ -144,14 +144,19 @@ export function documentProblems(files: SourceFiles, declares: Extract<Declares,
 }
 
 type Found = { readonly text: string } | { readonly why: string; readonly kind: "missing" | "symlink" | "submodule" | "directory" | "unreadable" }
+/** A document's links, and the lines of its headings under what a fragment calls each; or why it cannot be read. */
+type Parsed = { readonly links: Document["links"]; readonly headings: ReadonlyMap<string, readonly number[]> } | { readonly why: string }
 interface Reading {
   readonly where: string
   readonly read: (path: string) => Effect.Effect<Found, GitError>
+  /** `text`, which `path` holds, as CommonMark: the one reader of links and headings here. */
+  readonly markdown: (path: string, text: string) => Effect.Effect<Parsed>
 }
 
-/** `files`, each read once and kept for the next that asks. */
+/** `files`, each read and parsed once and kept for the next that asks. */
 function reading(files: SourceFiles): Reading {
   const kept = new Map<string, Found>()
+  const parsed = new Map<string, Parsed>()
   const said = (r: Effect.Success<ReturnType<SourceFiles["read"]>>): Found => {
     if (r.kind === "blob") return { text: r.text }
     if (r.kind === "symlink") return { kind: "symlink", why: `is a symbolic link ${files.where}: declare the file it leads to` }
@@ -170,13 +175,24 @@ function reading(files: SourceFiles): Reading {
         kept.set(path, found)
         return found
       }),
+    markdown: (path, text) =>
+      Effect.gen(function* () {
+        const known = parsed.get(path)
+        if (known) return known
+        const document = yield* Effect.tryPromise({ try: () => readDocumentText(text), catch: (e) => (e as Error).message }).pipe(
+          Effect.map(({ links, headings }): Parsed => ({ links, headings: new Map([...Map.groupBy(headings, (h) => headingKey(h.text))].map(([key, hs]) => [key, hs.map((h) => h.line)])) })),
+          Effect.catch((why) => Effect.succeed<Parsed>({ why: `it cannot be read as Markdown: ${why}` })),
+        )
+        parsed.set(path, document)
+        return document
+      }),
   }
 }
 
 /** Why a relative link that leads `to` a place leads nowhere in `tree`, whose paths asked for are `held`; undefined where it leads somewhere, or where this tree cannot tell. */
 function leadsNowhere(tree: Reading, held: ReadonlyMap<string, "file" | "directory">, to: NonNullable<ReturnType<typeof relativeLink>>): Effect.Effect<string | undefined, GitError> {
   return Effect.gen(function* () {
-    const { path, heading } = to
+    const { path, directory, heading } = to
     if (typeof path !== "string") return path.problem
     if (path === "") return undefined
     if (!held.has(path)) {
@@ -188,10 +204,15 @@ function leadsNowhere(tree: Reading, held: ReadonlyMap<string, "file" | "directo
       }
       return `${path} is no file or directory ${tree.where}`
     }
-    if (heading === undefined || !MARKDOWN.test(path)) return undefined
+    if (held.get(path) === "directory" || (!directory && (heading === undefined || !MARKDOWN.test(path)))) return undefined
     const target = yield* tree.read(path)
+    // A symbolic link counts as a file, and may lead to either.
     if (!("text" in target)) return undefined
-    const lines = headingsOf(target.text).get(heading) ?? []
+    if (directory) return `its end asks for a directory where ${path} is a file`
+    const document = yield* tree.markdown(path, target.text)
+    // One that cannot be read says nothing of its headings.
+    if (heading === undefined || "why" in document) return undefined
+    const lines = document.headings.get(heading) ?? []
     if (lines.length === 1) return undefined
     return lines.length ? `${path} has that heading on lines ${lines.join(" and ")}, so which it means cannot be told` : `${path} has no heading \`#${oneLine(heading)}\``
   })

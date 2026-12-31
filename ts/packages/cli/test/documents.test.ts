@@ -99,7 +99,7 @@ describe("what check refuses, each with its file and line", () => {
     ])
   })
 
-  test("a fragment that is no heading, or two, of the document or another Markdown file, by `atelier open`'s rules", async () => {
+  test("a fragment that is no heading, or two, of the document or another Markdown file", async () => {
     const other = "---\ntitle: x\n---\n# Other\n\n## Twice\n\n## Twice\n\n```\n# Fenced\n```\n"
     const f = designed(["[a](#decisions) [b](../docs/x.md#other) [c](main.ts#L1) [d](../docs/x.md?plain=1#L4) [e](#)", "[f](#gone)", "[g](../docs/x.md#fenced)", "[h](../docs/x.md#twice)"].join("\n"), { "docs/x.md": other })
     expect(await found(f)).toEqual([
@@ -107,6 +107,22 @@ describe("what check refuses, each with its file and line", () => {
       "api/DESIGN.md:5: it links to `../docs/x.md#fenced`, and docs/x.md has no heading `#fenced`",
       "api/DESIGN.md:6: it links to `../docs/x.md#twice`, and docs/x.md has that heading on lines 6 and 8, so which it means cannot be told",
     ])
+  })
+
+  test("a fragment only a rendered page has: `#top`, an HTML anchor, and a repeated heading by its number", async () => {
+    const f = designed(["[a](#top)", "[b](#here)", "[c](#twice-1)", "", '<a id="here"></a>', "", "## Twice", "", "## Twice"].join("\n"))
+    expect(await found(f)).toEqual(["top", "here", "twice-1"].map((key, i) => `api/DESIGN.md:${3 + i}: it links to \`#${key}\`, and api/DESIGN.md has no heading \`#${key}\``))
+  })
+
+  test("a link with a slash at its end that leads to a file", async () => {
+    const files = { "api/other.md": "# Other\n", "api/sub/x.md": "# X\n", "api/real/x.md": "# X\n" }
+    const f = designed(["[a](other.md/)", "[b](sub/) [c](sub) [d](sub/.) [e](.) [f](./) [g](../) [h](alias/)", "[i](other.md/#other)", "[j](other.md/.)"].join("\n"), files)
+    symlinkSync("real", join(f.dir, "api/alias"))
+    f.commit("Link a directory")
+    const why = (link: string) => `it links to \`${link}\`, and its end asks for a directory where api/other.md is a file`
+    const expected = [`api/DESIGN.md:3: ${why("other.md/")}`, `api/DESIGN.md:5: ${why("other.md/#other")}`, `api/DESIGN.md:6: ${why("other.md/.")}`]
+    expect(await found(f)).toEqual(expected)
+    expect(await found(f, "--at", "master")).toEqual(expected)
   })
 
   test("an atelier:// link that is malformed, or whose key is not declared", async () => {
@@ -122,6 +138,25 @@ describe("what check refuses, each with its file and line", () => {
 })
 
 describe("what check leaves alone", () => {
+  const FENCE = "```"
+  const HEADED: [string, string][] = [
+    ["emphasis", "# _Decisions_\n"],
+    ["strong", "# **Decisions**\n"],
+    ["a link", "# [Decisions](main.ts)\n"],
+    ["code", "# `Decisions`\n"],
+    ["an HTML anchor and an image", '# <a id="x"></a>Decisions ![](main.ts)\n'],
+    ["a character reference", "# Decisions&#58;\n"],
+    ["an underline", "Decisions\n---\n"],
+    ["a fence that opened in a list item before it", `- ${FENCE}\n  example\n  ${FENCE}\n\n# Decisions\n`],
+    ["a thematic break at the document's start", "---\n\n# Decisions\n\nProse.\n"],
+    ["one at its start and another below", "---\n# Decisions\n\nProse.\n\n---\n\nMore.\n"],
+    ["front matter", "---\n# A comment\n\ntitle: x\n---\n# Decisions\n"],
+  ]
+  test.each(HEADED)("a heading written with %s, as one a kind requires and as a link's target", async (_, text) => {
+    const f = base([DESIGN, { ...THREAT_MODEL, headings: [] }], { "api/DESIGN.md": `${text}\n[own](#decisions)\n`, "api/THREATS.md": "[a](DESIGN.md#decisions) [b](../docs/x.md#decisions)\n", "docs/x.md": text })
+    expect(await found(f)).toEqual([])
+  })
+
   test("links in code, URLs, a site's own paths, and Markdown nobody declared", async () => {
     const f = designed(["`[a](gone.md)`", "", "```", "[b](gone.md) [c](atelier://x/y)", "```", "", "    [d](gone.md)", "", "[e](https://example.com/x) [f](mailto:a@example.com) [g](/docs/none)"].join("\n"), { "notes.md": "[x](gone.md)\n" })
     expect(await found(f)).toEqual([])
@@ -134,6 +169,9 @@ describe("what check leaves alone", () => {
     f.git("update-index", "--add", "--cacheinfo", `160000,${f.git("rev-parse", "HEAD")},lib`)
     f.git("commit", "-qm", "Add a submodule")
     expect(await found(f, "--at", "master")).toEqual([])
+    // The checkout has no lib/ yet, as where a submodule was never initialized and its directory was removed.
+    expect(await found(f)).toEqual([])
+    expect((await cli({ ...f, dir: join(f.dir, "api") } as Fixture, ["check"])).code).toBe(0)
     mkdirSync(join(f.dir, "lib"))
     expect(await found(f)).toEqual([])
   })
@@ -180,6 +218,19 @@ test("the hook refuses under one rule a reason passes, and no reason passes a de
   const bad = await hook(f, skip)
   expect(bad.code).toBe(1)
   expect(bad.out).toContain("docs: `../../out.md` leaves the repository")
+})
+
+test("a path that leads to the repository's root is no document, and the declaration is not valid", async () => {
+  const f = base([])
+  f.write("atelier.ts", projectText({ components: [{ ...api({ ...DESIGN, path: ".." }), review: { docs: ["../api/.."] } }] })).git("add", "-A")
+  const said = ["review.docs: `../api/..` is the repository's root, which is no document", "docs: `..` is the repository's root, which is no document"]
+  for (const args of [["check"], ["check", "--staged"], ["check", "--hook", "pre-commit"]]) {
+    const r = await cli(f, args, { ATELIER_SKIP: "no reason passes it" })
+    expect(r.code).toBe(1)
+    for (const line of said) expect(r.out).toContain(line)
+  }
+  f.commit("Declare the root")
+  expect((await cli(f, ["check", "--at", "master"])).out).toContain(said[1]!)
 })
 
 test("the hook reads the documents a commit changes, and no other", async () => {

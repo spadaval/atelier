@@ -1140,8 +1140,7 @@ env)` in `@atelier/delivery` is the one answer:
   land. The base tip's must validate too. An `atelier.ts` that throws, runs
   past ten seconds, is gone or breaks a rule (a slug name no other component
   has, a directory the tree holds, globs that compile and can match, a `cwd`
-  and documents inside the repository, documents that exist, no empty
-  command, no check named `setup`, distinct identities) is a refusal no
+  and documents inside the repository, no empty command, no check named `setup`, distinct identities) is a refusal no
   override passes: the merged tree's for the implementer, the base's for the
   human. Git failing is an error. Neither is ever read as no components.
 - A merged `atelier.ts` that names another base branch or forge remote than

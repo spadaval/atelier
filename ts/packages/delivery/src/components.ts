@@ -196,7 +196,7 @@ export function catalogOf(declared: Pick<Declared, "checks" | "components">, fil
   return Effect.gen(function* () {
     const placed = declared.components.map((c) => {
       const bad = badDirectory(c)
-      const documents = (field: string, paths: readonly string[]) => paths.map((path) => ({ field, at: resolve(c.dir, path) }))
+      const documents = (field: string, paths: readonly string[]) => paths.map((path) => ({ field, path, at: resolve(c.dir, path) }))
       return { c, bad, docs: bad ? [] : [...documents("review.docs", c.review?.docs ?? []), ...documents("docs", c.docs.map((d) => d.path))] }
     })
     const held = yield* files.kinds(placed.filter((p) => !p.bad).map((p) => p.c.dir))
@@ -214,7 +214,10 @@ export function catalogOf(declared: Pick<Declared, "checks" | "components">, fil
       const watch = Globs.of(c.watch)
       if (typeof watch === "string") problem("watch", watch)
       if (c.setup.some((run) => !run.trim())) problem("setup", "a setup command is empty")
-      for (const { field, at } of docs) if (typeof at !== "string") problem(field, at.problem)
+      for (const { field, path, at } of docs) {
+        if (typeof at !== "string") problem(field, at.problem)
+        else if (at === "") problem(field, `\`${path}\` is the repository's root, which is no document`)
+      }
       for (const [field, message] of checkProblems(c.checks, c.dir)) problem(field, message)
     }
     found.push(...sharedNames(declared.components))

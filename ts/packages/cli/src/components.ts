@@ -322,6 +322,6 @@ function standardLines(component: Component, at: string, added: boolean, held: R
       ? "  This branch adds it, so its documents are the branch's, at the commit under review:"
       : "  Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:",
   )
-  for (const doc of docs) out.push(held.has(doc) ? `    git show ${at.slice(0, 12)}:${doc}` : `    ${doc}, which is missing at ${at.slice(0, 12)}`)
+  for (const doc of docs) out.push(held.get(doc) === "file" ? `    git show ${at.slice(0, 12)}:${doc}` : `    ${doc}, which is missing at ${at.slice(0, 12)}`)
   return out
 }

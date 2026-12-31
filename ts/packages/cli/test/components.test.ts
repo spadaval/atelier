@@ -457,6 +457,14 @@ describe("review's brief gives the standards of the components the change touche
     expect(out).not.toContain("is not valid")
   })
 
+  test("a directory named as a review document is one that is missing", async () => {
+    const f = base({ components: [{ ...api, review: { docs: ["notes"] } }] })
+    onBase(f, { "api/notes/x.md": "x\n" })
+    const { out } = await reviewed(f, "t-a", { "api/handler.txt": "changed\n" })
+    expect(out).toContain(`    api/notes, which is missing at ${f.git("rev-parse", "master").slice(0, 12)}`)
+    expect(out).not.toContain("git show")
+  })
+
   test("a moved component keeps the base's standards, and one renamed in place shows its old name with them and its new one as added", async () => {
     const f = base({ components: [api, { ...UI, review: { guidance: "The base's ui." } }] })
     onBase(f, { "api/REVIEW.md": "Read the auth paths.\n" })

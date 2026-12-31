@@ -7,9 +7,9 @@
 // It reads the checkout, as `check` does, so a branch can look at a
 // declaration before it merges; the history is HEAD's.
 import { Effect } from "effect"
-import { existsSync, lstatSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
 import { join, posix } from "node:path"
-import { type Env, Git, GitError, type Mention, PROJECT_FILE, type Verified, addressesProject, checkoutFiles, checkoutPaths, pathNames, projectAtBase, readDocumentText, resolveProjectLink, verifiedAt } from "@atelier/core"
+import { type Env, Git, GitError, type Mention, PROJECT_FILE, type Verified, addressesProject, checkoutFiles, checkoutPaths, entryAt, pathNames, projectAtBase, readDocumentText, resolveProjectLink, verifiedAt } from "@atelier/core"
 import { type Catalog, NO_PROJECT, catalogIn, declaredDocuments, problemLine, relativeLink } from "@atelier/delivery"
 
 export const DOCS_HELP = `  docs [--links --sources FILE]  for each document a component declares in the checkout's atelier.ts: what has
@@ -214,7 +214,7 @@ function checkLinks(links: readonly Mention[], sources: string) {
 export function docsReport(git: Git, catalog: Catalog, sources: string | undefined, now: Date): Effect.Effect<DocsReport, GitError> {
   return Effect.gen(function* () {
     const { root, paths } = yield* checkoutPaths(git)
-    const at = (path: string) => lstatSync(join(root, path), { throwIfNoEntry: false })
+    const at = (path: string) => entryAt(join(root, path))
     const here = [...paths].flatMap((p) => {
       const s = at(p)
       return s ? [{ path: p, submodule: s.isDirectory() }] : []
@@ -229,11 +229,13 @@ export function docsReport(git: Git, catalog: Catalog, sources: string | undefin
     const documents: DocumentReport[] = []
     const missing: { path: string; components: string[] }[] = []
     for (const [path, by] of declared) {
-      if (!statSync(join(root, path), { throwIfNoEntry: false })?.isFile()) {
+      const file = join(root, path)
+      // Asked first whether it is there, since below a file `statSync` throws.
+      if (!existsSync(file) || !statSync(file).isFile()) {
         missing.push({ path, components: by.map((b) => b.component.name) })
         continue
       }
-      const document = yield* Effect.promise(() => readDocumentText(readFileSync(join(root, path), "utf8")))
+      const document = yield* Effect.promise(() => readDocumentText(readFileSync(file, "utf8")))
       const verified = verifiedAt(document.frontMatter, now) ?? null
       const changed = (yield* landed(git, ["-1", "HEAD", "--", path]))[0]?.landed ?? null
       const since = changed ? yield* landed(git, [`${changed.commit}..HEAD`]) : []
