@@ -17,6 +17,7 @@ const HOOKS = "test/hooks.test.ts"
 const PRE_PUSH = "test/pre-push.test.ts"
 const CARD = "test/card.test.ts"
 const GUIDE = "test/guide.test.ts"
+const PROJECT = "test/project.test.ts"
 
 const guards: readonly Guard[] = [
   { name: "the hook's validity rule", file: "src/hooks.ts", guarded: "for (const p of validate(snap.items, snap.missions, snap.unreadReviews))", removed: "for (const p of [] as { file: string; field: string; message: string }[])", tests: [HOOKS] },
@@ -43,6 +44,7 @@ const guards: readonly Guard[] = [
   { name: "card import --verify fails on a difference", file: "src/card.ts", guarded: "code: c.missing.length + c.differs.length + c.extra.length ? 1 : 0", removed: "code: 0", tests: [CARD], filter: "--verify names" },
   { name: "card import --verify compares the rows' own keys", file: "src/card.ts", guarded: "Object.hasOwn(row, c) && Object.hasOwn(other, c) && ", removed: "", tests: [CARD], filter: "every object inherits" },
   { name: "guide takes no error looking for a project for its absence", file: "src/main.ts", guarded: "yield* findProject(values.repo)", removed: "yield* findProject(values.repo).pipe(Effect.catch(() => Effect.succeed({ present: false as const, root: null })))", tests: [GUIDE], filter: "is an error" },
+  { name: "nothing of an untrusted clone's project runs", file: "../core/src/trust.ts", guarded: "if ((yield* trusted(git, env)).trusted) return\n", removed: "return\n", tests: [PROJECT], filter: "is refused in one line" },
   { name: "guide shows what is wrong with a project instead of the bundled guidance", file: "src/main.ts", guarded: "if (project && opened.failure instanceof Untrusted) return yield* alone(", removed: "if (project) return yield* alone(", tests: [GUIDE], filter: "is an error" },
   { name: "a project on another branch is a project", file: "../core/src/presence.ts", guarded: "if (evidence) return { present: true, evidence }", removed: "", tests: [GUIDE], filter: "nothing naming the base" },
   { name: "a damaged .git directory is not a directory outside Git", file: "../core/src/presence.ts", guarded: "if (yield* look(() => exists(join(at, \".git\"))))", removed: "if (false)", tests: [GUIDE], filter: "a damaged .git directory is" },

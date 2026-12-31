@@ -104,6 +104,19 @@ test("standalone workflow checkouts need no v3 config and stay off other routes"
   expect((await local(d, "/api/roadmap?repo=" + repo)).status).toBe(404)
 })
 
+test("reading programs runs none of the repository's atelier.ts, trusted or not", async () => {
+  const f = fixture()
+  const ran = join(f.dir, "ran")
+  f.write("atelier.ts", `await Bun.write(${JSON.stringify(ran)}, "")\n${f.config}`)
+  const commit = publishPrograms(f)
+  const d = desk([{ path: f.dir }])
+  for (const trust of ["true", "false"]) {
+    f.git("config", "atelier.trust", trust)
+    expect(await (await local(d, url(f))).json()).toMatchObject({ commit, programs: [{ id: "p-search" }] })
+  }
+  expect(existsSync(ran)).toBe(false)
+})
+
 test("broken links, invalid states and unsafe files cannot expose private material or hide other programs", async () => {
   const f = fixture()
   publishPrograms(f)
