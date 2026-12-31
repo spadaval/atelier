@@ -300,7 +300,7 @@ export function docsText(r: DocsReport): string {
       : `${r.documents.length} documents are declared in this checkout's ${PROJECT_FILE}. First come those whose component has changed most since the document did.`,
     "A count says what to read first, and a missing path may be named on purpose: neither says that a document is wrong.",
   ]
-  if (r.shallow) out.push("This clone does not hold its whole history, so a count may be too low.")
+  if (r.shallow) out.push("This clone does not hold its whole history, so its counts may be too low, and a document may have changed before the day given.")
   for (const d of r.documents) {
     out.push("", d.path)
     out.push(...d.components.map((c) => `  Declared by ${c.component} (${c.as.join(", ")}).`))
