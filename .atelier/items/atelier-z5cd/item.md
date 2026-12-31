@@ -68,6 +68,9 @@ contract.
   and the two keys are gone.
 - [ ] The Report lists every tracked file outside `.atelier/` that still
   says `desk/`, with why.
+- [ ] Every Ready for review line of atelier-ey7h, atelier-zhj8 and
+  atelier-wyy7 holds on this branch, and the Report answers each of the
+  three items under a heading of its own.
 
 ## Scope
 
@@ -80,6 +83,9 @@ Not in: `POST /api/action`, `POST /api/sessions` and their code, which
 atelier-ey7h removes; the private-notes and library routes; `listen`; the
 rewrite of the Desk's documents, which is atelier-kvsh's.
 
-This item changes the installer and the configuration loader, so a reviewer
-from a second model family reads it before it merges (atelier-w6hj,
-Authority).
+This branch also carries atelier-ey7h, atelier-zhj8 and atelier-wyy7, one
+after another, each in commits of its own, and one review reads the four
+together (atelier-w6hj's `decisions.md`, "Pace, 30 December 2026"). Their
+Scope lines add to the ones above. The lead closes the three with this
+branch's merge as their result. The second review by another model family
+that the plan asked for is dropped, for the reason given there.

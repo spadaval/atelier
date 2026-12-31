@@ -67,5 +67,6 @@ installer's test, and the documents named.
 Not in: the Host check and the `hosts` key, which stay; `read_origins`; any
 route.
 
-This item changes the listener and the installer, so a reviewer from a
-second model family reads it before it merges (atelier-w6hj, Authority).
+Delivered on atelier-z5cd's branch, in commits of its own, and reviewed there
+with it (atelier-w6hj's `decisions.md`, "Pace, 30 December 2026"). It has no
+branch, and the lead closes it with that merge as its result.

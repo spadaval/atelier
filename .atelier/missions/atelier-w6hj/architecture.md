@@ -5,9 +5,10 @@ at `8262cb8ca`, and the frontend's requests in the `spadaval/t3code` fork,
 branch `graia/frontend`, at `271f7b58cd`. Anything not read there is marked
 as an assumption with the item that checks it.
 
-This is a living document. When atelier-v01w closes, the lead reads the
-frontend again at the commit that went live, brings "What the frontend
-calls" up to date, and says in `notes.md` what changed.
+This is a living document. atelier-v01w closed on 30 December 2026 with the
+frontend live at `898d909b27` of the same branch. The lead read its requests
+again at that commit and brought "What the frontend calls" up to date;
+`notes.md` says what changed.
 
 ## Today
 
@@ -76,7 +77,9 @@ calls" up to date, and says in `notes.md` what changed.
 ## What the frontend calls
 
 Every request `apps/web/src/atelier/` and `apps/web/src/cards/` send to this
-server. The first seventeen are GETs with no credentials.
+server at `898d909b27`, and two that the commit the plan read sent and this
+one no longer does (7 and 14), which the test keeps because the routes stay.
+The first eighteen are GETs with no credentials.
 
 | # | Request |
 | --- | --- |
@@ -97,6 +100,7 @@ server. The first seventeen are GETs with no credentials.
 | 15 | `GET /api/ties?thread=<identity>` |
 | 16 | `GET /api/programs` |
 | 17 | `GET /api/programs?repo=<repo>` |
+| 18 | `GET /api/repos/<repo>/missions?done=true` |
 
 With the cards token, on loopback: `GET /api/v1/cards`, `GET
 /api/v1/cards?state=all`, `GET /api/v1/cards/<id>`, `POST /api/v1/cards`,
@@ -109,9 +113,9 @@ The frontend sends nothing to `/embed`, `/api/embed`, `/api/action`,
 `/api/sessions`, `/api/private-notes` or `/api/library` at that commit, and
 no request to a path outside `/api/`.
 
-atelier-kt87's test sends requests 1 to 17 against a fixture, framed as the
+atelier-kt87's test sends requests 1 to 18 against a fixture, framed as the
 tunnel frames them, and holds status, `Content-Length` and body. Every one
-of the seventeen answers 200 there. The fixture configures T3 Code through
+of the eighteen answers 200 there. The fixture configures T3 Code through
 the stand-in in `ts/packages/server/test/t3-stand-in.ts`, with a thread
 whose identity the records name, so that request 14 answers with that
 thread's full read and the mission and item pages carry its joins. Without

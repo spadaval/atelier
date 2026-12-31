@@ -85,6 +85,6 @@ uses;
 any other field of any answer; the read routes no client calls
 (atelier-l358).
 
-This item changes the Host and Origin checks' surroundings and the
-configuration loader, so a reviewer from a second model family reads it
-before it merges (atelier-w6hj, Authority).
+Delivered on atelier-z5cd's branch, in commits of its own, and reviewed there
+with it (atelier-w6hj's `decisions.md`, "Pace, 30 December 2026"). It has no
+branch, and the lead closes it with that merge as its result.

@@ -201,3 +201,32 @@ no change anyone can observe.
 
 `0.13.0` is still unreleased, so each removal goes into its entry. Pushing a
 tag publishes archives, which is outside this mission.
+
+## Pace, 30 December 2026
+
+Sumeet's, given on 30 December 2026 when he closed the gate and said to
+finish the mission that day: cut the ceremony that only protects against
+breakage a revert would fix.
+
+- Each change gets the one review Atelier requires and no other. The second
+  review by another model family, which the Authority asked for on
+  atelier-z5cd, atelier-ey7h, atelier-zhj8 and atelier-wyy7, is dropped. It
+  was there because atelier-5t88's second reads found two faults the first
+  missed. The owner judged that a fault of that kind in this mission shows
+  as a server that fails to start or a route that stops answering, and that
+  reverting the merge and installing the earlier build undoes it in minutes.
+- The four deletions land as one change, on atelier-z5cd's branch, each in
+  commits of its own. They edit the same four files, so four branches would
+  have run one after another through four reviews and four CI runs. The
+  lead closes atelier-ey7h, atelier-zhj8 and atelier-wyy7 with that merge
+  as their result. atelier-kt87 still merges first, by itself, so the
+  deletions are judged against a test written before them.
+- Nothing waits or soaks between a merge and the next step. If the server
+  breaks, it is fixed or the merge is reverted.
+- The two steps a revert cannot undo keep every safeguard the plan gave
+  them: the bundles of unpushed clones and the copy of the old
+  configuration directory, both in atelier-lb8m.
+
+Keeping the second-family review for the listener change alone was turned
+down: the direction dropped it for all four, and the loader's refusal of a
+network address is covered by tests the one reviewer reads.
