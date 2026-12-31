@@ -227,7 +227,7 @@ each run whole and one process at a time. The full suites, the guard controls an
 are left to CI. While checking guard texts I started the server's controls by
 mistake, which edit source as they run. I stopped them and restored the one
 file they had changed, `ts/packages/server/src/server.ts`; this change
-touches nothing in that package.
+touches only `test/desk.test.ts` in that package.
 
 ### Responses
 
