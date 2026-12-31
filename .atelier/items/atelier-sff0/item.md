@@ -33,7 +33,10 @@ base's `atelier.ts`. This is a move, not a redesign.
 ## Ready for review
 
 - [ ] `affected`, `status`' forecast, `merge`'s selection, the review brief's Component standards and `patterns` read components from `atelier.ts`, and the cases of the existing component tests pass against it. The Report lists any case dropped, with the reason.
-- [ ] A branch that edits a kept component's checks in `atelier.ts` still runs the base's; one that moves, renames or deletes a component behaves as the product specification says. Tests show each.
+- [ ] A branch that edits a kept component's checks, in `atelier.ts` or in a file it imports, still runs the base's, and runs every check, as an edit to `config.toml` does today. One that moves a component keeps its name's review guidance from the base, runs its checks from the new directory and prints no "not run" line; one that renames or deletes it behaves as the product specification says. Tests show each, with fixtures that have checks, since this repository's two components have none.
+- [ ] A branch's own components are read for their data only, in a child process with a time limit. A test puts a statement that throws at the top of a branch's `atelier.ts` and finds `status`, `affected` and `review` refuse for that branch alone.
+- [ ] `atelier.ts` and every file it imports count as code wherever they sit, so a backlog branch cannot change one. A test shows it.
+- [ ] `ts/packages/core/src/patterns.ts` reads components from the same function as everything else, and `scripts/ci-jobs.sh` runs the `ts` job when the root `atelier.ts` changes.
 - [ ] `userFacing` and typed documents are accepted and validated as far as descriptors' `review.docs` are today: each named file exists inside the repository. Nothing else reads them yet.
 - [ ] This repository's two components are declared in its `atelier.ts`, and the test that compares them with the descriptor files names itself as one the cutover deletes.
 - [ ] No source file under `ts/packages/*/src` reads `atelier-component.toml` or the `components` key, and the descriptor cache is gone or keyed to what the project was built from.

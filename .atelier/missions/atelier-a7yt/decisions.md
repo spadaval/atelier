@@ -1,191 +1,267 @@
 # Decisions: one atelier.ts, components and checked documents
 
-Status: Explore. Each fork lists the options the planner found in the code
-and the one it leans to. Contributors add options, costs and risks under
-"Contributions" in each fork. The planner then collapses each to one decision.
+Decided by the planner on 31 December 2026, after two contributors from
+other labs read the code and the history: one for architecture and failure
+modes, one for what each check is worth. Their evidence is cited where it
+changed a decision. The forks the owner's taste would settle are marked
+**Put to the owner**; each names the branch the mission proceeds on
+meanwhile, chosen because it is the easiest to undo.
 
 ## What the code holds today
 
-A repository's policy is in four places, and three readers:
+A repository's policy is in four places, not the three the direction named:
+`.atelier/config.toml`; one `atelier-component.toml` per component;
+`.atelier/workflow.toml` with its one-module extension; and a root
+`atelier.ts` that only `atelier eval` reads. `architecture.md` lists each
+reader. No tracked repository on the first host has a `workflow.toml`, one
+(a notes vault) has an `atelier.ts`, and two descriptors exist, both here.
 
-| File | Holds | Read by |
+Delivery records are Markdown with front matter already, so nothing in this
+mission rewrites one. The direction's "reading legacy v3 records cleanly
+during transition" has nothing to apply to: the records do not change form,
+and the policy files change in one pass.
+
+## 1. Every command runs `atelier.ts` from the base's tip, in a trusted clone
+
+`status`, the hooks, `merge` and the server take the project from one
+function that materializes `atelier.ts` and its relative imports from the
+base's commit and imports them, as `eval`'s loader does today. A clone that
+has not run `atelier trust` can do nothing that needs the project.
+
+- **The commit is chosen from Git alone, before anything is imported.** The
+  architecture contributor found that `resolveBase` reads config from the
+  local base, from remote copies and sometimes from HEAD to name the base
+  and the forge, and that `trusted` needs the slug. Importing each
+  candidate to find those would run code from refs that have no say. So a
+  remote's default branch or the clone's own setting names the base, and
+  the module's own `base` and `forge` are checked against that afterwards.
+- **Cost.** `atelier status` takes a median 1,227 ms here today, and the
+  loader adds about 50 to 70 ms. The mission's **cost** criterion stops the
+  work if the first item measures more than 150 ms. A command loads once
+  per commit; nothing is cached between commands unless that line is
+  crossed.
+- **The server** asks a child process with a time limit and checks trust
+  again before reusing an answer.
+
+Declined: **declarations read as syntax, never run** (the contributor's
+option: literal exports for slug, base, forge and components, parsed, with
+calls and spreads refused). It would let every reader work without running
+anything, and it is the repair if running proves unsafe. It costs a parser
+and a restricted dialect, against the owner's "TypeScript, warts and all".
+Declined: **a data file for what guards read**, which is today's split.
+
+## 2. A branch's own `atelier.ts` is read for data, never obeyed
+
+`merge`, `forecast`, `check` and `review` must see the components a branch,
+a merged tree or the index declares, to tell an addition from a move from a
+deletion. They evaluate that file in a child process with a time limit and
+take its data. No function from it runs, and nothing it says applies to its
+own merge or review. A file that throws or hangs refuses that branch's
+command only.
+
+This runs a branch's code outside a merge check. The planner accepts that
+because merge checks and a reviewer's test run already do, and because the
+rule that matters, that a branch cannot loosen what judges it, still holds.
+
+`atelier.ts` and every file it imports are code wherever they sit, and a
+change to any of them runs every check, as a change to `config.toml` does
+today. Without that, an edit to an imported declaration could weaken a
+check whose own globs do not match the edited file.
+
+## 3. Components are declared in `atelier.ts`
+
+As values, which may be imported from a file beside the code. No tree scan,
+one entry point, and declaring one turns components on, so
+`components = true` and `atelier-oz72` go. The rulings of 2026-12-08 keep
+their meaning: a component is its name for standards and its name and
+directory for coverage.
+
+This reverses one reason given on 2026-12-08 for a file in each directory,
+that it "moves with `git mv`". The owner's direction of 30 December is one
+file per repository, and an import keeps a declaration beside its code for
+whoever wants that.
+
+## 4. Moving a host: one reviewed commit per repository, merged by the released binary
+
+The architecture contributor found the released binary can land its own
+replacement: `land` in `merge.ts` reads policy from the base and records
+from the merged tree, `preCommit` leaves deleted config out of what it
+parses, and `isCode` already treats the change as an item's. So each
+repository's change adds `atelier.ts` and deletes its TOML files together,
+is reviewed under the old binary, and is merged by it. All are merged in
+one sitting and the new binary and server are installed in that sitting.
+A clone is unusable between its merge and the install.
+
+The planner's first lean, two merges per repository with both files in the
+tree between them, would have left two sources that can disagree on every
+base. Only this repository holds both, from the first item to the cutover,
+because its CI runs the build under test on its own records while the
+released binary still merges it.
+
+Declined: conversion commits pushed around review, as in November. That
+was needed then because the old tool could not read what conversion
+produced. Here it can still merge it.
+
+The plain backup is a `git bundle` of each repository before its commit.
+Records are in Git and on the forge, so the bundle guards one thing: a
+branch that exists only in a local clone.
+
+## 5. A repository requires what it declares. **Put to the owner**
+
+`atelier check` reads the documents components declare and nothing else. It
+fails on a declared document that is missing, lacks a heading its kind
+requires, or holds a relative link that does not resolve, and on an
+`atelier://` link that is malformed or names an undeclared key. The tool
+requires no document of any component by default.
+
+What the product contributor counted, at `34d408d2b`:
+
+- Of 758 distinct findings in 393 item reviews and 126 plan reviews, one
+  (`atelier-6w8d/3-kvll.1`) was a dead file name in Markdown. None was a
+  missing document, a missing heading or a broken relative link. None of
+  the 57 bug items was caused by one.
+- About 20 findings were real document defects, and all were about
+  meaning: retired behaviour still described, a wrong procedure, a missing
+  row. No linter finds those.
+- All four broken relative links, and the 238 backticked paths that do not
+  exist, are examples, package-relative shorthand or history on purpose. A
+  check over all Markdown would start by failing on false alarms.
+
+So this repository's history gives document linting little to catch, and
+the check is small on purpose: scoped to declared documents, links outside
+code only. What history supports strongly is the threat model. Mission
+`atelier-23pi` drew 27 plan findings and 7 item findings asking for pinned
+directory handles, key files and double-check guards on a local reader for
+one user, which `atelier-zhj8` deleted days later. Where a boundary was
+written down, in this repository and in a private one whose 37-line threat
+model four reviews cited, reviewers caught real holes and declined to
+harden what the document listed as not defended.
+
+Headings, taken from the documents that worked and not from a template:
+
+- `threatModel`: opening prose that says what is protected and from whom,
+  then `What stands in the way`, `Decisions` and `Not defended`.
+- `design`: `Decisions`. The design documents that work here share no other
+  heading.
+- A declaration may give its own list of headings in place of its kind's.
+
+Declined: a document required by lifecycle, such as a design document for
+every `production` component. The tool cannot tell which components need
+one, and the 2026-12-08 decision already declined a gate per component.
+
+The fork for the owner is whether the tool should require any document by
+default, and whether these headings are the right ones. The mission
+proceeds on "requires nothing by default", which adds no rule to any
+repository until that repository declares a document.
+
+## 6. Drift, age and dead paths are a report
+
+`atelier docs` lists, for each declared document, the commits that touched
+its component since the document changed or was stamped `verified_at`, and
+the repository paths it names that are gone. Nothing blocks. `verified_at`
+is optional and the gardener sets it, so an ordinary change never has to
+touch a document's front matter.
+
+This is the part aimed at the defects history does show. A count of
+commits behind cannot say a document is wrong. It can say where a gardener
+should read first, among documents that a quarter of all items touch.
+
+Declined: refusing a merge when a document is N commits behind. It would
+stop the changes that least need a document edit.
+
+## 7. `userFacing` is a line and a queue. **Put to the owner**
+
+A change that touches a `userFacing` component is told so in `status` and
+in the review brief, with what the repository says to run. `atelier docs`
+lists merged items that touched one and whose Report says nothing of a
+usability run, as a queue for the gardener to sample, not a defect count.
+A Report may say `usability: not applicable`, because builds, tests and
+refactors touch a user-facing directory without changing a screen.
+
+A flag cannot run the check, which is a skill that starts agents, and
+cannot tell a real run from a pasted one. Holding the merge on a Report
+section is an evidence gate, removed once already because it "checked that
+a receipt existed, not that it was true".
+
+The fork for the owner: one of the three failures his programme names is
+agents shipping screens nobody could use, so he may want more than a line.
+The mission proceeds on the line and the queue, which a later gate could be
+added to without undoing anything.
+
+## 8. Links: local in the check, remote in the report
+
+`atelier check` verifies relative links and `#heading` fragments in
+declared documents, with the heading rules `resolveProjectLink` already
+has, and the grammar and declared key of each `atelier://` link.
+`atelier docs --links` resolves `atelier://` targets from a checkout the
+reader has granted, then from the forge where the key declares one, and
+says "not checked" where it has neither. A hook never needs the network.
+
+A key may name a forge repository only when that repository is public. A
+private repository's name stays in the reader's own bindings file, as
+`atelier-7am6` and the public-files test require of this repository.
+
+## 9. The second repository. **Put to the owner**
+
+The planner's choice is the private repository that serves the owner's
+notes vault. It already has a threat model its reviewers used, it has a
+user-facing part that the usability check has been run on, and it has no
+Atelier records, so adopting there proves the checks need none. It keeps
+its own way of working: `atelier.ts` for components, documents and links,
+and no items or missions unless its lead wants them.
+
+Other candidates: an application repository already tracked here, which
+would exercise the review brief on real items at once; and the life
+operations repository, which another track of the same programme is about
+to rewrite, so contracts written now would be rewritten with it.
+
+The mission proceeds on the vault's server repository. Another choice
+changes one item's last line.
+
+## 10. The work host. **Put to the owner**
+
+`atelier-7w9s` says the owner's work host still runs the Rust tool at
+0.10.0, and no agent here can reach it. The planner assumes it reads none
+of the repositories this mission converts. If it does, those repositories
+stop working there at the cutover, since 0.10.0 cannot read a repository
+with no `config.toml`. Either way that host needs the converter when it is
+moved, so atelier-mob2 moves the converter beside the cutover kit in
+`scripts/cutover/` instead of deleting it, until `atelier-7w9s` closes.
+
+## What each check catches
+
+| Added | Catches, that slips through today | Evidence |
 | --- | --- | --- |
-| `.atelier/config.toml` | slug, base branch, branch prefix, root merge checks, forge, `components` opt-in | every command, from the base's tip (`parseConfig` in `ts/packages/core/src/records.ts`), and `atelier-server` |
-| `atelier-component.toml`, one per directory | name, lifecycle, `watch`, `setup`, merge checks, `review.guidance`, `review.docs` | `ts/packages/delivery/src/components.ts`, by scanning the tree at a commit |
-| `.atelier/workflow.toml`, `.atelier/guidance/`, one extension module under `.atelier/` | which bundled guidance, what a project replaces, `review`/`plan`/`validate` handlers | `ts/packages/workflow/src/policy.ts` and `engine.ts`, the extension only in a trusted clone |
-| `atelier.ts` at the root, with `.atelier/work/` | typed record kinds and their states (`@atelier/workflows`) | `atelier eval` alone, from the base's tip in a trusted clone (`ts/packages/cli/src/eval-loader.ts`) |
+| Threat model named in the review brief, with required headings | Hardening findings on things a repository chose not to defend, and real holes against stated defences | `atelier-23pi` (34 findings, work deleted); four reviews in a private repository |
+| Declared documents exist, have headings, links resolve | A contract that names a file later moved or emptied | Weak: 1 of 758 findings. Kept small for that reason |
+| `atelier docs` drift and dead paths | Where meaning has likely drifted; paths that name deleted code | About 20 findings on meaning; 11 dead paths in `docs/design.md` after the Rust workspace left |
+| `userFacing` line and queue | Nothing by itself; it makes the question visible and countable | 11 usability findings and one escaped bug across 79 web-app items |
+| Policy from one file at the base | A branch weakening a check by editing a file the selection does not watch | The rule exists today for `config.toml`; decision 2 keeps it |
 
-No tracked repository on the planner's host has a `.atelier/workflow.toml`,
-and one, a notes vault, has an `atelier.ts`. Two repositories have component
-descriptors, both in this one, and none sets `components = true`
-(`atelier-oz72`).
+## What is deleted
 
-Delivery records (`.atelier/items/`, `.atelier/missions/`, reviews) are
-Markdown with front matter already. Nothing in this mission rewrites one.
+- The TOML readers: `parseConfig`'s file, the descriptor scan in
+  `delivery/src/components.ts`, the second scan in
+  `core/src/patterns.ts`, the server's own parse in `Desk.github`, and
+  `policy.ts`'s `workflow.toml`.
+- `loadExtension`'s one-module import, replaced by the shared loader.
+- The `components = true` key, `atelier-oz72`, and the opt-in wording in
+  `merge` and `status`.
+- Every `.atelier/config.toml`, `atelier-component.toml` and
+  `.atelier/workflow.toml` in the seven repositories.
+- The `links()` shell loop of the readiness procedure, once `atelier check`
+  covers what it checked.
+- The tests that compare the two forms, at the cutover.
+- `scripts/ci-jobs.sh` becomes deletable (`atelier-qnjx`); this mission
+  does not delete it.
 
-## Fork 1: how every command reads `atelier.ts`
+Not deleted here: `atelier eval`, `ts/examples/` and `ts/trials/`, which
+the spike `atelier-2vny` decides.
 
-Today only `eval` runs a repository's TypeScript. If `atelier.ts` is the one
-policy file, `status`, the pre-commit hook, `merge` and `atelier-server` all
-need it, and `merge` must still read it from the base's tip so that a branch
-cannot loosen its own checks.
+## Recorded disagreement
 
-- **A. Run it from the base's tip, in a trusted clone, for every command.**
-  The loader `eval` has today already materializes `atelier.ts` and its
-  relative imports from a commit into a private directory and imports them.
-  Costs: a clone that has not run `atelier trust` can do nothing, where
-  today it can do everything but `eval`; each command pays the import;
-  `atelier-server`, whose `programs.ts` says "Never import atelier.ts", must
-  run repository code or go without.
-- **B. Run it once per tree and keep the plain data.** `atelier.ts` must
-  evaluate to data plus functions; the data (slug, base, forge, checks,
-  components, documents) is cached in the Git directory, keyed by the blobs
-  it was built from, as descriptors are today. Commands that only read use
-  the data. Functions (state predicates, handlers) run only in the commands
-  that need them. A reader that must not run code reads the cache, or says
-  the repository has not been evaluated here.
-- **C. Keep a data file for what guards read, TypeScript for the rest.** This
-  is today's split under one fewer name, and it is what the direction asks
-  to end.
-
-Planner leans to A for the commands, with B's cache as an optimisation
-behind the same function, and the server asking the command line for the
-data in a child process with a time limit. The first item measures it before
-anything else is built on it.
-
-### Contributions
-
-## Fork 2: moving a host's repositories with no reader of both forms
-
-One installed binary serves every repository on a host, so the day it stops
-reading `config.toml`, every repository it serves needs an `atelier.ts`. The
-owner's rule is one pass and no reader of both forms.
-
-- **A. Both files sit in the tree until the binary changes.** The released
-  binary ignores a root `atelier.ts` outside `eval`. Each repository adds its
-  `atelier.ts` as an ordinary reviewed change, the new binary is installed,
-  and each repository then deletes its dead TOML. The tool never reads both.
-  Cost: two small merges per repository, and a few days in which a
-  repository's two files can disagree; a test in this repository compares
-  them while both exist.
-- **B. One conversion commit per repository, pushed with the binary.** As
-  the November cutover did. One step, but neither binary can gate that
-  commit, so it goes around review and the protected base.
-- **C. The new binary reads TOML when it finds no `atelier.ts`.** Refused by
-  the owner's rule.
-
-Planner leans to A.
-
-### Contributions
-
-## Fork 3: where a component is declared
-
-- **A. In `atelier.ts`, as values, which may be imported from a file beside
-  the code** (`import web from "./web/component.ts"`). One entry point, no
-  tree scan, and locality is still available by an ordinary import. The
-  rules of 2026-12-08 carry over unchanged in meaning: the base's `atelier.ts`
-  decides for a component the merged tree's still holds by name and
-  directory.
-- **B. Keep discovery by a file in each directory**, now `component.ts`.
-  Keeps `git mv` moving a component with no other edit. Costs a scan and a
-  second kind of file, and each is run code.
-
-Declaring a component is the opt-in, so `components = true` and
-`atelier-oz72` go.
-
-Planner leans to A.
-
-### Contributions
-
-## Fork 4: what a document contract is, and what it stops
-
-A component today lists `review.docs`, files a reviewer is pointed at. The
-direction asks for typed contracts such as `DESIGN.md` and `THREAT_MODEL.md`,
-deterministic linting, and drift and age checks.
-
-Evidence from this repository on 2026-12-31, at `34d408d2b`:
-
-- 75 paths written in backticks in tracked Markdown do not exist, 11 of them
-  in `docs/design.md`, most naming the Rust `crates/` removed on 2026-12-12.
-  Four relative links are broken.
-- The paths most items change are documents: `ts/README.md` (58 of 231 done
-  items), `docs/design.md` (56), `docs/product.md` (39). `atelier patterns`
-  prints this.
-- By a plain search of finding titles, 23 of 822 findings are about a
-  document that is stale or names something gone, and about 20 are about an
-  attacker, a symbolic link or a race. Neither is a large share here. The
-  case for a threat model that reviewers use comes from a private repository
-  in the same program, whose hand-written `THREAT_MODEL.md` its reviewers
-  cited, and not from this repository's history.
-
-Options for what the tool requires:
-
-- **A. A repository requires what it declares.** A component names its
-  documents by kind (`design`, `threatModel`, or plain). `atelier check`
-  fails when a declared document is missing, lacks a heading its kind
-  requires, or holds a link or a repository path that does not resolve. The
-  tool requires no document of any component by default.
-- **B. Lifecycle decides.** A `production` component must have a design
-  document; a component with a network listener must have a threat model.
-  This is the gate the 2026-12-08 decision declined, and the tool cannot
-  tell what listens.
-
-Options for drift and age:
-
-- **A. A report, never a gate.** `atelier docs` lists, for each declared
-  document, the commits that touched its component's paths since the
-  document last changed, or since a `verified_at` date in its front matter
-  if that is later. The gardener reads it. Nothing blocks.
-- **B. A merge check.** Refuse a change to a component whose design document
-  is more than N commits behind. It would stop the changes that least need a
-  document edit.
-
-Planner leans to A and A. Open: which headings each kind requires. The
-planner's starting point for `threatModel` is the shape of the one that
-worked: what is protected and from whom, what stands in the way, decisions,
-and what is not defended.
-
-### Contributions
-
-## Fork 5: what `userFacing` does
-
-The cold-start usability check is a skill that starts agents. A flag in a
-file cannot run it and cannot tell a real run from a claimed one. "Evidence
-gates" are in the design record's Tried and removed: they checked that a
-receipt existed, not that it was true.
-
-- **A. A line, and a count.** A change that touches a `userFacing` component
-  gets a line in the implementer's `status` and the reviewer's brief naming
-  the component and what the repository says to run. `atelier docs` or
-  `patterns` counts merged items that touched one and whose Report has no
-  section saying what cold testers found. No gate.
-- **B. Hold the merge until the Report has that section.** An evidence gate.
-- **C. The flag is only a label**, shown in snapshots.
-
-Planner leans to A.
-
-### Contributions
-
-## Fork 6: which links are checked where
-
-- Same-repository links and paths: in `atelier check`, since they need no
-  network and are right or wrong at a commit.
-- `atelier://` links to another repository: `atelier check` validates the
-  grammar and that the key is one the repository declares. Whether the
-  target exists is checked by `atelier docs --links`, from a local checkout
-  the reader has granted (`atelier open`'s bindings) and otherwise from the
-  forge. A check that needs the network or another clone does not belong in
-  a hook.
-
-Planner leans to this split. Open: whether a repository's declared keys name
-a forge repository (`owner/name`), so a reader with no local binding can
-still resolve one.
-
-### Contributions
-
-## Out of this mission
-
-- The record kinds of `@atelier/workflows` and `atelier eval`. A notes vault
-  uses them today. Whether delivery and those kinds become one model is
-  spiked first, in an item of its own.
-- Snapshots: mission `atelier-94jg`.
+The architecture contributor would read declarations as syntax and never
+run a candidate's file (decisions 1 and 2). The planner runs them, for the
+owner's stated preference and because a branch's code already runs in its
+checks. If the first item's tests show a candidate can affect anything
+beyond its own branch's commands, the contributor's option is the repair.

@@ -38,7 +38,9 @@ distrusts ceremony: the programme exists partly because agents kept "adding
 enterprise-SRE cutover ceremony to single-user tools". So each check here
 names what it catches that slips through today, and the plan says what is
 deleted in exchange (`decisions.md`, "What each check catches" and "What is
-deleted").
+deleted"). This repository's history supports the threat model strongly and
+document linting weakly, and the plan is sized to that: the linting is
+small, scoped to what a repository declares, and mostly a report.
 
 What the planner inferred, and he did not say: that the three files he named
 are four, since `.atelier/workflow.toml` and its one-module extension are a
@@ -63,8 +65,9 @@ is a question of taste that a spike settles first (`atelier-2vny`).
   kind. `atelier check` fails, with the file and line, when a declared
   document is missing, lacks a heading its kind requires, or holds a link
   that does not resolve inside the repository, and when an `atelier://`
-  link is malformed or names a key the repository does not declare. The
-  tool requires no document of a component that declares none.
+  link in one is malformed or names a key the repository does not declare.
+  It reads declared documents only. The tool requires no document of a
+  component that declares none, and no Markdown nobody declared is checked.
 - `atelier docs` reports, and stops nothing: for each declared document,
   the commits that touched its component since the document last changed or
   was last stamped as verified; repository paths written in a document that
@@ -73,7 +76,8 @@ is a question of taste that a spike settles first (`atelier-2vny`).
   touched a `userFacing` component and say nothing of a cold-start
   usability run. The gardener's procedure names it.
 - A change that touches a `userFacing` component says so to its implementer
-  and its reviewer, with what the repository says to run. It adds no gate.
+  and its reviewer, with what the repository says to run. It adds no gate,
+  and a Report may say a usability run does not apply.
 - This repository and one application repository declare their components
   with `DESIGN.md` and `THREAT_MODEL.md` contracts and pass `atelier check`
   with them. The owner's notes vault runs on the same file. A repository
@@ -90,13 +94,21 @@ Each line names its check. `architecture.md` holds the contracts.
   `config.toml`, `atelier-component.toml` or `workflow.toml`, and the tests
   that parsed them are gone or rewritten against `atelier.ts`. `bun run
   typecheck` and `bun test` pass in `ts/`, and CI's jobs pass.
-- **from-the-base:** tests show that a branch which edits `atelier.ts`
-  changes neither the merge checks its own merge runs nor the standards its
-  own review is shown, for the root checks and for a component kept in
-  place; and that a moved, renamed or deleted component behaves as
-  `docs/product.md`, "Which checks a merge runs", says today. The existing
-  component tests carry over with their cases, and the item's Report lists
-  any case it dropped and why.
+- **from-the-base:** tests show that a branch which edits `atelier.ts`, or
+  a file it imports, changes neither the merge checks its own merge runs
+  nor the standards its own review is shown, for the root checks and for a
+  component kept in place; that such an edit runs every check, as an edit
+  to `config.toml` does today; and that a moved, renamed or deleted
+  component behaves as `docs/product.md`, "Which checks a merge runs", says
+  today. The existing component tests carry over with their cases, and the
+  item's Report lists any case it dropped and why.
+- **chosen-before-run:** the commit whose `atelier.ts` is run is chosen from
+  Git alone. A test gives HEAD and a remote that loses the choice modules
+  that throw when imported, runs `trust`, `status` and `check`, and finds
+  that only the chosen base's module ran. `atelier trust --revoke` works
+  when the module is broken. A branch's own `atelier.ts` is read for its
+  data only, in a child process with a time limit, and one that throws or
+  hangs refuses that branch's command and nothing else.
 - **untrusted:** in a clone that has not run `atelier trust`, every command
   that needs the policy refuses with one line that names `atelier trust`,
   runs no file of the repository, and exits non-zero; `atelier trust`
@@ -117,17 +129,19 @@ Each line names its check. `architecture.md` holds the contracts.
   under `.atelier/items/` or `.atelier/missions/` made by the conversion,
   and `atelier check` passes.
 - **host:** on the first host, with the command that showed each: the
-  installed `atelier` is built from the cutover commit or later; each of
-  the six tracked repositories and the notes vault has an `atelier.ts` on
-  its base and no `config.toml`, descriptor or `workflow.toml`; `atelier
-  status` and `atelier check` succeed in each; one item merges in this
-  repository with its merge checks chosen from `atelier.ts`; and
-  `atelier eval` still answers in the notes vault.
+  installed `atelier` and `atelier-server` are built from the cutover
+  commit or later; each of the six tracked repositories and the notes vault
+  has an `atelier.ts` on its base and no `config.toml`, descriptor or
+  `workflow.toml`; `atelier status` and `atelier check` succeed in each;
+  the server lists each; one item merges in this repository with its merge
+  checks chosen from `atelier.ts`; and `atelier eval` still answers in the
+  notes vault.
 - **documents-checked:** tests give `atelier check` a declared document
   that is missing, one without a required heading, one with a broken
   relative link, a malformed `atelier://` link and one with an undeclared
-  key, and find each refusal with its file and line; and a repository that
-  declares no documents passes with none.
+  key, and find each refusal with its file and line. A repository that
+  declares no documents passes with none, and a broken link in Markdown
+  nobody declared, or inside a code fence or code span, is not reported.
 - **report:** `atelier docs` runs in this repository and prints, for each
   declared document, the count and the newest three commits behind it. A
   test builds a history where a component changes after its document and
@@ -152,7 +166,7 @@ What will still not be true or proven when this closes:
 - Whether the document checks reduce review rounds is not measured here.
   `atelier patterns` can show it after some weeks of merges.
 - A host other than the first, such as the owner's work host
-  (`atelier-7w9s`), is not converted. `decisions.md`, "The work host", says
+  (`atelier-7w9s`), is not converted. `decisions.md`, 10, says
   what that host needs.
 - Nothing shows that an agent runs the usability check because of the
   `userFacing` line. `atelier docs` counts how often the Report mentions
@@ -172,8 +186,9 @@ Delivery, in order:
 - atelier-sff0: components are declared in `atelier.ts`.
 - atelier-sabl: the guidance policy and the handlers move into `atelier.ts`.
 - atelier-mob2: the cutover of the first host, every tracked repository in
-  one pass, with the bundles first. It comes before the document work so
-  that the riskiest step lands while the change is small.
+  one pass, with the bundles first. Each repository changes in one reviewed
+  commit that the released binary can still merge. It comes before the
+  document work so that the riskiest step lands while the change is small.
 - atelier-lskr: `atelier docs` reports drift, dead paths and dead
   cross-repository links, and nothing fails. Its first report goes to the
   owner, since what a contract should ask is a matter of taste.
@@ -214,8 +229,11 @@ Out of scope:
   test or document here names a path under a home directory, a private
   hostname, or the contents of a private repository.
 - **No reader of both forms.** No build may fall back to a TOML file when
-  it finds no `atelier.ts`. While the released binary is still installed, a
-  repository may hold both files, and a test may compare them.
+  it finds no `atelier.ts`. This repository alone holds both files, from
+  the first item to the cutover, because its CI runs the build under test
+  on its own records while the released binary still merges it; a test
+  compares the two and goes at the cutover. No other repository holds both
+  on its base.
 - **No new gate without its evidence.** An item that finds it wants to
   stop a merge for something this plan only reports brings that to the
   lead with the cases from history, as the design record asks of any new

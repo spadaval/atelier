@@ -31,14 +31,19 @@ ask is a matter of taste, and a report over real repositories is something
 the owner can look at. The lead sends him this item's first report for this
 repository and one other, and carries on.
 
-What this owes the Outcome: the **report** criterion. On 2026-12-31 this
-repository's Markdown named 75 paths that do not exist, 11 of them in
-`docs/design.md`, and no command said so.
+What this owes the Outcome: the **report** criterion. It is aimed at the
+document defects this repository's history does show, which are about
+meaning: about 20 findings on retired behaviour still described or a
+procedure that no longer works (`decisions.md`, 5 and 6). A count of
+commits behind cannot say a document is wrong; it says where to read
+first. `verified_at` is optional, so an ordinary change never has to touch
+a document's front matter.
 
 ## Ready for review
 
 - [ ] The tests of the **report** criterion pass: a component that changes after its document is listed with the count and the newest three commits, and a later `verified_at` clears it.
-- [ ] A link to another repository is resolved from a granted checkout when the reader has one and from the forge otherwise, and the report says which; with neither, it says the link was not checked. No test needs the network.
+- [ ] With `--links`, a link to another repository is resolved from a granted checkout when the reader has one, from the forge when the key declares a public one, and is otherwise listed as not checked, never as broken. The report says which. No test needs the network.
+- [ ] A path in a code fence, a package-relative shorthand and a path under a heading the document marks as history are not listed as dead, or the Report says how many such false alarms the first run on this repository gave and what was done.
 - [ ] The command exits zero whatever it finds, and no hook, `check` or `merge` calls it.
 - [ ] `atelier guide procedure/garden` names the command, changed under the authoring rules of `docs/product/agent-factory.md`.
 - [ ] The Report holds the first real report for this repository.

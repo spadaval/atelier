@@ -36,8 +36,10 @@ contract and what to do if the cost is too high.
 - [ ] One function gives a command the project at the base's tip, and every caller of `parseConfig` and of the root merge checks uses it. `git grep` finds no other reader of `.atelier/config.toml` under `ts/packages/*/src`.
 - [ ] `merge` chooses root checks from the base's `atelier.ts`: a test shows a branch that edits its own copy runs the base's checks.
 - [ ] In a clone that has not run `atelier trust`, each command that needs the project refuses in one line naming `atelier trust`, runs no file of the repository and exits non-zero. `atelier trust`, `--help` and `guide` still work. Tests cover `status`, `check --staged` as the hook runs it, and `merge`.
-- [ ] An `atelier.ts` that throws, never returns, imports a package, or exports the wrong shape gives a refusal that names the file and the base commit, within a stated time limit. Tests cover each.
-- [ ] `atelier-server` serves this repository from its `atelier.ts`, the request test of atelier-w6hj passes unchanged, and a test shows a repository whose `atelier.ts` hangs costs that repository's answers alone.
+- [ ] The commit whose `atelier.ts` runs is chosen from Git alone, before anything is imported. A test gives HEAD and a remote that loses the choice modules that throw when imported, runs `trust`, `status` and `check`, and finds that only the chosen base's module ran.
+- [ ] An `atelier.ts` that throws, never returns, imports a package, or exports the wrong shape gives a refusal that names the file and the base commit, within a stated time limit, and `atelier trust --revoke` still works. Tests cover each.
+- [ ] A command loads the project once for each commit it reads, however many of its steps ask. `merge` reads again after it fetches.
+- [ ] `atelier-server` serves this repository from its `atelier.ts`, the request test of atelier-w6hj passes unchanged, and tests show that a repository whose `atelier.ts` hangs costs that repository's answers alone, and that revoking trust stops the server using what it read before.
 - [ ] CI trusts the repository for its own run and its `ts` job passes.
 - [ ] The Report gives `atelier status` and `atelier check --staged` in this repository, ten runs each, before and after, with the medians, and says which side of the 150 ms line in the mission's **cost** criterion the result falls.
 

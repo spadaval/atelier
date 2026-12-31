@@ -29,7 +29,7 @@ same for its parts, with `DESIGN.md` and `THREAT_MODEL.md`. The planner's
 choice is the private repository that serves the owner's notes vault: it
 already has a threat model its reviewers used, it has a user-facing part,
 and it has no Atelier records, so it also shows that the checks need none
-(`decisions.md`, "The second repository"). Its lead adopts it under that
+(`decisions.md`, 9). Its lead adopts it under that
 repository's own rules.
 
 What this owes the Outcome: the **adopted** criterion, and an honest

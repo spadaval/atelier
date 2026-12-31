@@ -34,12 +34,14 @@ a validator that cannot run never passes.
 
 - [ ] `guide`, the review and plan briefs and `validate` take the policy from the base's `atelier.ts`, and the existing policy and engine tests pass against it, the refusals for an unanchored base, an untrusted clone and a broken handler included.
 - [ ] A handler may import a file of the repository, which the one-module loader could not; a test shows it.
+- [ ] `atelier eval` takes a repository's record kinds from the same default export, and the example projects under `ts/examples/` are rewritten to that shape and still pass `bun examples/run.ts`. `atelier-server`'s `programs.ts` still reads committed records without running anything.
 - [ ] No source file reads `.atelier/workflow.toml`, and `engine.ts` no longer writes a module to a temporary directory of its own.
 - [ ] `docs/product.md` and `ts/README.md` say where the policy lives.
 
 ## Scope
 
 In: `ts/packages/workflow/src/policy.ts` and `engine.ts`, their callers and
-tests, the two documents.
+tests, where `eval` finds the kinds, the examples' entry files, the two
+documents.
 
 Out: the text of any bundled role, procedure or standard.
