@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-fhxb
 title: Say that the notes vault's server accepts and serves a repository's snapshot
-status: open
+status: done
 mission: atelier-94jg
 labels: []
 priority: medium
@@ -46,3 +46,7 @@ Nothing here is reviewed. The closing line says:
 ## Scope
 
 In: the closing line. Out: any file of this repository.
+
+## Report
+
+Verified on the live receiver on 31 December 2026 (its commit 4d5399c, one independent review): a snapshot PUT under this repository's slug was stored and acknowledged with the slug and revision sent; one whose slug differed from its address was refused with 400 and one over 64 KiB with 413, and the one before was still served after both; bash reads it under /live/atelier/ and one read lists every repository's; that repository's README and threat model describe the route.
