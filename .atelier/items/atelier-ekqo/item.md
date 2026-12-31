@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ekqo
 title: Tell the implementer and the reviewer when a change touches a userFacing component
-status: building
+status: in_review
 mission: atelier-a7yt
 labels: []
 priority: medium
