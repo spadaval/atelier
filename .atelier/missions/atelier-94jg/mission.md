@@ -136,3 +136,7 @@ finished missions.
   snapshot.
 
 ## Result
+
+## Plan responses
+
+- 1-lb60.1: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
