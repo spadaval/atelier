@@ -12,6 +12,7 @@ blocked_by:
 - atelier-wyy7
 implementers:
 - thread:delegated-task:command%3Amcp%3Ab83e0089-3df2-414c-821f-5b60cac7e5f9%3Adelegate-task%3Ab0303d0e-d405-4f46-a141-b5f6f397a3cd
+- thread:delegated-task:command%3Amcp%3A7b8842c3-6a7b-4d7d-9063-a65ec51df5ff%3Adelegate-task%3A851bfded-e7c0-498b-b8e0-47c14b95e41d
 ready: null
 trivial: null
 caused_by: null
