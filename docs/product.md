@@ -1017,7 +1017,8 @@ takes the `git mv` and the edit of `dir` in one commit. Prose goes in
 ordinary Markdown files that `review.docs` names, such as a rubric.
 
 The documents `docs` and `review.docs` name are held to [a few
-rules](#checked-documents), and `atelier docs` reports on them. What
+rules](#checked-documents), the review brief [names each
+one](#what-a-reviewer-is-told), and `atelier docs` reports on them. What
 `userFacing` does is [below](#components-people-use).
 
 A root check in `atelier.ts` may take the same `name`, a `cwd` from the
@@ -1114,10 +1115,11 @@ one check it is for.
 Where the project declares components, `atelier review` gives each
 one the change touches since it forked from the base a place in a
 Component standards section before the diff: its directory, its lifecycle,
-its guidance, and a `git show <revision>:<path>` line for each of its
-documents. The section asks the reviewer to weigh them as it sizes the
-change's risk, toward more scrutiny or less, and says they add no rule the
-verdict must pass. `experimental` adds that a reviewer judges whether it
+its guidance, and a `git show <revision>:<path>` line for each document it
+declares, in `review.docs` or in `docs`. One in `docs` has its kind in front,
+`design:` or `threat model:`, and one in both is named once. The section
+asks the reviewer to weigh them as it sizes the change's risk, toward more
+scrutiny or less, and says they add no rule the verdict must pass. `experimental` adds that a reviewer judges whether it
 works and leaves hardening, polish and scale out unless the guidance asks
 for them or the work would come out wrong without them; `deprecated`, that
 a change should keep what depends on it working. A component with no
@@ -1135,10 +1137,11 @@ Whose standards those are:
   the branch's checks from its new directory ([Which checks a merge
   runs](#which-checks-a-merge-runs)).
 - **Edits to the policy are part of the change.** A branch that changes
-  `atelier.ts`, a file it imports, or a document a component's `review.docs`
-  names gets a line that lists them, says the standards shown for components the
-  base already has are still the base's, and asks the reviewer to review the edits, since they change how
-  later work is reviewed and checked.
+  `atelier.ts`, a file it imports, or a document a component declares, in
+  `review.docs` or in `docs`, gets a line that lists them, says the standards
+  shown for components the base already has are still the base's, and asks the
+  reviewer to review the edits, since they change how later work is reviewed
+  and checked.
 - **A declaration that does not validate stops no review.** Where the
   branch's `atelier.ts` does not load or is not valid, the brief says so and
   gives the standards of the base's components the changed paths touch.

@@ -9,7 +9,7 @@ import { join } from "node:path"
 import { claim, itemPath, openReview, submit, verdict } from "@atelier/core"
 import { merge } from "@atelier/delivery"
 import { FORGE, Fixture, projectText } from "../../core/test/fixture.ts"
-import type { ComponentSpec, ProjectDefinition } from "../../core/src/define.ts"
+import { type ComponentSpec, type ProjectDefinition, design, threatModel } from "../../core/src/define.ts"
 import { commitOn, detached, ok, withBody, writeFile } from "../../core/test/harness.ts"
 import { run } from "../src/main.ts"
 
@@ -575,6 +575,36 @@ describe("review's brief gives the standards of the components the change touche
     expect(out).toContain(`    api/REVIEW.md, which is missing at ${f.git("rev-parse", "master").slice(0, 12)}\n`)
     expect(out).toContain(`    web/NOTES.md, which is missing at ${head}`)
     expect(out).not.toContain("is not valid")
+  })
+
+  test("a document declared in `docs` alone is named with its kind, from the base for a component it has and the branch for one it adds", async () => {
+    const f = base({ components: [{ ...API, docs: [design("DESIGN.md"), threatModel("THREATS.md")] }, UI] })
+    onBase(f, { "api/DESIGN.md": "## Decisions\n", "api/THREATS.md": "Strict.\n" })
+    const { out, head } = await reviewed(f, "t-a", {
+      "api/THREATS.md": "Looser.\n",
+      "web/THREATS.md": "x\n",
+      "atelier.ts": declared(API, UI, { ...WEB, docs: [threatModel("THREATS.md")] }),
+    })
+    const tip = f.git("rev-parse", "master").slice(0, 12)
+    expect(out).toContain(`lag the base:\n    design: git show ${tip}:api/DESIGN.md\n    threat model: git show ${tip}:api/THREATS.md\n`)
+    expect(out).toContain(`at the commit under review:\n    threat model: git show ${head}:web/THREATS.md\n`)
+    expect(out).toContain("This branch edits review policy: api/THREATS.md, atelier.ts.")
+  })
+
+  test("a document in `docs` and `review.docs` is named once, with its kind", async () => {
+    const f = base({ components: [{ ...API, review: { docs: ["./THREATS.md", "REVIEW.md"] }, docs: [threatModel("THREATS.md")] }] })
+    onBase(f, { "api/REVIEW.md": "x\n", "api/THREATS.md": "x\n" })
+    const { out } = await reviewed(f, "t-a", { "api/handler.txt": "changed\n" })
+    const tip = f.git("rev-parse", "master").slice(0, 12)
+    expect(out).toContain(`    threat model: git show ${tip}:api/THREATS.md\n    git show ${tip}:api/REVIEW.md\n`)
+    expect(out.split("api/THREATS.md").length - 1).toBe(1)
+  })
+
+  test("a document declared in `docs` that the base lacks is said to be missing", async () => {
+    const f = base({ components: [{ ...API, docs: [threatModel("THREATS.md")] }] })
+    const { out } = await reviewed(f, "t-a", { "api/handler.txt": "changed\n" })
+    expect(out).toContain(`    threat model: api/THREATS.md, which is missing at ${f.git("rev-parse", "master").slice(0, 12)}\n`)
+    expect(out).not.toContain("git show")
   })
 
   test("a directory named as a review document is one that is missing", async () => {

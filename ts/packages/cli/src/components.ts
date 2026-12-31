@@ -6,7 +6,7 @@
 // on, judged by the base tip's policy. Nothing here runs a check or a setup
 // command.
 import { Effect } from "effect"
-import { type Component, ConfigError, type Declared, type Env, type Git, GitError, PROJECT_FILE, type Project, type Session, type SourceFiles, checkoutFiles, deliveryKind, indexFiles, loadProject, oneLine, recordBranch, treeFiles } from "@atelier/core"
+import { type Component, ConfigError, type Declared, type DocumentSpec, type Env, type Git, GitError, PROJECT_FILE, type Project, type Session, type SourceFiles, checkoutFiles, deliveryKind, indexFiles, loadProject, oneLine, recordBranch, treeFiles } from "@atelier/core"
 import { Catalog, type Declares, type DocumentProblem, type Forecast, type Invalid, NO_PROJECT, type Problem, type Selection, catalogIn, catalogOf, declaredDocuments, documentLine, documentProblems, forecast, problemLine, readablePolicy, resolvePath, select, selectedIds } from "@atelier/delivery"
 
 export const AFFECTED_HELP = `  affected [<BASE> [<HEAD>]]     which components and merge checks merging HEAD would run, as merge selects
@@ -367,12 +367,12 @@ export function reviewStandards(git: Git, project: Project, branch: string, head
       )
       for (const at of new Set(touched.map((t) => t.at))) {
         const mine = touched.filter((t) => t.at === at)
-        const held = yield* treeFiles(git, at).kinds(mine.flatMap((t) => reviewDocuments(t.component)))
+        const held = yield* treeFiles(git, at).kinds(mine.flatMap((t) => [...reviewDocuments(t.component).keys()]))
         for (const { component, added } of mine) out.push(...standardLines(component, at, added, held))
       }
     }
     if (base instanceof Catalog) {
-      const documents = base.components.flatMap(reviewDocuments)
+      const documents = base.components.flatMap((c) => [...reviewDocuments(c).keys()])
       const edits = changed.filter((p) => !created.has(p) && (policyFiles.has(p) || documents.includes(p)))
       if (edits.length)
         out.push(
@@ -394,8 +394,20 @@ const LIFECYCLE: Readonly<Record<string, string>> = {
   deprecated: ": deprecated. It is being retired: a change should keep what still depends on it working, and one that extends it should say why.",
 }
 
-/** The documents a reviewer of `c` is told to read, from the repository's root. */
-const reviewDocuments = (c: Component): string[] => (c.review?.docs ?? []).map((d) => resolvePath(c.dir, d)).filter((d): d is string => typeof d === "string")
+const KIND: Readonly<Record<DocumentSpec["kind"], string>> = { design: "design", threatModel: "threat model" }
+
+/** The documents a reviewer of `c` is told to read, those in `review.docs` first: each path from the repository's root once, with the kinds `docs` declares it as. */
+function reviewDocuments(c: Component): Map<string, Set<string>> {
+  const found = new Map<string, Set<string>>()
+  for (const { path, kind } of [...(c.review?.docs ?? []).map((path) => ({ path, kind: undefined })), ...c.docs]) {
+    const at = resolvePath(c.dir, path)
+    if (typeof at !== "string") continue
+    const kinds = found.get(at) ?? new Set()
+    found.set(at, kinds)
+    if (kind) kinds.add(KIND[kind])
+  }
+  return found
+}
 
 function standardLines(component: Component, at: string, added: boolean, held: ReadonlyMap<string, unknown>): string[] {
   const { name, dir, lifecycle, review, userFacing } = component
@@ -403,12 +415,15 @@ function standardLines(component: Component, at: string, added: boolean, held: R
   if (userFacing) out.push(`  ${userFacingLine(name, userFacing.run)}`)
   if (review?.guidance) out.push(`  Guidance: ${review.guidance.trim()}`)
   const docs = reviewDocuments(component)
-  if (!docs.length) return out
+  if (!docs.size) return out
   out.push(
     added
       ? "  This branch adds it, so its documents are the branch's, at the commit under review:"
       : "  Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:",
   )
-  for (const doc of docs) out.push(held.get(doc) === "file" ? `    git show ${at.slice(0, 12)}:${doc}` : `    ${doc}, which is missing at ${at.slice(0, 12)}`)
+  for (const [doc, kinds] of docs) {
+    const what = kinds.size ? `${[...kinds].join(" and ")}: ` : ""
+    out.push(`    ${what}${held.get(doc) === "file" ? `git show ${at.slice(0, 12)}:${doc}` : `${doc}, which is missing at ${at.slice(0, 12)}`}`)
+  }
   return out
 }

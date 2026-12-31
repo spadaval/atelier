@@ -86,8 +86,8 @@ const DIFFERENCES: readonly (readonly [string, string, string])[] = [
 
 await registerSdk(false)
 const { components }: { components: readonly ComponentSpec[] } = (await import("../../../../atelier.ts")).default
-/** The documents `c` names to its reviewer, from the repository's root. */
-const documents = (c: ComponentSpec) => (c.review?.docs ?? []).map((d) => normalize(join(c.dir, d)))
+/** The documents `c` declares, from the repository's root. */
+const documents = (c: ComponentSpec) => [...new Set([...(c.review?.docs ?? []), ...(c.docs ?? []).map((d) => d.path)].map((d) => normalize(join(c.dir, d))))]
 
 const fixtures: Fixture[] = []
 afterEach(() => {
@@ -227,14 +227,14 @@ test("the brief gives each touched subsystem's own guidance and documents", asyn
     expect(text).toContain(`\n  Guidance: ${c.review!.guidance!.trim()}\n`)
     expect(documents(c).length).toBeGreaterThan(0)
     for (const doc of documents(c)) {
-      expect(text).toContain(`\n    git show ${base}:${doc}`)
+      expect(text).toMatch(new RegExp(`\\n    (design: |threat model: )?git show ${base}:${doc.replaceAll(".", "\\.")}\\n`))
       expect(f.git("cat-file", "-t", `${base}:${doc}`)).toBe("blob")
     }
   }
 })
 
 test("the brief of a change to the server names its threat model, and one to the command does not", async () => {
-  const shown = (f: Fixture) => `\n    git show ${f.git("rev-parse", "master").slice(0, 12)}:${THREATS}\n`
+  const shown = (f: Fixture) => `\n    threat model: git show ${f.git("rev-parse", "master").slice(0, 12)}:${THREATS}\n`
   for (const path of ["ts/packages/server/src/server.ts", "ts/service/install.sh"]) {
     const f = dogfood()
     expect(await brief(f, [path])).toContain(shown(f))

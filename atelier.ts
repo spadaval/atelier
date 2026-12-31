@@ -55,8 +55,6 @@ export default defineProject({
       review: {
         guidance:
           "It runs as the owner with no sign-in, so read the threat model first. A hole in a defence it states is a finding, and so is a new route or command it does not cover. Hardening what it lists under Not defended is not, unless the reason given there is wrong.",
-        // `docs` alone puts a document in no brief, so it is named here too.
-        docs: ["../../../docs/architecture/server-threat-model.md"],
       },
       docs: [design("../../../docs/architecture/server.md"), threatModel("../../../docs/architecture/server-threat-model.md")],
     }),
