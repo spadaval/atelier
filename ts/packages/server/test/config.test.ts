@@ -107,11 +107,22 @@ url = "http://127.0.0.1:3773/mcp"
         hosts: ["localhost", "127.0.0.1", "192.0.2.10", "desk.example"],
         readOrigins: ["t3code://app"],
         notify: { command: [home(".local/share/atelier-desk/notify-mail"), "personal"] },
+        snapshots: null,
         t3: { command: home(".local/share/atelier-desk/t3"), url: "http://127.0.0.1:3773/mcp" },
       })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  test("[snapshots] names the command that sends, and nothing is sent without it", () => {
+    expect(parse({}).snapshots).toBeNull()
+    expect(parse({ snapshots: { command: ["~/bin/atelier", "snapshot", "--send"] } }).snapshots).toEqual({ command: [join(homedir(), "bin/atelier"), "snapshot", "--send"] })
+    expect(() => parse({ snapshots: {} })).toThrow("[snapshots] command names no program")
+    expect(() => parse({ snapshots: { command: "atelier" } })).toThrow("snapshots.command is not a list of strings")
+    expect(() => parse({ snapshots: true })).toThrow("[snapshots] is not a table")
+    // The receiver and its credential are the sender's business, in a file of its own.
+    expect(() => parse({ snapshots: { command: ["atelier"], url: "https://receiver.example" } })).toThrow("[snapshots] has the unknown key url")
   })
 
   test("an unknown key is refused, at the top and in a table", () => {

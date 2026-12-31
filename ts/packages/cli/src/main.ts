@@ -67,6 +67,7 @@ import { isHook, runHook } from "./hooks.ts"
 import { EVAL_COMMANDS, EVAL_DETAIL_HELP, EVAL_HELP, EvalUsageError, runEval } from "./eval.ts"
 import { OPEN_HELP, openProjectLink } from "./open.ts"
 import { CardUsage, isCard, runCard } from "./card.ts"
+import { sendSnapshot } from "./send.ts"
 
 const HELP = `atelier: Atelier's work from Git, and the commands that change it.
 
@@ -89,6 +90,8 @@ ${AFFECTED_HELP}
 ${PATTERNS_HELP}
   snapshot                       the repository's state as one small JSON document for a reader on another machine:
                                  what waits on a human, the missions, what is in review and what can start next
+  snapshot --send                send it, in place of printing it, to the receiver that
+                                 ~/.config/atelier/snapshot-receiver.toml names; exit 1 unless the receiver says it took it
 
 Changing (each commits to one branch and pushes nothing):
   plan "<title>"                 a new mission on its own branch, planned by you
@@ -189,6 +192,8 @@ export interface Deps {
   readonly stdin?: () => Promise<string>
   /** How long `card` waits for atelier-server, in milliseconds. */
   readonly cardWait?: number
+  /** How long `snapshot --send` waits for the receiver, in milliseconds. */
+  readonly sendWait?: number
 }
 
 /** A form of the installed Rust tool that this build does not have, refused with what to run instead. */
@@ -263,6 +268,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
             file: { type: "string", short: "f" },
             actor: { type: "string" },
             sources: { type: "string" },
+            send: { type: "boolean", default: false },
           },
         }),
       catch: (e) => new UsageError(`${(e as Error).message}\n\n${HELP}`),
@@ -290,6 +296,7 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       return yield* Effect.promise(() => openProjectLink(args[0]!, values.sources, values.json))
     }
     if (values.sources !== undefined) return yield* Effect.fail(new UsageError("`--sources` applies only to `atelier open`"))
+    if (values.send && command !== "snapshot") return yield* Effect.fail(new UsageError("`--send` applies only to `atelier snapshot`"))
     if (command === "eval") {
       return yield* runEval(args, values, env, print).pipe(
         Effect.mapError((e) => (e instanceof EvalUsageError ? new UsageError(e.message) : e)),
@@ -323,6 +330,12 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
     }
     if (command === "snapshot") {
       yield* usage(0)
+      if (values.send) {
+        // The base alone would replace a fuller snapshot with one that shows no work on a branch.
+        if (values.at !== undefined) return yield* Effect.fail(new UsageError("snapshot --send sends the repository as it is now: drop --at"))
+        const sent = yield* sendSnapshot(values.repo, env, deps.sendWait)
+        return { out: print(sent, () => `Sent the snapshot of ${sent.slug} at ${sent.revision.slice(0, 12)}, and the receiver acknowledged it.`), code: 0 }
+      }
       return { out: JSON.stringify(yield* snapshot(values.repo, { env, ...(values.at !== undefined ? { at: values.at } : {}) }), null, 2), code: 0 }
     }
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {

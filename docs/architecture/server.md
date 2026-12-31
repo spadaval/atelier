@@ -28,6 +28,10 @@ T3 Code frontend on another machine reaches it through T3 Code's own tunnel,
 which signs people in and arrives here from loopback. It changes no record.
 Only the follow-up card routes ask for more, [a token](#the-token-file).
 
+It sends no snapshot off the host itself. With a `[snapshots]` table it starts
+a command that does, when a repository's refs have changed ([Sending
+snapshots](#sending-snapshots)). Without one it starts none.
+
 ## Running it
 
 It takes the configuration file as its argument:
@@ -53,8 +57,8 @@ The file is TOML. An unknown key is refused, so a typo is never ignored. So is
 [a key that was removed](../upgrade.md#what-to-delete-from-the-configuration),
 in a line that names it. A path may start with `~/`, and a relative one is
 read from the configuration file's directory; that holds for `t3.command` too,
-while a `notify.command` program is resolved only when it starts with `~/`. A
-change takes effect at the next restart.
+while a `notify.command` or `snapshots.command` program is resolved only when
+it starts with `~/`. A change takes effect at the next restart.
 
 ```toml
 caller = "ada"
@@ -83,9 +87,51 @@ url = "http://127.0.0.1:3773/mcp"
 | `read_origins` | `[]` | Origins that may read the API from a page ([Cross-origin reads](server-api.md#cross-origin-reads)) |
 | `[t3]` `command`, `url` | none | How to reach T3 Code: the `t3` program that matches the running T3 Code, and its MCP server's address. Without the table every response reports its threads as unavailable |
 | `[notify]` `command` | none | A program and its first arguments, run when a plan is proposed or merges with a title and a line of text added ([Being told](server-api.md#being-told)) |
+| `[snapshots]` `command` | none | A program and its first arguments, run with `--repo <directory>` added when a repository's refs differ from those last sent ([Sending snapshots](#sending-snapshots)). Without the table nothing is sent |
 
 It needs something to serve: at least one of `repos`, `roots` and
 `program_repos`.
+
+## Sending snapshots
+
+A [snapshot](../../ts/README.md#the-snapshot) is one repository's state as a
+small JSON document. The server can have each repository's sent to a receiver
+on another machine whenever it changes:
+
+```toml
+[snapshots]
+command = ["~/.local/bin/atelier", "snapshot", "--send"]
+```
+
+The server makes no request itself and holds no credential. It starts this
+command and reads its exit status. The command reads the receiver's address
+and credential from [a file of its
+own](../../ts/README.md#sending-it), which the server never opens. Give the
+program's path from `~/` or the root, since a systemd user unit's `PATH` may
+not hold `atelier`. The clone must have run `atelier trust`, as for every read.
+
+- **When.** After each fetch, every `fetch_seconds` (300 seconds when that is
+  `0`), and so once at start. The server compares the repository's refs
+  (`HEAD`, every local and remote-tracking branch, and the clone's `atelier.*`
+  settings) with those of the last send that succeeded, and starts the command
+  where they differ. It adds `--repo <directory>`.
+- **What counts as sent.** Exit status 0, and nothing else. The refs are
+  taken before the command starts. So a send that failed is tried again at
+  the next fetch, and a change that came during a send is sent after it.
+- **At a restart** each repository is sent once more, because what was sent
+  is kept in memory alone.
+- **One at a time,** whatever the repository. A sender takes about 140 MB
+  here, and [the unit](#the-unit) gives the server and all it starts 1 GiB;
+  at start every repository is due at once. The others wait their turn, and
+  no fetch or request waits for a sender.
+- **At most two minutes.** Then the server ends the command, with every
+  process it started, and the send has failed. Stopping the server ends it
+  too.
+- **The log** has one line for a failure, with the first 500 characters of
+  what the command printed to standard error. The same reason is not logged
+  again until a send succeeds, which logs how many tries failed. After ten
+  different reasons no more are logged. A send with no failure before it logs
+  nothing.
 
 ## Data
 
@@ -466,8 +512,8 @@ $ journalctl --user -u atelier-server
   (`loginctl enable-linger`), and restarts five seconds after a crash or a
   SIGKILL, with no limit on how often. `systemctl --user stop` is a clean
   exit, so it stays stopped.
-- `MemoryMax=1G`, `CPUQuota=100%` and `Nice=10` keep it from starving the
-  host's other services.
+- `MemoryMax=1G`, `CPUQuota=100%` and `Nice=10` keep it, and the commands it
+  starts, from starving the host's other services.
 - `UMask=0077` makes every file the server creates readable by its owner
   only.
 - `Conflicts=atelier-desk.service` stops the old unit when this one starts,

@@ -134,6 +134,11 @@ hosts = ["localhost", "127.0.0.1"]
 # [notify]
 # command = ["~/.local/share/atelier-server/notify-mail", "personal"]
 
+# Send a repository's snapshot off this host when its refs change. Off until
+# ~/.config/atelier/snapshot-receiver.toml names the receiver.
+# [snapshots]
+# command = ["~/.local/bin/atelier", "snapshot", "--send"]
+
 [t3]
 # The wrapper runs the t3 of the T3 Code version that is running.
 command = "~/.local/share/atelier-server/t3"

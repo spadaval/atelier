@@ -78,6 +78,14 @@ person, where each mission stands and what is next. It holds no record text
 but titles, and paths on a host, tailnet names and thread addresses are taken
 out of those. [ts/README.md](ts/README.md#the-snapshot) has the schema.
 
+**`atelier snapshot --send` sends that document to a receiver of yours, and
+`atelier-server` can run it whenever a repository changes** (atelier-u50w).
+Nothing is sent until a host names the receiver in
+`~/.config/atelier/snapshot-receiver.toml` ([its
+format](ts/README.md#sending-it)) and the server's configuration has a
+`[snapshots]` table with the `command` to run ([when it
+runs](docs/architecture/server.md#sending-snapshots)).
+
 **The server no longer changes a record or starts a T3 Code thread**
 (atelier-ey7h). `POST /api/action` and `POST /api/sessions`, which only the
 web app sent, are gone: to stop a mission or
