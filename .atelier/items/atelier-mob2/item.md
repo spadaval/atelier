@@ -5,7 +5,8 @@ id: atelier-mob2
 title: Move every tracked repository on the first host to atelier.ts in one pass, and delete the TOML files
 status: open
 mission: atelier-a7yt
-labels: []
+labels:
+- needs-human
 priority: medium
 blocked_by:
 - atelier-sff0
@@ -40,6 +41,13 @@ This item's own merge is this repository's conversion, so its Report is
 written before the cutover happens. What can only be seen afterwards, the
 **host** criterion, is the lead's to check and write in the mission's
 Result.
+
+Set aside by the programme's lead on 31 December 2026, so it carries
+`needs-human`: it waits for two answers from the owner, whether the tool may
+run a branch's own `atelier.ts` (`decisions.md`, 2) and whether his work
+host's older binary reads any repository this converts (`decisions.md`,
+10). The three items before it are merged. Take the label off when both are
+answered.
 
 ## Ready for review
 
