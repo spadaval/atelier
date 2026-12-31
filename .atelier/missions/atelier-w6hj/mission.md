@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-w6hj
 title: Delete the Desk web app and the routes only it used, and bind atelier-server to loopback alone
-status: open
+status: done
 labels: []
 lead: thread:delegated-task:command%3Amcp%3Ab83e0089-3df2-414c-821f-5b60cac7e5f9%3Adelegate-task%3Ab0303d0e-d405-4f46-a141-b5f6f397a3cd
 planners:
