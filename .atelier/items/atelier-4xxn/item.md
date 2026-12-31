@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-4xxn
 title: Hold a repository to the documents its components declare, in atelier check
-status: open
+status: building
 mission: atelier-a7yt
 labels: []
 priority: medium
 blocked_by:
 - atelier-lskr
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Aa101bc86-29ad-4516-94db-a33164aa5b53%3Adelegate-task%3A07bdcc40-54a2-4553-a5b1-8131c3d310f4
 ready: null
 trivial: null
 caused_by: null
