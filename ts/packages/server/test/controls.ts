@@ -37,6 +37,7 @@ const DESK = "test/desk.test.ts"
 const FAILURES = "test/failures.test.ts"
 const NEWS = "test/news.test.ts"
 const RESTORE = "test/restore.test.ts"
+const SENDERS = "test/senders.test.ts"
 const STORE = "test/store.test.ts"
 const T3 = "test/t3.test.ts"
 
@@ -71,6 +72,14 @@ const guards: readonly (readonly [name: string, file: string, guarded: string, r
   ["a first look tells nothing", "src/news.ts", "const events = was ? this.compare(repo, was, missions) : []", "const events = this.compare(repo, was ?? { proposed: [], agreed: [] }, missions)", [NEWS]],
   ["news kept across a restart", "src/news.ts", "this.state = loaded(path)", "this.state = loaded(null)", [NEWS]],
   ["no news from a repository with an unread record", "src/server.ts", "const seen = await this.whole(name)\n        .then(() => this.read(", "const seen = await Promise.resolve()\n        .then(() => this.read(", [NEWS]],
+  ["a sender only for refs that differ from the last sent", "src/senders.ts", "if (this.sent.get(name) === refs) this.waiting.delete(name)", "if (false) this.waiting.delete(name)", [SENDERS]],
+  ["a failed send not recorded as sent", "src/senders.ts", "if (reason !== null) this.failed(name, reason)\n      else {", "if (reason !== null) this.failed(name, reason)\n      {", [SENDERS]],
+  ["a change during a send left for the next fetch", "src/senders.ts", "this.stopped || this.running?.name === name) return", "this.stopped) return", [SENDERS]],
+  ["one sender at a time", "src/senders.ts", "if (this.running || !first) return", "if (!first) return", [SENDERS]],
+  ["a sender ended at its limit", "src/senders.ts", "        over = true\n        end()\n", "        over = true\n", [SENDERS]],
+  ["a sender ended with the processes it started", "src/senders.ts", "process.kill(-child.pid,", "process.kill(child.pid,", [SENDERS]],
+  ["a repeated failure logged once", "src/senders.ts", "if (f.logged.has(why) || f.logged.size >= REASONS) return", "", [SENDERS]],
+  ["an unknown key of a command's table", "src/config.ts", "  unknownKeys(table, COMMAND_KEYS, `[${name}]`, file)\n", "", [CONFIG]],
   ["data outside the cache directory", "src/config.ts", "if (`${real(path)}${sep}`.startsWith(`${real(cache)}${sep}`))", "if (false)", [CONFIG]],
   ["data that a link takes into the cache directory", "src/config.ts", "if (`${real(path)}${sep}`.startsWith(`${real(cache)}${sep}`))", "if (`${path}${sep}`.startsWith(`${cache}${sep}`))", [CONFIG]],
   ["a data directory only its owner reads", "src/store.ts", "      chmodSync(dir, 0o700)\n", "", [STORE]],

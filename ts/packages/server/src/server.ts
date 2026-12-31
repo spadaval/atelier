@@ -17,6 +17,7 @@ import { readHistory, secondsSince, within } from "./history.ts"
 import { News } from "./news.ts"
 import { programs } from "./programs.ts"
 import * as read from "./read.ts"
+import { Senders } from "./senders.ts"
 import { Threads } from "./threads.ts"
 
 const CHECKS_KEPT = 60_000
@@ -118,6 +119,8 @@ export class Desk {
   readonly threads: Threads
   /** Plans proposed and merged, as the Desk saw them. */
   readonly news: News
+  /** Starts the command that sends a repository's snapshot. */
+  readonly senders: Senders
   /** What the follow-up card routes need, set once the server has opened it. */
   cards: CardsAccess = { store: null, token: null }
   /** How many responses were built rather than taken from the cache. */
@@ -136,6 +139,7 @@ export class Desk {
     this.fetches = new Fetches(config.fetchSeconds, options.forge)
     this.threads = new Threads(config.t3)
     this.news = new News(join(config.state, "news.json"), config.notify?.command ?? null)
+    this.senders = new Senders(config.snapshots?.command ?? null)
   }
 
   answersTo(name: string): boolean {
@@ -243,13 +247,18 @@ export class Desk {
     read.settleState(row, this.fetches.prState(name, branch, tip))
   }
 
-  /** Fetches every repository served once, then looks for news. */
+  /** Fetches every repository served once, then starts the sender of what changed and looks for news. It waits for no sender. */
   async fetchAll() {
     for (const { name, dir, error } of await repositories(this.config)) {
       if (error) continue
       await this.read(name, dir, "remote", async () => null).catch(() => null)
       const { remote, github } = this.remote(name)
       if (this.config.fetchSeconds > 0) await this.fetches.fetch(name, dir, remote, github)
+      if (this.config.snapshots)
+        await this.commits(dir).then(
+          (refs) => this.senders.look(name, dir, refs),
+          (e: Error) => this.senders.failed(name, e.message),
+        )
       // A repository with a record that does not read is not looked at: a mission missing from one look would be news when it reads again.
       const seen = await this.whole(name)
         .then(() => this.read(name, dir, "plans", async (r) => read.plans(r)))
@@ -344,8 +353,9 @@ export class Desk {
     }
   }
 
-  /** Revokes T3 Code's read token, the one thing the server holds elsewhere. */
+  /** Ends the sender that runs, and revokes T3 Code's read token, the one thing the server holds elsewhere. */
   async close(): Promise<void> {
+    this.senders.stop()
     await this.threads.close()
   }
 

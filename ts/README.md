@@ -50,7 +50,8 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
 - `packages/cli` (`@atelier/cli`): `atelier`, which words what the core
   decided (`src/render.ts`) and provides the opt-in `atelier eval` command
   and trusted accepted-base project loader (`src/eval.ts`,
-  `src/eval-loader.ts`, `src/eval-js.ts`; atelier-8kyf). See
+  `src/eval-loader.ts`, `src/eval-js.ts`; atelier-8kyf). `src/send.ts` is the
+  one place that sends a snapshot off the host. See
   [Project workflows and `atelier eval`](#project-workflows-and-atelier-eval).
 - `packages/server` (`@atelier/server`): `atelier-server`, the HTTP
   service that reads records for T3 Code's Atelier frontend (atelier-9gat).
@@ -284,7 +285,8 @@ presents what another command already says is dropped, with the reason.
 
 Reading, which writes nothing: `atelier status | show <id> | list [--done]
 | check [--staged] | gate <item>|<branch> | log [<id>] |
-patterns | affected [<base> [<head>]]`. Each takes `--json`, `--repo DIR`
+patterns | affected [<base> [<head>]] | snapshot [--send]`, of which only
+[`snapshot --send`](#sending-it) reaches the network. Each takes `--json`, `--repo DIR`
 and `--thread ID` (otherwise the identity comes from `T3CODE_THREAD_ID` and the
 harness variables, as the Rust CLI reads it); the first four also take `--at
 REV` (one revision, as the base, without branches).
@@ -1806,6 +1808,60 @@ does not catch:
 
 A private repository's titles are in its snapshot, so its snapshot is as
 private as its titles.
+
+### Sending it
+
+`atelier snapshot --send` sends the snapshot to one receiver in place of
+printing it (atelier-u50w). `atelier-server` can [run it when a repository
+changes](../docs/architecture/server.md#sending-snapshots). It takes no
+`--at`, because the base alone would replace a fuller snapshot with one that
+shows no work on a branch.
+
+The receiver is named by a file on the host,
+`~/.config/atelier/snapshot-receiver.toml`, or the one that
+`ATELIER_SNAPSHOT_RECEIVER_FILE` names. A test must set that variable, or it
+sends to the host's own receiver. With made-up values:
+
+```toml
+url = "https://receiver.example/snapshots"
+
+[headers]
+X-Client-Id = "made-up-id"
+X-Client-Secret = "made-up-secret"
+```
+
+- `url` is the address the slug is added to: this one gives
+  `https://receiver.example/snapshots/atelier`. It may have a port and a path,
+  and one slash at its end counts for nothing. It is `https`; plain `http` is
+  taken only for `127.0.0.0/8` and `[::1]`, written as addresses, since a name
+  such as `localhost` is whatever the host's resolver says. A user, a query, a
+  fragment, an empty path segment, and any spelling that a URL parser would
+  rewrite (`..`, a default port, a capital in the host) are refused.
+- `[headers]` holds any number of headers, or none. Each value is plain ASCII
+  with no space at its ends. A header the request sets itself, such as `Host`
+  or `Content-Type`, is refused.
+- The file is refused when others can read or write it, when it is inside a
+  Git repository, and when it holds any other key.
+
+The contract with the receiver:
+
+| | |
+| --- | --- |
+| Request | One `PUT <url>/<slug>` with the snapshot as `application/json`, at most 64 KiB, the file's headers, and only `Host`, `Content-Type`, `Content-Length` and `Connection` beside them |
+| Accepted | Status 200 and a JSON object of at most 64 KiB whose `slug` and `revision` are those sent, and whose `received_at` is a string |
+| Failed | Any other status, any redirect, any other body, or no whole answer within 30 seconds |
+
+It follows no redirect, uses no proxy that the environment names, and checks
+the receiver's certificate whatever `NODE_TLS_REJECT_UNAUTHORIZED` says, so
+the credential and the body reach that address alone. The authorities it
+trusts to sign that certificate include any that `NODE_EXTRA_CA_CERTS` or
+`SSL_CERT_FILE` names in its environment. A snapshot over 64 KiB, or one whose
+slug the scrub or the length cap changed, is refused before any request.
+
+It exits 0 once the receiver acknowledged the snapshot, 1 with a message on
+standard error when it was not delivered, and 2 when the command does not
+read. The message about a receiver gives its file and an error code or status,
+and never the address, a header or anything the receiver answered.
 
 ## The server
 

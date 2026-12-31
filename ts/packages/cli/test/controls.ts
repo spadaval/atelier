@@ -2,7 +2,8 @@
 // hook's rule for a base with no forge, and where `card` sends the cards
 // token, whom it names as a card's writer and what it takes for an export, and
 // where `guide` answers without a project, what its role may say and what a
-// project may put in a bundled guide's place, and what `snapshot` lets out:
+// project may put in a bundled guide's place, and what `snapshot` lets out and
+// where `snapshot --send` sends it:
 // removes each guard in turn, runs only the test files that cover it, and puts the guard
 // back. Every guard must make a named test fail when removed; the run exits
 // non-zero naming any that does not. ../../delivery/test/run-controls.ts
@@ -19,6 +20,7 @@ const CARD = "test/card.test.ts"
 const GUIDE = "test/guide.test.ts"
 const PROJECT = "test/project.test.ts"
 const SNAPSHOT = "test/snapshot.test.ts"
+const SEND = "test/send.test.ts"
 const WORKFLOW = "../workflow/test/workflow.test.ts"
 
 const guards: readonly Guard[] = [
@@ -72,6 +74,20 @@ const guards: readonly Guard[] = [
   { name: "a snapshot fetches no record", file: "../core/src/snapshot.ts", guarded: "offline: true, ", removed: "", tests: [SNAPSHOT], filter: "fetches nothing" },
   { name: "a snapshot fetches no history", file: "../core/src/snapshot.ts", guarded: "new Git(view.root, OFFLINE)", removed: "new Git(view.root)", tests: [SNAPSHOT], filter: "fetches nothing" },
   { name: "a snapshot says when a record is missing from it", file: "../core/src/snapshot.ts", guarded: "incomplete: work.problems.length > 0", removed: "incomplete: false", tests: [SNAPSHOT], filter: "incomplete says" },
+  ...(["a redirect is not followed", "a proxy named"] as const).map((filter) => ({
+    name: `snapshot --send: ${filter}`, file: "src/send.ts", guarded: "  return new Promise((done, failed) => {",
+    removed: "  return fetch(url, { method: \"PUT\", headers: { ...headers, \"content-type\": \"application/json\" }, body: new Uint8Array(body) }).then(async (r) => ({ status: r.status, text: await r.text() }))\n  return new Promise((done, failed) => {", tests: [SEND], filter,
+  })),
+  { name: "snapshot --send checks a certificate whatever the environment says", file: "src/send.ts", guarded: "      rejectUnauthorized: true,\n", removed: "", tests: [SEND], filter: "a certificate nobody" },
+  { name: "snapshot --send reads a bounded answer", file: "src/send.ts", guarded: "if (size <= SEND_MAX) return parts.push(part)", removed: "return parts.push(part)", tests: [SEND], filter: "only an acknowledgement" },
+  { name: "snapshot --send takes only status 200", file: "src/send.ts", guarded: "if (status !== 200) throw", removed: "if (false) throw", tests: [SEND], filter: "only an acknowledgement" },
+  { name: "snapshot --send takes no acknowledgement of something else", file: "src/send.ts", guarded: "if (said.slug !== s.slug || said.revision !== s.revision) throw", removed: "if (false) throw", tests: [SEND], filter: "only an acknowledgement" },
+  { name: "snapshot --send refuses plain http off this host", file: "src/send.ts", guarded: "if (url.protocol === \"http:\" && ", removed: "if (false && ", tests: [SEND], filter: "plain http off" },
+  { name: "snapshot --send refuses an address that reads as another", file: "src/send.ts", guarded: " || (given !== url.href && `${given}/` !== url.href))", removed: ")", tests: [SEND], filter: "plain http off" },
+  { name: "snapshot --send refuses a receiver file others can read", file: "src/send.ts", guarded: "if (found.mode & 0o066) throw", removed: "if (false) throw", tests: [SEND], filter: "the host's file" },
+  { name: "snapshot --send refuses a receiver file in a repository", file: "src/send.ts", guarded: "if (existsSync(join(at, \".git\"))) throw", removed: "if (false) throw", tests: [SEND], filter: "the host's file" },
+  { name: "snapshot --send sends under no slug that was changed", file: "src/send.ts", guarded: "if (!SLUG.test(s.slug)) throw", removed: "if (false) throw", tests: [SEND], filter: "a slug the length cap" },
+  { name: "snapshot --send refuses a body over the contract's size", file: "src/send.ts", guarded: "if (body.length > SEND_MAX) throw", removed: "if (false) throw", tests: [SEND], filter: "a slug the length cap" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)

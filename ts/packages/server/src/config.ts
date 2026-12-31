@@ -46,13 +46,15 @@ export interface Config {
   readonly t3: T3Config | null
   /** How the human is told of news; without it the inbox lists the news and nothing is sent. */
   readonly notify: { readonly command: readonly string[] } | null
+  /** What sends a repository's snapshot off this host (senders.ts); without it nothing is sent. */
+  readonly snapshots: { readonly command: readonly string[] } | null
 }
 
 export class ConfigProblem extends Error {}
 
-const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "gh", "listen", "hosts", "read_origins", "t3", "notify"])
+const TOP = new Set(["caller", "repos", "roots", "program_repos", "fetch_seconds", "state", "data", "cards_token_file", "gh", "listen", "hosts", "read_origins", "t3", "notify", "snapshots"])
 const T3_KEYS = new Set(["command", "url"])
-const NOTIFY_KEYS = new Set(["command"])
+const COMMAND_KEYS = new Set(["command"])
 /** The keys earlier builds read, by table, each with what was removed. A file that still holds one is refused in words of its own, so its owner learns that the key does nothing now. */
 const REMOVED: Record<string, Record<string, string>> = {
   "the configuration": {
@@ -170,6 +172,18 @@ function exactOrigins(value: unknown, key: string, file: string): string[] {
   return origins
 }
 
+/** The table `[name]`, whose one key is the `command` to run; null without the table. */
+function commandTable(value: unknown, name: string, here: string, file: string): { readonly command: readonly string[] } | null {
+  if (value === undefined) return null
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ConfigProblem(`${file}: [${name}] is not a table`)
+  const table = value as Record<string, unknown>
+  unknownKeys(table, COMMAND_KEYS, `[${name}]`, file)
+  const command = strings(table.command ?? [], `${name}.command`, file)
+  if (!command.length) throw new ConfigProblem(`${file}: [${name}] command names no program`)
+  if (command[0]!.startsWith("~/")) command[0] = resolve(here, command[0]!)
+  return { command }
+}
+
 /** Reads the configuration at `file`. */
 export function loadConfig(file: string): Config {
   let source: string
@@ -210,15 +224,6 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
       url: text(table.url, "t3.url", file),
     }
   }
-  let notify: Config["notify"] = null
-  if (raw.notify !== undefined) {
-    const table = raw.notify as Record<string, unknown>
-    unknownKeys(table, NOTIFY_KEYS, "[notify]", file)
-    const command = strings(table.command ?? [], "notify.command", file)
-    if (!command.length) throw new ConfigProblem(`${file}: [notify] command names no program`)
-    if (command[0]!.startsWith("~/")) command[0] = resolve(here, command[0]!)
-    notify = { command }
-  }
   return {
     caller,
     repos,
@@ -233,7 +238,8 @@ export function parseConfig(raw: Record<string, unknown>, file: string): Config 
     hosts: raw.hosts === undefined ? ["localhost", "127.0.0.1", "[::1]"] : strings(raw.hosts, "hosts", file),
     readOrigins,
     t3,
-    notify,
+    notify: commandTable(raw.notify, "notify", here, file),
+    snapshots: commandTable(raw.snapshots, "snapshots", here, file),
   }
 }
 
