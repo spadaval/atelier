@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-sff0
 title: Declare components in atelier.ts, and delete the descriptor files and their scan
-status: open
+status: building
 mission: atelier-a7yt
 labels: []
 priority: medium
 blocked_by:
 - atelier-uckh
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Ad3fc0225-a998-43e0-b099-19ef6c3479da%3Adelegate-task%3A196a7ce2-2a47-4b07-8fac-2f2877a7f161
 ready: null
 trivial: null
 caused_by: null
