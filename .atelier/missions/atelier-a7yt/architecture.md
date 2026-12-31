@@ -278,6 +278,56 @@ test in `cli/test/dogfood.test.ts`, the two descriptor files, and
 `**/atelier-component.toml` and `.atelier/config.toml` in this repository's
 `watch` go then.
 
+## What atelier-sabl built
+
+Merged at `0d839dc10`. The guidance settings (`guidance: { workflow,
+replace }`) and the `review`, `plan` and `validate` handlers are fields of
+`atelier.ts`. `.atelier/workflow.toml`, the one-module extension loader and
+`@atelier/workflow/api` are gone, and `atelier eval` reads a repository's
+record kinds from the same default export. With this, `atelier.ts` holds
+all of a repository's policy and no source reads a TOML policy file.
+
+- **Where a handler runs:** `runHandler` in `ts/packages/core/src/project.ts`
+  runs one handler in a child process, the evaluator that loads the project.
+  `mayRunHandlers` in `core/src/trust.ts` first refuses any commit that is
+  not the base's tip. Its two callers are `brief` and `validate` in
+  `ts/packages/workflow/src/engine.ts`; `merge` validates with the project
+  it read after it fetched, under its lock. `atelier-server` calls no
+  handler. `eval` alone imports the base's file into its own process.
+- **This corrects Contracts, "One function gives the project at a commit":**
+  functions cannot leave the child process, so the loader gives callers data
+  and the handlers' names, and the child calls the handler. A task goes in
+  as JSON and the answer comes back as JSON.
+- **Nothing of a branch's handlers or guidance settings applies to it.**
+  `catalogIn` drops them from what `declaredIn` returns, and `guide`,
+  `brief`, `review`, `validate` and `merge` ignore `--at`. Two reviewers
+  tried each route.
+- **An answer counts only from a process that exited cleanly, in the shape
+  asked for,** for a project load and for a handler alike. Before the fix a
+  validator that returned and then crashed, or was killed after writing its
+  answer, passed validation and an item merged; a second reader found it
+  after the recorded review had approved. A handler the project declares
+  that gives no result is a failure, never "no validator".
+- **One wrong shape stops every command.** An unknown workflow name or a
+  handler that is not a function makes `atelier.ts` refuse to load, where
+  only the guidance commands refused before. The hook and `merge` refuse a
+  branch that brings one. A wrong address in `guidance.replace` still stops
+  only the guides, so its fix can merge.
+- **`merge` past a missing review** is refused only where the base names a
+  `validate` handler. Before, any extension refused it.
+
+Measured as before: `atelier status` 1,210 ms on the base's build and 1,215
+ms on this one, the hook 466 ms and 469 ms. A brief with a `review` handler
+takes about 90 ms more. Against the installed release 0.13.0, the build of
+`0d839dc10` adds about 70 ms to `status` and 75 ms to the hook in a clone of
+this repository, five alternating runs each.
+
+What it leaves for atelier-mob2: a repository whose `atelier.ts` has only
+`export const workflows` changes to `export default defineProject({ slug,
+base, workflows })` in its conversion commit, or `eval` refuses it; one
+tracked repository has that. The bundled `procedure/implementation` still
+names `atelier-component.toml`.
+
 ## Hotspots
 
 - `ts/packages/delivery/src/components.ts` (595 lines): atelier-sff0
