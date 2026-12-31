@@ -29,6 +29,7 @@ Not checked: `bun run build` and the compiled executable, the full `bun test` su
 ## Finding 1: Useful: Scrub username before bracketed IPv6 tailnet addresses
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A64af0de9-e701-4217-95e6-a0a585d1b260%3Adelegate-task%3A2387a9ac-a2ca-4596-8a06-55e9db3e7166: Fixed before the merge, in f98f5f8e2: the user in front of a bracketed tailnet IPv6 address is removed, and a test covers it.
 
 In `ts/packages/core/src/scrub.ts`, `USER_AT` matches `(?=\[(?:host|address)\])`, which strips `user@` before a tailnet DNS name or IPv4 address. When `TAILNET_V6` replaces a bracketed IPv6 address in a URL (`ssh://user@[<tailnet-ipv6>]:22/repo`), the result is `ssh://user@[[address]]:22/repo`, so the leading `[` keeps `USER_AT` from stripping `user@`. Allowing an optional `[` in the lookahead fixes bracketed IPv6 URLs without changing other cases.
 
