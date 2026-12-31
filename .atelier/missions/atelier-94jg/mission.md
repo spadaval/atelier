@@ -5,7 +5,7 @@ id: atelier-94jg
 title: Publish each repository's state as a snapshot that a reader on another machine can show
 status: open
 labels: []
-lead: null
+lead: thread:delegated-task:command%3Amcp%3A64af0de9-e701-4217-95e6-a0a585d1b260%3Adelegate-task%3A2387a9ac-a2ca-4596-8a06-55e9db3e7166
 planners:
 - thread:delegated-task:command%3Amcp%3Ab355c215-d54a-4924-9812-7b87e86f30fc%3Adelegate-task%3A04274017-b350-4d78-b36d-da2f716da6c0
 ready: null
