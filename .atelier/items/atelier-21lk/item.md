@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-21lk
 title: Give this repository's components and one application repository's their design and threat-model contracts
-status: in_review
+status: approved
 mission: atelier-a7yt
 labels: []
 priority: medium
