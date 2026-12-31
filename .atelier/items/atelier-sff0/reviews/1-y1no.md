@@ -33,17 +33,20 @@ Earlier in the same file, "an untrusted clone is refused..." (line 80) evaluates
 ## Finding 2: Useful: `reviewStandards` silently drops base invalidity when root checks fail validation
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c: Fixed before the merge, in 27a84bca8, as the item's Report says under After review round 1.
 
 `ts/packages/cli/src/components.ts:224` still returns `""` early on `if ("unreadable" in readablePolicy(project)) return ""`, left over from before `components = true` was removed. Because `catalogOf` now validates root checks as well as components, a base `atelier.ts` with an invalid root check (such as an empty `run`) causes `atelier review` and `atelier brief` to omit both component standards and the invalid-project notice that line 264 is meant to print. Reproduced with a fixture having `checks: [{ run: "" }]` and a valid `api` component: the brief contained neither `Component standards` nor `not valid`. Deleting line 224 lets `catalogOf` report base invalidity in one place.
 
 ## Finding 3: Useful: `check` and `check --staged` report a missing `atelier.ts` as valid when `HEAD` also lacks it
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c: Fixed before the merge, in 27a84bca8, as the item's Report says under After review round 1.
 
 `ts/packages/cli/src/components.ts:41` treats an absent `atelier.ts` as `NO_PROJECT` only when `HEAD` holds `atelier.ts`. If a branch deleted `atelier.ts` in an earlier commit (for example via `--no-verify`), `atelier check` prints `The atelier.ts of the checkout is valid (0 components).` with exit 0, `atelier check --staged` prints `The atelier.ts of the index is valid (0 components).` with exit 0, and `pre-commit` passes later commits. Even on a branch genuinely forked before `atelier.ts` existed, printing that the checkout's `atelier.ts` is valid when no file exists is misleading. Comparing against the fork point (or reporting "has no `atelier.ts`" when absent on an older branch) would make `check` accurate while keeping pre-`atelier.ts` branches passing.
 
 ## Finding 4: Useful: `merging` keeps an unreachable duplicate-name check
 
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A9a608d33-fc40-494b-a503-a32a4760df64%3Adelegate-task%3A0fd8e73f-fb15-4012-bfc6-f6a5cb6e7a5c: Fixed before the merge, in 27a84bca8, as the item's Report says under After review round 1.
 
 `ts/packages/delivery/src/components.ts:245-256` runs `sharedNames(kept)` and returns `Catalog | readonly Problem[]`. Because both `base` and `merged` are already validated `Catalog` instances with unique component names, every `(name, dir)` kept from `base` also exists in `merged`, so `merged` cannot supply a second entry with the same `name` at another `dir`. `merging` can return `{ catalog: Catalog; gone: Component[] }` directly and drop the dead error branch in `select`.

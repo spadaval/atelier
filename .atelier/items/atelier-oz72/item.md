@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-oz72
 title: Enable components = true in atelier/.atelier/config.toml after host and CI binary rollout
-status: open
+status: dropped
 mission: null
 labels: []
 priority: medium
@@ -45,3 +45,7 @@ Facts for whoever decides this; nothing here is decided. The Rust crates and the
 ## No longer waits on a person (2026-12-24, atelier-6bt0)
 
 Setting `components = true` is one line that a revert undoes. Whoever takes this keeps both root checks, as the section above explains, and turns it on once the Rust binary on the work host no longer reads this repository, or finds that it reads the key.
+
+## Report
+
+Dropped: Declaring a component in atelier.ts is what turns components on since atelier-sff0, so there is no components key to enable (decisions.md of atelier-a7yt, 3).
