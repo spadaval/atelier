@@ -262,10 +262,11 @@ test("it changes nothing in the repository, and takes no argument", async () => 
   expect(r._tag === "Failure" && r.failure instanceof UsageError).toBe(true)
 })
 
-test("it fetches nothing: a partial clone that lacks the records fails, and one that lacks only older texts is read", async () => {
+test("it fetches nothing: a partial clone that lacks the records fails, and one that lacks only older texts is read, those of an open mission without effect", async () => {
   const f = fixture()
-  on(f, 1, (x) => x.mission("t-m", { status: "done" }))
-  on(f, 2, (x) => x.mission("t-m", { status: "done", body: "## Why\n\nCorrected.\n" }))
+  on(f, 1, (x) => x.mission("t-m", { status: "done" }).mission("t-open"))
+  const older = f.git("rev-parse", "HEAD:.atelier/missions/t-m/mission.md")
+  on(f, 2, (x) => x.mission("t-m", { status: "done", body: "## Why\n\nCorrected.\n" }).mission("t-open", { body: "## Why\n\nCorrected.\n" }))
   f.git("config", "uploadpack.allowFilter", "true")
   const clone = f.dir + "-wt-partial"
   expect(Bun.spawnSync(["git", "clone", "-q", "--no-checkout", "--filter=blob:none", `file://${f.dir}`, clone]).exitCode).toBe(0)
@@ -274,7 +275,12 @@ test("it fetches nothing: a partial clone that lacks the records fails, and one 
   const all = lacking()
   expect([await ask("snapshot"), lacking()]).toEqual(["Failure", all])
   // `status` fetches what it reads: the records as they stand.
-  expect([await ask("status"), lacking()]).toEqual(["Success", 1])
+  expect([await ask("status"), lacking()]).toEqual(["Success", 2])
   expect((await read(clone)).finished_missions.first.map((m) => m.finished_at)).toEqual([day(2)])
+  expect(lacking()).toBe(2)
+  // With the finished mission's older text here, the open one's is not missed.
+  expect(Bun.spawnSync(["git", "-C", clone, "cat-file", "-e", older]).exitCode).toBe(0)
+  expect(lacking()).toBe(1)
+  expect((await read(clone)).finished_missions.first.map((m) => m.finished_at)).toEqual([day(1)])
   expect(lacking()).toBe(1)
 })

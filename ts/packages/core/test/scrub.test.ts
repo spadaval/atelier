@@ -21,14 +21,18 @@ const REMOVED: readonly (readonly [string, string])[] = [
   [`"first\\n${HOME}"`, `"first\\n[path]"`],
   [`PATH=${HOME}:${HOME}`, "PATH=[path]"],
   [`Read "${path("home", "carol", "My Notes", "a b.md")}" again`, `Read "[path]" again`],
+  // A directory's name may start with any character.
+  ...["élan", "-carol", "\u{1f600}", "(carol)", "/carol"].map((name) => [`Read ${path("home", name, "private.md")} now`, "Read [path] now"] as const),
+  // Typographic quotes are quotes.
+  ...["“”", "‘’", "„“", "«»"].map(([open, close]) => [`Read ${open}${path("home", "carol", "My Old Notes", "a b.md")}${close} again`, `Read ${open}[path]${close} again`] as const),
   // Other paths on a host.
   ["Clean ~/projects/x up", "Clean [path] up"],
   ["Clean ~carol/x and $HOME/y up", "Clean [path] and [path] up"],
-  ["Open ~/My Documents/tax.pdf now", "Open [path] now"],
+  ["Clean ~élan/x, ~-carol/x and ~9carol/x up", "Clean [path], [path] and [path] up"],
   [`Open file://${HOME} now`, "Open [path] now"],
   ["Stop writing /tmp/carol/x, /var/home/carol and /mnt/c/Users/carol", "Stop writing [path], [path] and [path]"],
   [`Read ${windows("Users", "carol", "x")} once`, "Read [path] once"],
-  [`Read ${windows("Users", "Carol Smith", "x")} once`, "Read [path] once"],
+  [`Read "${windows("Users", "Carol Smith", "x")}" once`, `Read "[path]" once`],
   ["Read d:/work/x once", "Read [path] once"],
   ["Mount \\\\nas\\share\\x here", "Mount [path] here"],
   ["Mount //nas/share here", "Mount [path] here"],
@@ -37,6 +41,11 @@ const REMOVED: readonly (readonly [string, string])[] = [
   [`Ask carol@${HOST} or ${HOST.toUpperCase()}`, "Ask [host] or [host]"],
   [`http://${HOST}${HOME}`, "http://[host][path]"],
   [`Bind ${V4}:3780 and [${V6}]:3780`, "Bind [address]:3780 and [[address]]:3780"],
+  [`Try a.${V4} and ${V4}${V4}`, "Try a.[address] and [address]"],
+  // The zone of an address, whole, and the user in front of one in brackets.
+  [`Bind [${V6}%carol-private]:22 or ${V6}%25carol.private, then`, "Bind [[address]]:22 or [address], then"],
+  [`Clone ssh://carol@[${V6}]:22/repo or ssh://carol@[${V6}%eth0]/repo`, "Clone ssh://[[address]]:22/repo or ssh://[[address]]/repo"],
+  [`Clone ssh://carol@${V4}/repo or carol@example.com@${HOST}:repo`, "Clone ssh://[address]/repo or [host]:repo"],
   // Threads.
   [`Tell thread:delegated-task:command%3Amcp%3A${UUID}%3Adelegate-task%3A${UUID}, please`, "Tell [thread], please"],
   [`Tell mcp:launch:0123456789abcdef, mcp:${UUID} or ${UUID}/${UUID}`, "Tell [thread], [thread] or [thread]"],
@@ -56,11 +65,33 @@ test("what it leaves passes the check on tracked files, and a second scrub finds
   expect(wrong).toEqual([])
 })
 
+test("a form written straight after another is replaced too, and a second scrub finds nothing", () => {
+  const forms = [
+    HOST, V4, V6, `${V6}%carol-private`, UUID, `thread:carol`, `delegated-task:carol`, `mcp:launch:carol`, `mcp:${UUID}`,
+    `${HOME}/a.md`, path("tmp", "carol"), "~/carol", "~carol/x", "$HOME/carol", "file:///carol", windows("carol", "x"), "\\\\nas\\carol", "//nas/carol",
+  ]
+  const left = /carol|private|tail0|0a1b2c3d|a1e0|100\.64|nas/i
+  const wrong: [string, string][] = []
+  for (const a of forms)
+    for (const b of forms)
+      for (const c of ["", ...forms]) {
+        const out = scrub(a + b + c)
+        if (left.test(out) || scrub(out) !== out) wrong.push([a + b + c, out])
+      }
+  expect(wrong.slice(0, 10)).toEqual([])
+})
+
+test("an unquoted path ends at the first space, and what follows is kept", () => {
+  for (const rest of ["docs/design.md", "and/or docs/design.md", "Old Notes/x.md now"]) expect(scrub(`Read ${HOME} ${rest}`)).toBe(`Read [path] ${rest}`)
+})
+
 test("ordinary text is left whole", () => {
   for (const text of [
     "Serve /api/history and /api/repos/<slug>/items from one read",
     "Show the mission in the thread: a one-file page",
     "Leave nothing behind in /tmp",
+    `Say "/home/", (/tmp/), “/home/” and /home/…`,
+    "Take ~3/4 of the time, or ~0.5/1",
     "Read ts/packages/core/src/x.ts:12 and/or docs/design.md",
     "Refuse https://example.com/home and http://127.0.0.1:3780/",
     `Skip ${[100, 63, 0, 1].join(".")}, version 1.100.64.0.1 and a.ts.network`,
@@ -82,8 +113,8 @@ test("a text leaves on one line, well formed and with a bound on its length, and
 
 test("a long text takes no more than a moment", () => {
   const started = performance.now()
-  for (const piece of ["a.", "/", "\\", "~/", "'~/", "a@", "a:/ ", "thread", "100.", "file:/", "-"]) scrub(piece.repeat(100_000))
-  expect(performance.now() - started).toBeLessThan(5_000)
+  for (const piece of ["a.", "/", "\\", "~/", "'~/", "a@", "a:/ ", "thread", "100.", "file:/", "-", "-~", "“~/", "«~/", "~/.", `${V6}%`, `${V4}`, `${HOST}${V4}`, `a@${HOST}`, `${UUID}thread:`]) scrub(piece.repeat(100_000))
+  expect(performance.now() - started).toBeLessThan(10_000)
 })
 
 test("a page is given only for a repository on github.com, built from its owner and name", () => {

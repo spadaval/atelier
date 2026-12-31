@@ -2,9 +2,10 @@
 // (atelier-vkxn): what is going on, what waits on a person and what is next.
 // ts/README.md, "The snapshot", gives the schema.
 //
-// Private things are kept out twice. `project` copies only the fields named
-// here, so a new field of a record never reaches the document by itself; and
-// every string of the result, whichever field it is in, passes `outward`.
+// `project` copies only the fields named here, so no body, thread or checkout
+// path is in it, and a new field of a record never reaches it by itself. Every
+// string of the result, whichever field it is in, then passes `outward`, whose
+// scrub removes the forms it names and promises no more: a title is free text.
 // The lists and the strings have caps, so the size has a bound that does not
 // grow with the repository.
 import { Effect } from "effect"
@@ -15,7 +16,7 @@ import { githubRepository } from "./forge.ts"
 import { Git, GitError, OFFLINE } from "./git.ts"
 import { type Entry, type MissionSummary, Work } from "./orientation.ts"
 import { type ItemStatus, type Priority, PRIORITY_ORDER } from "./records.ts"
-import { type RepositoryView, openRepository } from "./repository.ts"
+import { type RepositoryView, countedMission, openRepository } from "./repository.ts"
 import { scrub } from "./scrub.ts"
 import type { Env } from "./trust.ts"
 
@@ -219,19 +220,20 @@ function readTimes(git: Git, view: RepositoryView): Effect.Effect<Times, GitErro
 /**
  * When each finished mission came to be so: the oldest of its record's newest
  * changes that all left it finished. A later edit of a closed mission does not
- * finish it again. Where this clone lacks an older text, as a partial one
- * does, it is the newest change.
+ * finish it again. Where this clone lacks an older text of a finished mission,
+ * as a partial one can, it is the newest change.
  */
 function finishes(git: Git, view: RepositoryView, landed: readonly Change[], pending: readonly Change[]): Effect.Effect<Map<string, number>, GitError> {
   return Effect.gen(function* () {
-    const runs = view.missions.map((l) => ({ id: l.id, changes: (l.base ? landed : pending).filter((c) => c.record === `missions/${l.id}` && c.file === "mission.md") }))
+    const over = view.missions.filter((l) => ["done", "dropped"].includes(countedMission(l)?.record.mission.status ?? ""))
+    const runs = over.map((l) => ({ id: l.id, changes: (l.base ? landed : pending).filter((c) => c.record === `missions/${l.id}` && c.file === "mission.md") }))
     const oids = [...new Set(runs.flatMap((r) => r.changes.flatMap((c) => (c.oid ? [c.oid] : []))))]
     const texts = new Map((yield* git.readBlobs(oids.map((oid) => ({ oid, path: oid }))).pipe(Effect.orElseSucceed(() => []))).map((b) => [b.path, b.text]))
     const out = new Map<string, number>()
     for (const r of runs)
       for (const [n, c] of r.changes.entries()) {
         const status = c.oid && storedStatus(texts.get(c.oid) ?? "")
-        // The newest is the record as it stands. Only a finished mission's time is read.
+        // The newest is the record as it stands, which is finished.
         if (n > 0 && status !== "done" && status !== "dropped") break
         out.set(r.id, c.at)
       }

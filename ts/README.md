@@ -1759,21 +1759,40 @@ the size does not grow with the repository: the fullest one that
 `ts/packages/cli/test/snapshot.test.ts` builds is 48 KB, and the receiver
 takes 64 KiB.
 
-No record body, Report, review text, skip reason, thread, checkout path or
-branch name but the base's is in it: `project` in `snapshot.ts` copies only
-the fields above. Every string then passes `scrub`, which puts `[path]`,
-`[host]`, `[address]` or `[thread]` in place of what it finds and keeps the
-rest:
+What it keeps private comes in two parts.
 
-- home directories, paths under `/root`, `/tmp`, `/var`, `/mnt`, `/media`,
+**By construction, with no exceptions,** it has no record body, Report, review
+text, skip reason, lead or other thread address field, checkout path, or
+branch name but the base's. `project` in `snapshot.ts` copies only the fields
+above.
+
+**By the scrub, for the forms below and nothing else,** every string is
+cleaned, titles above all. `scrub` puts `[path]`, `[host]`, `[address]` or
+`[thread]` in place of each match and keeps the rest:
+
+- paths in a home directory, under `/root`, `/tmp`, `/var`, `/mnt`, `/media`,
   `/srv`, `/opt`, `/Volumes` and `/private`, and those that start with `~/`,
-  `$HOME`, `file:`, a drive letter or `\\server\`;
-- tailnet DNS names and addresses;
+  `~name/`, `$HOME/`, `file:`, a drive letter, `\\server\` or
+  `//server/share`. A path right after an opening quote runs to the closing
+  one; any other ends at the first space;
+- tailnet DNS names and addresses, with the user in front of one;
 - thread addresses, and bare session IDs.
 
-Any other absolute path reads as a route, such as `/api/history`, and is
-kept. A bare host name is not found, and neither is the end of an unquoted
-path with several spaces in one name.
+A title is free text, so the scrub cannot find everything private in one. It
+does not catch:
+
+- a bare host name, or one under a custom domain;
+- a path under a directory not listed above, such as `/data` or `/etc`: it
+  reads as a route, such as `/api/history`, and is kept;
+- a listed path that continues something else, as in `-I/home/...` or
+  `../home/...`;
+- an encoded or escaped spelling of a listed form, but for a thread address
+  with `%3A` for its colons;
+- what follows the first space of an unquoted path: `~/My Notes/x` leaves
+  `Notes/x`.
+
+A private repository's titles are in its snapshot, so its snapshot is as
+private as its titles.
 
 ## The server
 
