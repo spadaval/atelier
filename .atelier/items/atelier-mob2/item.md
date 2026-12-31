@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-mob2
 title: Move every tracked repository on the first host to atelier.ts in one pass, and delete the TOML files
-status: in_review
+status: approved
 mission: atelier-a7yt
 labels: []
 priority: medium
