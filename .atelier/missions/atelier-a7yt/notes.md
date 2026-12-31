@@ -27,6 +27,66 @@ by its reviewer. None is merged: each merges in the sitting.
 - `lor`: `lor-kswh`, approved in review 1-i7z7
 - notes vault: a plain commit by the programme's lead; no item
 
+## The sitting, and the host criterion
+
+The lead ran `scripts/cutover/policy_sitting.sh` on 31 December 2026, from
+17:03 to 17:13 UTC, each step as a command of its own. Every step exited 0
+and nothing was done that the script does not do, except adding the
+`[snapshots]` table to the server's configuration before `server`, which is
+mission atelier-94jg's.
+
+| Step | Took | What it did |
+| --- | --- | --- |
+| `ready` | 24 s | built the new atelier, read each of the seven policies with it, took the six items over, saved the released build |
+| `merge`, seven times | 1 min 36 s, 5 min 54 s, then 4 s or less each, and 20 s for this repository | `buildbook`, `worldcrafter`, `astromech`, `cosplay-studio`, the notes vault as a fast-forward, `lor`, and this repository through GitHub as pull request #549 |
+| `install` | 19 s | built from `203c079f7`, checked every clone with that build, replaced both executables, `atelier trust` in each of the seven clones |
+| `server` | 11 s | restarted `atelier-server`, which lists what it listed before |
+| `push` | 10 s | pushed the six bases that no forge merged |
+| `check` | 8 s | the checks below |
+
+A clone could not be used from its merge until `install` ended: `buildbook`
+for 7 minutes, `worldcrafter` for 67 seconds, the others for under a
+minute.
+
+The **host** criterion of `mission.md`, with what showed each:
+
+- **The installed `atelier` and `atelier-server` are built from the cutover
+  commit.** `sha256sum` of `~/.local/bin/atelier` equals that of
+  `ts/dist/atelier` built at `203c079f7`, the merge of atelier-mob2, and the
+  server's `/api/repos` gives `built_from` `203c079f7e03`. Both builds print
+  version 0.13.0, so the version does not tell them apart.
+- **Each repository has an `atelier.ts` on its base and no TOML policy
+  file,** in its clone and on its remote: `policy_sitting.sh check` lists
+  each base's tree for both. Their conversions: this repository
+  `203c079f7`, `buildbook` `b953cef7e`, `worldcrafter` `4cc25ba4c`,
+  `astromech` `5513a6a46`, `cosplay-studio` `1a7f42665`, `lor` `b6facf522`,
+  the notes vault `89ff50249`.
+- **`atelier status` and `atelier check` succeed in each:** the same step
+  printed "Every record reads." and "The atelier.ts of <commit> is valid"
+  for all seven, with 2 components here and none elsewhere.
+- **The server lists each,** read as the ruling below has it: the listing
+  after the restart is the listing before it, five repositories with no
+  error and the notes vault as a programme source.
+- **`atelier eval` still answers in the notes vault:** it lists the kinds
+  `program`, `question`, `experiment` and `decision`.
+- **records-untouched:** each conversion's merge changes, under `.atelier/`,
+  only its own item's record and reviews, and the vault's changes none; the
+  same step lists them. The bundles are named in atelier-mob2's Report.
+- **Not yet shown: one item merges here with its merge checks chosen from
+  `atelier.ts`.** No item has merged in this repository since the install.
+  The next one that does shows it: its merge commit lists the two `cd ts
+  && ...` commands under "These merge checks passed on this tree".
+
+Clones the sitting does not list: the second clone of `lor`'s remote was
+fetched and trusted by hand afterwards. Three clones on the host stay on
+the old files and are refused by the new build until converted with
+`scripts/cutover/convert_policy.ts`: an eighth repository outside this
+cutover, and two old evaluation copies of `lor` whose hooks run `atelier`.
+
+To go back, `~/.cache/atelier-ts-sitting` and the saved build in
+`~/.local/share/atelier/before-atelier-ts` are still there. Since the bases
+are pushed, `back` changes no repository and prints the commands for each.
+
 ## Rulings
 
 - **The host criterion's "the server lists each"** (31 December 2026): read
@@ -42,6 +102,12 @@ by its reviewer. None is merged: each merges in the sitting.
 - **Nothing under `.atelier/` is policy code** (atelier-uckh): the lead's
   fix for a backlog branch weakening a check through an imported file.
   `architecture.md`, "What atelier-uckh built".
+- **The way back never commits and never pushes** (atelier-mob2): three
+  readings each found a way for it to lose or publish work that was not the
+  conversion, so the lead cut it to what is mechanical. It restores the
+  released build, drops a conversion that was never pushed, and for any
+  other repository prints the commands for someone to run. `mission.md`,
+  Authority, had already declined a rollback service.
 - **The converter refuses any existing `atelier.ts`** (atelier-mob2): no
   repository on the first host has the one shape it had been written to
   rewrite, so that code went, and the notes vault's file is written by hand.
