@@ -3,13 +3,14 @@ schema: atelier.item
 schema_version: 3
 id: atelier-kt87
 title: Hold every request the T3 frontend sends in one test, before anything is deleted
-status: open
+status: building
 mission: atelier-w6hj
 labels: []
 priority: high
 blocked_by:
 - atelier-v01w
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A03c8c9a6-06d7-4993-b2ab-3c762437ae11%3Adelegate-task%3A5b7b133d-f469-4c80-a342-11bee1c1cf8e
 ready: null
 trivial: null
 caused_by: null
