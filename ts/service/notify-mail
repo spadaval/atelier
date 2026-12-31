@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# The Desk's [notify] command on this host: mails the human, from their own
+# atelier-server's [notify] command on this host: mails the human, from their own
 # Gmail account to itself, through gog.
 #
 #   notify-mail <gog account alias> <title> <text>
 #
-# The Desk adds the last two. The alias, such as `personal`, names the
+# The server adds the last two. The alias, such as `personal`, names the
 # account in gog's keyring; the address is looked up there, so no address
-# is written in the Desk's configuration. docs/architecture/desk.md, "Being
-# told", says how to turn it on.
+# is written in the server's configuration. docs/architecture/server-api.md,
+# "Being told", says how to turn it on.
 set -euo pipefail
 [ $# -eq 3 ] || { echo "usage: $0 <alias> <title> <text>" >&2; exit 2; }
 alias=$1 title=$2 text=$3
@@ -19,5 +19,5 @@ if [ -z "${GOG_KEYRING_PASSWORD:-}" ] && [ -r "$HOME/.config/gogcli/keyring.pass
 fi
 to=$(gog auth alias list --plain --no-input | awk -v a="$alias" '$1 == a { print $2 }')
 [ -n "$to" ] || { echo "gog knows no account alias $alias" >&2; exit 1; }
-gog gmail send --no-input --account "$alias" --to "$to" --subject "Desk: $title" \
+gog gmail send --no-input --account "$alias" --to "$to" --subject "atelier-server: $title" \
   --body "$text"

@@ -1,5 +1,5 @@
-// The Desk's HTTP service on the shared model: the reading routes, the Host
-// and app checks and the cache, as the Rust service has them
+// atelier-server's HTTP service on the shared model: the reading routes, the
+// Host check and the cache, as the Rust service had them
 // (crates/atelier-desk/src/server.rs). It acts as the configured
 // caller, never as a value from a request, and puts no value from a request
 // on a command line: a repository is looked up among those served, an ID is

@@ -33,9 +33,8 @@ subjects of `git log --branches`. `t3-extension/` was deleted on 2026-12-17
 ## Done when
 
 - [ ] `/api/history` and `/api/launch` read core's record history, and the commit-subject parser in `ts/packages/server/src/history.ts` is deleted.
-- [ ] History from before the cutover, which has no version 3 records, shows what the item decides and the Desk's docs say.
-- [ ] `desk/` checks (`pnpm typecheck && pnpm test && pnpm build && pnpm e2e`) pass, for as long as `desk/` exists.
+- [ ] History from before the cutover, which has no version 3 records, shows what the item decides and `docs/architecture/server-api.md` says.
 
 ## Scope
 
-In: `ts/packages/server` (the response types are in its `src/api/`), `docs/architecture/desk.md`, `docs/product/desk.md`.
+In: `ts/packages/server` (the response types are in its `src/api/`), `docs/architecture/server-api.md`.

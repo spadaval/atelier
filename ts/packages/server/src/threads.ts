@@ -1,7 +1,7 @@
 // T3 Code's live threads, polled into memory so no page waits on T3 Code,
 // and joined to the identities the records hold by comparing whole strings
-// (crates/atelier-desk/src/threads.rs; docs/architecture/desk.md, Tying a
-// thread to an item). The client reads with a token that can change nothing.
+// (crates/atelier-desk/src/threads.rs; docs/architecture/server-api.md, Tying
+// a thread to a record). The client reads with a token that can change nothing.
 import type * as Api from "./api.ts"
 import type { T3Config } from "./config.ts"
 import { Client, READ, type T3Thread } from "./t3.ts"

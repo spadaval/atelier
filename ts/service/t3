@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs the t3 binary of the T3 Code version that is running, so that the
-# Desk's [t3] command survives a T3 Code update, which adds a new directory
+# server's [t3] command survives a T3 Code update, which adds a new directory
 # under ~/.t3/runtime/versions/ and removes old ones. T3 Code names the
 # version it runs as activeVersion in ~/.t3/runtime/service-state.json.
 # Installed as ~/.local/share/atelier-server/t3 by ts/service/install.sh.

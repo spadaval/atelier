@@ -31,7 +31,7 @@ numbers will differ most days.
 - [ ] The rail's loose count and the length of the roadmap's loose list are
   the same number for a repository with an item filed on an unmerged
   branch, and a test in `ts/packages/server/test/` holds it.
-- [ ] `docs/architecture/desk.md` says which items the count holds.
+- [ ] `docs/architecture/server-api.md` says which items the count holds.
 
 ## Scope
 

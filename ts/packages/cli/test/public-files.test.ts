@@ -59,7 +59,7 @@ function tracked(): { path: string; text: string }[] {
 test("no tracked file holds a tailnet address, a tailnet DNS name or a home directory path", () => {
   const files = tracked()
   // The search reads the documents and this file, or it proves nothing.
-  expect(files.map((f) => f.path)).toEqual(expect.arrayContaining(["docs/architecture/desk.md", "ts/packages/cli/test/public-files.test.ts"]))
+  expect(files.map((f) => f.path)).toEqual(expect.arrayContaining(["docs/architecture/server.md", "ts/packages/cli/test/public-files.test.ts"]))
   // Use <tailnet-host>, an address from 192.0.2.0/24, or ~ in its place.
   expect(files.flatMap((f) => problems(f.path, f.text))).toEqual([])
 })
