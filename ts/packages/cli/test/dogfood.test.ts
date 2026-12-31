@@ -65,7 +65,8 @@ const CASES: readonly (readonly [string, readonly string[]])[] = [
   ["ts-core", [EVALS, TS]],
   ["ts-lockfile", [EVALS, TS]],
   ["ts-cli", [EVALS, TS]],
-  ["ts-build", [EVALS, TS]],
+  // The server watches the build file: its flags keep a clone's .env out of the built server.
+  ["ts-build", [EVALS, TS, SERVER]],
   ["ts-install", [EVALS, TS]],
   ["ts-readme", [EVALS, TS]],
   ["ts-guidance", [EVALS, TS]],
@@ -235,7 +236,8 @@ test("the brief gives each touched subsystem's own guidance and documents", asyn
 
 test("the brief of a change to the server names its threat model, and one to the command does not", async () => {
   const shown = (f: Fixture) => `\n    threat model: git show ${f.git("rev-parse", "master").slice(0, 12)}:${THREATS}\n`
-  for (const path of ["ts/packages/server/src/server.ts", "ts/service/install.sh"]) {
+  // The last two are core's: who trusts a clone, and which commit is the base.
+  for (const path of ["ts/packages/server/src/server.ts", "ts/service/install.sh", "ts/packages/core/src/trust.ts", "ts/packages/core/src/base.ts"]) {
     const f = dogfood()
     expect(await brief(f, [path])).toContain(shown(f))
   }

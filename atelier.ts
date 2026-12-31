@@ -50,8 +50,10 @@ export default defineProject({
       description: "The HTTP service that reads records for T3 Code's Atelier frontend and keeps follow-up cards, with its unit and installer in ts/service/",
       lifecycle: "production",
       // restore.test.ts runs the restore commands of server.md. The packages
-      // it imports are left out: a change to them is atelier-ts's.
-      watch: ["ts/service/**", "docs/architecture/server.md"],
+      // it imports are left out: a change to them is atelier-ts's. Three files
+      // its threat model rests on are not: which clone is trusted, which
+      // commit is the base, and the build flags that keep a clone's .env out.
+      watch: ["ts/service/**", "docs/architecture/server.md", "ts/packages/core/src/trust.ts", "ts/packages/core/src/base.ts", "ts/scripts/build.ts"],
       review: {
         guidance:
           "It runs as the owner with no sign-in, so read the threat model first. A hole in a defence it states is a finding, and so is a new route or command it does not cover. Hardening what it lists under Not defended is not, unless the reason given there is wrong.",

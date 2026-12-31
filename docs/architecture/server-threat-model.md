@@ -31,8 +31,9 @@ person already trusts with the account are not adversaries here.
   `integrationRead` in `server.ts` lists. The document, program and card
   routes are not among them.
 - **A request changes no record.** Every route but the cards' answers only
-  `GET` and `HEAD`. It fetches each repository's remote on a timer, never
-  because it was asked something.
+  `GET` and `HEAD`. It runs `git fetch` on a timer, where `fetch_seconds` is
+  not zero, and never because it was asked something. In a partial clone Git
+  itself may still fetch an object a read needs and the clone lacks.
 - **The cards ask for a token.** Every card route needs the bearer token,
   which it reads from the `Authorization` header alone, compares by digest in
   constant time, and checks before it reads the body or looks for the route.
@@ -40,7 +41,8 @@ person already trusts with the account are not adversaries here.
   use a file that others can read or write. No card answer grants another
   origin or answers a preflight, so a page cannot send the header.
 - **The card database is the owner's to read.** The data directory and its
-  backups are `0700` and each file in them `0600`, set again at every start.
+  backups are `0700`, and the database's files and each finished backup
+  `0600`, set again at every start. Any other file left there keeps its mode.
 - **No value from a request becomes a command or a path.** A repository is
   looked up by name among those served, an ID and a commit must match a
   pattern, a pull request is a number, and a document is a `.md` path that
@@ -55,7 +57,8 @@ person already trusts with the account are not adversaries here.
   trust itself. `/api/programs` runs none of it.
 - **Neither token is in an answer or a log line,** the cards' or T3 Code's.
   T3 Code's is asked for with the scope that reads threads, lasts an hour, is
-  held in memory and is revoked at a stop. The server has no credential for a
+  held in memory, and a stop tries to revoke it without checking that it
+  was. The server has no credential for a
   snapshot's receiver: the command it starts reads that itself.
 
 ## Decisions
@@ -94,7 +97,7 @@ shows that the reason given is wrong.
 - **Whoever T3 Code's tunnel lets in** is a local program to this server. It
   cannot tell them apart, and their sign-in is T3 Code's to defend.
 - **Whoever can push to a trusted repository's base branch** runs code here.
-  The server fetches on a timer and reads the base at the remote's copy unless
+  The server fetches on its timer and reads the base at the remote's copy unless
   the local branch is ahead, so a pushed `atelier.ts` runs, as the owner, with
   nobody pulling it. The child process gives it a time limit and confines
   nothing.

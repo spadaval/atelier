@@ -224,10 +224,39 @@ As its lead reported it, and not checked here: the owner's notes server adopted
 `atelier.ts` for three components and two documents in its own pull request,
 reviewed once there, not yet merged. `atelier check` passes there at commit
 `5cc4643` of that pull request, with no Atelier records, hooks or tracker. It
-cost under two minutes. The hard part was design headings for one README that
-covers three components, for which it used a declaration's own `headings`. Its
+cost under two minutes. The hard part was design headings for a document
+that serves more than one component, for which it used a declaration's own
+`headings`. Its
 first `atelier docs` report said nothing useful about the document its own
 adopting edit had just touched.
+
+### After the approval
+
+Review 1-br3p approved the item and deferred one finding, and a second,
+advisory reader checked the threat model against the code and the diff for
+anything private. The lead made these changes on the branch, without taking
+the item over, since each is a sentence or a list entry the readers' evidence
+decides:
+
+- **Three sentences of the threat model said more than the code does.** It
+  said the server fetches only on a timer: in a partial clone Git may fetch a
+  missing object for a read, and the timer runs only where `fetch_seconds` is
+  not zero. It said T3 Code's token is revoked at a stop: the stop tries and
+  does not check. It said every file in the data directory is `0600` again at
+  each start: only the database's files and finished backups are. Each now
+  says what the code does.
+- **The server now watches `trust.ts`, `base.ts` and `ts/scripts/build.ts`**
+  (finding 1-br3p.1), so a change to who trusts a clone, which commit is the
+  base, or the build's flags names the threat model to its reviewer. The
+  design record's row says so.
+- **One sentence above on the application repository was made less
+  particular.** The second reader held that its review state, the commit and
+  what the contract cost there are private. The lead kept them: the mission's
+  criterion asks for the commit, and the rest is evidence about this tool.
+
+Checked after them: `dogfood.test.ts`, `components.test.ts` and
+`public-files.test.ts` pass, and `atelier check` from this tree and from the
+installed build both accept the branch's `atelier.ts`.
 
 ### Not tested
 
