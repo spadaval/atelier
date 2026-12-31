@@ -182,7 +182,8 @@ branches, run `atelier prune`. Only `atelier prune --apply` removes them.
 - The cutover kit, `scripts/cutover/`, stays until the work host has
   adopted the new tool (`scripts/cutover/README.md`). It builds and installs
   the Rust tool from the checkout it runs in, so run it from a checkout of
-  694df136d or another commit that still holds `crates/`. Its
-  `convert_policy.ts` alone runs from this tree: it writes a repository's
-  `atelier.ts` from the TOML files older builds of `atelier` read
+  694df136d or another commit that still holds `crates/`. Only two of its
+  files run from this tree: `convert_policy.ts` writes a repository's
+  `atelier.ts` from the TOML files older builds of `atelier` read, and
+  `policy_sitting.sh` moves a host's repositories to it in one sitting
   (`docs/upgrade.md`).

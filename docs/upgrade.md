@@ -87,93 +87,84 @@ TOML files, this build says it "has no atelier.ts", and where it has only
 `atelier.ts`, an older one says it "has no .atelier/config.toml".
 
 One installed `atelier` serves every repository on a host, so convert them all,
-and install, in one sitting.
+and install, in one sitting. Until then a repository left on the TOML files
+cannot be used with this build: its commits and pushes are refused too,
+wherever `atelier setup` ran.
 
-1. **Prepare each repository, with the older build still installed.** On an
-   item's branch, from an atelier checkout of `master` with this build in
-   `ts/dist/` (`bun run build` in `ts/`):
+### Prepare each repository
 
-   ```sh
-   bun <atelier>/scripts/cutover/convert_policy.ts .
-   git rm .atelier/config.toml          # and each atelier-component.toml it names
-   git add atelier.ts && git commit
-   ATELIER_TRUST_EXTENSIONS=1 <atelier>/ts/dist/atelier check --at HEAD
-   ```
+Do this with the older build still installed, on an item's branch, from an
+atelier checkout of `master` with this build in `ts/dist/` (`bun run build` in
+`ts/`):
 
-   The converter prints the `git rm` to run and the comments it does not carry
-   over. It refuses what it cannot carry, and a base or forge remote other than
-   the one Git names. `check` needs `--at HEAD`, since the base has no
-   `atelier.ts` yet. A CI job that installs a pinned `atelier` must move its
-   pin in the same change, to a build that reads `atelier.ts`, and set
-   `ATELIER_TRUST_EXTENSIONS=1`. Submit it, and have it reviewed.
-2. **Save the installed files** as
-   [Going back](#going-back-to-the-toml-files) says.
-3. **Merge each with the older `atelier merge`.** Only an item's holder or its
-   mission's lead may; anyone else first runs `atelier start <id>`, which takes
-   the item over and keeps its approval. The older build reads the policy from the
-   base, so the old checks judge the change that removes them. It then says
-   "Could not finish the local cleanup", which is expected: it merged. From
-   here until `atelier trust` every command, every commit on the base and every
-   push from that clone is refused.
-4. **Install** this build and the server ([Update](architecture/server.md#update)).
-5. **`atelier trust` in each clone**, once for all its worktrees. The Git
-   hooks `atelier setup` installed run whichever `atelier` is on PATH and need
-   no change.
-6. **Push the base** of a repository with no forge, `git push origin <base>`.
-   The hook passes it now, and only from the clone that merged.
+```sh
+bun <atelier>/scripts/cutover/convert_policy.ts .
+git rm .atelier/config.toml          # and each atelier-component.toml it names
+git add atelier.ts && git commit
+ATELIER_TRUST_EXTENSIONS=1 <atelier>/ts/dist/atelier check --at HEAD
+```
 
-Another clone of the repository needs `git fetch` and then `atelier trust`.
-A branch that forked before the conversion can commit and merge as it is.
-Merge the base into it before `atelier check` passes in its checkout, or if it
-changed one of the deleted files, since that is a conflict. A repository that
-is not converted cannot be used with this build: its commits and pushes are
-refused too, wherever `atelier setup` ran.
+The converter prints the `git rm` to run, and the old files' lines with a `#`,
+since it carries no comment over. It refuses what it cannot carry, and a base
+or forge remote other than the one Git names. `check` needs `--at HEAD`, since
+the base has no `atelier.ts` yet.
+
+- **An `atelier.ts` that is there already**, for `atelier eval`, is refused.
+  Write it by hand: keep its exports, and add
+  `export default defineProject({ slug, base, workflows: { ... } })` with the
+  kinds it exported as `workflows` ([an example](../ts/examples/program/atelier.ts)).
+- **A repository whose own typecheck or formatter covers `.ts` files at its
+  root** fails on the new file, with `Cannot find module 'atelier'` from the
+  typecheck. Format the file with the repository's formatter, and exclude it in
+  its `tsconfig.json`.
+- **A CI job that installs a pinned `atelier`** must move its pin in the same
+  change, to a build that reads `atelier.ts`, and set
+  `ATELIER_TRUST_EXTENSIONS=1`.
+
+### The sitting
+
+[`scripts/cutover/policy_sitting.sh`](../scripts/cutover/policy_sitting.sh) is
+the order: `ready`, `merge` once for each repository, `install`, `server`,
+`push`, `check`, and `back` from any point. Its first lines say how to give it
+the repositories. `ready` also looks for each approved change in the notes of
+the mission that moved the first host; on another host, point `notes` in it at a
+file with the same lines. What it does, and why:
+
+- **It takes each item over first.** Only an item's holder or its mission's lead
+  may merge it, and `atelier start <id>` keeps the approval.
+- **It merges with the older `atelier merge`,** which reads the policy from the
+  base, so the old checks judge the change that removes them. That build then
+  says "Could not finish the local cleanup", which is expected: it merged. From
+  there until `atelier trust`, every command, every commit on the base and every
+  push from that clone is refused. A branch without the change still commits.
+- **It installs only when every base is converted,** because one left behind
+  could not be used at all.
+- **It pushes after the install,** since the older hook refuses every push of a
+  converted base. The hook passes it only from the clone that merged.
+
+Another clone of a repository needs `git fetch` and then `atelier trust`. All
+the worktrees of a clone share that one trust, and the Git hooks `atelier setup`
+installed need no change. A branch that forked before the conversion can be
+committed to, reviewed and merged as it is. Merge the base into it before
+`atelier check` passes in its checkout, or if it changed one of the deleted
+files, since that is a conflict.
 
 ### Going back to the TOML files
 
-Save this before step 3:
+`policy_sitting.sh back` puts the saved executables and server back, then undoes
+each conversion that happened. First take a `[snapshots]` table out of the
+server's configuration, which an older server refuses; it stops if there is one.
 
-```sh
-keep=~/.local/share/atelier/before-atelier-ts
-mkdir -p ~/.local/share/atelier && mkdir $keep   # stops if an earlier copy is there
-cp ~/.local/bin/atelier ~/.local/bin/atelier-server $keep/
-mkdir $keep/service
-(cd ~/.local/share/atelier-server && cp atelier-server t3 notify-mail $keep/service/)
-cp ~/.config/systemd/user/atelier-server.service $keep/unit
-```
+A conversion that was not pushed is dropped, and its item branch restored, so
+that repository can go through another sitting unchanged. One that was pushed is
+reverted by hand, because neither build's `atelier merge` can land the revert:
+the older one cannot read the base, and this one refuses a change that takes
+`atelier.ts` away. The delivery records stay, so the item stays done, and
+converting that repository again takes a new item.
 
-To go back, first take a `[snapshots]` table out of the server's configuration,
-which an older server refuses, and put the files back:
-
-```sh
-keep=~/.local/share/atelier/before-atelier-ts
-share=~/.local/share/atelier-server
-for f in atelier atelier-server; do
-  cp $keep/$f ~/.local/bin/$f.new && mv -f ~/.local/bin/$f.new ~/.local/bin/$f
-done
-for f in atelier-server t3 notify-mail; do
-  cp $keep/service/$f $share/$f.new && mv -f $share/$f.new $share/$f
-done
-cp $keep/unit ~/.config/systemd/user/atelier-server.service
-systemctl --user daemon-reload
-systemctl --user restart atelier-server.service
-```
-
-Then, in each repository, with the base checked out and up to date, revert its
-conversion by hand. Neither build's `atelier merge` can land this: the older
-one cannot read the base, and this one refuses a change that takes `atelier.ts`
-away.
-
-```sh
-git revert --no-commit -m 1 <the conversion's merge>
-git checkout HEAD -- .atelier/items        # the delivery records stay as they are
-ATELIER_SKIP="going back to the TOML files" git commit -m "Go back to the TOML policy files"
-ATELIER_SKIP="going back to the TOML files" git push origin <base>
-atelier status && atelier check
-```
-
-Where `atelier eval` is used, run `atelier trust` there again: the older build
-does not count the trust this one writes.
+Where `atelier eval` is used, the older build needs `atelier trust` again, since
+it does not count the trust this one writes. `back` does that for the notes vault
+only.
 
 ## From atelier-desk to atelier-server
 

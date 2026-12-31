@@ -22,6 +22,7 @@ directory is a path in that checkout.
 | `common.sh` | The settings both read, with this host's values as defaults |
 | `convert_records.py` | The converter, run by the runbook in each repository |
 | `convert_policy.ts` | Writes a repository's `atelier.ts` from its TOML policy files (atelier-mob2). The runbook does not call it: run it from `master`, as [docs/upgrade.md](../../docs/upgrade.md#one-atelierts-in-place-of-the-toml-files) says. It stays with the kit for the work host |
+| `policy_sitting.sh` | Merges each repository's move to `atelier.ts`, installs the build that reads it, and goes back from any point (atelier-mob2). It also runs from `master`, and is no part of the runbook |
 | `agents/atelier.md` | atelier's new `AGENTS.md`, whole |
 | `agents/product.md` | The process section each product repository's `AGENTS.md` gets (`@BASE@` is its base branch) |
 | `astromech-atelier.yml` | astromech's new `.github/workflows/atelier.yml` (`@ATELIER_REV@` is atelier's conversion commit) |

@@ -61,7 +61,7 @@ expect false true project-and-records atelier.ts .atelier/items/a/item.md
 expect false true policy-converter scripts/cutover/convert_policy.ts
 expect false false workflow-policy .atelier/workflow.yaml
 expect true true github-workflow .github/workflows/ci.yml
-expect false false script scripts/x.sh
+expect false false script scripts/x.sh scripts/cutover/policy_sitting.sh
 expect true true markdown-and-code README.md ts/packages/cli/src/main.ts
 expect true true server-api-types ts/packages/server/src/api/MissionPage.ts
 expect true true ts-server-api-index ts/packages/server/src/api.ts

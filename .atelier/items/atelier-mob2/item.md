@@ -71,48 +71,48 @@ that repository's own item.
 
 ## Report
 
-This branch converts this repository and is ready to be approved. It must not
-merge before the sitting: its merge is the first step nobody can use a clone
-after. Nothing real was merged, installed, trusted or restarted.
+This branch converts this repository, and is ready for its second review. It
+must not merge before the sitting. Nothing real was merged, installed, trusted,
+restarted or pushed.
 
-The six other repositories' changes are not prepared yet. The mission's
-`notes.md` is to name each one before the sitting, and the sitting's first
-check stops if one is missing. The tick on that line stands for the how, below,
-and not for those changes.
+The order of the sitting is now one script, `scripts/cutover/policy_sitting.sh`,
+and going back is a mode of it. The file on this branch is the one that was
+rehearsed, unchanged since `5c7c0fd53`, with the released binary and no stand-in
+for any `atelier` command.
 
-### What would stop the sitting as planned
+### What would stop the sitting, or surprise it
 
-1. **A fresh agent could not have made the merges.** `merge` lets only an
-   item's holder or its mission's lead merge it. A dry run stopped at the last
-   merge for that reason, with the other clones already unusable. Step 0 below
-   takes each item over with `atelier start <id>`, which keeps its approval.
-2. **No converted base can be pushed until the new build is installed and the
-   clone trusted.** The released pre-push hook refuses every push there. So the
-   five repositories with no forge are pushed after the install, from the clone
-   that merged, since the hook passes only merges that clone recorded.
-3. **`atelier --version` cannot tell the builds apart.** Both print 0.13.0.
-   Step 6 compares checksums, and the server's `built_from`.
-4. **`astromech`'s CI needs its own change in the same pull request,** if it
-   still installs a pinned `atelier`: an older one fails on a tree with no
-   `config.toml`. The pin can already move to a commit of `master` from
-   `0d839dc10` on, with `ATELIER_TRUST_EXTENSIONS=1`. I did not open that
-   repository; I know this only from the workflow template the November kit
-   gave it, `scripts/cutover/astromech-atelier.yml`.
-5. **Turning on `[snapshots]` sends every repository the server serves,**
+1. **`buildbook` is the likeliest merge to be refused,** so it goes first. Its
+   test suite once timed out under load (`buildbook-7wth`). A refusal there
+   finds nothing merged, and it can be run again on a quieter host at no cost.
+   After `worldcrafter`, each retry would keep that clone unusable for longer.
+   The price is that `buildbook` is unusable during `worldcrafter`'s six
+   minutes. To change it, swap two lines of the list.
+2. **The notes vault needs its lead at hand.** `merge` stops there until the
+   commit is made, with four repositories already unusable.
+3. **An approval covers what was committed after it.** The released `gate` and
+   `merge` accept a code commit made on a branch after its approving review; I
+   checked that in the scratch home. Nobody should touch the seven branches
+   until they merge. (`atelier-3tqy`, open, is about reviewing such a change.)
+4. **Going back after the pushes costs a new item for each repository** that is
+   to convert again, since its conversion's item is done. Before the pushes it
+   costs nothing for the five: their merges are dropped and their branches
+   restored. This repository merges on GitHub, so its merge is always reverted,
+   and the notes vault's commit is made again.
+5. **`atelier --version` cannot tell the builds apart.** Both print 0.13.0. The
+   script compares the files.
+6. **Turning on `[snapshots]` sends every repository the server serves,**
    private ones included, to the receiver: item and mission titles, not record
    text. That belongs to `atelier-94jg`, whose lead should know it.
 
 What the plan had wrong, with no effect on the order:
 
 - A branch that forked before the conversion does **not** have to take the base
-  in before it merges (`architecture.md`, "What atelier-sff0 built"). An
-  approved one merged as it was. It must only where it changed a deleted file,
-  which is a conflict, and before `atelier check` passes in its checkout.
-- The bundled `procedure/implementation` no longer names
-  `atelier-component.toml`: atelier-sff0 had changed it. Only the installed
-  0.13.0 still prints the old text.
-- The revert cannot go through `atelier merge` with either build. See Going
-  back.
+  in before it merges (`architecture.md`, "What atelier-sff0 built"), unless it
+  changed a deleted file.
+- The bundled `procedure/implementation` no longer named
+  `atelier-component.toml`: atelier-sff0 had changed it.
+- The revert cannot go through `atelier merge` with either build.
 
 ### The lines
 
@@ -120,27 +120,25 @@ What the plan had wrong, with no effect on the order:
 | --- | --- |
 | Rehearsal with the released binary | Rehearsal, below |
 | Bundles | The bundles, below. The lead took and verified them |
-| Converter, tested on each shape | `scripts/cutover/convert_policy.ts` and `ts/packages/cli/test/convert-policy.test.ts`, 15 tests |
-| This repository's files and tests deleted, `atelier check` passes | What was deleted, below. The build of this branch prints "Every record reads. The atelier.ts of the checkout is valid (2 components)." and exits 0, with and without `--at HEAD` |
-| The six other repositories | The six other repositories, below, for how. Naming them in `notes.md` is the lead's and is still to do |
+| Converter, tested on each shape | `scripts/cutover/convert_policy.ts` and `ts/packages/cli/test/convert-policy.test.ts`, 14 tests |
+| This repository's files and tests deleted, `atelier check` passes | What was deleted, below. The build of this branch prints "The atelier.ts of the checkout is valid (2 components)." and exits 0, with and without `--at HEAD` |
+| The six other repositories | The six other repositories, below, for how. The mission's `notes.md` names the five approved changes and the notes vault, and `ready` reads it |
 | The order of the sitting | Below |
 | Converter beside the cutover kit | It was written in `scripts/cutover/` and never was in `ts/scripts/`, so the "in `ts/scripts/`" of the third line is not literally true. `decisions.md`, 10, decides the place |
-| Documents, `atelier-oz72`, `atelier-qnjx` | `AGENTS.md`, `docs/product.md`, `docs/upgrade.md`, `docs/design.md`, and also `README.md`, `ts/README.md`, `CHANGELOG.md` and the kit's README. `atelier-oz72` was dropped already. `atelier-qnjx` still waited on it, since a dropped blocker keeps blocking; the lead cleared that on `master` |
+| Documents, `atelier-oz72`, `atelier-qnjx` | `AGENTS.md`, `docs/product.md`, `docs/upgrade.md`, `docs/design.md`, and also `README.md`, `ts/README.md`, `CHANGELOG.md` and the kit's README. `atelier-oz72` was dropped already. The lead cleared `atelier-qnjx`'s wait on it on `master` |
 
 **The lead reshaped the line on the six repositories.** It asked this Report to
 name six changes that can only be made with this converter, and to call them
-reviewed before this item is. A second implementer prepares them while this
-item is reviewed, and this Report is fixed before they exist, so the lead's
-`notes.md` names them.
+reviewed before this item is. This Report is fixed before they are reviewed, so
+the lead's `notes.md` names them.
 
 ### The bundles
 
-The lead took all seven at 2026-12-31T14:13Z, before any conversion commit (the
+The lead took these at 2026-12-31T14:13Z, before any conversion commit (the
 first, this branch's `e88a7fc14`, is of 14:20Z), with `git bundle create --all`
 in each repository's main clone. They are in
 `~/backups/atelier-a7yt-cutover-2026-12-31/` on the first host, with a
-`SHA256SUMS` file. These are the lead's results. I saw the seven files there and
-did not verify them again.
+`SHA256SUMS` file. These are the lead's results; I did not verify them again.
 
 | Repository | Bundle size | Refs | `git bundle verify` |
 | --- | --- | --- | --- |
@@ -151,32 +149,30 @@ did not verify them again.
 | `worldcrafter` | 29 MB | 2,910 | okay |
 | `lor` | 102 MB | 2,505 | okay |
 | the notes vault | 357 MB | 2,529 | okay |
+| an eighth clone outside the cutover | 105 MB | 168 | okay |
 
 A bundle holds every ref, a stash included, and no uncommitted file. Four of the
-clones had one uncommitted path each when the bundles were taken, and those four
-are in no bundle.
+seven clones had one uncommitted path each when the bundles were taken, and
+those four are in no bundle.
 
 ### The six other repositories
 
-Each change is made on its own item's branch, in a checkout of that repository.
-`$W` is a checkout of this branch, built with `cd ts && bun install
---frozen-lockfile && bun run build`.
+Each change was made on its own item's branch with `convert_policy.ts` and
+checked with this build's `ATELIER_TRUST_EXTENSIONS=1 atelier check --at HEAD`;
+`docs/upgrade.md`, "Prepare each repository", has the commands. The notes
+vault's file is written by hand, since it has an `atelier.ts` already, and is
+one plain commit by the programme's lead.
 
-```bash
-bun $W/scripts/cutover/convert_policy.ts .      # writes atelier.ts, prints a `git rm` and the old comments
-# read atelier.ts, carry over by hand each comment worth keeping, and run the printed `git rm`
-git add atelier.ts && git commit                # the hooks are still the released build's, and pass on such a branch
-ATELIER_TRUST_EXTENSIONS=1 $W/ts/dist/atelier check --at HEAD      # "Every record reads.", "... is valid", exit 0
-```
-
-`--at HEAD` is needed: without it the new build refuses, since the base has no
-`atelier.ts` yet. Do not run `atelier trust` there before the sitting.
+A second implementer prepared the five and found what `docs/upgrade.md` now
+says: a repository whose own typecheck or formatter covers root `.ts` files
+fails on the new file. `buildbook`'s did both (`Cannot find module 'atelier'`),
+and its change formats the file and excludes it in its `tsconfig.json`.
 
 ### The converter
 
-`bun scripts/cutover/convert_policy.ts <checkout>` writes `atelier.ts`, deletes
-nothing, and prints the `git rm` for the same commit and the old files'
-comments, which it does not carry over.
+It writes `atelier.ts`, deletes nothing, and prints the `git rm` for the same
+commit, with its paths quoted, and every old line that has a `#`, since it
+carries no comment over.
 
 | Shape | What it writes |
 | --- | --- |
@@ -185,23 +181,22 @@ comments, which it does not carry over.
 | Branch prefix with a slash | `branchPrefix`, as it was |
 | One or six checks, with redirects, quotes and `:!` | `checks: [{ run }]`, in order, each command the same string |
 | Components | `component({ name, dir, ... })` for each, every descriptor field kept |
-| `atelier.ts` with only `export const workflows` | The same file, `const workflows`, and `export default defineProject({ slug, base, workflows })`. `atelier eval` then lists the kind |
+| Any `atelier.ts` already there | Nothing: it refuses |
 
-It refuses, and writes nothing, where `atelier.ts` already has a default export
-or has no record kinds; for a field it does not know; for a base or forge
-remote other than the one Git names in that clone; for a `workflow.toml`; and
-for a component check that never ran because `components` was off.
+It also refuses, and writes nothing, for a field it does not know; for a base or
+forge remote other than the one Git names in that clone; for a `workflow.toml`;
+and for a component check that never ran because `components` was off.
+
+Round 1's converter also rewrote an `atelier.ts` that held only `export const
+workflows`. No repository on the host has that shape, so that code and its tests
+are gone.
 
 **The two readings are compared field by field.** The test takes the released
 reader's own source from `e36794a42`, the commit the running server reports it
 was built from, gives it the TOML, and compares its config, root checks and
-components with what this build's loader takes from the converted file. I broke
-the converter six ways (checks reversed, `cwd`, `branch_prefix`, `setup` or
-`ci_workflow` dropped, a command altered), and each failed at least one test.
-The test needs this repository's history, which CI's `ts` job fetches.
-
-A component whose directory held only its descriptor has no directory once that
-is deleted, and `check` says so.
+components with what this build's loader takes from the converted file. In round
+1 I broke the converter six ways, and each failed at least one test. The test
+needs this repository's history, which CI's `ts` job fetches.
 
 ### What was deleted, and what still names the old files
 
@@ -213,321 +208,232 @@ in those three, since a test in `ts/` runs it.
 
 `git grep` over `ts/packages/*/src` finds none of the three names as a policy
 file; the hits are the server's own `config.toml`. What still names them, on
-purpose: the converter and its test; `docs/upgrade.md`, `docs/product.md`,
-`docs/design.md` and `README.md`, which say how to convert; dated decisions in
-`docs/design.md`, `CHANGELOG.md`, `docs/rust-differences.md` and `ts/README.md`'s
-differences from Rust, which are history; the rest of `scripts/cutover/`, which
-converts to the Rust tool's form; and recorded eval results and scenarios.
+purpose: the converter, its test and `policy_sitting.sh`; `docs/upgrade.md`,
+`docs/product.md`, `docs/design.md` and `README.md`, which say how to convert;
+dated decisions in `docs/design.md`, `CHANGELOG.md`, `docs/rust-differences.md`
+and `ts/README.md`'s differences from Rust, which are history; the rest of
+`scripts/cutover/`, which converts to the Rust tool's form; and recorded eval
+results and scenarios.
 
 ### The order of the sitting
 
-Run it in one Bash session, in a T3 thread of its own. I ran steps 0 to 3, 5
-and 6 as written, in a scratch home with this repository's real branch, two
-repositories with no forge, and a stand-in for GitHub, as a thread that held
-none of the items. The first check in step 0 came later: I ran it alone, against
-a made-up `notes.md` and a stand-in for `atelier gate`, and it caught an unnamed
-item and an unapproved one. Step 4's restart was not run: `service-install.test.ts`
-covers the script, and this host's configuration parses with this build's
-reader, with and without `[snapshots]`.
+**Before it:** no agent in the middle of a command in the seven, `lor`'s lead
+told that its merge comes near the end, the notes vault's lead at hand, and CI
+passed on this item's pull request. `ready` checks the rest: 3 GB of memory
+available, Node 24.11 or later for `buildbook`'s checks, each base equal to its
+remote and without uncommitted changes where it is checked out, each approved
+change named in `notes.md`, and each gate, after it has taken the items over.
 
-**How this host is installed**, read only: `~/.local/bin/atelier` and
-`~/.local/bin/atelier-server` are what `ts/scripts/install.ts --prefix ~/.local`
-writes. The service runs a second copy of the server, in
-`~/.local/share/atelier-server/`, which `ts/service/install.sh` writes and
-restarts.
-
-**Before it**: all seven changes approved and named in `notes.md` with CI passed on this one's and
-`astromech`'s, the bundles taken, about 3 GB of memory free, and no agent in
-the middle of a command. Each base checkout must have no uncommitted change.
+Run it in a T3 thread of its own, from a copy, since a merge moves the checkout
+it came from. The notes vault's directory is not written here, as this
+repository is public.
 
 ```bash
-# 0. Settings, and the listing before. `dir` is the clone each branch is in; `branch` the prepared, approved item branch.
-set -u
-A=~/projects/atelier
-declare -A dir branch
-dir[atelier]=$A
-# dir[astromech]=... dir[buildbook]=... dir[cosplay-studio]=... dir[worldcrafter]=... dir[lor]=... dir[vault]=...
-branch[atelier]=atelier-mob2
-# branch[astromech]=... and so on
-quiet="astromech buildbook cosplay-studio worldcrafter lor vault"   # the slowest merge first, the busiest repository last
-all="atelier $quiet"
-keep=~/.local/share/atelier/before-atelier-ts
-base() { basename "$(git -C "${dir[$1]}" symbolic-ref refs/remotes/origin/HEAD)"; }
-listing() { curl -s http://127.0.0.1:3780/api/repos | jq -r '.repos[] | [.name, .slug, .error] | @tsv'; curl -s http://127.0.0.1:3780/api/programs | jq -r '.repos[] | "program source " + .'; }
-# First check: the mission's notes.md names every slug with its item, on one line, and each item may merge.
-git -C $A fetch -q; missing=
-for r in $all; do
-  name=$r; [ $r = vault ] && name="notes vault"
-  git -C $A show origin/master:.atelier/missions/atelier-a7yt/notes.md | grep -F -- "$name" | grep -F -- "${branch[$r]##*/}" || missing="$missing $r"
-  (cd "${dir[$r]}" && atelier gate "${branch[$r]##*/}") || missing="$missing $r"      # exit 0 only for an approved item that may merge
-done
-echo "not named, or may not merge:${missing:- none}"      # go on only at "none"
-listing > ~/.cache/listing-before; cat ~/.cache/listing-before
-# Only an item's holder or its mission's lead may merge it, so take each over. Its approval stays.
-for r in $all; do (cd "${dir[$r]}" && atelier start "${branch[$r]##*/}" | head -1; atelier gate "${branch[$r]##*/}" | head -3; echo "$r: base $(base $r), $(git status --porcelain --untracked-files=no | wc -l) changed files"); done
-
-# 1. Save what is installed.
-mkdir -p ~/.local/share/atelier && mkdir $keep && mkdir $keep/service
-cp ~/.local/bin/atelier ~/.local/bin/atelier-server $keep/
-(cd ~/.local/share/atelier-server && cp atelier-server t3 notify-mail $keep/service/)
-cp ~/.config/systemd/user/atelier-server.service $keep/unit
-
-# 2. Merge each with the released binary, this repository last. After a stop, mend it and run this again: it skips what merged.
-stopped=
-for r in $quiet atelier; do
-  git -C "${dir[$r]}" show-ref -q --verify "refs/heads/${branch[$r]}" || continue
-  (cd "${dir[$r]}" && atelier merge "${branch[$r]}") || { stopped=$r; break; }
-done
-echo "stopped at: ${stopped:-nowhere}"       # go on only at "nowhere"; exit status 3 of a merge means CI is not done
-
-# 3. Install the command from the merged commit, and trust every clone at once.
-cd $A && git switch -q master && git status -sb --untracked-files=no | head -1   # "## master...origin/master"
-(cd ts && bun scripts/install.ts --prefix ~/.local)
-for r in atelier $quiet; do (cd "${dir[$r]}" && atelier trust); done
-
-# 4. The server.
-# atelier-94jg: the receiver file goes here, written by that mission's lead (see below).
-# Only once that file exists, add the table at the end of the configuration:
-#   printf '\n[snapshots]\ncommand = ["~/.local/bin/atelier", "snapshot", "--send"]\n' >> ~/.config/atelier-server/config.toml
-$A/ts/service/install.sh --no-build        # copies the server built in step 3, restarts atelier-server.service, waits for its answer
-listing > ~/.cache/listing-after; diff ~/.cache/listing-before ~/.cache/listing-after && echo "the same repositories"
-curl -s http://127.0.0.1:3780/api/repos | jq -r .built_from; git -C $A rev-parse master     # the same commit twice
-
-# 5. Push the base of each repository with no forge, from the clone that merged. astromech and atelier merged on GitHub.
-for r in $quiet; do [ $r = astromech ] || git -C "${dir[$r]}" push origin "$(base $r)"; done
-
-# 6. The host criterion.
-sha256sum ~/.local/bin/atelier $A/ts/dist/atelier | cut -c1-16                    # the same twice
-for r in $all; do
-  b=$(base $r); echo "== $r"
-  git -C "${dir[$r]}" ls-tree -r --name-only "$b" | grep -E '^(atelier\.ts|\.atelier/(config|workflow)\.toml)$|(^|/)atelier-component\.toml$'   # atelier.ts alone
-  (cd "${dir[$r]}" && atelier check --at "$b" && atelier status | head -1)      # "Every record reads.", "... is valid", "You are ... Read <base> at ..."
-  m=$(git -C "${dir[$r]}" log --first-parent --format='%H %s' "$b" | grep -m1 "Merge ${branch[$r]##*/}:" | cut -d' ' -f1)
-  git -C "${dir[$r]}" diff --stat "$m^1" "$m" -- .atelier/items .atelier/missions   # the conversion's own item and its reviews
-done
-(cd "${dir[vault]}" && atelier eval 'Object.keys(inspect().workflows)')      # its record kinds
-# atelier-94jg: that mission's live check goes here.
+mkdir -p ~/.cache/atelier-ts-sitting
+git -C ~/projects/atelier show atelier-mob2:scripts/cutover/policy_sitting.sh > ~/.cache/atelier-ts-sitting/sitting.sh
+cat > ~/.cache/atelier-ts-sitting/repos <<'E'
+buildbook ~/projects/buildbook v2-work/buildbook-8l7v
+worldcrafter ~/projects/demiurge worldcrafter-cys8
+astromech ~/projects/astromech astromech-t7bl
+cosplay-studio ~/projects/cosplay-studio cosplay-studio-y58q
+vault <the notes vault's directory> -
+lor ~/projects/life-on-rails lor-kswh
+atelier ~/projects/atelier atelier-mob2
+E
+s="bash $HOME/.cache/atelier-ts-sitting/sitting.sh"
+$s ready
+$s merge      # seven times, each as a command of its own: worldcrafter's check takes six minutes
+$s install    # refuses unless all seven bases are converted
+$s server     # atelier-94jg: add its receiver file and the [snapshots] table before this
+$s push
+$s check
 ```
 
-Then find the other clones on the host, and in each run `git fetch` and
-`atelier trust`. A worktree needs nothing: it shares its clone's setting.
+A step that stops says `STOPPED` and why, exits with a failure, and can be run
+again. `merge` goes by what each base holds, and names what is next. At the
+notes vault it stops until that commit is on the base.
 
-```bash
-find ~ -xdev -path '*/hooks/pre-commit' -type f -exec grep -l 'atelier check' {} + 2>/dev/null
-```
+**`push` deploys two live sites:** `worldcrafter`'s `master` and `lor`'s `main`.
+These changes touch no application code. `astromech`'s full CI runs on its push.
+None of the five has a forge; only this repository merges on GitHub.
 
-The last check of the **host** criterion is the next item that merges in this
-repository: its merge commit must list the two `cd ts && ...` commands under
-"These merge checks passed on this tree". The rehearsal shows one.
+**After `install`,** tell `lor`'s lead that `atelier trust` is done there.
+**After `check`:**
+
+- **The second clone of `lor`'s remote** needs `git fetch` and `atelier trust`.
+  So does any other this finds:
+  `find ~ -xdev -path '*/hooks/pre-commit' -type f -exec grep -l 'atelier check' {} +`
+- **An eighth repository with Atelier records stays on the old files.** There
+  the new build prints "<commit> has no atelier.ts: this is not an Atelier
+  repository there", and refuses commits and the push of new ones. To convert it
+  later: `bun ~/projects/atelier/scripts/cutover/convert_policy.ts <its clone>`.
+  The commit then passes the hook, and pushing its base needs `ATELIER_SKIP`.
+- **`astromech`'s main checkout** stays on its detached commit, and needs nothing:
+  `atelier status` there reads the base. `atelier check` without `--at main`
+  passes once a converted commit is checked out.
+- **The last check of the host criterion** is the next item that merges in this
+  repository: its merge commit must list the two `cd ts && ...` commands under
+  "These merge checks passed on this tree".
+
+**Branches in flight.** None touches a TOML policy file, so none has to take the
+base in.
+
+| Branch | What it needs after the sitting |
+| --- | --- |
+| Approved (some of `astromech-qjle`, `cosplay-studio-fgb8`, `cosplay-studio-ktgi`, `lor-j26w`, `lor-mhbo`) | Nothing. Its holder runs `atelier merge` |
+| In review (the others of those) | Nothing. The verdict and the merge work as before |
+| Being built (two in `buildbook`, one in `worldcrafter`) | Nothing to commit, submit or merge |
+| Any of them, for `atelier check` in its checkout | The base merged in. Until then it says "it is missing: this branch forked before the base had one" |
+
+Between a repository's merge and its trust, commits on these branches still
+work; every other `atelier` command there is refused, a review's included.
 
 **"The server lists each"** is read by the lead's ruling as: the server lists
-every repository it listed before the sitting (this repository, `astromech`,
-`worldcrafter`, `lor` and `cosplay-studio`) and still reads the notes vault as a
-programme source. `buildbook` and the notes vault are converted but were never
-served, and the sitting does not change which repositories are.
+every repository it listed before the sitting and still reads the notes vault as
+a programme source. `server` compares the two listings.
 
-**Snapshots (`atelier-94jg`).** `[snapshots]` is a table of its own in
-`~/.config/atelier-server/config.toml`, so it goes after the top-level keys; the
-end of the file is right. It is read only at a restart, so adding it later costs
-one more `systemctl --user restart atelier-server`. The feature also needs the
-new `~/.local/bin/atelier` (step 3), `atelier trust` in each served clone (step
-3), and `~/.config/atelier/snapshot-receiver.toml`, readable by its owner only
-and outside any Git repository. That directory is in none. With the table and
-no file, each send fails and is logged. Going back needs the table taken out:
-the released server refuses a key it does not know.
+**Snapshots (`atelier-94jg`).** `[snapshots]` is a table of its own at the end of
+`~/.config/atelier-server/config.toml`, and is read only at a restart. It needs
+`~/.config/atelier/snapshot-receiver.toml`, readable by its owner only; with the
+table and no file, each send fails and is logged. `back` refuses to start until
+the table is taken out, since the released server does not know it.
 
-**What cannot be used, and for how long**
+**How long a clone cannot be used,** from its merge to the end of `install`:
 
-- A converted clone, from its merge to its `atelier trust`: every command but
-  `atelier setup`, commits on the base, and every push. A commit on a branch
-  that still has `config.toml` works. A merge says "Could not finish the local
-  cleanup", which is expected.
-- A repository not yet converted, from the install until it is: everything,
-  commits and pushes included. So nothing may be installed after a stop.
-- The server, from the first merge to its restart: up, with an error in place
-  of each converted repository.
-
-| Step | Measured here | Expected in the sitting |
+| Step | In the scratch home | Expected |
 | --- | --- | --- |
-| 0, 1 | 1 s | under a minute |
-| 2 | 5.5 s for three | about 5 s for this repository, 1 s and its own checks for each of the others. CI must have passed before |
-| 3 | 1.3 s | under 10 s |
-| 4 | not run | 5 to 30 s |
-| 5, 6 | 3 s | under a minute |
+| `ready` | 5 s | under a minute, with seven fetches |
+| `merge`, each | 1 s; this repository 7 s | its own checks and a second: `buildbook` 3 min, `worldcrafter` 6 min |
+| `install` | 2 s | under 10 s |
+| `server`, `push`, `check` | 7 s together | under a minute |
 
-The clones are unusable for steps 2 and 3 only. So the slowest merges go first,
-while nothing waits on them, the repository where agents are working goes last
-of the six, and this one, which the install needs, goes after it. Trusting
-before the server's restart keeps the restart out of the gap.
+So `buildbook` is out for about eight minutes, `worldcrafter` for about two, and
+`lor` for well under one, plus whatever the vault's commit takes.
 
 ### Going back
 
-`docs/upgrade.md`, "Going back to the TOML files", has the same with its
-reasons. Rehearsed below in this repository, with a later item merged on top.
+`bash ~/.cache/atelier-ts-sitting/sitting.sh back`, from any point. It puts the
+released files back, then for each repository does nothing, or drops a merge that
+was not pushed, or reverts one that was. `docs/upgrade.md` has the reasons.
 
-```bash
-# The released binaries and server, from step 1. Take [snapshots] out of the configuration first.
-share=~/.local/share/atelier-server
-for f in atelier atelier-server; do cp $keep/$f ~/.local/bin/$f.new && mv -f ~/.local/bin/$f.new ~/.local/bin/$f; done
-for f in atelier-server t3 notify-mail; do cp $keep/service/$f $share/$f.new && mv -f $share/$f.new $share/$f; done
-cp $keep/unit ~/.config/systemd/user/atelier-server.service
-systemctl --user daemon-reload && systemctl --user restart atelier-server.service
-# Each conversion, by hand: the released merge cannot read the base, and the new one refuses a tree without atelier.ts.
-for r in $all; do
-  cd "${dir[$r]}" && b=$(base $r) && git switch -q $b && git pull -q --ff-only || break
-  m=$(git log --first-parent --format='%H %s' | grep -m1 "Merge ${branch[$r]##*/}:" | cut -d' ' -f1)
-  git revert --no-commit -m 1 "$m" && git checkout HEAD -- .atelier/items || break     # the records stay
-  ATELIER_SKIP="going back to the previous release" git commit -qm "Go back to the TOML policy files"
-  ATELIER_SKIP="going back to the previous release" git push origin "$b"
-  atelier status | head -1; atelier check
-done
-(cd "${dir[vault]}" && atelier trust)     # the released eval does not count the trust the new build wrote
-```
-
-This repository's `master` is not protected, so the push passes. I did not
-check whether the others are.
+It undoes each repository on its own, so one that fails does not hold up the
+others, and a second run finishes it. A merge someone else made on top of an
+unpushed conversion is kept: the conversion is then reverted, not dropped.
 
 ### Rehearsal
 
-`released` is `~/.local/bin/atelier` 0.13.0, `new` the build of this branch, and
-"install" is a change of `PATH`, so the Git hooks change with it. The records
-are scratch ones. Output is cut to what matters.
+A scratch home on disk held a copy of the installed released files, seven
+repositories with bare remotes, and a running released server. They had the
+shapes of the real ones: `buildbook` with six checks and a slash in its prefix,
+`astromech` detached two commits behind, the notes vault with no items, no hooks
+and an unsaved note, and this repository's real branch. Each item was in a
+worktree of its own, approved, and held by another thread. The stand-ins were
+`gh` (the test suite's) and `systemctl`, which started that home's server. The
+reviews and the CI run were made up.
 
-**A repository with no forge, one check `test ! -e broken.txt`, released.**
+**Straight through, as a thread that held nothing.**
 
 ```console
-$ atelier merge                                    # the change deletes config.toml, adds atelier.ts and broken.txt
-`merge` refused; nothing changed.
+$ sitting.sh ready
+buildbook: v2-work/buildbook-m3nb into main
+...
+Took over buildbook-m3nb from impl on v2-work/buildbook-m3nb. Its record and branch hold what was done so far.
+...
+buildbook-m3nb may merge from v2-work/buildbook-m3nb at 1401573f0645, approved by 1-iwyt.
+...
+Ready. The installed build is saved in ~/.local/share/atelier/before-atelier-ts.
+$ sitting.sh merge
+buildbook: merging v2-work/buildbook-m3nb
+6 of 6 merge checks passed.
+Merged v2-work/buildbook-m3nb into main at ...
+Could not finish the local cleanup: ... has no .atelier/config.toml: this is not an Atelier repository
+buildbook: converted. Next: worldcrafter astromech cosplay-studio vault lor atelier
+$ sitting.sh merge                                 # the fifth
+STOPPED: vault is next: its one commit is made on main by hand, then run merge again
+$ sitting.sh merge                                 # the last
+The forge merged pull request #1 of atelier-mob2 into master.
+atelier: converted. Next: install
+$ sitting.sh install
+This clone now runs atelier.ts, and any handlers it has, from its base main (at ...), there and as main moves.
+$ sitting.sh server
+The server is the new build, and lists what it listed before.
+$ sitting.sh push
+$ sitting.sh check
+Every repository is on atelier.ts, here and on its remote.
+```
+
+**Stopped after each merge,** with `ready` run again before the next: each
+`ready` and `merge` exited 0. After the install, `merge` and `ready` refuse.
+
+**Back from every point,** each from a copy of the home at that stop:
+
+| Stopped after | Dropped | Reverted and pushed | Nothing to undo |
+| --- | --- | --- | --- |
+| nothing, or `ready` | 0 | 0 | 7 |
+| `buildbook` | 1 | 0 | 6 |
+| `worldcrafter` | 2 | 0 | 5 |
+| `astromech` | 3 | 0 | 4 |
+| `cosplay-studio` | 4 | 0 | 3 |
+| the notes vault | 5 | 0 | 2 |
+| `lor` | 6 | 0 | 1 |
+| this repository, `install`, `server` | 6 | 1 | 0 |
+| `push` | 0 | 7 | 0 |
+
+Each exited 0, in at most 8 s. Afterwards each base equalled its remote and held
+the files it had before; nothing unpushed was published; each dropped item had
+its branch again; the vault's unsaved note was there; the released `status` and
+`eval` worked; the installed files were the released ones; the server listed all
+five without an error; and a second `back` found nothing to undo.
+
+**What goes wrong, on purpose:**
+
+| Fault | What happened |
+| --- | --- |
+| A branch misnamed and not in `notes.md`, unsaved work on a base, a base ahead of its remote | `ready` names all of them, and nothing is taken over |
+| An item that is not approved | `ready` stops at its gate, and `merge` refuses to start |
+| A merge check that fails | `merge` stops there, and passes when run again |
+| A merge that landed and kept its branch | `merge` goes on to the next |
+| A base not converted when `install` runs | "nothing was installed" |
+| Gone back after four merges, then the whole sitting again | Every step passes, on the same approvals |
+| A merge on top of `lor`'s unpushed conversion, then `back` | The later merge is kept, the conversion reverted |
+| A push refused during `back` | The other six are undone, and a second `back` pushes it |
+| `[snapshots]` still in the configuration | `back` stops before it changes anything |
+
+The rehearsal found one fault in the script: `git reset --keep` refused where
+only a file's time had changed, which stopped `back`. It now refreshes first.
+
+**After the install,** in the same home: an item in review got its verdict and
+merged, and one being built was committed to, submitted, approved and merged,
+neither taking the base in. A second clone worked after `git fetch` and
+`atelier trust`.
+
+Round 1's rehearsal, which the reviewer repeated, showed the rest: the released
+`merge` refuses the conversion while an old root check fails and merges when it
+passes; the new build then gives `status`, a pre-push with no forge, and a
+listing by the server while the checkout's HEAD names an older branch; a branch
+that edited `config.toml` conflicts; and the next item here merges with its
+checks from `atelier.ts`.
+
+```console
+$ atelier merge                                    # released; adds atelier.ts and broken.txt
 - merge check `test ! -e broken.txt` failed on the merged tree: exit 1
 $ atelier merge                                    # broken.txt removed
-1 of 1 merge checks passed.
 Merged shop-4cw8 into main at 2e5e08f5de88.
-Deleted shop-4cw8.
-Could not finish the local cleanup: 2e5e08f5... has no .atelier/config.toml: this is not an Atelier repository
-  exit 0
-```
-
-**The released binary in that clone, before the install.** `status`, `check`,
-`list`, `show`, `start`, `guide`, `prune`, `merge` and `trust` each print
-"2e5e08f5... has no .atelier/config.toml: this is not an Atelier repository" and
-exit 1. `setup` and the post-checkout hook still work.
-
-```console
-$ git commit                                       # on the base
-Atelier's pre-commit hook refused this commit; nothing was committed.
-$ git commit                                       # on a branch that forked before
-  exit 0
-$ git push origin main                             # and the same for a branch
-2e5e08f5... has no .atelier/config.toml: this is not an Atelier repository
-error: failed to push some refs
-```
-
-**The new build, HEAD on a branch from before the conversion.**
-
-```console
-$ atelier status
-this clone has not trusted atelier.ts, so none of it was run: read it at 2e5e08f5de88, then run `atelier trust`
-$ atelier trust
-This clone now runs atelier.ts, and any handlers it has, from its base main (at 2e5e08f5de88), there and as main moves.
-$ atelier status
+$ atelier status                                   # new build, HEAD on an older branch, after `atelier trust`
 You are impl. Read main at 2e5e08f5de88 and this clone's branches.
-$ atelier check
-Every record reads.
-The checkout has no atelier.ts:
-  atelier.ts: it is missing: this branch forked before the base had one, so merge the base into it
-  exit 1
-$ atelier setup                                    # the hooks the released setup installed
-Atelier's Git hooks are in <scratch>/shop/.git/hooks already; nothing changed.
 $ git push origin main                             # no forge
    4ce4d9e..2e5e08f  main -> main
-$ git push origin main                             # after a commit made by hand
-The push is refused by Atelier's pre-push hook: main takes only the merges `atelier merge` made in this clone
-```
-
-So `atelier setup` need not run again. With the base merged in, `atelier check`
-passes on that branch, and it merged and was pushed.
-
-**The new server**, from `ts/dist/`, on port 38123 with its own configuration,
-while the checkout's HEAD named a branch that holds only `config.toml`; the
-second time through `roots`. The released server, given the converted
-repository, lists it with the error "has no .atelier/config.toml".
-
-```console
-$ curl -s 127.0.0.1:38123/api/repos | jq ...
-"e88a7fc14aad"
+$ curl -s 127.0.0.1:38123/api/repos | jq ...       # new server
 {"name":"shop","slug":"shop","base":"main","base_tip":"1ceaf1635c44","error":null}
-{"name":"shop","slug":"shop","error":null}
-```
-
-**Another clone, with the new build.**
-
-```console
-$ atelier status                                   # it has only config.toml, as a clone nobody converts
-4ce4d9eeecd5 has no atelier.ts: this is not an Atelier repository there
-$ git commit                                       # refused with the same line, and so are check, trust and a push
-$ git fetch && atelier status
-this clone has not trusted atelier.ts, so none of it was run: read it at 1ceaf1635c44, then run `atelier trust`
-$ atelier trust && atelier status                  # both pass
-```
-
-`atelier guide` still prints the bundled guidance there. A clone with no
-`origin/HEAD` needs `atelier trust` with the base checked out, which records it.
-
-**Branches approved before the conversion, base not taken in, new build.**
-
-```console
-$ atelier merge tee-36q7
-Merged tee-36q7 into main at 24a7e0c7d36d.
-$ atelier merge tee-8s3n                           # it had edited config.toml
-- tee-8s3n conflicts with main in .atelier/config.toml: merge main into it, resolve, commit, and merge again
-```
-
-**This repository's branch**, in a clone, through the test suite's stand-in for
-`gh`. The review and the CI run were made up; the merge checks ran.
-
-```console
-$ atelier merge                                    # released
-2 of 2 merge checks passed.
-The forge merged pull request #1 of atelier-mob2 into master.
-Could not finish the local cleanup: 473d0631... has no .atelier/config.toml: this is not an Atelier repository
-$ git diff --stat origin/master^1 origin/master -- .atelier/items .atelier/missions
- .atelier/items/atelier-mob2/item.md
- .atelier/items/atelier-mob2/reviews/1-9zga.md
-$ atelier trust && atelier check                   # new
-The atelier.ts of the checkout is valid (2 components).
-$ atelier merge                                    # new, the next item
-2 of 2 merge checks passed.
-$ git log -1 --format=%B origin/master
-These merge checks passed on this tree:
-- cd ts && test -f bun.lock && bun install --frozen-lockfile
-- cd ts && bun install --frozen-lockfile && bun run typecheck
-```
-
-**Going back there**, with that later item on top, and in a repository with
-record kinds.
-
-```console
-$ git revert --no-commit -m 1 473d0631 && git checkout HEAD -- .atelier/items      # no conflict
-$ git push origin main                             # without a reason, in the no-forge repository
-The push is refused by Atelier's pre-push hook
-$ ATELIER_SKIP="..." git commit ... && ATELIER_SKIP="..." git push origin master
-   17f11c023..b47a9cef3  master -> master
-$ atelier check                                    # released
-Every record reads.
-Every component descriptor in the checkout validates (2 components).
-$ atelier eval 'Object.keys(inspect().workflows)'  # released, trust written by the new build
-`eval` refused: this clone has not trusted `kinds`'s project code
-$ atelier trust && atelier eval 'Object.keys(inspect().workflows)'
-[ "note" ]
 ```
 
 ### Not checked
 
-- The step 4 restart and the snapshot sending, on this host.
-- Any of the other six repositories. The shapes are the lead's account of them.
-- A real GitHub merge of this branch by the released binary. The stand-in
-  answers `gh` as the test suite has it.
+- The real `systemctl` restart, and snapshots, on this host.
+- The six other repositories: I opened none. The list above is the lead's
+  account of them, and `ready` checks it before anything merges.
+- A real GitHub merge of this branch by the released binary.
 - The full test suite, the rehearsal script and the controls: CI runs them on
-  the pull request. Here I ran `convert-policy`, `project`, `dogfood`,
-  `guidance` and `public-files`, each file whole, the type check and
-  `scripts/ci-jobs.test.sh`, and all passed.
+  the pull request. No test runs `policy_sitting.sh`, which is used once. Here I
+  ran the test files I touched and those that read what I changed, each whole,
+  the type check and `scripts/ci-jobs.test.sh`, and all passed.
