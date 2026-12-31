@@ -366,9 +366,10 @@ directory is `~/.cache/graia-evidence/2026-12-30-atelier-server/`, mode
   ref, `HEAD`, a reflog or no ref at all were compared with the remote's
   branches as fetched that hour. Each held one commit on its branch that
   the remote holds on none, the service's own conversion of the records'
-  layout, and between 65 and 2,524 commits no ref reaches. No clone held a
-  stop or an answer whose push had failed. All five were saved as
-  self-contained bundles with a tag on each tip. `git bundle verify`
+  layout, and between 65 and 2,524 commits no ref reaches. Those were
+  not read one by one for a stop or an answer whose push had failed; every
+  one of them is in the bundles. All five were saved as self-contained
+  bundles with a tag on each tip. `git bundle verify`
   accepts each, and a scratch clone of each showed every listed commit: 65,
   377, 993, 1,096 and 2,524.
 - The old unit file, each configuration file changed or removed, the card
