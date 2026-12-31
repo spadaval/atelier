@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-mob2
 title: Move every tracked repository on the first host to atelier.ts in one pass, and delete the TOML files
-status: open
+status: building
 mission: atelier-a7yt
 labels: []
 priority: medium
 blocked_by:
 - atelier-sff0
 - atelier-sabl
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3A4f232f61-3707-4022-a982-63c612b35eaa%3Adelegate-task%3A436e264b-e62e-4ed7-915f-1db1550eac99
 ready: null
 trivial: null
 caused_by: null
