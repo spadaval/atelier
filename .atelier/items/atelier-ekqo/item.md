@@ -3,14 +3,15 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ekqo
 title: Tell the implementer and the reviewer when a change touches a userFacing component
-status: open
+status: building
 mission: atelier-a7yt
 labels: []
 priority: medium
 blocked_by:
 - atelier-mob2
 - atelier-lskr
-implementers: []
+implementers:
+- thread:delegated-task:command%3Amcp%3Af8d1ccc6-7f0f-4f4b-9e3e-4831a6994b77%3Adelegate-task%3A2c7d4dc0-b572-4d32-94a7-48a4bcea49f9
 ready: null
 trivial: null
 caused_by: null
