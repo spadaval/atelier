@@ -76,8 +76,11 @@ second limit, starts in a private directory, and its output is discarded.
 - `brief` calls `review` or `plan`; `validate` and `merge` call `validate`.
   The bundled briefs run in the command's own process. The server calls no
   handler. `eval` alone still imports the file into its own process.
-- A branch's file gives data only, through `declaredIn`, which has the names
-  of its handlers and no commit, so it cannot be passed to `runHandler`.
+- A branch's file gives data only, through `declaredIn`. Where its files
+  differ from the base's, that data has the names of its handlers and no
+  commit, so it cannot be passed to `runHandler`. Where they are the same,
+  `declaredIn` returns the base's own project, commit included, whose handlers
+  are the base's.
   `declaredIn` and `mayRunChange` remain the only two functions to change if
   the owner declines running branch files.
 - The proof is in `workflow/test/workflow.test.ts`: for each kind of edit,
@@ -128,6 +131,35 @@ Run locally and passing: the typecheck, the files above, and core `project`,
 delivery `components`, `repository-checks` and `merge`, and cli `project`,
 `forms`, `guidance`, `dogfood` and `public-files`. The rehearsal, the guard
 controls, the evals and the full suite were not run here; CI runs them.
+
+### Fixed after round 1
+
+- **A handler process that failed could pass validation, and so merge an
+  item** (found by the second reader, not in the recorded review). Fixed in
+  `631cf943e`. The parent read whatever answer the child had left, without asking
+  how the child ended or what shape the answer had. An answer now counts only
+  when the child exited 0, and only as an object the task or the load can
+  use, or an error. Anything else is a refusal that says the process failed,
+  or that it ran past the limit. `engine.ts` reads "no validator" only from a
+  project that declares none.
+  - `workflow.test.ts`, "a validator %s is refused, never passed", has the
+    three cases: it answers and then fails as it exits, it answers and then
+    hangs as it exits, and it leaves an empty answer of its own. "a brief
+    whose handler %s is refused" has the first and the third, and the compiled
+    executable's test has the first.
+  - `delivery/test/merge.test.ts`, "the base's validator judges the
+    approval", has the first through `merge`.
+  - `core/test/project.test.ts` has the first and the third for a project's
+    load. `atelier-server` loads through the same function; a compiled one,
+    run by hand as the child on a file that fails as it exits, exits 1, which
+    that function refuses.
+  - Two guard controls are new, one for the exit and one for the shape.
+  - What this does not stop: a base handler that writes a whole, valid answer
+    itself and exits 0. It has the same say as one that returns that answer.
+- **Deferred finding 1**, the README on replacements in an unanchored clone:
+  corrected in `631cf943e`, with the same stale sentence in `docs/design.md`.
+- **What a change declares and its commit**: corrected above, in the comment
+  on `runHandler` and in `docs/design.md`, in `631cf943e`.
 
 ### Old cases dropped, and why
 
