@@ -108,7 +108,9 @@ and install, in one sitting.
    `ATELIER_TRUST_EXTENSIONS=1`. Submit it, and have it reviewed.
 2. **Save the installed files** as
    [Going back](#going-back-to-the-toml-files) says.
-3. **Merge each with the older `atelier merge`.** It reads the policy from the
+3. **Merge each with the older `atelier merge`.** Only an item's holder or its
+   mission's lead may; anyone else first runs `atelier start <id>`, which takes
+   the item over and keeps its approval. The older build reads the policy from the
    base, so the old checks judge the change that removes them. It then says
    "Could not finish the local cleanup", which is expected: it merged. From
    here until `atelier trust` every command, every commit on the base and every
