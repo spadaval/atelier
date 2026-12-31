@@ -44,4 +44,3 @@ In: the sender, the server's trigger and its configuration key, the
 server's document, the host's file.
 
 Out: the receiver; CI; any change to `merge`.
-\n

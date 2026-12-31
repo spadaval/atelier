@@ -37,4 +37,3 @@ whoever comes after atelier-lskr lands.
 ## Scope
 
 In: the snapshot's projection and schema. Out: the report itself.
-\n

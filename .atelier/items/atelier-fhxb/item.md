@@ -45,4 +45,3 @@ Nothing here is reviewed. The closing line says:
 ## Scope
 
 In: the closing line. Out: any file of this repository.
-\n

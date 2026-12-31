@@ -40,4 +40,3 @@ in `ts/README.md`.
 
 Out: sending (atelier-u50w), components (atelier-19yo), and the records
 under `.atelier/work/`.
-\n
