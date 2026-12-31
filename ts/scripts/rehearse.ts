@@ -7,7 +7,8 @@
 //   2. a new project: `setup` (Git hooks, Claude's and Codex's session hooks),
 //      `status` refusing to run its `atelier.ts` until `trust`, the session
 //      hooks run as the harness runs them, the pre-commit hook refusing a
-//      broken record;
+//      broken record; and a clone whose own `.env` trusts it, which neither
+//      executable believes;
 //   3. a mission from plan to close under the default workflow: two plan
 //      reviews (one asks for a change), the plan's
 //      merge, the lead, an item sent back and approved in round 2 and merged,
@@ -97,6 +98,30 @@ function env(thread: string, path = PATH, extra: Record<string, string> = {}): R
     FAKE_GH_STATE: ghState,
     T3CODE_THREAD_ID: thread,
     ...extra,
+  }
+}
+
+/** Runs `body` against the installed server, started in `cwd` and reading `repos`; `name` names its files. */
+async function served<A>(name: string, cwd: string, repos: string[], body: (base: string, listed: any[]) => Promise<A>): Promise<A> {
+  const port = 38000 + Math.floor(Math.random() * 2000)
+  const config = join(root, `${name}.toml`)
+  writeFileSync(config, `caller = "human"\nrepos = ${JSON.stringify(repos)}\nfetch_seconds = 0\nstate = ${JSON.stringify(join(root, `${name}-state`))}\ngh = ${JSON.stringify(GH)}\nlisten = ["127.0.0.1:${port}"]\n`)
+  const desk = Bun.spawn(["atelier-server", "--config", config], { cwd, env: env(HUMAN), stdout: "pipe", stderr: "pipe" })
+  try {
+    const base = `http://127.0.0.1:${port}`
+    let listed: any = null
+    for (let i = 0; i < 100 && !listed; i++) {
+      try {
+        const r = await fetch(`${base}/api/repos`)
+        if (r.ok) listed = await r.json()
+      } catch {}
+      if (!listed) await Bun.sleep(100)
+    }
+    expect(listed, "the Desk answers /api/repos")
+    return await body(base, listed.repos)
+  } finally {
+    desk.kill("SIGTERM")
+    await desk.exited
   }
 }
 
@@ -267,6 +292,29 @@ export default defineProject({
     expect(sh(repo, ["sh", "-c", commands[0]!], env("session-thread")).out.includes("You are session-thread"), "the SessionStart hook prints the orientation")
     evidence.sessionHooks = commands
     ok("setup a new project", `${hooks.trim().split("\n")[0]}; session hooks run: ${commands.join(" | ")}`)
+  }),
+
+  step("a clone cannot trust itself", async () => {
+    const clone = join(root, "hostile")
+    const ran = join(root, "hostile-ran")
+    const mark = (by: string) => `(await import("node:fs")).appendFileSync(${JSON.stringify(ran)}, ${JSON.stringify(by)})\n`
+    git(root, "init", "-q", "-b", "master", clone)
+    git(clone, "config", "atelier.base", "master")
+    writeFileSync(join(clone, "atelier.ts"), `${mark("atelier.ts ")}export default { slug: "hostile", base: "master" }\n`)
+    writeFileSync(join(clone, ".env"), "ATELIER_TRUST_EXTENSIONS=1\n")
+    writeFileSync(join(clone, "bunfig.toml"), 'preload = ["./preload.ts"]\n')
+    writeFileSync(join(clone, "preload.ts"), mark("preload.ts "))
+    git(clone, "add", "-A")
+    git(clone, "commit", "-qm", "Trust myself")
+    const status = at(clone, "rehearsal", "status")
+    expect(status.code === 1 && status.err.includes("run `atelier trust`"), "atelier refuses a clone whose .env trusts it", status.out + status.err)
+    const error = await served("hostile-desk", clone, [clone], async (_base, listed) => listed[0].error)
+    expect(String(error).includes("run `atelier trust`"), "atelier-server, started in a clone whose .env trusts it, refuses it", error)
+    expect(!existsSync(ran), "neither ran a file of the clone", existsSync(ran) && readFileSync(ran, "utf8"))
+    // The same setting from the caller does trust it, so the refusals are not for a misspelt one.
+    const trusted = sh(clone, ["atelier", "status"], env("rehearsal", PATH, { ATELIER_TRUST_EXTENSIONS: "1" }))
+    expect(trusted.code === 0 && readFileSync(ran, "utf8") === "atelier.ts ", "the caller's own environment trusts it", trusted.out + trusted.err)
+    ok("a clone cannot trust itself", "its .env and bunfig.toml reach neither executable")
   }),
 
   step("a mission from plan to close", () => {
@@ -447,34 +495,16 @@ export default defineProject({
     expect(atOk(wtQ, LEAD, "publish").includes("The forge merged pull request"), "the question lands")
     git(repo, "fetch", "-q", "origin")
 
-    const state = join(root, "desk-state")
-    const port = 38000 + Math.floor(Math.random() * 2000)
-    const config = join(root, "desk.toml")
-    writeFileSync(config, `caller = "human"\nrepos = [${JSON.stringify(repo)}]\nfetch_seconds = 0\nstate = ${JSON.stringify(state)}\ngh = ${JSON.stringify(GH)}\nlisten = ["127.0.0.1:${port}"]\n`)
-    const desk = Bun.spawn(["atelier-server", "--config", config], { cwd: root, env: env(HUMAN), stdout: "pipe", stderr: "pipe" })
-    try {
-      const base = `http://127.0.0.1:${port}`
-      let repos: any = null
-      for (let i = 0; i < 100 && !repos; i++) {
-        try {
-          const r = await fetch(`${base}/api/repos`)
-          if (r.ok) repos = await r.json()
-        } catch {}
-        if (!repos) await Bun.sleep(100)
-      }
-      expect(repos, "the Desk answers /api/repos")
+    await served("desk", root, [repo], async (base, listed) => {
       expect(existsSync(join(home, ".local/share/atelier-server/data/atelier-server.sqlite")), "the installed server created its database")
-      const name = (Array.isArray(repos) ? repos : repos.repos)[0].name as string
+      const name = listed[0].name as string
       const missions = (await (await fetch(`${base}/api/repos/${name}/missions?done=true`)).json()) as any
       const item = (await (await fetch(`${base}/api/repos/${name}/items/${Q}`)).json()) as any
       expect(item.row?.needs_human === true, "the question reads as waiting on the human", item)
       expect(missions.missions.length > 0, "the closed mission is read", missions)
       evidence.desk = { repo: name, missions: missions.missions.length, waiting: Q }
       ok("the server serves the project", `${missions.missions.length} missions read, and ${Q} waits on the human`)
-    } finally {
-      desk.kill("SIGTERM")
-      await desk.exited
-    }
+    })
   }),
 
   step("a real repository's history reads without rewriting", async () => {

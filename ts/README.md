@@ -760,9 +760,8 @@ What a branch changes is one value, `branchChanges(git, view, branch, head)`
 in `@atelier/core`. It holds the kind of branch (`item`, `mission` or
 `backlog`, from its name and the record its head holds), its fork from the
 base, every changed path with whether its name is UTF-8, the code among them
-(any path outside `.atelier/`, `atelier.ts` among them, and any script
-or JSON file there outside the records, which it could import), each record it
-adds, changes or removes, and each plan it changes. A record carries:
+(any path outside `.atelier/`, `atelier.ts` among them: `isCode`), each record
+it adds, changes or removes, and each plan it changes. A record carries:
 
 - `raw`: the status the branch writes.
 - `fork` and `base`: the status where it forked and on the base now.
@@ -1401,7 +1400,11 @@ project. Where nothing names the base, `trust` records the branch checked out
 as `atelier.base` and says so; it never replaces a base the clone or its
 remote names. CI opts in with `ATELIER_TRUST_EXTENSIONS=1`. Nothing
 committed trusts anything, so a fresh clone of an unfamiliar repository
-runs none of its code. Trust names the clone, not a commit: the base's
+runs none of its code. For the variable that rests on the build: without
+`--no-compile-autoload-dotenv` (`scripts/build.ts`) Bun would read the
+clone's `.env` into both executables, and the rehearsal checks that neither
+does. Run from source, Bun does read the `.env` of the directory it starts in,
+so run only the built executables in a clone you do not trust. Trust names the clone, not a commit: the base's
 review rules govern later changes. `status`, `show`,
 `list`, `check` and `guide` run `atelier.ts` and never import the extension;
 `brief` and `validate` do both.
@@ -1806,8 +1809,8 @@ workflows' functions: the 10-second limit does not apply to it.
   base. Computed runtime dynamic imports (such as `const p = "./lazy.ts";
   await import(p)`) are not statically discoverable, will not be materialized
   from the accepted base, and never fall back to the working tree. Symbolic
-  links, `../` root escapes, absolute paths, and unsupported external packages
-  are refused before any module is imported. In compiled standalone builds and
+  links, files under `.atelier/`, `../` root escapes, absolute paths, and
+  unsupported external packages are refused before any module is imported. In compiled standalone builds and
   out-of-tree projects, native `Bun.plugin` module registrations expose
   `@atelier/workflows` and the full `effect` module without requiring this
   workspace or `node_modules` on disk and without rewriting project or caller

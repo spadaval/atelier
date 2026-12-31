@@ -40,6 +40,8 @@ if (import.meta.main) {
       process.execPath,
       "build",
       "--compile",
+      // Else a clone trusts itself: its .env can set ATELIER_TRUST_EXTENSIONS,
+      // and its bunfig.toml can preload code. The rehearsal checks both.
       "--no-compile-autoload-dotenv",
       "--no-compile-autoload-bunfig",
       ...(values.target ? [`--target=${values.target}`] : []),
