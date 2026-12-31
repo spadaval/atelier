@@ -22,7 +22,8 @@ with no forge (atelier-2463) or through its forge (atelier-00p7).
   (`git.ts`), where each record is read from (`repository.ts`), whether a
   directory has a project at all (`presence.ts`), what a thread does next
   (`actions.ts`), and the orientation every client renders
-  (`orientation.ts`). The write side: record editing (`edit.ts`), new IDs
+  (`orientation.ts`), and what leaves the host about it (`snapshot.ts`, with
+  the scrub every string of it passes in `scrub.ts`). The write side: record editing (`edit.ts`), new IDs
   (`ids.ts`), the compare-and-swap commit (`commit.ts`) and the operations
   (`lifecycle.ts`, with `set` and `drop` in `planning.ts`, amendments of an
   agreed plan in `amendment.ts`, deferred findings in `deferred.ts`), and a
@@ -1660,6 +1661,151 @@ round, and for each path or component an item to inspect and one to compare.
   `atelier new` and put the evidence under its Goal.
 - A count of rounds says how a review went, not why. Nothing here judges a
   model or a reviewer.
+
+## The snapshot
+
+`atelier snapshot [--at REV]` prints one repository's state as a small JSON
+document for a reader on another machine (atelier-vkxn): what waits on a
+person, the missions, what is in review, what can start next. `snapshot(dir,
+{ at, env })` in `@atelier/core` returns the same object. It changes nothing
+and reaches no network; in a partial clone that lacks a record it fails
+where `status` would fetch it (Git 2.45 or later). Like every read of a
+project, it runs the base's `atelier.ts`, so the clone must trust it.
+
+This is an example from this repository, each list cut to one entry:
+
+```json
+{
+  "schema_version": 1,
+  "slug": "atelier",
+  "base_branch": "master",
+  "revision": "8315dbde0481513ec426d25cc3754b9ded377c1e",
+  "view": "branches",
+  "generated_at": "2026-12-31T12:15:35.939Z",
+  "last_commit_at": "2026-12-31T12:10:42.000Z",
+  "forge_url": "https://github.com/spadaval/atelier",
+  "incomplete": false,
+  "waiting_on_human": {
+    "total": 4,
+    "first": [
+      {
+        "id": "atelier-7w9s",
+        "title": "Convert the work host with the cutover runbook",
+        "priority": "medium",
+        "mission": null
+      }
+    ]
+  },
+  "missions": {
+    "total": 4,
+    "first": [
+      {
+        "id": "atelier-94jg",
+        "title": "Publish each repository's state as a snapshot that a reader on another machine can show",
+        "state": "in_progress",
+        "has_lead": true,
+        "items": { "open": 2, "building": 1, "in_review": 0, "changes_requested": 0, "approved": 0, "done": 0, "dropped": 0 },
+        "last_activity_at": "2026-12-31T12:10:42.000Z"
+      }
+    ]
+  },
+  "finished_missions": {
+    "total": 28,
+    "first": [
+      {
+        "id": "atelier-w6hj",
+        "title": "Delete the Desk web app and the routes only it used, and bind atelier-server to loopback alone",
+        "state": "done",
+        "finished_at": "2026-12-31T02:14:07.000Z"
+      }
+    ]
+  },
+  "in_review": { "total": 0, "first": [] },
+  "startable": {
+    "total": 47,
+    "first": [
+      {
+        "id": "atelier-2vny",
+        "title": "Spike: program records and delivery through one set of ordinary commands",
+        "priority": "high",
+        "mission": null
+      }
+    ]
+  },
+  "counts": { "open_in_no_mission": 53, "blocked": 11, "unsettled_deferred_findings": 56 }
+}
+```
+
+| Field | What it holds |
+| --- | --- |
+| `schema_version` | 1. It goes up on any change but an added field |
+| `slug`, `base_branch` | As `atelier.ts` names them |
+| `revision` | The commit the base was read at |
+| `view` | `branches`: the base and the unmerged branches, as `status` reads. `base`: `revision` alone, with `--at`, for a caller with no branches such as a CI checkout. Work in review and proposed missions are on branches, so this view has none |
+| `generated_at` | When it was made |
+| `last_commit_at` | The newest commit on the base or on an unmerged branch that was read, so it can be later than `revision`'s |
+| `forge_url` | The repository's page, only where its forge remote (`origin` where none is named) is on github.com. It is built from the owner and the name, so no user name or token in the remote's URL is kept. Any other host may be an SSH alias or a private machine, so the field is left out |
+| `incomplete` | True when a record on the base or a branch did not read, and so is missing here. `atelier check` names those on the base and the branches |
+| `waiting_on_human` | Open items labelled `needs-human`, and nothing else, most urgent first |
+| `missions` | Unfinished missions, the last active first. `state` is `proposed` (a plan on a branch), `open` or `in_progress`. `items` counts its items by status, those a branch proposes included. `last_activity_at` is the newest commit to its records or its items', or on their own branches; null where a shallow clone's history does not say |
+| `finished_missions` | Done and dropped missions, the last finished first. `finished_at` may be null, as above |
+| `in_review` | Items in review, with the `round` they are in, most urgent first |
+| `startable` | What `atelier start` would take now, most urgent first |
+| `counts` | Open items on the base in no mission, open items with an unfinished blocker, and deferred findings nobody has settled |
+
+Each list gives its `total` and the `first` 10, 15, 3, 10 and 5 entries in
+the order above. A string over 160 characters is cut and ends in `…`. So
+the size does not grow with the repository: the fullest one that
+`ts/packages/cli/test/snapshot.test.ts` builds is 48 KB, and the receiver
+takes 64 KiB.
+
+What it keeps private comes in two parts.
+
+**By construction, with no exceptions,** it has no record body, Report, review
+text, skip reason, lead or other thread address field, checkout path, or
+branch name but the base's. `project` in `snapshot.ts` copies only the fields
+above.
+
+**By the scrub, for the forms below and nothing else,** every string is
+cleaned, titles above all. `scrub` puts `[path]`, `[host]`, `[address]` or
+`[thread]` in place of each match and keeps the rest:
+
+- paths in a home directory, under `/root`, `/tmp`, `/var`, `/mnt`, `/media`,
+  `/srv`, `/opt`, `/Volumes` and `/private`, and those that start with `~/`,
+  `~name/`, `$HOME/`, `file:`, a drive letter, `\\server\` or
+  `//server/share`. A path right after one of the quotation marks `"`, `'`,
+  `` ` ``, `“`, `”`, `„`, `‘`, `’`, `‚`, `«` and `»` runs to the next mark of
+  its kind; any other ends at the first space;
+- tailnet DNS names and addresses, with the user in front of one;
+- thread addresses, and bare session IDs.
+
+A title is free text, so the scrub cannot find everything private in one. It
+does not catch:
+
+- a bare host name, or one under a custom domain;
+- a path under a directory not listed above, such as `/data` or `/etc`: it
+  reads as a route, such as `/api/history`, and is kept;
+- a listed path that continues something else, as in `-I/home/...` or
+  `../home/...`;
+- an encoded or escaped spelling of a listed form, but for a thread address
+  with `%3A` for its colons;
+- what follows the first space of an unquoted path: `~/My Notes/x` leaves
+  `Notes/x`. Inside any quotation mark but those listed above, such as `‹›` or
+  `「」`, a path counts as unquoted;
+- what follows a mark of the same kind inside a quoted path, as the apostrophe
+  in `'~/Carol's notes/x'`;
+- a path whose first directory after the root starts with a space, as in
+  `"/home/ name/x"`;
+- `~name/` where the name starts with anything but a letter or `_`:
+  `~10ms/request` reads as an amount, and so does `~9name/x`;
+- `//server/share` where the server's name holds anything but ASCII letters,
+  digits and `.-_[]`;
+- a tailnet IPv4 address directly after a digit and a dot, as after `node7.`,
+  or with another number joined to it: it reads as part of a longer run of
+  numbers, such as a version.
+
+A private repository's titles are in its snapshot, so its snapshot is as
+private as its titles.
 
 ## The server
 

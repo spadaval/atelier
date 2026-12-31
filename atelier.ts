@@ -31,6 +31,9 @@ export default defineProject({
       // commands of docs/architecture/server.md and the cases of
       // scripts/ci-jobs.test.sh. public-files.test.ts reads every tracked
       // file, and is left out: CI's `changes` job runs it on every change.
+      // snapshot.test.ts reads the records at HEAD, which are left out too: a
+      // change to records alone runs no job, and what a title may say is
+      // tested on scratch records.
       watch: ["AGENTS.md", "pi-extension/**", "atelier.ts", ".atelier/config.toml", "**/atelier-component.toml", "scripts/ci-jobs.test.sh", "docs/architecture/server.md"],
       // It has no check of its own: the root checks install and typecheck it
       // on every item's merge.

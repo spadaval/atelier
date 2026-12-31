@@ -51,6 +51,7 @@ import {
   respond,
   rule,
   set,
+  snapshot,
   submit,
   takeFinding,
   verdict,
@@ -86,6 +87,8 @@ ${AFFECTED_HELP}
                                  and what holds it
   log [<ID>] [--all]             each commit that changed records, newest first (--all: oldest first), with each override
 ${PATTERNS_HELP}
+  snapshot                       the repository's state as one small JSON document for a reader on another machine:
+                                 what waits on a human, the missions, what is in review and what can start next
 
 Changing (each commits to one branch and pushes nothing):
   plan "<title>"                 a new mission on its own branch, planned by you
@@ -165,7 +168,7 @@ item's branch and opens its pull request; merge pushes the branch it merges.`
 export class UsageError extends Error {}
 
 const WRITES = ["plan", "new", "lead", "start", "submit", "review", "verdict", "respond", "close", "set", "drop", "rule"]
-const READS = ["status", "show", "open", "list", "check", "gate", "log", "patterns", "affected"]
+const READS = ["status", "show", "open", "list", "check", "gate", "log", "patterns", "affected", "snapshot"]
 const DELIVERY = ["merge", "publish", "setup", "prune"]
 /** Every command `atelier` has: guidance that names another is stale. */
 export const COMMANDS: readonly string[] = [...READS, ...WRITES, ...WORKFLOW_COMMANDS, "trust", ...DELIVERY, ...EVAL_COMMANDS, "card"]
@@ -317,6 +320,10 @@ export function run(argv: readonly string[], env: Readonly<Record<string, string
       const git = new Git(values.repo)
       const p = yield* checkProject(git, (yield* projectAtBase(git, env)).project, "index", env)
       return { out: print({ project: p }, () => projectText(p)), code: p.problems.length ? 1 : 0 }
+    }
+    if (command === "snapshot") {
+      yield* usage(0)
+      return { out: JSON.stringify(yield* snapshot(values.repo, { env, ...(values.at !== undefined ? { at: values.at } : {}) }), null, 2), code: 0 }
     }
     if (["status", "show", "list", "check"].includes(command) && values.at !== undefined) {
       const view: RepositoryView = yield* openRepository(values.repo, { at: values.at, env })

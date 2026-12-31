@@ -5,37 +5,16 @@
 // here.
 //
 // CI's `changes` job runs this file on every change and installs nothing for
-// it, so it imports only Bun's and Node's own modules. The examples below are
-// put together from parts, so that this file passes its own check.
+// it, so it imports only Bun's and Node's own modules, and private-details.ts,
+// which imports nothing. The examples below are put together from parts, so
+// that this file passes its own check.
 import { expect, test } from "bun:test"
 import { lstatSync, readFileSync, readlinkSync } from "node:fs"
 import { join } from "node:path"
+import { kinds } from "./private-details.ts"
 
 const ROOT = join(import.meta.dir, "../../../..")
 const EXCEPT = [".atelier/", "docs/architecture/quality/scorecard-baseline/"]
-
-/** Names that stand for anyone. `atelier` is the Desk's own route, /home/<repository>. */
-const PLACEHOLDERS = new Set(["ada", "alice", "atelier", "me", "u", "user"])
-
-/** Shared address space (RFC 6598), which a tailnet assigns from, and Tailscale's own IPv6 prefix. */
-const ADDRESS = /(?<![\d.])100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d{1,3}\.\d{1,3}(?!\.?\d)|\bfd7a:115c:a1e0[:]/i
-const DNS_NAME = /[a-z0-9-]\.ts\.net\b/i
-/**
- * A home directory on Linux, macOS or Windows, with its user's name. The path
- * starts there: `/home/` inside a longer path or a URL is something else. An
- * escape such as `\n` may come before it.
- */
-const HOME = /(?:(?<=\\[nrt])|(?<![\w.~}-]))\/(?:home|Users)\/(\w[\w.-]*)|\b[a-z]:[\\/]+Users[\\/]+(\w[\w.-]*)/gi
-
-/** The kinds of private detail one line holds, never the detail: CI's log is public too. */
-function kinds(line: string): string[] {
-  const found: string[] = []
-  if (ADDRESS.test(line)) found.push("a tailnet address")
-  if (DNS_NAME.test(line)) found.push("a tailnet DNS name")
-  const names = [...line.matchAll(HOME)].map((m) => (m[1] ?? m[2])!.replace(/\.+$/, ""))
-  if (names.some((name) => !PLACEHOLDERS.has(name))) found.push("a home directory path")
-  return found
-}
 
 function problems(path: string, text: string): string[] {
   return text.split("\n").flatMap((line, i) => kinds(line).map((kind) => `${path}:${i + 1}: ${kind}`))

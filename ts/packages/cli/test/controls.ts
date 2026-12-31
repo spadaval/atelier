@@ -2,7 +2,7 @@
 // hook's rule for a base with no forge, and where `card` sends the cards
 // token, whom it names as a card's writer and what it takes for an export, and
 // where `guide` answers without a project, what its role may say and what a
-// project may put in a bundled guide's place:
+// project may put in a bundled guide's place, and what `snapshot` lets out:
 // removes each guard in turn, runs only the test files that cover it, and puts the guard
 // back. Every guard must make a named test fail when removed; the run exits
 // non-zero naming any that does not. ../../delivery/test/run-controls.ts
@@ -18,6 +18,7 @@ const PRE_PUSH = "test/pre-push.test.ts"
 const CARD = "test/card.test.ts"
 const GUIDE = "test/guide.test.ts"
 const PROJECT = "test/project.test.ts"
+const SNAPSHOT = "test/snapshot.test.ts"
 const WORKFLOW = "../workflow/test/workflow.test.ts"
 
 const guards: readonly Guard[] = [
@@ -66,6 +67,11 @@ const guards: readonly Guard[] = [
   { name: "a procedure is not replaced", file: "../workflow/src/guide.ts", guarded: "if (procedure(a)) return [", removed: "if (false) return [", tests: [GUIDE], filter: "a bundled procedure is refused" },
   { name: "a blank replacement is not served", file: "../workflow/src/guide.ts", guarded: "return d.text.trim() === \"\" ? [", removed: "return false ? [", tests: [GUIDE], filter: "blank replacement text is refused" },
   { name: "the text of a replacement that is left out is left out too", file: "../workflow/src/guide.ts", guarded: "if (left.has(a)) continue", removed: "", tests: [GUIDE], filter: "without the target skips" },
+  { name: "every string of a snapshot is scrubbed", file: "../core/src/snapshot.ts", guarded: "const whole = scrub(", removed: "const whole = (", tests: [SNAPSHOT], filter: "no free text" },
+  { name: "a snapshot's lists are capped", file: "../core/src/snapshot.ts", guarded: ".slice(0, SNAPSHOT_CAPS[name])", removed: "", tests: [SNAPSHOT], filter: "the size has a bound" },
+  { name: "a snapshot fetches no record", file: "../core/src/snapshot.ts", guarded: "offline: true, ", removed: "", tests: [SNAPSHOT], filter: "fetches nothing" },
+  { name: "a snapshot fetches no history", file: "../core/src/snapshot.ts", guarded: "new Git(view.root, OFFLINE)", removed: "new Git(view.root)", tests: [SNAPSHOT], filter: "fetches nothing" },
+  { name: "a snapshot says when a record is missing from it", file: "../core/src/snapshot.ts", guarded: "incomplete: work.problems.length > 0", removed: "incomplete: false", tests: [SNAPSHOT], filter: "incomplete says" },
 ]
 
 runControls(join(import.meta.dir, ".."), guards)

@@ -44,6 +44,7 @@ ${s.body ?? "## Goal\n\nDo it.\n\n## Ready for review\n\n- [ ] It works.\n"}`
 }
 
 export interface MissionSpec {
+  title?: string
   status?: string
   lead?: string | null
   planners?: string[]
@@ -55,7 +56,7 @@ export function missionText(id: string, s: MissionSpec = {}): string {
 schema: atelier.mission
 schema_version: 3
 id: ${id}
-title: ${JSON.stringify(`Mission ${id}`)}
+title: ${JSON.stringify(s.title ?? `Mission ${id}`)}
 status: ${s.status ?? "open"}
 labels: []
 lead: ${s.lead ? JSON.stringify(s.lead) : "null"}
