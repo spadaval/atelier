@@ -1177,6 +1177,10 @@ newest three.
   component watches are counted apart, since the component itself did not move.
 - Any committed edit of the document starts the count again, a move or a fixed
   typo included. An uncommitted one does not.
+- Each change is matched against the directory the component has now. When a
+  component's directory moves, the move is listed, but changes made before it
+  are not counted. Following a component across moves would mean evaluating
+  `atelier.ts` at every commit.
 
 **`verified_at`.** A document may say in its front matter when someone last
 read it against the code:
@@ -1192,10 +1196,11 @@ document's last change, the count starts from that date, and what landed on
 the day itself still counts. A date in the future, or a value that is no such
 date, is ignored, and the report says so. No change has to touch it.
 
-**Paths that are gone.** It reads the document's code spans and relative
-links, outside code fences and front matter, and lists each path that is not
-in the checkout, with its lines and the commit that deleted it. A document may
-name such a path on purpose. It does not list:
+**Paths that are gone.** It reads the document as CommonMark, and lists each
+path in a code span, a relative link or an image that is not in the checkout,
+with its lines and the change that deleted it: the merge, where a merge landed
+the deletion. Front matter and code blocks are left out, and a footnote's text
+is read as prose. A document may name such a path on purpose. It does not list:
 
 - a path under a heading that marks history, one that holds the word history,
   historical, changelog, removed, retired, dropped or superseded, or under a

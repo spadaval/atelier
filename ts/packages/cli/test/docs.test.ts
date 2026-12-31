@@ -110,7 +110,7 @@ describe("what has changed since a document did", () => {
     stamped("2026-01-01")
     expect(subjects(await only(f))).toEqual(["On the 5th", "On the 4th"])
     expect((await docs(f)).out).toContain("Its `verified_at`, 2026-01-01, is no later")
-    for (const wrong of ["9999-01-01", "2026-02-30", "yesterday", "2026-1-9", "", "[1, 2"]) {
+    for (const wrong of ["9999-01-01", "2026-02-30", "yesterday", "2026-1-9", "", "[1, 2", "[2026-01-06]", "{toString: x}"]) {
       stamped(wrong)
       expect(subjects(await only(f))).toEqual(["On the 5th", "On the 4th"])
       expect((await docs(f)).out).toMatch(/Note: its .* ignored\./)
@@ -139,16 +139,21 @@ test("a branch sees the documents it declares itself", async () => {
 
 describe("a verified_at date", () => {
   const now = new Date("2026-12-31T12:00:00Z")
-  const read = (text: string) => verifiedAt(readDocumentText(text).frontMatter, now)
-  test("counts as written YYYY-MM-DD, today at the latest", () => {
-    expect(read("---\nverified_at: 2026-12-31\n---\n")).toEqual({ on: "2026-12-31" })
-    expect(read("---\r\ntitle: x\r\nverified_at: '2026-12-30' # by hand\r\n---\r\nBody\r\n")).toEqual({ on: "2026-12-30" })
+  const read = async (text: string) => verifiedAt((await readDocumentText(text)).frontMatter, now)
+  test("counts as written YYYY-MM-DD, today at the latest", async () => {
+    expect(await read("---\nverified_at: 2026-12-31\n---\n")).toEqual({ on: "2026-12-31" })
+    expect(await read("---\r\ntitle: x\r\nverified_at: '2026-12-30' # by hand\r\n---\r\nBody\r\n")).toEqual({ on: "2026-12-30" })
     for (const [value, why] of [["2027-01-01", "in the future"], ["2026-02-30", "not a date"], ["2026-12-30T10:00:00Z", "not a date"], ["", "not a date"], ["{", "not valid YAML"]])
-      expect(read(`---\nverified_at: ${value}\n---\n`)).toEqual({ ignored: expect.stringContaining(why!) })
+      expect(await read(`---\nverified_at: ${value}\n---\n`)).toEqual({ ignored: expect.stringContaining(why!) })
   })
-  test("is read from the front matter alone", () => {
-    expect(read("# Title\n\nverified_at: 2026-12-30\n")).toBeUndefined()
-    expect(read("---\ntitle: x\n---\nverified_at: 2026-12-30\n")).toBeUndefined()
+  test("is a string: a list, a map or any other value is ignored with the reason, and never throws", async () => {
+    for (const value of ["[2026-01-03]", "{toString: x}", "{2026-01-03: x}", "&a [*a]", "20260103", "true", "~"])
+      expect(await read(`---\nverified_at: ${value}\n---\n`)).toEqual({ ignored: expect.stringContaining("not a date written YYYY-MM-DD") })
+  })
+  test("is read from the front matter alone", async () => {
+    expect(await read("# Title\n\nverified_at: 2026-12-30\n")).toBeUndefined()
+    expect(await read("---\ntitle: x\n---\nverified_at: 2026-12-30\n")).toBeUndefined()
+    expect(await read("---\n---\nverified_at: 2026-12-30\n\n---\n")).toBeUndefined()
   })
 })
 
@@ -168,6 +173,29 @@ describe("paths that are gone", () => {
       ["guide.md#top", [7], "Delete them"],
     ])
     expect((await docs(f)).out).toMatch(/lines 6, 7: api\/old\.ts \(deleted \d{4}-\d\d-\d\d, in [0-9a-f]{9}\)/)
+  })
+
+  test("are found where a merge's own resolution deleted them, and name the merge that landed a deletion", async () => {
+    const f = base("# Design\n\n`legacy/`, [a](../legacy/a.ts) and `api/old.ts`.\n")
+    f.write("legacy/a.ts", "1\n").write("api/old.ts", "1\n").commit("Add")
+    f.git("checkout", "-q", "-b", "t-a")
+    f.write("web/a.ts", "1\n").remove("api/old.ts").commit("Work")
+    f.git("checkout", "-q", "master")
+    f.write("web/b.ts", "1\n").commit("Other work")
+    f.git("merge", "-q", "--no-ff", "--no-commit", "t-a")
+    f.git("rm", "-rq", "legacy")
+    f.git("commit", "-q", "-m", "Merge t-a without legacy")
+    expect(await dead(f)).toEqual([["legacy/", [3], "Merge t-a without legacy"], ["api/old.ts", [3], "Merge t-a without legacy"], ["../legacy/a.ts", [3], "Merge t-a without legacy"]])
+  })
+
+  test("are found where only a merged branch ever held them", async () => {
+    const f = base("# Design\n\n`tmp/`\n")
+    f.git("checkout", "-q", "-b", "t-a")
+    f.write("tmp/a.ts", "1\n").commit("Add tmp")
+    f.remove("tmp").write("web/a.ts", "1\n").commit("Drop tmp")
+    f.git("checkout", "-q", "master")
+    f.merge("t-a")
+    expect(await dead(f)).toEqual([["tmp/", [3], "Drop tmp"]])
   })
 
   test("are not an example, a shorthand, history, a build's output or two words with a slash", async () => {
@@ -195,10 +223,46 @@ describe("paths that are gone", () => {
   })
 })
 
+describe("what a document names is read as CommonMark", () => {
+  const read = async (text: string) => {
+    const { spans, links } = await readDocumentText(text)
+    const texts = (all: typeof spans) => all.map((m) => `${m.line}${m.history ? " (history)" : ""}: ${m.text}`)
+    return { spans: texts(spans), links: texts(links) }
+  }
+
+  test("a destination in angle brackets keeps its spaces and parentheses", async () => {
+    const f = base("# Design\n\n[x](<deleted(v1).md>), [y](<guide(v2).md>) and [a] and [b].\n\n[a]: <Current guide.md>\n[b]: <Old guide.md>\n")
+    f.write("api/deleted(v1).md", "x\n").write("api/guide(v2).md", "x\n").write("api/Current guide.md", "x\n").write("api/Old guide.md", "x\n").commit("Add")
+    f.remove("api/deleted(v1).md").remove("api/Old guide.md").commit("Delete")
+    expect((await only(f)).dead.map((d) => [d.path, d.lines, d.deleted?.subject])).toEqual([["deleted(v1).md", [3], "Delete"], ["Old guide.md", [6], "Delete"]])
+  })
+
+  test("each destination counts once, where it is written, with its character references read", async () => {
+    expect((await read("[Plan](<atelier://kite/docs/Gone.md>)\n\n[plan]: <atelier://kite/docs/Gone.md>\n")).links).toEqual(["1: atelier://kite/docs/Gone.md", "3: atelier://kite/docs/Gone.md"])
+    expect((await read("A [link\nthat wraps](a.md 'Title'), ![an image](b.png)\nand <atelier://kite/c.md>, [Live](atelier://kite/D.md#d&#117;sk).\n")).links).toEqual(["2: a.md", "2: b.png", "3: atelier://kite/c.md", "3: atelier://kite/D.md#dusk"])
+  })
+
+  test("a footnote is prose, whose own spans and links still count", async () => {
+    expect(await read("A[^1] b[^2] c[^3].\n\n[^1]: See the design doc.\n[^2]: See\n\n> [^4]: See\n")).toEqual({ spans: [], links: [] })
+    expect(await read("[^1]: `api/old.ts`\n\n[^2]: [Old](old.md)\n")).toEqual({ spans: ["1: api/old.ts"], links: ["3: old.md"] })
+  })
+
+  test("a heading marks history however it is written, down to the next as high in the same quote or list", async () => {
+    for (const heading of ["History\n-------", "##\tRemoved", "## Removed ##", "- one\n\n## [Removed](#x)"])
+      expect((await read(`${heading}\n\n\`a/b\`\n\n### Why\n\n\`a/c\`\n\nNow\n---\n\n\`a/d\`\n`)).spans.map((s) => s.replace(/^\d+/, ""))).toEqual([" (history): a/b", " (history): a/c", ": a/d"])
+    expect((await read("> # Removed\n>\n> `a/b`\n\n`a/c`\n\n## The `removed` flag\n\n`a/d`\n")).spans).toEqual(["3 (history): a/b", "5: a/c", "7: removed", "9: a/d"])
+  })
+
+  test("empty front matter ends at its own closing line, and line numbers are the file's", async () => {
+    expect(await read("---\n---\n# Title\n\nSee `api/old.ts` and [gone](gone.md).\n\n---\n\nAfter.\n")).toEqual({ spans: ["5: api/old.ts"], links: ["5: gone.md"] })
+    expect(await read("\uFEFF---\r\na: `x/y`\r\n---\r\n`api/old.ts`\r\n")).toEqual({ spans: ["4: api/old.ts"], links: [] })
+  })
+})
+
 describe("links to other repositories", () => {
   const LINKS = [
     "[Opens](atelier://kite/docs/Power%20plan.md#dusk) and [the mission](atelier://kite/@mission/kite-q123).",
-    "[Gone](atelier://kite/docs/Gone.md), [no heading](atelier://kite/docs/Power%20plan.md#dawn).",
+    "[Gone](atelier://kite/docs/Gone.md), [no heading](atelier://kite/docs/Power%20plan.md#dawn), [a reference](atelier://kite/docs/Power%20plan.md#d&#117;sk).",
     "[Unbound](atelier://lake/docs/Power.md) and <atelier://kite/Lost.md>.",
     "`atelier://kite/span.md`",
     "```\n[x](atelier://kite/fence.md)\n```",
@@ -209,7 +273,7 @@ describe("links to other repositories", () => {
     const f = base(LINKS)
     disposed.push(l)
     const { links } = await only(f, "--links", "--sources", l.sources)
-    expect(links!.count).toBe(6)
+    expect(links!.count).toBe(7)
     expect(links!.broken.map((b) => [b.address, b.line])).toEqual([["atelier://kite/docs/Gone.md", 3], ["atelier://kite/docs/Power%20plan.md#dawn", 3], ["atelier://kite/Lost.md", 5]])
     expect(links!.unchecked.map((b) => [b.address, b.line])).toEqual([["atelier://lake/docs/Power.md", 5]])
     const text = (await docs(f, "--links", "--sources", l.sources)).out
@@ -217,8 +281,8 @@ describe("links to other repositories", () => {
     expect(text).toContain("1 atelier:// link not checked:")
     // With no grant at all, or a file that cannot be read, nothing is broken.
     l.bind([])
-    expect(await only(f, "--links", "--sources", l.sources)).toMatchObject({ links: { broken: [], unchecked: { length: 6 } } })
-    expect(await only(f, "--links", "--sources", `${l.sources}.none`)).toMatchObject({ links: { broken: [], unchecked: { length: 6 } } })
+    expect(await only(f, "--links", "--sources", l.sources)).toMatchObject({ links: { broken: [], unchecked: { length: 7 } } })
+    expect(await only(f, "--links", "--sources", `${l.sources}.none`)).toMatchObject({ links: { broken: [], unchecked: { length: 7 } } })
   })
 
   test("are not mentioned without --links", async () => {

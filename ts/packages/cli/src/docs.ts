@@ -43,7 +43,7 @@ export interface DeadPath {
   readonly path: string
   /** Each line that names it. */
   readonly lines: readonly number[]
-  /** The commit that deleted it, or null where this history never held it. */
+  /** The change that deleted it, or null where this history never held it. */
   readonly deleted: Landed | null
 }
 
@@ -97,13 +97,15 @@ const commitsOf = (bytes: Uint8Array): { landed: Landed; paths: string[] }[] => 
     })
 }
 
+/** Commits, each with what it changed against its first parent. */
+const log = (git: Git, args: readonly string[]) =>
+  git.run(["--literal-pathspecs", "log", "--diff-merges=first-parent", "--no-renames", "--name-only", "-z", LOG, ...args]).pipe(Effect.map(commitsOf))
+
 /**
- * The changes on HEAD's first-parent line in `range`, each with what it
- * changed against its first parent: a merge is one change, whatever number of
- * commits its branch had.
+ * The changes on HEAD's first-parent line in `range`: a merge is one change,
+ * whatever number of commits its branch had.
  */
-const landed = (git: Git, args: readonly string[]) =>
-  git.run(["--literal-pathspecs", "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--name-only", "-z", LOG, ...args]).pipe(Effect.map(commitsOf))
+const landed = (git: Git, args: readonly string[]) => log(git, ["--first-parent", ...args])
 
 // ------------------------------------------------------------ paths
 
@@ -140,7 +142,7 @@ interface Tree {
   /** The paths there and every part of one (`pieces`). */
   readonly held: ReadonlySet<string>
   readonly submodules: readonly string[]
-  /** What HEAD's history deleted, each file and each directory above one, with the newest commit that did. Read only when something is missing. */
+  /** What HEAD's history deleted, each file and each directory above one, with the change that did. Read only when something is missing. */
   readonly deleted: Effect.Effect<ReadonlyMap<string, Landed>, GitError>
 }
 
@@ -184,15 +186,19 @@ function deadPaths(git: Git, tree: Tree, doc: string, dirs: readonly string[], n
   })
 }
 
+/**
+ * The first-parent line comes first, since it names the change that took a
+ * path from the branch. The rest of the history has what only a side of a
+ * merge ever held.
+ */
 const deletions = (git: Git) =>
-  git.run(["log", "--diff-filter=D", "--no-renames", "--name-only", "-z", LOG, "HEAD"]).pipe(
-    Effect.map((bytes) => {
-      const found = new Map<string, Landed>()
-      for (const { landed: by, paths } of commitsOf(bytes))
+  Effect.gen(function* () {
+    const found = new Map<string, Landed>()
+    for (const read of [landed, log])
+      for (const { landed: by, paths } of yield* read(git, ["--diff-filter=D", "HEAD"]))
         for (const path of paths) for (let at = path; at !== "."; at = posix.dirname(at)) if (!found.has(at)) found.set(at, by)
-      return found
-    }),
-  )
+    return found
+  })
 
 // ------------------------------------------------------------ links
 
@@ -247,7 +253,7 @@ export function docsReport(git: Git, catalog: Catalog, sources: string | undefin
     const declared = declaredDocuments(catalog)
     const documents: DocumentReport[] = []
     for (const [path, by] of declared) {
-      const document = readDocumentText(readFileSync(join(root, path), "utf8"))
+      const document = yield* Effect.promise(() => readDocumentText(readFileSync(join(root, path), "utf8")))
       const verified = verifiedAt(document.frontMatter, now) ?? null
       const changed = (yield* landed(git, ["-1", "HEAD", "--", path]))[0]?.landed ?? null
       const since = changed ? yield* landed(git, [`${changed.commit}..HEAD`]) : []
