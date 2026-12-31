@@ -38,10 +38,10 @@ account of what the contracts cost to write.
 
 ## Ready for review
 
-- [ ] `atelier check` passes on this repository's base with every component's documents declared, and `atelier docs` shows no declared document behind its component at the commit this lands.
-- [ ] Each document here was written or corrected from the code, and the Report says how long the contracts took and which required heading, if any, had nothing true to say.
-- [ ] The review brief of a change to `atelier-server` in this repository names its threat model, and the Report quotes the line.
-- [ ] The application repository's lead reports the commit at which its `atelier.ts` declares its components and `atelier check` passes there. That repository has no items, so `atelier` shows its threat model to no reviewer; its own review instructions point at the file, as they do today.
+- [x] `atelier check` passes on this repository's base with every component's documents declared, and `atelier docs` shows no declared document behind its component at the commit this lands.
+- [x] Each document here was written or corrected from the code, and the Report says how long the contracts took and which required heading, if any, had nothing true to say.
+- [x] The review brief of a change to `atelier-server` in this repository names its threat model, and the Report quotes the line.
+- [x] The application repository's lead reports the commit at which its `atelier.ts` declares its components and `atelier check` passes there. That repository has no items, so `atelier` shows its threat model to no reviewer; its own review instructions point at the file, as they do today.
 
 ## Scope
 
@@ -49,3 +49,184 @@ In: this repository's `atelier.ts` and documents; the report from the
 second repository.
 
 Out: writing the second repository's documents from here.
+
+## Report
+
+A reviewer of a change to `atelier-server` is now shown its threat model, and
+one of a change to the command is not. That holds only because `atelier.ts`
+lists the threat model twice, in `docs` and in `review.docs`: the brief prints
+`review.docs` alone, so a `threatModel(...)` declared only in `docs` is checked
+and reported on and shown to no reviewer. That is a gap in what the mission
+built, not in this repository, and it is left for another item.
+
+The server is a third component, `atelier-server`, inside `atelier-ts`. It
+declares `docs/architecture/server.md` as its design and the new
+`docs/architecture/server-threat-model.md`. `atelier-ts` declares
+`docs/design.md`, and `agent-factory-evals` declares its README with headings
+of its own. Nothing is marked `userFacing`.
+
+### The brief of a server change
+
+From `brief` in a scratch repository with this `atelier.ts`, for a change to
+`ts/packages/server/src/server.ts` (the commit is the scratch base's):
+
+```text
+- atelier-server, in ts/packages/server/: production.
+  Guidance: It runs as the owner with no sign-in, so read the threat model first. A hole in a defence it states is a finding, and so is a new route or command it does not cover. Hardening what it lists under Not defended is not, unless the reason given there is wrong.
+  Read its documents as the base holds them, since a branch cannot change its own standards and this checkout may hold the branch's copy or lag the base:
+    git show 99dbf78c4a11:docs/architecture/server-threat-model.md
+```
+
+A test in `dogfood.test.ts` holds this. With the threat model taken out of
+`review.docs` that test failed, so it can fail.
+
+### The checks, at f5fd556cc on the branch
+
+The build in this tree:
+
+```text
+Every record reads.
+The atelier.ts of the checkout is valid (3 components).
+The 6 documents it declares hold: headings and links.
+```
+
+The installed 0.13.0, `atelier check --at atelier-21lk`. It is older than the
+document checks, so it says nothing about the documents:
+
+```text
+Every record reads.
+The atelier.ts of f5fd556cceb2042374ec39280b1042bcd7258cbc is valid (3 components).
+```
+
+Neither was run on the base, which has none of this until the merge. The check
+refused one thing, rightly: `server.md` had no `Decisions` heading.
+
+### What the contracts cost
+
+An agent wrote them, by the clock:
+
+- **Threat model:** about 2 minutes 20 seconds from first reading the server's
+  code to a draft, and 26 seconds of correction. Some of that time also went
+  to reading the design documents, so it is an upper bound.
+- **Declarations:** seconds to type. Deciding them happened during the reading
+  above and was not timed apart from it.
+- **Correcting the documents they name:** 1 minute 16 seconds, and 34 seconds
+  for the tests. Small rewording followed.
+
+No required heading of the threat model lacked something true to say. For the
+design kind, `Decisions` fitted two documents of three. `server.md` had none;
+its new section is true, but partly repeats rows of `docs/design.md`. The evals
+README keeps no list of decisions, and one would have been written for the
+check, so it is declared with `Arms` and `Grading`, where its choices already
+stand with their reasons.
+
+### What `atelier docs` said
+
+First, with the new declarations and before any document was corrected:
+
+```text
+6 documents are declared in this checkout's atelier.ts. First come those whose component has changed most since the document did.
+A count says what to read first, and a missing path may be named on purpose: neither says that a document is wrong.
+
+docs/product/agent-factory.md
+  Declared by agent-factory-evals (review.docs).
+  Last changed 2026-12-27, in bfa7ec098.
+  3 changes to evals/agent-factory/ since:
+    2026-12-31 203c079f7 Merge atelier-mob2: Move every tracked repository on the first host to atelier.ts in one pass, and delete the TOML files
+    2026-12-31 dc469d7c6 Merge atelier-sff0: Declare components in atelier.ts, and delete the descriptor files and their scan
+    2026-12-31 f3867e828 Merge atelier-uckh: Read slug, base, forge and root merge checks from atelier.ts at the base's tip, in every command
+  10 more changes touched only paths agent-factory-evals watches.
+
+evals/agent-factory/README.md
+  Declared by agent-factory-evals (design, review.docs).
+  Last changed 2026-12-31, in dc469d7c6.
+  1 change to evals/agent-factory/ since:
+    2026-12-31 203c079f7 Merge atelier-mob2: Move every tracked repository on the first host to atelier.ts in one pass, and delete the TOML files
+  6 more changes touched only paths agent-factory-evals watches.
+  Names 4 paths that are not in the repository:
+    lines 395, 406: crates/ (deleted 2026-12-12, in 4c777431c)
+    line 414: .atelier/workflow.yaml (deleted 2026-11-11, in 7f499285e)
+    line 415: .atelier-state/ (deleted 2026-06-11, in dbdf7d87a)
+    line 515: skills/agent-factory (deleted 2026-12-27, in bfa7ec098)
+
+docs/architecture/server-threat-model.md
+  Declared by atelier-server (threatModel, review.docs).
+  No commit here has it yet, so there is nothing to count from.
+
+docs/architecture/server.md
+  Declared by atelier-server (design).
+  Last changed 2026-12-31, in 5824b43c6.
+  Nothing in ts/packages/server/ has changed since.
+
+docs/design.md
+  Declared by atelier-ts (design).
+  Last changed 2026-12-31, in 9560385db.
+  Nothing in ts/ has changed since.
+  Names 12 paths that are not in the repository:
+    lines 102, 122, 125: crates/ (deleted 2026-12-12, in 4c777431c)
+    lines 120, 124, 2092: next/ (deleted 2026-11-11, in b54e6f1e1)
+    lines 468, 2383: .atelier/config.toml (deleted 2026-12-31, in 203c079f7)
+    line 1617: crates/atelier-core/src/log.rs (deleted 2026-12-12, in 4c777431c)
+    line 1618: crates/atelier-cli/src/history.rs (deleted 2026-12-12, in 4c777431c)
+    line 1641: crates/atelier-core/src/summary.rs (deleted 2026-12-12, in 4c777431c)
+    line 2146: crates/atelier-cli/tests/rounds.rs (deleted 2026-12-12, in 4c777431c)
+    line 2152: crates/atelier-cli/tests/disputes.rs (deleted 2026-12-12, in 4c777431c)
+    line 2159: crates/atelier-cli/tests/cleanup.rs (deleted 2026-12-12, in 4c777431c)
+    line 2170: crates/atelier-cli/tests/log.rs (deleted 2026-12-12, in 4c777431c)
+    lines 2329, 2394: desk/ (deleted 2026-12-31, in 519995437)
+    line 2374: t3-extension/ (deleted 2026-12-17, in c06d9e2d0)
+
+ts/README.md
+  Declared by atelier-ts (review.docs).
+  Last changed 2026-12-31, in 9560385db.
+  Nothing in ts/ has changed since.
+```
+
+At f5fd556cc no declared document is behind. All six read "Nothing in ... has
+changed since", and the missing paths are the same. Every one of the six was
+changed for something it had wrong or lacked, or is new. No `verified_at` was
+written. The zero means only that: it does not say each document was verified
+whole.
+
+### What was read against the code
+
+- **`server-threat-model.md`:** written from `ts/packages/server/src`,
+  `ts/service` and core's trust and base code. Of `read.ts` only one function
+  and its Git calls were read, and the `api/` types were not.
+- **`server.md`:** read whole. What it says of the card flags was compared only
+  in part.
+- **`docs/design.md`:** compared for Components, `atelier.ts`, Site, the
+  server's rows and who runs which build. The record formats, Status, Threads
+  and roles, Merge, Hooks and The forge were not read. Much of it still
+  describes Rust 0.10.0, as its introduction says.
+- **`ts/README.md`:** the introduction, Layout, Build, Component checks and The
+  server were read; Setting up and `eval` in part; the rest was not.
+- **`agent-factory.md`:** read whole; compared for the guidance tree, the seats
+  and the role lengths.
+- **The evals README:** read whole; compared for scenarios, setups, arms, job
+  defaults and CI's parts. Its recorded results were not checked again.
+
+### The application repository
+
+As its lead reported it, and not checked here: the owner's notes server adopted
+`atelier.ts` for three components and two documents in its own pull request,
+reviewed once there, not yet merged. `atelier check` passes there at commit
+`5cc4643` of that pull request, with no Atelier records, hooks or tracker. It
+cost under two minutes. The hard part was design headings for one README that
+covers three components, for which it used a declaration's own `headings`. Its
+first `atelier docs` report said nothing useful about the document its own
+adopting edit had just touched.
+
+### Not tested
+
+`dogfood.test.ts`, `public-files.test.ts` and the typecheck pass. The server's
+tests, `guide.test.ts`, the full suite, a build and a running server were not
+run. No claim in the threat model was tried as an attack.
+
+### Left for other items
+
+- The brief should name what a component declares in `docs`, or the product
+  documents should say that only `review.docs` reaches a reviewer.
+- `docs/design.md` needs its rewrite for the Bun build.
+- `ts/README.md` and a comment in `setup.ts` still speak of a time before the
+  first host's cutover.
