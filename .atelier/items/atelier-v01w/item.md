@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-v01w
 title: Say that the T3 custom frontend is verified live on atelier-server, which lets the deletions start
-status: open
+status: done
 mission: atelier-w6hj
 labels:
 - needs-human
@@ -53,3 +53,7 @@ Nothing here is reviewed. The closing line says:
 
 No file changes but this record. The check itself is made in T3 Code and in
 the frontend's repository, by the programme's lead.
+
+## Report
+
+Owner dropped the proof-card gate on 30 December 2026 and said to finish Phase 3. Live frontend commit 898d909b27 (branch graia/frontend) has served T3 Code since 26 December and has been loaded since; it does not call /api/private-notes, /api/library or /embed. Agents have written a card to Atelier Server since the cutover.
