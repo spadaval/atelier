@@ -71,14 +71,37 @@ that repository's own item.
 
 ## Report
 
-This branch converts this repository, and is ready for its second review. It
-must not merge before the sitting. Nothing real was merged, installed, trusted,
-restarted or pushed.
+This branch converts this repository, and is approved (`2-vf41`). It must not
+merge before the sitting. Nothing real was merged, installed, trusted, restarted
+or pushed.
 
-The order of the sitting is now one script, `scripts/cutover/policy_sitting.sh`,
-and going back is a mode of it. The file on this branch is the one that was
-rehearsed, unchanged since `5c7c0fd53`, with the released binary and no stand-in
-for any `atelier` command.
+The order of the sitting is one script, `scripts/cutover/policy_sitting.sh`, and
+going back is a mode of it. The file on this branch is the one that was
+rehearsed, unchanged since `9b40de325`, with the released binary and no stand-in for
+any `atelier` command.
+
+**Since the approval,** `9b40de325` fixed five ways the script could fail, and made the
+notes vault's change a prepared branch. The two deferred findings take no
+`atelier respond`, so they are answered here.
+
+| Found by | What was wrong | Now |
+| --- | --- | --- |
+| second reader, 1 | `back` said "Nothing to undo" for a base with neither file | It undoes any base that has lost its `config.toml` |
+| second reader, 2 | A policy that names the wrong base was found only after the install and the pushes | The new build reads every policy before anything is taken over, and every base again before the install |
+| second reader, 3 | A failed server restart was skipped by the next `back` | `back` goes by the commit the server answers with, and restarts it until that is the released one |
+| `2-vf41.3` | `back` could discard, or push, a commit that was not the conversion | It drops the conversion alone, and stops where another commit is on top |
+| `2-vf41.4` | `ready` did not look for uncommitted changes in the branches' worktrees | It looks in both |
+
+**How the declared base and forge are read:** the new build compares them with
+Git's itself, but only at the base's tip; `atelier check --at <branch>` accepts a
+wrong one. So the script makes a throwaway shared clone in its own directory,
+where the prepared commit is the base's tip, and runs that build's `atelier
+status` and `atelier check` there. The build compares the forge's remote, not its
+provider, and cannot tell that a forge was left out.
+
+**CI's `ts` job failed on `5e5bdfb01`** in `e2e.test.ts:228`, two concurrent
+`atelier start`s. This item cannot have caused it: it changes no file under
+`ts/packages/*/src`.
 
 ### What would stop the sitting, or surprise it
 
@@ -88,8 +111,11 @@ for any `atelier` command.
    After `worldcrafter`, each retry would keep that clone unusable for longer.
    The price is that `buildbook` is unusable during `worldcrafter`'s six
    minutes. To change it, swap two lines of the list.
-2. **The notes vault needs its lead at hand.** `merge` stops there until the
-   commit is made, with four repositories already unusable.
+2. **The notes vault's branch must be one commit on top of its base,** and its
+   base equal to its remote. A note committed there after the branch was made
+   stops `ready`, or `merge` if it comes later. Its lead then rebases the branch,
+   and it is best that nobody commits there during the sitting. Edited notes that
+   are not committed are not in the way.
 3. **An approval covers what was committed after it.** The released `gate` and
    `merge` accept a code commit made on a branch after its approving review; I
    checked that in the scratch home. Nobody should touch the seven branches
@@ -97,8 +123,8 @@ for any `atelier` command.
 4. **Going back after the pushes costs a new item for each repository** that is
    to convert again, since its conversion's item is done. Before the pushes it
    costs nothing for the five: their merges are dropped and their branches
-   restored. This repository merges on GitHub, so its merge is always reverted,
-   and the notes vault's commit is made again.
+   restored, and the notes vault's branch is still there. This repository merges on
+   GitHub, so its merge is always reverted.
 5. **`atelier --version` cannot tell the builds apart.** Both print 0.13.0. The
    script compares the files.
 6. **Turning on `[snapshots]` sends every repository the server serves,**
@@ -161,7 +187,7 @@ Each change was made on its own item's branch with `convert_policy.ts` and
 checked with this build's `ATELIER_TRUST_EXTENSIONS=1 atelier check --at HEAD`;
 `docs/upgrade.md`, "Prepare each repository", has the commands. The notes
 vault's file is written by hand, since it has an `atelier.ts` already, and is
-one plain commit by the programme's lead.
+one commit on a branch, made by the programme's lead.
 
 A second implementer prepared the five and found what `docs/upgrade.md` now
 says: a repository whose own typecheck or formatter covers root `.ts` files
@@ -218,11 +244,12 @@ results and scenarios.
 ### The order of the sitting
 
 **Before it:** no agent in the middle of a command in the seven, `lor`'s lead
-told that its merge comes near the end, the notes vault's lead at hand, and CI
+told that its merge comes near the end, the notes vault's branch made, and CI
 passed on this item's pull request. `ready` checks the rest: 3 GB of memory
 available, Node 24.11 or later for `buildbook`'s checks, each base equal to its
-remote and without uncommitted changes where it is checked out, each approved
-change named in `notes.md`, and each gate, after it has taken the items over.
+remote, no uncommitted changes where a base or a branch is checked out, each
+approved change named in `notes.md`, each branch converted, each new policy read
+by the new build, and each gate, after it has taken the items over.
 
 Run it in a T3 thread of its own, from a copy, since a merge moves the checkout
 it came from. The notes vault's directory is not written here, as this
@@ -236,7 +263,7 @@ buildbook ~/projects/buildbook v2-work/buildbook-8l7v
 worldcrafter ~/projects/demiurge worldcrafter-cys8
 astromech ~/projects/astromech astromech-t7bl
 cosplay-studio ~/projects/cosplay-studio cosplay-studio-y58q
-vault <the notes vault's directory> -
+vault <the notes vault's directory> <its branch>
 lor ~/projects/life-on-rails lor-kswh
 atelier ~/projects/atelier atelier-mob2
 E
@@ -250,8 +277,9 @@ $s check
 ```
 
 A step that stops says `STOPPED` and why, exits with a failure, and can be run
-again. `merge` goes by what each base holds, and names what is next. At the
-notes vault it stops until that commit is on the base.
+again. `merge` goes by what each base holds, and names what is next. The script
+knows the notes vault by the name `vault`, and fast-forwards it with plain Git.
+When it is all over, `~/.cache/atelier-ts-sitting` can be deleted.
 
 **`push` deploys two live sites:** `worldcrafter`'s `master` and `lor`'s `main`.
 These changes touch no application code. `astromech`'s full CI runs on its push.
@@ -302,13 +330,13 @@ the table is taken out, since the released server does not know it.
 
 | Step | In the scratch home | Expected |
 | --- | --- | --- |
-| `ready` | 5 s | under a minute, with seven fetches |
+| `ready` | 10 to 19 s, with a build | about a minute, with seven fetches |
 | `merge`, each | 1 s; this repository 7 s | its own checks and a second: `buildbook` 3 min, `worldcrafter` 6 min |
-| `install` | 2 s | under 10 s |
+| `install` | 7 s, with two builds | under 20 s |
 | `server`, `push`, `check` | 7 s together | under a minute |
 
 So `buildbook` is out for about eight minutes, `worldcrafter` for about two, and
-`lor` for well under one, plus whatever the vault's commit takes.
+`lor` for under one.
 
 ### Going back
 
@@ -317,16 +345,21 @@ released files back, then for each repository does nothing, or drops a merge tha
 was not pushed, or reverts one that was. `docs/upgrade.md` has the reasons.
 
 It undoes each repository on its own, so one that fails does not hold up the
-others, and a second run finishes it. A merge someone else made on top of an
-unpushed conversion is kept: the conversion is then reverted, not dropped.
+others, and a second run finishes it. A commit that is neither the conversion nor
+its undoing is never discarded or pushed: one from before the conversion stays on
+the base, and one on top stops `back` for that repository, with the two commands
+that move it aside.
+
+A clone of its own that had already advanced to a conversion, such as `lor`'s
+second one, must fetch and advance its base again after `back`.
 
 ### Rehearsal
 
 A scratch home on disk held a copy of the installed released files, seven
 repositories with bare remotes, and a running released server. They had the
 shapes of the real ones: `buildbook` with six checks and a slash in its prefix,
-`astromech` detached two commits behind, the notes vault with no items, no hooks
-and an unsaved note, and this repository's real branch. Each item was in a
+`astromech` detached two commits behind, the notes vault with no items, no hooks,
+an unsaved note and its change on a branch, and this repository's real branch. Each item was in a
 worktree of its own, approved, and held by another thread. The stand-ins were
 `gh` (the test suite's) and `systemctl`, which started that home's server. The
 reviews and the CI run were made up.
@@ -335,23 +368,35 @@ reviews and the CI run were made up.
 
 ```console
 $ sitting.sh ready
-buildbook: v2-work/buildbook-m3nb into main
+buildbook: v2-work/buildbook-sda5 into main
 ...
-Took over buildbook-m3nb from impl on v2-work/buildbook-m3nb. Its record and branch hold what was done so far.
+vault: atelier-ts into main
 ...
-buildbook-m3nb may merge from v2-work/buildbook-m3nb at 1401573f0645, approved by 1-iwyt.
+Building the new atelier, to read each policy with.
+...
+buildbook: the new build can use v2-work/buildbook-sda5 as main
+...
+vault: the new build can use atelier-ts as main
+...
+Took over buildbook-sda5 from impl on v2-work/buildbook-sda5. Its record and branch hold what was done so far.
+...
+buildbook-sda5 may merge from v2-work/buildbook-sda5 at a20c781c094d, approved by 1-b446.
 ...
 Ready. The installed build is saved in ~/.local/share/atelier/before-atelier-ts.
 $ sitting.sh merge
-buildbook: merging v2-work/buildbook-m3nb
+buildbook: merging v2-work/buildbook-sda5
 6 of 6 merge checks passed.
-Merged v2-work/buildbook-m3nb into main at ...
+Merged v2-work/buildbook-sda5 into main at d4abdc33a2dc.
+...
 Could not finish the local cleanup: ... has no .atelier/config.toml: this is not an Atelier repository
 buildbook: converted. Next: worldcrafter astromech cosplay-studio vault lor atelier
 $ sitting.sh merge                                 # the fifth
-STOPPED: vault is next: its one commit is made on main by hand, then run merge again
-$ sitting.sh merge                                 # the last
-The forge merged pull request #1 of atelier-mob2 into master.
+vault: merging atelier-ts
+Updating 34aeb33..04a315a
+Fast-forward
+vault: converted. Next: lor atelier
+$ sitting.sh merge                                 # the seventh and last
+The forge merged pull request #1 (https://github.com/t/t/pull/1) of atelier-mob2 into master.
 atelier: converted. Next: install
 $ sitting.sh install
 This clone now runs atelier.ts, and any handlers it has, from its base main (at ...), there and as main moves.
@@ -379,7 +424,7 @@ Every repository is on atelier.ts, here and on its remote.
 | this repository, `install`, `server` | 6 | 1 | 0 |
 | `push` | 0 | 7 | 0 |
 
-Each exited 0, in at most 8 s. Afterwards each base equalled its remote and held
+Each exited 0, in at most 11 s. Afterwards each base equalled its remote and held
 the files it had before; nothing unpushed was published; each dropped item had
 its branch again; the vault's unsaved note was there; the released `status` and
 `eval` worked; the installed files were the released ones; the server listed all
@@ -389,20 +434,30 @@ five without an error; and a second `back` found nothing to undo.
 
 | Fault | What happened |
 | --- | --- |
-| A branch misnamed and not in `notes.md`, unsaved work on a base, a base ahead of its remote | `ready` names all of them, and nothing is taken over |
+| A branch misnamed and not in `notes.md`, unsaved work on a base, a base ahead of its remote, the vault's base moved past its branch | `ready` names all of them, and nothing is taken over |
+| An uncommitted change in `astromech`'s branch worktree | `ready` names that worktree, and nothing is taken over |
+| The vault's policy names `master`, and `buildbook`'s the forge remote `upstream` | `ready` names both, with what Git says; nothing is taken over or installed |
 | An item that is not approved | `ready` stops at its gate, and `merge` refuses to start |
-| A merge check that fails | `merge` stops there, and passes when run again |
-| A merge that landed and kept its branch | `merge` goes on to the next |
+| The vault's base moves after `ready` | `merge` stops there: "Not possible to fast-forward" |
 | A base not converted when `install` runs | "nothing was installed" |
-| Gone back after four merges, then the whole sitting again | Every step passes, on the same approvals |
-| A merge on top of `lor`'s unpushed conversion, then `back` | The later merge is kept, the conversion reverted |
+| A converted base that names `master` when `install` runs | "the new build cannot use the base of: lor. Nothing was installed; run back" |
+| The vault's base with neither file, unpushed, and again pushed | `back` drops it, and reverts it; the released `status` works, and the unsaved note is there |
+| `daemon-reload` or `restart` fails in `back`, or the server is stopped and does not start | `back` undoes the repositories, says what the server answers and exits 1, each time it is run; once `systemctl` works, the released server answers and it exits 0 |
+| A local commit in `lor` between `ready` and `merge`, then `back` | Only the conversion is dropped. The commit is the base's tip again, and is not pushed |
+| A local commit on `lor`'s conversion, unpushed and again pushed, then `back` | It stops for `lor`, names the commit and pushes nothing. After the two commands it gives, `back` exits 0, and the commit is on its branch only |
+| Gone back after three merges, then the whole sitting again | Every step passes, on the same approvals |
 | A push refused during `back` | The other six are undone, and a second `back` pushes it |
+| The vault with another commit checked out | `merge` and `back` work |
 | `[snapshots]` still in the configuration | `back` stops before it changes anything |
 
-The rehearsal found one fault in the script: `git reset --keep` refused where
+All of this was run on the final file. Two faults were rehearsed in round 2 only,
+in code that has not changed: at a failing merge check `merge` stops, and passes
+when run again; and it goes on to the next after a merge that kept its branch.
+
+Round 2's rehearsal found one fault in the script: `git reset --keep` refused where
 only a file's time had changed, which stopped `back`. It now refreshes first.
 
-**After the install,** in the same home: an item in review got its verdict and
+**After the install,** in round 2's home: an item in review got its verdict and
 merged, and one being built was committed to, submitted, approved and merged,
 neither taking the base in. A second clone worked after `git fetch` and
 `atelier trust`.

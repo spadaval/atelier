@@ -130,6 +130,11 @@ the repositories. `ready` also looks for each approved change in the notes of
 the mission that moved the first host; on another host, point `notes` in it at a
 file with the same lines. What it does, and why:
 
+- **It reads each new policy with the new build first,** made from the item's
+  branch in the script's own directory and not installed, and stops if one does
+  not load or names another base or forge remote than Git does. `atelier check
+  --at` does not compare those, and `atelier trust` does not load the file.
+  `install` does the same with every base before it replaces anything.
 - **It takes each item over first.** Only an item's holder or its mission's lead
   may merge it, and `atelier start <id>` keeps the approval.
 - **It merges with the older `atelier merge`,** which reads the policy from the
@@ -137,6 +142,9 @@ file with the same lines. What it does, and why:
   says "Could not finish the local cleanup", which is expected: it merged. From
   there until `atelier trust`, every command, every commit on the base and every
   push from that clone is refused. A branch without the change still commits.
+- **A repository with no items,** which the script calls `vault`, has its change
+  as one commit on a branch, and `merge` fast-forwards the base to it. If the
+  base moves first, rebase that branch and run `ready` again.
 - **It installs only when every base is converted,** because one left behind
   could not be used at all.
 - **It pushes after the install,** since the older hook refuses every push of a
@@ -152,8 +160,11 @@ files, since that is a conflict.
 ### Going back to the TOML files
 
 `policy_sitting.sh back` puts the saved executables and server back, then undoes
-each conversion that happened. First take a `[snapshots]` table out of the
-server's configuration, which an older server refuses; it stops if there is one.
+each conversion that happened, which is any base that has lost its
+`config.toml`, whatever else it holds. First take a `[snapshots]` table out of
+the server's configuration, which an older server refuses; it stops if there is
+one. It restarts the server until the older build answers, and says so if it
+does not. Run it again after mending what it names.
 
 A conversion that was not pushed is dropped, and its item branch restored, so
 that repository can go through another sitting unchanged. One that was pushed is
@@ -161,6 +172,14 @@ reverted by hand, because neither build's `atelier merge` can land the revert:
 the older one cannot read the base, and this one refuses a change that takes
 `atelier.ts` away. The delivery records stay, so the item stays done, and
 converting that repository again takes a new item.
+
+It neither discards nor pushes any other commit. One made before the conversion
+stays on the base, unpushed. Where one is on top of it, `back` stops for that
+repository, names the commit and says how to move it aside.
+
+Another clone that had already advanced to a conversion must fetch and advance
+its base again after `back`, or the older build still finds no `config.toml`
+there.
 
 Where `atelier eval` is used, the older build needs `atelier trust` again, since
 it does not count the trust this one writes. `back` does that for the notes vault
