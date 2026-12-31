@@ -53,7 +53,7 @@ anything, and it is the repair if running proves unsafe. It costs a parser
 and a restricted dialect, against the owner's "TypeScript, warts and all".
 Declined: **a data file for what guards read**, which is today's split.
 
-## 2. A branch's policy files run when they differ from the base's. **Put to the owner**
+## 2. A branch's policy files run when they differ from the base's. **Decided by the lead; the owner may still say no**
 
 `merge`, `forecast`, `check` and `review` must see the components a branch,
 a merged tree or the index declares, to tell an addition from a move from a
@@ -84,9 +84,21 @@ and the freedom of "TypeScript, warts and all". The mission proceeds on
 running, since atelier-uckh does not depend on the answer and atelier-sff0
 is the first item that reads a branch's file.
 
-`atelier.ts` and every file it imports are code wherever they sit, and a
-change to any of them runs every check, as a change to `config.toml` does
-today. Without that, an edit to an imported declaration could weaken a
+**Decided on 31 December 2026 by the programme's lead, on the planner's
+pick: the tool may run a branch's own `atelier.ts`.** This is the lead's
+call and not the owner's answer, which had not come. It rests on what the
+three items that built it showed (`architecture.md`, "What atelier-sff0
+built" and "What atelier-sabl built"): a branch's file runs only where its
+policy files differ from the base's, only for the change a command is asked
+about, never in `atelier-server`, and nothing it declares judges it; and
+`merge` already runs the root checks on the merged tree with the same
+privileges. If the owner later says no, the cost is the literal parser this
+section names, in `declaredIn` and `mayRunChange`. The cutover no longer
+waits on it.
+
+`atelier.ts` and every file it imports are code, anywhere outside
+`.atelier/`, and a change to any of them runs every check, as a change to
+`config.toml` did. Without that, an edit to an imported declaration could weaken a
 check whose own globs do not match the edited file.
 
 ## 3. Components are declared in `atelier.ts`
