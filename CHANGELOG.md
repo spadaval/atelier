@@ -39,7 +39,8 @@ the pre-commit hook, refuse in one line that says so, and CI needs
 `ATELIER_TRUST_EXTENSIONS=1`. The base is now the default branch of `origin`,
 or of the remote the clone's setting `atelier.forge` names, before
 `atelier.base` is read. `guide` and `brief --json` no longer give
-`base.anchored`. [docs/product.md](docs/product.md#configuration) has the
+`base.anchored`. `atelier.ts` may import other files of the repository, but
+none under `.atelier/`. [docs/product.md](docs/product.md#configuration) has the
 file's shape and rules.
 
 **The server no longer changes a record or starts a T3 Code thread**

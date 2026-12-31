@@ -11,6 +11,7 @@ import { dirname, join, posix } from "node:path"
 import { pathToFileURL } from "node:url"
 import { PROJECT_FILE } from "./evaluation.ts"
 import { Git, GitError } from "./git.ts"
+import { isCode } from "./records.ts"
 
 /** Each module's path in the repository and its text, `atelier.ts` first. */
 export type Modules = ReadonlyMap<string, string>
@@ -111,8 +112,6 @@ function isAbsoluteImportSpecifier(specifier: string): boolean {
   return specifier.startsWith("/") || specifier.startsWith("file:") || /^[A-Za-z]:[\\/]/.test(specifier)
 }
 
-const RECORDS = /^\.atelier\/(?:items|missions|work)\//
-
 /** `atelier.ts` at `commit` and its relative imports, however deep; undefined when the commit has no such file. */
 export function readModules(git: Git, commit: string): Effect.Effect<Modules | undefined, GitError | Error> {
   return Effect.gen(function* () {
@@ -140,8 +139,6 @@ export function readModules(git: Git, commit: string): Effect.Effect<Modules | u
       if (read.kind !== "blob") {
         return yield* Effect.fail(new Error(`project module ${current} does not exist as a regular file at ${commit.slice(0, 12)}`))
       }
-      if (RECORDS.test(current))
-        return yield* Effect.fail(new Error(`project module ${current} is among Atelier's records, which merge without a code review: keep it elsewhere`))
       modules.set(current, read.text)
 
       const scanner = transpilerFor(current)
@@ -180,6 +177,11 @@ export function readModules(git: Git, commit: string): Effect.Effect<Modules | u
           if (!resolved) {
             return yield* Effect.fail(
               new Error(`local import ${JSON.stringify(spec)} from ${current} does not exist at accepted base ${commit.slice(0, 12)}`),
+            )
+          }
+          if (!isCode(resolved)) {
+            return yield* Effect.fail(
+              new Error(`local import ${JSON.stringify(spec)} from ${current} is ${resolved}: policy modules live outside .atelier/, whose files merge without a code review`),
             )
           }
           if (!modules.has(resolved)) queue.push(resolved)

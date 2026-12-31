@@ -18,7 +18,7 @@ import * as edit from "./edit.ts"
 import type { ItemDir, MissionDir } from "./findings.ts"
 import { type ChangedPath, type Git, GitError } from "./git.ts"
 import * as md from "./markdown.ts"
-import type { ItemStatus, MissionStatus } from "./records.ts"
+import { type ItemStatus, type MissionStatus, isCode } from "./records.ts"
 import { type Located, named, readAt, statusOnBase } from "./repository.ts"
 import type { RepositoryView } from "./repository.ts"
 
@@ -95,12 +95,6 @@ export interface BranchChanges {
 }
 
 const RECORD_DIR = /^\.atelier\/(items|missions)\/([^/]+)\//
-
-/** A path `atelier.ts` can import from under `.atelier/`, which `readModules` allows outside the records alone. */
-const MODULE = /^\.atelier\/(?!(?:items|missions|work)\/).*\.(?:[cm]?[jt]sx?|json)$/
-
-/** Whether `path` is code: outside `.atelier/`, or a module there, which may be part of the policy. */
-export const isCode = (path: string) => !path.startsWith(".atelier/") || MODULE.test(path)
 
 /** The plan documents beside `mission.md`: any but notes, architecture, decisions and reviews. */
 function isPlanFile(id: string, path: string): boolean {

@@ -286,6 +286,9 @@ export function parseReview(path: string, text: string): Review {
 
 export const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/
 
+/** Whether `path` is code, which needs a code review: `.atelier/` holds records and content alone, so nothing there may be imported as policy. */
+export const isCode = (path: string) => !path.startsWith(".atelier/")
+
 // ------------------------------------------------------------- names
 
 function positive(text: string): number | undefined {

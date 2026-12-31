@@ -127,7 +127,6 @@ describe("a file that does not load is a refusal naming it and the base commit, 
     ["imports a package", 'import x from "lodash"\nexport default x\n', 'imports unsupported package "lodash"'],
     ["computes the package it imports", 'const x = await import(["lod", "ash"].join(""))\nexport default x\n', "lodash"],
     ["imports a file outside the repository", 'import x from "../x.ts"\nexport default x\n', "escapes the repository root"],
-    ["imports a record", 'import x from "./.atelier/items/t-a/item.ts"\nexport default x\n', "among Atelier's records"],
     ["has no default export", "export const slug = 't'\n", "no default export"],
     ["exports a function", "export default () => ({})\n", "its default export is not a project"],
     ["exports a promise", "export default Promise.resolve({})\n", "its default export is not a project"],
@@ -136,11 +135,9 @@ describe("a file that does not load is a refusal naming it and the base commit, 
     ["has a check field no check has", projectText({ checks: [{ run: "true", retries: 3 } as { run: string }] }), "retries"],
     ["holds a function where data belongs", 'export default { slug: "t", base: "master", checks: [{ run: () => "x" }] }\n', "its default export.checks[0].run is of type function"],
     ["ends the process", "process.exit(0)\n", "it ended the process that loads it (exit 0) before it had loaded"],
-    ["waits for what never comes", "await new Promise(() => {})\nexport default {}\n", "before it had loaded"],
   ]
   test.each(cases)("one that %s", async (_what, text, says) => {
     const f = fixture()
-    if (says.includes("records")) f.write(".atelier/items/t-a/item.ts", "export default {}\n")
     f.write("atelier.ts", text).commit("Break it")
     const { message } = await refusal(f)
     expect(message).toStartWith(`atelier.ts at ${f.git("rev-parse", "--short=12", "master")} does not load: `)
@@ -150,6 +147,24 @@ describe("a file that does not load is a refusal naming it and the base commit, 
     await Effect.runPromise(revokeTrust(new Git(f.dir)))
     expect(await refusal(f)).toBeInstanceOf(Untrusted)
   })
+
+  test.each([
+    ["./.atelier/policy.ts", ".atelier/policy.ts"],
+    ["./.atelier/policy", ".atelier/policy"],
+    ["./.atelier/policy.toml", ".atelier/policy.toml"],
+    ["./policy/../.atelier/items/t-a/more", ".atelier/items/t-a/more.ts"],
+    ["./.atelier", ".atelier/index.ts"],
+  ])("one that imports %s, under .atelier/, where a change needs no code review", async (spec, path) => {
+    const f = fixture(`import x from ${JSON.stringify(spec)}\nexport default x\n`)
+    f.write(path, path.endsWith(".toml") ? 'slug = "t"\n' : projectText()).commit("Keep policy among the records")
+    expect((await refusal(f)).message).toContain(`local import ${JSON.stringify(spec)} from atelier.ts is ${path}: policy modules live outside .atelier/`)
+  })
+
+  // Bun 1.5 ends a process whose top level can never finish, and 1.4 keeps it running until the limit.
+  test("one that waits for what never comes", async () => {
+    const f = fixture("await new Promise(() => {})\nexport default {}\n")
+    expect((await refusal(f)).message).toMatch(new RegExp(`does not load: it (?:did not finish loading within ${LOAD_SECONDS} seconds|ended the process that loads it \\(exit 13\\) before it had loaded)$`))
+  }, 30_000)
 
   test("one that never returns is stopped at the limit, and leaves nothing behind", async () => {
     const f = fixture("for (;;) {}\n")

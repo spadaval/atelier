@@ -494,6 +494,15 @@ describe("records branches", () => {
     commitOn(f, "backlog/code", { "x.ts": "x\n" })
     expect((await refusedLeaving(f, "human", "backlog/code", { skip: "it is tiny" })).reasons).toContain("refused:not a rule")
 
+    // What atelier.ts imports is code whatever its extension: only an import from .atelier/ would not be, and none loads.
+    f.write("policy/base.ts", 'export const base = "master"\n').write("policy/more.toml", 'slug = "t"\n')
+    f.write("atelier.ts", 'import { base } from "./policy/base"\nimport more from "./policy/more.toml"\nexport default { slug: more.slug, base }\n').commit("Policy in three files")
+    for (const [name, files] of [["module", { "policy/base.ts": 'export const base = "master" // relaxed\n' }], ["data", { "policy/more.toml": 'slug = "t" # relaxed\n' }]] as const) {
+      f.git("branch", `backlog/${name}`)
+      commitOn(f, `backlog/${name}`, files)
+      expect((await refusedLeaving(f, LEAD, `backlog/${name}`)).reasons).toEqual(["refused:code"])
+    }
+
     // An edit of an open copy the base has since finished is stale.
     f.item("t-s", { mission: "t-m" }).commit("File t-s")
     f.git("branch", "backlog/stale")

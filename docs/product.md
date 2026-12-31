@@ -147,7 +147,7 @@ Each word has one meaning in the CLI, its help, the docs and the guidance.
 | Checkpoint | An independent assessment of a running mission by a fresh agent, the architect, who forms a view from the intent and the running system before reading the history. The lead answers it. It adds no status and does not change the lead. |
 | Status | A stored field on a mission or item, set only by the command that performs the action. |
 | Done | The recorded result of the work: an item whose branch merged or that was closed with a written result, or a mission closed with its Result. It is not "merged" alone and not "accepted": independent verification of an outcome and continuing fitness are separate claims. A check on real outcomes after release is an ordinary follow-up item. |
-| Record-only change | A branch every one of whose changed paths is under `.atelier/` and is no script or JSON file outside the records there, which `atelier.ts` could import, and which adds no mission and changes no plan. It merges once `atelier check` passes on the merged tree. |
+| Record-only change | A branch every one of whose changed paths is under `.atelier/` and which adds no mission and changes no plan. It merges once `atelier check` passes on the merged tree. |
 | Check | `atelier check`, which the Git hooks and CI also run, or one of a project's configured merge checks. |
 | Skip | Going past a rule on purpose, with `ATELIER_SKIP="<reason>"` set for one command. |
 
@@ -183,7 +183,7 @@ A branch merges on what it holds, whatever its kind:
 
 | A branch that | Needs before it merges |
 | --- | --- |
-| Changes code: any path outside `.atelier/`, `atelier.ts` among them, or a script or JSON file there outside the records | An independent review that approves the item, with CI passing on its head and the item's Goal, Ready for review and Scope as approved |
+| Changes code: any path outside `.atelier/`, `atelier.ts` among them | An independent review that approves the item, with CI passing on its head and the item's Goal, Ready for review and Scope as approved |
 | Adds a mission | Two completed blind round-1 verdicts from distinct non-planners and an answer to every round-1 fix-now finding |
 | Amends an agreed mission's plan | One completed independent verdict on the amendment and answers to its fix-now findings |
 | Changes only records, and no plan | `atelier check` passing on the merged tree |
@@ -883,7 +883,9 @@ It is code, so three rules decide when it runs.
   `atelier-server` read it at the base's tip. A branch's own copy changes
   nothing until it merges, so a branch cannot weaken the checks it is judged
   by. A change to `atelier.ts`, or to a file it imports, counts as code: it
-  is reviewed, needs fresh CI, and runs every merge check.
+  is reviewed, needs fresh CI, and runs every merge check. It imports nothing
+  under `.atelier/`, whose files merge without a code review: the file is
+  refused if it does.
 - **Git names the base, before anything runs.** The base is the default
   branch of the forge's remote, `origin` unless the clone's Git setting
   `atelier.forge` names another. Where that remote names none, it is the

@@ -148,7 +148,7 @@ has none. A branch merges on what it holds:
 
 | A branch that | Merges once |
 | --- | --- |
-| Changes code: any path outside `.atelier/`, `atelier.ts` among them, or a script or JSON file there outside the records | An independent review approves it, CI passes on its head, and its Goal, Ready for review and Scope are as approved. Only an item's branch may change code. |
+| Changes code: any path outside `.atelier/`, `atelier.ts` among them | An independent review approves it, CI passes on its head, and its Goal, Ready for review and Scope are as approved. Only an item's branch may change code. |
 | Adds a mission | Two distinct non-planners finish blind round-1 reviews. The planner answers every round-1 fix-now finding. |
 | Amends an agreed plan | One non-planner reviews the amendment and its fix-now findings have answers. Deleting `mission.md` is refused. |
 | Changes only records, and no plan | `atelier check` passes on the merged tree. It needs no review. |
