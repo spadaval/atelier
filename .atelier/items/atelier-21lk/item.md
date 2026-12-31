@@ -12,6 +12,7 @@ blocked_by:
 - atelier-ekqo
 implementers:
 - thread:delegated-task:command%3Amcp%3A2937d292-5107-4b5b-b20b-02d919dbc48a%3Adelegate-task%3Acfe2adab-c8b5-45f2-81a8-0150216c9656
+- thread:delegated-task:command%3Amcp%3A31c15160-da8d-46c5-8267-18cd9629d516%3Adelegate-task%3Ab916969c-194b-4ef9-97cc-f4ccf2f3e866
 ready: null
 trivial: null
 caused_by: null
