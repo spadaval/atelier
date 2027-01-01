@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-94jg
 title: Publish each repository's state as a snapshot that a reader on another machine can show
-status: open
+status: done
 labels: []
 lead: thread:delegated-task:command%3Amcp%3A2c672bf0-24e7-43ba-88c2-3d0f7aff5624%3Adelegate-task%3Adf91a32c-4686-421d-a8bc-e90a21624e5e
 planners:
