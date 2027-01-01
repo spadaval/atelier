@@ -137,6 +137,114 @@ finished missions.
 
 ## Result
 
+Closed on 1 January 2027. Each repository that `atelier-server` serves on the
+first host now has a copy of its state on the receiver, and a change reaches
+that copy within one fetch with no command run by anyone. On 31 December
+2026 an item sent to review here was in the receiver's copy 89 seconds after
+its `submit`.
+
+What is still not true, and what nobody tested:
+
+- **Two tracked repositories send nothing.** The server on the first host
+  serves five repositories, and the receiver holds a copy for each of those
+  five: this one and four others. `buildbook` and the notes vault are
+  tracked on that host and not served by the server, so neither has a copy.
+  The criterion's "five other repositories" was one too many.
+- **Nobody has seen a send fail and recover on the live receiver,** nor a
+  change arrive during a live send, nor the host come back from being
+  offline. Each has a test against a stand-in receiver and nothing more.
+- **Not tried:** the unit's memory cap under systemd with a sender running,
+  and any system but Linux.
+- The mission's own list stands: the viewer shows no snapshot, snapshots
+  stop while the host is offline, CI publishes nothing and no token is
+  limited to the snapshot route, and nobody has measured whether a
+  returning reader finds what they need in one. A snapshot still says
+  nothing of components or their documents: atelier-95ax is filed for that.
+
+How it was delivered: atelier-vkxn merged at `31cafd45d553` and atelier-u50w
+at `5824b43c600a`, each approved in its first recorded round by a thread
+that did not write it, and each fixed again after the approval on an
+advisory second reader's findings. atelier-fhxb was closed by the
+programme's lead at `bbacf355273a`, since its work is in the receiver's
+repository.
+
+Success criteria, with what showed each. The tests named passed in CI's
+`ts` job on `master` at `a580ed004`, the last merge that changed code:
+1,283 passed, 3 were skipped and none failed. `git diff a580ed004 04da708a9`
+shows nothing outside `.atelier/`. The third lead ran no snapshot command
+at any point, so that the live check below would mean something.
+
+- **shape:** `cli/test/snapshot.test.ts`, "shape: each kind of work is where
+  the schema puts it" and "incomplete says that a record did not read, on
+  the base or on a branch". `ts/README.md`, "The snapshot", holds the schema
+  and an example from this repository.
+- **nothing-private:** the three tests of that file whose names start
+  "nothing private". The lead also read the receiver's copy for this
+  repository on 31 December: 3,428 bytes, no thread address, and no line
+  that the patterns of `cli/test/private-details.ts` find.
+- **careful-send:** `cli/test/send.test.ts`: "a redirect is not followed:
+  the second listener sees neither the credential nor the body, and it is a
+  failure", "only an acknowledgement of this slug at this revision counts as
+  delivered, not a sign-in page or any other answer", "an address that is
+  plain http off this host, or not written plainly, is refused and not
+  quoted", and "a proxy named in the environment sees no connection".
+- **on-change:** `server/test/senders.test.ts`, "sending on change": a moved
+  ref starts the sender once, a send that fails is tried again at the next
+  fetch and then succeeds, a repository never sent is sent when the server
+  starts, and a branch moved again while the first request is held open is
+  sent after it by one sender at a time.
+- **received:** recorded by the programme's lead in atelier-fhxb's Report.
+  Nobody in this repository saw it.
+- **live:** below.
+
+The live check. The installed `atelier-server` is the build of `04da708a9`
+and says so in `/api/repos`. The programme's lead observed that at 22:47 UTC
+on 31 December 2026 this repository's copy held `04da708a90ab`, the tip of
+`master` then, four minutes after that commit and with no send run by
+anyone, and that every copy arrived again at 22:57 UTC when the server
+restarted on the install.
+
+At 22:59 UTC the third lead started a program that read the receiver's copy
+for this repository once a minute and would end when it showed an item in
+review. atelier-f8yz was sent to review at 23:36:36 UTC, the time of its
+`submit` commit. The program printed this and ended:
+
+```
+2026-12-31T23:38:34.816Z seen. received_at 2026-12-31T23:38:05.326Z
+{
+  "slug": "atelier",
+  "revision": "04da708a90abf9f7474e21067c1c763b57432b55",
+  "generated_at": "2026-12-31T23:38:05.225Z",
+  "in_review": {
+    "total": 1,
+    "first": [
+      {
+        "id": "atelier-f8yz",
+        "title": "Make the end-to-end test of two threads starting one item not depend on the processes overlapping",
+        "priority": "high",
+        "mission": null,
+        "round": 1
+      }
+    ]
+  }
+}
+```
+
+`git ls-remote origin master` gave `04da708a90ab` at 23:38:38 UTC, so the
+copy's revision was the base's tip. Neither the lead nor the two threads it
+started, the implementer and the reviewer of atelier-f8yz, ran `atelier
+snapshot` in any form, and each was told not to. So the send was the
+server's own.
+
+For the four other repositories, at 23:43:34 UTC each one's copy held the
+revision that `git ls-remote` on its clone's `origin` gave for its base
+branch. Three of those copies had arrived at 22:57 UTC, at the restart. The
+fourth had arrived at 23:43:11 UTC and held a newer tip than it had at
+22:59 UTC, so its copy followed its base. One of the four clones sits
+detached on an older commit; its copy still holds its base's tip, since the
+snapshot is of the base as the server's fetch saw it and not of the
+checkout.
+
 ## Plan responses
 
 - 1-lb60.1: fixed in 2bc4d46769b47b419fa241afdd741415cc94bb05
