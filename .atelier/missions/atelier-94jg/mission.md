@@ -169,10 +169,14 @@ programme's lead at `bbacf355273a`, since its work is in the receiver's
 repository.
 
 Success criteria, with what showed each. The tests named passed in CI's
-`ts` job on `master` at `a580ed004`, the last merge that changed code:
-1,283 passed, 3 were skipped and none failed. `git diff a580ed004 04da708a9`
-shows nothing outside `.atelier/`. The third lead ran no snapshot command
-at any point, so that the live check below would mean something.
+`ts` job on `master` at `a580ed004`, the last merge that changed code
+before `04da708a9`, the commit the installed server runs: 1,283 passed, 3
+were skipped and none failed. `git diff a580ed004 04da708a9` shows nothing
+outside `.atelier/`, and `master` has moved since only by atelier-f8yz's
+edit to `cli/test/e2e.test.ts` and by merges of records. The lead who
+closed this mission ran no snapshot command at any point, so that the live
+check below would mean something. A reader who did not write this Result
+checked it against the evidence before it landed.
 
 - **shape:** `cli/test/snapshot.test.ts`, "shape: each kind of work is where
   the schema puts it" and "incomplete says that a record did not read, on
@@ -180,7 +184,7 @@ at any point, so that the live check below would mean something.
   and an example from this repository.
 - **nothing-private:** the three tests of that file whose names start
   "nothing private". The lead also read the receiver's copy for this
-  repository on 31 December: 3,428 bytes, no thread address, and no line
+  repository on 31 December: 3,428 bytes as sent, no thread address, and no line
   that the patterns of `cli/test/private-details.ts` find.
 - **careful-send:** `cli/test/send.test.ts`: "a redirect is not followed:
   the second listener sees neither the credential nor the body, and it is a
@@ -204,10 +208,11 @@ on 31 December 2026 this repository's copy held `04da708a90ab`, the tip of
 anyone, and that every copy arrived again at 22:57 UTC when the server
 restarted on the install.
 
-At 22:59 UTC the third lead started a program that read the receiver's copy
-for this repository once a minute and would end when it showed an item in
-review. atelier-f8yz was sent to review at 23:36:36 UTC, the time of its
-`submit` commit. The program printed this and ended:
+At 22:59 UTC the closing lead started a program that read the receiver's
+copy for this repository once a minute and would end when it showed an item
+in review. atelier-f8yz was sent to review at 23:36:36 UTC, the time of its
+`submit` commit. The program printed this and ended. It prints four fields
+of the copy and not the whole of it:
 
 ```
 2026-12-31T23:38:34.816Z seen. received_at 2026-12-31T23:38:05.326Z
