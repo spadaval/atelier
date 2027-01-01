@@ -135,12 +135,18 @@ application repository's pull request. The third lead then checked every
 success criterion at `04da708a9` in one pass, and `mission.md`, Result, has
 what showed each, what could not be seen and what nobody tested.
 
+A reader who did not write the Result then checked it against the evidence
+and found nine claims that were wrong or said too much, none of which
+changed whether a criterion holds. Each is corrected there.
+
 Two things a later reader of the plan should know:
 
-- **The one-reader criterion's search proves nothing as written.** Git does
-  not match `ts/packages/*/src` against the files under those directories,
-  so `git grep` with that pathspec prints nothing for any pattern. The
-  pathspec that reads the source is `'ts/packages/*/src/*'`.
+- **The one-reader search proved nothing the way two Reports ran it.**
+  Quoted, `'ts/packages/*/src'` reaches Git as a pattern that matches no
+  file, so `git grep` with it prints nothing for any search. atelier-uckh's
+  and atelier-sabl's Reports quote it that way. Unquoted, the shell names
+  the six directories and the search reads them, as `'ts/packages/*/src/*'`
+  does. Run either way, it finds no reader of the three files.
 - **CI does not run the suite on a merge of records.** The tip a lead checks
   at a close is usually such a merge, so the run to cite is the last merge
   that changed code, with a `git diff` showing that nothing outside
