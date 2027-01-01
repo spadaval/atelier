@@ -5,7 +5,7 @@ id: atelier-a7yt
 title: Give each repository one atelier.ts, with components whose documents are checked
 status: open
 labels: []
-lead: thread:delegated-task:command%3Amcp%3A9013d065-197d-477a-ac48-6905721a0c73%3Adelegate-task%3Aaae31e2f-f83d-4972-bff2-6d7bd55248a2
+lead: thread:delegated-task:command%3Amcp%3A2c672bf0-24e7-43ba-88c2-3d0f7aff5624%3Adelegate-task%3Adf91a32c-4686-421d-a8bc-e90a21624e5e
 planners:
 - thread:delegated-task:command%3Amcp%3Ab355c215-d54a-4924-9812-7b87e86f30fc%3Adelegate-task%3A04274017-b350-4d78-b36d-da2f716da6c0
 ready: null
@@ -260,6 +260,166 @@ Out of scope:
   rule.
 
 ## Result
+
+Closed on 1 January 2027. Every tracked repository on the first host takes its
+policy from one `atelier.ts` on its base, no base holds a TOML policy file,
+and the host runs the build of `04da708a9`. Every success criterion holds.
+The third lead checked each one at `04da708a9` on 31 December 2026, in one
+pass, with the installed `atelier` wherever a command could show it. The
+base has moved since only by atelier-f8yz, which changed one test file.
+
+What is still not true, and what nobody tested:
+
+- **No tracked repository marks a component `userFacing`.** The line to the
+  implementer and the reviewer, and the queue in `atelier docs`, have run
+  only in tests. Nothing shows that an agent runs a usability check because
+  of the line.
+- **`atelier docs --links` has never read a real second repository.** No
+  declared document here holds an `atelier://` link outside a code fence,
+  and the tests use the fictional checkouts of `ts/examples/project-links`.
+- **No merge through the forge has been refused for a document.** The rule
+  has a test in `delivery/test/scoped-checks.test.ts`. The lead saw
+  `atelier check` refuse in a scratch clone and did not try a merge.
+- **The review brief naming the server's threat model was not seen on a
+  live review.** `cli/test/dogfood.test.ts` holds it. The one live brief
+  the lead read, atelier-f8yz's, touched no server code; it named the
+  design documents of the two components it did touch, with their kind.
+- **The cost was compared once, on the first item's build.** Later items
+  added document reading to `check` and the hook, and nobody repeated the
+  comparison. On the final build, in this repository's main clone with
+  4,533 refs and another thread's tests running, the median of ten runs was
+  1,499 ms for `atelier status` and 604 ms for `atelier check --hook
+  pre-commit`. Those cannot be set beside the first item's numbers, which
+  came from a clone with 597 refs.
+- **Not tried at all:** `atelier-server` with a broken declared document on
+  its base, a submodule, a shallow clone beyond one try by hand, any claim
+  of the server's threat model as an attack, and any system but Linux.
+- **One tracked clone's checkout fails `atelier check`.** `astromech`'s sits
+  detached on a commit of 25 December, from before its conversion, with one
+  uncommitted path, so the checkout has no `atelier.ts`. Its base passes
+  `atelier check --at origin/main`. The lead left the checkout as it was.
+- **Sixteen other checkouts under the host's projects directory still show
+  `.atelier/config.toml` in their working trees.** Each is a second checkout
+  or a worktree of a converted repository, left on an older commit. The
+  lead ran nothing in them.
+- **No other host is converted** (atelier-7w9s).
+- **The owner has not answered the three questions of taste** that
+  `notes.md` lists: whether drift by count is worth having, the required
+  headings, and whether a line is enough for `userFacing`.
+- The mission's own list stands: `atelier eval` and `.atelier/work/` are
+  not one model with delivery (atelier-2vny), nothing resolves an
+  `atelier://` link from the forge, and whether the document checks reduce
+  review rounds is not measured.
+
+How it was delivered: eight items in nine recorded review rounds, each by a
+thread that did not write the change; atelier-mob2 took two. Five of the
+eight were changed again after their review, on advisory second readers'
+findings (`notes.md`, Rulings). They merged at `f3867e828992` (atelier-uckh),
+`dc469d7c615a` (atelier-sff0), `0d839dc10e1a` (atelier-sabl), `203c079f7e03`
+(atelier-mob2, the cutover), `f56f3521bd32` (atelier-lskr), `21990e978d8e`
+(atelier-4xxn), `9560385dbca8` (atelier-ekqo) and `a580ed004319`
+(atelier-21lk). Three leads carried it.
+
+Success criteria, with what showed each. A test named here passed in CI's
+`ts` job on `master` at `a580ed004`, the last merge that changed code:
+1,283 passed, 3 were skipped and none failed, in 78 files. The three
+skipped are the hand-off guard's and two that need the Rust tool beside
+this one. `git diff a580ed004 04da708a9` shows nothing outside `.atelier/`,
+and at `04da708a9` itself CI ran its `changes` job alone, as it does for a
+merge of records. The lead did not run the suite on the host.
+
+- **one-reader:** the criterion's pathspec, `ts/packages/*/src`, matches no
+  file, so the search as written finds nothing whatever the tree holds.
+  With `'ts/packages/*/src/*'` it also finds nothing for `config.toml`,
+  `atelier-component.toml` or `workflow.toml`, and the one `.toml` file any
+  source reads is the host's `snapshot-receiver.toml`. Among the tests,
+  `convert-policy.test.ts` writes the old files as the converter's input,
+  and every other `config.toml` there is the server's own configuration.
+  The typecheck and `bun test` passed in that CI run, with its `controls`,
+  `server-controls` and four `evals` jobs.
+- **from-the-base:** `delivery/test/scoped-checks.test.ts`, "the base's
+  components judge the merge", twelve cases, among them "a branch that
+  loosens the root checks and a component's guidance is still judged by the
+  base's" and "a component moved keeping its name runs from its new place,
+  and a deleted one is said not to run"; and `cli/test/components.test.ts`,
+  "review's brief gives the standards of the components the change
+  touches". atelier-sff0's Report lists the cases it carried over.
+- **chosen-before-run:** `cli/test/project.test.ts`, "only the chosen base's
+  atelier.ts runs in trust, status and check, though HEAD's and another
+  remote's throw", and "a base's atelier.ts that does not load", whose four
+  cases each end "and trust can be taken back".
+- **branches-run-when-they-differ:** the two cases of "a branch's own
+  atelier.ts runs only where it, or a file it imports, differs from the
+  base's" in the same file.
+- **untrusted:** "a clone that has not run `atelier trust`" in the same
+  file, and `guide.test.ts`. In a fresh clone of this repository the
+  installed build refused `status`, `check`, `check --hook pre-commit`,
+  `docs` and `affected`, each in one line that names `atelier trust`, with
+  exit status 1. `--help` exited 0, and `guide role/lead` printed the
+  bundled guide with a line saying the project's own was not read.
+- **cost:** atelier-uckh's Report: the median of ten runs went from 1,231
+  to 1,325 ms for `atelier status` and from 411 to 500 ms for `atelier
+  check --hook pre-commit`, 94 and 89 ms more, both under 150.
+- **server:** `server/test/frontend-requests.test.ts`, "the eighteen
+  requests of the T3 frontend", and `server/test/desk.test.ts`, "a
+  repository whose atelier.ts hangs costs its own answers alone" and "a
+  repository that does not open is reported in the list, beside one that
+  does". The installed server lists the five repositories it serves, none
+  with an error.
+- **records-untouched:** as `notes.md` records for the sitting. The eight
+  bundles of atelier-mob2's Report are still on the host and each still
+  matches its line of `SHA256SUMS`.
+- **host:** the installed `atelier` and `atelier-server` are byte for byte
+  the two executables in `ts/dist/`, by `sha256sum`. Both were written in
+  one minute of one build, and the server's `/api/repos` gives `built_from`
+  `04da708a90ab`. The `atelier` executable does not carry its commit, so
+  its origin rests on that. For each of the six tracked repositories, the
+  notes vault and the application repository, the tree of the base's tip
+  on its remote holds `atelier.ts` and no `config.toml`, descriptor or
+  `workflow.toml`. `atelier status` exits 0 in all eight clones, and
+  `atelier check` in seven; the eighth is the detached checkout above. The
+  server lists what it listed before the sitting (`notes.md`, Rulings).
+  atelier-f8yz merged here at `60c079a763e6` by the installed build, and its
+  merge commit lists the two `cd ts && ...` commands of `atelier.ts` under
+  "These merge checks passed on this tree". In the notes vault `atelier
+  eval 'Object.keys(inspect().workflows)'` prints `program`, `question`,
+  `experiment` and `decision`.
+- **documents-checked:** `cli/test/documents.test.ts`, "what check refuses,
+  each with its file and line", ten cases, and "what check leaves alone".
+  In a scratch clone the lead took a required heading out of the server's
+  threat model and added a broken relative link, a malformed `atelier://`
+  link and one with an undeclared key. The installed `atelier check` named
+  all four with file and line and exited 1, and did not report a broken
+  link inside a code fence. A broken link added to `AGENTS.md`, which no
+  component declares, left it at exit 0.
+- **report:** `atelier docs` here lists the six declared documents. None is
+  behind today, since atelier-21lk's merge edited each, so it prints no
+  commits; it does name 13 paths in `docs/design.md` and 4 in
+  `evals/agent-factory/README.md` that are gone. `cli/test/docs.test.ts`,
+  "what has changed since a document did", has "is counted, with the newest
+  three named" and "is cleared by a later verified_at". The first real
+  report is in atelier-lskr's Report.
+- **adopted:** `atelier check` here says "The atelier.ts of the checkout is
+  valid (3 components). The 6 documents it declares hold: headings and
+  links." The brief line is the test in `cli/test/dogfood.test.ts`, "the
+  brief of a change to the server names its threat model, and one to the
+  command does not". The application repository's pull request is merged,
+  as the programme's lead reports. At its base's tip the installed
+  `atelier check` says its `atelier.ts` is valid with 3 components and that
+  its 2 declared documents hold. Its lead had reported commit `5cc4643`.
+- **no-records-needed:** `cli/test/documents.test.ts`, "check, affected and
+  docs need no record: a repository whose only Atelier file is atelier.ts
+  passes each". The application repository is such a one: it has no
+  `.atelier/` directory, and `check`, `affected` and `docs` each exit 0
+  there.
+- **deleted:** nothing under `ts/` says `loadExtension`. No source reads a
+  TOML policy file, as above. atelier-oz72 is dropped, and `components =
+  true` is written only where a document describes the Rust tool or the
+  decision this mission replaced. No base holds a TOML policy file. The
+  test that compared a component with its descriptor is gone. The
+  `links()` loop of the readiness procedure stays, as the list allowed, and
+  atelier-4xxn's Report says what it still catches. `scripts/ci-jobs.sh`
+  stays for atelier-qnjx.
 
 ## Plan responses
 
