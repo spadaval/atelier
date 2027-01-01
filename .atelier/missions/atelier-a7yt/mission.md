@@ -3,7 +3,7 @@ schema: atelier.mission
 schema_version: 3
 id: atelier-a7yt
 title: Give each repository one atelier.ts, with components whose documents are checked
-status: open
+status: done
 labels: []
 lead: thread:delegated-task:command%3Amcp%3A2c672bf0-24e7-43ba-88c2-3d0f7aff5624%3Adelegate-task%3Adf91a32c-4686-421d-a8bc-e90a21624e5e
 planners:
