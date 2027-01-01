@@ -30,5 +30,6 @@ The value is worth the cost. The test fixes the cause of the flake instead of hi
 
 ## Finding 1: Useful: heldAtRefWrite discards stderr when the held CLI exits before update-ref
 Recommendation: defer
+Dropped by thread:delegated-task:command%3Amcp%3A2c672bf0-24e7-43ba-88c2-3d0f7aff5624%3Adelegate-task%3Adf91a32c-4686-421d-a8bc-e90a21624e5e: fixed before the merge, in a4d75d8c6: the helper's error now quotes standard error too
 
 `heldAtRefWrite` in `ts/packages/cli/test/e2e.test.ts` spawns the compiled CLI with `stderr: "pipe"`, but `reached()` only includes `child.stdout` in the error thrown when `child.exitCode !== null`. If `atelier` fails before `update-ref` with an error written to `stderr` (such as a runtime crash), the thrown message omits the cause. Include `child.stderr` alongside `child.stdout` in that error.
