@@ -126,6 +126,26 @@ What the owner's taste would still settle, with what the items showed:
   tracked repository marks a component yet, so the queue is empty
   everywhere. Marking a long-lived component lists its whole past.
 
+## What the third lead found before the close
+
+The third lead's account, on 1 January 2027. The two things outside this
+repository that kept the mission open are gone: the programme's lead
+installed the build of `04da708a9` on the first host, and merged the
+application repository's pull request. The third lead then checked every
+success criterion at `04da708a9` in one pass, and `mission.md`, Result, has
+what showed each, what could not be seen and what nobody tested.
+
+Two things a later reader of the plan should know:
+
+- **The one-reader criterion's search proves nothing as written.** Git does
+  not match `ts/packages/*/src` against the files under those directories,
+  so `git grep` with that pathspec prints nothing for any pattern. The
+  pathspec that reads the source is `'ts/packages/*/src/*'`.
+- **CI does not run the suite on a merge of records.** The tip a lead checks
+  at a close is usually such a merge, so the run to cite is the last merge
+  that changed code, with a `git diff` showing that nothing outside
+  `.atelier/` differs since.
+
 ## Rulings
 
 - **The review brief names a component's kinded documents, added to
@@ -140,6 +160,9 @@ What the owner's taste would still settle, with what the items showed:
   this tool. One sentence on that repository's documents was made less
   particular. `public-files.test.ts` does not read `.atelier/`, so nothing
   guards a record against such a sentence but its readers.
+  The programme's lead confirmed the ruling on 31 December 2026: a bare
+  commit ID of a private repository names nothing, and the timings are
+  about an agent's work.
 - **The base's declaration decides whether a component is `userFacing`,
   for a moved one too** (atelier-ekqo, 31 December 2026, the second lead):
   the lead's brief had called a moved component the branch's, and the
