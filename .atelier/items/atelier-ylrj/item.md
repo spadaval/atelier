@@ -3,7 +3,7 @@ schema: atelier.item
 schema_version: 3
 id: atelier-ylrj
 title: Find why two threads starting one item at once both succeeded in CI, and make the loser's refusal certain
-status: open
+status: done
 mission: null
 labels: []
 priority: medium
@@ -40,3 +40,7 @@ reproduce it, and fix that. Running the job again hid it once already.
 
 In: `atelier start`'s claim of an item and the contention case in
 `ts/packages/cli/test/e2e.test.ts`. Not in: any other test's timing.
+
+## Report
+
+Answered by atelier-f8yz, merged as 60c079a76. It was the test, not a fault in start: when the two starts really overlap, the compare-and-swap on the branch refuses the second. Two exits of 0 happen when the second start reads after the branch exists and takes the item over. The test now forces the overlap, so it fails only when start does. Whether start should take over silently is atelier-ls8i.
